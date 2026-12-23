@@ -748,6 +748,60 @@ it("captures immutable structured review files with rename, binary and size limi
   expect(snapshot?.files.find((file) => file.path === "a.txt")?.modified).toBe("after\n");
 });
 
+describe("a review of a branch that merged the base branch", () => {
+  const files = async (base: string) =>
+    (await createGit().reviewSnapshot?.(repo, base))?.files.map((file) => file.path).sort();
+  const commit = async (path: string, text: string) => {
+    await writeFile(join(repo, path), text);
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", path);
+    return git(repo, "rev-parse", "HEAD").trim();
+  };
+  /** A worker on `code60/worker` with one change of its own, and a base branch that moved on. */
+  const diverge = async (upstream = "landed.txt") => {
+    const start = git(repo, "rev-parse", "HEAD").trim();
+    git(repo, "checkout", "-q", "-b", "upstream");
+    const landed = await commit(upstream, "landed\n");
+    git(repo, "checkout", "-q", "-b", "code60/worker", start);
+    return { start, landed };
+  };
+
+  it("leaves out what Code60's merge of the base branch brought in", async () => {
+    const { start, landed } = await diverge();
+    await commit("own.txt", "own\n");
+    await createGit().mergeBase?.(repo, "code60/worker", landed);
+    await writeFile(join(repo, "later.txt"), "later\n");
+    expect(await files(start)).toEqual(["later.txt", "own.txt"]);
+  });
+
+  it("leaves out work the worker started from that the base branch lacks", async () => {
+    const { landed } = await diverge();
+    const start = await commit("earlier.txt", "another worker's\n");
+    await commit("own.txt", "own\n");
+    await createGit().mergeBase?.(repo, "code60/worker", landed);
+    expect(await files(start)).toEqual(["own.txt"]);
+  });
+
+  it("compares with the base branch when the start and the base branch conflict", async () => {
+    const { landed } = await diverge("shared.txt");
+    const start = await commit("shared.txt", "another worker's\n");
+    await commit("own.txt", "own\n");
+    await createGit().mergeBase?.(repo, "code60/worker", landed);
+    expect(await files(start)).toEqual(["own.txt", "shared.txt"]);
+    const snapshot = await createGit().reviewSnapshot?.(repo, start);
+    expect(snapshot?.files.find((file) => file.path === "shared.txt")?.original).toBe("landed\n");
+  });
+
+  it("recognizes an agent's own merge of the base branch, but keeps another branch's work", async () => {
+    const { start, landed } = await diverge();
+    await commit("own.txt", "own\n");
+    git(repo, "merge", "-q", "--no-ff", "-m", "Merge upstream", landed);
+    expect(await files(start)).toEqual(["landed.txt", "own.txt"]);
+    git(repo, "update-ref", "refs/code60/base", landed);
+    expect(await files(start)).toEqual(["own.txt"]);
+  });
+});
+
 it("shows valid UTF-8 containing U+FFFD or a BOM, and flags invalid UTF-8 as non-UTF-8", async () => {
   const g = createGit();
   const base = await g.resolveCommit(repo, "HEAD");

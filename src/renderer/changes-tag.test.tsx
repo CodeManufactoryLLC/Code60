@@ -22,6 +22,7 @@ it("shows file count with green added and red removed totals, named for screen r
   expect(html).toContain('<span class="chat-changes-tag-added">+120</span>');
   expect(html).toContain('<span class="chat-changes-tag-removed">−34</span>');
   expect(html).toMatch(/<button[^>]*type="button"/);
+  expect(html).not.toContain("not counted");
 });
 
 it("uses the singular for one file and one line", () => {
@@ -40,6 +41,8 @@ it("counts files without line counts but leaves them out of the line totals", ()
   expect(changesTagLabel(partial)).toBe(
     "View changes: 2 files, 3 lines added, 0 lines removed, line counts unavailable for 1 file",
   );
+  const shown = renderToStaticMarkup(<ChangesTagButton totals={partial} onOpen={() => {}} />);
+  expect(shown).toContain('<span class="chat-changes-tag-uncounted">1 file not counted</span>');
   const none = totals({ files: 1, additions: 0, deletions: 0, counted: false, uncountedFiles: 1 });
   const html = renderToStaticMarkup(<ChangesTagButton totals={none} onOpen={() => {}} />);
   expect(html).toContain(">1 file</span>");

@@ -129,6 +129,10 @@ export interface Git {
    * Diff of the worktree against `base`, including untracked files and agent commits.
    */
   diff(worktree: string, base: string, signal?: AbortSignal): Promise<string>;
+  /**
+   * The files a worktree changed since `base`, with their text. Once the branch has merged the
+   * project's base branch, what that merge brought in is not listed: it is not the worker's work.
+   */
   reviewSnapshot?(
     worktree: string,
     base: string,
@@ -232,6 +236,52 @@ async function mergeInProgress(worktree: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * What a worktree's own changes are compared with: `base`, or once the branch has merged the
+ * project's base branch, `base` with that merge's commit combined into it. Only merges of the base
+ * branch count: the ones Code60 made, and an agent's own merge of a commit the base branch holds.
+ * Another worker's branch merged in stays part of the changes.
+ */
+async function ownChangesBase(
+  worktree: string,
+  base: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const merges = await runGit(
+    ["log", "--first-parent", "--merges", "--format=%P%x00%s", `${base}..HEAD`, "--"],
+    worktree,
+    { signal },
+  );
+  // Newest first, and a later merge of the base branch holds what an earlier one brought in.
+  for (const line of merges.split("\n")) {
+    const [parents = "", subject] = line.split("\0");
+    const [, merged, ...others] = parents.split(" ");
+    if (!merged || others.length) continue;
+    if (subject !== MERGE_SUBJECT && subject !== CONFLICT_SUBJECT) {
+      const holders = await runGit(
+        ["for-each-ref", `--contains=${merged}`, "refs/code60/base", "refs/remotes/origin/HEAD"],
+        worktree,
+        { signal },
+      );
+      if (!holders.trim()) continue;
+    }
+    try {
+      // The worker may have started from work the base branch lacks, which is not its own either.
+      const tree = await runGit(
+        ["merge-tree", "--write-tree", "--no-messages", base, merged],
+        worktree,
+        { signal },
+      );
+      return tree.trim();
+    } catch (error) {
+      if (signal?.aborted || !(error instanceof GitError)) throw error;
+      // The two conflict, or Git is older than 2.38: compare with the base branch alone.
+      return merged;
+    }
+  }
+  return base;
 }
 
 /** The repository's own author when it has one; otherwise a Code60 identity for this commit. */
@@ -415,10 +465,11 @@ export function createGit(options: CreateGitOptions = {}): Git {
     codebase: codebaseGit,
     exportTree,
     async reviewSnapshot(worktree, base, signal, captured) {
+      const from = await ownChangesBase(worktree, base, signal);
       const read = async (env: Record<string, string>) => {
         const tree = captured ?? (await runGit(["write-tree"], worktree, { env, signal })).trim();
         const raw = await runGit(
-          ["diff", "--raw", "--no-abbrev", "-z", "-M", base, tree, "--"],
+          ["diff", "--raw", "--no-abbrev", "-z", "-M", from, tree, "--"],
           worktree,
           { env, signal },
         );
