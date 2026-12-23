@@ -12,7 +12,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { WORKSTREAM_PROMPT_SEEDS, type WorkstreamTask } from "../../../bridge/index.js";
+import {
+  WORKSTREAM_PROMPT_SEEDS,
+  WORKSTREAM_REQUEST_LEAD,
+  WORKSTREAM_SETUP_PENDING,
+  type WorkstreamTask,
+} from "../../../bridge/index.js";
 import { HostPlugins, migratePlugins, PLUGIN_MIGRATIONS, sqliteStore } from "../index.js";
 
 const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
@@ -96,6 +101,43 @@ describe("workstreams", () => {
       plugins.invoke("workstreams", "create", { ...request(randomUUID()), title: "A" }),
     ).rejects.toThrow("outside the project");
     expect(await plugins.invoke("workstreams", "listAll", { databaseEpoch: 1 })).toEqual([]);
+  });
+
+  it("writes the person's request into workstream.md and tells a replacement Work Owner to set up", async () => {
+    const { plugins, root } = await started();
+    const id = randomUUID();
+    await plugins.invoke("workstreams", "create", {
+      ...request(id),
+      title: "Bootstrap",
+      request: "Bootstrap Code60",
+    });
+    const folder = (await readdir(join(root, ".."))).find((name) => name.startsWith("Bootstrap"));
+    expect(await readFile(join(root, "..", folder as string, "workstream.md"), "utf8")).toBe(
+      `# Bootstrap\n\n## Purpose\n\n${WORKSTREAM_REQUEST_LEAD}\n\n> Bootstrap Code60\n\n## How this workstream works\n`,
+    );
+    const notify = vi.fn();
+    plugins.workstreams.attachChats({
+      archived: async () => undefined,
+      turns: () => ({ conversationIds: [], running: [] }),
+      limitsChanged: vi.fn(),
+      notify,
+      wake: async () => true,
+      brief: () => true,
+      briefing: () => null,
+    });
+    plugins.workstreams.resumeSetup(project, id);
+    expect(notify).toHaveBeenCalledExactlyOnceWith(
+      project,
+      id,
+      expect.stringMatching(/^setup:/),
+      expect.stringContaining(WORKSTREAM_SETUP_PENDING),
+    );
+    // Not for another project's workstream, an unknown one or an archived one.
+    plugins.workstreams.resumeSetup("/elsewhere", id);
+    plugins.workstreams.resumeSetup(project, randomUUID());
+    await plugins.invoke("workstreams", "archive", { ...request(id), archived: true });
+    plugins.workstreams.resumeSetup(project, id);
+    expect(notify).toHaveBeenCalledTimes(1);
   });
 
   it("starts a new workstream with the project's own templates", async () => {

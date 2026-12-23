@@ -212,12 +212,44 @@ export const WORKSTREAM_PROMPT_SEEDS: Readonly<Record<string, string>> = {
  * place of the built-in ones: `workstream.md` and the files of `prompts/`.
  */
 export const WORKSTREAM_TEMPLATE_FOLDER = "templates";
-/** The file that says what a workstream is for. In a template, {{title}} is its name. */
+/**
+ * The file that says what a workstream is for. In a template, {{title}} is its name and
+ * {{request}} is what the person asked for when they created it.
+ */
 export const WORKSTREAM_FILE = "workstream.md";
-export const renderWorkstreamFile = (title: string, template?: string | null): string =>
-  template?.trim()
-    ? template.replace(/\{\{title\}\}/g, () => title)
-    : `# ${title}\n\n## Purpose\n\n## How this workstream works\n`;
+/** Above the person's request in a new workstream.md. */
+export const WORKSTREAM_REQUEST_LEAD =
+  "What the person asked for when they created this workstream:";
+/**
+ * The workstream.md a new workstream starts with. The person's request goes in as they wrote it,
+ * so the file says what the workstream is for before any agent has had a turn, and a first turn
+ * that fails cannot lose it. A template that has no {{request}} gets it at the end.
+ */
+export const renderWorkstreamFile = (
+  title: string,
+  template?: string | null,
+  request?: string,
+): string => {
+  const asked = request?.trim();
+  const quoted = asked
+    ? `${WORKSTREAM_REQUEST_LEAD}\n\n${asked
+        .split(/\r?\n/)
+        .map((line) => `> ${line}`.trimEnd())
+        .join("\n")}`
+    : "";
+  if (!template?.trim())
+    return `# ${title}\n\n## Purpose\n\n${quoted ? `${quoted}\n\n` : ""}## How this workstream works\n`;
+  const filled = template
+    .replace(/\{\{title\}\}/g, () => title)
+    .replace(/\{\{request\}\}/g, () => quoted);
+  return quoted && !template.includes("{{request}}")
+    ? `${filled.trimEnd()}\n\n## Request\n\n${quoted}\n`
+    : filled;
+};
+
+/** The event a Work Owner gets when it replaces one whose first turn failed. */
+export const WORKSTREAM_SETUP_PENDING =
+  "This workstream has not been set up yet. The Work Owner before you stopped in its first turn, before it could start. If workstream.md holds what the person asked for when they created the workstream, set the workstream up from that request. If it does not, ask the person what this workstream is for.";
 
 /** The person's answer to an action past their limit, sent as their own message. */
 export const renderWorkstreamConfirmation = (

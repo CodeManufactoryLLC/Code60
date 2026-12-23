@@ -476,8 +476,11 @@ export class HostChats {
     if (!restart || this.ports.projects.current.state.chatStore?.root !== root)
       this.ports.projects.current.state.chatRegistryLoaded = false;
     const loadSaved = !restart && !!root && !this.ports.projects.current.state.chatRegistryLoaded;
+    let unset = false;
     if (restart) {
       const previous = this.ports.projects.current.state.conversations.current;
+      // A Work Owner whose first turn failed never answered the request the workstream began with.
+      unset = !!previous.workstream && previous.run?.status === "failed" && previous.run.turns <= 1;
       await this.disposeChat(previous);
       // A workstream has one Work Owner, so the saved one closes when a new one takes its place.
       if (previous.workstream) {
@@ -583,7 +586,11 @@ export class HostChats {
       }
     }
     // Project chats start only on explicit creation or restart.
-    if (restart) await this.startChat(this.ports.projects.current.state.conversations.current);
+    if (!restart) return;
+    const current = this.ports.projects.current.state.conversations.current;
+    await this.startChat(current);
+    if (unset && current.workstream)
+      this.ports.workstreams().resumeSetup(workspace.dir, current.workstream.id);
   }
 
   /** Frees transcripts nobody is reading from chats with no live session (#677). */
