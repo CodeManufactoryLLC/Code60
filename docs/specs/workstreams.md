@@ -66,7 +66,7 @@ Workstreams
 
 **REQ-2.1 Tree.** Code60 shall list workstreams in the Chats page as a tree with Assistants, Workspace, Agents and Tasks beneath each. An empty group shall offer only a way to add to it, or be left out.
 
-**REQ-2.2 Open.** When a person selects a workstream, Code60 shall show its brief and its Work Owner's chat. Selecting an agent or assistant shall open its conversation. Selecting a file or task shall open it beside the chat.
+**REQ-2.2 Open.** When a person selects a workstream, Code60 shall show its Workstream Home in the chat's place: its name, repository and brief, what waits on the person, its agents, its tasks with their progress, its pull requests and how many were merged in the last 24 hours. Selecting an agent or assistant shall open its conversation; the Work Owner is listed first among the agents. Selecting a file or task shall open it beside the chat or Home. Creating or reopening a workstream shall open its Work Owner's chat.
 
 **REQ-2.3 Needs you.** When anything in a workstream waits on the person, Code60 shall show that on the workstream's row, also while it is collapsed, and list those workstreams first.
 

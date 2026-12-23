@@ -295,6 +295,8 @@ export interface GithubBranchPull {
   base: string;
   head: string;
   state: "open" | "merged" | "closed";
+  /** When GitHub says it was merged. */
+  mergedAt?: string;
 }
 
 /** Where a pull request stands on GitHub, read before a merge and after one. */
@@ -311,6 +313,8 @@ export interface GithubPullState {
   inQueue: boolean;
   /** The commit the merge made, once merged. */
   mergeCommit: string | null;
+  /** When GitHub says it was merged; absent or null when it is not merged or GitHub did not say. */
+  mergedAt?: string | null;
   /**
    * Whether the head still merges into the base branch: `conflict` when Git cannot combine them,
    * `behind` when the base branch must be merged in first because its rules ask for that, and

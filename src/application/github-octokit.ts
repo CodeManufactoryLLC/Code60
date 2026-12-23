@@ -372,6 +372,7 @@ function pullStateQuery(name: string, checks: string): string {
       mergeable
       mergeStateStatus
       mergeCommit { oid }
+      mergedAt
       ${checks}
     }
   }
@@ -460,6 +461,7 @@ const pullStateData = z.object({
       mergeable: z.string().max(40),
       mergeStateStatus: z.string().max(40),
       mergeCommit: z.object({ oid }).nullable(),
+      mergedAt: z.string().max(40).nullable().optional(),
       statusCheckRollup: rollup
         .unwrap()
         .extend({
@@ -951,6 +953,7 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
         queue: pull.isMergeQueueEnabled,
         inQueue: pull.isInMergeQueue,
         mergeCommit: pull.mergeCommit?.oid ?? null,
+        mergedAt: pull.mergedAt ?? null,
         mergeable:
           pull.mergeable === "CONFLICTING"
             ? "conflict"
@@ -1025,6 +1028,7 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
           base: value.base.ref,
           head: value.head.sha,
           state: value.merged_at ? ("merged" as const) : value.state,
+          ...(value.merged_at ? { mergedAt: value.merged_at } : {}),
         }));
     },
     async editPullRequest(token, { owner, name }, number, { title, body }, signal) {

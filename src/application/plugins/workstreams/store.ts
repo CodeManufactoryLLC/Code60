@@ -54,6 +54,7 @@ export const WORKSTREAMS_MIGRATIONS: PluginMigrations = {
     { table: "code60_workstreams", name: "brief", type: "TEXT" },
     { table: "code60_workstreams", name: "brief_at", type: "TEXT" },
     { table: "code60_workstream_pulls", name: "told", type: "TEXT" },
+    { table: "code60_workstream_pulls", name: "merged_at", type: "TEXT" },
   ],
 };
 

@@ -59,6 +59,8 @@ export interface PullRecord {
   openedOutside: boolean;
   mergedOutside: boolean;
   taskId?: string | undefined;
+  /** When GitHub says it was merged; absent for one saved merged before this was kept. */
+  mergedAt?: string | undefined;
   createdAt: string;
   updatedAt: string;
 }
@@ -110,6 +112,7 @@ const readPull = (row: Record<string, unknown>): PullRecord => ({
   openedOutside: Number(row.opened_outside) === 1,
   mergedOutside: Number(row.merged_outside) === 1,
   ...(row.task_id === null ? {} : { taskId: String(row.task_id) }),
+  ...(typeof row.merged_at === "string" ? { mergedAt: row.merged_at } : {}),
   createdAt: String(row.created_at),
   updatedAt: String(row.updated_at),
 });
@@ -228,12 +231,13 @@ export function deliveryStore(store: PluginStore, workstream: string) {
       store.run(
         "INSERT INTO code60_workstream_pulls (workstream_id, repository, number, branch, base, " +
           "title, head, state, checks, opened_outside, merged_outside, task_id, created_at, " +
-          "updated_at, told) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}') " +
+          "updated_at, merged_at, told) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}') " +
           "ON CONFLICT (workstream_id, repository, number) DO UPDATE SET base = excluded.base, " +
           "title = excluded.title, head = excluded.head, state = excluded.state, " +
           "checks = excluded.checks, merged_outside = excluded.merged_outside, " +
           "opened_outside = MIN(opened_outside, excluded.opened_outside), " +
-          "task_id = COALESCE(excluded.task_id, task_id), updated_at = excluded.updated_at",
+          "task_id = COALESCE(excluded.task_id, task_id), updated_at = excluded.updated_at, " +
+          "merged_at = COALESCE(excluded.merged_at, merged_at)",
         workstream,
         pull.repository,
         pull.number,
@@ -248,6 +252,7 @@ export function deliveryStore(store: PluginStore, workstream: string) {
         pull.taskId ?? null,
         pull.createdAt,
         pull.updatedAt,
+        pull.mergedAt ?? null,
       ),
   };
 }

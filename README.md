@@ -122,7 +122,7 @@ In a project chat, type `/` or `$` to browse commands. Select a suggestion and a
 <details>
 <summary><b>Workstreams</b></summary>
 
-Choose **Create Workstream** under **Chats**. A workstream's row opens its agents, tasks, pull requests and files. Its Work Owner asks you questions and shows you files to approve in the conversation. A push, pull request or merge past its limit waits for your **Confirm**. See [the workstreams FAQ](knowledge/reference/faq/workstreams.md) for limits, reviews and what happens after a restart.
+Choose **Create Workstream** under **Chats**. A workstream's row opens its agents, tasks, pull requests and files, and shows its Home: task progress, pull requests and merges per day. **Work Owner** under **Agents** opens its chat. Its Work Owner asks you questions and shows you files to approve in the conversation. A push, pull request or merge past its limit waits for your **Confirm**. See [the workstreams FAQ](knowledge/reference/faq/workstreams.md) for limits, reviews and what happens after a restart.
 
 </details>
 

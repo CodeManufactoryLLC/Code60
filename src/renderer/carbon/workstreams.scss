@@ -250,3 +250,144 @@
     }
   }
 }
+
+// Workstream Home: what a workstream holds, in the chat's place when its row is chosen.
+@layer carbon-app {
+  // The repository reads as the second line of the heading, so the rule moves below it.
+  .carbon-app .workstream-heading:has(+ .workstream-home-repository) .content-page-heading {
+    border-block-end: 0;
+  }
+
+  .workstream-home-repository {
+    @include type.type-style('body-compact-01');
+    padding: 0 space.$spacing-05 space.$spacing-04;
+    margin: 0;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+    color: var(--cds-text-secondary);
+    overflow-wrap: anywhere;
+  }
+
+  .workstream-home {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: space.$spacing-07;
+    min-block-size: 0;
+    padding: space.$spacing-06 space.$spacing-05 space.$spacing-07;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+
+  // Two columns while both fit, one below that; no column grows past a readable width.
+  .workstream-home-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    gap: space.$spacing-07 space.$spacing-09;
+    max-inline-size: 64rem;
+  }
+
+  .workstream-home-column {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-07;
+    min-inline-size: 0;
+  }
+
+  .workstream-home-section {
+    min-inline-size: 0;
+    max-inline-size: 64rem;
+
+    > h3 {
+      @include type.type-style('heading-compact-02');
+      padding-block-end: space.$spacing-03;
+      margin: 0 0 space.$spacing-03;
+      border-block-end: 1px solid var(--cds-border-strong-01);
+    }
+
+    .cds--accordion__item:first-child {
+      border-block-start: 0;
+    }
+
+    .cds--accordion__content {
+      padding-inline: space.$spacing-05 0;
+    }
+  }
+
+  .workstream-home-rows {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+
+  .workstream-home-row {
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-04;
+    min-inline-size: 0;
+  }
+
+  // A long name is cut off with an ellipsis; its button's title holds all of it.
+  .workstream-home-row > .cds--btn,
+  .workstream-home-task > .cds--btn {
+    display: block;
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .workstream-home-detail {
+    @include type.type-style('helper-text-01');
+    flex: none;
+    color: var(--cds-text-secondary);
+  }
+
+  .workstream-home-task {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-inline-size: 0;
+    padding-block-end: space.$spacing-04;
+
+    .cds--progress-bar {
+      inline-size: 100%;
+    }
+
+    .cds--progress-bar__bar {
+      background-color: var(--cds-support-success);
+    }
+  }
+
+  .workstream-home-empty {
+    @include type.type-style('body-compact-01');
+    padding-block: space.$spacing-03;
+    margin: 0;
+    color: var(--cds-text-secondary);
+  }
+
+  .workstream-home-stats {
+    display: grid;
+    grid-template-columns: max-content max-content;
+    gap: space.$spacing-03 space.$spacing-06;
+    margin: 0;
+
+    > div {
+      display: contents;
+    }
+
+    dt,
+    dd {
+      @include type.type-style('body-compact-01');
+      margin: 0;
+    }
+
+    dd {
+      font-variant-numeric: tabular-nums;
+    }
+  }
+}

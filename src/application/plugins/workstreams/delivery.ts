@@ -34,6 +34,8 @@ export interface FoundPull {
   base: string;
   head: string;
   state: "open" | "merged" | "closed";
+  /** When GitHub says it was merged. */
+  mergedAt?: string | undefined;
 }
 
 /**
@@ -878,6 +880,7 @@ export class WorkstreamDeliveries {
       state: state.state === "open" && state.inQueue ? "queued" : state.state,
       checks: { state: state.checks.state, total, failed, pending },
       mergedOutside: state.state === "merged" && !own,
+      ...(state.state === "merged" && state.mergedAt ? { mergedAt: state.mergedAt } : {}),
     });
     return state;
   }

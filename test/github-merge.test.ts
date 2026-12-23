@@ -183,15 +183,18 @@ describe("the fixed GraphQL documents of pull requests", () => {
       queue: true,
       inQueue: false,
       mergeCommit: null,
+      mergedAt: null,
       mergeable: "yes",
       checks: { state: "pending", total: 2, failed: 0, pending: 1 },
       // The checks were not listed one by one, so which are required is not known.
       required: null,
     });
-    Object.assign(pull, { state: "MERGED", mergeCommit: { oid: MERGED } });
+    const mergedAt = "2026-12-23T10:00:00Z";
+    Object.assign(pull, { state: "MERGED", mergeCommit: { oid: MERGED }, mergedAt });
     expect(await client.pullState(TOKEN, repository, 12)).toMatchObject({
       state: "merged",
       mergeCommit: MERGED,
+      mergedAt,
     });
     pull.state = "CLOSED";
     expect((await client.pullState(TOKEN, repository, 12)).state).toBe("closed");

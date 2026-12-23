@@ -121,6 +121,18 @@ export function App({
   const projectNavigationPending = useRef(false);
   // The chat this window shows is its own choice, not a selection held by the backend.
   const [shownChatKey, setShownChat] = useState<ShownChat>();
+  // Goes up each time a conversation is shown or a worker's chat chosen, also the one already
+  // shown. Every such open ends here, so a view that stands in a chat's place (Workstream Home)
+  // steps aside for all of them, whoever asked.
+  const [conversationOpens, setConversationOpens] = useState(0);
+  const countOpen = useCallback(() => setConversationOpens((count) => count + 1), []);
+  const showChat = useCallback(
+    (key: ShownChat) => {
+      countOpen();
+      setShownChat(key);
+    },
+    [countOpen],
+  );
   // The project this window showed last, which Relay's chats keep showing.
   const lastProject = useRef<string>(undefined);
   const ask = useMemo(() => new AskStore(), []);
@@ -255,7 +267,8 @@ export function App({
     onWorkerSelection: setDetailWorkerId,
     navigationPending: projectNavigationPending.current,
     onChatNavigation: (request) => history.expectChat(request),
-    onShowChat: setShownChat,
+    onShowChat: showChat,
+    onOpenConversation: countOpen,
   });
   // App-wide failures are reported where the user is: an error toast, unless the start screen or
   // a project dialog is showing, which display the error themselves.
@@ -324,7 +337,7 @@ export function App({
     onSection: setSettingsSection,
     selectWorker,
     onArchived: () => notify("Chat archived."),
-    showChat: setShownChat,
+    showChat,
     onNavigate: (target) => history.expectTarget(target),
   });
   const history = useHistoryNavigation({
@@ -385,7 +398,7 @@ export function App({
     setError,
     orchestratorConfigured,
     enterApp,
-    showChat: setShownChat,
+    showChat,
   });
   const { connectDatabase, openProjectFolder } = connection;
   const sessionCommands = (target: DesktopRun) =>
@@ -700,6 +713,7 @@ export function App({
           settingsSection={settingsSection}
           navigation={navigation}
           navigationRuns={navigationRuns}
+          conversationOpens={conversationOpens}
           setSettingsSection={setSettingsSection}
           splash={splash}
           busy={busy}
@@ -769,7 +783,7 @@ export function App({
           <ItemCommandsContext.Provider value={itemCommands}>
             <OpenPageContext.Provider value={openPage}>
               <OpenChatContext.Provider value={openChatContext}>
-                <ShowChatContext.Provider value={setShownChat}>{content}</ShowChatContext.Provider>
+                <ShowChatContext.Provider value={showChat}>{content}</ShowChatContext.Provider>
               </OpenChatContext.Provider>
             </OpenPageContext.Provider>
           </ItemCommandsContext.Provider>

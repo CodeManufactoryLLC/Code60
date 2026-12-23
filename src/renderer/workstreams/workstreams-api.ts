@@ -185,3 +185,32 @@ export function useWorkstreams(
     refresh: load,
   };
 }
+
+/**
+ * The GitHub repository of a known project as `owner/name`, read once for each project asked
+ * about. Undefined while it is not asked for, not read yet, or GitHub does not give one.
+ */
+export function useRepository(
+  client: Pick<ApplicationClient, "githubProjects">,
+  wanted: { projectId: string; databaseEpoch: number } | undefined,
+): string | undefined {
+  const [found, setFound] = useState<{ key: string; repository: string }>();
+  const key = wanted ? JSON.stringify(wanted) : "";
+  useEffect(() => {
+    if (!key || !client.githubProjects) return;
+    let live = true;
+    const { projectId, databaseEpoch } = JSON.parse(key) as NonNullable<typeof wanted>;
+    void client
+      .githubProjects({ projectIds: [projectId], databaseEpoch })
+      .then(({ projects }) => {
+        const repository = projects[0]?.repository;
+        if (live && repository)
+          setFound({ key, repository: `${repository.owner}/${repository.name}` });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [client, key]);
+  return found?.key === key ? found.repository : undefined;
+}
