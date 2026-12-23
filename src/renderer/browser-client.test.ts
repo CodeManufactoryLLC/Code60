@@ -264,3 +264,40 @@ describe("a window another window took control from", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("the event stream", () => {
+  it("cancels the old reader when a malformed frame ends an attempt", async () => {
+    const cancelled = vi.fn();
+    vi.stubGlobal("window", {});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string) => {
+        if (path === "/api/events")
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                // The connection stays open after the bad frame until the reader cancels it.
+                controller.enqueue(new TextEncoder().encode("data: {not json\n\n"));
+              },
+              cancel: cancelled,
+            }),
+            { status: 200 },
+          );
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }),
+    );
+    const frames: string[] = [];
+    const client = createBrowserClient(
+      { token: "a".repeat(64), controlling: true, generation: 1, version: "test" },
+      (frame) => frames.push(frame.event),
+      async () => false,
+    );
+    try {
+      await vi.waitFor(() => expect(frames).toContain("disconnected"));
+      await vi.waitFor(() => expect(cancelled).toHaveBeenCalledTimes(1));
+    } finally {
+      client.stop();
+      vi.unstubAllGlobals();
+    }
+  });
+});
