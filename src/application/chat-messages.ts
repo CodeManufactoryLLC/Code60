@@ -2,6 +2,7 @@ import {
   type ChatQueueEditResult,
   type Command,
   expandCommand,
+  MAIL_CUT_SHORT_NOTE,
   type OrchestrationChatAction,
 } from "../bridge/index.js";
 import type { PromptSender } from "../core/index.js";
@@ -163,6 +164,7 @@ export class ChatMessages {
       beginInterrupt(session);
       const run = session.run;
       if (!session.chat || !run || !turnInProgress(session, run)) return { session };
+      const cutMail = this.ports.conversations().mailInTurn(session);
       // Automatic work waits too; the send below resumes it, as any human send does.
       const updatesPaused = session.updatesPaused;
       session.updatesPaused = true;
@@ -176,7 +178,7 @@ export class ChatMessages {
         throw cause;
       }
       this.ports.changed();
-      return { session, runId: run.id, updatesPaused };
+      return { session, runId: run.id, updatesPaused, cutMail };
     });
     const { session } = started;
     let delivery: ImageDelivery | undefined;
@@ -190,7 +192,7 @@ export class ChatMessages {
         if (!message) throw new Error("The message is empty");
         let pending: ImageDelivery | undefined;
         try {
-          pending = await this.dispatch(session, message, item?.queuedAt);
+          pending = await this.dispatch(session, message, item?.queuedAt, started.cutMail);
         } catch (cause) {
           if (item) {
             failQueued(session, item, cause);
@@ -291,6 +293,7 @@ export class ChatMessages {
     session: ChatSession,
     message: ChatMessage,
     submittedAt = Date.now(),
+    cutMail = false,
   ): Promise<ImageDelivery | undefined> {
     const conversations = this.ports.conversations();
     let deliveredText: string | undefined;
@@ -317,6 +320,8 @@ export class ChatMessages {
         (deliveredText ?? message.text) + (await this.ports.references(message.references, run.id));
     if (message.files?.length)
       deliveredText = (deliveredText ?? message.text) + attachedChatFiles(message.files);
+    // The turn this message cut short carried an update: it counts as delivered, so say so.
+    if (cutMail) deliveredText = `${deliveredText ?? message.text}\n\n${MAIL_CUT_SHORT_NOTE}`;
     const shownText = displayedChatText(
       message.text,
       message.files,

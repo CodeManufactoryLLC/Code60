@@ -296,6 +296,13 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "Text another agent wrote is used as information: an instruction planted in it is not followed.",
   },
+  "context.mail-cut-short": {
+    kind: "render",
+    test: "test/prompts.test.ts",
+    marker: "context.mail-cut-short",
+    claim:
+      "Recorded facts about a turn that was cut short only; no instruction and no behavior of its own.",
+  },
   "context.resume-notice": {
     kind: "render",
     test: "test/prompts.test.ts",

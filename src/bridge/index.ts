@@ -238,6 +238,7 @@ export {
   isCommsTool,
   isMailAddress,
   isSignInRequired,
+  MAIL_CUT_SHORT_NOTE,
   MAILBOX_LIMITS,
   MAILBOX_STORE_FORMAT,
   type MailAddress,

@@ -1085,6 +1085,18 @@ export class ConversationCoordinator {
     return !!run && run.status === "idle" && !run.stopping && !run.modeChanging;
   }
 
+  /** Whether the chat's current turn carries mail: a message that cuts it short says so. */
+  mailInTurn(session: ChatSession): boolean {
+    try {
+      return !!this.deps
+        .mail?.()
+        ?.open(session)
+        .some((row) => row.state === "in_turn");
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Gives the chat one batch of its mail as an automatic turn, through `send`, which resolves
    * whether the turn started. `ended` settles only when that turn is over, so the mailbox marks

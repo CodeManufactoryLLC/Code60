@@ -23,15 +23,16 @@ import {
 /**
  * The delivery scheduler of the conversation mailboxes: one per backend process. It sends a
  * mailbox's waiting mail as one batch at its receiver's next free turn, marks it delivered only
- * when that turn ends, sends mail of a turn that was cut short again with no try counted, tries a
- * failed delivery again with a growing wait, and when the tries are
+ * when that turn ends or is cut short by a person, tries a failed delivery again with a growing
+ * wait, and when the tries are
  * spent passes the message along the escalation chain, one step at a time, until it reaches the
  * person's Inbox. The store keeps the rows right; this file decides when to call what.
  */
 
 /**
- * How a turn that carried mail ended. `interrupted` is a turn a person or a shutdown cut short: the
- * receiver had its mail, so nothing about the delivery failed.
+ * How a turn that carried mail ended. `interrupted` is a turn a person cut short with a message
+ * or a Stop: the receiver had its mail and keeps it in its conversation, so it is delivered and
+ * never sent again.
  */
 export type MailTurnEnd = "ended" | "interrupted" | { failed: string };
 
@@ -138,6 +139,7 @@ export class Mailbox {
   /** Conversations that ended in this process: their mail is passed on, never sent. */
   private readonly ended = new Set<MailAddress>();
   private stopped = false;
+  private windingDown = false;
 
   constructor(
     private readonly store: MailboxStore,
@@ -261,6 +263,11 @@ export class Mailbox {
     }
   }
 
+  /** Code60 began to shut down: a turn it cuts short from now on did not deliver its mail. */
+  shuttingDown(): void {
+    this.windingDown = true;
+  }
+
   /** Stops timers and new deliveries. Mail in a turn stays `in_turn` and is recovered at start. */
   close(): void {
     this.stopped = true;
@@ -325,17 +332,16 @@ export class Mailbox {
       }
       this.ports.changed(address);
       const outcome = await this.send(receiver, renderMailBatch(batch.rows));
-      // Stopped during the turn: the rows stay in it and are sent again, as repeats, after start.
-      if (this.stopped) return;
+      // Stopped during the turn, or cut short by the shutdown: the rows stay in it and are sent
+      // again, as repeats, after start. Nobody is there to tell the agent to carry on.
+      if (this.stopped || (this.windingDown && outcome === "interrupted")) return;
       if (outcome === "held") {
         // Held back by the receiver: it kicks the mailbox again once it lets the mail go.
         this.store.releaseBatch(batch.id);
         this.ports.changed(address);
         return;
       }
-      if (outcome === "ended") {
-        this.store.markDelivered(batch.id);
-      } else if (outcome === "interrupted") this.store.interruptBatch(batch.id);
+      if (outcome === "ended" || outcome === "interrupted") this.store.markDelivered(batch.id);
       else this.store.returnBatch(batch.id, outcome.failed);
       this.ports.changed(address);
     }

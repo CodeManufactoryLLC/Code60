@@ -56,7 +56,7 @@ A post is refused when its receiver has no mailbox here, its text is longer than
 2. A receiver in a turn is left alone. Waiting mail is never sent into a running turn, and a busy receiver counts no try.
 3. A free receiver gets up to 20 waiting messages, oldest first, as one automatic turn (`mailbox.batch` prompt, labelled "Mail from" with the senders).
 4. The rows are `in_turn` until that turn ends, and only then `delivered`.
-5. A turn that a person or a shutdown cut short returns the rows to `waiting` after 5 seconds, marked `(repeat)`, with no try counted: the agent had its mail, so nothing about the delivery failed.
+5. A turn that a person cut short, with a message or with Stop, marks the rows `delivered` like a turn that ended: the agent has the mail in its conversation, so it is never sent again. A message that cut the turn short carries a note for the agent only (`context.mail-cut-short`) that says so. A turn the shutdown cut short leaves its rows `in_turn` for item 8.
 6. A turn that fails, a turn that does not start, or a receiver that cannot be reached returns the rows to `waiting` with one try recorded and its reason. A receiver that holds a batch back before its turn starts (Relay's own mail under a Stop) returns it with no try; a receiver that picks its batches (`MailReceiver.pick`) may also name which rows an unreachable try counts for.
 7. Tries are spaced 5 seconds apart at first, then twice as long each time, at most 5 minutes. After 6 tries the message is passed on (section 4).
 8. At a start, rows a turn was carrying when Code60 stopped wait again, and their next delivery is marked `(repeat)`. Delivery is therefore at least once.

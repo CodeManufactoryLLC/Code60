@@ -9,6 +9,7 @@ import {
   GLOBAL_RULES_LIMIT,
   GLOBAL_RULES_TEMPLATE,
   INTERNAL_PROMPT_IDS,
+  MAIL_CUT_SHORT_NOTE,
   OPERATING_CONTRACT_CLAUSE_IDS,
   operatingContractClausePromptId,
   PROMPT_CATALOG,
@@ -34,12 +35,12 @@ import {
 describe("prompt catalog and canonical IDs", () => {
   it("gives every internal prompt and contract clause a unique, user-readable dotted ID", () => {
     expect(PROMPT_IDS).toHaveLength(9);
-    expect(READONLY_PROMPT_IDS).toHaveLength(50);
-    expect(INTERNAL_PROMPT_IDS).toHaveLength(59);
-    expect(PROMPT_CATALOG).toHaveLength(59);
+    expect(READONLY_PROMPT_IDS).toHaveLength(51);
+    expect(INTERNAL_PROMPT_IDS).toHaveLength(60);
+    expect(PROMPT_CATALOG).toHaveLength(60);
 
     const unique = new Set<string>(INTERNAL_PROMPT_IDS);
-    expect(unique.size).toBe(59);
+    expect(unique.size).toBe(60);
 
     for (const id of INTERNAL_PROMPT_IDS) {
       expect(id).toMatch(PROMPT_ID_PATTERN);
@@ -82,6 +83,15 @@ describe("resume notice", () => {
     expect(entry.builtInText).toBe(renderCodeModeToolText());
     for (const tool of CODE_MODE_TOOL_DEFINITIONS)
       expect(entry.builtInText).toContain(`${tool.name}: ${tool.description}`);
+  });
+
+  it("renders context.mail-cut-short exactly as the catalog shows it", () => {
+    const entry = findPromptCatalogEntry("context.mail-cut-short");
+    if (entry?.editable !== false) throw new Error("context.mail-cut-short must be read-only");
+    expect(entry.builtInText).toBe(MAIL_CUT_SHORT_NOTE);
+    expect(MAIL_CUT_SHORT_NOTE).toBe(
+      "--- Note from Code60 ---\nThis message cut short your turn about an update Code60 sent you. That update is above in this conversation and will not be sent again.",
+    );
   });
 
   it("renders context.resume-notice exactly as the catalog shows it", () => {

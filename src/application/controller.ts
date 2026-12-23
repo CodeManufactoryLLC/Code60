@@ -2112,6 +2112,7 @@ export class ApplicationHost {
   private async shutdownOwners(force: boolean): Promise<void> {
     this.closing = true;
     this.forceClosing ||= force;
+    this.mailbox.shuttingDown();
     this.poller.stop();
     const owners = this.projectHost.all();
     const preliminary = await Promise.allSettled([

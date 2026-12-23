@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { QueuedMessage } from "../bridge/index.js";
+import { MAIL_CUT_SHORT_NOTE, type QueuedMessage } from "../bridge/index.js";
 import type { Orchestrator, RunView } from "../core/index.js";
 import type { ChatCheckpoints } from "./chat-checkpoints.js";
 import { ChatMessages, holdQueue, queueView, restoreQueue } from "./chat-messages.js";
@@ -201,6 +201,33 @@ describe("chat message queue", () => {
     expect(deliver).not.toHaveBeenCalled();
     coordinator.stop();
     vi.useRealTimers();
+  });
+
+  it("tells the agent when Send now cut short a turn about an update, and only then", async () => {
+    for (const carried of [true, false]) {
+      const h = harness();
+      h.session.queue = [];
+      h.run.status = "running";
+      h.session.chat = {
+        runs: () => [h.run],
+        cancelTurn: () => {
+          h.run.status = "idle";
+        },
+        onEvent: () => () => {},
+      } as unknown as Orchestrator;
+      h.session.checkpoints = {
+        begin: async () => "checkpoint",
+        abandon: async () => {},
+        rewound: false,
+      } as unknown as ChatCheckpoints;
+      vi.spyOn(h.coordinator, "mailInTurn").mockReturnValue(carried);
+      const send = vi.spyOn(h.coordinator, "send").mockResolvedValue(true);
+      await h.messages.interrupt("chat", undefined, { type: "send", id: "chat", text: "Wait" });
+      const [, shown, , delivered] = send.mock.calls[0] ?? [];
+      expect(shown).toBe("Wait");
+      // The person's transcript shows their own words; only the agent gets the note.
+      expect(delivered).toBe(carried ? `Wait\n\n${MAIL_CUT_SHORT_NOTE}` : undefined);
+    }
   });
 
   it("lets a held queue wait without blocking the chat's mail", () => {

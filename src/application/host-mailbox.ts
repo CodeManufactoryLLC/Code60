@@ -191,6 +191,11 @@ export class HostMailbox {
     return this.service?.closed(address) ?? Promise.resolve();
   }
 
+  /** Code60 began to shut down: mail of a turn it cuts short is sent again after the start. */
+  shuttingDown(): void {
+    this.service?.shuttingDown();
+  }
+
   close(): void {
     this.service?.close();
     this.service = undefined;
