@@ -28,6 +28,7 @@ function harness() {
   const exclusive = vi.fn((operation: () => Promise<unknown>) => operation());
   const messages = new ChatMessages({
     exclusive: exclusive as <T>(operation: () => Promise<T>) => Promise<T>,
+    settleImage: (_, operation) => operation(),
     conversations: () => coordinator,
     session: () => session,
     command: () => undefined,

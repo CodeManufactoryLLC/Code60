@@ -139,6 +139,13 @@ export const operationRequestSchema = z.strictObject({
   operation: z.string().min(1).max(80),
   value: z.unknown().optional(),
 });
+/** Asks how an earlier operation request ended, after its response was lost. */
+export const operationReceiptRequestSchema = z.strictObject({ id: z.uuid() });
+export type OperationReceiptAnswer =
+  | { status: "done"; result: unknown }
+  | { status: "failed"; error: string }
+  | { status: "missing" }
+  | { status: "busy" };
 export const interactionAnswerSchema = z.strictObject({
   id: z.uuid(),
   accepted: z.boolean(),

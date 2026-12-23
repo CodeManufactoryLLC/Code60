@@ -1076,6 +1076,8 @@ export class ApplicationHost {
       changeHarnessMode: (id, change, chat) => this.runs.changeHarnessMode(id, change, chat),
       saveModelDefault: (id, chat) => this.runs.saveModelDefault(id, chat),
       exclusive: (operation) => this.exclusive(operation),
+      // Shutdown waits for these, so an unaccepted image's rollback is saved before exit.
+      settleImage: (operation) => this.exclusive(operation, true),
       changed: (projectId) => (projectId === undefined ? this.changed() : this.changed(projectId)),
     });
     this.poller = new ScopedPoller(
@@ -1336,10 +1338,10 @@ export class ApplicationHost {
    * Serializes an operation with every other action. It keeps its caller's project scope and
    * adds none: outside a scope the operation may not read project state.
    */
-  private exclusive<T>(operation: () => Promise<T>): Promise<T> {
+  private exclusive<T>(operation: () => Promise<T>, duringShutdown = false): Promise<T> {
     const owner = this.projectHost.scope;
     return this.queueAction(() => {
-      if (this.closing) throw new Error("The app is stopping");
+      if (this.closing && !duringShutdown) throw new Error("The app is stopping");
       if (!owner) return operation();
       this.projectHost.assertCurrent(owner);
       return this.projectHost.run(owner, operation);
@@ -2114,6 +2116,13 @@ export class ApplicationHost {
     this.forceClosing ||= force;
     this.poller.stop();
     const owners = this.projectHost.all();
+    const pendingImages = () =>
+      owners.flatMap((owner) =>
+        owner.state.conversations.sessions.flatMap((session) =>
+          session.imageDelivery ? [session.imageDelivery.settled] : [],
+        ),
+      );
+    const images = pendingImages();
     const preliminary = await Promise.allSettled([
       ...owners.map((owner) =>
         this.projectHost.run(owner, () => this.stopProject(this.forceClosing)),
@@ -2124,6 +2133,8 @@ export class ApplicationHost {
       this.runs.cancelDiffReads(),
     ]);
     await this.queue;
+    // A send already in the queue may have started a provider during the first stop.
+    images.push(...pendingImages());
     const final = await Promise.allSettled([
       ...owners.map((owner) =>
         this.projectHost.run(owner, () => this.stopProject(this.forceClosing)),
@@ -2134,6 +2145,10 @@ export class ApplicationHost {
       throw new Error(
         "Some agents could not be stopped. Their owners were retained for forced cleanup.",
       );
+    // Providers are stopped, so every receipt has settled; wait for its rollback to be saved.
+    const settled = await Promise.allSettled(images);
+    if (settled.some((result) => result.status === "rejected"))
+      throw new Error("Some project image deliveries could not be saved.");
     for (const owner of owners) {
       this.projectHost.run(owner, () => this.detach());
       owner.state.conversations.stop();

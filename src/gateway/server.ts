@@ -58,6 +58,8 @@ import {
   type MissionControlEventSink,
   OPERATIONS,
   type OperationHandlers,
+  type OperationReceiptAnswer,
+  operationReceiptRequestSchema,
   operationRequestSchema,
   pairingPolicySchema,
   pairingRequestSchema,
@@ -1487,6 +1489,24 @@ export async function startGateway(options: GatewayOptions = {}) {
               response,
               await interactions.choices(owner, chooserRequestSchema.parse(await body(request))),
             );
+            return;
+          }
+          if (path === "/api/operation-receipt") {
+            // Reconciles a lost response by request ID. It never runs an operation.
+            const { id } = operationReceiptRequestSchema.parse(await body(request));
+            const found = receipts.lookup(`${owner}:${id}`);
+            let answer: OperationReceiptAnswer;
+            if (!found) answer = { status: "busy" };
+            else if ("missing" in found) answer = { status: "missing" };
+            else
+              answer = await found.result.then(
+                (result) => ({ status: "done" as const, result }),
+                (error: unknown) => ({
+                  status: "failed" as const,
+                  error: publicErrorMessage(error),
+                }),
+              );
+            respond(response, answer);
             return;
           }
           if (path !== "/api/operation") {

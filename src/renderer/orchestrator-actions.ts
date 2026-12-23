@@ -4,7 +4,7 @@ import type {
   OrchestrationChatAction,
   OrchestrationChatResult,
 } from "../bridge/index.js";
-import { errorMessage } from "./error-message.js";
+import { errorMessage, UnknownOutcomeError } from "./error-message.js";
 import { ScopeLifetime } from "./scope-lifetime.js";
 
 interface State {
@@ -45,9 +45,18 @@ export class OrchestratorActions extends ScopeLifetime {
     request: OrchestrationChatAction,
     receive?: (result: NonNullable<OrchestrationChatResult>) => void,
     queuedImage = false,
-  ): Promise<boolean> => {
+  ): Promise<boolean> => (await this.outcome(request, receive, queuedImage)) === "accepted";
+  /**
+   * Like `action`, but tells a refusal from an outcome that could not be confirmed, which must
+   * neither restore a draft for resending nor drop what the request carried.
+   */
+  outcome = async (
+    request: OrchestrationChatAction,
+    receive?: (result: NonNullable<OrchestrationChatResult>) => void,
+    queuedImage = false,
+  ): Promise<"accepted" | "refused" | "unknown"> => {
     const current = this.capture();
-    if (!this.enabled || !current() || this.state.pending !== null) return false;
+    if (!this.enabled || !current() || this.state.pending !== null) return "refused";
     // Image receipts can take a whole turn. Leave Stop and subsequent messages
     // available, including when the image came from the queue.
     const detached =
@@ -57,10 +66,10 @@ export class OrchestratorActions extends ScopeLifetime {
     try {
       const result = await this.api.orchestrationChatAction(request);
       if (current() && result) receive?.(result);
-      return current();
+      return current() ? "accepted" : "refused";
     } catch (cause) {
       if (current()) this.setError(errorMessage(cause));
-      return false;
+      return cause instanceof UnknownOutcomeError ? "unknown" : "refused";
     } finally {
       if (!detached && current()) this.publish({ ...this.state, pending: null });
     }
@@ -84,5 +93,5 @@ export function useOrchestratorActions(
     return () => owner.dispose();
   }, [owner]);
   const state = useSyncExternalStore(owner.subscribe, owner.snapshot, owner.snapshot);
-  return { ...state, action: owner.action, setError: owner.setError };
+  return { ...state, action: owner.action, outcome: owner.outcome, setError: owner.setError };
 }

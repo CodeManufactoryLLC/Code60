@@ -25,6 +25,7 @@ import {
   openProject,
 } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
+import { CHAT_RECONCILE_BUDGET_MS } from "./support/budgets.js";
 import {
   fakeGithub,
   fakeKeychain,
@@ -2973,6 +2974,192 @@ test("browser: unsupported agents keep image drafts and oversized screenshots di
     await composer.press("Enter");
     await expect(chat.locator(".event.prompt")).toHaveCount(1);
     await expect(chat.locator(".event.prompt")).toContainText("Attached files: diagram.svg");
+  } finally {
+    await fixture.close();
+  }
+});
+
+async function samplePng() {
+  const { default: sharp } = await import("sharp");
+  return sharp({ create: { width: 8, height: 8, channels: 3, background: "blue" } })
+    .png()
+    .toBuffer();
+}
+
+/** Holds every image decode until `window.releaseDecode()` runs. */
+async function holdImageDecoding(page: Page) {
+  await page.evaluate(() => {
+    const decode = window.createImageBitmap.bind(window);
+    const held: (() => void)[] = [];
+    const scope = window as unknown as { releaseDecode(): void };
+    scope.releaseDecode = () => {
+      for (const release of held.splice(0)) release();
+    };
+    window.createImageBitmap = ((...args: Parameters<typeof createImageBitmap>) =>
+      new Promise<void>((resolve) => held.push(resolve)).then(() =>
+        decode(...args),
+      )) as typeof createImageBitmap;
+  });
+}
+
+/** Lets the backend run matching chat actions, then drops their responses. */
+async function dropChatReplies(page: Page, matches: (body: string) => boolean) {
+  let dropped = 0;
+  await page.route("**/api/operation", async (route) => {
+    const body = route.request().postData() ?? "";
+    if (!body.includes('"orchestration-chat"') || !matches(body)) return route.continue();
+    await route.fetch();
+    dropped++;
+    await route.abort("connectionreset");
+  });
+  return () => dropped;
+}
+
+test("browser: a screenshot pasted in Ask and still decoding never joins a message sent from Chats", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser, ["--session-info", "--images"], false);
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    const png = await samplePng();
+    await holdImageDecoding(page);
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    const ask = page.getByRole("complementary", { name: "Ask", exact: true });
+    const askComposer = ask.getByRole("textbox", { name: "Message", exact: true });
+    await askComposer.fill("Caption for the screenshot");
+    expect(
+      await askComposer.evaluate((el, content) => {
+        const transfer = new DataTransfer();
+        transfer.items.add(
+          new File([Uint8Array.from(atob(content), (c) => c.charCodeAt(0))], "screen.png", {
+            type: "image/png",
+          }),
+        );
+        return el.dispatchEvent(
+          new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: transfer }),
+        );
+      }, png.toString("base64")),
+    ).toBe(false);
+    await ask.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(ask).toBeHidden();
+    const chat = page.locator(".orchestration-chat-page:visible");
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
+    await expect(composer).toHaveValue("Caption for the screenshot");
+    // The shared draft is still reading the screenshot, so Chats cannot send the caption alone.
+    await expect(chat.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+    await composer.press("Enter");
+    await page.evaluate(() => (window as unknown as { releaseDecode(): void }).releaseDecode());
+    const preview = chat.getByRole("img", { name: "Preview of screen.png" });
+    await expect(preview).toBeVisible();
+    await expect(chat.locator(".event.prompt")).toHaveCount(0);
+    await expect(composer).toHaveValue("Caption for the screenshot");
+    await composer.press("Enter");
+    await expect(chat).toContainText(`Received 1 image(s): image/png ${png.length} bytes.`);
+    await expect(chat.locator(".event.prompt")).toHaveCount(1);
+    await expect(preview).toHaveCount(0);
+    await expect(composer).toHaveValue("");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: a lost reply to a queue edit still returns the queued screenshot to the draft", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser, ["--session-info", "--images"], false);
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    const chat = page.locator(".orchestration-chat-page:visible");
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
+    const png = await samplePng();
+    const repo = join(fixture.directory, "sample");
+    await mkdir(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    await writeFile(join(repo, "notes.txt"), "sample");
+    execFileSync("git", ["add", "."], { cwd: repo });
+    commitFixture(repo);
+    await openProject(page, fixture.directory, "sample");
+    // The opening message starts the session; only later sends return while their turn runs.
+    await composer.fill(JSON.stringify([{ message: "Session open" }]));
+    await composer.press("Enter");
+    await expect(chat.locator(".chat-row[data-kind=reply]")).toContainText(["Session open"]);
+    await composer.fill(
+      JSON.stringify([{ message: "Ready for the queue" }, { hang: "cancellable" }]),
+    );
+    await composer.press("Enter");
+    await expect(chat).toContainText("Ready for the queue");
+    await chat
+      .locator('input[type="file"]')
+      .setInputFiles({ name: "screen.png", mimeType: "image/png", buffer: png });
+    const preview = chat.getByRole("img", { name: "Preview of screen.png" });
+    await expect(preview).toBeVisible();
+    await composer.fill("Queued caption");
+    await chat.getByRole("button", { name: "Queue", exact: true }).click();
+    await expect(chat.locator(".queued-message")).toContainText("Queued caption");
+    await expect(preview).toHaveCount(0);
+    const dropped = await dropChatReplies(page, (body) => body.includes('"edit-queued"'));
+    await chat.getByRole("button", { name: "Edit queued message 1" }).click();
+    await expect.poll(dropped).toBe(1);
+    await expect(preview).toBeVisible();
+    await expect(composer).toHaveValue("Queued caption");
+    await expect(chat.locator(".queued-message")).toHaveCount(0);
+    await expect(chat).not.toContainText("Connection lost");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: an image send whose reply is lost is never restored for an easy resend", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser, ["--session-info", "--images"], false);
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    const chat = page.locator(".orchestration-chat-page:visible");
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
+    const png = await samplePng();
+    const preview = chat.getByRole("img", { name: "Preview of screen.png" });
+    const received = chat.getByText(`Received 1 image(s): image/png ${png.length} bytes.`);
+    const sendImage = async (caption: string) => {
+      await chat
+        .locator('input[type="file"]')
+        .setInputFiles({ name: "screen.png", mimeType: "image/png", buffer: png });
+      await expect(preview).toBeVisible();
+      await composer.fill(caption);
+      await composer.press("Enter");
+    };
+    const dropped = await dropChatReplies(
+      page,
+      (body) => body.includes('"type":"send"') && body.includes('"images"'),
+    );
+    // The backend still holds the receipt, so the accepted send is reconciled as delivered.
+    await sendImage("First screenshot");
+    await expect(received).toHaveCount(1);
+    await expect.poll(dropped).toBe(1);
+    await expect(chat.locator(".event.prompt")).toHaveCount(1);
+    await expect(preview).toHaveCount(0);
+    await expect(composer).toHaveValue("");
+    await expect(chat.getByRole("button", { name: "Restore draft" })).toHaveCount(0);
+    await expect(chat).not.toContainText("Connection lost");
+    // With the backend unreachable for the lookup too, the outcome stays unknown: the screenshot
+    // is offered for a checked recovery, never put back in the draft as if refused.
+    await page.route("**/api/operation-receipt", (route) => route.abort("connectionreset"));
+    await sendImage("Second screenshot");
+    await expect.poll(dropped).toBe(2);
+    await expect(received).toHaveCount(2);
+    await expect(chat).toContainText("Connection lost before Code60 confirmed this action.", {
+      timeout: CHAT_RECONCILE_BUDGET_MS,
+    });
+    await expect(chat).toContainText("Check delivery before retrying screen.png");
+    await expect(preview).toHaveCount(0);
+    await expect(composer).toHaveValue("");
+    await expect(chat.locator(".event.prompt")).toHaveCount(2);
+    await chat.getByRole("button", { name: "Restore draft" }).click();
+    await expect(preview).toBeVisible();
+    await expect(composer).toHaveValue("Second screenshot");
   } finally {
     await fixture.close();
   }

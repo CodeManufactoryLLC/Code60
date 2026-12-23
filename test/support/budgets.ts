@@ -34,3 +34,8 @@ export const NAVIGATION_JOURNEY_BUDGET_MS = 15 * 60_000;
  * the measured times are recorded as test annotations.
  */
 export const FILE_TREE_LARGE_FOLDER_BUDGET_MS = 5_000;
+/**
+ * A chat action whose reply was lost, until the page gives up asking the backend how it ended
+ * (about 8 s of lookups in `reconciledOperationRequest`) and reports the outcome as unknown.
+ */
+export const CHAT_RECONCILE_BUDGET_MS = 20_000;
