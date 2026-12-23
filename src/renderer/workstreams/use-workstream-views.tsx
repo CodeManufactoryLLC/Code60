@@ -40,6 +40,8 @@ interface Context {
   runs: readonly DesktopRun[];
   workerId: string | undefined;
   navigation: NavigationActions;
+  /** Goes up at every open of a conversation, wherever it starts; each one ends Home. */
+  conversationOpens: number;
   /** The Chats page is on screen. */
   shown: boolean;
   /** Adds, edits, archives and restores assistants. */
@@ -57,8 +59,6 @@ export interface WorkstreamParts {
   questions: ReactNode;
   /** Workstream Home, shown in the chat's place; null while a chat is shown. */
   home: ReactNode;
-  /** Navigation that also leaves Home, for the rest of the Chats page. */
-  navigation: NavigationActions;
   /** The task or file open beside the shown chat. */
   panel: ReactNode;
   dialog: ReactNode;
@@ -69,7 +69,8 @@ export function useWorkstreamViews({
   snapshot,
   runs,
   workerId,
-  navigation: pageNavigation,
+  navigation,
+  conversationOpens,
   shown,
   assistants,
   onOpenProject,
@@ -98,14 +99,17 @@ export function useWorkstreamViews({
   const [unsent, setUnsent] = useState<{ id: string; message: string; error: string }>();
   const shownId = workerId ?? (snapshot && conversationId(snapshot.chat));
   const shownAssistant = workerId ? undefined : snapshot?.chat.customAgentId;
-  // The workstream whose Home takes the chat's place, with the conversation it was opened over.
-  // Home ends when another conversation is shown, however the person got there.
-  const [home, setHome] = useState<{ id: string; over: string }>();
+  // The workstream whose Home takes the chat's place, with the conversation it was opened over
+  // and the count of opens then. Any open of a conversation since ends it, also of that same
+  // one, and so does another conversation being shown; it is then forgotten, so it never comes
+  // back by itself.
+  const [home, setHome] = useState<{ id: string; over: string; opens: number }>();
   const over = JSON.stringify([shownAssistant, shownId]);
-  const homeView =
-    home?.over === over
-      ? views?.find(({ summary }) => summary.id === home.id && !summary.archived)
-      : undefined;
+  const homeStands = home?.over === over && home.opens === conversationOpens;
+  if (home && !homeStands) setHome(undefined);
+  const homeView = homeStands
+    ? views?.find(({ summary }) => summary.id === home.id && !summary.archived)
+    : undefined;
   const view =
     homeView ??
     views?.find(
@@ -119,20 +123,6 @@ export function useWorkstreamViews({
   const ownerShown =
     !homeView && !workerId && !assistant && snapshot?.chat.workstream?.id === view?.summary.id;
   const headed = !!assistant || !!(view && ownerShown && !view.summary.archived);
-  // Opening a conversation leaves Home, also when that conversation is the one under it.
-  const navigation: NavigationActions = {
-    ...pageNavigation,
-    open: async (...request) => {
-      const opened = await pageNavigation.open(...request);
-      if (opened) setHome(undefined);
-      return opened;
-    },
-    chatAction: async (...request) => {
-      const done = await pageNavigation.chatAction(...request);
-      setHome(undefined);
-      return done;
-    },
-  };
   const openItem = item && view?.summary.id === item.workstreamId ? item : undefined;
 
   /** The folder's runtime, loaded first when no window has it open. */
@@ -388,7 +378,7 @@ export function useWorkstreamViews({
           }}
           onOpen={(id) => {
             setItem(undefined);
-            setHome({ id, over });
+            setHome({ id, over, opens: conversationOpens });
           }}
           onReopen={(id) => {
             const target = find(id);
@@ -414,7 +404,6 @@ export function useWorkstreamViews({
         />
       ) : null,
     timerTarget: headed ? timerTarget : undefined,
-    navigation,
     header: assistant ? (
       <AssistantHeader
         timers={setTimerTarget}

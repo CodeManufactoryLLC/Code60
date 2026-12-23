@@ -394,14 +394,30 @@ function page(
     request.type === "new" ? { type: "chat-opened", id: "chat" } : undefined,
   );
   const openProject = vi.fn(async () => "loaded-now");
+  // As in the app: every conversation that is shown is counted, whoever opened it, and the
+  // count is what tells Workstream Home to step aside.
+  const app = { opens: 0, chat: undefined as object | undefined };
   const navigation = {
     pending: false,
-    open: vi.fn(async () => true),
-    chatAction: vi.fn(async () => undefined),
+    open: vi.fn(async (_target: unknown) => true),
+    chatAction: vi.fn(async (_request: unknown) => undefined),
+  };
+  const counted = {
+    pending: false,
+    open: async (target: unknown) => {
+      const opened = await navigation.open(target);
+      if (opened) app.opens++;
+      return opened;
+    },
+    chatAction: async (request: unknown) => {
+      const done = await navigation.chatAction(request);
+      app.opens++;
+      return done;
+    },
   };
   const notify = vi.fn();
   const loaded = options.loaded !== false;
-  const snapshot = {
+  const base = {
     database: "/db",
     databaseEpoch: 3,
     projectId: "live",
@@ -411,7 +427,7 @@ function page(
     chats: options.shownOwner === false ? [] : [owner],
     chat: options.chat ?? (options.shownOwner === false ? { id: "other" } : owner),
     customAgents: options.customAgents ?? [],
-  } as unknown as ShownSnapshot;
+  };
   const githubProjects = vi.fn(async () => ({
     databaseEpoch: 3,
     projects: [{ repository: { owner: "acme", name: "shop" } }],
@@ -427,10 +443,11 @@ function page(
     shown(() =>
       useWorkstreamViews({
         api: client,
-        snapshot,
+        snapshot: (app.chat ? { ...base, chat: app.chat } : base) as unknown as ShownSnapshot,
         runs: [],
         workerId: undefined,
-        navigation: navigation as unknown as NavigationActions,
+        navigation: counted as unknown as NavigationActions,
+        conversationOpens: app.opens,
         shown: true,
         assistants: options.assistants,
         onOpenProject: vi.fn(),
@@ -439,7 +456,17 @@ function page(
     );
   const calls = (method: string) =>
     pluginCall.mock.calls.filter(([, name]) => name === method).map(([, , input]) => input);
-  return { show, calls, pluginCall, chatAction, openProject, navigation, notify, githubProjects };
+  return {
+    ...{ show, calls, pluginCall, chatAction, openProject, navigation, notify, githubProjects },
+    /** What the rest of the app does: its own navigation, and the conversation it shows. */
+    app: {
+      ...counted,
+      show(chat: object | undefined) {
+        app.chat = chat;
+      },
+      owner,
+    },
+  };
 }
 const tree = (parts: { tree(query: string): unknown }) => parts.tree("") as Node;
 const part = (parts: { header: unknown }, type: unknown) => {
@@ -702,9 +729,9 @@ describe("Workstream Home", () => {
     expect(navigation.open).not.toHaveBeenCalled();
   });
 
-  it("shows what waits on the person, and ends when another conversation is opened", async () => {
+  it("shows what waits on the person", async () => {
     const question = { id: "q", question: "Right?", askedAt: "" };
-    const { show, navigation } = page([
+    const { show } = page([
       summary({ questions: [question] } as unknown as Partial<WorkstreamSummary>),
     ]);
     call(tree(await show()), "onOpen", "w");
@@ -714,10 +741,56 @@ describe("Workstream Home", () => {
     );
     expect(cards?.props.questions).toEqual([question]);
     expect(viewOf(parts).waiting).toBe(1);
-    // The rest of the Chats page navigates through this, so any chat it opens ends Home.
-    await parts.navigation.open({ kind: "conversation", id: "elsewhere" });
-    expect(navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "elsewhere" });
+  });
+
+  it("ends when an alert, Relay or the Chats button opens the very chat it stands over", async () => {
+    // The Work Owner's chat is under Home. An alert for its question opens that same chat from
+    // outside the Chats page: nothing else changes, and Home must still step aside.
+    const { show, app, navigation } = page([summary()]);
+    call(tree(await show()), "onOpen", "w");
+    expect(homeOf(await show())?.type).toBe(WorkstreamHome);
+    await app.open({ kind: "conversation", id: "owner" });
+    expect(navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "owner" });
+    const parts = await show();
+    expect(parts.home).toBeNull();
+    expect(part(parts, WorkstreamHeader).props.title).toBe("Orders");
+    expect(rowOf(parts)).toEqual({ kind: "workstream", workstreamId: "w" });
+  });
+
+  it("ends when anything in the app opens another conversation", async () => {
+    const { show, app } = page([summary()]);
+    call(tree(await show()), "onOpen", "w");
+    expect(homeOf(await show())?.type).toBe(WorkstreamHome);
+    await app.chatAction({ type: "show", id: "relay" });
+    app.show({ id: "relay", kind: "relay", run: { id: "relay", status: "idle", pending: [] } });
+    const parts = await show();
+    expect(parts.home).toBeNull();
+    expect(rowOf(parts)).toBeUndefined();
+  });
+
+  it("does not come back by itself with the conversation it stood over", async () => {
+    const other = { id: "relay", kind: "relay", run: { id: "relay", status: "idle", pending: [] } };
+    const { show, app } = page([summary()]);
+    call(tree(await show()), "onOpen", "w");
+    expect(homeOf(await show())?.type).toBe(WorkstreamHome);
+    // Another conversation is shown, by a path that counts no open here (a restored view).
+    app.show(other);
     expect((await show()).home).toBeNull();
+    // Back to the Work Owner's chat, as Back does: the chat, not Home.
+    app.show(app.owner);
+    const back = await show();
+    expect(back.home).toBeNull();
+    expect(part(back, WorkstreamHeader).props.title).toBe("Orders");
+  });
+
+  it("stays while a file is open beside it and nothing opens a conversation", async () => {
+    const { show } = page([summary()]);
+    call(tree(await show()), "onOpen", "w");
+    call(tree(await show()), "onItem", { kind: "file", workstreamId: "w", path: "a.md" });
+    const parts = await show();
+    expect((parts.panel as Node).type).toBe(FileViewPanel);
+    expect(homeOf(parts)?.type).toBe(WorkstreamHome);
+    expect(homeOf(await show())?.type).toBe(WorkstreamHome);
   });
 });
 

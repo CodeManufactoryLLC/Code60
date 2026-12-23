@@ -51,6 +51,7 @@ type ChatWorkspaceProps = Pick<
   | "setError"
   | "navigation"
   | "navigationRuns"
+  | "conversationOpens"
 >;
 export function ChatWorkspace({
   api,
@@ -70,6 +71,7 @@ export function ChatWorkspace({
   setError,
   navigation,
   navigationRuns,
+  conversationOpens,
 }: ChatWorkspaceProps) {
   const snapshot = state?.snapshot;
   const selectionPending = navigation.projectPending || navigation.conversationPending;
@@ -82,6 +84,7 @@ export function ChatWorkspace({
     runs: navigationRuns,
     workerId,
     navigation,
+    conversationOpens,
     shown: tabs.active === "chat" && !splash,
     assistants,
     onOpenProject: openProjectFolder,
@@ -266,7 +269,7 @@ export function ChatWorkspace({
         database={database}
         eventsByRun={{ ...transcripts.events, ...state?.chatEventsByRun }}
         busy={busy}
-        navigation={workstreams.navigation}
+        navigation={navigation}
         onOpenProject={openProjectFolder}
         onConnectDatabase={connectDatabase}
         assistants={assistants}

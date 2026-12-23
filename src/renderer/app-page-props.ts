@@ -36,6 +36,8 @@ export interface AppPagesProps {
   settingsSection: SettingsSectionId | null;
   navigation: NavigationActions;
   navigationRuns: readonly DesktopRun[];
+  /** Goes up at every open of a conversation, also of the one already shown. */
+  conversationOpens: number;
   splash: boolean;
   busy: boolean;
   error: string;

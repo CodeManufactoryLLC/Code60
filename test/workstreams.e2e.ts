@@ -97,6 +97,31 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await expect(home).toHaveCount(0);
     await expect(message).toBeVisible();
 
+    // An open from outside the Chats page ends Home too, also of the chat Home stands over.
+    const chats = page.locator("#tab-chat");
+    await chats.click();
+    await expect(page.getByRole("heading", { name: "Orders export", exact: true })).toHaveCount(0);
+    await section.getByText("Orders export", { exact: true }).first().click();
+    await expect(home).toBeVisible();
+    await chats.click();
+    await expect(home).toHaveCount(0);
+    await expect(message).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Orders export", exact: true })).toHaveCount(0);
+
+    // Back and Forward show the conversation they go to, never Home.
+    await section.getByText("Orders export", { exact: true }).first().click();
+    await expect(home).toBeVisible();
+    await row(/^Work Owner/).click();
+    await expect(page.getByRole("heading", { name: "Orders export", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Orders export", exact: true })).toHaveCount(0);
+    await expect(home).toHaveCount(0);
+    await expect(message).toBeVisible();
+    await page.getByRole("button", { name: "Forward", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Orders export", exact: true })).toBeVisible();
+    await expect(home).toHaveCount(0);
+    await expect(message).toBeVisible();
+
     // Its change stays on its own branch.
     await expect
       .poll(() =>
