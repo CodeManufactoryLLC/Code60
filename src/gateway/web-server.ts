@@ -64,6 +64,11 @@ export class WebServerBeta {
   async start(enabled: boolean) {
     this.enabled = enabled;
     if (enabled) await this.serial(() => this.activate()).catch(() => {});
+    // A second start replaces the network timer, and a start that finishes after close() adds
+    // none: either would leave an interval running for the life of the process (#685).
+    clearInterval(this.timer);
+    this.timer = undefined;
+    if (this.closed) return;
     this.timer = setInterval(() => {
       void this.checkNetwork().catch(() => {});
     }, this.options.intervalMs ?? 10_000);

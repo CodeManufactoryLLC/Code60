@@ -146,3 +146,22 @@ it("skips publisher.withdraw() on close when LAN publication was never attempted
   expect(f.publisher.withdraw).not.toHaveBeenCalled();
   expect(f.publisher.close).toHaveBeenCalledOnce();
 });
+it("keeps one network timer across repeated starts and none once closed (#685)", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    const f = fixture();
+    await f.server.start(false);
+    await f.server.start(false);
+    expect(vi.getTimerCount()).toBe(1);
+    await f.server.close();
+    expect(vi.getTimerCount()).toBe(0);
+    // A start still activating when the backend stops must not leave a timer behind.
+    const racing = fixture();
+    const started = racing.server.start(true);
+    const closed = racing.server.close();
+    await Promise.all([started, closed]);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
