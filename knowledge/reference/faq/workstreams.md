@@ -34,11 +34,11 @@ tags:
 A workstream is a lasting body of work in one project, led by one agent, its **Work Owner**. Describe what you want, and the Work Owner agrees the details with you, starts subagents, and brings the changes to pull requests.
 
 - **Create one:** Open **Chats** and choose **Create Workstream**. Pick the project, say what you want to do, and set the limits. Only a person can create or archive one.
-- **What it holds:** Its row in Chat History opens its agents, tasks, pull requests and files.
-- **Home:** Choosing that row shows the workstream's Home in the chat's place. It lists the agents, the open and closed pull requests, and each task with a bar for its finished steps.
+- **Its card:** Chat History shows each workstream as a card with five tabs: **Chats**, **Tasks**, **Workspace**, **Assistants** and **Pull Requests**. The arrow collapses it.
+- **Home:** Choosing the card's name shows the workstream's Home in the chat's place. It lists the agents, the open and closed pull requests, and each task with a bar for its finished steps.
 - **Stats:** Home counts the pull requests merged in the last 24 hours, by the day and by the hour. A dash stands there while a merge time is not known.
-- **Its chat:** Choose **Work Owner** under **Agents**, in the tree or on Home.
-- **Archived subagents:** A subagent moves to **Archived** under **Subagents** when all its tasks are finished. You can still open it and write to it.
+- **Its chat:** Choose **Work Owner** on the **Chats** tab, or on Home. Choose **Show Subagents** to list its subagents too.
+- **Archived subagents:** A subagent moves to **Archived** on that tab when all its tasks are finished. You can still open it and write to it.
 - **No fixed steps:** The Work Owner decides how to plan, test and review. You can write to it, or to any of its subagents, at any time.
 - **A project needs Git:** Subagents work on their own branches, and Code60 never merges them into the project folder.
 

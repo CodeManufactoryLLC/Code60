@@ -21,36 +21,15 @@ export type WorkstreamItem =
   | { kind: "file"; workstreamId: string; path: string }
   | { kind: "pull"; workstreamId: string; number: number };
 
-/** What choosing a row does. Row ids are its JSON, so a path or label never needs parsing. */
+/** What a card can show as chosen. */
 export type WorkstreamRow =
   | { kind: "workstream"; workstreamId: string }
-  | {
-      kind: "group";
-      workstreamId: string;
-      group:
-        | "workspace"
-        | "assistants"
-        | "archived-assistants"
-        | "agents"
-        | "subagents"
-        | "archived-agents"
-        | "tasks"
-        | "pulls"
-        | "finished";
-    }
-  | { kind: "folder"; workstreamId: string; path: string }
   | { kind: "agent"; workstreamId: string; runId: string }
   | { kind: "assistant"; workstreamId: string; assistantId: string }
-  | { kind: "archived-assistant"; workstreamId: string; assistantId: string }
-  | { kind: "new-assistant"; workstreamId: string }
-  | { kind: "unreadable"; workstreamId: string; taskId: string }
-  | { kind: "quiet" }
-  | { kind: "archive" }
-  | { kind: "archived"; workstreamId: string }
   | WorkstreamItem;
 
+/** A row as text, to tell what is chosen or open apart from the rest. */
 export const rowKey = (row: WorkstreamRow): string => JSON.stringify(row);
-export const parseRow = (id: string): WorkstreamRow => JSON.parse(id) as WorkstreamRow;
 
 export interface AgentView {
   id: string;
@@ -182,19 +161,24 @@ export function pullStatus({ state, checks }: Pick<WorkstreamPull, "state" | "ch
   return checks?.state === "pending" ? "Checks running" : "Open";
 }
 
-/** A task's steps as its row shows them: boxes while they fit, else a count. */
+/** A pull request's checks passed and in all; undefined while none are known. */
+export function checkCounts({ checks }: Pick<WorkstreamPull, "checks">) {
+  return checks?.total
+    ? { passed: Math.max(0, checks.total - checks.failed - checks.pending), total: checks.total }
+    : undefined;
+}
+
+/** A task's steps as its box shows them: a segment each while they fit, else one bar. */
 export function stepMarks(task: Pick<WorkstreamTaskFile, "steps">) {
   const steps = task.steps ?? [];
   const { done, total } = taskProgress(task);
   const next = steps.find((step) => step.done !== true)?.text;
-  const spoken = total
-    ? `${done} of ${total} steps done${next ? `, next: ${next}` : ""}`
-    : undefined;
   return {
     boxes: total <= WORKSTREAM_LIMITS.boxes ? steps : [],
-    count: total > WORKSTREAM_LIMITS.boxes ? `${done}/${total}` : undefined,
+    count: total ? `${done}/${total}` : undefined,
+    share: total ? done / total : 0,
     next,
-    spoken,
+    spoken: total ? `${done} of ${total} steps done${next ? `, next: ${next}` : ""}` : undefined,
   };
 }
 
@@ -248,7 +232,7 @@ export function provisionalTitle(request: string): string {
 }
 
 export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-/** Tasks have their own group, so their files are not listed twice. */
+/** Tasks have their own tab, so their files are not listed twice. */
 export const workspaceEntries = (path: string, entries: readonly WorkstreamFileEntry[]) =>
   path === "" ? entries.filter((entry) => entry.path !== "tasks") : entries;
 

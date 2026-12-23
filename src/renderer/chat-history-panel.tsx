@@ -202,7 +202,7 @@ export function ChatHistoryPanel({
 
   const apart = workstreams !== undefined;
   const sections = useMemo(() => {
-    // A workstream's agents show only in its own tree.
+    // A workstream's agents show only on its own card.
     const members = new Set(customAgents.flatMap(({ id, workstream }) => (workstream ? [id] : [])));
     const inside = (chat: OrchestrationChat) =>
       !!chat.workstream || (!!chat.customAgentId && members.has(chat.customAgentId));

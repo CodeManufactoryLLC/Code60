@@ -16,9 +16,6 @@ export interface TreeItem {
   title?: string | undefined;
   /** A muted suffix after the label, such as "Symbolic link". */
   detail?: string | undefined;
-  /** Drawn after the label and never cut off, such as progress boxes; `spoken` says it. */
-  mark?: ReactNode;
-  spoken?: string | undefined;
   children?: readonly TreeItem[] | undefined;
   more?: { label: string; onMore(): void } | undefined;
 }
@@ -296,23 +293,13 @@ export class TreeController {
 
 function rowLabel(item: TreeItem): ReactNode {
   const detail = item.detail && <span className="code60-tree__detail">{item.detail}</span>;
-  if (!item.mark)
-    return detail ? (
-      <>
-        {item.label}
-        {detail}
-      </>
-    ) : (
-      item.label
-    );
-  return (
-    <span className="code60-tree__marked">
-      <span className="code60-tree__name">
-        {item.label}
-        {detail}
-      </span>
-      {item.mark}
-    </span>
+  return detail ? (
+    <>
+      {item.label}
+      {detail}
+    </>
+  ) : (
+    item.label
   );
 }
 
@@ -382,7 +369,7 @@ export function CarbonTree({
             rowLabel(item)
           )
         }
-        aria-label={[item.label, item.detail, item.spoken].filter(Boolean).join(", ")}
+        aria-label={[item.label, item.detail].filter(Boolean).join(", ")}
         disabled={item.disabled === true}
         {...(item.title ? { title: item.title } : {})}
         {...(Icon && !inlineIcon ? { renderIcon: Icon } : {})}

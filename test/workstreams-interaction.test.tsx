@@ -27,17 +27,20 @@ import { CreateWorkstreamDialog } from "../src/renderer/workstreams/create-works
 import { useWorkstreamViews } from "../src/renderer/workstreams/use-workstream-views.js";
 import { AssistantHeader, GoalFields } from "../src/renderer/workstreams/workstream-assistant.js";
 import { WorkstreamBrief } from "../src/renderer/workstreams/workstream-brief.js";
+import { WorkstreamCard } from "../src/renderer/workstreams/workstream-card.js";
 import { WorkstreamConfirmations } from "../src/renderer/workstreams/workstream-confirmations.js";
+import { WorkspaceFiles } from "../src/renderer/workstreams/workstream-files.js";
+import { Group } from "../src/renderer/workstreams/workstream-group.js";
 import { WorkstreamHeader } from "../src/renderer/workstreams/workstream-header.js";
 import { HomeRepository, WorkstreamHome } from "../src/renderer/workstreams/workstream-home.js";
 import { LimitFields, LimitsDialog } from "../src/renderer/workstreams/workstream-limits.js";
+import { WorkstreamList } from "../src/renderer/workstreams/workstream-list.js";
 import {
   PullView,
   TaskView,
   WorkspaceFileView,
 } from "../src/renderer/workstreams/workstream-panel.js";
 import { WorkstreamQuestions } from "../src/renderer/workstreams/workstream-questions.js";
-import { WorkstreamTree } from "../src/renderer/workstreams/workstream-tree.js";
 import { elements } from "./support/hook-harness.js";
 
 type Node = ReturnType<typeof elements>[number];
@@ -469,7 +472,7 @@ function page(
 /** The view of the tab that fills the work area. */
 const viewed = (parts: { documents: { view: unknown } | undefined }) =>
   parts.documents?.view as Node;
-const tree = (parts: { tree(query: string): unknown }) => parts.tree("") as Node;
+const cardList = (parts: { list(query: string): unknown }) => parts.list("") as Node;
 const part = (parts: { header: unknown }, type: unknown) => {
   const found = all(parts.header).find((each) => each.type === type);
   if (!found) throw new Error("Not shown");
@@ -479,7 +482,7 @@ const part = (parts: { header: unknown }, type: unknown) => {
 describe("workstreams on the Chats page", () => {
   it("creates one, then sends the request to its Work Owner once", async () => {
     const { show, calls, chatAction, navigation } = page([], { shownOwner: false });
-    call(tree(await show()), "onCreate");
+    call(cardList(await show()), "onCreate");
     await settle();
     const dialog = (await show()).dialog as Node;
     expect(dialog.props.initialProject).toBe("stored");
@@ -511,7 +514,7 @@ describe("workstreams on the Chats page", () => {
       loaded: false,
     });
     // Its row shows Home without loading anything; the Work Owner's row there starts the chat.
-    call(tree(await show()), "onOpen", "w");
+    call(cardList(await show()), "onOpen", "w");
     await settle();
     expect(openProject).not.toHaveBeenCalled();
     call((await show()).home as Node, "onOwner");
@@ -569,7 +572,7 @@ describe("workstreams on the Chats page", () => {
       id: "chat",
       text: "Confirmed: Merge pull request 412",
     });
-    call(tree(await show()), "onItem", { kind: "pull", workstreamId: "w", number: 412 });
+    call(cardList(await show()), "onItem", { kind: "pull", workstreamId: "w", number: 412 });
     const panel = viewed(await show());
     expect(panel.type).toBe(PullView);
     const html = renderToStaticMarkup(panel as never);
@@ -580,7 +583,7 @@ describe("workstreams on the Chats page", () => {
 
   it("opens a task, saves it with its version, and opens a file from it", async () => {
     const { show, calls } = page([summary()]);
-    call(tree(await show()), "onItem", { kind: "task", workstreamId: "w", taskId: "t" });
+    call(cardList(await show()), "onItem", { kind: "task", workstreamId: "w", taskId: "t" });
     const panel = viewed(await show());
     expect(panel.type).toBe(TaskView);
     await call(panel, "onSave", { title: "New" }, task("1"));
@@ -622,7 +625,7 @@ describe("workstreams on the Chats page", () => {
 
   it("turns the form of a new task into that task's tab", async () => {
     const { show, calls } = page([summary()]);
-    call(tree(await show()), "onItem", { kind: "new-task", workstreamId: "w" });
+    call(cardList(await show()), "onItem", { kind: "new-task", workstreamId: "w" });
     const form = await show();
     expect(form.documents?.tabs.map(({ label }) => label)).toEqual(["Add task"]);
     (viewed(form).props.kept as ReturnType<typeof keeper>).set("typed");
@@ -631,17 +634,21 @@ describe("workstreams on the Chats page", () => {
       { projectId: "stored", databaseEpoch: 3, id: "w", changes: { title: "New" } },
     ]);
     const saved = await show();
-    expect(tree(saved).props.selected).toEqual({ kind: "task", workstreamId: "w", taskId: "t" });
+    expect(cardList(saved).props.selected).toEqual({
+      kind: "task",
+      workstreamId: "w",
+      taskId: "t",
+    });
     expect(saved.documents?.tabs.map(({ id }) => id)).toEqual([-1]);
     // The next new task starts empty.
-    call(tree(saved), "onItem", { kind: "new-task", workstreamId: "w" });
+    call(cardList(saved), "onItem", { kind: "new-task", workstreamId: "w" });
     const next = viewed(await show());
     expect((next.props.kept as ReturnType<typeof keeper>).get()).toBeUndefined();
   });
 
   it("shows the chat again when any conversation is opened, and keeps the tab", async () => {
     const { show, app } = page([summary()]);
-    call(tree(await show()), "onItem", { kind: "task", workstreamId: "w", taskId: "t" });
+    call(cardList(await show()), "onItem", { kind: "task", workstreamId: "w", taskId: "t" });
     expect((await show()).documents?.active).toBe(-1);
     // The Work Owner's row, an alert or Relay: the very chat under the task.
     await app.open({ kind: "conversation", id: "owner" });
@@ -653,7 +660,7 @@ describe("workstreams on the Chats page", () => {
   it("brings up the workstream's chat for an item opened from another one", async () => {
     const relay = { id: "relay", kind: "relay", run: { id: "relay", status: "idle", pending: [] } };
     const { show, app, navigation } = page([summary()], { chat: relay });
-    call(tree(await show()), "onItem", { kind: "task", workstreamId: "w", taskId: "t" });
+    call(cardList(await show()), "onItem", { kind: "task", workstreamId: "w", taskId: "t" });
     await settle();
     expect(navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "owner" });
     app.show(app.owner);
@@ -667,7 +674,7 @@ describe("workstreams on the Chats page", () => {
     await call(header, "onArchive");
     navigation.open.mockResolvedValue(false);
     chatAction.mockRejectedValueOnce(new Error("Not ready"));
-    call(tree(await show()), "onReopen", "w");
+    call(cardList(await show()), "onReopen", "w");
     await vi.waitFor(() => expect(notify).toHaveBeenCalledWith("Not ready.", "error"));
     expect(calls("rename")).toEqual([expect.objectContaining({ title: "Export" })]);
     expect(calls("archive")).toEqual([
@@ -681,14 +688,14 @@ describe("workstreams on the Chats page", () => {
     const header = part(await show(), WorkstreamHeader);
     pluginCall.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("Disconnected"));
     await call(header, "onRename", "X");
-    const props = tree(await show()).props;
+    const props = cardList(await show()).props;
     expect(props.error).toBe("Disconnected.");
     expect(props.views).toHaveLength(1);
   });
 });
 
 describe("Workstream Home", () => {
-  const rowOf = (parts: { tree(query: string): unknown }) => tree(parts).props.selected;
+  const rowOf = (parts: { list(query: string): unknown }) => cardList(parts).props.selected;
   const homeOf = (parts: { home: unknown }) => parts.home as Node | null;
   const viewOf = (parts: { home: unknown }) =>
     homeOf(parts)?.props.view as { agents: unknown[]; waiting: number };
@@ -699,7 +706,7 @@ describe("Workstream Home", () => {
       chat: { id: "other", kind: "project", run: { id: "other-run", status: "idle", pending: [] } },
     });
     expect((await show()).home).toBeNull();
-    call(tree(await show()), "onOpen", "w");
+    call(cardList(await show()), "onOpen", "w");
     const parts = await show();
     expect(homeOf(parts)?.type).toBe(WorkstreamHome);
     expect(rowOf(parts)).toEqual({ kind: "workstream", workstreamId: "w" });
@@ -719,14 +726,14 @@ describe("Workstream Home", () => {
     const { show, githubProjects } = page([
       summary({ pullRequests: pulls } as unknown as Partial<WorkstreamSummary>),
     ]);
-    call(tree(await show()), "onOpen", "w");
+    call(cardList(await show()), "onOpen", "w");
     expect(part(await show(), HomeRepository).props.repository).toBe("acme/web");
     expect(githubProjects).not.toHaveBeenCalled();
   });
 
   it("opens the Work Owner's chat from its row, also when that chat is the one under Home", async () => {
     const { show, navigation } = page([summary()]);
-    call(tree(await show()), "onOpen", "w");
+    call(cardList(await show()), "onOpen", "w");
     const shownHome = await show();
     expect(viewOf(shownHome).agents).toEqual([{ id: "owner", label: "Work Owner", state: "idle" }]);
     call(homeOf(shownHome) as Node, "onAgent", "owner");
@@ -734,14 +741,20 @@ describe("Workstream Home", () => {
     expect(navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "owner" });
     const parts = await show();
     expect(parts.home).toBeNull();
-    expect(rowOf(parts)).toEqual({ kind: "workstream", workstreamId: "w" });
+    expect(rowOf(parts)).toEqual({ kind: "agent", workstreamId: "w", runId: "owner" });
     expect(part(parts, WorkstreamHeader).props.title).toBe("Orders");
+    // The card's own Work Owner row does the same.
+    call(cardList(parts), "onOpen", "w");
+    call(cardList(await show()), "onOwner", "w");
+    await settle();
+    expect(navigation.open).toHaveBeenCalledTimes(2);
+    expect((await show()).home).toBeNull();
   });
 
   it("stays when the chat could not be opened", async () => {
     const { show, navigation } = page([summary()]);
     navigation.open.mockResolvedValue(false);
-    call(tree(await show()), "onOpen", "w");
+    call(cardList(await show()), "onOpen", "w");
     call(homeOf(await show()) as Node, "onAgent", "owner");
     await settle();
     expect(homeOf(await show())?.type).toBe(WorkstreamHome);
@@ -750,7 +763,7 @@ describe("Workstream Home", () => {
   it("starts the Work Owner of a workstream that has no chat yet", async () => {
     const { show, navigation, chatAction } = page([summary()], { shownOwner: false });
     navigation.open.mockResolvedValue(false);
-    call(tree(await show()), "onOpen", "w");
+    call(cardList(await show()), "onOpen", "w");
     const shownHome = await show();
     expect(viewOf(shownHome).agents).toEqual([]);
     call(homeOf(shownHome) as Node, "onOwner");
@@ -770,13 +783,13 @@ describe("Workstream Home", () => {
     const { show, navigation } = page([
       summary({ pullRequests: pulls } as unknown as Partial<WorkstreamSummary>),
     ]);
-    call(tree(await show()), "onOpen", "w");
+    call(cardList(await show()), "onOpen", "w");
     call(homeOf(await show()) as Node, "onItem", { kind: "task", workstreamId: "w", taskId: "t" });
     const withTask = await show();
     expect(withTask.home).toBeNull();
     expect(viewed(withTask).type).toBe(TaskView);
     expect(rowOf(withTask)).toEqual({ kind: "task", workstreamId: "w", taskId: "t" });
-    call(tree(withTask), "onOpen", "w");
+    call(cardList(withTask), "onOpen", "w");
     call(homeOf(await show()) as Node, "onItem", { kind: "pull", workstreamId: "w", number: 7 });
     const withPull = await show();
     expect(withPull.home).toBeNull();
@@ -790,7 +803,7 @@ describe("Workstream Home", () => {
     const { show } = page([
       summary({ questions: [question] } as unknown as Partial<WorkstreamSummary>),
     ]);
-    call(tree(await show()), "onOpen", "w");
+    call(cardList(await show()), "onOpen", "w");
     const parts = await show();
     const cards = all(homeOf(parts)?.props.questions).find(
       (each) => each.type === WorkstreamQuestions,
@@ -803,19 +816,19 @@ describe("Workstream Home", () => {
     // The Work Owner's chat is under Home. An alert for its question opens that same chat from
     // outside the Chats page: nothing else changes, and Home must still step aside.
     const { show, app, navigation } = page([summary()]);
-    call(tree(await show()), "onOpen", "w");
+    call(cardList(await show()), "onOpen", "w");
     expect(homeOf(await show())?.type).toBe(WorkstreamHome);
     await app.open({ kind: "conversation", id: "owner" });
     expect(navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "owner" });
     const parts = await show();
     expect(parts.home).toBeNull();
     expect(part(parts, WorkstreamHeader).props.title).toBe("Orders");
-    expect(rowOf(parts)).toEqual({ kind: "workstream", workstreamId: "w" });
+    expect(rowOf(parts)).toEqual({ kind: "agent", workstreamId: "w", runId: "owner" });
   });
 
   it("ends when anything in the app opens another conversation", async () => {
     const { show, app } = page([summary()]);
-    call(tree(await show()), "onOpen", "w");
+    call(cardList(await show()), "onOpen", "w");
     expect(homeOf(await show())?.type).toBe(WorkstreamHome);
     await app.chatAction({ type: "show", id: "relay" });
     app.show({ id: "relay", kind: "relay", run: { id: "relay", status: "idle", pending: [] } });
@@ -827,7 +840,7 @@ describe("Workstream Home", () => {
   it("does not come back by itself with the conversation it stood over", async () => {
     const other = { id: "relay", kind: "relay", run: { id: "relay", status: "idle", pending: [] } };
     const { show, app } = page([summary()]);
-    call(tree(await show()), "onOpen", "w");
+    call(cardList(await show()), "onOpen", "w");
     expect(homeOf(await show())?.type).toBe(WorkstreamHome);
     // Another conversation is shown, by a path that counts no open here (a restored view).
     app.show(other);
@@ -841,17 +854,21 @@ describe("Workstream Home", () => {
 
   it("gives way to its chat when a file is opened, which shows as a tab there", async () => {
     const { show } = page([summary()]);
-    call(tree(await show()), "onOpen", "w");
+    call(cardList(await show()), "onOpen", "w");
     const home = await show();
     expect(homeOf(home)?.type).toBe(WorkstreamHome);
     // Under Home there is no tab strip, so no documents are listed.
     expect(home.documents).toBeUndefined();
-    call(tree(home), "onItem", { kind: "file", workstreamId: "w", path: "a.md" });
+    call(cardList(home), "onItem", { kind: "file", workstreamId: "w", path: "a.md" });
     const parts = await show();
     expect(parts.home).toBeNull();
     const view = parts.documents?.view as Node;
     expect(view.type).toBe(WorkspaceFileView);
-    expect(tree(parts).props.selected).toEqual({ kind: "file", workstreamId: "w", path: "a.md" });
+    expect(cardList(parts).props.selected).toEqual({
+      kind: "file",
+      workstreamId: "w",
+      path: "a.md",
+    });
   });
 });
 
@@ -914,18 +931,23 @@ describe("coming back to a workstream", () => {
 describe("a workstream's assistants", () => {
   const agent = { id: "bugs", name: "Bug Tracker", revision: 1, archived: false, workstream: "w" };
 
-  it("opens one from the tree, and adds and restores through the assistant editor", async () => {
+  it("opens one from its card, and adds, edits, archives and restores through the assistant editor", async () => {
     const assistants = { pending: false, create: vi.fn(), createIn: vi.fn(), run: vi.fn() };
     const { show, navigation } = page([summary()], { assistants, customAgents: [agent] });
-    call(tree(await show()), "onAssistant", "bugs");
+    call(cardList(await show()), "onAssistant", "bugs");
     expect(navigation.open).toHaveBeenCalledWith({ kind: "custom-agent", id: "bugs" });
-    call(tree(await show()), "onNewAssistant", "w");
+    call(cardList(await show()), "onNewAssistant", "w");
     const [workstream, created] = assistants.createIn.mock.calls[0] as [string, Fn];
     expect(workstream).toBe("w");
     created({ id: "new" });
     expect(navigation.open).toHaveBeenLastCalledWith({ kind: "custom-agent", id: "new" });
-    call(tree(await show()), "onRestoreAssistant", "bugs");
-    expect(assistants.run).toHaveBeenCalledWith("Restore", agent);
+    for (const name of ["onEditAssistant", "onArchiveAssistant", "onRestoreAssistant"])
+      call(cardList(await show()), name, "bugs");
+    expect(assistants.run.mock.calls).toEqual([
+      ["Edit", agent],
+      ["Archive", agent],
+      ["Restore", agent],
+    ]);
   });
 
   it("names the shown assistant above its chat, with Edit and Archive", async () => {
@@ -938,7 +960,7 @@ describe("a workstream's assistants", () => {
     await show();
     await settle();
     const parts = await show();
-    expect(tree(parts).props.selected).toEqual({
+    expect(cardList(parts).props.selected).toEqual({
       kind: "assistant",
       workstreamId: "w",
       assistantId: "bugs",
@@ -1009,106 +1031,193 @@ describe("a workstream's assistants", () => {
   });
 });
 
-describe("the tree", () => {
-  it("lists a folder when it opens and sends each row to its place", async () => {
-    const handlers = {
-      onCreate: vi.fn(),
-      onOpen: vi.fn(),
-      onReopen: vi.fn(),
-      onAgent: vi.fn(),
-      onAssistant: vi.fn(),
-      onNewAssistant: vi.fn(),
-      onRestoreAssistant: vi.fn(),
-      onItem: vi.fn(),
-    };
-    const files = vi
-      .fn()
-      .mockResolvedValueOnce([{ path: "specs", directory: true, modified: "" }])
-      .mockRejectedValue(new Error("No access"));
+describe("the cards", () => {
+  const handlers = () => ({
+    files: vi.fn(async () => []),
+    onCreate: vi.fn(),
+    onOpen: vi.fn(),
+    onReopen: vi.fn(),
+    onOwner: vi.fn(),
+    onAgent: vi.fn(),
+    onAssistant: vi.fn(),
+    onNewAssistant: vi.fn(),
+    onEditAssistant: vi.fn(),
+    onArchiveAssistant: vi.fn(),
+    onRestoreAssistant: vi.fn(),
+    onItem: vi.fn(),
+  });
+  const view = (change: Partial<WorkstreamSummary> = {}) => ({
+    summary: summary(change),
+    owner: { id: "chat", run: { id: "owner" } } as never,
+    agents: [
+      { id: "owner", label: "Work Owner", state: "idle" as const },
+      { id: "writer", label: "Writer", state: "idle" as const },
+      { id: "past", label: "Past", state: "idle" as const, archived: true },
+    ],
+    assistants: [
+      { agent: { id: "bugs", name: "Bug Tracker", archived: false }, state: "idle" as const },
+      { agent: { id: "old", name: "Old watcher", archived: true }, state: "idle" as const },
+    ].map((entry) => ({ ...entry, agent: { ...entry.agent, revision: 1, workstream: "w" } })),
+    waiting: 0,
+    held: false,
+  });
+  /** Everything drawn, with this test's own small components run in place. */
+  const drawn = (node: unknown): Node[] =>
+    elements(node).flatMap((each) => {
+      const own = typeof each.type === "function" ? each.type.name : "";
+      return /^(ChatRow|TaskBox|PullBox|AddBox|Rows|Boxes)$/.test(own)
+        ? drawn((each.type as Fn)(each.props))
+        : [each];
+    });
+  const press = (node: unknown, label: string, at = 0) => {
+    const found = drawn(node).filter(
+      (each) =>
+        each.props.onClick &&
+        (words(each) === label ||
+          words(each).startsWith(label) ||
+          each.props["aria-label"] === label),
+    )[at];
+    if (!found) throw new Error(`No button ${label}`);
+    call(found, "onClick");
+  };
+
+  it("opens the shown workstream, and keeps each card's tab and subagents apart", async () => {
+    const acts = handlers();
     const views = [
-      {
-        summary: summary(),
-        owner: undefined,
-        agents: [{ id: "owner", label: "Work Owner", state: "idle" as const }],
-        assistants: [
-          { agent: { id: "bugs", name: "Bug Tracker", archived: false }, state: "idle" as const },
-          { agent: { id: "old", name: "Old watcher", archived: true }, state: "idle" as const },
-        ].map((entry) => ({ ...entry, agent: { ...entry.agent, revision: 1, workstream: "w" } })),
-        waiting: 0,
-        held: false,
-      },
-      {
-        summary: summary({ id: "old", archived: true }),
-        owner: undefined,
-        agents: [],
-        assistants: [],
-        waiting: 0,
-        held: false,
-      },
+      view(),
+      { ...view({ id: "other", title: "Billing" }), agents: [], assistants: [] },
+      view({ id: "old", title: "Past work", archived: true }),
     ];
     const show = () =>
       shown(() =>
-        WorkstreamTree({
+        WorkstreamList({
           views,
           error: "",
           version: 1,
           query: "",
           selected: { kind: "workstream", workstreamId: "w" },
           disabled: false,
-          files,
-          ...handlers,
+          ...acts,
         }),
       );
-    interface Item {
-      id: string;
-      label: string;
-      children?: Item[];
-    }
-    const find = (items: Item[], label: string): Item | undefined =>
-      items
-        .flatMap((item) => [item, find(item.children ?? [], label)])
-        .find((item) => item?.label === label);
-    const choose = async (label: string) => {
-      const carbon = all(await show()).find((each) => each.props.onSelect) as Node;
-      const item = find(carbon.props.items as Item[], label);
-      if (!item) throw new Error(`No row ${label}`);
-      call(carbon, "onSelect", item.id);
-    };
-    // The shown workstream is open with its agents, tasks and pull requests.
-    const carbon = all(await show()).find((each) => each.props.onSelect) as Node;
-    expect((carbon.props.expanded as Set<string>).size).toBe(6);
-    await choose("Workspace");
-    await show();
-    expect(files).toHaveBeenCalledWith("w", "");
-    await choose("specs");
-    expect(notices(await show())).toEqual(["No access."]);
-    await choose("Bug Tracker");
-    await choose("Add assistant");
-    await choose("Old watcher");
-    await choose("Work Owner");
-    await choose("Write");
-    await choose("Add task");
-    await choose("Archived");
-    await choose("Orders");
-    // The last group: the workstream's own archived assistants have one with the same name.
-    const archive = (
-      (all(await show()).find((each) => each.props.onSelect) as Node).props.items as Item[]
-    ).at(-1);
-    call(
-      all(await show()).find((each) => each.props.onSelect) as Node,
-      "onSelect",
-      archive?.children?.[0]?.id,
+    const card = async (id: string) =>
+      all(await show()).find(
+        (each) =>
+          each.type === WorkstreamCard &&
+          (each.props.view as { summary: { id: string } }).summary.id === id,
+      ) as Node;
+    expect((await card("w")).props).toMatchObject({ open: true, tab: "chats", subagents: false });
+    expect((await card("other")).props).toMatchObject({ open: false, selected: undefined });
+    call(await card("w"), "onTab", "tasks");
+    call(await card("w"), "onSubagents", true);
+    expect((await card("w")).props).toMatchObject({ tab: "tasks", subagents: true });
+    expect((await card("other")).props).toMatchObject({ tab: "chats", subagents: false });
+    call(await card("w"), "onToggle", false);
+    expect((await card("w")).props).toMatchObject({ open: false, tab: "tasks" });
+    // Its name shows Home and opens the card.
+    call(await card("other"), "onOpen");
+    expect((await card("other")).props.open).toBe(true);
+    expect(acts.onOpen).toHaveBeenCalledWith("other");
+    press(await show(), "Create Workstream");
+    press(await show(), "Past work");
+    expect(acts.onCreate).toHaveBeenCalledOnce();
+    expect(acts.onReopen).toHaveBeenCalledWith("old");
+  });
+
+  it("sends each row, box and icon to its place", () => {
+    const acts = handlers();
+    const card = { onOpen: vi.fn(), onToggle: vi.fn(), onTab: vi.fn(), onSubagents: vi.fn() };
+    const pull = { repository: "acme/shop", number: 7, title: "Change", state: "open" };
+    const output = harness().render(() =>
+      WorkstreamCard({
+        ...acts,
+        ...card,
+        view: view({ pullRequests: [pull] as never }),
+        version: 1,
+        selected: undefined,
+        disabled: false,
+        open: true,
+        tab: "chats",
+        subagents: true,
+      }),
     );
-    expect(handlers.onAssistant).toHaveBeenCalledWith("bugs");
-    expect(handlers.onNewAssistant).toHaveBeenCalledWith("w");
-    expect(handlers.onRestoreAssistant).toHaveBeenCalledWith("old");
-    expect(handlers.onAgent).toHaveBeenCalledWith("owner");
-    expect(handlers.onItem.mock.calls.map(([item]) => (item as { kind: string }).kind)).toEqual([
-      "task",
-      "new-task",
+    press(output, "Orders");
+    press(output, "Collapse");
+    press(output, "Work Owner");
+    press(output, "Bug Tracker");
+    press(output, "Writer");
+    press(output, "Past");
+    press(output, "New Task");
+    const [task] = drawn(output).filter((each) =>
+      String(each.props["aria-label"]).startsWith("Write,"),
+    );
+    call(task as Node, "onClick");
+    press(output, "New Assistant");
+    for (const label of ["Chat", "Edit", "Archive"]) press(output, label);
+    press(output, "Old watcher");
+    press(output, "#7 Change");
+    expect(card.onOpen).toHaveBeenCalledOnce();
+    expect(card.onToggle).toHaveBeenCalledWith(false);
+    expect(acts.onOwner).toHaveBeenCalledWith("w");
+    expect(acts.onAgent.mock.calls).toEqual([["writer"], ["past"]]);
+    expect(acts.onAssistant.mock.calls).toEqual([["bugs"], ["bugs"]]);
+    expect(acts.onNewAssistant).toHaveBeenCalledWith("w");
+    expect(acts.onEditAssistant).toHaveBeenCalledWith("bugs");
+    expect(acts.onArchiveAssistant).toHaveBeenCalledWith("bugs");
+    expect(acts.onRestoreAssistant).toHaveBeenCalledWith("old");
+    expect(acts.onItem.mock.calls).toEqual([
+      [{ kind: "new-task", workstreamId: "w" }],
+      [{ kind: "task", workstreamId: "w", taskId: "t" }],
+      [{ kind: "pull", workstreamId: "w", number: 7 }],
     ]);
-    expect(handlers.onOpen).toHaveBeenCalledWith("w");
-    expect(handlers.onReopen).toHaveBeenCalledWith("old");
+    const tabs = all(output).find((each) => each.props.selectedIndex !== undefined) as Node;
+    call(tabs, "onChange", { selectedIndex: 4 });
+    expect(card.onTab).toHaveBeenCalledWith("pulls");
+    const box = all(output).find((each) => each.props.labelText === "Show Subagents") as Node;
+    call(box, "onChange", {}, { checked: false });
+    expect(card.onSubagents).toHaveBeenCalledWith(false);
+    const files = all(output).find((each) => each.type === WorkspaceFiles) as Node;
+    call(files, "list", "docs");
+    expect(acts.files).toHaveBeenCalledWith("w", "docs");
+    call(files, "onFile", "a.md");
+    expect(acts.onItem).toHaveBeenLastCalledWith({ kind: "file", workstreamId: "w", path: "a.md" });
+  });
+
+  it("reads files only while their tab is shown, a folder when it opens", async () => {
+    const list = vi.fn(async (path: string) => {
+      if (path) throw new Error("No access");
+      return [
+        { path: "specs", directory: true, modified: "" },
+        { path: "a.md", directory: false, modified: "" },
+      ];
+    });
+    const onFile = vi.fn();
+    let active = false;
+    const show = () =>
+      shown(() => WorkspaceFiles({ active, version: 1, selected: undefined, list, onFile }));
+    await show();
+    expect(list).not.toHaveBeenCalled();
+    active = true;
+    const carbon = async () => all(await show()).find((each) => each.props.onSelect) as Node;
+    call(await carbon(), "onSelect", "a.md");
+    expect(onFile).toHaveBeenCalledWith("a.md");
+    call(await carbon(), "onSelect", "specs");
+    expect(notices(await show())).toEqual(["No access."]);
+    expect(list.mock.calls.map(([path]) => path)).toEqual(["", "", "specs"]);
+    call(await carbon(), "onSelect", "specs");
+    expect(((await carbon()).props.expanded as Set<string>).size).toBe(0);
+  });
+
+  it("opens a group for what is shown in it, and lets the person close it", async () => {
+    let reveal = false;
+    const show = () => shown(() => Group({ label: "Quiet", count: 2, reveal, children: "inside" }));
+    const isOpen = async () =>
+      all(await show()).find((each) => each.props.onClick)?.props["aria-expanded"];
+    expect(await isOpen()).toBe(false);
+    reveal = true;
+    expect(await isOpen()).toBe(true);
+    press(await show(), "Quiet (2)");
+    expect(await isOpen()).toBe(false);
   });
 });
 

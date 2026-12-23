@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import {
   createDatabase,
   newProjectSession,
@@ -15,6 +15,10 @@ import { commitFixture } from "./fixtures/git-repository.js";
 import { PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
 import { fakeGithub, json, pullFixture, signedInKeychain } from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
+
+/** Shows one of the tabs of the open workstream card. */
+const openTab = (list: Locator, name: string) =>
+  list.getByRole("tab", { name, exact: true }).click();
 
 test("browser: a workstream is created, agreed on, worked on and kept across a restart", async ({
   browser,
@@ -38,7 +42,7 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await openProject(page, fixture.directory, "shop");
     await openChat(page);
     const section = page.getByRole("region", { name: "Workstreams", exact: true });
-    const row = (name: string | RegExp) => section.getByRole("treeitem", { name });
+    const row = (name: string | RegExp) => section.getByRole("button", { name });
 
     // It asks only what to do and where.
     await section.getByRole("button", { name: "Create Workstream", exact: true }).click();
@@ -58,13 +62,24 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
 
     await question.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(question).toHaveCount(0);
+    await openTab(section, "Tasks");
     const task = row(/^Write the export, 1 of 2 steps done, next: Write the file/);
     await expect(task).toBeVisible();
-    // Agents holds the Work Owner itself and a group of the agents it started.
-    const subagents = row("Subagents");
-    await expect(subagents.getByRole("treeitem", { name: /^Export writer/ })).toBeVisible();
-    await expect(subagents.getByRole("treeitem", { name: /^Work Owner/ })).toHaveCount(0);
     await expect(task.locator(".workstream-step")).toHaveCount(2);
+    await expect(task).toContainText("1/2");
+    await shot(page, "2a-tasks");
+    // Chats holds the Work Owner, and the agents it started once they are asked for.
+    await openTab(section, "Chats");
+    await expect(row("Work Owner")).toHaveAttribute("aria-current", "true");
+    await expect(row(/^Export writer/)).toHaveCount(0);
+    await section.getByText("Show Subagents", { exact: true }).click();
+    await expect(row(/^Export writer/)).toBeVisible();
+    await shot(page, "2a-chats");
+    // Collapsed, a card keeps its name and what it was showing.
+    await row("Collapse").click();
+    await expect(section.getByRole("tablist")).toHaveCount(0);
+    await row("Expand").click();
+    await expect(row(/^Export writer/)).toBeVisible();
 
     // The workstream's own row shows its Home in the chat's place, and stays the selected row.
     const message = page.getByRole("textbox", { name: "Message", exact: true });
@@ -73,7 +88,7 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     const home = page.getByRole("region", { name: "Orders export home", exact: true });
     await expect(home).toBeVisible();
     await expect(message).toBeHidden();
-    await expect(row(/^Orders export/)).toHaveAttribute("aria-selected", "true");
+    await expect(row(/^Orders export/)).toHaveAttribute("aria-current", "true");
     await expect(page.getByRole("heading", { name: "Orders export", exact: true })).toBeVisible();
     for (const name of ["Agents", "Tasks", "Pull Requests", "Stats"])
       await expect(home.getByRole("heading", { name, exact: true })).toBeVisible();
@@ -143,6 +158,7 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     expect(await readdir(repo)).not.toContain("export.txt");
 
     // The person edits a task without an agent.
+    await openTab(section, "Tasks");
     await task.click();
     await panel.locator(".workstream-task-step").nth(1).locator("label").first().click();
     await expect(panel.getByLabel("Step 2 done")).toBeChecked();
@@ -179,8 +195,9 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await expect(row("Added by hand")).toBeVisible({ timeout: PROCESS_CONDITION_WAIT_MS });
 
     // Workspace files open as tabs over the chat and can be changed.
-    await row("Workspace").click();
-    await row("workstream.md").click();
+    await openTab(section, "Workspace");
+    await expect(section.getByRole("treeitem", { name: "inbox", exact: true })).toBeVisible();
+    await section.getByRole("treeitem", { name: "workstream.md", exact: true }).click();
     const file = page.getByRole("region", { name: "Document: workstream.md", exact: true });
     const fileTab = strip.getByRole("tab", { name: "workstream.md", exact: true });
     await expect(fileTab).toHaveAttribute("aria-selected", "true");
@@ -207,7 +224,7 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await expect(panel).toBeVisible();
     await strip.getByRole("button", { name: "Close Write the export", exact: true }).click();
     await expect(message).toBeVisible();
-    await row("workstream.md").click();
+    await section.getByRole("treeitem", { name: "workstream.md", exact: true }).click();
     await expect(file).toContainText("No specs.");
     await shot(page, "4-file");
     await page.setViewportSize({ width: 900, height: 900 });
@@ -241,8 +258,8 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
       .getByRole("button", { name: "Work Owner", exact: true });
     await ownerRow.click();
     await expect(again.getByText("Work has started on the export.")).toBeVisible();
-    await expect(tree.getByRole("treeitem", { name: /^Write the export, 2 of 3/ })).toBeVisible();
-    await expect(tree.getByRole("treeitem", { name: /^Export writer/ })).toBeVisible();
+    await openTab(tree, "Tasks");
+    await expect(tree.getByRole("button", { name: /^Write the export, 2 of 3/ })).toBeVisible();
 
     // Its Work Owner says where things stand, and Catch Me Up asks for another one.
     const brief = again.getByRole("region", { name: "Brief", exact: true });
@@ -281,22 +298,24 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
       const saved = JSON.parse(await readFile(file, "utf8"));
       await writeFile(file, JSON.stringify({ ...saved, status: "done" }));
     }
-    await expect(tree.getByRole("treeitem", { name: /^Finished/ })).toBeVisible({
+    await expect(tree.getByRole("button", { name: /^Finished/ })).toBeVisible({
       timeout: PROCESS_CONDITION_WAIT_MS,
     });
     // Its subagent has nothing left to do, so it moves to Archived and still opens from there.
-    const writer = tree.getByRole("treeitem", { name: /^Export writer/ });
+    await openTab(tree, "Chats");
+    await tree.getByText("Show Subagents", { exact: true }).click();
+    const writer = tree.getByRole("button", { name: /^Export writer/ });
     await expect(writer).toHaveCount(0);
-    await tree.getByRole("treeitem", { name: /^Archived/ }).click();
+    await tree.getByRole("button", { name: /^Archived/ }).click();
     await expect(writer).toBeVisible();
     await shot(again, "7b-archived-agent");
     await writer.click();
-    await expect(writer).toHaveAttribute("aria-selected", "true");
-    const quiet = tree.getByRole("treeitem", { name: "Quiet", exact: true });
+    await expect(writer).toHaveAttribute("aria-current", "true");
+    const quiet = tree.getByRole("button", { name: "Quiet (1)", exact: true });
     await expect(quiet).toHaveCount(0);
     await newProjectSession(again, "shop");
     await expect(quiet).toBeVisible();
-    await expect(tree.getByRole("treeitem", { name: "Orders export" })).toHaveCount(0);
+    await expect(tree.getByRole("button", { name: "Orders export", exact: true })).toHaveCount(0);
     await shot(again, "8-quiet");
     await quiet.click();
     await tree.getByText("Orders export", { exact: true }).click();
@@ -308,9 +327,9 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await again.getByRole("menuitem", { name: "Archive", exact: true }).click();
     const confirm = again.getByRole("dialog", { name: "Archive Orders export?" });
     await confirm.getByRole("button", { name: "Archive", exact: true }).click();
-    await expect(tree.getByRole("treeitem", { name: /^Write the export/ })).toHaveCount(0);
-    await tree.getByRole("treeitem", { name: "Archived" }).click();
-    await tree.getByRole("treeitem", { name: "Orders export" }).click();
+    await expect(tree.getByRole("button", { name: /^Write the export/ })).toHaveCount(0);
+    await tree.getByRole("button", { name: "Archived (1)", exact: true }).click();
+    await tree.getByRole("button", { name: "Orders export", exact: true }).click();
     await expect(again.getByText("Work has started on the export.")).toBeVisible();
   } finally {
     await fixture.close();
@@ -338,7 +357,8 @@ test("browser: Workstream Home cuts long names off, shows the rest on request an
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
     const question = page.getByRole("region", { name: "Question from the Work Owner" });
     await question.getByRole("button", { name: "Approve", exact: true }).click();
-    await expect(section.getByRole("treeitem", { name: /^Export writer/ })).toBeVisible();
+    await section.getByText("Show Subagents", { exact: true }).click();
+    await expect(section.getByRole("button", { name: /^Export writer/ })).toBeVisible();
 
     // A subagent with a long name, and more tasks than Home lists at first.
     const tasks = execFileSync(
@@ -457,7 +477,7 @@ test("browser: an assistant in a workstream checks by itself and its finding bec
     await openProject(page, fixture.directory, "shop");
     await openChat(page);
     const section = page.getByRole("region", { name: "Workstreams", exact: true });
-    const row = (name: string | RegExp) => section.getByRole("treeitem", { name });
+    const row = (name: string | RegExp) => section.getByRole("button", { name });
     await section.getByRole("button", { name: "Create Workstream", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Workstream" });
     await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
@@ -465,7 +485,8 @@ test("browser: an assistant in a workstream checks by itself and its finding bec
     await expect(row(/^Orders export/)).toBeVisible();
 
     // A name, instructions and a goal make one, and its chat opens.
-    await row("Add assistant").click();
+    await openTab(section, "Assistants");
+    await row("New Assistant").click();
     const editor = page.getByRole("dialog", { name: "Add Assistant" });
     const add = editor.getByRole("button", { name: "Add", exact: true });
     await editor.getByLabel("Name", { exact: true }).fill("Bug Tracker");
@@ -486,9 +507,14 @@ test("browser: an assistant in a workstream checks by itself and its finding bec
       "sr-only",
     );
     await expect(page.locator(".workstream-heading .chat-timer-button")).toBeVisible();
-    await expect(row(/^Bug Tracker/)).toHaveAttribute("aria-selected", "true");
+    const helper = section.getByRole("group", { name: "Bug Tracker", exact: true });
+    for (const name of ["Chat", "Edit", "Archive"])
+      await expect(helper.getByRole("button", { name, exact: true })).toBeVisible();
+    await shot("a-assistants");
+    await openTab(section, "Chats");
+    await expect(row(/^Bug Tracker/)).toHaveAttribute("aria-current", "true");
     // It shows in its workstream only.
-    await expect(page.getByRole("treeitem", { name: /Bug Tracker/ })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: /^Bug Tracker/ })).toHaveCount(1);
 
     // It checks in at once, and again when the person asks, though nothing changed.
     const checked = page.getByText("I checked the bug reports.", { exact: true });
@@ -511,6 +537,7 @@ test("browser: an assistant in a workstream checks by itself and its finding bec
     await expect(page.getByText("I told the Work Owner about one bug.")).toBeVisible({
       timeout: 2 * PROCESS_CONDITION_WAIT_MS,
     });
+    await openTab(section, "Tasks");
     await expect(row(/^Quote names with a comma/)).toBeVisible({
       timeout: PROCESS_CONDITION_WAIT_MS,
     });
@@ -524,11 +551,13 @@ test("browser: an assistant in a workstream checks by itself and its finding bec
     await page.getByRole("menuitem", { name: "Archive", exact: true }).click();
     const confirm = page.getByRole("dialog", { name: "Archive custom assistant?" });
     await confirm.getByRole("button", { name: "Archive assistant", exact: true }).click();
-    const archived = row("Archived");
+    await openTab(section, "Assistants");
+    const archived = row("Archived (1)");
     await expect(archived).toBeVisible();
     await archived.click();
     await row(/^Bug Tracker/).click();
     await expect(archived).toHaveCount(0);
+    await openTab(section, "Chats");
     await row(/^Bug Tracker/).click();
     await expect(page.getByText("The Work Owner has it.")).toBeVisible();
   } finally {
@@ -612,7 +641,7 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     const card = page.getByRole("region", { name: "Merge pull request 412", exact: true });
     await expect(card).toContainText("Export orders");
     await expect(card).toContainText("Commit 0123456");
-    await expect(section.getByRole("treeitem", { name: /, Needs you/ })).toBeVisible();
+    await expect(section.getByRole("button", { name: /, Needs you/ }).first()).toBeVisible();
     expect(merges()).toHaveLength(0);
     await shot("8-confirm");
     await card.getByRole("button", { name: "Merge pull request 412", exact: true }).click();
@@ -621,7 +650,9 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     expect(merges()).toHaveLength(1);
 
     // What was done is on record, with the missing review.
-    await section.getByRole("treeitem", { name: /^412 Export orders/ }).click();
+    await openTab(section, "Pull Requests");
+    await section.getByRole("button", { name: /^Closed/ }).click();
+    await section.getByRole("button", { name: /^#412 Export orders/ }).click();
     const record = page.getByRole("region", { name: "Document: PR 412", exact: true });
     const closeRecord = page.getByRole("button", { name: "Close PR 412", exact: true });
     await expect(record).toContainText("Merged without an independent review of this commit.");
@@ -663,11 +694,8 @@ test("browser: a merge past the person's limit waits for them, and happens once"
         JSON.stringify({ format: 1, id, title, status: "open", steps: steps(done, total) }),
       );
     }
-    // The first row is the workstream's own; its children fill the rest of the item.
-    await section
-      .getByRole("treeitem")
-      .first()
-      .click({ position: { x: 48, y: 12 } });
+    // Its name on the card shows Home.
+    await section.locator(".workstream-card-title").click();
     const home = page.getByRole("region", { name: / home$/ });
     await expect(home).toBeVisible();
     await expect(page.getByText("github.com/acme/shop", { exact: true })).toBeVisible();
@@ -700,10 +728,7 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await expect(record).toBeVisible();
     await closeRecord.click();
     await expect(record).toHaveCount(0);
-    await section
-      .getByRole("treeitem")
-      .first()
-      .click({ position: { x: 48, y: 12 } });
+    await section.locator(".workstream-card-title").click();
     await expect(home).toBeVisible();
     const stats = home.getByRole("region", { name: "Stats", exact: true });
     await expect(stats).toContainText("PRs/day1.0");

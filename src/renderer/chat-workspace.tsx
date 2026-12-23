@@ -369,7 +369,7 @@ export function ChatWorkspace({
         onOpenProject={openProjectFolder}
         onConnectDatabase={connectDatabase}
         assistants={assistants}
-        workstreams={workstreams.tree}
+        workstreams={workstreams.list}
         onTabIntent={(how, id) => {
           // Any choice of a chat shows the chat, not the document that was over it.
           tabActions.leaveDocument();
