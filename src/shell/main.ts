@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import {
   app,
@@ -28,6 +27,7 @@ import {
 } from "../platform/index.js";
 import { alertAddress, nextAttention, pollAttention, readAttention } from "./attention.js";
 import { type AutostartPorts, setStartAtLogin, startsAtLogin } from "./autostart.js";
+import { drainBackendOutput } from "./backend-output.js";
 import {
   statusPage,
   TITLE_BAR_OVERLAY,
@@ -75,13 +75,15 @@ const runtime = resolveBackendRuntime({
   // Windows picks the size it needs for the tray, the taskbar and the window from one icon file.
   iconFile: windows ? "icon.ico" : "icon.png",
 });
-/** Nothing else reads the backend's stderr; dev telemetry keeps it for the contributor's agent. */
-async function keepBackendStderr(starting: ReturnType<typeof spawnOwnedProcess>) {
+/** Always drains the backend's output pipes; dev telemetry also keeps stderr for the contributor's agent. */
+async function readBackendOutput(starting: ReturnType<typeof spawnOwnedProcess>) {
   const child = await starting;
-  if (devTelemetry().enabled)
-    createInterface({ input: child.stderr }).on("line", (line) =>
-      devTelemetry().event("backend.stderr", { pid: child.pid, line }),
-    );
+  drainBackendOutput(
+    child,
+    devTelemetry().enabled
+      ? (line) => devTelemetry().event("backend.stderr", { pid: child.pid, line })
+      : undefined,
+  );
   return child;
 }
 const manage = (action: string, options?: { body?: unknown; timeoutMs?: number }) =>
@@ -103,7 +105,7 @@ const notifications = new Set<Notification>();
 const supervisor = new BackendSupervisor(
   {
     spawn: () =>
-      keepBackendStderr(
+      readBackendOutput(
         spawnOwnedProcess([runtime.node, runtime.entry], runtime.cwd, backendEnvironment(env)),
       ),
     runningBackend: async () => {
