@@ -166,10 +166,12 @@ export function ChatPage({
     error: actionError,
     setError,
     action,
+    outcome,
   } = useOrchestratorActions(api, database, key, relay);
   const [opening, setOpening] = useState(false);
-  const [reading, setReading] = useState(false);
-  const busy = opening || pending !== null || reading;
+  // Reading is tracked on the shared draft, so a screenshot still decoding in Ask holds
+  // Send in Chats too, and never joins a message sent without it.
+  const busy = opening || pending !== null || draftState.reading;
   const hasImages = draftState.attachments.some((item) => item.kind === "image");
   const error = actionError || draftState.storageError;
   const [visible, setVisible] = useState(300);
@@ -346,12 +348,18 @@ export function ChatPage({
       setError("Could not attach images. Wait for the current action to finish and try again.");
       return;
     }
-    setReading(true);
-    const current = draftState.sent().current;
-    const { added, refused } = await readChatFiles(files, draftState.room()).finally(() =>
-      setReading(false),
-    );
-    if (!current()) return;
+    const read = draftState.beginRead();
+    const { added, refused } = await readChatFiles(files, draftState.room()).finally(read.finish);
+    if (read.orphaned()) {
+      draftState.notify(
+        added.map(
+          (file) =>
+            `${file.name} was not attached because its message was sent while it was still being read. Attach it again if needed.`,
+        ),
+      );
+      return;
+    }
+    if (!read.current()) return;
     const notices = refused.map((item) => item.message);
     for (const file of added) {
       const result = draftState.attach(
@@ -413,7 +421,7 @@ export function ChatPage({
     }
     if (!targetId) return false;
     const finishImages = hasImages ? draftState.submitImages(sent) : undefined;
-    const accepted = await action({
+    const result = await outcome({
       type: "send",
       id: targetId,
       text,
@@ -422,11 +430,15 @@ export function ChatPage({
       ...(command ? { command: command.name } : {}),
       ...(turnRunning ? { delivery: delivery ?? "queue" } : {}),
     });
+    const accepted = result === "accepted";
     if (!queueing) echo.settle(accepted, echoId);
-    finishImages?.(accepted);
+    // An unconfirmed image send may have been delivered: it is offered for manual recovery,
+    // never put back in the draft for an easy resend.
+    finishImages?.(result === "unknown" ? "unknown" : accepted);
     if (accepted) {
       if (!finishImages) draftState.clear(sent);
       setFileNotices([]);
+      draftState.dismissNotices();
     }
     return accepted;
   }
@@ -536,6 +548,7 @@ export function ChatPage({
     queued.length ||
     queuedSend !== null ||
     draftState.attachments.length > 0 ||
+    draftState.notices.length > 0 ||
     fileNotices.length > 0 ? (
       <>
         {relay && page && (
@@ -599,7 +612,7 @@ export function ChatPage({
             </Button>
           </div>
         ))}
-        {fileNotices.map((notice) => (
+        {[...new Set([...draftState.notices, ...fileNotices])].map((notice) => (
           <p className="chat-attachment-notice" role="status" key={notice}>
             {notice}
           </p>

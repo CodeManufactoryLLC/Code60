@@ -80,6 +80,9 @@ import { commandIdentity } from "./provider-catalog.js";
 import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
 import { taskDelivery } from "./task-context.js";
 
+const chatSaveFailure =
+  "Chat context could not be saved. Inspect the conversation before continuing; do not resend completed work.";
+
 /** What project chat lifecycle reads from the application host that owns it. */
 export interface HostChatsPorts {
   /**
@@ -130,6 +133,8 @@ export interface HostChatsPorts {
   saveModelDefault(id: string, chat: boolean): Promise<void>;
   /** Serializes with every other lifecycle action. */
   exclusive<T>(operation: () => Promise<T>): Promise<T>;
+  /** Like `exclusive`, but also runs while the app is stopping, which waits for it. */
+  settleImage(operation: () => Promise<void>): Promise<void>;
   /** Publishes a new snapshot for the current project, or the one named. */
   changed(projectId?: string | null): void;
 }
@@ -142,6 +147,20 @@ export class HostChats {
 
   readonly messages = new ChatMessages({
     exclusive: (operation) => this.ports.exclusive(operation),
+    settleImage: (session, operation) =>
+      this.ports.settleImage(async () => {
+        this.ports.projects.current.state.conversations.assertCurrent(session);
+        try {
+          await operation();
+        } finally {
+          // A deferred save is refused once shutdown begins, so save the outcome here.
+          await this.saveChat(session).catch((cause) => {
+            if (this.ports.closing()) throw cause;
+            session.chatError = chatSaveFailure;
+            this.ports.changed();
+          });
+        }
+      }),
     conversations: () => this.ports.projects.current.state.conversations,
     session: (id) => this.chatSession(id),
     command: (name) =>
@@ -244,8 +263,7 @@ export class HostChats {
         await this.saveChat(session);
       })
       .catch(() => {
-        session.chatError =
-          "Chat context could not be saved. Inspect the conversation before continuing; do not resend completed work.";
+        session.chatError = chatSaveFailure;
         this.ports.changed();
       });
   }
@@ -835,7 +853,8 @@ export class HostChats {
       session.restored = true;
       session.taskId = previousTask;
       task.deliveries = deliveries;
-      this.persistChatSoon(session);
+      // An image settlement saves the chat itself, even while the app is stopping.
+      if (!session.imageDelivery) this.persistChatSoon(session);
     };
     try {
       for (const dispose of session.chatDisposers) dispose();

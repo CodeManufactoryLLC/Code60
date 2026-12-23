@@ -396,3 +396,59 @@ describe("conversation drafts", () => {
     ]);
   });
 });
+
+describe("files read for a shared draft", () => {
+  const image = {
+    kind: "image",
+    name: "capture.png",
+    mimeType: "image/png",
+    data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  } as const;
+  it("shows reading to every view and attaches the read to the draft it was added to", () => {
+    const draft = new ChatDraft("key");
+    draft.edit("caption");
+    const read = draft.beginRead();
+    expect(draft.snapshot().reading).toBe(true);
+    draft.edit("caption, edited");
+    read.finish();
+    read.finish();
+    expect(draft.snapshot().reading).toBe(false);
+    expect(read.current()).toBe(true);
+    expect(read.orphaned()).toBe(false);
+  });
+  it("never lets a read join the next message once its own was sent without it", () => {
+    const draft = new ChatDraft("key");
+    draft.edit("caption");
+    const early = draft.beginRead();
+    const sent = draft.sent();
+    const late = draft.beginRead();
+    draft.clear(sent);
+    expect(early.current()).toBe(false);
+    expect(early.orphaned()).toBe(true);
+    expect(late.current()).toBe(true);
+    early.finish();
+    expect(draft.snapshot().reading).toBe(true);
+    late.finish();
+    draft.notify(["capture.png was not attached."]);
+    draft.notify(["capture.png was not attached."]);
+    expect(draft.snapshot().notices).toEqual(["capture.png was not attached."]);
+    draft.dismissNotices();
+    expect(draft.snapshot().notices).toEqual([]);
+    draft.attach(image);
+    const pending = draft.beginRead();
+    draft.submitImages(draft.sent());
+    expect(pending.orphaned()).toBe(true);
+    draft.dispose();
+    expect(pending.orphaned()).toBe(false);
+  });
+  it("offers an image send whose outcome is unknown for checked recovery, not as a draft", () => {
+    const draft = new ChatDraft("key");
+    draft.edit("caption");
+    draft.attach(image);
+    const sent = draft.sent();
+    const finish = draft.submitImages(sent);
+    finish("unknown");
+    expect(draft.snapshot()).toMatchObject({ text: "", attachments: [] });
+    expect(draft.snapshot().unsent).toEqual([expect.objectContaining({ text: "caption" })]);
+  });
+});

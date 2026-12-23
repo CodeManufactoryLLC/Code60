@@ -6,10 +6,13 @@ import {
   createBrowserClient,
   isConnectionLoss,
   normalizePairingInput,
+  notRunMessage,
   pairBrowser,
+  reconciledOperationRequest,
   resumeLanDevice,
   validatePairingCode,
 } from "./browser-client.js";
+import { UnknownOutcomeError } from "./error-message.js";
 import { readOnlyMessage } from "./read-only-window.js";
 
 describe("browser pairing code normalization and inline validation", () => {
@@ -68,6 +71,79 @@ describe("browserRequest failures", () => {
     reply("null", 200);
     await expect(browserRequest("/api/operation", null, {})).resolves.toBeNull();
     vi.unstubAllGlobals();
+  });
+});
+
+describe("reconciled chat actions", () => {
+  const request = { type: "cancel", id: "run" } as const;
+  const wait = async () => {};
+  /** Each call answers in turn: a body to reply with, or null for an unreachable backend. */
+  const replies = (...bodies: (unknown | null)[]) => {
+    const fetch = vi.fn(async (_path: string, _init?: RequestInit) => {
+      const body = bodies.shift();
+      if (body === null || body === undefined) throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("returns the original result when only the reply was lost, by the same request ID", async () => {
+    const fetch = replies(null, null, { status: "done", result: { type: "queue-edited" } });
+    await expect(
+      reconciledOperationRequest(null, "orchestration-chat", request, wait),
+    ).resolves.toEqual({ type: "queue-edited" });
+    const [sent, lookup] = fetch.mock.calls.map(([path, init]) => ({
+      path,
+      body: JSON.parse(String(init?.body)) as { id: string },
+    }));
+    expect(sent?.path).toBe("/api/operation");
+    expect(lookup).toEqual({ path: "/api/operation-receipt", body: { id: sent?.body.id } });
+  });
+
+  it("reports a confirmed refusal or a request that never ran as ordinary failures", async () => {
+    replies(null, { status: "failed", error: "Queued message not found." });
+    await expect(
+      reconciledOperationRequest(null, "orchestration-chat", request, wait),
+    ).rejects.toThrow("Queued message not found.");
+    replies(null, { status: "busy" }, { status: "missing" });
+    const missing = reconciledOperationRequest(null, "orchestration-chat", request, wait);
+    await expect(missing).rejects.toThrow(notRunMessage);
+    await expect(missing).rejects.not.toBeInstanceOf(UnknownOutcomeError);
+  });
+
+  it("reports an unknown outcome when the backend cannot be asked", async () => {
+    replies(null, null, null, null, null, null, null);
+    await expect(
+      reconciledOperationRequest(null, "orchestration-chat", request, wait),
+    ).rejects.toBeInstanceOf(UnknownOutcomeError);
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockResolvedValue(
+          new Response(JSON.stringify({ error: "Session ended." }), { status: 403 }),
+        ),
+    );
+    await expect(
+      reconciledOperationRequest(null, "orchestration-chat", request, wait),
+    ).rejects.toBeInstanceOf(UnknownOutcomeError);
+  });
+
+  it("passes other failures and results straight through", async () => {
+    replies({ type: "rewound" });
+    await expect(
+      reconciledOperationRequest(null, "orchestration-chat", request, wait),
+    ).resolves.toEqual({ type: "rewound" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ error: "Refused." }), { status: 400 })),
+    );
+    await expect(
+      reconciledOperationRequest(null, "orchestration-chat", request, wait),
+    ).rejects.toThrow("Refused.");
   });
 });
 
