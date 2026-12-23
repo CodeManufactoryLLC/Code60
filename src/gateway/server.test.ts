@@ -1543,3 +1543,64 @@ it("sends run-list patches only to an event stream that asks for them", async ()
     await patched.close();
   }
 });
+
+/** Waits past the gateway's 1.5 s reconnect grace window before a closed page is detached. */
+const DETACH_CONDITION_WAIT_MS = 6_000;
+/** Starting a gateway, opening its stream and waiting out the grace window. */
+const DETACH_TEST_BUDGET_MS = 20_000;
+it(
+  "detaches a page whose event stream the gateway closes itself",
+  async () => {
+    const { ServerResponse } = await import("node:http");
+    const { gateway } = await fixture();
+    const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+      fetch(`${gateway.origin}${path}`, {
+        method: "POST",
+        headers: { Origin: gateway.origin, "Content-Type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      });
+    const session = await (await post("/api/connect", { version: __CODE60_VERSION__ })).json();
+    const auth = {
+      "X-Code60-Session": session.token,
+      "X-Code60-Generation": String(session.generation),
+      "X-Code60-Client": crypto.randomUUID(),
+    };
+    const streams: InstanceType<typeof ServerResponse>[] = [];
+    const writeHead = ServerResponse.prototype.writeHead;
+    const spy = vi.spyOn(ServerResponse.prototype, "writeHead").mockImplementation(function (
+      this: InstanceType<typeof ServerResponse>,
+      ...args: unknown[]
+    ) {
+      const headers = args.find((arg) => typeof arg === "object" && arg !== null);
+      if (JSON.stringify(headers ?? {}).includes("text/event-stream")) streams.push(this);
+      return Reflect.apply(writeHead, this, args);
+    });
+    const sse = new AbortController();
+    try {
+      const stream = await fetch(`${gateway.origin}/api/events`, {
+        headers: auth,
+        signal: sse.signal,
+      });
+      expect(stream.status).toBe(200);
+      const reader = stream.body?.getReader();
+      if (!reader) throw new Error("The event stream has no body.");
+      await reader.read();
+      const operation = () =>
+        post("/api/operation", { id: crypto.randomUUID(), operation: "snapshot-summary" }, auth);
+      expect((await operation()).status).toBe(200);
+      expect(streams).toHaveLength(1);
+      // A write error makes the gateway close the stream itself, as expiry and backpressure do.
+      streams[0]?.emit("error", new Error("write failed"));
+      await reader.read().catch(() => {});
+      // The page must lose its authority after the reconnect grace window, as on a client drop.
+      await vi.waitFor(async () => expect((await operation()).status).not.toBe(200), {
+        timeout: DETACH_CONDITION_WAIT_MS,
+        interval: 250,
+      });
+    } finally {
+      spy.mockRestore();
+      sse.abort();
+    }
+  },
+  DETACH_TEST_BUDGET_MS,
+);
