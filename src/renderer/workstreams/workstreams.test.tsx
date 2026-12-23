@@ -130,6 +130,57 @@ describe("the workstream tree", () => {
     expect(matchingViews(views, "else").map((view) => view.summary.id)).toEqual(["two"]);
   });
 
+  it("lists subagents whose work is over under Archived, and none that may need a look", () => {
+    const archived = (
+      status: string,
+      tasks: readonly WorkstreamTask["task"]["status"][],
+      change: Partial<DesktopRun> = {},
+      discardedAt?: string,
+    ) => {
+      const run = {
+        record: { id: "run-1", status, ...(discardedAt ? { discardedAt } : {}) },
+        ...change,
+      } as unknown as DesktopRun;
+      const owner = {
+        id: "chat-1",
+        run: { id: "owner-1", status: "idle", pending: [] },
+        workstream: { id: "one" },
+        workers: ["run-1"],
+      } as unknown as OrchestrationChat;
+      const linked = tasks.map((state, index) =>
+        task(`t${index}`, { status: state, agents: [{ id: "run-1", label: "Writer" }] }),
+      );
+      const items = workstreamItems(
+        workstreamViews([summary("one", { tasks: linked })], [owner], [run]),
+        new Map(),
+      );
+      const rows = items[0]?.children?.find(({ label }) => label === "Agents")?.children ?? [];
+      // The Work Owner is never archived, and the subagent has one row in either place.
+      expect(rows[0]?.label).toBe("Work Owner");
+      const group = rows.find(({ label }) => label === "Archived");
+      expect([...rows.slice(1).filter((row) => !row.branch), ...(group?.children ?? [])]).toEqual([
+        expect.objectContaining({ id: expect.stringContaining("run-1") }),
+      ]);
+      if (group) expect(group.detail).toBe("1");
+      return !!group;
+    };
+    expect(archived("failed", ["open"], {}, "2026-12-23T00:00:00.000Z")).toBe(true);
+    // A restart ends an idle subagent as finished or cancelled, so its tasks decide.
+    const ended = ["finished", "cancelled"];
+    for (const status of [...ended, "idle", "failed", "timed_out", "interrupted"]) {
+      expect(archived(status, ["done", "cancelled"])).toBe(true);
+      expect(archived(status, ["done", "open"])).toBe(false);
+      expect(archived(status, [])).toBe(ended.includes(status));
+    }
+    for (const status of ["queued", "running", "waiting", "paused"])
+      expect(archived(status, ["done"])).toBe(false);
+    // Given more to do, it comes back: the live view counts, and so does a waiting message.
+    const view = { status: "running", pending: [] } as unknown as NonNullable<DesktopRun["view"]>;
+    expect(archived("finished", ["done"], { view })).toBe(false);
+    const queued = [{}] as unknown as NonNullable<DesktopRun["queued"]>;
+    expect(archived("finished", ["done"], { queued })).toBe(false);
+  });
+
   it("shows one box per step, and Archived apart", () => {
     const steps = [{ text: "Read", done: true }, { text: "Write" }];
     expect(stepMarks({ steps })).toMatchObject({ next: "Write" });

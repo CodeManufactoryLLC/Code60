@@ -187,6 +187,14 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await expect(tree.getByRole("treeitem", { name: /^Finished/ })).toBeVisible({
       timeout: PROCESS_CONDITION_WAIT_MS,
     });
+    // Its subagent has nothing left to do, so it moves to Archived and still opens from there.
+    const writer = tree.getByRole("treeitem", { name: /^Export writer/ });
+    await expect(writer).toHaveCount(0);
+    await tree.getByRole("treeitem", { name: /^Archived/ }).click();
+    await expect(writer).toBeVisible();
+    await shot(again, "7b-archived-agent");
+    await writer.click();
+    await expect(writer).toHaveAttribute("aria-selected", "true");
     const quiet = tree.getByRole("treeitem", { name: "Quiet", exact: true });
     await expect(quiet).toHaveCount(0);
     await newProjectSession(again, "shop");

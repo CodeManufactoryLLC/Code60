@@ -5,7 +5,7 @@ domain: subsystems
 kind: subsystem
 status: active
 summary: What a workstream holds, what its Work Owner and subagents do, how the person agrees, sets limits and comes back, how the change review works, and how Relay reaches a Work Owner.
-updated: 2026-12-22
+updated: 2026-12-23
 code_refs:
   - src/application/plugins/workstreams/host.ts
   - src/application/plugins/workstreams/files.ts
@@ -55,6 +55,7 @@ A workstream is a lasting body of work in one project. One agent, its Work Owner
 
 - The Work Owner starts subagents with the ordinary worker tools. With `workstreamTask`, Code60 links the subagent to that task.
 - It can start them in any turn, including one Code60 began for a merged pull request or other event. Those subagents join the chat's latest task.
+- Chat History lists a subagent under **Archived**, inside Agents, once it is not at work and every task it is linked to is finished, or it was discarded. One linked to no task moves there when it finishes or is cancelled. One that is paused, has a message waiting or has an unfinished task stays in sight, also when it ended. A message to it brings it back.
 - After Code60 restarts, a Work Owner still owns the subagents its saved tasks record, so it can read, resume and stop them. A tool call may run for up to 30 minutes, which covers a review or a delivery.
 - A delivery that is still running when its turn is cut short tells the Work Owner how it ended. A subagent's waiting report is withdrawn once the Work Owner has read that subagent to the end or acted on it.
 - Each subagent works on its own `code60/` branch and worktree. Code60 never merges it into the project folder.

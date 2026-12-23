@@ -14,6 +14,7 @@ import { CarbonTree, type TreeItem } from "../carbon/tree.js";
 import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
 import {
+  type AgentView,
   fileName,
   isQuiet,
   matchingViews,
@@ -105,6 +106,14 @@ export function workstreamItems(
       rowKey({ kind: "group", workstreamId, group: name });
     const retired = assistants.filter(({ agent }) => agent.archived);
     const { open, finished } = splitTasks(summary);
+    const agentItem = (agent: AgentView): TreeItem => ({
+      id: rowKey({ kind: "agent", workstreamId, runId: agent.id }),
+      label: agent.label,
+      branch: false,
+      icon: Bot,
+      detail: STATE[agent.state],
+    });
+    const over = agents.filter((agent) => agent.archived);
     return {
       id: rowKey({ kind: "workstream", workstreamId }),
       label: summary.title,
@@ -165,13 +174,20 @@ export function workstreamItems(
                 id: group("agents"),
                 label: "Agents",
                 branch: true,
-                children: agents.map((agent) => ({
-                  id: rowKey({ kind: "agent", workstreamId, runId: agent.id }),
-                  label: agent.label,
-                  branch: false,
-                  icon: Bot,
-                  detail: STATE[agent.state],
-                })),
+                children: [
+                  ...agents.filter((agent) => !agent.archived).map(agentItem),
+                  ...(over.length
+                    ? [
+                        {
+                          id: group("archived-agents"),
+                          label: "Archived",
+                          branch: true,
+                          detail: String(over.length),
+                          children: over.map(agentItem),
+                        },
+                      ]
+                    : []),
+                ],
               },
             ]
           : []),
@@ -371,6 +387,15 @@ export function WorkstreamTree({
   useEffect(() => {
     if (inQuiet) setExpanded((now) => new Set([...now, rowKey({ kind: "quiet" })]));
   }, [inQuiet]);
+  // So does Archived under Agents while one of its subagents is shown.
+  const inArchived =
+    selected?.kind === "agent" &&
+    !!open?.agents.some((agent) => agent.id === selected.runId && agent.archived);
+  useEffect(() => {
+    if (!inArchived || !shownId) return;
+    const id = rowKey({ kind: "group", workstreamId: shownId, group: "archived-agents" });
+    setExpanded((now) => new Set([...now, id]));
+  }, [inArchived, shownId]);
   const select = (id: string) => {
     const row = parseRow(id);
     switch (row.kind) {

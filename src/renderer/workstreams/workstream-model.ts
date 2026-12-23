@@ -31,6 +31,7 @@ export type WorkstreamRow =
         | "assistants"
         | "archived-assistants"
         | "agents"
+        | "archived-agents"
         | "tasks"
         | "pulls"
         | "finished";
@@ -53,6 +54,8 @@ export interface AgentView {
   id: string;
   label: string;
   state: "working" | "waiting" | "idle";
+  /** A subagent whose work is over, listed apart; it comes back when it is given more. */
+  archived?: boolean;
 }
 
 interface AssistantView {
@@ -84,6 +87,25 @@ const stateOf = (view: { status: string; pending: readonly unknown[] } | null | 
       ? "working"
       : "idle";
 
+/** A paused run waits to be resumed, so it is not over. */
+const GOING_ON: ReadonlySet<string> = new Set(["queued", "running", "waiting", "paused"]);
+
+/**
+ * Whether a subagent's work is over: it was discarded, or it is not at work and every task it is
+ * linked to is finished. Its tasks decide and not its status, because a restart of Code60 ends an
+ * idle subagent as finished or cancelled in the middle of a task. One without a task is over once
+ * it finished or was cancelled. One with a message waiting goes on.
+ */
+function workOver(run: DesktopRun, tasks: readonly WorkstreamTaskFile[]): boolean {
+  const status = run.view?.status ?? run.record.status;
+  if (run.queued?.length || run.view?.pending.length || GOING_ON.has(status)) return false;
+  if (run.record.discardedAt !== undefined) return true;
+  const own = tasks.filter((task) => task.agents?.some(({ id }) => id === run.record.id));
+  return own.length
+    ? own.every((task) => isFinishedTask(task.status))
+    : status === "finished" || status === "cancelled";
+}
+
 /** Each workstream with its agents, those that need the person first. */
 export function workstreamViews(
   list: readonly WorkstreamSummary[],
@@ -104,7 +126,8 @@ export function workstreamViews(
     if (owner && ownerId)
       agents.push({ id: ownerId, label: "Work Owner", state: stateOf(owner.run) });
     // Agents linked to a task are known after a restart, when the chat no longer lists them.
-    const linked = summary.tasks.flatMap(({ task }) => task.agents ?? []);
+    const tasks = summary.tasks.map(({ task }) => task);
+    const linked = tasks.flatMap((task) => task.agents ?? []);
     const workers = [
       ...[...(owner ? [owner] : []), ...assistantChats].flatMap((chat) => chat.workers ?? []),
       ...linked.map((agent) => agent.id),
@@ -113,7 +136,7 @@ export function workstreamViews(
       const run = byId.get(id);
       if (!run) continue;
       const label = linked.find((agent) => agent.id === id)?.label ?? workerLabel(chats, run);
-      agents.push({ id, label, state: stateOf(run.view) });
+      agents.push({ id, label, state: stateOf(run.view), archived: workOver(run, tasks) });
     }
     const assistants = members
       .sort((a, b) => a.name.localeCompare(b.name))
