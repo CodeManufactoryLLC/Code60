@@ -14,6 +14,7 @@ import {
   type DebugSubject,
   type DebugSymptom,
   debugRepairFor,
+  HEARTBEAT_FINDING_LIMIT,
   type HealthCheckId,
   type HealthCheckItem,
   type HealthSnapshot,
@@ -125,7 +126,13 @@ const AUTOMATIC_REMEDIATIONS = new Set(["auto_reconciled", "auto_cleaned", "auto
 const NEEDS_PERSON = new Set(["user_action", "escalate"]);
 /** Health findings repeat what the Health Check detector already reports. */
 const DUPLICATE_CODES = new Set(["health_warning", "health_error"]);
+/** Statuses whose findings are read: the action reached an outcome, even a bad one. */
 const RAN = new Set(["passed", "remediated", "warning", "escalated", "failed"]);
+/**
+ * Statuses of an action that finished its whole check. Only these let a missing finding mean
+ * recovery; a failed or escalated action may have stopped before it looked at everything.
+ */
+const COMPLETED = new Set(["passed", "remediated", "warning"]);
 
 /**
  * Reads one completed Heartbeat sweep. Findings Maintenance fixed become already-resolved
@@ -135,11 +142,14 @@ const RAN = new Set(["passed", "remediated", "warning", "escalated", "failed"]);
 export function heartbeatObservations(run: HeartbeatRunRecord): DebugObservations {
   const failing: DebugObservation[] = [];
   const fixed: DebugObservation[] = [];
-  const ranActions = new Set<HeartbeatActionId>();
+  const checkedActions = new Set<HeartbeatActionId>();
   const observedAt = run.endedAt ?? run.startedAt;
   for (const action of run.actions) {
     if (!RAN.has(action.status)) continue;
-    ranActions.add(action.actionId);
+    // An action at the finding limit may have dropped findings, so its silence proves nothing.
+    if (COMPLETED.has(action.status) && action.findings.length < HEARTBEAT_FINDING_LIMIT) {
+      checkedActions.add(action.actionId);
+    }
     for (const finding of action.findings) {
       if (finding.audience !== "user" || DUPLICATE_CODES.has(finding.code)) continue;
       const automatic = AUTOMATIC_REMEDIATIONS.has(finding.remediation);
@@ -179,7 +189,7 @@ export function heartbeatObservations(run: HeartbeatRunRecord): DebugObservation
       const latest = item.symptoms[0];
       return (
         latest?.source === "heartbeat" &&
-        ranActions.has(latest.actionId) &&
+        checkedActions.has(latest.actionId) &&
         !failingSignatures.has(item.signature)
       );
     },

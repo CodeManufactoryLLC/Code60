@@ -12,6 +12,7 @@ import {
   debugRepairAvailability,
   debugRepairFor,
   debugRequestSchema,
+  HEARTBEAT_FINDING_LIMIT,
   type HealthCheckItem,
   type HealthSnapshot,
   type HeartbeatActionRecord,
@@ -480,6 +481,70 @@ describe("applying observations", () => {
       { now: at(5), newId },
     );
     expect(skipped.changed).toBe(false);
+  });
+
+  describe("Heartbeat recovery needs a complete check", () => {
+    const driftFinding = (hash: string) =>
+      finding({
+        code: "job_base_missing",
+        remediation: "user_action",
+        targetHash: hash,
+        targetLabel: `Job ${hash}`,
+      });
+    const hashOf = (index: number) => index.toString(16).padStart(16, "0");
+    const drift = (status: HeartbeatActionRecord["status"], findings: HeartbeatFinding[]) =>
+      action({ actionId: "scheduler-drift-audit", area: "scheduler", status, findings });
+    const open = (findings: HeartbeatFinding[], newId = ids()) =>
+      applyDebugObservations(
+        empty(),
+        heartbeatObservations(sweep(RUN_A, [drift("warning", findings)])),
+        { now: T0, newId },
+      );
+    const stateOf = (state: DebugPersistedState) => state.cases.map((item) => item.state);
+
+    it("keeps the case open when the audit failed", () => {
+      const newId = ids();
+      const opened = open([driftFinding(hashOf(33))], newId);
+      expect(stateOf(opened.state)).toEqual(["open"]);
+      const failed = applyDebugObservations(
+        opened.state,
+        heartbeatObservations(sweep(RUN_B, [drift("failed", [])])),
+        { now: at(5), newId },
+      );
+      expect(stateOf(failed.state)).toEqual(["open"]);
+    });
+
+    it("keeps the case open when the findings hit the limit and dropped it", () => {
+      const newId = ids();
+      const opened = open([driftFinding(hashOf(33))], newId);
+      const others = Array.from({ length: HEARTBEAT_FINDING_LIMIT }, (_, index) =>
+        driftFinding(hashOf(index + 100)),
+      );
+      const truncated = applyDebugObservations(
+        opened.state,
+        heartbeatObservations(sweep(RUN_B, [drift("warning", others)])),
+        { now: at(5), newId },
+      );
+      expect(truncated.state.cases.filter((item) => item.id === opened.state.cases[0]?.id)).toEqual(
+        [expect.objectContaining({ state: "open" })],
+      );
+    });
+
+    it("clears the case after a complete passing audit: pass, fail, pass", () => {
+      const newId = ids();
+      const opened = open([driftFinding(hashOf(33))], newId);
+      const failed = applyDebugObservations(
+        opened.state,
+        heartbeatObservations(sweep(RUN_B, [drift("failed", [])])),
+        { now: at(5), newId },
+      );
+      const passed = applyDebugObservations(
+        failed.state,
+        heartbeatObservations(sweep(RUN_B, [drift("passed", [])])),
+        { now: at(10), newId },
+      );
+      expect(passed.state.cases[0]).toMatchObject({ state: "resolved", resolution: "cleared" });
+    });
   });
 
   it("bounds open cases and history, keeping the newest", () => {
