@@ -1347,17 +1347,10 @@ export class HostChats {
         .then(() => runScheduleAction(this.chatSession(request.id).schedules, request))
         .then(() => void this.ports.changed());
     if (request.type === "answer-options")
-      return Promise.resolve()
-        .then(() => {
-          const session = this.chatSession(request.id);
-          return answerOptionCard(
-            session.workingState,
-            request,
-            (text) => this.chatAction({ type: "send", id: request.id, text }),
-            () => session.checkpoints?.undoTarget?.id,
-          );
-        })
-        .finally(() => this.ports.changed());
+      return answerOptionCard(request, {
+        session: () => this.chatSession(request.id),
+        send: (text) => this.chatAction({ type: "send", id: request.id, text }),
+      }).finally(() => this.ports.changed());
     if (this.ports.orchestration.provider)
       this.ports.requireEnabled(this.ports.orchestration.provider);
     if (isChatQueueAction(request)) return this.messages.queueAction(request);

@@ -2281,12 +2281,10 @@ export class RelayService {
     if (request.type === "answer-options") {
       if (this.closing || request.id !== this.chat?.runs()[0]?.id)
         return Promise.reject(new Error("This session is no longer current"));
-      return answerOptionCard(
-        this.workingState,
-        request,
-        (text) => this.action({ type: "send", id: request.id, text }),
-        () => this.checkpoints?.undoTarget?.id,
-      ).finally(() => this.changed());
+      return answerOptionCard(request, {
+        session: () => ({ workingState: this.workingState, checkpoints: this.checkpoints }),
+        send: (text) => this.action({ type: "send", id: request.id, text }),
+      }).finally(() => this.changed());
     }
     if (request.type === "permission") {
       const chat = this.chat;

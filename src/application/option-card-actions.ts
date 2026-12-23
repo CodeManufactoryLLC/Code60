@@ -11,15 +11,21 @@ const answering = new Set<string>();
 
 /**
  * Sends the person's answer to a card as their message, then closes the card. A message that is
- * refused leaves the card open. `scope` is read after the message went, so Undo of the answer
- * opens the card again.
+ * refused leaves the card open. Undo's scope is read after the message went, so Undo of the
+ * answer opens the card again.
  */
 export async function answerOptionCard<T>(
-  log: ChatStateLog | undefined,
   request: { cardId: string; answers?: readonly OptionAnswer[] | undefined },
-  send: (text: string) => Promise<T>,
-  scope: () => string | undefined,
+  chat: {
+    session(): {
+      workingState: ChatStateLog | undefined;
+      checkpoints: { undoTarget: { id: string } | null | undefined } | undefined;
+    };
+    send(text: string): Promise<T>;
+  },
 ): Promise<T> {
+  const session = chat.session();
+  const log = session.workingState;
   const card = log?.openCards().find(({ id }) => id === request.cardId);
   if (!log || !card || answering.has(card.id)) throw new Error(CARD_CLOSED);
   const text = request.answers
@@ -27,8 +33,8 @@ export async function answerOptionCard<T>(
     : renderOptionsSkipped(card.title);
   answering.add(card.id);
   try {
-    const sent = await send(text);
-    await log.close(card.id, scope());
+    const sent = await chat.send(text);
+    await log.close(card.id, session.checkpoints?.undoTarget?.id);
     return sent;
   } finally {
     answering.delete(card.id);

@@ -76,18 +76,18 @@ A job that fails also opens a **Debugger** case.
 Yes. **Relay**, a **Custom Assistant** or a project chat can set a schedule with a name and a brief.
 
 - **Kinds:** A schedule runs once, repeats with an optional done-when for each run, or carries a goal over days or weeks. Only **Relay** and **Custom Assistants** set goals.
-- **When a run comes due:** Code60 sends the schedule's name and brief to the chat at its next free turn, and starts no agent itself. A later run merges into one that still waits. A **Custom Assistant** that is not open opens in the background.
+- **When a run comes due:** Code60 sends the schedule's name and brief to the chat at its next free turn, and starts no agent. A later run merges into one that still waits. A **Custom Assistant** that is not open opens in the background.
 - **Limits:** Each chat holds up to 10 schedules, 3 of them with a goal. A single run falls between 10 seconds and 7 days ahead. A repeating one runs every 1 minute to 7 days (15 minutes or more with a goal), or daily or weekly at a local time.
-- **Quiet runs:** A schedule can skip a run, without a model turn, when no worker finished since the last run and one still works.
-- **Seeing and stopping schedules:** The chat composer lists its own schedules, and **System → Schedules** lists them all. **Run Now**, **Pause**, **Resume** and **End** work in both places, and the chat hears when one is paused, resumed or ended.
-- **Run Now:** The run is extra and starts at the chat's next free turn, even for a paused schedule or when nothing changed. A one-time schedule runs now instead of later.
-- **Restarts and stops:** Schedules last through a restart, and a run that waited goes out afterwards. Code60 does not catch up repeating runs that fell while it was off. After a person stops a chat, its runs wait until that person writes again or chooses **Run Now**.
+- **Quiet runs:** A schedule can skip a run when no worker finished since the last run and one still works.
+- **Seeing and stopping schedules:** The chat composer lists its own schedules, and **System → Schedules** lists them all. **Run Now**, **Pause**, **Resume** and **End** work in both places.
+- **Run Now:** An extra run starts at the chat's next free turn, even for a paused schedule.
+- **Restarts and stops:** Schedules last through a restart, and a waiting run goes out afterwards. Code60 does not catch up repeating runs that fell while it was off. After a person stops a chat, its runs wait for that person's next message or **Run Now**.
 
 ### Can a chat ask me to choose between options?
 
-Yes. **Relay**, a **Custom Assistant**, a **Work Owner** or a project chat can show a card with one to five questions at the end of the chat. Each question asks you to pick one option, pick several, or write a short text.
+Yes. **Relay**, a **Custom Assistant**, a **Work Owner** or a project chat can show a card with one to five questions. Each question asks you to pick one option, pick several, or write a short text.
 
-- **Answering:** Each question is one step. **Next** and **Previous** move between them and keep your answers. **Send** on the last step sends them all as one message. **Other** takes your own words.
+- **Answering:** **Next** and **Previous** move between questions and keep your answers. **Send** sends them all as one message. **Other** takes your own words.
 - **Skipping:** **Skip All** and the close button dismiss the card and tell the agent to use its own judgment.
 - **Waiting:** The agent is not paused. The card stays through a restart and when you write something else, until you answer or skip it or the agent withdraws it.
 - **Undo:** Undo of the request that led to the card removes it. Undo of your answer opens it again.
