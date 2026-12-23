@@ -748,14 +748,29 @@ describe("timed-out maintenance never acts on stale state (#963)", () => {
     return { promise, release };
   }
 
-  /** Runs one action in a sweep with a short deadline and hands back its abandoned work. */
+  /** A promise that resolves the first time the returned callback runs. */
+  function reachedOnce() {
+    let mark: () => void = () => {};
+    const reached = new Promise<void>((resolve) => {
+      mark = resolve;
+    });
+    return { reached, mark };
+  }
+
+  /**
+   * Runs one action in a sweep with a short deadline and hands back its abandoned work. The work
+   * sees the deadline's abort only once it has reached its held probe (`reached`), so a slow
+   * machine cannot abort it earlier and leave the held point untested.
+   */
   async function sweepThatTimesOut(
     actionId: string,
+    reached: Promise<void>,
     work: (signal: AbortSignal) => Promise<unknown>,
   ): Promise<{ settled: Promise<unknown> }> {
     const def = HEARTBEAT_ACTIONS.find((entry) => entry.id === actionId);
     if (!def) throw new Error(`missing action ${actionId}`);
     let abandoned: Promise<unknown> = Promise.resolve();
+    const workAbort = new AbortController();
     const run = await runHeartbeatSweep({
       id: randomUUID(),
       sequence: 1,
@@ -768,13 +783,24 @@ describe("timed-out maintenance never acts on stale state (#963)", () => {
         {
           definition: { ...def, timeoutMs: 20 },
           execute(signal) {
-            abandoned = work(signal);
+            let atProbe = false;
+            const forward = () => {
+              if (atProbe && signal.aborted) workAbort.abort(signal.reason);
+            };
+            signal.addEventListener("abort", forward, { once: true });
+            void reached.then(() => {
+              atProbe = true;
+              forward();
+            });
+            abandoned = work(workAbort.signal);
             return abandoned.then(() => ({ status: "passed", summary: "done" }));
           },
         },
       ],
     });
     expect(run.actions[0]?.findings[0]?.code).toBe("action_timeout");
+    await reached;
+    expect(workAbort.signal.aborted).toBe(true);
     // Wrapped, as returning the promise itself would make this wait for the abandoned work.
     return { settled: abandoned.catch(() => undefined) };
   }
@@ -820,7 +846,11 @@ describe("timed-out maintenance never acts on stale state (#963)", () => {
       const probe = held<unknown[]>();
       const pinned = new Set<string>();
       const pinnedRunIds = new Set<string>();
-      const { root, deps, workspace, removed } = await pruneFixture(["wt-a"], () => probe.promise);
+      const { reached, mark } = reachedOnce();
+      const { root, deps, workspace, removed } = await pruneFixture(["wt-a"], () => {
+        mark();
+        return probe.promise;
+      });
       const options = (signal?: AbortSignal) => ({
         mode: "maintain" as const,
         autoPruneCleanWorktrees: true,
@@ -830,8 +860,10 @@ describe("timed-out maintenance never acts on stale state (#963)", () => {
         currentPins: () => ({ worktrees: pinned, runIds: pinnedRunIds }),
         ...(signal ? { signal } : {}),
       });
-      const { settled: abandoned } = await sweepThatTimesOut("clean-worktree-prune", (signal) =>
-        auditAndPruneWorktrees(deps, root, {}, options(signal)),
+      const { settled: abandoned } = await sweepThatTimesOut(
+        "clean-worktree-prune",
+        reached,
+        (signal) => auditAndPruneWorktrees(deps, root, {}, options(signal)),
       );
 
       if (change === "pinned") pinned.add(join(root, "wt-a"));
@@ -895,8 +927,10 @@ describe("timed-out maintenance never acts on stale state (#963)", () => {
     const aliveGroups = new Set([7001, 7002]);
     const alivePids = new Set<number>();
     const deps = makeFakeDeps(root, join(root, ".git"), { alivePids, aliveGroups });
+    const { reached, mark } = reachedOnce();
     deps.processes.commandLine = (pid) => {
       firstCaller.push(pid);
+      mark();
       return commandLine.promise;
     };
     const workspace = await openWorkspace(deps, root, {});
@@ -920,8 +954,10 @@ describe("timed-out maintenance never acts on stale state (#963)", () => {
       });
     }
 
-    const { settled: abandoned } = await sweepThatTimesOut("dead-owner-reconcile", (signal) =>
-      reconcileWorkspaceRuns(deps, root, {}, "maintain", signal),
+    const { settled: abandoned } = await sweepThatTimesOut(
+      "dead-owner-reconcile",
+      reached,
+      (signal) => reconcileWorkspaceRuns(deps, root, {}, "maintain", signal),
     );
     // The first run's leftover-agent probe is held; resume the other one with a live owner.
     expect(firstCaller).toHaveLength(1);
@@ -941,8 +977,13 @@ describe("timed-out maintenance never acts on stale state (#963)", () => {
   it("removes no temporary files once its deadline has passed", async () => {
     const removedPaths: string[] = [];
     const listing = held<string[]>();
+    const { reached, mark } = reachedOnce();
     const fsOps: TempCleanupFs = {
-      readdir: (dir) => (dir === join("/tmp") ? listing.promise : Promise.resolve([])),
+      readdir(dir) {
+        if (dir !== join("/tmp")) return Promise.resolve([]);
+        mark();
+        return listing.promise;
+      },
       async lstat() {
         return {
           isDirectory: () => true,
@@ -955,8 +996,10 @@ describe("timed-out maintenance never acts on stale state (#963)", () => {
         removedPaths.push(path);
       },
     };
-    const { settled: abandoned } = await sweepThatTimesOut("temp-and-git-hygiene", (signal) =>
-      cleanStaleTempArtifacts(join("/tmp"), [], nowMs, "maintain", fsOps, signal),
+    const { settled: abandoned } = await sweepThatTimesOut(
+      "temp-and-git-hygiene",
+      reached,
+      (signal) => cleanStaleTempArtifacts(join("/tmp"), [], nowMs, "maintain", fsOps, signal),
     );
     listing.release(["code60-index-old"]);
     await abandoned;
