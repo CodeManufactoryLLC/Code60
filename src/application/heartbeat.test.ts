@@ -2,8 +2,12 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_HEARTBEAT_POLICY, type HealthSnapshot } from "../bridge/index.js";
-import { DEBUG_STATE_FORMAT, type DebugPersistedState } from "../contracts/index.js";
+import {
+  DEBUG_STATE_FORMAT,
+  DEFAULT_HEARTBEAT_POLICY,
+  type DebugPersistedState,
+  type HealthSnapshot,
+} from "../bridge/index.js";
 import { defaultDeps } from "../core/index.js";
 import { applyDebugObservations, heartbeatObservations } from "../debugger/index.js";
 import { type HeartbeatPorts, HeartbeatService } from "./heartbeat.js";
