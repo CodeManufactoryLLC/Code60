@@ -848,7 +848,8 @@ export class HeartbeatService {
                 howToFix,
                 remediation: "user_action",
                 targetLabel: job.name,
-                targetHash: heartbeatTargetHash(job.repositoryPath),
+                // Identify the job, not its repository: jobs sharing a repository are separate cases.
+                targetHash: heartbeatTargetHash(`scheduled-job:${job.id}`),
                 deepLink: { kind: "page", id: "schedules", label: "Open Schedules" },
               });
             }

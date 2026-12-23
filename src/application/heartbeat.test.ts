@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_HEARTBEAT_POLICY, type HealthSnapshot } from "../bridge/index.js";
+import { DEBUG_STATE_FORMAT, type DebugPersistedState } from "../contracts/index.js";
 import { defaultDeps } from "../core/index.js";
+import { applyDebugObservations, heartbeatObservations } from "../debugger/index.js";
 import { type HeartbeatPorts, HeartbeatService } from "./heartbeat.js";
 
 const tempDirs: string[] = [];
@@ -605,6 +607,67 @@ describe("HeartbeatService reliability", () => {
     ).toBe(false);
     expect(resumeAll).toHaveBeenCalledOnce();
     expect(pausedAll).toBe(false);
+    await service.stop();
+  });
+});
+
+describe("HeartbeatService scheduler drift identity", () => {
+  it("tracks two jobs in one repository as separate Debugger cases", async () => {
+    const env = await makeStateEnv();
+    const jobs = ["job-a", "job-b"].map((id) => ({
+      id,
+      name: `Job ${id}`,
+      enabled: true,
+      repositoryPath: "/tmp/shared-repo",
+      baseBranch: "main",
+      providerName: "claude",
+      providerHash: "0000000000000000",
+    }));
+    let missing = new Set(["job-a", "job-b"]);
+    const base = makePorts(env);
+    const service = new HeartbeatService(
+      makePorts(env, {
+        scheduler: {
+          ...base.scheduler,
+          listEnabledJobs: () => jobs,
+          verifyJobDrift: async (job) => (missing.has(job.id) ? "base_missing" : "ok"),
+        },
+      }),
+    );
+    await service.start();
+    const audit = async () => {
+      const snap = await service.handle({ action: "run", mode: "maintain" });
+      if (!snap.lastCompletedRun) throw new Error("Expected a completed run");
+      return heartbeatObservations(snap.lastCompletedRun);
+    };
+    let next = 0;
+    const newId = () => `00000000-0000-4000-8000-${String(++next).padStart(12, "0")}`;
+    let state: DebugPersistedState = {
+      format: DEBUG_STATE_FORMAT,
+      revision: 0,
+      lastHeartbeatRunId: null,
+      relayEscalation: true,
+      relayBriefs: [],
+      cases: [],
+    };
+    const apply = async (minutes: number) => {
+      const applied = applyDebugObservations(state, await audit(), {
+        now: new Date(Date.UTC(2026, 10, 27, 12, minutes)),
+        newId,
+      });
+      state = { ...state, ...applied.state };
+    };
+    await apply(0);
+    expect(state.cases).toHaveLength(2);
+    await apply(1);
+    expect(state.cases).toHaveLength(2);
+    expect(state.cases.map((item) => item.symptoms.length)).toEqual([1, 1]);
+
+    missing = new Set(["job-b"]);
+    await apply(2);
+    const byTitle = (id: string) => state.cases.find((item) => item.title.includes(`Job ${id}`));
+    expect(byTitle("job-a")).toMatchObject({ state: "resolved", resolution: "cleared" });
+    expect(byTitle("job-b")).toMatchObject({ state: "open" });
     await service.stop();
   });
 });
