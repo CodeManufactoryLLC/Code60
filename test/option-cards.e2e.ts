@@ -27,6 +27,8 @@ test("browser: a card of questions is answered step by step and kept across a re
     await expect(chat()).toContainText("I need three decisions.");
     await expect(card("Export format")).toBeVisible();
 
+    // An open tab reconnects after the restart and could take control before the new one loads.
+    await page.context().close();
     await fixture.restart();
     page = (await fixture.open()).page;
     await openChat(page);
