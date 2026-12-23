@@ -39,11 +39,7 @@ export class OperationReceipts {
     replays: boolean,
     run: () => unknown,
   ): Promise<unknown> {
-    if (this.#receipts.size >= this.limits.receipts) {
-      const disposable = [...this.#receipts].find(([, entry]) => entry.settled);
-      if (!disposable) throw new Error("Request history is busy. Wait for pending operations.");
-      this.#receipts.delete(disposable[0]);
-    }
+    if (!this.#makeRoom()) throw new Error("Request history is busy. Wait for pending operations.");
     if ((this.#pending.get(session) ?? 0) >= this.limits.perSession)
       throw new Error("Too many pending operations.");
     this.#pending.set(session, (this.#pending.get(session) ?? 0) + 1);
@@ -63,6 +59,30 @@ export class OperationReceipts {
       .catch(() => {});
     void task.catch(() => {});
     return task;
+  }
+
+  /**
+   * Settles a request whose response the browser lost, without ever running it. A known request
+   * yields its original result. An unknown one is fenced with a receipt no request matches, so
+   * the original cannot run later and the caller may treat it as never sent. Undefined means the
+   * history is full of pending work and no answer is possible yet.
+   */
+  lookup(key: string): { result: Promise<unknown> } | { missing: true } | undefined {
+    const existing = this.#receipts.get(key);
+    if (existing) return { result: existing.result };
+    if (!this.#makeRoom()) return undefined;
+    const fenced = Promise.reject(new Error("Request was not received."));
+    void fenced.catch(() => {});
+    this.#receipts.set(key, { fingerprint: "", result: fenced, settled: true });
+    return { missing: true };
+  }
+
+  #makeRoom(): boolean {
+    if (this.#receipts.size < this.limits.receipts) return true;
+    const disposable = [...this.#receipts].find(([, entry]) => entry.settled);
+    if (!disposable) return false;
+    this.#receipts.delete(disposable[0]);
+    return true;
   }
 
   /** Drops every receipt of one page owner. */

@@ -101,6 +101,10 @@ function readAttachments(values: unknown): ChatAttachment[] {
 
 interface DraftSnapshot {
   unsent?: readonly ImageDraft[];
+  /** Files are still being read for this draft, in whichever view they were added. */
+  reading?: boolean;
+  /** Read files that were not attached because their message was sent first. */
+  notices?: readonly string[];
   text: string;
   storageError: string;
   attachments: readonly ChatAttachment[];
@@ -112,6 +116,21 @@ interface ImageDraft {
 }
 interface SentDraft extends ImageDraft {
   current: () => boolean;
+  /** Reads begun at or before this sequence number were not part of this message. */
+  reads: number;
+}
+interface PendingRead {
+  sequence: number;
+  /** The message these files were meant for was sent before they were read. */
+  orphaned: boolean;
+}
+/** One read of picked or pasted files, from whichever view started it. */
+export interface DraftRead {
+  /** False once the draft closed, or once the message it was for was sent without it. */
+  current(): boolean;
+  /** The message was sent without these files, so they must not join the next one. */
+  orphaned(): boolean;
+  finish(): void;
 }
 
 /** Only draft mechanics are shared. Sending/recovery stays in each chat controller. */
@@ -119,6 +138,8 @@ export class ChatDraft extends ScopeLifetime {
   private state: DraftSnapshot = { text: "", storageError: "", attachments: [] };
   private revision = 0;
   private pending = new Set<ImageDraft>();
+  private reads = new Set<PendingRead>();
+  private readSequence = 0;
   private listeners = new Set<() => void>();
   constructor(
     private key: string,
@@ -195,9 +216,44 @@ export class ChatDraft extends ScopeLifetime {
     attachments: this.state.attachments,
     revision: this.revision,
     current: this.capture(),
+    reads: this.readSequence,
   });
+  /**
+   * The draft is shared by every view of a chat, so a read begun in one view (a screenshot
+   * pasted in Ask) is tracked here: other views wait for it before sending, and if its message
+   * is sent anyway, the files never join the next draft.
+   */
+  beginRead = (): DraftRead => {
+    const read: PendingRead = { sequence: ++this.readSequence, orphaned: false };
+    const current = this.capture();
+    this.reads.add(read);
+    this.publish({ ...this.state, reading: true });
+    return {
+      current: () => current() && !read.orphaned,
+      orphaned: () => current() && read.orphaned,
+      finish: () => {
+        if (!this.reads.delete(read)) return;
+        this.publish({ ...this.state, reading: this.reads.size > 0 });
+      },
+    };
+  };
+  /** A message left the draft: reads that began before it can no longer join it. */
+  private consumed(sent: SentDraft) {
+    for (const read of this.reads) if (read.sequence <= sent.reads) read.orphaned = true;
+  }
+  notify = (notices: readonly string[]) => {
+    if (!this.capture()() || !notices.length) return;
+    this.publish({
+      ...this.state,
+      notices: [...new Set([...(this.state.notices ?? []), ...notices])],
+    });
+  };
+  dismissNotices = () => {
+    if (this.state.notices?.length) this.publish({ ...this.state, notices: [] });
+  };
   clear = (sent: SentDraft) => {
     if (!sent.current() || this.revision !== sent.revision || this.state.text !== sent.text) return;
+    this.consumed(sent);
     this.publish({ ...this.state, text: "", storageError: "", attachments: [] });
     try {
       if (this.key && this.storage?.getItem(this.key) === sent.text)
@@ -229,12 +285,16 @@ export class ChatDraft extends ScopeLifetime {
   /** Give the next message its own draft before awaiting an image receipt. */
   submitImages = (sent: SentDraft) => {
     this.pending.add(sent);
+    this.consumed(sent);
     this.clear(sent);
     const revision = ++this.revision;
     this.saveImageDrafts();
-    return (accepted: boolean) => {
+    /** `unknown`: the reply was lost, so it may have been delivered. Only offer manual recovery. */
+    return (accepted: boolean | "unknown") => {
       if (!sent.current() || !this.pending.delete(sent)) return;
-      if (!accepted) {
+      if (accepted === "unknown") {
+        this.publish({ ...this.state, unsent: [...(this.state.unsent ?? []), sent] });
+      } else if (!accepted) {
         if (this.revision === revision) {
           this.replaceDraft(sent);
         } else {
@@ -409,5 +469,10 @@ export function useChatDraft(key: string, runId?: string, conversationId?: strin
     submitImages: store.submitImages,
     unsent: state.unsent,
     recoverImages: store.recoverImages,
+    reading: !!state.reading,
+    beginRead: store.beginRead,
+    notices: state.notices ?? [],
+    notify: store.notify,
+    dismissNotices: store.dismissNotices,
   };
 }

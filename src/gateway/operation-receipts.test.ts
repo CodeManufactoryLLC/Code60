@@ -74,4 +74,22 @@ describe("OperationReceipts", () => {
     receipts.clear();
     expect(receipts.replay("page-b:1", "fp", true)).toBeUndefined();
   });
+
+  it("answers a lost reply from its receipt and fences an unknown ID without running it", async () => {
+    const receipts = new OperationReceipts({ receipts: 2, perSession: 4 });
+    const gate = deferred();
+    receipts.start("o:sent", "fp", "s", true, () => gate.promise);
+    const found = receipts.lookup("o:sent");
+    if (!found || !("result" in found)) throw new Error("Expected a receipt");
+    gate.resolve("done");
+    await expect(found.result).resolves.toBe("done");
+    expect(receipts.lookup("o:never")).toEqual({ missing: true });
+    // A late arrival of the fenced request is refused, never run.
+    expect(() => receipts.replay("o:never", "fp", true)).toThrow(
+      "Request ID was reused with different arguments.",
+    );
+    const busy = new OperationReceipts({ receipts: 1, perSession: 4 });
+    busy.start("o:a", "a", "s", true, () => new Promise(() => {}));
+    expect(busy.lookup("o:b")).toBeUndefined();
+  });
 });

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ApplicationClient } from "../bridge/index.js";
 import { bindDatabaseWrites } from "./database-api.js";
+import { UnknownOutcomeError } from "./error-message.js";
 import { useOrchestratorActions } from "./orchestrator-actions.js";
 
 const hooks = vi.hoisted(() => ({
@@ -130,4 +131,21 @@ it("hands an edited queued message back to the caller, but not to a replaced con
   finish();
   expect(await pending).toBe(false);
   expect(late).not.toHaveBeenCalled();
+});
+
+it("tells an unconfirmed outcome from a refusal", async () => {
+  const orchestrationChatAction = vi
+    .fn()
+    .mockRejectedValueOnce(new UnknownOutcomeError())
+    .mockRejectedValueOnce(new Error("Could not send images."))
+    .mockResolvedValueOnce(undefined);
+  const api = { orchestrationChatAction } as unknown as ApplicationClient;
+  const actions = useOrchestratorActions(api, null, "outcomes", true);
+  const request = { type: "send" as const, id: "run", text: "hello" };
+  expect(await actions.outcome(request)).toBe("unknown");
+  expect(useOrchestratorActions(api, null, "outcomes", true).error).toContain(
+    "Connection lost before Code60 confirmed",
+  );
+  expect(await actions.outcome(request)).toBe("refused");
+  expect(await actions.outcome(request)).toBe("accepted");
 });

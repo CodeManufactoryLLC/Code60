@@ -8,12 +8,13 @@ import {
   lanDeviceForgottenMessage,
   type OperationInput,
   type OperationName,
+  type OperationReceiptAnswer,
   type OperationResult,
   parseWebLink,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { rendererTelemetry } from "./dev-telemetry.js";
-import { genericErrorMessage } from "./error-message.js";
+import { genericErrorMessage, UnknownOutcomeError } from "./error-message.js";
 import { PAGE_VERSION } from "./page-version.js";
 import { readOnlyMessage } from "./read-only-window.js";
 
@@ -113,6 +114,52 @@ export const operationRequest = <K extends OperationName>(
     operation,
     value,
   });
+/** Shown when a lost response is confirmed to belong to a request the backend never ran. */
+export const notRunMessage = "Connection lost. The action did not run. Try again.";
+const reconcileDelays = [0, 250, 500, 1000, 2000, 4000];
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Posts an operation whose lost response must never pass for a refusal. When the connection
+ * drops, the backend is asked, by the same request ID, how the request ended: the original
+ * result, its refusal, or proof it never ran (the backend then fences that ID). Only when no
+ * answer is possible does it throw `UnknownOutcomeError`. Only for operations that keep receipts.
+ */
+export async function reconciledOperationRequest<K extends OperationName>(
+  session: BrowserSession | null,
+  operation: K,
+  value: OperationInput<K>,
+  wait: (ms: number) => Promise<void> = pause,
+): Promise<OperationResult<K>> {
+  const id = randomId();
+  try {
+    return await browserRequest<OperationResult<K>>("/api/operation", session, {
+      id,
+      operation,
+      value,
+    });
+  } catch (cause) {
+    if (!(cause instanceof Error) || cause.message !== backendConnectionMessage) throw cause;
+  }
+  for (const delay of reconcileDelays) {
+    await wait(delay);
+    let answer: OperationReceiptAnswer;
+    try {
+      answer = await browserRequest<OperationReceiptAnswer>("/api/operation-receipt", session, {
+        id,
+      });
+    } catch (cause) {
+      // Unreachable again: ask later. Any other refusal (a new session or controller) means
+      // this page can no longer learn the outcome.
+      if (cause instanceof Error && isConnectionLoss(cause.message)) continue;
+      break;
+    }
+    if (answer.status === "done") return answer.result as OperationResult<K>;
+    if (answer.status === "failed") throw new Error(answer.error);
+    if (answer.status === "missing") throw new Error(notRunMessage);
+  }
+  throw new UnknownOutcomeError();
+}
 export function normalizePairingInput(raw: string, lan: boolean): string {
   const compact = raw.replace(/\s+/g, "");
   if (!lan) return compact.toLowerCase();
@@ -375,7 +422,15 @@ export function createBrowserClient(
     summarizeSearch: (request) => call("search-summary", request),
     cancelSearchSummary: (requestId) => call("search-summary-cancel", requestId),
     deliveredText: (sha256) => call("delivered-text", sha256),
-    orchestrationChatAction: (request) => call("orchestration-chat", request),
+    // A lost reply to an accepted chat action must not read as a refusal: the draft would be
+    // restored for a resend, or content taken out of the queue would be lost.
+    orchestrationChatAction: (request) =>
+      frozen
+        ? Promise.reject(new Error(readOnlyMessage))
+        : rendererTelemetry.operation(
+            "orchestration-chat",
+            reconciledOperationRequest(session, "orchestration-chat", request),
+          ),
     snapshot: () => call("snapshot"),
     appSummary: () => call("snapshot-summary"),
     subscribeDetails: (request) => call("detail-subscribe", request),
