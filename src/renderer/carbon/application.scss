@@ -972,6 +972,13 @@ $product-navigation-width: 12rem;
         flex: 0 1 auto;
         min-inline-size: 0;
       }
+
+      // The Actions menu stays on the title's line; a long title wraps instead.
+      &[data-with-actions] {
+        flex-wrap: nowrap;
+        align-items: center;
+        column-gap: space.$spacing-03;
+      }
     }
     .content-page-state {
       @include type.type-style('body-02');
@@ -1286,7 +1293,8 @@ $product-navigation-width: 12rem;
     color:var(--cds-text-primary); background:var(--cds-background);
     .sidebar-history {position:static; translate:none; display:flex; justify-content:start; gap:0;}
     .sidebar-history button, .product-utilities button {color:var(--cds-text-primary);background:transparent;}
-    .sidebar-history button:disabled {opacity:.4;}
+    :is(.sidebar-history, .product-utilities) button:disabled {opacity:.4;}
+    .product-utilities button[aria-current] {background:var(--cds-layer-selected-01);}
     .header-counts {
       display:flex;
       align-items:center;
@@ -1729,22 +1737,23 @@ $product-navigation-width: 12rem;
       opacity: 1;
     }
   }
-  @media(max-width:26rem) {
+  @media(max-width:32rem) {
     .carbon-app .product-header {
       .cds--header__action--menu {inline-size:2.25rem;}
       .cds--header__name {padding-inline:.25rem;}
       .sidebar-history button {inline-size:1.5rem;min-inline-size:1.5rem;padding:0;}
-      .product-utilities {margin-inline-end:space.$spacing-03;}
+      .header-counts > span {padding-inline:2px;gap:2px;}
+      .product-utilities {margin-inline-end:0;}
       .product-utilities button {padding-inline:.25rem;}
+      .product-utilities .alert-bell-trigger {min-inline-size:2rem;inline-size:2rem;}
     }
   }
-  @media(max-width:22rem) {
+  @media(max-width:26rem) {
     .carbon-app .product-header {
       .cds--header__name {padding-inline:0;}
       .cds--header__name > span {margin:0;padding:0;}
-      .header-counts > span {padding-inline:2px;gap:2px;}
-      .product-utilities {margin-inline-end:0;}
-      .product-utilities .alert-bell-trigger {min-inline-size:2rem;inline-size:2rem;}
+      .product-utilities button {padding-inline:.125rem;}
+      .product-utilities .alert-bell-trigger {min-inline-size:1.5rem;inline-size:1.5rem;}
     }
   }
   @media(max-width:42rem) {

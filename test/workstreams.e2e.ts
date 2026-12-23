@@ -60,7 +60,10 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await expect(question).toHaveCount(0);
     const task = row(/^Write the export, 1 of 2 steps done, next: Write the file/);
     await expect(task).toBeVisible();
-    await expect(row(/^Export writer/)).toBeVisible();
+    // Agents holds the Work Owner itself and a group of the agents it started.
+    const subagents = row("Subagents");
+    await expect(subagents.getByRole("treeitem", { name: /^Export writer/ })).toBeVisible();
+    await expect(subagents.getByRole("treeitem", { name: /^Work Owner/ })).toHaveCount(0);
     await expect(task.locator(".workstream-step")).toHaveCount(2);
 
     // The workstream's own row shows its Home in the chat's place, and stays the selected row.

@@ -41,7 +41,7 @@ Schema version: 1
 - ID: `search`
 - Status: shipped
 - Purpose: Search conversations, memories, files, help and projects in the connected database, open or closed, as one scrolling column of results under an optional cited overview.
-- Access: Sidebar → Search
+- Access: Header → Search
 - Prerequisite: database
 - Agent access: human-only
 - Confirmation: Opening a closed project source asks for Open project or Cancel in the controlling browser. Archived conversations remain read-only.

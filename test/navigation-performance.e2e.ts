@@ -54,13 +54,13 @@ interface StepReport extends StepMetrics {
 type Baseline = Record<string, StepMetrics & { commits: number }>;
 
 /**
- * Sidebar destinations in journey order. `again` re-clicks the page that is already open; `hub`
- * opens a page from the System page that lists it.
+ * Destinations in journey order. `again` re-clicks the page that is already open; `hub` opens a
+ * page from the System page that lists it; `header` opens one from its icon in the header.
  */
 const journey = [
   { step: "projects", tab: "Projects", panel: "panel-projects" },
-  { step: "search", tab: "Search", panel: "panel-search" },
-  { step: "search-again", tab: "Search", panel: "panel-search" },
+  { step: "search", tab: "Search", panel: "panel-search", header: true },
+  { step: "search-again", tab: "Search", panel: "panel-search", header: true },
   { step: "usage", tab: "Usage", panel: "panel-usage", hub: true },
   { step: "chat", tab: "Chats", panel: "panel-chat" },
   { step: "projects-return", tab: "Projects", panel: "panel-projects" },
@@ -201,7 +201,9 @@ function installProbe(quietMs: number) {
   };
   new PerformanceObserver((list) => {
     for (const entry of list.getEntries() as PerformanceEventTiming[]) {
-      const tab = (entry.target as Element | null)?.closest?.('[role="tab"]');
+      const tab = (entry.target as Element | null)?.closest?.(
+        '[role="tab"], .product-utilities button',
+      );
       if (!probe.recording || entry.name !== "click" || tab?.id !== probe.target) continue;
       probe.clickStart = entry.startTime;
       probe.clickProcessing = entry.processingEnd - entry.processingStart;
@@ -381,7 +383,9 @@ test("browser: sidebar navigation stays within its performance baseline", async 
           ? page
               .locator("#panel-system")
               .getByRole("button", { name: `Open ${destination.tab}`, exact: true })
-          : navigation.getByRole("tab", { name: destination.tab, exact: true });
+          : "header" in destination
+            ? page.locator("#tab-search")
+            : navigation.getByRole("tab", { name: destination.tab, exact: true });
       await begin(page, (await tab.getAttribute("id")) ?? "");
       await tab.click();
       await expect(page.locator(`#${destination.panel}`)).toBeVisible();

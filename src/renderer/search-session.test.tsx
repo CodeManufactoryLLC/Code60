@@ -42,7 +42,7 @@ const help: ProjectSearchResult = {
   text: "Search all projects",
   at: "",
   project: null,
-  label: "Sidebar → Search",
+  label: "Header → Search",
   ref: "help:search",
 };
 const counts = {
@@ -378,7 +378,7 @@ describe("SearchResultsView", () => {
       overview: { status: "generating" },
       pageLoading: true,
     });
-    expect(helpMarkup).toContain("Help › Sidebar → Search");
+    expect(helpMarkup).toContain("Help › Header → Search");
     expect(helpMarkup).toContain("Writing an overview");
     expect(helpMarkup).toContain("Loading…");
     expect(

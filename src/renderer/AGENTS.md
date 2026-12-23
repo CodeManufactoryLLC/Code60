@@ -25,7 +25,7 @@ No comparison destination, preference or feature flag is introduced.
   storage scoped to the active database or the database-independent workspace.
   Preserve navigation handlers, availability checks and view ownership. Resume
   must never dispatch a prompt, start a job or accept pending work.
-- Keep exactly six top-level sidebar rows, in this order: Inbox, Projects, Chats, Search, System and Settings (`primaryItems`). The sidebar has no groups, disclosures or child rows. System and Settings open hub pages that list their destinations alphanumerically (`hubPages`); a destination a hub lists selects that hub's row. Custom Assistants live in the Chats history. Keep enabled
+- Keep exactly three top-level sidebar rows, in this order: Projects, Chats and System (`primaryItems`). Search and Settings open from their icons in the header, and the Inbox from View all in its Alerts. The sidebar has no groups, disclosures or child rows. System and Settings open hub pages that list their destinations alphanumerically (`hubPages`); a destination a hub lists selects System's row or marks the Settings icon. Custom Assistants live in the Chats history. Keep enabled
   projects and conversations directly reachable. Home is the start page only before a database is connected; it has no sidebar row.
   Retired page ids (Files, Custom Assistants, Assistants, Apps, Advanced, Experiments, Contributor Tools) and the retired Scheduled Jobs page keep resolving through `navigation.ts`; a saved page that no longer exists (Specs, Factory, Workflows) falls back to Chats; `page-redirects.test.ts` proves every id opens a rendered page.
   Use one descriptive heading per destination. Keep install, login, verification,

@@ -119,8 +119,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function tabList(overrides: Partial<ComponentProps<typeof PageTabBar>> = {}) {
-  const props: ComponentProps<typeof PageTabBar> = {
+function shellProps(
+  overrides: Partial<ComponentProps<typeof PageTabBar>> = {},
+): ComponentProps<typeof PageTabBar> {
+  return {
     theme: "system",
     onThemeChange: vi.fn(),
     database: "/db",
@@ -132,6 +134,10 @@ function tabList(overrides: Partial<ComponentProps<typeof PageTabBar>> = {}) {
     navigation: { busy: false },
     ...overrides,
   };
+}
+
+function tabList(overrides: Partial<ComponentProps<typeof PageTabBar>> = {}) {
+  const props = shellProps(overrides);
   const shell = mount(PageTabBar, props);
   const list = find(
     shell.tree(),
@@ -163,12 +169,13 @@ it("selects Projects for itself, and Chats for Custom Assistants", () => {
   expect(() => byId(view.tree(), "tab-custom-agents")).toThrow("Missing navigation element");
   expect(selected("tab-chat")).toBe(true);
 
-  // A page the System or Settings page lists selects that page's row.
+  // A page the System page lists selects its row.
   view.render({ tabs: { ...initialTabs, active: "vector-search" } });
-  expect([selected("tab-system"), selected("tab-settings")]).toEqual([true, false]);
+  expect(selected("tab-system")).toBe(true);
 
+  // Settings marks its header icon instead.
   view.render({ tabs: { ...initialTabs, active: "prompts" } });
-  expect([selected("tab-system"), selected("tab-settings")]).toEqual([false, true]);
+  expect(selected("tab-system")).toBe(false);
 
   view.render({ tabs: { ...initialTabs, active: "tables" } });
   expect(selected("tab-system")).toBe(true);
@@ -182,28 +189,38 @@ it("opens the System page from its row", () => {
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("system");
 });
 
-it("opens the Settings page on its list from its row", () => {
+it("opens the Settings page on its list from its icon in the header", () => {
   const onSelect = vi.fn();
   const onSettingsSectionSelect = vi.fn();
-  const view = tabList({ onSelect, onSettingsSectionSelect, settingsSection: "appearance" });
-  expect(byId(view.tree(), "tab-settings").props["aria-selected"]).toBe(true);
+  const view = mount(
+    PageTabBar,
+    shellProps({ onSelect, onSettingsSectionSelect, settingsSection: "appearance" }),
+  );
+  expect(byId(view.tree(), "tab-settings").props["aria-current"]).toBe("true");
   click(view.tree(), "tab-settings");
   expect(onSettingsSectionSelect).toHaveBeenCalledExactlyOnceWith(null);
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("settings");
 });
 
-it("opens Inbox, Projects and Search from their rows", () => {
+it("opens Projects from its row", () => {
   const onSelect = vi.fn();
-  const view = tabList({ onSelect });
-  const ids = ["inbox", "projects", "search"];
-  for (const id of ids) click(view.tree(), `tab-${id}`);
-  expect(onSelect.mock.calls.map(([id]) => id)).toEqual(ids);
+  click(tabList({ onSelect }).tree(), "tab-projects");
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith("projects");
 });
 
-it("selects the Settings row for Providers, which has no row of its own", () => {
-  const view = tabList({ tabs: { ...initialTabs, active: "providers" } });
-  expect(() => byId(view.tree(), "tab-providers")).toThrow("Missing navigation element");
-  expect(byId(view.tree(), "tab-settings").props["aria-selected"]).toBe(true);
+it("opens Search from its icon in the header", () => {
+  const onSelect = vi.fn();
+  click(mount(PageTabBar, shellProps({ onSelect })).tree(), "tab-search");
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith("search");
+});
+
+it("marks the Settings icon for Providers, which has no row of its own", () => {
+  const tabs = { ...initialTabs, active: "providers" } as const;
+  expect(() => byId(tabList({ tabs }).tree(), "tab-providers")).toThrow(
+    "Missing navigation element",
+  );
+  const shell = mount(PageTabBar, shellProps({ tabs }));
+  expect(byId(shell.tree(), "tab-settings").props["aria-current"]).toBe("true");
 });
 
 it("leaves Left Arrow alone on every row, none of which has a parent", () => {
@@ -214,9 +231,9 @@ it("leaves Left Arrow alone on every row, none of which has a parent", () => {
     return event.preventDefault;
   };
   // The rows have no parent, so the key keeps its default.
-  expect(press("tab-inbox")).not.toHaveBeenCalled();
+  expect(press("tab-projects")).not.toHaveBeenCalled();
   expect(press("tab-chat")).not.toHaveBeenCalled();
-  expect(press("tab-settings")).not.toHaveBeenCalled();
+  expect(press("tab-system")).not.toHaveBeenCalled();
 });
 
 it("moves between rows with the arrow, Home and End keys", () => {
@@ -235,14 +252,14 @@ it("moves between rows with the arrow, Home and End keys", () => {
       key,
       preventDefault: vi.fn(),
     });
-  press("tab-settings", "ArrowDown");
-  expect(rows.get("tab-inbox")?.focus).toHaveBeenCalledOnce();
-  press("tab-inbox", "ArrowUp");
-  expect(rows.get("tab-settings")?.focus).toHaveBeenCalledOnce();
-  press("tab-inbox", "End");
-  expect(rows.get("tab-settings")?.click).toHaveBeenCalledTimes(2);
-  press("tab-settings", "Home");
-  expect(rows.get("tab-inbox")?.click).toHaveBeenCalledTimes(2);
-  press("tab-inbox", "Tab");
-  expect(rows.get("tab-inbox")?.focus).toHaveBeenCalledTimes(2);
+  press("tab-system", "ArrowDown");
+  expect(rows.get("tab-projects")?.focus).toHaveBeenCalledOnce();
+  press("tab-projects", "ArrowUp");
+  expect(rows.get("tab-system")?.focus).toHaveBeenCalledOnce();
+  press("tab-projects", "End");
+  expect(rows.get("tab-system")?.click).toHaveBeenCalledTimes(2);
+  press("tab-system", "Home");
+  expect(rows.get("tab-projects")?.click).toHaveBeenCalledTimes(2);
+  press("tab-projects", "Tab");
+  expect(rows.get("tab-projects")?.focus).toHaveBeenCalledTimes(2);
 });

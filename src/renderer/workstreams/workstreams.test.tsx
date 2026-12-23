@@ -79,6 +79,12 @@ describe("the workstream list", () => {
     ]);
     expect(views[0]?.agents).toEqual([]);
     expect(views[1]?.agents).toHaveLength(2);
+    // The Work Owner sits right under Agents, and the agents it started have a group there.
+    const agents = workstreamItems(views, new Map())
+      .find((item) => item.label === "one")
+      ?.children?.find((item) => item.label === "Agents")?.children;
+    expect(agents?.map((item) => item.label)).toEqual(["Work Owner", "Subagents"]);
+    expect(agents?.[1]?.children?.map((item) => JSON.parse(item.id).runId)).toEqual(["run-1"]);
   });
 
   it("finds a workstream by its name or by a task", () => {
@@ -180,7 +186,7 @@ describe("the workstream tree", () => {
     expect(workstreamItems([view], new Map()).map((item) => item.label)).toEqual(["one"]);
   });
 
-  it("gives no row that opens an icon, and keeps the icons of the rows inside", () => {
+  it("gives icons only to the files and folders of the workspace", () => {
     const agent = (id: string, change: Partial<CustomAgentSummary> = {}) =>
       ({ id, name: id, revision: 1, archived: false, workstream: "one", ...change }) as const;
     const [view] = workstreamViews(
@@ -235,23 +241,12 @@ describe("the workstream tree", () => {
         "Pull requests",
       ]),
     );
-    expect(branches.filter((item) => item.icon).map((item) => item.label)).toEqual([]);
-    const withIcon = all.filter((item) => !item.branch && item.icon).map((item) => item.label);
-    expect(withIcon).toEqual(
-      expect.arrayContaining([
-        "Tracker",
-        "Add assistant",
-        "notes.md",
-        "a.md",
-        "Work Owner",
-        "open",
-        "stuck",
-        "x",
-        "Add task",
-        "t",
-        "7 Change",
-      ]),
-    );
+    expect(all.filter((item) => item.icon).map((item) => item.label)).toEqual([
+      "docs",
+      "deep",
+      "a.md",
+      "notes.md",
+    ]);
   });
 
   it("leaves the tasks folder out of the workspace", () => {

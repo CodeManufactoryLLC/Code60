@@ -31,6 +31,7 @@ export type WorkstreamRow =
         | "assistants"
         | "archived-assistants"
         | "agents"
+        | "subagents"
         | "tasks"
         | "pulls"
         | "finished";

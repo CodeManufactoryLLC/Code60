@@ -165,3 +165,23 @@ it("puts a breadcrumb above the title and the shown item's state beside it", () 
   expect(plain).not.toContain("content-page-title-group");
   expect(plain).not.toContain("content-page-breadcrumb");
 });
+
+it("puts Actions at the far end, or right after the title when asked", () => {
+  const html = (actionsBesideTitle: boolean) =>
+    renderToStaticMarkup(
+      <ContentPageHeader
+        portal={undefined}
+        ownerKey="page"
+        title="Orders"
+        actionBarItems={<b>Bar</b>}
+        actionsBesideTitle={actionsBesideTitle}
+        actions={[{ id: "rename", label: "Rename", run: () => {} }]}
+      />,
+    );
+  const far = html(false);
+  expect(far.indexOf("Bar")).toBeLessThan(far.indexOf("Actions"));
+  const beside = html(true);
+  expect(beside.match(/>Actions/g)).toHaveLength(1);
+  expect(beside.indexOf("Orders")).toBeLessThan(beside.indexOf(">Actions"));
+  expect(beside.indexOf(">Actions")).toBeLessThan(beside.indexOf("Bar"));
+});

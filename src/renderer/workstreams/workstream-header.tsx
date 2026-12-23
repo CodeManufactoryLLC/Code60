@@ -70,6 +70,7 @@ export function WorkstreamHeader({
             </Button>
           </>
         }
+        actionsBesideTitle
         actions={[
           { id: "rename", label: "Rename", run: () => show("rename") },
           { id: "limits", label: "Limits", run: () => show("limits") },

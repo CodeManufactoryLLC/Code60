@@ -45,7 +45,7 @@ export function navigationParent(id: PageId): ParentPageId | undefined {
 }
 
 /**
- * The sidebar row selected while a page or settings section shows: the hub page itself, the hub
+ * The sidebar row, or for Settings the header icon, selected while a page or settings section shows: the hub page itself, the hub
  * that lists it, or the first such hub above it (a Data Viewer table selects System), else its own
  * row.
  */
