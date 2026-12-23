@@ -11,6 +11,7 @@ import {
   type WorkstreamTaskChanges,
 } from "../../bridge/index.js";
 import type { AssistantManager } from "../chat-history-assistants.js";
+import type { StripDocument } from "../chat-tab-strip.js";
 import { conversationId } from "../chats.js";
 import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
@@ -22,8 +23,17 @@ import { WorkstreamBrief } from "./workstream-brief.js";
 import { WorkstreamConfirmations } from "./workstream-confirmations.js";
 import { WorkstreamHeader } from "./workstream-header.js";
 import { HomeRepository, WorkstreamHome } from "./workstream-home.js";
-import { provisionalTitle, type WorkstreamItem, workstreamViews } from "./workstream-model.js";
-import { FileViewPanel, PullPanel, TaskPanel } from "./workstream-panel.js";
+import {
+  fileName,
+  noWorkspaceTabs,
+  provisionalTitle,
+  updateWorkspaceTabs,
+  type WorkspaceTabAction,
+  type WorkspaceTabs,
+  type WorkstreamItem,
+  workstreamViews,
+} from "./workstream-model.js";
+import { PullPanel, TaskPanel, WorkspaceFileView } from "./workstream-panel.js";
 import { WorkstreamQuestions } from "./workstream-questions.js";
 import { WorkstreamTree } from "./workstream-tree.js";
 import {
@@ -59,9 +69,21 @@ export interface WorkstreamParts {
   questions: ReactNode;
   /** Workstream Home, shown in the chat's place; null while a chat is shown. */
   home: ReactNode;
-  /** The task or file open beside the shown chat. */
+  /** The task or pull request open beside the shown chat. */
   panel: ReactNode;
+  /** The shown chat's workstream's Workspace files, open as tabs; absent under Home. */
+  documents: WorkspaceDocuments | undefined;
   dialog: ReactNode;
+}
+
+/** Workspace files in the tab strip, beside the session's own documents. */
+interface WorkspaceDocuments {
+  tabs: readonly StripDocument[];
+  /** The file that fills the work area in the chat's place, if one does. */
+  active: number | null;
+  act(action: Exclude<WorkspaceTabAction, { type: "open" }>): void;
+  /** The active file's view. */
+  view: ReactNode;
 }
 
 export function useWorkstreamViews({
@@ -110,13 +132,21 @@ export function useWorkstreamViews({
   const homeView = homeStands
     ? views?.find(({ summary }) => summary.id === home.id && !summary.archived)
     : undefined;
-  const view =
-    homeView ??
-    views?.find(
-      ({ agents, assistants }) =>
-        (!shownAssistant && agents.some((agent) => agent.id === shownId)) ||
-        assistants.some(({ agent }) => agent.id === shownAssistant),
-    );
+  // The workstream of the conversation on show, whatever Home stands over it.
+  const chatView = views?.find(
+    ({ agents, assistants }) =>
+      (!shownAssistant && agents.some((agent) => agent.id === shownId)) ||
+      assistants.some(({ agent }) => agent.id === shownAssistant),
+  );
+  const view = homeView ?? chatView;
+  // Each workstream's open Workspace files, kept while the window is.
+  const [files, setFiles] = useState<Record<string, WorkspaceTabs>>({});
+  const fileAction = (id: string, action: WorkspaceTabAction) =>
+    setFiles((all) => {
+      const before = all[id] ?? noWorkspaceTabs;
+      const after = updateWorkspaceTabs(before, action);
+      return after === before ? all : { ...all, [id]: after };
+    });
   const assistant = homeView
     ? undefined
     : view?.assistants.find(({ agent }) => agent.id === shownAssistant)?.agent;
@@ -217,8 +247,15 @@ export function useWorkstreamViews({
   }, [workstreamId]);
 
   const open = (next: WorkstreamItem) => {
-    setItem(next);
     const target = find(next.workstreamId);
+    if (next.kind === "file") {
+      // A file opens as a tab over its workstream's chat, so Home gives way to that chat.
+      fileAction(next.workstreamId, { type: "open", path: next.path });
+      if (chatView?.summary.id === next.workstreamId) setHome(undefined);
+      else if (target) attempt(() => show(target));
+      return;
+    }
+    setItem(next);
     if (target && next.workstreamId !== workstreamId) attempt(() => show(target));
   };
   const openAgent = (id: string) => {
@@ -245,38 +282,63 @@ export function useWorkstreamViews({
   };
   const close = () => setItem(undefined);
   const drafts = useRef(new Map<string, unknown>());
-  const panelKey =
-    summary && openItem
-      ? `${summary.id}:${openItem.kind}:${openItem.kind === "file" ? openItem.path : (taskId ?? "")}`
-      : "";
-  const kept = useMemo(
-    () => ({
-      get: () => drafts.current.get(panelKey),
-      set: (value: unknown) => {
-        if (value === undefined) drafts.current.delete(panelKey);
-        else drafts.current.set(panelKey, value);
-      },
-    }),
-    [panelKey],
+  const panelKey = summary && openItem ? `${summary.id}:${openItem.kind}:${taskId ?? ""}` : "";
+  // The Workspace files of the chat on show; under Home there is no tab strip to list them.
+  const chatSummary = homeView ? undefined : chatView?.summary;
+  const openFiles = (chatSummary && files[chatSummary.id]) || noWorkspaceTabs;
+  const activeFile = openFiles.entries.find((tab) => tab.id === openFiles.active);
+  const fileKey = chatSummary && activeFile ? `${chatSummary.id}:file:${activeFile.path}` : "";
+  const keep = (key: string) => ({
+    get: () => drafts.current.get(key),
+    set: (value: unknown) => {
+      if (value === undefined) drafts.current.delete(key);
+      else drafts.current.set(key, value);
+    },
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `keep` reads only the drafts ref.
+  const kept = useMemo(() => keep(panelKey), [panelKey]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `keep` reads only the drafts ref.
+  const keptFile = useMemo(() => keep(fileKey), [fileKey]);
+  const fileEntries = openFiles.entries;
+  const fileTabs = useMemo(
+    () =>
+      fileEntries.map(({ id, path }) => ({
+        id,
+        label: fileName(path),
+        title: path,
+        icon: "document" as const,
+      })),
+    [fileEntries],
   );
-
-  let panel: ReactNode = null;
-  if (summary && openItem?.kind === "file")
-    panel = (
-      <FileViewPanel
-        key={panelKey}
-        kept={kept}
-        path={openItem.path}
+  const documents: WorkspaceDocuments | undefined = chatSummary && {
+    tabs: fileTabs,
+    active: activeFile?.id ?? null,
+    act: (action) => fileAction(chatSummary.id, action),
+    view: activeFile ? (
+      <WorkspaceFileView
+        key={fileKey}
+        kept={keptFile}
+        path={activeFile.path}
         version={version}
-        readFile={readFile}
+        readFile={(path) => {
+          if (epoch === undefined) return Promise.reject(new Error("Connect to a database first."));
+          return api.readFile({
+            projectId: chatSummary.projectId,
+            databaseEpoch: epoch,
+            id: chatSummary.id,
+            path,
+          });
+        }}
         openLink={openLink}
         onSave={(path, text, expected) =>
-          api.writeFile({ ...identity(summary), path, text, expected })
+          api.writeFile({ ...identity(chatSummary), path, text, expected })
         }
-        onClose={close}
       />
-    );
-  else if (openItem?.kind === "pull") {
+    ) : null,
+  };
+
+  let panel: ReactNode = null;
+  if (openItem?.kind === "pull") {
     const pull = summary?.pullRequests.find(({ number }) => number === openItem.number);
     if (pull) panel = <PullPanel pull={pull} openLink={openLink} onClose={close} />;
   } else if (summary && (openItem?.kind === "new-task" || task))
@@ -357,6 +419,9 @@ export function useWorkstreamViews({
           version={version}
           query={query}
           selected={
+            (chatSummary && activeFile
+              ? { kind: "file", workstreamId: chatSummary.id, path: activeFile.path }
+              : undefined) ??
             openItem ??
             (summary && assistant
               ? { kind: "assistant", workstreamId: summary.id, assistantId: assistant.id }
@@ -471,6 +536,7 @@ export function useWorkstreamViews({
       />
     ) : null,
     panel,
+    documents,
     dialog: creating ? (
       <CreateWorkstreamDialog
         projects={projects}

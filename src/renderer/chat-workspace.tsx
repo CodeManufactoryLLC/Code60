@@ -328,18 +328,27 @@ export function ChatWorkspace({
       };
   // Open with nothing selected, there is no document to show, so the chat stays.
   const documentOpen = host?.open === true && host.files.active !== null;
-  const documentView = tabs.active === "chat" && !splash && !home && documentOpen;
+  // A Workspace file on show takes the work area from the chat and the session's documents.
+  const extra = home ? undefined : workstreams.documents;
+  const workspaceFile = extra !== undefined && extra.active !== null;
+  const documentView =
+    tabs.active === "chat" && !splash && !home && (documentOpen || workspaceFile);
   const tabChats = useMemo(
     () =>
       stripChats(workArea.tabs, conversations(allChats ?? [], navigationRuns, selectedHistoryId)),
     [workArea.tabs, allChats, navigationRuns, selectedHistoryId],
   );
   const hostEntries = host?.files.entries;
-  const tabDocuments = useMemo(() => fileTabViews(hostEntries ?? []), [hostEntries]);
+  const extraTabs = extra?.tabs;
+  const tabDocuments = useMemo(
+    () => [...fileTabViews(hostEntries ?? []), ...(extraTabs ?? [])],
+    [hostEntries, extraTabs],
+  );
   const tabActions = workAreaActions({
     tabs: workArea.tabs,
     shown: selectedHistoryId,
     host,
+    extra,
     dispatch: workArea.dispatch,
     open: (id) => navigation.open({ kind: "conversation", id }),
   });
@@ -374,7 +383,11 @@ export function ChatWorkspace({
           <ChatTabStrip
             chats={tabChats}
             documents={tabDocuments}
-            selected={stripSelection(selectedHistoryId, documentView ? host : undefined)}
+            selected={stripSelection(
+              selectedHistoryId,
+              documentView ? host : undefined,
+              documentView ? extra : undefined,
+            )}
             owner={selectedHistoryId}
             onChat={tabActions.openChat}
             onKeepChat={tabActions.keepChat}
@@ -546,6 +559,7 @@ export function ChatWorkspace({
           );
         })}
         {tabs.active === "chat" && workstreams.home}
+        {documentView && extra?.view}
         <section
           className="project-file-panel-scope"
           hidden={!projectFiles || home || workstreams.panel !== null}
@@ -578,7 +592,7 @@ export function ChatWorkspace({
               tabs={currentFileTabs}
               onAction={fileAction}
               browser={fileBrowser}
-              open={filesAvailable && documentOpen}
+              open={filesAvailable && documentOpen && !workspaceFile}
               active={!splash && conversationActive && projectFiles}
               onOpenProject={openProjectFolder}
             />
@@ -608,7 +622,7 @@ export function ChatWorkspace({
             }
             tabs={panel.tabs}
             setTabs={panel.setTabs}
-            open={panel === relayPanel && !filesAvailable && documentOpen}
+            open={panel === relayPanel && !filesAvailable && documentOpen && !workspaceFile}
             revisionPreview={panel.id ? undefined : revisionPreview}
           />
         ))}

@@ -329,3 +329,60 @@ export function homeWaiting({ agents, assistants }: Pick<WorkstreamView, "agents
       .map(({ agent }) => ({ kind: "assistant" as const, id: agent.id, label: agent.name })),
   ];
 }
+
+/** A workstream's Workspace files open as tabs, in the order the person left them. */
+export interface WorkspaceTabs {
+  entries: readonly { id: number; path: string }[];
+  /** The file that fills the work area, if one does. */
+  active: number | null;
+}
+
+export const noWorkspaceTabs: WorkspaceTabs = { entries: [], active: null };
+
+export type WorkspaceTabAction =
+  | { type: "open"; path: string }
+  | { type: "select" | "close"; id: number }
+  | { type: "move"; id: number; to: number }
+  /** The chat takes the work area back; the tabs stay. */
+  | { type: "leave" };
+
+/** Ids are negative, so they never meet a session document's id in the one tab strip. */
+export function updateWorkspaceTabs(
+  state: WorkspaceTabs,
+  action: WorkspaceTabAction,
+): WorkspaceTabs {
+  const { entries } = state;
+  switch (action.type) {
+    case "open": {
+      const open = entries.find((tab) => tab.path === action.path);
+      if (open) return open.id === state.active ? state : { ...state, active: open.id };
+      const id = Math.min(0, ...entries.map((tab) => tab.id)) - 1;
+      return { entries: [...entries, { id, path: action.path }], active: id };
+    }
+    case "select":
+      return state.active !== action.id && entries.some((tab) => tab.id === action.id)
+        ? { ...state, active: action.id }
+        : state;
+    case "close": {
+      const index = entries.findIndex((tab) => tab.id === action.id);
+      if (index === -1) return state;
+      return {
+        entries: entries.filter((tab) => tab.id !== action.id),
+        active:
+          state.active === action.id
+            ? (entries[index + 1]?.id ?? entries[index - 1]?.id ?? null)
+            : state.active,
+      };
+    }
+    case "move": {
+      const index = entries.findIndex((tab) => tab.id === action.id);
+      const to = Math.max(0, Math.min(entries.length - 1, action.to));
+      if (index === -1 || to === index) return state;
+      const next = entries.filter((tab) => tab.id !== action.id);
+      next.splice(to, 0, entries[index] as { id: number; path: string });
+      return { ...state, entries: next };
+    }
+    case "leave":
+      return state.active === null ? state : { ...state, active: null };
+  }
+}

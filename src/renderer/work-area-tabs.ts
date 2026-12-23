@@ -62,21 +62,43 @@ export interface DocumentHost {
   setOpen(open: boolean): void;
 }
 
+/**
+ * More documents in the strip, listed after the host's and kept by someone else: a workstream's
+ * Workspace files. One of them on show takes the work area from the chat and the host alike.
+ */
+export interface ExtraDocuments {
+  tabs: readonly { id: number }[];
+  active: number | null;
+  act(
+    action:
+      | { type: "select" | "close"; id: number }
+      | { type: "move"; id: number; to: number }
+      | { type: "leave" },
+  ): void;
+}
+
 interface ActionContext {
   tabs: ChatTabs;
   /** The chat on show, as the history names it. */
   shown: string | undefined;
   /** Absent for a chat that has no documents to open. */
   host: DocumentHost | undefined;
+  extra?: ExtraDocuments | undefined;
   dispatch(action: ChatTabAction): void;
   open(id: string): Promise<boolean>;
 }
 
 /** What each choice in the tab strip does to the chats, the documents and what fills the area. */
-export function workAreaActions({ tabs, shown, host, dispatch, open }: ActionContext) {
+export function workAreaActions({ tabs, shown, host, extra, dispatch, open }: ActionContext) {
+  const leaveExtra = () => {
+    if (extra && extra.active !== null) extra.act({ type: "leave" });
+  };
   const leaveDocument = () => {
     if (host?.open) host.setOpen(false);
+    leaveExtra();
   };
+  const isExtra = (id: number) => extra?.tabs.some((tab) => tab.id === id) === true;
+  const hosted = host?.files.entries.length ?? 0;
   return {
     leaveDocument,
     openChat(id: string) {
@@ -95,17 +117,28 @@ export function workAreaActions({ tabs, shown, host, dispatch, open }: ActionCon
       });
     },
     openDocument(id: number) {
+      if (isExtra(id)) {
+        if (host?.open) host.setOpen(false);
+        return extra?.act({ type: "select", id });
+      }
+      leaveExtra();
       host?.act({ type: "select", id });
       host?.setOpen(true);
     },
-    moveDocument: (id: number, to: number) => host?.act({ type: "move", id, to }),
+    /** `to` counts along all the documents; each kind is reordered among its own. */
+    moveDocument(id: number, to: number) {
+      if (isExtra(id)) extra?.act({ type: "move", id, to: Math.max(0, to - hosted) });
+      else host?.act({ type: "move", id, to: Math.min(to, Math.max(0, hosted - 1)) });
+    },
     /** Closing the last document brings the chat back. */
     closeDocument(id: number) {
+      if (isExtra(id)) return extra?.act({ type: "close", id });
       host?.act({ type: "close", id });
       if (host?.files.entries.every((tab) => tab.id === id)) leaveDocument();
     },
     /** A new tab lists what the chat can open: files, changes, memory recall, a terminal. */
     newDocument() {
+      leaveExtra();
       host?.act({ type: "blank" });
       host?.setOpen(true);
     },
@@ -116,7 +149,9 @@ export function workAreaActions({ tabs, shown, host, dispatch, open }: ActionCon
 export function stripSelection(
   shown: string | undefined,
   host: DocumentHost | undefined,
+  extra?: ExtraDocuments,
 ): StripSelection | undefined {
+  if (extra && extra.active !== null) return { kind: "document", id: extra.active };
   if (host?.open && host.files.active !== null) return { kind: "document", id: host.files.active };
   return shown === undefined ? undefined : { kind: "chat", id: shown };
 }

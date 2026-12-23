@@ -169,3 +169,44 @@ it("changes a set of chats only when membership changes", () => {
   expect([...withMember(set, "b", true)]).toEqual(["a", "b"]);
   expect([...withMember(set, "a", false)]).toEqual([]);
 });
+
+it("shows a Workspace file over the chat and the session's documents alike", () => {
+  const act = vi.fn();
+  const setOpen = vi.fn();
+  const hostAct = vi.fn();
+  const host: DocumentHost = {
+    files: updateFileTabs(emptyFileTabs(), { type: "explorer" }),
+    open: true,
+    act: hostAct,
+    setOpen,
+  };
+  const extra = { tabs: [{ id: -1 }, { id: -2 }], active: -1, act };
+  const actions = workAreaActions({
+    tabs: { entries: [] },
+    shown: "a",
+    host,
+    extra,
+    dispatch: vi.fn(),
+    open: vi.fn(),
+  });
+  expect(stripSelection("a", host, extra)).toEqual({ kind: "document", id: -1 });
+  // Choosing one closes the session's document under it, so leaving it shows the chat.
+  actions.openDocument(-2);
+  expect(setOpen).toHaveBeenLastCalledWith(false);
+  expect(act).toHaveBeenLastCalledWith({ type: "select", id: -2 });
+  // A session document, a new tab and a chat each take the work area back from it.
+  actions.openDocument(1);
+  expect(act).toHaveBeenLastCalledWith({ type: "leave" });
+  expect(hostAct).toHaveBeenLastCalledWith({ type: "select", id: 1 });
+  act.mockClear();
+  actions.newDocument();
+  actions.leaveDocument();
+  expect(act.mock.calls).toEqual([[{ type: "leave" }], [{ type: "leave" }]]);
+  // Each kind is reordered among its own: the strip counts along all the documents.
+  actions.moveDocument(-2, 1);
+  expect(act).toHaveBeenLastCalledWith({ type: "move", id: -2, to: 0 });
+  actions.moveDocument(1, 2);
+  expect(hostAct).toHaveBeenLastCalledWith({ type: "move", id: 1, to: 0 });
+  actions.closeDocument(-1);
+  expect(act).toHaveBeenLastCalledWith({ type: "close", id: -1 });
+});

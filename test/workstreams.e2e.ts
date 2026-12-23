@@ -168,16 +168,36 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     );
     await expect(row("Added by hand")).toBeVisible({ timeout: PROCESS_CONDITION_WAIT_MS });
 
-    // Workspace files open beside the chat and can be changed.
+    // Workspace files open as tabs over the chat and can be changed.
     await row("Workspace").click();
     await row("workstream.md").click();
-    const file = page.getByRole("complementary", { name: "workstream.md", exact: true });
+    const file = page.getByRole("region", { name: "Document: workstream.md", exact: true });
+    const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
+    const fileTab = strip.getByRole("tab", { name: "workstream.md", exact: true });
+    await expect(fileTab).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".chat-conversations")).toHaveAttribute("data-document-view", "true");
+    await expect(message).toBeHidden();
     await expect(file).toContainText("Owners download their orders.");
     await file.getByRole("button", { name: "Edit", exact: true }).click();
     await file.getByLabel("workstream.md").fill("# Orders export\n\nNo specs.");
     await file.getByRole("button", { name: "Save", exact: true }).click();
     await expect(file).toContainText("No specs.");
     expect(await readFile(join(tasks, "..", "workstream.md"), "utf8")).toContain("No specs.");
+    // The chat's tab brings the chat back and the file's tab stays; unsaved typing waits in it.
+    await file.getByRole("button", { name: "Edit", exact: true }).click();
+    await file.getByLabel("workstream.md").fill("Half a thought");
+    await strip.locator("[data-chat-tab]").first().click();
+    await expect(message).toBeVisible();
+    await expect(file).toHaveCount(0);
+    await fileTab.click();
+    await expect(file.getByLabel("workstream.md")).toHaveValue("Half a thought");
+    await file.getByRole("button", { name: "Cancel", exact: true }).click();
+    // Closing the tab shows the chat again; the row opens the file once more.
+    await strip.getByRole("button", { name: "Close workstream.md", exact: true }).click();
+    await expect(fileTab).toHaveCount(0);
+    await expect(message).toBeVisible();
+    await row("workstream.md").click();
+    await expect(file).toContainText("No specs.");
     await shot(page, "4-file");
     await page.setViewportSize({ width: 900, height: 900 });
     await shot(page, "5-narrow");

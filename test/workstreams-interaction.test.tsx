@@ -32,9 +32,9 @@ import { WorkstreamHeader } from "../src/renderer/workstreams/workstream-header.
 import { HomeRepository, WorkstreamHome } from "../src/renderer/workstreams/workstream-home.js";
 import { LimitFields, LimitsDialog } from "../src/renderer/workstreams/workstream-limits.js";
 import {
-  FileViewPanel,
   PullPanel,
   TaskPanel,
+  WorkspaceFileView,
 } from "../src/renderer/workstreams/workstream-panel.js";
 import { WorkstreamQuestions } from "../src/renderer/workstreams/workstream-questions.js";
 import { WorkstreamTree } from "../src/renderer/workstreams/workstream-tree.js";
@@ -317,7 +317,7 @@ describe("a task beside the chat", () => {
   });
 });
 
-describe("a file beside the chat", () => {
+describe("a file in the work area", () => {
   it("saves against the version it was opened at and keeps the text when that fails", async () => {
     const kept = keeper();
     const onSave = vi
@@ -326,14 +326,13 @@ describe("a file beside the chat", () => {
       .mockResolvedValue(file("New", "d2"));
     const show = () =>
       shown(() =>
-        FileViewPanel({
+        WorkspaceFileView({
           path: "a.md",
           version: 1,
           kept,
           readFile: async () => file("Old"),
           onSave,
           openLink: vi.fn(),
-          onClose: vi.fn(),
         }),
       );
     click(await show(), "Edit");
@@ -594,16 +593,28 @@ describe("workstreams on the Chats page", () => {
       },
     ]);
     call(panel, "onFile", "a.md");
-    const view = (await show()).panel as Node;
-    expect(view.type).toBe(FileViewPanel);
+    // The file opens as a tab over the chat; the task stays beside it.
+    const opened = await show();
+    expect((opened.panel as Node).type).toBe(TaskPanel);
+    const documents = opened.documents;
+    expect(documents?.tabs).toEqual([{ id: -1, label: "a.md", title: "a.md", icon: "document" }]);
+    expect(documents?.active).toBe(-1);
+    const view = documents?.view as Node;
+    expect(view.type).toBe(WorkspaceFileView);
     await call(view, "readFile", "a.md");
     await call(view, "onSave", "a.md", "Text", "d1");
     expect(calls("readFile")).toHaveLength(1);
     expect(calls("writeFile")).toEqual([
       expect.objectContaining({ path: "a.md", text: "Text", expected: "d1" }),
     ]);
-    call(view, "onClose");
-    expect((await show()).panel).toBeNull();
+    // Leaving the file keeps its tab; closing the tab removes it.
+    documents?.act({ type: "leave" });
+    const left = (await show()).documents;
+    expect(left?.active).toBeNull();
+    expect(left?.view).toBeNull();
+    expect(left?.tabs).toHaveLength(1);
+    left?.act({ type: "close", id: -1 });
+    expect((await show()).documents?.tabs).toEqual([]);
   });
 
   it("renames, archives and reopens, and says why opening failed", async () => {
@@ -783,14 +794,20 @@ describe("Workstream Home", () => {
     expect(part(back, WorkstreamHeader).props.title).toBe("Orders");
   });
 
-  it("stays while a file is open beside it and nothing opens a conversation", async () => {
+  it("gives way to its chat when a file is opened, which shows as a tab there", async () => {
     const { show } = page([summary()]);
     call(tree(await show()), "onOpen", "w");
-    call(tree(await show()), "onItem", { kind: "file", workstreamId: "w", path: "a.md" });
+    const home = await show();
+    expect(homeOf(home)?.type).toBe(WorkstreamHome);
+    // Under Home there is no tab strip, so no documents are listed.
+    expect(home.documents).toBeUndefined();
+    call(tree(home), "onItem", { kind: "file", workstreamId: "w", path: "a.md" });
     const parts = await show();
-    expect((parts.panel as Node).type).toBe(FileViewPanel);
-    expect(homeOf(parts)?.type).toBe(WorkstreamHome);
-    expect(homeOf(await show())?.type).toBe(WorkstreamHome);
+    expect(parts.home).toBeNull();
+    expect(parts.panel).toBeNull();
+    const view = parts.documents?.view as Node;
+    expect(view.type).toBe(WorkspaceFileView);
+    expect(tree(parts).props.selected).toEqual({ kind: "file", workstreamId: "w", path: "a.md" });
   });
 });
 

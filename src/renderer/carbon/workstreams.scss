@@ -233,13 +233,30 @@
     }
   }
 
+  // A Workspace file fills the work area under the tab strip, at a reading width.
+  .workstream-document {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: space.$spacing-05;
+    min-block-size: 0;
+    padding: space.$spacing-05;
+    overflow-y: auto;
+
+    > * {
+      inline-size: 100%;
+      max-inline-size: 56rem;
+      margin-inline: auto;
+    }
+  }
+
   .workstream-file-text {
     @include type.type-style('code-01');
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
 
-  // Below this width the open task or file takes the chat's place until it is closed.
+  // Below this width the open task or pull request takes the chat's place until it is closed.
   @media (max-width: 66rem) {
     .chat-workspace-body:has(> .workstream-panel) > .chat-conversations {
       display: none;

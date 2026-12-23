@@ -385,15 +385,14 @@ export function PullPanel({
   );
 }
 
-/** One workspace file: read as Markdown, or edited as text. */
-export function FileViewPanel({
+/** One workspace file, filling the work area under the tab strip: read as Markdown, or edited as text. */
+export function WorkspaceFileView({
   path,
   version,
   kept,
   readFile,
   onSave,
   openLink,
-  onClose,
 }: {
   path: string;
   /** Read again when this goes up. */
@@ -402,7 +401,6 @@ export function FileViewPanel({
   readFile(path: string): Promise<WorkstreamFile>;
   onSave(path: string, text: string, expected: string): Promise<WorkstreamFile>;
   openLink(link: { url: string }): Promise<boolean>;
-  onClose(): void;
 }) {
   const [initial] = useState(
     () => kept.get() as { file: WorkstreamFile; draft: string } | undefined,
@@ -451,7 +449,7 @@ export function FileViewPanel({
     }
   };
   return (
-    <PanelFrame title={fileName(path)} onClose={onClose}>
+    <section className="workstream-document" aria-label={`Document: ${fileName(path)}`}>
       {error && (
         <ErrorNotice
           message={error}
@@ -496,6 +494,6 @@ export function FileViewPanel({
           </div>
         </>
       )}
-    </PanelFrame>
+    </section>
   );
 }
