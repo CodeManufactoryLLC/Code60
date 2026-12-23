@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ChatFile, ChatImage, ChatReference, OrchestrationChat } from "../bridge/index.js";
 import {
   chatFileSchema,
@@ -374,7 +374,11 @@ export class ChatDraft extends ScopeLifetime {
 const sharedDrafts = new Map<string, { draft: ChatDraft; refs: number }>();
 const aliasRefCounts = new Map<string, number>();
 
-function acquireSharedDraft(key: string): ChatDraft {
+/**
+ * Returns the draft another mounted view already shares for this key, or a new one. Render
+ * only looks; the effect in `useChatDraft` registers it, so a discarded render leaves nothing.
+ */
+function peekSharedDraft(key: string): ChatDraft {
   if (key && typeof window !== "undefined") {
     const existing = sharedDrafts.get(key);
     if (existing) return existing.draft;
@@ -383,11 +387,7 @@ function acquireSharedDraft(key: string): ChatDraft {
   try {
     storage = typeof sessionStorage === "undefined" ? undefined : sessionStorage;
   } catch {}
-  const draft = new ChatDraft(key, storage);
-  if (key && typeof window !== "undefined") {
-    sharedDrafts.set(key, { draft, refs: 0 });
-  }
-  return draft;
+  return new ChatDraft(key, storage);
 }
 
 /**
@@ -404,15 +404,20 @@ export function ChatDraftHold(props: {
 }
 
 export function useChatDraft(key: string, runId?: string, conversationId?: string) {
-  const store = useMemo(() => acquireSharedDraft(key), [key]);
+  const candidate = useMemo(() => peekSharedDraft(key), [key]);
+  // Set when another view registered this key's draft between our render and our effect.
+  // A new candidate (the key changed) drops the adoption, so a released draft is never reused.
+  const [adopted, setAdopted] = useState<{ candidate: ChatDraft; draft: ChatDraft }>();
+  const store = adopted?.candidate === candidate ? adopted.draft : candidate;
   useEffect(() => {
     if (key) {
       const entry = sharedDrafts.get(key);
-      if (entry && entry.draft === store) {
-        entry.refs++;
-      } else {
-        sharedDrafts.set(key, { draft: store, refs: 1 });
+      if (entry && entry.draft !== store) {
+        setAdopted({ candidate, draft: entry.draft });
+        return;
       }
+      if (entry) entry.refs++;
+      else sharedDrafts.set(key, { draft: store, refs: 1 });
       store.activate();
       drafts.set(key, store);
       return () => {
@@ -434,7 +439,7 @@ export function useChatDraft(key: string, runId?: string, conversationId?: strin
     return () => {
       store.dispose();
     };
-  }, [store, key]);
+  }, [candidate, store, key]);
   useEffect(() => {
     if (!runId) return;
     const alias = `code60.orchestrationDraft:${runId}`;
