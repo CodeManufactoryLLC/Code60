@@ -1,12 +1,9 @@
 import {
   Add,
   Bot,
-  CheckmarkOutline,
   Document,
-  Folder,
   PullRequest,
   Task,
-  UserMultiple,
   UserSpeaker,
   WarningAlt,
 } from "@carbon/icons-react";
@@ -72,7 +69,6 @@ export function workstreamItems(
                 id: rowKey({ kind: "folder", workstreamId, path: entry.path }),
                 label: fileName(entry.path),
                 branch: true,
-                icon: Folder,
                 children: files(workstreamId, entry.path),
               }
             : {
@@ -119,7 +115,6 @@ export function workstreamItems(
           id: group("assistants"),
           label: "Assistants",
           branch: true,
-          icon: UserSpeaker,
           children: [
             ...assistants
               .filter(({ agent }) => !agent.archived)
@@ -161,7 +156,6 @@ export function workstreamItems(
           id: group("workspace"),
           label: "Workspace",
           branch: true,
-          icon: Folder,
           children: summary.problem ? [] : files(workstreamId, ""),
         },
         // An empty group is left out: a workstream not opened yet has no agents.
@@ -171,7 +165,6 @@ export function workstreamItems(
                 id: group("agents"),
                 label: "Agents",
                 branch: true,
-                icon: UserMultiple,
                 children: agents.map((agent) => ({
                   id: rowKey({ kind: "agent", workstreamId, runId: agent.id }),
                   label: agent.label,
@@ -186,7 +179,6 @@ export function workstreamItems(
           id: group("tasks"),
           label: "Tasks",
           branch: true,
-          icon: Task,
           children: [
             ...open.map((task) => taskItem(workstreamId, task)),
             ...summary.unreadable.map(({ id, problem }) => ({
@@ -210,7 +202,6 @@ export function workstreamItems(
                     id: group("finished"),
                     label: "Finished",
                     branch: true,
-                    icon: CheckmarkOutline,
                     detail: String(finished.length),
                     children: finished.map((task) => taskItem(workstreamId, task)),
                   },
@@ -224,7 +215,6 @@ export function workstreamItems(
                 id: group("pulls"),
                 label: "Pull requests",
                 branch: true,
-                icon: PullRequest,
                 children: summary.pullRequests.map((pull) => ({
                   id: rowKey({ kind: "pull", workstreamId, number: pull.number }),
                   label: `${pull.number} ${pull.title}`,
