@@ -53,10 +53,6 @@ export interface SearchFilterOptions {
   language?: string | undefined;
 }
 
-function escapeLike(value: string): string {
-  return value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
-}
-
 function encodeVector(vector: Float32Array): Uint8Array {
   checkedVector(vector, CODEBASE_VECTOR_DIMENSIONS);
   const buffer = Buffer.allocUnsafe(CODEBASE_VECTOR_DIMENSIONS * 4);
@@ -567,8 +563,12 @@ export class CodebaseStore {
     const params: string[] = [];
     if (filters.pathPrefix) {
       const normalized = filters.pathPrefix.replace(/\/+$/, "");
-      clauses.push(`(${prefix}path = ? OR ${prefix}path LIKE ? ESCAPE '\\')`);
-      params.push(normalized, `${escapeLike(normalized)}/%`);
+      // Git paths are case-sensitive byte strings, and LIKE folds ASCII case. The path column
+      // compares bytewise, so descendants are the range from "<prefix>/" up to "<prefix>0"
+      // ("0" is the character after "/"). A range has no wildcards to escape and can use the
+      // (repo_key, path) index.
+      clauses.push(`(${prefix}path = ? OR (${prefix}path >= ? AND ${prefix}path < ?))`);
+      params.push(normalized, `${normalized}/`, `${normalized}0`);
     }
     if (filters.language) {
       clauses.push(`${prefix}language = ?`);
