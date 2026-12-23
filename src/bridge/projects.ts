@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { parseValue } from "../contracts/index.js";
+import { type AgentHandle, parseValue } from "../contracts/index.js";
 
 const projectActionSchema = z.strictObject({
   /** `index-chats` lists a known project's saved chats, by its stored ID, without loading it. */
@@ -39,6 +39,8 @@ export interface KnownProject {
 export interface IndexedChat {
   id: string;
   title?: string;
+  /** Randomly generated origami handle; absent in older saved chats. */
+  handle?: AgentHandle;
   archived: boolean;
   /** When the chat was last shown, in milliseconds since the epoch. */
   selectedAt: number;

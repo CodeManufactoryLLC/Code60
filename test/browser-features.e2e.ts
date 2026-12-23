@@ -2549,8 +2549,10 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     const projectChatItem = projectMenu.locator("cds-aichat-history-panel-item").first();
     await expect(projectChatItem).toHaveAttribute("name", /Chat 1/);
     await expect(projectChatItem).toHaveAttribute("selected", "");
-    // The chat's own provider mark paints before its label, inside the row.
-    await expect(projectChatItem).toHaveAttribute("data-agent", /\S/);
+    // The chat's origami handle icon replaces the provider mark before its label, with the handle as a tooltip.
+    await expect(projectChatItem).toHaveAttribute("data-handle-icon", "");
+    await expect(projectChatItem).toHaveAttribute("data-tooltip", /^[a-z]+-[a-z-]+(?:-\d+)?$/);
+    await expect(projectChatItem).not.toHaveAttribute("data-agent", /\S/);
     const providerMark = await projectChatItem.evaluate((item) => {
       const name = item.shadowRoot?.querySelector('[part="name"]');
       if (!name) return null;

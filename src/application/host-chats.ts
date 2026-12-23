@@ -35,12 +35,13 @@ import {
   type Workspace,
 } from "../core/index.js";
 import { diagnosticMessage } from "../platform/index.js";
+import { backfillChatHandles, ensureChatHandle } from "./agent-handles.js";
 import type { AgentSetup } from "./agent-setup.js";
 import type { ApplicationAgents as RelayRuntime } from "./application-agents.js";
 import { ChatCheckpoints, undoDetail, undoDraft } from "./chat-checkpoints.js";
 import { ChatMessages } from "./chat-messages.js";
 import { savedChatReferences } from "./chat-reference.js";
-import { savedChatOf, takeSavedChat } from "./chat-saved.js";
+import { buildSavedChat, takeSavedChat } from "./chat-saved.js";
 import { chatSchedules, isScheduleAction, runScheduleAction } from "./chat-schedule-actions.js";
 import { ChatStore } from "./chat-store.js";
 import { ChatTitles } from "./chat-titles.js";
@@ -242,15 +243,8 @@ export class HostChats {
     const command = provider ? this.ports.config?.agents[provider]?.command : undefined;
     if (!this.ports.projects.current.state.chatStore || !run || !session.chatDirectory || !provider)
       return;
-    const saved = savedChatOf(session, {
-      directoryId: basename(session.chatDirectory),
-      runId: run.id,
-      provider,
-      commandHash:
-        override?.commandHash ??
-        session.saved?.commandHash ??
-        createHash("sha256").update(JSON.stringify(command)).digest("hex"),
-    });
+    ensureChatHandle(session, this.ports.projects, this.ports.relay);
+    const saved = buildSavedChat(session, run.id, provider, override?.commandHash, command);
     await this.ports.projects.current.state.chatStore.save(saved);
     session.saved = saved;
   }
@@ -557,6 +551,7 @@ export class HostChats {
               "Saved chat history is missing or unsafe. Its files were preserved. Start a new chat, or repair the saved files before continuing.";
           }
         }
+        backfillChatHandles(this.ports.projects, this.ports.relay, (s) => this.saveChat(s));
         // Chats saved by builds that kept their changes apart hand them to the project once.
         const legacy = this.ports.projects.current.state.conversations.sessions.filter(
           (session) => session.integration,

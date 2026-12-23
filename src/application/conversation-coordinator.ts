@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  type AgentHandle,
   type ChatImage,
   type ChatIntegration,
   type ChatOpenedResult,
@@ -161,6 +162,8 @@ export class ChatSession {
     return this.chat?.runs()[0] ?? this.historyRun;
   }
   title: string | undefined;
+  /** Randomly generated origami handle for project chats; absent for workflow and spec chats. */
+  handle: AgentHandle | undefined;
   archived = false;
   titleAttempted = false;
   /** Who set `title`. A `person` title is never replaced by an agent or fallback title. */

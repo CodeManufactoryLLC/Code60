@@ -371,6 +371,7 @@ export class HostSnapshots {
       ...(session.taskId ? { taskId: session.taskId } : {}),
       ...(session.workstream ? { workstream: { ...session.workstream } } : {}),
       ...(session.title === undefined ? {} : { title: session.title }),
+      ...(session.handle ? { handle: session.handle } : {}),
       ...(this.ports.projects.current.state.workspace
         ? {
             kind: "project" as const,
