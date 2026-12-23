@@ -3,7 +3,7 @@ import type { ApplicationClient, KnowledgeOwner, ReviewSummary } from "../bridge
 import { Button as AppButton } from "./carbon/button.js";
 import { ChangedFilesStore } from "./changed-files.js";
 import { ChangedFiles } from "./changed-files-view.js";
-import { type FileTabAction, type FileTabs, fileMainViews, fileTabLabel } from "./file-tabs.js";
+import { type FileTabAction, type FileTabs, fileMainViews, fileTabViews } from "./file-tabs.js";
 import { type FileBrowser, FileInspector, FilesPage } from "./files.js";
 import { useKnowledgePanel } from "./knowledge-report.js";
 import { MemoryRecall, type RecallSource } from "./memory-recall.js";
@@ -98,28 +98,7 @@ export function FilePanel({
       if (!tabs.entries.some((tab) => tab.id === id)) views.current.delete(id);
     }
   }, [tabs.entries]);
-  const panelTabs = useMemo(
-    () =>
-      tabs.entries.map((tab) => ({
-        id: tab.id,
-        label: fileTabLabel(tab, tabs.entries),
-        title: tab.kind === "file" ? tab.path : fileTabLabel(tab, tabs.entries),
-        closeButton:
-          tab.kind === "file" ||
-          tab.kind === "revision" ||
-          tab.kind === "application" ||
-          tab.kind === "terminal",
-        icon:
-          tab.kind === "changes" || tab.kind === "explorer" || tab.kind === "recall"
-            ? fileMainViews[tab.kind].icon
-            : tab.kind === "terminal"
-              ? ("terminal" as const)
-              : tab.kind === "revision"
-                ? ("file--diff" as const)
-                : ("document" as const),
-      })),
-    [tabs.entries],
-  );
+  const panelTabs = useMemo(() => fileTabViews(tabs.entries), [tabs.entries]);
   const act = onAction;
   // Offer unopened destinations without mounting readers or changing stored tabs.
   const pages: PanelPage[] = [];

@@ -1,4 +1,5 @@
 import type { TerminalTarget } from "../bridge/index.js";
+import type { IconName } from "./icons.js";
 import type { ReviewPreview, ReviewScope } from "./review-actions.js";
 import type { ReviewAddress } from "./review-content.js";
 import { reviewScopeKey } from "./review-session.js";
@@ -211,4 +212,32 @@ export function fileTabLabel(tab: FileTab, entries: FileTab[]): string {
   )
     ? tab.path
     : name;
+}
+
+/** How each open tab is listed wherever tabs are chosen: the panel's selector and the tab strip. */
+export function fileTabViews(entries: FileTab[]): {
+  id: number;
+  label: string;
+  title: string;
+  icon: IconName;
+  closeButton: boolean;
+}[] {
+  return entries.map((tab) => ({
+    id: tab.id,
+    label: fileTabLabel(tab, entries),
+    title: tab.kind === "file" ? tab.path : fileTabLabel(tab, entries),
+    closeButton:
+      tab.kind === "file" ||
+      tab.kind === "revision" ||
+      tab.kind === "application" ||
+      tab.kind === "terminal",
+    icon:
+      tab.kind === "changes" || tab.kind === "explorer" || tab.kind === "recall"
+        ? fileMainViews[tab.kind].icon
+        : tab.kind === "terminal"
+          ? "terminal"
+          : tab.kind === "revision"
+            ? "file--diff"
+            : "document",
+  }));
 }

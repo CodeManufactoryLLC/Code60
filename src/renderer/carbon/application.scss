@@ -1769,7 +1769,7 @@ $product-navigation-width: 12rem;
     }
     .app[data-product-screen] .chat-workspace-body[data-file-panel-open=true] {
       .chat-conversations { flex:0 0 auto; min-block-size: calc(2rem + 2 * space.$spacing-03); }
-      .chat-conversations > :not(#workspace-panel-actions) {display:none;}
+      .chat-conversations > :not(#workspace-panel-actions, .chat-tab-strip) {display:none;}
       .file-panel:not([data-minimized=true]) {flex:1;min-height:0;margin:0;}
     }
   }

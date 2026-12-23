@@ -1863,10 +1863,12 @@ test("browser: Carbon project commands retain arguments after a rejected send an
                 historyRail && historyRail.width > 0 && historyRail.width < contentWidth - 2
                   ? historyRail.right
                   : column.left;
+              // The tab strip is the work area's first row; the chat starts right under it.
+              const strip = document.querySelector(".chat-tab-strip")?.getBoundingClientRect();
               const top =
-                historyRail && historyRail.width >= contentWidth - 2
+                (historyRail && historyRail.width >= contentWidth - 2
                   ? historyRail.bottom
-                  : header.bottom;
+                  : header.bottom) + (strip?.height ?? 0);
               const right = inspector?.getBoundingClientRect().left ?? window.innerWidth - gutter;
               return [
                 box.left - left,

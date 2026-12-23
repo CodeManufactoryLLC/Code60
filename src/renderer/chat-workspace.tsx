@@ -9,9 +9,11 @@ import { chatDraftKey } from "./chat-draft.js";
 import { focusNewAssistant } from "./chat-history-assistants.js";
 import { ChatHistoryPanel } from "./chat-history-panel.js";
 import { ChatPage } from "./chat-page.js";
+import { ChatTabStrip } from "./chat-tab-strip.js";
 import {
   chatEventKey,
   conversationId,
+  conversations,
   conversationTitle,
   isSelectedConversation,
   workerLabel,
@@ -20,6 +22,7 @@ import { useAssistantManager } from "./custom-agents.js";
 import { errorMessage } from "./error-message.js";
 import { showsProjectFiles } from "./file-navigation.js";
 import { FilePanel } from "./file-panel.js";
+import { fileTabViews } from "./file-tabs.js";
 import { GitReadinessNotice, GitSetupDialog } from "./git-setup.js";
 import { selectedRecallSource } from "./memory-recall-source.js";
 import { RelayPanel } from "./relay-panel.js";
@@ -28,6 +31,13 @@ import type { ReviewPreview } from "./review-actions.js";
 import { projectChatIdentity } from "./session-panel.js";
 import { shownPage } from "./tabs.js";
 import { selectedTerminalSource } from "./terminal-source.js";
+import {
+  knownChats,
+  stripChats,
+  stripSelection,
+  useWorkAreaTabs,
+  workAreaActions,
+} from "./work-area-tabs.js";
 import { WorkerChat } from "./worker-chat.js";
 import { useWorkstreamViews } from "./workstreams/use-workstream-views.js";
 
@@ -245,9 +255,45 @@ export function ChatWorkspace({
     });
   }, [assistantsAsked]);
   const providers = useMemo(() => connectedProviders(snapshot?.agentSetup), [snapshot?.agentSetup]);
+  // The window's tabs: open chats, then the shown chat's documents, which can fill the work area.
+  const allChats = snapshot?.chats;
+  const filesAvailable = projectFiles && !home && workstreams.panel === null;
+  const workArea = useWorkAreaTabs({
+    shown: selectedHistoryId,
+    known: useMemo(
+      () => [...knownChats(allChats ?? [], navigationRuns)].join("\n"),
+      [allChats, navigationRuns],
+    ),
+    ready: snapshot !== undefined && !selectionPending,
+    available: filesAvailable && tabs.active === "chat",
+    explorerOpen,
+    setExplorerOpen,
+  });
+  const tabChats = useMemo(
+    () =>
+      stripChats(workArea.tabs, conversations(allChats ?? [], navigationRuns, selectedHistoryId)),
+    [workArea.tabs, allChats, navigationRuns, selectedHistoryId],
+  );
+  const tabDocuments = useMemo(
+    () => (filesAvailable ? fileTabViews(currentFileTabs.entries) : []),
+    [filesAvailable, currentFileTabs.entries],
+  );
+  const tabActions = workAreaActions({
+    tabs: workArea.tabs,
+    shown: selectedHistoryId,
+    files: currentFileTabs,
+    documentView: workArea.documentView,
+    explorerOpen,
+    dispatch: workArea.dispatch,
+    open: (id) => navigation.open({ kind: "conversation", id }),
+    fileAction,
+    setExplorerOpen,
+    setMaximized: workArea.setMaximized,
+  });
   return (
     <div
       className="chat-workspace-body"
+      data-document-view={workArea.documentView || undefined}
       data-file-panel-open={
         home
           ? undefined
@@ -274,11 +320,28 @@ export function ChatWorkspace({
         onConnectDatabase={connectDatabase}
         assistants={assistants}
         workstreams={workstreams.tree}
+        onTabIntent={workArea.intend}
       />
       {assistantEditor}
       {workstreams.dialog}
       <Card className="chat-conversations">
         <div id="workspace-panel-actions" />
+        {tabs.active === "chat" && !splash && !home && tabChats.length > 0 && (
+          <ChatTabStrip
+            chats={tabChats}
+            documents={tabDocuments}
+            selected={stripSelection(selectedHistoryId, currentFileTabs, workArea.documentView)}
+            besideChat={
+              filesAvailable && explorerOpen ? (currentFileTabs.active ?? undefined) : undefined
+            }
+            onChat={tabActions.openChat}
+            onKeepChat={tabActions.keepChat}
+            onCloseChat={tabActions.closeChat}
+            onDocument={tabActions.openDocument}
+            onCloseDocument={tabActions.closeDocument}
+            onOpenFiles={filesAvailable ? tabActions.openFiles : undefined}
+          />
+        )}
         {workstreams.header}
         {gitSetupProject === directory && gitSetupProject && (
           <GitSetupDialog
@@ -437,7 +500,7 @@ export function ChatWorkspace({
             onAction={fileAction}
             browser={fileBrowser}
             open={explorerOpen}
-            onToggle={() => setExplorerOpen((value) => !value)}
+            onToggle={tabActions.togglePanel}
             active={!splash && conversationActive && projectFiles}
             onOpenProject={openProjectFolder}
           />
