@@ -750,6 +750,32 @@
   right: 0;
 }
 
+/* Under a prompt, Sent by shares one row with the time, Copy and Undo. Opened, it takes the full
+   width and pushes them below what it shows. */
+.event.prompt:has(> .sent-message) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 12px;
+}
+
+.event.prompt:has(> .sent-message) > * {
+  grid-column: 1 / -1;
+}
+
+.event.prompt:has(> .sent-message) > :first-child {
+  justify-self: end;
+}
+
+.event.prompt > .sent-message:not([open]) {
+  grid-column: 1;
+  margin-top: 2px;
+}
+
+.event.prompt > .sent-message:not([open]) ~ .message-copy {
+  grid-column: 2;
+}
+
 /* The visible title and connection commands live in the card's shared header. */
 .orchestration-chat-heading:not(:has(.worker-chat-identity)) {
   padding: 0;

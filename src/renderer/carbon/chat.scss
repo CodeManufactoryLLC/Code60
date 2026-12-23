@@ -90,6 +90,15 @@
     margin-block-end: calc(-1 * #{space.$spacing-04});
   }
 
+  // Where that row also holds Sent by, the whole prompt takes the space, so the two stay level.
+  .chat-row .event.prompt:has(> .sent-message) {
+    margin-block-end: calc(-1 * #{space.$spacing-04});
+
+    > .message-copy {
+      margin-block-end: 0;
+    }
+  }
+
   // A sent prompt that is not yet recorded reads as provisional.
   .chat-row[data-pending] {
     opacity: 0.6;
