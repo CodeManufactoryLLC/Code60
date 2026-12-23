@@ -23,7 +23,12 @@ import { MemoryService } from "../src/application/memory-service.js";
 import { RelayService } from "../src/application/relay-service.js";
 import * as storage from "../src/application/relay-storage.js";
 import { RelayStore } from "../src/application/relay-store.js";
-import { CHAT_STATE_EMPTY, mailReceiver, RELAY_HISTORY_PAGE_SIZE } from "../src/bridge/index.js";
+import {
+  CHAT_STATE_EMPTY,
+  MAIL_CUT_SHORT_NOTE,
+  mailReceiver,
+  RELAY_HISTORY_PAGE_SIZE,
+} from "../src/bridge/index.js";
 import { emptySessionState, mcpToolsForRole, renderIncidentBrief } from "../src/contracts/index.js";
 import { agentMessageSender, DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { privateDirectory } from "../src/platform/index.js";
@@ -2073,12 +2078,38 @@ it("holds the Relay queue after Stop, sends queued requests before an incident b
   expect(relayAgent().prompts[3]).toContain("Incident brief");
 });
 
+it("counts a brief as delivered when Send now cuts its turn short, and tells Relay so", async () => {
+  agents.script = (text) => (text.includes("HANG") ? "hang" : "end_turn");
+  relay.attachIncidents({ call: vi.fn(async () => ({ outcome: "ok" })) });
+  await connect();
+  const id = required(relay.snapshot().run).id;
+  expect(await relay.systemBrief("HANG incident brief")).toBe(true);
+  await vi.waitFor(() => expect(relayAgent().prompts.join("\n")).toContain("HANG incident brief"));
+  const sent = relayAgent().prompts.length;
+  await relay.action({ type: "send", id, text: "What is going on?", delivery: "interrupt" });
+  expect(relayAgent().prompts[sent]).toContain("What is going on?");
+  expect(relayAgent().prompts[sent]).toContain(MAIL_CUT_SHORT_NOTE);
+  const mailbox = required(mailboxes.get(relay));
+  await vi.waitFor(() =>
+    expect(mailbox.list("relay").map((row) => row.state)).toEqual(["delivered"]),
+  );
+  await relayIdle();
+  // The brief went once: nothing is sent again, as a repeat or otherwise.
+  expect(relayAgent().prompts.filter((text) => text.includes("HANG incident brief"))).toHaveLength(
+    1,
+  );
+  // The person's own transcript shows only their words.
+  expect(JSON.stringify(relay.snapshot())).not.toContain("Note from Code60");
+});
+
 it("Send now cancels the Relay turn, sends next, and the queue follows", async () => {
   const id = await busyRelay();
   await relay.action({ type: "send", id, text: "queued request" });
   await relay.action({ type: "send", id, text: "HANG now", delivery: "interrupt" });
   expect(relayAgent().cancels).toBe(1);
   expect(relayAgent().prompts[1]).toContain("HANG now");
+  // No update was in the turn it cut short, so nothing is said about one.
+  expect(relayAgent().prompts[1]).not.toContain("Note from Code60");
   expect(relay.snapshot()).toMatchObject({
     run: { status: "running", turns: 2 },
     checkpoint: { turn: 2 },

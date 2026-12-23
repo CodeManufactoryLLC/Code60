@@ -47,6 +47,7 @@ import {
   isSignInRequired,
   isWorkstreamTool,
   logErrorCodeSchema,
+  MAIL_CUT_SHORT_NOTE,
   MAILBOX_LIMITS,
   parseActivityContextArgs,
   RELAY_HISTORY_PAGE_SIZE,
@@ -923,7 +924,10 @@ export class RelayService {
     }
     this.batch = undefined;
     if (batch.turn) for (const row of batch.turn.rows) this.finished.add(row.id);
-    if (outcome === "ended" && batch.turn) void this.ownDelivered(batch.turn);
+    // A turn a person cut short still delivered its mail. One the shutdown cut short did not: the
+    // mailbox sends it again after the start.
+    const delivered = outcome === "ended" || (outcome === "interrupted" && !this.closing);
+    if (delivered && batch.turn) void this.ownDelivered(batch.turn);
     batch.end(outcome);
     // The mailbox marks the rows when it hears; until then they count as gone here.
     queueMicrotask(() => {
@@ -1601,16 +1605,17 @@ export class RelayService {
       beginInterrupt(this.messages);
       const paused = this.paused;
       if (!busy(run)) return { chat, paused };
+      const cutMail = this.batch?.phase === "running";
       // Automatic lanes wait for this message; the send below resumes them, as any send does.
       this.paused = true;
       this.browserTurn = undefined;
       chat.cancelTurn(run.id);
       await this.browser?.cancel().catch(() => {});
       this.changed();
-      return { chat, paused, runId: run.id };
+      return { chat, paused, runId: run.id, cutMail };
     });
     this.turns = started.catch(() => {});
-    const { chat, paused, runId } = await started;
+    const { chat, paused, runId, cutMail } = await started;
     let delivery: ImageDelivery | undefined;
     try {
       if (runId !== undefined)
@@ -1630,7 +1635,7 @@ export class RelayService {
         const message = item ?? (request && contentOf(request));
         if (!message) throw new Error("The message is empty");
         try {
-          const pending = await this.sendHuman(current, run, message);
+          const pending = await this.sendHuman(current, run, message, cutMail);
           if (!item && !pending) resumeAfterSend(this.messages);
           return pending;
         } catch (cause) {
@@ -2370,6 +2375,7 @@ export class RelayService {
     chat: Orchestrator,
     run: RunView,
     message: QueuedContent,
+    cutMail = false,
   ): Promise<ImageDelivery | undefined> {
     if (!this.config || !this.store) throw new Error("Relay configuration is unavailable");
     if (!this.checkpoints) throw new Error("Safe request checkpoints are unavailable");
@@ -2385,7 +2391,9 @@ export class RelayService {
     const attachments =
       references +
       attachedChatFiles(message.files) +
-      (message.page ? renderPageContext(message.page) : "");
+      (message.page ? renderPageContext(message.page) : "") +
+      // The turn this message cut short carried an update: it counts as delivered, so say so.
+      (cutMail ? `\n\n${MAIL_CUT_SHORT_NOTE}` : "");
     const shownText = displayedChatText(
       message.text,
       message.files,

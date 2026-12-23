@@ -358,6 +358,15 @@ export function isIncidentBriefPrompt(text: string): boolean {
   return text.startsWith(INCIDENT_BRIEF_HEAD);
 }
 
+/**
+ * Added to a person's message that cut short a turn carrying mail (context.mail-cut-short).
+ * Recorded facts only: what the agent makes of them is its own call.
+ */
+export const MAIL_CUT_SHORT_NOTE = [
+  "--- Note from Code60 ---",
+  "This message cut short your turn about an update Code60 sent you. That update is above in this conversation and will not be sent again.",
+].join("\n");
+
 /** Opens a batch of mail (mailbox.batch). `{{count}}` is the number of messages in it. */
 export const MAIL_BATCH_HEADER = [
   "--- Mail ({{count}}) ---",

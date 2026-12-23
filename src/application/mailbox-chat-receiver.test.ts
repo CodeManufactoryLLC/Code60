@@ -283,6 +283,7 @@ describe.skipIf(!sqliteAvailable())("project chats as mail receivers", () => {
     const mail = h.post(CHAT);
     await vi.waitFor(() => expect(h.lanes()).toEqual(["mailbox"]));
     expect(h.mailbox.get(mail.id)?.state).toBe("in_turn");
+    expect(h.coordinator.mailInTurn(h.chat)).toBe(true);
 
     h.endTurn(h.chat, "failed");
     await vi.waitFor(() => expect(h.mailbox.get(mail.id)?.state).toBe("waiting"));
@@ -379,12 +380,13 @@ describe.skipIf(!sqliteAvailable())("project chats as mail receivers", () => {
     run.run.status = "idle";
     for (const listener of [...run.listeners])
       listener({ type: "turnEnd", turn: 3, stopReason: "cancelled" } as RunEvent);
-    await vi.waitFor(() => expect(other.mailbox.get(stopped.id)?.state).toBe("waiting"));
-    expect(other.mailbox.get(stopped.id)).toMatchObject({ tries: 0, repeat: true });
+    // A turn a person cut short had its mail: it is delivered and is not sent again.
+    await vi.waitFor(() => expect(other.mailbox.get(stopped.id)?.state).toBe("delivered"));
+    expect(other.mailbox.get(stopped.id)).toMatchObject({ tries: 0, repeat: false });
     expect(other.mailbox.tries(stopped.id)).toEqual([]);
   });
 
-  it("clears a Work Owner's whole backlog in one turn after a turn was cut short", async () => {
+  it("sends a Work Owner only its new mail after a turn was cut short", async () => {
     let now = Date.parse("2026-12-22T20:00:00Z");
     const h = harness(() => new Date(now));
     h.chat.workstream = { id: randomUUID() };
@@ -395,20 +397,20 @@ describe.skipIf(!sqliteAvailable())("project chats as mail receivers", () => {
     h.endTurn();
     await vi.waitFor(() => expect(h.log).toHaveLength(1));
     const later = [event("Review two"), event("Review three")];
-    for (let cut = 0; cut < MAILBOX_LIMITS.tries + 1; cut++) {
-      h.chat.updatesPaused = true;
-      h.endTurn(h.chat, "cancelled");
-      await vi.waitFor(() => expect(h.mailbox.get(first.id)?.state).toBe("waiting"));
-      now += MAILBOX_LIMITS.firstDelayMs;
-      h.chat.updatesPaused = false;
-      h.mailbox.kick(CHAT);
-      await vi.waitFor(() => expect(h.log).toHaveLength(cut + 2));
-    }
-    // However often it was cut short, no try is counted and one finished turn delivers it all.
-    expect(h.mailbox.get(first.id)).toMatchObject({ tries: 0, repeat: true });
-    expect(h.log.at(-1)?.delivered).toMatch(/^--- Mail \(3\) ---/);
+    h.chat.updatesPaused = true;
+    h.endTurn(h.chat, "cancelled");
+    // The event of the turn that was cut short is delivered; the two behind it go next, alone.
+    await vi.waitFor(() => expect(h.mailbox.get(first.id)?.state).toBe("delivered"));
+    expect(h.mailbox.get(first.id)).toMatchObject({ tries: 0, repeat: false });
+    now += MAILBOX_LIMITS.firstDelayMs;
+    h.chat.updatesPaused = false;
+    h.mailbox.kick(CHAT);
+    await vi.waitFor(() => expect(h.log).toHaveLength(2));
+    expect(h.log.at(-1)?.delivered).not.toContain("Review one");
+    expect(h.log.at(-1)?.delivered).toContain("Review two");
+    expect(h.log.at(-1)?.delivered).toContain("Review three");
     h.endTurn();
-    for (const row of [first, ...later])
+    for (const row of later)
       await vi.waitFor(() => expect(h.mailbox.get(row.id)?.state).toBe("delivered"));
   });
 

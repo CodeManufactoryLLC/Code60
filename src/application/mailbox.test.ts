@@ -33,7 +33,7 @@ const WORKFLOW = `workflow:${randomUUID()}` as const;
 const START = Date.parse("2026-12-18T10:00:00.000Z");
 const SECOND = 1_000;
 
-type Outcome = "ended" | { failed: string };
+type Outcome = "ended" | "interrupted" | { failed: string };
 
 /** A conversation the test holds: busy when told, and each turn ends only when the test says. */
 class FakeReceiver implements MailReceiver {
@@ -483,6 +483,45 @@ describe.skipIf(!sqliteAvailable())("mailbox", () => {
       { id: waiting.id, state: "delivered", repeat: false, tries: 0 },
     ]);
     expect(after.mailbox.tries(inTurn.id)).toEqual([]);
+  });
+
+  it("counts mail of a turn a person cut short as delivered and never sends it again", async () => {
+    const chat = new FakeReceiver();
+    receivers.set(CHAT, chat);
+    const { mailbox } = start();
+    const sent = mailbox.post(post());
+    await flush();
+    chat.turns[0]?.end("interrupted");
+    await flush();
+
+    expect(mailbox.get(sent.id)).toMatchObject({ state: "delivered", tries: 0, repeat: false });
+    await advance(60 * 60 * SECOND);
+    mailbox.kick(CHAT);
+    await flush();
+    expect(chat.turns).toHaveLength(1);
+  });
+
+  it("sends mail again after the start when the shutdown cut its turn short", async () => {
+    const chat = new FakeReceiver();
+    receivers.set(CHAT, chat);
+    const before = start();
+    const sent = before.mailbox.post(post());
+    await flush();
+    before.mailbox.shuttingDown();
+    chat.turns[0]?.end("interrupted");
+    await flush();
+    expect(before.mailbox.get(sent.id)?.state).toBe("in_turn");
+    before.mailbox.close();
+
+    const again = new FakeReceiver();
+    again.auto = "ended";
+    receivers.set(CHAT, again);
+    const after = start();
+    await after.mailbox.settled();
+    expect(again.turns[0]?.text).toContain(
+      `id ${sent.id}, from ${WORKFLOW}, kind question (repeat)`,
+    );
+    expect(after.mailbox.get(sent.id)).toMatchObject({ state: "delivered", tries: 0 });
   });
 
   it("keeps mail for a conversation no adapter serves yet, counting no try", async () => {
