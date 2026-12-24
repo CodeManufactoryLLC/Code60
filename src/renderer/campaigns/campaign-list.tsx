@@ -25,7 +25,6 @@ export interface CampaignHandlers {
   onNewAssistant(campaignId: string): void;
   onEditAssistant(assistantId: string): void;
   onArchiveAssistant(assistantId: string): void;
-  onRestoreAssistant(assistantId: string): void;
   onItem(item: CampaignItem): void;
 }
 
@@ -38,7 +37,6 @@ export interface CampaignListProps extends CampaignHandlers {
   selected: CampaignRow | undefined;
   disabled: boolean;
   onCreate(): void;
-  onReopen(campaignId: string): void;
 }
 
 const toggled = (now: ReadonlySet<string>, id: string, on: boolean) => {
@@ -57,7 +55,6 @@ export function CampaignList({
   selected,
   disabled,
   onCreate,
-  onReopen,
   ...handlers
 }: CampaignListProps) {
   // Kept here, so a card that moves in or out of Quiet stays as the person left it.
@@ -80,9 +77,9 @@ export function CampaignList({
   const searching = query.trim() !== "";
   if (searching && !shown.length) return null;
   const quiet = (view: CampaignView) => !searching && view.summary.id !== keep && isQuiet(view);
+  // Archived campaigns are listed only in Settings, Archive (REQ-016).
   const live = shown.filter(({ summary }) => !summary.archived);
   const resting = live.filter(quiet);
-  const archived = shown.filter(({ summary }) => summary.archived);
   const card = (view: CampaignView) => {
     const { id } = view.summary;
     return (
@@ -127,25 +124,6 @@ export function CampaignList({
           reveal={resting.some(({ summary }) => summary.id === shownId)}
         >
           {resting.map(card)}
-        </Group>
-      )}
-      {archived.length > 0 && (
-        <Group label="Archived" count={archived.length}>
-          <ul className="campaign-rows">
-            {archived.map(({ summary }) => (
-              <li key={summary.id}>
-                <button
-                  type="button"
-                  className="campaign-row"
-                  title="Reopen"
-                  disabled={disabled}
-                  onClick={() => onReopen(summary.id)}
-                >
-                  <span className="campaign-row-name">{summary.title}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
         </Group>
       )}
     </section>

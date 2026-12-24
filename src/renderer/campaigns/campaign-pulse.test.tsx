@@ -69,7 +69,6 @@ const card = (shown: CampaignView, tab: CardTab) =>
       onNewAssistant={noop}
       onEditAssistant={noop}
       onArchiveAssistant={noop}
-      onRestoreAssistant={noop}
       onItem={noop}
     />,
   );

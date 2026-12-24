@@ -67,17 +67,12 @@ describe("useAssistantManager", () => {
     expect(customAgent).toHaveBeenCalledWith({ type: "read", id: "a" });
   });
 
-  it("archives and restores at the assistant's revision", async () => {
+  it("archives at the assistant's revision", async () => {
     const customAgent = vi.fn(async () => ({}));
     const { use } = setup(customAgent);
     use().manager?.run("Archive", ref);
     await vi.waitFor(() => expect(use().manager?.pending).toBe(false));
-    use().manager?.run("Restore", { ...ref, archived: true });
-    await vi.waitFor(() => expect(customAgent).toHaveBeenCalledTimes(2));
-    expect(customAgent.mock.calls).toEqual([
-      [{ type: "archive", id: "a", revision: 2 }],
-      [{ type: "restore", id: "a", revision: 2 }],
-    ]);
+    expect(customAgent.mock.calls).toEqual([[{ type: "archive", id: "a", revision: 2 }]]);
     expect(use().editor).toBeFalsy();
   });
 

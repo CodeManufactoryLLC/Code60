@@ -27,7 +27,7 @@ export interface ChatHistoryItem {
   canManage: boolean;
   projectId?: string | undefined;
   projectPath?: string | undefined;
-  /** The Custom Assistant this row opens, for its Edit, Archive and Restore actions. */
+  /** The Custom Assistant this row opens, for its Edit and Archive actions. */
   assistant?: AssistantRef | undefined;
   /** Provider that runs this conversation, from its own run snapshot; absent before one starts. */
   agent?: string | undefined;
@@ -51,7 +51,7 @@ export interface AssistantRef {
 export interface ChatHistorySection {
   id: string;
   title: string;
-  kind: "relay" | "custom-agents" | "archived-assistants" | "project";
+  kind: "relay" | "custom-agents" | "project";
   projectId?: string | undefined;
   projectPath?: string | undefined;
   items: ChatHistoryItem[];
@@ -68,8 +68,7 @@ export interface ChatHistoryModelInput {
   pending: boolean;
   unreadById?: Readonly<Record<string, number>> | undefined;
   /**
-   * Assistants are managed here: their group shows with none yet, so New Assistant has a place,
-   * and archived assistants show in their own group to restore.
+   * Assistants are managed here: their group shows with none yet, so New Assistant has a place.
    */
   manageAssistants?: boolean | undefined;
 }
@@ -223,17 +222,7 @@ export function buildChatHistorySections({
       items,
     });
   }
-  const archivedCustomAgents = manageAssistants
-    ? customAgents.filter((agent) => agent.archived).sort(byName)
-    : [];
-  if (archivedCustomAgents.length > 0) {
-    sections.push({
-      id: "history-archived-assistants",
-      title: "Archived Assistants",
-      kind: "archived-assistants",
-      items: archivedCustomAgents.map((agent) => agentRow(agent, "Archived Assistants")),
-    });
-  }
+  // Archived assistants are listed only in Settings, Archive (REQ-016).
 
   // 3. Project chats and workers grouped by open project
   if (loadedProjects) {

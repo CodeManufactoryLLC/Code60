@@ -66,7 +66,7 @@ An assistant looks after one thing in a campaign, such as bug reports. It is a C
 
 ## 6. Archiving
 
-- Archiving the campaign stops its assistants. Their chats, goals and schedules stay. A check-in that comes due meanwhile runs once after the campaign is reopened.
+- Archiving the campaign stops its assistants. Their chats, goals and schedules stay. A check-in that comes due meanwhile runs once after the campaign is restored.
 - Archiving one assistant ends its schedules, as for any Custom Assistant.
 
 ## 7. Verification

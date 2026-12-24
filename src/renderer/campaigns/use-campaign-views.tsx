@@ -440,15 +440,6 @@ export function useCampaignViews({
           onOpen={(id) => {
             setHome({ id, over, opens: conversationOpens });
           }}
-          onReopen={(id) => {
-            const target = find(id);
-            if (!target) return;
-            attempt(async () => {
-              await api.archive({ ...identity(target), archived: false });
-              await refresh();
-              await show(target);
-            });
-          }}
           onOwner={(id) => {
             const target = find(id);
             if (target) attempt(() => show(target));
@@ -462,7 +453,6 @@ export function useCampaignViews({
           }
           onEditAssistant={(id) => manage("Edit", id)}
           onArchiveAssistant={(id) => manage("Archive", id)}
-          onRestoreAssistant={(id) => manage("Restore", id)}
           onItem={open}
         />
       ) : null,

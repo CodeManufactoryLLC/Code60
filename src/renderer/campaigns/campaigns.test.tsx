@@ -105,7 +105,6 @@ const list = (views: readonly CampaignView[], query = "") =>
       disabled={false}
       onCreate={noop}
       onOpen={noop}
-      onReopen={noop}
     />,
   );
 /** The names of what a piece of a card lists, in order. */

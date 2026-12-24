@@ -137,11 +137,6 @@ export default function CarbonChatHistory({
       startProjectChat(item.target.projectId);
       return;
     }
-    // An archived assistant has no conversation to open; choosing it restores it.
-    if (item.assistant?.archived) {
-      assistants?.run("Restore", item.assistant);
-      return;
-    }
     onConversationActivated?.(item);
     void navigation.open(item.target, navOptions);
   };

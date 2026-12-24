@@ -307,7 +307,6 @@ export function CampaignCard({
   onNewAssistant,
   onEditAssistant,
   onArchiveAssistant,
-  onRestoreAssistant,
   onItem,
 }: CampaignCardProps) {
   const checkbox = useId();
@@ -337,8 +336,8 @@ export function CampaignCard({
     />
   );
   const over = workers.filter((agent) => agent.archived);
+  // Archived assistants are listed only in Settings, Archive (REQ-016).
   const active = assistants.filter(({ agent }) => !agent.archived);
-  const retired = assistants.filter(({ agent }) => agent.archived);
   const tasks = splitTasks(summary);
   const atWork = workingRuns(agents);
   const taskFiles = summary.tasks.map(({ task }) => task);
@@ -548,25 +547,6 @@ export function CampaignCard({
               );
             })}
           </Boxes>
-          {retired.length > 0 && (
-            <Group label="Archived" count={retired.length}>
-              <Rows>
-                {retired.map(({ agent }) => (
-                  <li key={agent.id}>
-                    <button
-                      type="button"
-                      className="campaign-row"
-                      title="Restore"
-                      disabled={disabled}
-                      onClick={() => onRestoreAssistant(agent.id)}
-                    >
-                      <span className="campaign-row-name">{agent.name}</span>
-                    </button>
-                  </li>
-                ))}
-              </Rows>
-            </Group>
-          )}
         </Panel>
         <Panel id="pulls" {...panels}>
           {pulls.open.length > 0 && <Boxes>{pulls.open.map(pullBox)}</Boxes>}

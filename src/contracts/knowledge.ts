@@ -299,7 +299,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "custom-agents",
     "Custom Assistants",
     "Create personas: application-wide assistants with special instructions, Relay's tools and one persistent conversation each. One can also belong to a campaign.",
-    "Sidebar → Chats → Custom Assistants → New Assistant; assistant row → Actions → Edit or Archive; Archived Assistants → row → Restore",
+    "Sidebar → Chats → Custom Assistants → New Assistant; assistant row → Actions → Edit or Archive; Settings → Archive → row → Restore",
     "none",
     "human-only",
     "Up to 64 assistants, 120-character names and 32,000-character instructions. Shared verified provider required for chat. Independent histories, workspaces, workers and memory scope; no automatic task resumption. Stop the assistant and its workers before editing. Edits refresh provider context on next human Send, preserving history. No management MCP tools.",
