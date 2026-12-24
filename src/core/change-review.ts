@@ -6,14 +6,8 @@ import {
   parseChangeReview,
   renderChangeReview,
 } from "../contracts/index.js";
-<<<<<<< HEAD
 import { diagnosticText } from "../platform/index.js";
-import { oneShot } from "./kernel/index.js";
-||||||| 2fbdb80a
-import { oneShot } from "./kernel/index.js";
-=======
 import { oneShot, startDeadlineAgents, startWithFallback, systemClock } from "./kernel/index.js";
->>>>>>> 137a065469b9dd3162e3142dbf173f7a1c6a8b8a
 
 /** A review reads the change and the files it needs; it gets longer than other helpers. */
 const REVIEW_TIMEOUT_MS = 900_000;
