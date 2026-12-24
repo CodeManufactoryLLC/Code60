@@ -8,7 +8,7 @@ import {
   SHOWN_IMAGE_LIMITS,
   SHOWN_IMAGE_RESULT,
   shownImageCaption,
-} from "../contracts/index.js";
+} from "../bridge/index.js";
 import { type SessionResourceFactory, ShownImageError } from "../core/index.js";
 import { hostPlatform } from "../platform/index.js";
 import type { McpRuntimePorts } from "./mcp-runtime.js";

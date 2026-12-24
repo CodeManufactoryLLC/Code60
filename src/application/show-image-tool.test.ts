@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { SHOWN_IMAGE_LIMITS, SHOWN_IMAGE_RESULT } from "../contracts/index.js";
+import { SHOWN_IMAGE_LIMITS, SHOWN_IMAGE_RESULT } from "../bridge/index.js";
 import type { SessionResourceFactory } from "../core/index.js";
 import { callShowImage, readShowImageFile, showImageResources } from "./show-image-tool.js";
 

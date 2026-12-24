@@ -69,6 +69,8 @@ async function expectPrivateDirectory(path: string) {
 }
 
 let connectorStarts: Parameters<McpRuntimePorts["connect"]>[0][];
+/** What each in-process MCP server offered, such as code60-images. */
+let exposures: Parameters<McpRuntimePorts["expose"]>[0][];
 let directory: string;
 let controller: ApplicationHost;
 let agents: FakeAgents;
@@ -391,6 +393,7 @@ beforeEach(async () => {
   directory = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "c60-")));
   agents = new FakeAgents();
   connectorStarts = [];
+  exposures = [];
   git = new FakeGit();
   git.repoInfo = async () => ({ topLevel: directory, commonDir: join(directory, ".git") });
   confirm = vi.fn(async () => true);
@@ -415,16 +418,19 @@ beforeEach(async () => {
           connectorStarts.push(input);
           return { tools: [], call: async () => ({ content: [] }), close: async () => {} };
         },
-        expose: async (input) => ({
-          descriptor: {
-            type: "stdio",
-            name: input.id,
-            command: "/fixed-adapter",
-            args: [],
-            env: [{ name: "CAPABILITY", value: randomUUID() }],
-          },
-          revoke: async () => {},
-        }),
+        expose: async (input) => {
+          exposures.push(input);
+          return {
+            descriptor: {
+              type: "stdio",
+              name: input.id,
+              command: "/fixed-adapter",
+              args: [],
+              env: [{ name: "CAPABILITY", value: randomUUID() }],
+            },
+            revoke: async () => {},
+          };
+        },
       },
     },
   );
@@ -4717,9 +4723,11 @@ describe("app-wide orchestration chat", {
     expect(chatSpecs()[0]?.mcpServers).toEqual([
       expect.objectContaining({ name: "code60" }),
       ...first,
+      expect.objectContaining({ name: "code60-images" }),
     ]);
     expect(chatSpecs()[1]?.mcpServers).toEqual([
       ...first,
+      expect.objectContaining({ name: "code60-images" }),
       expect.objectContaining({ name: "code60-code" }),
     ]);
     const original = structuredClone(chatSpecs());
@@ -4741,6 +4749,7 @@ describe("app-wide orchestration chat", {
     await vi.waitFor(() => expect(chatSpecs()).toHaveLength(3));
     expect(chatSpecs()[2]?.mcpServers).toEqual([
       ...next,
+      expect.objectContaining({ name: "code60-images" }),
       expect.objectContaining({ name: "code60-code" }),
     ]);
     // New and restart report the chat they made, so the window can show it.
@@ -4757,6 +4766,7 @@ describe("app-wide orchestration chat", {
     expect(chatSpecs()[3]?.mcpServers).toEqual([
       expect.objectContaining({ name: "code60" }),
       ...next,
+      expect.objectContaining({ name: "code60-images" }),
     ]);
     const restarted = await chatAction({ type: "restart", id });
     await vi.waitFor(() => expect(chatSpecs()).toHaveLength(5));
@@ -4769,6 +4779,7 @@ describe("app-wide orchestration chat", {
     expect(chatSpecs()[4]?.mcpServers).toEqual([
       expect.objectContaining({ name: "code60" }),
       ...next,
+      expect.objectContaining({ name: "code60-images" }),
     ]);
     expect(
       connectorStarts.map((input) =>
@@ -5086,7 +5097,25 @@ describe("app-wide orchestration chat", {
     // The health check counts the project's live worker and listed worktree, not only Relay's.
     // biome-ignore lint/complexity/useLiteralKeys: Read the health check's workload port directly.
     expect(controller["snapshots"].workload()).toEqual({ liveWorkers: 1, worktrees: 1 });
-    expect(chatSpecs()[1]?.mcpServers).toEqual([expect.objectContaining({ name: "code60-code" })]);
+    expect(chatSpecs()[1]?.mcpServers).toEqual([
+      expect.objectContaining({ name: "code60-images" }),
+      expect.objectContaining({ name: "code60-code" }),
+    ]);
+    // The image server every session gets offers one read-only tool that changes no data.
+    const images = exposures.filter((input) => input.id === "code60-images");
+    expect(images.length).toBeGreaterThan(0);
+    for (const input of images)
+      expect(input.tools).toEqual([
+        expect.objectContaining({
+          name: "code60_show_image",
+          annotations: {
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: false,
+            openWorldHint: false,
+          },
+        }),
+      ]);
     chatAgents()[1]?.update({ type: "message", text: "Streamed " });
     chatAgents()[1]?.update({ type: "message", text: "reply" });
     const sessions = await call("code60_search_sessions", { query: runId });
@@ -7699,12 +7728,14 @@ describe("orchestrated workers over ACP", {
     await vi.waitFor(() => expect(session(runId)?.prompts).toEqual(["first worker"]));
     expect(agents.specs.find((spec) => spec.cwd.endsWith(runId))?.mcpServers).toEqual([
       ...first,
+      expect.objectContaining({ name: "code60-images" }),
       expect.objectContaining({ name: "code60-code" }),
     ]);
     const next = await configureMcp("next");
     expect(agents.specs[0]?.mcpServers).toEqual([
       expect.objectContaining({ name: "code60" }),
       ...first,
+      expect.objectContaining({ name: "code60-images" }),
     ]);
     await call("code60_finish_agent", { scope, runId });
     await vi.waitFor(() =>
@@ -7715,6 +7746,7 @@ describe("orchestrated workers over ACP", {
     );
     expect(agents.restores.at(-1)?.spec.mcpServers).toEqual([
       ...next,
+      expect.objectContaining({ name: "code60-images" }),
       expect.objectContaining({ name: "code60-code" }),
     ]);
     await vi.waitFor(() =>
@@ -7730,6 +7762,7 @@ describe("orchestrated workers over ACP", {
     );
     expect(agents.specs.at(-1)?.mcpServers).toEqual([
       ...next,
+      expect.objectContaining({ name: "code60-images" }),
       expect.objectContaining({ name: "code60-code" }),
     ]);
     expect(JSON.stringify(controller.snapshot())).not.toContain("private-next");
@@ -7927,7 +7960,10 @@ describe("orchestrated workers over ACP", {
     const runId = await dispatch(call, scope, "Fix the bug");
     await vi.waitFor(() => expect(session(runId)?.prompts).toEqual(["Fix the bug"]));
     const spec = agents.specs.find((entry) => entry.cwd.endsWith(runId));
-    expect(spec?.mcpServers).toEqual([expect.objectContaining({ name: "code60-code" })]);
+    expect(spec?.mcpServers).toEqual([
+      expect.objectContaining({ name: "code60-images" }),
+      expect.objectContaining({ name: "code60-code" }),
+    ]);
     expect(controller.snapshot().workers).toEqual([runId]);
 
     await vi.waitFor(() => expect(chatPrompts()).toHaveLength(1));

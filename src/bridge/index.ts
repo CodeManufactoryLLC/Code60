@@ -183,6 +183,7 @@ export * from "./relay-files.js";
 export * from "./relay-reviews.js";
 export * from "./run-delta.js";
 export * from "./schedules.js";
+export * from "./shown-images.js";
 export * from "./task-context.js";
 export * from "./terminal.js";
 export * from "./usage.js";
