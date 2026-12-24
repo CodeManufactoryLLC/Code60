@@ -14,14 +14,14 @@ const REASON_LIMIT = 200;
 
 /**
  * Why a session could not start, when it counts as "can't connect": the provider needs signing
- * in, refused over a rate limit or quota, could not be spawned or open its session, or took too
+ * in, refused over a rate limit, usage limit or quota, could not be spawned or open its session, or took too
  * long to start. Anything else, cancellation included, is not.
  */
 export type StartFailure = "sign-in" | "quota" | "spawn" | "timeout";
 
 /** Refusals over money or allowance; starting again does not help with these. */
 const QUOTA_REFUSAL =
-  /rate[ _-]?limit|too many requests|\b429\b|quota|budget|\bcredits?\b|billing|insufficient (funds|balance)/i;
+  /(?:rate|usage)[ _-]?limit|too many requests|\b429\b|quota|budget|\bcredits?\b|billing|insufficient (funds|balance)/i;
 
 /** Classifies a start failure, or returns undefined when it is not a failure to connect. */
 export function startFailure(error: unknown, aborted = false): StartFailure | undefined {

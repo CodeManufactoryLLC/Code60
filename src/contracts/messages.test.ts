@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { asSentence, isSignInRequired, signInRequiredMessage } from "./messages.js";
+import {
+  asSentence,
+  isSignInRequired,
+  signInRequiredMessage,
+  usageLimitMessage,
+} from "./messages.js";
 
 describe("asSentence", () => {
   it("closes a fragment with a period and leaves finished sentences alone", () => {
@@ -29,5 +34,17 @@ describe("sign-in messages", () => {
     expect(isSignInRequired("Connection refused.")).toBe(false);
     expect(isSignInRequired(null)).toBe(false);
     expect(isSignInRequired(undefined)).toBe(false);
+  });
+});
+
+describe("usage limit messages", () => {
+  it("says when to try again and never reads as a sign-in problem", () => {
+    expect(usageLimitMessage("kiro")).toBe(
+      "Kiro has hit a usage limit. Try again when the limit resets, or use another provider.",
+    );
+    expect(usageLimitMessage("codex", "2:58 PM")).toBe(
+      "Codex has hit a usage limit. Try again after 2:58 PM, or use another provider.",
+    );
+    expect(isSignInRequired(usageLimitMessage("kiro"))).toBe(false);
   });
 });
