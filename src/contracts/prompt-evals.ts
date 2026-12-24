@@ -479,7 +479,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     reason:
       "Prompt text changed in this PR; live re-record pending (provider sign-in), tracked by a follow-up issue. Ends when npm run test:factory-review:live -- --record passes and this entry returns to its factory-review eval coverage.",
     owner: "matthewholliday",
-    issue: GAPS_ISSUE,
+    issue: "https://github.com/CodeManufactoryLLC/Code60/issues/1062",
     added: "2026-12-24",
     expires: "2027-01-07",
   },
@@ -519,7 +519,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     reason:
       "Prompt text changed in this PR; live re-record pending (provider sign-in), tracked by a follow-up issue. Ends when npm run test:campaign:live -- --record passes and this entry returns to its campaign eval coverage.",
     owner: "matthewholliday",
-    issue: GAPS_ISSUE,
+    issue: "https://github.com/CodeManufactoryLLC/Code60/issues/1061",
     added: "2026-12-24",
     expires: "2027-01-07",
   },
@@ -528,7 +528,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     reason:
       "Prompt text changed in this PR; live re-record pending (provider sign-in), tracked by a follow-up issue. Ends when npm run test:campaign:live -- --record passes and this entry returns to its campaign eval coverage.",
     owner: "matthewholliday",
-    issue: GAPS_ISSUE,
+    issue: "https://github.com/CodeManufactoryLLC/Code60/issues/1061",
     added: "2026-12-24",
     expires: "2027-01-07",
   },
@@ -543,7 +543,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     reason:
       "Prompt text changed in this PR; live re-record pending (provider sign-in), tracked by a follow-up issue. Ends when npm run test:campaign:live -- --record passes and this entry returns to its campaign eval coverage.",
     owner: "matthewholliday",
-    issue: GAPS_ISSUE,
+    issue: "https://github.com/CodeManufactoryLLC/Code60/issues/1061",
     added: "2026-12-24",
     expires: "2027-01-07",
   },
@@ -563,7 +563,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     reason:
       "Prompt text changed in this PR; live re-record pending (provider sign-in), tracked by a follow-up issue. Ends when npm run test:campaign:live -- --record passes and this entry returns to its campaign eval coverage.",
     owner: "matthewholliday",
-    issue: GAPS_ISSUE,
+    issue: "https://github.com/CodeManufactoryLLC/Code60/issues/1061",
     added: "2026-12-24",
     expires: "2027-01-07",
   },
@@ -572,7 +572,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     reason:
       "Prompt text changed in this PR; live re-record pending (provider sign-in), tracked by a follow-up issue. Ends when npm run test:campaign:live -- --record passes and this entry returns to its campaign eval coverage.",
     owner: "matthewholliday",
-    issue: GAPS_ISSUE,
+    issue: "https://github.com/CodeManufactoryLLC/Code60/issues/1061",
     added: "2026-12-24",
     expires: "2027-01-07",
   },
