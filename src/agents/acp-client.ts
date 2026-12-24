@@ -33,6 +33,7 @@ import {
   type UsageSink,
 } from "../contracts/index.js";
 import { devTelemetry, telemetryPreview, userErrorMessage } from "../platform/index.js";
+import { ImageRedactor } from "./image-redaction.js";
 import { SessionStateTracker } from "./session-state.js";
 import type { AgentMcpServer } from "./types.js";
 import {
@@ -566,6 +567,9 @@ async function connectSession(
   let imageCapable = false;
   let modelAllowsImages = true;
   let imageTurn = false;
+  // Created by the first image prompt and kept for the session's life: the provider holds the
+  // image in context, so any later output can echo it, even after a cancelled turn.
+  let redactor: ImageRedactor | undefined;
   let acknowledge: (() => void) | undefined;
   function trackModel(options: readonly { id: string; _meta?: unknown }[] | null | undefined) {
     const model = options?.find((option) => option.id === "model");
@@ -611,6 +615,63 @@ async function connectSession(
     if (!suppressUpdates) publishState(previous);
   };
 
+  /** Publishes text a redactor held back at a chunk boundary, before the turn ends. */
+  function flushRedacted() {
+    for (const tail of redactor?.finish() ?? []) publishUpdate(tail);
+  }
+
+  /** Publishes one update, already redacted when this session has sent an image. */
+  function publishUpdate(safe: SessionUpdate, original: SessionUpdate = safe) {
+    trackState(safe);
+    // Tool-call state must track replayed history even when the replay itself is suppressed.
+    // Permission matching and script attribution need the exact original input.
+    const source =
+      "rawInput" in original && safe !== original ? { ...safe, rawInput: original.rawInput } : safe;
+    const update = mapUpdate(source as SessionUpdate, toolCalls, compactions);
+    if (suppressUpdates) {
+      if (safe.sessionUpdate === "usage_update") {
+        usageCollector?.observeUpdate(safe, 0);
+      }
+      return;
+    }
+    const raw = rawUpdate(safe);
+    usageCollector?.observeUpdate(safe, raw.size);
+    const isToolCall = safe.sessionUpdate === "tool_call";
+    const isThought = !isToolCall && update?.type === "thought";
+    const baseMeta = baseTelemetryMeta();
+    emitMissionControlEvent(options.telemetry, "acp_payload", {
+      ...baseMeta,
+      updateType: raw.update,
+      sizeBytes: raw.size,
+      summary: `${raw.update}, ${raw.size.toLocaleString("en-US")} B`,
+      recordInStream: !isToolCall && !isThought,
+    });
+    if (safe.sessionUpdate === "tool_call") {
+      const toolTitle = update?.type === "toolCall" ? update.title : safe.title;
+      const toolStatus = update?.type === "toolCall" ? update.status : (safe.status ?? "pending");
+      const toolKind = update?.type === "toolCall" ? update.kind : toToolKind(safe.kind);
+      emitMissionControlEvent(options.telemetry, "tool_call", {
+        ...baseMeta,
+        updateType: raw.update,
+        toolName: toolTitle,
+        toolKind,
+        status: toolStatus,
+        summary: `${toolTitle || toolKind}${toolStatus ? `, ${toolStatus}` : ""}`,
+      });
+    } else if (isThought) {
+      emitMissionControlEvent(options.telemetry, "thought", {
+        ...baseMeta,
+        updateType: raw.update,
+        summary: update.text,
+      });
+    }
+    if (listeners.size === 0) retainRaw(raw);
+    for (const listener of listeners) {
+      listener(raw);
+      if (update !== undefined) listener(update);
+    }
+  }
+
   const app = client({ name: "code60" })
     .onNotification(methods.client.session.update, ({ params }) => {
       if (sessionId === undefined) {
@@ -640,6 +701,7 @@ async function connectSession(
         params.update.sessionUpdate === "tool_call_update"
       )
         acknowledge?.();
+<<<<<<< HEAD
       trackState(params.update);
       // Tool-call state must track replayed history even when the replay itself is suppressed.
       const update = mapUpdate(params.update, toolCalls, compactions);
@@ -688,6 +750,56 @@ async function connectSession(
         if (update !== undefined) listener(update);
         for (const image of images) listener(image);
       }
+||||||| 3e8137d1
+      trackState(params.update);
+      // Tool-call state must track replayed history even when the replay itself is suppressed.
+      const update = mapUpdate(params.update, toolCalls, compactions);
+      if (suppressUpdates) {
+        if (params.update.sessionUpdate === "usage_update") {
+          usageCollector?.observeUpdate(params.update, 0);
+        }
+        return;
+      }
+      const raw = rawUpdate(params.update);
+      usageCollector?.observeUpdate(params.update, raw.size);
+      const isToolCall = params.update.sessionUpdate === "tool_call";
+      const isThought = !isToolCall && update?.type === "thought";
+      const baseMeta = baseTelemetryMeta();
+      emitMissionControlEvent(options.telemetry, "acp_payload", {
+        ...baseMeta,
+        updateType: raw.update,
+        sizeBytes: raw.size,
+        summary: `${raw.update}, ${raw.size.toLocaleString("en-US")} B`,
+        recordInStream: !isToolCall && !isThought,
+      });
+      if (params.update.sessionUpdate === "tool_call") {
+        const toolTitle = update?.type === "toolCall" ? update.title : params.update.title;
+        const toolStatus =
+          update?.type === "toolCall" ? update.status : (params.update.status ?? "pending");
+        const toolKind = update?.type === "toolCall" ? update.kind : toToolKind(params.update.kind);
+        emitMissionControlEvent(options.telemetry, "tool_call", {
+          ...baseMeta,
+          updateType: raw.update,
+          toolName: toolTitle,
+          toolKind,
+          status: toolStatus,
+          summary: `${toolTitle || toolKind}${toolStatus ? `, ${toolStatus}` : ""}`,
+        });
+      } else if (isThought) {
+        emitMissionControlEvent(options.telemetry, "thought", {
+          ...baseMeta,
+          updateType: raw.update,
+          summary: update.text,
+        });
+      }
+      if (listeners.size === 0) retainRaw(raw);
+      for (const listener of listeners) {
+        listener(raw);
+        if (update !== undefined) listener(update);
+      }
+=======
+      publishUpdate(redactor?.update(params.update) ?? params.update, params.update);
+>>>>>>> fd279284ed047fe05fa7974a4c231e1125f60358
     })
     .onRequest(methods.client.elicitation.create, async () => {
       // Login belongs to explicit provider setup, never a connection probe or agent run.
@@ -704,7 +816,13 @@ async function connectSession(
       pendingPermissions.add(controller);
       try {
         const { toolCall } = params;
-        const known = toolCalls.get(toolCall.toolCallId);
+        // What the person reads. Matching uses the request exactly as the agent sent it.
+        const display = (value: string) => redactor?.text(value) ?? value;
+        // Tool calls are recorded under the id as redacted in their updates, so the request
+        // finds its call and names it the same way. The answer sent back carries the agent's own
+        // option id, chosen below from its unredacted options.
+        const shownId = display(toolCall.toolCallId);
+        const known = toolCalls.get(shownId);
         const attr = mcpAttribution(toolCall as { name?: unknown; _meta?: unknown });
         const mcpServer = attr !== undefined ? attr.mcp?.server : known?.mcp?.server;
         const mcpTool = attr !== undefined ? attr.mcpTool : known?.mcpTool;
@@ -725,15 +843,15 @@ async function connectSession(
           controller.signal.addEventListener("abort", () => resolve(undefined), { once: true });
           (permissionHandler as PermissionHandler)(
             {
-              toolCallId: toolCall.toolCallId,
-              title: toolCall.title ?? known?.title ?? toolCall.toolCallId,
+              toolCallId: shownId,
+              title: toolCall.title != null ? display(toolCall.title) : (known?.title ?? shownId),
               kind: toolCall.kind != null ? toToolKind(toolCall.kind) : (known?.kind ?? "other"),
               ...(mcp === undefined ? {} : { mcp }),
-              ...(script === undefined ? {} : { script }),
+              ...(script === undefined ? {} : { script: display(script) }),
               ...(inputDigest === undefined ? {} : { inputDigest }),
               options: params.options.map((option) => ({
-                optionId: option.optionId,
-                name: option.name,
+                optionId: display(option.optionId),
+                name: display(option.name),
                 kind: option.kind,
               })),
             },
@@ -1011,6 +1129,12 @@ async function connectSession(
       if (modeRequest) throw new Error("the session is busy");
       busy = true;
       imageTurn = !!images?.length;
+      if (images?.length) {
+        redactor ??= new ImageRedactor();
+        redactor.add(images);
+      }
+      // Output that arrived after the previous turn ended may still hold a split tail.
+      flushRedacted();
       acknowledge = accepted;
       turnCancelled = false;
       emitMissionControlEvent(options.telemetry, "turn_started", {
@@ -1047,6 +1171,7 @@ async function connectSession(
         busy = false;
         imageTurn = false;
         acknowledge = undefined;
+        flushRedacted();
         emitMissionControlEvent(options.telemetry, "turn_ended", {
           ...baseTelemetryMeta(id),
           status: stopReason,

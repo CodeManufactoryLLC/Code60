@@ -14,6 +14,8 @@ import { createCode60Agent } from "../../src/commuter/agent.js";
 import type { PermissionPolicy } from "../../src/commuter/session.js";
 
 export interface HarnessOptions {
+  /** Save pi's real session files, under the harness's own private agent folder. */
+  diskSessions?: boolean;
   permissionPolicy?: PermissionPolicy;
   /** Answer for permission requests: an optionId, or "cancel". */
   permission?: string;
@@ -103,7 +105,7 @@ export async function createHarness(opts: HarnessOptions = {}) {
     modelRuntime,
     model: modelRuntime.getModel(model.provider, model.id),
     settings: () => SettingsManager.inMemory((opts.settings ?? {}) as never),
-    inMemorySessions: true,
+    inMemorySessions: !opts.diskSessions,
     permissionPolicy: opts.permissionPolicy ?? "auto",
     ...(opts.env ? { env: opts.env } : {}),
     resourceLoader: {
