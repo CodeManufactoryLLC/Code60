@@ -7,6 +7,7 @@ import {
   type ArchiveOpenTarget,
   type ArchiveRestored,
   type ArchiveRestoreRequest,
+  archiveDeleteText,
   type CustomAgentSummary,
   parseArchiveDelete,
   parseArchiveRestore,
@@ -30,6 +31,8 @@ export interface ArchiveSource {
   readonly kind: ArchiveKind;
   list(): Promise<{ entries: ArchiveEntry[]; problems: string[] }>;
   restore(entry: ArchiveEntry, epoch: number | undefined): Promise<ArchiveOpenTarget>;
+  /** Archives it again, as when a restore that needed it as well failed. Campaigns only. */
+  rearchive?(entry: ArchiveEntry, epoch: number | undefined): Promise<void>;
   /** Removes it for good; returns what could not be removed. */
   delete(entry: ArchiveEntry, epoch: number | undefined): Promise<string[]>;
 }
@@ -39,6 +42,11 @@ export interface HostArchivePorts {
   /** Every campaign, archived or not, to name the campaign an item belongs to. */
   campaigns(): readonly { id: string; title: string; archived: boolean }[];
   folderExists(path: string): Promise<boolean>;
+  /**
+   * The backend's own confirmation of a delete, through the confirmation port: the page cannot
+   * delete without the person agreeing in the dialog it shows.
+   */
+  confirmDelete(detail: string): Promise<boolean>;
 }
 
 /** Newest archived first; items archived before times were kept come last, by name. */
@@ -162,7 +170,9 @@ export class HostArchive {
     const request = parseArchiveRestore(value);
     const { item, items } = await this.find(request);
     if (item.folderMissing) throw new Error(missing(item.name));
-    if (item.kind !== "campaign" && item.campaign?.archived) {
+    let restored: ArchivedItem & { entry: ArchiveEntry } = item;
+    const both = item.kind !== "campaign" && item.campaign?.archived;
+    if (both && item.campaign) {
       if (!request.withCampaign)
         throw new Error(
           `${item.name} belongs to the archived campaign ${item.campaign.name}. Restore both, or leave both archived.`,
@@ -171,16 +181,46 @@ export class HostArchive {
       const campaign = items.find((entry) => entry.kind === "campaign" && entry.id === id);
       if (!campaign) throw new Error("Its campaign is no longer in the archive.");
       await this.source("campaign").restore(campaign.entry, request.databaseEpoch);
+      restored = campaign;
     }
-    const open = await this.source(item.kind).restore(item.entry, request.databaseEpoch);
-    return { name: item.name, open };
+    try {
+      const open = await this.source(item.kind).restore(item.entry, request.databaseEpoch);
+      return { name: item.name, open };
+    } catch (cause) {
+      if (restored === item) throw cause;
+      // Both or neither: the campaign restored for this item is archived again.
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      const failed = `Could not restore ${item.name}. ${reason.replace(/\.?$/, ".")}`;
+      const rearchive = this.source("campaign").rearchive;
+      const again = rearchive
+        ? await rearchive(restored.entry, request.databaseEpoch).then(
+            () => true,
+            () => false,
+          )
+        : false;
+      throw new Error(
+        again
+          ? `${failed} Its campaign ${restored.name} stays archived.`
+          : `${failed} Its campaign ${restored.name} was restored and is open now. Archive it again from its header if you want both archived.`,
+      );
+    }
   }
 
-  /** Deletes an item and its saved data for good, once the person confirmed it (REQ-011). */
+  /**
+   * Deletes an item and its saved data for good (REQ-011), only once the person confirmed it in
+   * the backend's own confirmation (REQ-010). A cancelled one changes nothing (REQ-012).
+   */
   async delete(value: ArchiveDeleteRequest): Promise<ArchiveDeleted> {
     const request = parseArchiveDelete(value);
     const { item } = await this.find(request);
-    return { notRemoved: await this.source(item.kind).delete(item.entry, request.databaseEpoch) };
+    if (!(await this.ports.confirmDelete(archiveDeleteText(item))))
+      return { deleted: false, notRemoved: [] };
+    // Found again: what the person confirmed may have changed while the dialog was open.
+    const { item: current } = await this.find(request);
+    return {
+      deleted: true,
+      notRemoved: await this.source(current.kind).delete(current.entry, request.databaseEpoch),
+    };
   }
 }
 
@@ -276,6 +316,9 @@ export function archiveSources(ports: ArchiveSourcePorts): ArchiveSource[] {
         : [],
       problems: [],
     }),
+    rearchive: async (entry, epoch) => {
+      await ports.campaigns().archive({ ...campaignIdentity(entry, epoch), archived: true });
+    },
     restore: async (entry, epoch) => {
       const identity = campaignIdentity(entry, epoch);
       await ports.campaigns().archive({ ...identity, archived: false });

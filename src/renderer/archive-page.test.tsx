@@ -5,7 +5,6 @@ import type { ArchivedItem, ArchiveList } from "../bridge/index.js";
 import {
   ALL_PROJECTS,
   bothText,
-  deleteText,
   emptyText,
   needsCampaign,
   projectChoices,
@@ -74,12 +73,7 @@ describe("the archive model", () => {
     );
   });
 
-  it("names the item and says a delete cannot be undone (REQ-010)", () => {
-    for (const entry of items) {
-      expect(deleteText(entry)).toContain(entry.name);
-      expect(deleteText(entry)).toContain("This cannot be undone.");
-    }
-    expect(deleteText(items[1] as ArchivedItem)).toContain("Its chats, assistants");
+  it("names the project, and says why the list is empty", () => {
     expect(projectName(items[3] as ArchivedItem)).toBe("None");
     expect(emptyText(0)).toBe("Nothing is archived.");
     expect(emptyText(3)).toBe("No archived items match.");
@@ -113,7 +107,6 @@ function view(over: Partial<ArchiveViewProps> = {}) {
     onQuery: vi.fn(),
     onRefresh: vi.fn(),
     onRestore: vi.fn(),
-    onAskDelete: vi.fn(),
     onDelete: vi.fn(),
     onCancel: vi.fn(),
     ...over,
@@ -162,7 +155,7 @@ describe("the archive page", () => {
     fire(restore[0], "onClick");
     expect(props.onRestore).toHaveBeenCalledWith(items[0], false);
     fire(byText(tree, "Delete")[1], "onClick");
-    expect(props.onAskDelete).toHaveBeenCalledWith(missing);
+    expect(props.onDelete).toHaveBeenCalledWith(missing);
   });
 
   it("filters and searches as the person asks", () => {
@@ -178,20 +171,11 @@ describe("the archive page", () => {
     expect(view({ project: "33333333-3333-4333-8333-333333333333" }).html).toContain("Fix login");
   });
 
-  it("confirms a delete with Cancel first, and deletes only on Delete (REQ-010, REQ-012)", () => {
-    const target = items[0] as ArchivedItem;
-    const { tree, props } = view({ confirm: { type: "delete", item: target } });
-    const modal = elements(tree).find((element) => element.props.title === "Delete Fix login?");
-    expect(modal?.props.initialFocus).toBe("[data-archive-cancel]");
-    const buttons = elements(modal?.props.footer as ReactNode).filter(
-      (element) => typeof element.props.onClick === "function",
+  it("asks nothing itself before a delete: the backend's own dialog confirms it (REQ-010)", () => {
+    const { tree } = view();
+    expect(elements(tree).some((element) => String(element.props.title).startsWith("Delete"))).toBe(
+      false,
     );
-    const [cancel, remove] = buttons;
-    fire(cancel, "onClick");
-    expect(props.onCancel).toHaveBeenCalled();
-    expect(props.onDelete).not.toHaveBeenCalled();
-    fire(remove, "onClick");
-    expect(props.onDelete).toHaveBeenCalledWith(target);
   });
 
   it("asks before restoring both, and restores both only on Restore both (REQ-017, REQ-019)", () => {
@@ -243,7 +227,7 @@ describe("restoring and deleting from the page", () => {
         name: "Fix login",
         open: { kind: "conversation" as const, projectId: shop.id, id: "chat-1" },
       })),
-      archiveDelete: vi.fn(async () => ({ notRemoved: [] as string[] })),
+      archiveDelete: vi.fn(async () => ({ deleted: true, notRemoved: [] as string[] })),
     };
     const notify = vi.fn();
     const onOpen = vi.fn();
@@ -292,9 +276,16 @@ describe("restoring and deleting from the page", () => {
     });
     expect(reload).toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith("Deleted Login helper.", "success");
-    api.archiveDelete.mockResolvedValueOnce({ notRemoved: ["left"] });
+    api.archiveDelete.mockResolvedValueOnce({ deleted: true, notRemoved: ["left"] });
     expect(await actions.remove(items[3] as ArchivedItem)).toEqual(["left"]);
     expect(notify).toHaveBeenLastCalledWith("Deleted Login helper, but not everything.", "warning");
+    // Cancelled in the backend's dialog: nothing changed, so no toast and no new read (REQ-012).
+    reload.mockClear();
+    notify.mockClear();
+    api.archiveDelete.mockResolvedValueOnce({ deleted: false, notRemoved: [] });
+    expect(await actions.remove(items[3] as ArchivedItem)).toEqual([]);
+    expect(reload).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it("says so when the backend has no archive", async () => {

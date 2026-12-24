@@ -73,7 +73,7 @@ describe("the archive page's state", () => {
         name: chat.name,
         open: { kind: "custom-agent" as const, id: "a" },
       })),
-      archiveDelete: vi.fn(async () => ({ notRemoved: ["left"] })),
+      archiveDelete: vi.fn(async () => ({ deleted: true, notRemoved: ["left"] })),
     };
     const { render, notify } = page(api);
     render();
@@ -88,9 +88,7 @@ describe("the archive page's state", () => {
     await vi.waitFor(() => expect(api.archiveRestore).toHaveBeenCalledOnce());
     await vi.waitFor(() => expect(render().props.busy).toBe(false));
     expect(notify).toHaveBeenCalledWith("Restored Work Owner.", "success", expect.any(Object));
-    // A delete asks first, and says what it left behind.
-    render().props.onAskDelete?.(chat);
-    expect(render().props.confirm).toEqual({ type: "delete", item: chat });
+    // A delete, confirmed by the backend, says what it left behind.
     render().props.onDelete?.(chat);
     await vi.waitFor(() =>
       expect(render().props.left).toEqual({ name: "Work Owner", lines: ["left"] }),

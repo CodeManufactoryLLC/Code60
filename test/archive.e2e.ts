@@ -213,7 +213,9 @@ test("browser: Settings, Archive lists, filters, restores and deletes archived i
 
     // Delete asks, naming the item; Cancel changes nothing (REQ-009, REQ-010, REQ-012).
     await act("Update docs", "Delete");
-    const confirmDelete = page.getByRole("dialog", { name: "Delete Update docs?" });
+    // The backend's own confirmation asks, so no request can delete without the person.
+    const confirmDelete = page.getByRole("dialog", { name: "Delete for good?" });
+    await expect(confirmDelete).toContainText("Update docs is deleted for good.");
     await expect(confirmDelete).toContainText("This cannot be undone.");
     await expect(confirmDelete.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
     await shot(page, "delete-confirm");
@@ -280,7 +282,7 @@ test("browser: Settings, Archive lists, filters, restores and deletes archived i
     for (const name of ["Old notes", "Login helper"]) {
       await act(name, "Delete");
       await page
-        .getByRole("dialog", { name: `Delete ${name}?` })
+        .getByRole("dialog", { name: "Delete for good?" })
         .getByRole("button", { name: "Delete", exact: true })
         .click();
       await expect(row(name)).toHaveCount(0);

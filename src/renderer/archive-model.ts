@@ -39,17 +39,6 @@ export const projectName = (item: Pick<ArchivedItem, "project">) =>
 export const needsCampaign = (item: ArchivedItem) =>
   item.kind !== "campaign" && item.campaign?.archived === true;
 
-/** The words of the delete confirmation (REQ-010). */
-export function deleteText(item: ArchivedItem): string {
-  const also =
-    item.kind === "campaign"
-      ? " Its chats, assistants, workspace folder and its workers' worktrees are deleted too."
-      : item.kind === "chat"
-        ? " Its transcript and its workers' worktrees are deleted too."
-        : "";
-  return `${item.name} is deleted for good.${also} This cannot be undone. Nothing on GitHub changes.`;
-}
-
 /** The words of the restore-both confirmation (REQ-017). */
 export function bothText(item: ArchivedItem): string {
   return `${item.name} belongs to the archived campaign ${item.campaign?.name ?? ""}. Restore both?`;

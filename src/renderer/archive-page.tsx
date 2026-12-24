@@ -20,7 +20,6 @@ import type {
 import {
   ALL_PROJECTS,
   bothText,
-  deleteText,
   emptyText,
   kindLabel,
   needsCampaign,
@@ -81,7 +80,9 @@ export function archiveActions({ api, databaseEpoch, notify, onOpen, reload }: A
     },
     async remove(item: ArchivedItem): Promise<string[]> {
       if (!api.archiveDelete) throw new Error("Could not delete the item. Reload the page.");
-      const { notRemoved } = await api.archiveDelete(identity(item, databaseEpoch));
+      // The backend asks the person first; a cancelled delete changed nothing (REQ-012).
+      const { deleted, notRemoved } = await api.archiveDelete(identity(item, databaseEpoch));
+      if (!deleted) return [];
       await reload();
       notify(
         notRemoved.length ? `Deleted ${item.name}, but not everything.` : `Deleted ${item.name}.`,
@@ -92,7 +93,8 @@ export function archiveActions({ api, databaseEpoch, notify, onOpen, reload }: A
   };
 }
 
-type Confirm = { type: "delete" | "both"; item: ArchivedItem };
+/** The restore-both question; a delete is confirmed by the backend's own dialog. */
+type Confirm = { type: "both"; item: ArchivedItem };
 
 /** What the Archive page shows, and what each of its controls asks for. */
 export interface ArchiveViewProps {
@@ -112,7 +114,6 @@ export interface ArchiveViewProps {
   onRefresh(): void;
   /** Restore; `withCampaign` once the person agreed to restore its campaign too. */
   onRestore(item: ArchivedItem, withCampaign: boolean): void;
-  onAskDelete(item: ArchivedItem): void;
   onDelete(item: ArchivedItem): void;
   onCancel(): void;
 }
@@ -133,7 +134,6 @@ export function ArchiveView({
   onQuery,
   onRefresh,
   onRestore,
-  onAskDelete,
   onDelete,
   onCancel,
 }: ArchiveViewProps) {
@@ -251,7 +251,7 @@ export function ArchiveView({
                       itemText="Delete"
                       isDelete
                       hasDivider
-                      onClick={() => onAskDelete(item)}
+                      onClick={() => onDelete(item)}
                     />
                   </OverflowMenu>
                 </TableCell>
@@ -260,31 +260,6 @@ export function ArchiveView({
           </TableBody>
         </Table>
       </TableContainer>
-      {confirm?.type === "delete" && (
-        <Modal
-          title={`Delete ${confirm.item.name}?`}
-          size="sm"
-          busy={busy}
-          initialFocus="[data-archive-cancel]"
-          onClose={onCancel}
-          footer={
-            <>
-              <Button variant="secondary" data-archive-cancel="" disabled={busy} onClick={onCancel}>
-                Cancel
-              </Button>
-              <Button
-                className="destructive"
-                disabled={busy}
-                onClick={() => onDelete(confirm.item)}
-              >
-                Delete
-              </Button>
-            </>
-          }
-        >
-          <p>{deleteText(confirm.item)}</p>
-        </Modal>
-      )}
       {confirm?.type === "both" && (
         <Modal
           title={`Restore ${confirm.item.campaign?.name ?? "its campaign"} too?`}
@@ -380,7 +355,6 @@ export function ArchivePage({
         if (needsCampaign(item) && !withCampaign) return setConfirm({ type: "both", item });
         void run(() => actions.restore(item, withCampaign), `Could not restore ${item.name}.`);
       }}
-      onAskDelete={(item) => setConfirm({ type: "delete", item })}
       onDelete={(item) =>
         void run(async () => {
           const lines = await actions.remove(item);

@@ -53,8 +53,21 @@ export interface ArchiveRestored {
 }
 
 export interface ArchiveDeleted {
+  /** False when the person cancelled the confirmation: nothing changed. */
+  deleted: boolean;
   /** What could not be removed, in plain words. Empty when everything went. */
   notRemoved: string[];
+}
+
+/** What the delete confirmation says (REQ-010): it names the item and cannot be undone. */
+export function archiveDeleteText(item: Pick<ArchivedItem, "kind" | "name">): string {
+  const also =
+    item.kind === "campaign"
+      ? " Its chats, assistants, workspace folder and its workers' worktrees are deleted too."
+      : item.kind === "chat"
+        ? " Its transcript and its workers' worktrees are deleted too."
+        : "";
+  return `${item.name} is deleted for good.${also} This cannot be undone. Nothing on GitHub changes.`;
 }
 
 const itemSchema = {

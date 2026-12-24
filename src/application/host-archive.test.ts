@@ -37,6 +37,9 @@ function source(kind: ArchiveSource["kind"], entries: ArchiveEntry[], calls: str
       calls.push(`delete ${item.kind} ${item.name}`);
       return [];
     }),
+    rearchive: vi.fn(async (item: ArchiveEntry) => {
+      calls.push(`rearchive ${item.kind} ${item.name}`);
+    }),
   } satisfies ArchiveSource;
 }
 
@@ -48,6 +51,7 @@ function archive(
   } = {},
 ) {
   const calls: string[] = [];
+  const confirmDelete = vi.fn(async (_detail: string) => true);
   const sources = (["chat", "campaign", "assistant"] as const).map((kind) =>
     source(
       kind,
@@ -60,10 +64,11 @@ function archive(
       knownProjects: () => [shop, web],
       campaigns: () => campaigns,
       folderExists: async (path) => !missing.includes(path),
+      confirmDelete,
     },
     sources,
   );
-  return { host, calls, sources };
+  return { host, calls, sources, confirmDelete };
 }
 
 describe("the archive list", () => {
@@ -172,18 +177,79 @@ describe("restoring", () => {
   });
 });
 
-it("deletes through the item's own kind and returns what was left", async () => {
+it("deletes through the item's own kind, once the person confirmed, and returns what was left", async () => {
   const chat = entry({ name: "Gone" });
-  const { host, calls, sources } = archive([chat]);
+  const { host, calls, sources, confirmDelete } = archive([chat]);
   sources[0]?.delete.mockResolvedValueOnce(["A worktree was left."]);
   expect(await host.delete({ kind: "chat", id: chat.id, projectId: shop.id })).toEqual({
+    deleted: true,
     notRemoved: ["A worktree was left."],
   });
+  // The backend asks through its confirmation port, naming the item (REQ-010).
+  expect(confirmDelete).toHaveBeenCalledWith(
+    "Gone is deleted for good. Its transcript and its workers' worktrees are deleted too. This cannot be undone. Nothing on GitHub changes.",
+  );
   expect(calls).toEqual([]);
   expect(sources[0]?.delete).toHaveBeenCalledWith(
     expect.objectContaining({ id: chat.id }),
     undefined,
   );
+});
+
+it("deletes nothing when the person cancels the backend's confirmation (REQ-012)", async () => {
+  const chat = entry({ name: "Kept" });
+  const { host, sources, confirmDelete } = archive([chat]);
+  confirmDelete.mockResolvedValueOnce(false);
+  expect(await host.delete({ kind: "chat", id: chat.id, projectId: shop.id })).toEqual({
+    deleted: false,
+    notRemoved: [],
+  });
+  expect(sources[0]?.delete).not.toHaveBeenCalled();
+});
+
+describe("restoring both when the item fails", () => {
+  const setup = () => {
+    const all = [
+      entry({ kind: "campaign", id: campaignId, name: "Orders" }),
+      entry({ name: "Work Owner", campaignId }),
+    ];
+    const made = archive(all, { campaigns: [{ id: campaignId, title: "Orders", archived: true }] });
+    made.sources[0]?.restore.mockRejectedValueOnce(new Error("The chat is unreadable"));
+    const request = {
+      kind: "chat" as const,
+      id: (all[1] as ArchiveEntry).id,
+      projectId: shop.id,
+      databaseEpoch: 1,
+      withCampaign: true,
+    };
+    return { ...made, request };
+  };
+
+  it("archives the campaign again, so neither is restored", async () => {
+    const { host, calls, request } = setup();
+    await expect(host.restore(request)).rejects.toThrow(
+      "Could not restore Work Owner. The chat is unreadable. Its campaign Orders stays archived.",
+    );
+    expect(calls).toEqual(["restore campaign Orders", "rearchive campaign Orders"]);
+  });
+
+  it("says plainly that the campaign was restored when archiving it again fails too", async () => {
+    const { host, sources, request } = setup();
+    sources[1]?.rearchive.mockRejectedValueOnce(new Error("database closed"));
+    await expect(host.restore(request)).rejects.toThrow(
+      "Could not restore Work Owner. The chat is unreadable. Its campaign Orders was restored and is open now.",
+    );
+  });
+
+  it("leaves a lone item's failure as it was", async () => {
+    const chat = entry({ name: "Alone" });
+    const { host, sources, calls } = archive([chat]);
+    sources[0]?.restore.mockRejectedValueOnce(new Error("broken"));
+    await expect(
+      host.restore({ kind: "chat", id: chat.id, projectId: shop.id, withCampaign: false }),
+    ).rejects.toThrow("broken");
+    expect(calls).toEqual([]);
+  });
 });
 
 describe("the three kinds' sources", () => {
@@ -302,6 +368,13 @@ describe("the three kinds' sources", () => {
     await expect(campaign.restore(campaignEntry, undefined)).rejects.toThrow(
       "Connect to a database first.",
     );
+    await campaign.rearchive?.(campaignEntry, 1);
+    expect(campaigns.archive).toHaveBeenLastCalledWith({
+      projectId: shop.id,
+      databaseEpoch: 1,
+      id: campaignId,
+      archived: true,
+    });
     const assistantEntry = entry({ kind: "assistant", id: archived.id, project: null });
     expect(await assistant.restore(assistantEntry, undefined)).toEqual({
       kind: "custom-agent",
