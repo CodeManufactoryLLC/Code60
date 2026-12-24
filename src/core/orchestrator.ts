@@ -73,6 +73,7 @@ export interface OrchestratorDeps {
   processes: Processes;
   ownerPid: number;
   newRunId?: () => string;
+  images?: import("./run-images.js").ShownImageStore;
 }
 
 export interface OrchestratorOptions {
@@ -244,6 +245,7 @@ export async function createOrchestrator(
     ...(deps.globalRules ? { globalRules: deps.globalRules } : {}),
     ...(deps.log ? { log: deps.log } : {}),
     ...(deps.usage ? { usage: deps.usage } : {}),
+    ...(deps.images ? { images: deps.images } : {}),
     agents: deps.agents,
     git: deps.git,
     store: deps.store,

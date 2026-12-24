@@ -362,6 +362,15 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Up to eight files, images and saved code references combined. UTF-8 text files are limited to 8,000 characters and delivered as quoted, untrusted content. PNG and JPEG input is limited to 24 MiB and 32 megapixels. The composer labels images resized to fit 480 KiB each. Images total at most 672 KiB per message and require an image-capable provider and model. Send images alone or with text. History shows names only. Local paths stay private. Undo and queue editing restore the attachments.",
   ),
   feature(
+    "shown-images",
+    "Images in agent replies",
+    "An agent shows an image, such as a screenshot, inline in its chat turn. Click it to enlarge.",
+    "Any chat or worker agent → ACP image block, or code60_show_image (path, caption)",
+    "runtime",
+    "existing-tools",
+    "Only files in the agent's working folder, symlinks resolved; no '..', URLs or data URLs. PNG, JPEG, GIF or WebP by signature, up to 5 MiB; shown at most 2560 px, 1 MiB. 8 per turn. Kept privately by hash across restarts; never in titles, memory, briefs, reviews, telemetry or exports. Caption is plain text.",
+  ),
+  feature(
     "apply-undo",
     "Checkpoints and message Undo",
     "Automatically checkpoint requests and merge each settled worker turn straight into the project folder; Undo restores covered files and rewinds conversation context without resending. Merges from concurrent chats take turns and are three-way, so none overwrites another; a conflict writes nothing and goes back to the orchestrator. A changes tag above the composer opens the Changes tab.",
@@ -883,9 +892,17 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-001",
     title: "Capabilities: Orchestration and Chat",
     summary:
-      "Generated capability specs for Relay, Custom Assistants, Projects, Workers, activity and file attachments; auto-approval is in KB-REF-006. Campaigns and the Projects page are in KB-REF-020.",
+      "Generated capability specs for Relay, Custom Assistants, Projects, Workers, activity, attachments and agent images. Auto-approval is in KB-REF-006, Campaigns and Projects in KB-REF-020.",
     tags: ["capabilities", "orchestration", "chat", "reference"],
-    capabilities: ["relay", "custom-agents", "projects", "workers", "activity", "chat-attachments"],
+    capabilities: [
+      "relay",
+      "custom-agents",
+      "projects",
+      "workers",
+      "activity",
+      "chat-attachments",
+      "shown-images",
+    ],
   },
   {
     id: "workspace",

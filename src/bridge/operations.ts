@@ -334,6 +334,7 @@ export const OPERATIONS = {
   "search-summary": op((value) => parseSearchSummary(value)).returns<Bridge.SearchSummaryResult>(),
   "search-summary-cancel": op((value) => parseSearchSummaryRequestId(value)).returns<void>(),
   "delivered-text": op((value) => parseDeliveredText(value)).returns<string | null>(),
+  "shown-image": op((value) => parseDeliveredText(value)).returns<Bridge.ShownImageRead | null>(),
 
   // Runs, prompts and commands
   start: op((value) => parseStart(value)).returns<string[]>(),

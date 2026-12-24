@@ -3222,3 +3222,92 @@ test("browser: an image send whose reply is lost is never restored for an easy r
     await fixture.close();
   }
 });
+
+/** A small fake web page to show as an agent's screenshot. */
+const shownImageSvg = (title: string, accent: string) =>
+  Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#f4f4f4"/><text x="40" y="80" font-size="32">${title}</text><rect x="40" y="200" width="200" height="48" fill="${accent}"/></svg>`,
+  );
+
+test("browser: agents show images inline in project and worker chats, enlarged by keyboard and kept across reload", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser, ["--relay", "--session-info"], false);
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    const { default: sharp } = await import("sharp");
+    const repo = join(fixture.directory, "store");
+    await mkdir(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    await writeFile(join(repo, "README.md"), "store");
+    execFileSync("git", ["add", "."], { cwd: repo });
+    commitFixture(repo);
+    const login = join(repo, "login.png");
+    await writeFile(login, await sharp(shownImageSvg("Sign in", "#0f62fe")).png().toBuffer());
+    await openProject(page, fixture.directory, "store");
+    const chat = page.locator(".orchestration-chat-page:visible");
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
+    const call = (args: Record<string, unknown>) => ({
+      connectorCall: { server: "code60-images", name: "code60_show_image", arguments: args },
+    });
+    await composer.fill(
+      JSON.stringify([
+        { message: "I opened the login page after the fix and took a screenshot." },
+        call({ path: login, caption: "Login page after the fix: Sign in aligned with the fields" }),
+        call({ path: "/etc/hosts" }),
+      ]),
+    );
+    await composer.press("Enter");
+    const figure = chat.locator(".chat-shown-image");
+    await expect(figure.locator("img")).toBeVisible();
+    await expect(figure.locator("figcaption")).toHaveText(
+      "Login page after the fix: Sign in aligned with the fields",
+    );
+    await expect(chat).toContainText("Tool result: Shown in the chat.");
+    await expect(chat).toContainText(
+      "Tool result: Could not show the image. The file must be inside your working folder.",
+    );
+    await figure.getByRole("button").focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.locator("img")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    // Saved with the chat: a reload reads it again.
+    await page.reload();
+    await expect(
+      page.locator(".orchestration-chat-page:visible .chat-shown-image img"),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Relay", exact: true }).click();
+    const relay = page.locator(".orchestration-chat-page:visible");
+    const relayInput = relay.getByRole("textbox", { name: "Message", exact: true });
+    const target = join(fixture.directory, "worker-target");
+    await mkdir(target);
+    await writeFile(
+      join(target, "checkout.png"),
+      await sharp(shownImageSvg("Checkout", "#198038")).png().toBuffer(),
+    );
+    await relayInput.fill(
+      `Relay target: ${JSON.stringify({
+        cwd: target,
+        workspaceMode: "direct",
+        label: "Checkout worker",
+        prompt: JSON.stringify([
+          { message: "Here is the checkout page after my change." },
+          call({ path: "checkout.png", caption: "Checkout with the new green Continue button" }),
+        ]),
+      })}`,
+    );
+    await relayInput.press("Enter");
+    await page.locator('cds-aichat-history-panel-item[name*="Checkout worker"]').click();
+    const worker = page.locator(".worker-chat-page:visible");
+    await expect(worker.locator(".chat-shown-image figcaption")).toHaveText(
+      "Checkout with the new green Continue button",
+    );
+    await expect(worker.locator(".chat-shown-image img")).toBeVisible();
+  } finally {
+    await fixture.close();
+  }
+});

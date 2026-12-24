@@ -18,6 +18,7 @@ export * from "./page-prompts.js";
 export * from "./review-prompts.js";
 export * from "./schedule-prompts.js";
 export * from "./schedule-tools.js";
+export * from "./shown-images.js";
 export * from "./usage.js";
 export * from "./worker-stall-prompts.js";
 

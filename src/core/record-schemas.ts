@@ -8,6 +8,8 @@ import {
   ownerAddressSchema,
   runIdSchema,
   runStatusSchema,
+  SHOWN_IMAGE_LIMITS,
+  SHOWN_IMAGE_TYPES,
   sessionStateSchema,
   stopReasonSchema,
   toolKindSchema,
@@ -214,6 +216,26 @@ const runEventBodySchema = z.discriminatedUnion("type", [
     status: compactionStatusSchema,
     summary: z.string().optional(),
     error: z.string().optional(),
+  }),
+  /**
+   * An image the agent showed in its turn: an ACP image block (`agent`) or a file it named with
+   * code60_show_image (`tool`). Only the SHA-256 of the private copy is recorded, never the bytes;
+   * the caption is untrusted agent text, shown only as text.
+   */
+  z.object({
+    type: z.literal("image"),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    mimeType: z.enum(SHOWN_IMAGE_TYPES),
+    bytes: z.number().int().positive().max(SHOWN_IMAGE_LIMITS.storedBytes),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+    source: z.enum(["agent", "tool"]),
+    caption: z
+      .string()
+      .max(SHOWN_IMAGE_LIMITS.caption * 2)
+      .optional(),
+    /** Set when Code60 downscaled the image to fit the display limits. */
+    resized: z.literal(true).optional(),
   }),
   z.object({
     type: z.literal("note"),

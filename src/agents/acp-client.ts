@@ -361,6 +361,42 @@ export function rawUpdate(update: SessionUpdate): RawAcpUpdate {
   return { ...raw, payload: clipped, truncated: true };
 }
 
+/**
+ * The image content blocks of one ACP update: an agent message chunk that is an image, or the
+ * images in a tool call's content. `seen` holds the images each tool call already showed, because
+ * a tool call update resends its whole content.
+ */
+export function imageContents(
+  update: SessionUpdate,
+  seen: Set<string> = new Set(),
+): Extract<AgentUpdate, { type: "imageContent" }>[] {
+  const image = (block: unknown) => {
+    const value = block as { type?: unknown; data?: unknown; mimeType?: unknown } | null;
+    // Data that is not base64, such as a redaction marker, is never shown.
+    return value?.type === "image" &&
+      typeof value.data === "string" &&
+      /^[A-Za-z0-9+/]+={0,2}$/.test(value.data)
+      ? { type: "imageContent" as const, mimeType: String(value.mimeType ?? ""), data: value.data }
+      : undefined;
+  };
+  if (update.sessionUpdate === "agent_message_chunk") {
+    const found = image(update.content);
+    return found ? [found] : [];
+  }
+  if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update")
+    return [];
+  const found: Extract<AgentUpdate, { type: "imageContent" }>[] = [];
+  for (const item of update.content ?? []) {
+    const block = item.type === "content" ? image(item.content) : undefined;
+    if (!block) continue;
+    const key = `${update.toolCallId}\u0000${createHash("sha256").update(block.data).digest("hex")}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    found.push(block);
+  }
+  return found;
+}
+
 /** Translates one ACP session update. Returns undefined for updates the tool does not use. */
 export function mapUpdate(
   update: SessionUpdate,
@@ -521,6 +557,7 @@ async function connectSession(
   const listeners = new Set<(update: AgentUpdate) => void>();
   const toolCalls = new Map<string, KnownToolCall>();
   const compactions = new Map<string, KnownCompaction>();
+  const shownToolImages = new Set<string>();
   const pendingPermissions = new Set<AbortController>();
   let permissionHandler: PermissionHandler | undefined;
   let sessionId: string | undefined;
@@ -632,9 +669,19 @@ async function connectSession(
       });
     }
     if (listeners.size === 0) retainRaw(raw);
+    // Image blocks come from the original update, under the redacted tool call id: fragment
+    // redaction would corrupt unrelated images. An echo of an image the person sent is dropped
+    // whole, so it is never shown or saved again.
+    const images = imageContents(
+      "toolCallId" in safe
+        ? ({ ...original, toolCallId: safe.toolCallId } as SessionUpdate)
+        : original,
+      shownToolImages,
+    ).filter((image) => !redactor?.sent(image.data));
     for (const listener of listeners) {
       listener(raw);
       if (update !== undefined) listener(update);
+      for (const image of images) listener(image);
     }
   }
 

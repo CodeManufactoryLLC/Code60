@@ -33,7 +33,9 @@ import {
   renderGlobalRules,
   renderPrompt,
   renderResumeNotice,
+  SHOWN_IMAGE_LIMITS,
   SYSTEM,
+  shownImageCaption,
   supportsModeChange,
   type UsageAttribution,
   type UsageSink,
@@ -77,6 +79,7 @@ import {
 import { type Processes, recordedAgentAlive } from "./processes.js";
 import type { RecordStore } from "./records.js";
 import { buildHandoffPrompt, HANDOFF_PROMPT_LIMIT } from "./recovery.js";
+import { prepareShownImage, ShownImageError, type ShownImageStore } from "./run-images.js";
 import { RunTelemetry } from "./run-telemetry.js";
 import { ScriptCalls } from "./script-calls.js";
 import type { SessionResourceFactory } from "./session-resources.js";
@@ -107,6 +110,8 @@ export interface RunDeps {
   globalRules?: () => string;
   log?: LogSink;
   usage?: UsageSink;
+  /** Where images the agent shows are kept; absent, the run shows none. */
+  images?: ShownImageStore;
   agents: Agents;
   git: Git;
   store: RecordStore;
@@ -291,6 +296,10 @@ export class Run {
   private readonly startAbort = new AbortController();
   private preparationAbort: AbortController | undefined;
   private provisionalImage: { accept(): void; output: AgentUpdate[] } | undefined;
+  /** Images the current turn showed or is preparing, against the per-turn limit. */
+  private shownImages = { turn: 0, count: 0 };
+  /** Shown images are prepared in order; a turn ends only after its images are recorded. */
+  private imageWork: Promise<void> = Promise.resolve();
   private dispatchSettle: ((sent: boolean) => void) | undefined;
 
   constructor(
@@ -340,6 +349,7 @@ export class Run {
         this.session?.restoreSupported === true && this.deps.agents.restore !== undefined,
       reconnect: () => this.reconnect(),
       scriptCall: (report) => this.emit(this.scriptCalls.event(report)),
+      showImage: (bytes, caption) => this.showImage(bytes, "tool", caption),
     };
     this.memory =
       settings.mode === "interactive" ? deps.memory?.(record, settings.repoDir) : undefined;
@@ -1407,7 +1417,11 @@ export class Run {
           (update.type !== "sessionState" || (!this.sessionExited && !this.ending))
         ) {
           if (update.type === "toolCall") this.provisionalImage?.accept();
-          if (this.provisionalImage && (update.type === "message" || update.type === "thought"))
+          if (update.type === "imageContent") this.showAgentImage(update.data);
+          else if (
+            this.provisionalImage &&
+            (update.type === "message" || update.type === "thought")
+          )
             this.provisionalImage.output.push(update);
           else this.emit(update.type === "toolCall" ? this.scriptCalls.observe(update) : update);
         }
@@ -1857,6 +1871,8 @@ export class Run {
       failure = error;
     }
     const completedAt = clock.now().toISOString();
+    // Images the agent showed belong to this turn, so they are recorded before it ends.
+    await this.imageWork;
     this.endTurnClock();
     this.withdrawPending();
     await statusSaved;
@@ -1978,6 +1994,78 @@ export class Run {
     // Gateway tools can execute without any corresponding ACP tool notification.
     this.provisionalImage?.accept();
     this.emit({ type: "code60Tool", ...call });
+  }
+
+  /**
+   * Shows one image in the current turn: checked by signature, downscaled to the display limits,
+   * kept privately under its hash, and recorded as an `image` event that names only the hash.
+   * Resolves once it is recorded; rejects with the reason the agent is told. Each turn shows at
+   * most `SHOWN_IMAGE_LIMITS.perTurn` images, counting refused ones.
+   */
+  showImage(bytes: Uint8Array, source: "agent" | "tool", caption?: string): Promise<void> {
+    const store = this.deps.images;
+    if (!store)
+      return Promise.reject(
+        new ShownImageError("Could not show the image. Images cannot be shown in this chat."),
+      );
+    if (!this.turnActive || this.ending)
+      return Promise.reject(
+        new ShownImageError("Could not show the image. Images can be shown only during your turn."),
+      );
+    const turn = this.record.turns;
+    if (this.shownImages.turn !== turn) this.shownImages = { turn, count: 0 };
+    if (this.shownImages.count >= SHOWN_IMAGE_LIMITS.perTurn)
+      return Promise.reject(
+        new ShownImageError(
+          `Could not show the image. A turn can show at most ${SHOWN_IMAGE_LIMITS.perTurn} images.`,
+        ),
+      );
+    this.shownImages.count++;
+    const text = shownImageCaption(caption);
+    const shown = this.imageWork.then(async () => {
+      const image = await prepareShownImage(bytes);
+      const sha256 = await store.put(image);
+      // Showing an image is work, so it commits a pending image prompt.
+      this.provisionalImage?.accept();
+      this.emit({
+        type: "image",
+        sha256,
+        mimeType: image.mimeType,
+        bytes: image.data.length,
+        width: image.width,
+        height: image.height,
+        source,
+        ...(text === undefined ? {} : { caption: text }),
+        ...(image.resized ? { resized: true as const } : {}),
+      });
+    });
+    this.imageWork = shown.catch(() => {});
+    return shown;
+  }
+
+  /** An ACP image block from the agent. One that cannot be shown leaves a note instead. */
+  private showAgentImage(data: string): void {
+    // Refuse an oversized block before decoding it.
+    const bytes =
+      (data.length * 3) / 4 > SHOWN_IMAGE_LIMITS.sourceBytes + 2
+        ? undefined
+        : Buffer.from(data, "base64");
+    const shown = bytes
+      ? this.showImage(bytes, "agent")
+      : Promise.reject(
+          new ShownImageError(
+            `Could not show the image. It is larger than ${SHOWN_IMAGE_LIMITS.sourceBytes / 1024 / 1024} MiB.`,
+          ),
+        );
+    shown.catch((error: unknown) => {
+      this.emit({
+        type: "note",
+        text:
+          error instanceof ShownImageError
+            ? error.message.replace("the image", "an image from the agent")
+            : "Could not show an image from the agent.",
+      });
+    });
   }
 
   private permissionSettled(): void {

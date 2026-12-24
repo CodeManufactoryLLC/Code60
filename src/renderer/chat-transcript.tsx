@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Action, ApplicationClient } from "../bridge/index.js";
 import { Button } from "./carbon/button.js";
+import { type ReadShownImage, ShownImage } from "./chat-image.js";
 import { ChatMessage } from "./chat-message.js";
 import { ChatNotice } from "./chat-notice.js";
 import { ChatStatusRow } from "./chat-status-row.js";
@@ -28,6 +29,7 @@ const conversation = new Set<TimelineItem["kind"]>([
   "steps",
   "reply",
   "note",
+  "image",
   "revision",
   "saved",
 ]);
@@ -48,6 +50,8 @@ export interface ChatTranscriptProps {
   openLink: ApplicationClient["openWebLink"];
   /** Reads the exact text a prompt delivered, for "Show the full text". */
   readDelivered?: ApplicationClient["deliveredText"] | undefined;
+  /** Reads an image the agent showed, by the hash its event names. */
+  readImage?: ReadShownImage | undefined;
   onCopied?: (() => void) | undefined;
   /** A search result to reveal once; a new serial reveals again. */
   target?: { eventIndex: number; serial: number } | undefined;
@@ -84,6 +88,7 @@ export function ChatTranscript({
   empty,
   openLink,
   readDelivered,
+  readImage,
   onCopied,
   target,
   promptContent,
@@ -275,6 +280,10 @@ export function ChatTranscript({
             tabIndex={matched(item.index) ? -1 : undefined}
           />
         );
+      case "image":
+        return item.block.image ? (
+          <ShownImage image={item.block.image} read={readImage} eventIndex={item.index} />
+        ) : null;
       case "revision":
         return revision?.(item.id.slice("revision:".length));
       case "saved":

@@ -58,6 +58,11 @@ export type AgentUpdate =
       error?: string;
     }
   | { type: "sessionState"; state: SessionState }
+  /**
+   * An ACP image content block the agent sent in a message or a tool result, base64 as received.
+   * Untrusted: the run checks it by signature before showing it, and never saves it in an event.
+   */
+  | { type: "imageContent"; mimeType: string; data: string }
   | RawAcpUpdate;
 
 /** One choice the agent offered for a permission request. */

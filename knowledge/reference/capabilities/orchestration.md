@@ -4,7 +4,7 @@ title: "Capabilities: Orchestration and Chat"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Relay, Custom Assistants, Projects, Workers, activity and file attachments; auto-approval is in KB-REF-006. Campaigns and the Projects page are in KB-REF-020.
+summary: Generated capability specs for Relay, Custom Assistants, Projects, Workers, activity, attachments and agent images. Auto-approval is in KB-REF-006, Campaigns and Projects in KB-REF-020.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -102,6 +102,20 @@ Schema version: 1
 - Agent access: human-only
 - Confirmation: Existing permissions apply.
 - Limits: Up to eight files, images and saved code references combined. UTF-8 text files are limited to 8,000 characters and delivered as quoted, untrusted content. PNG and JPEG input is limited to 24 MiB and 32 megapixels. The composer labels images resized to fit 480 KiB each. Images total at most 672 KiB per message and require an image-capable provider and model. Send images alone or with text. History shows names only. Local paths stay private. Undo and queue editing restore the attachments.
+- Pages: none
+- Settings sections: none
+- Tools: none
+
+## Images in agent replies
+
+- ID: `shown-images`
+- Status: shipped
+- Purpose: An agent shows an image, such as a screenshot, inline in its chat turn. Click it to enlarge.
+- Access: Any chat or worker agent → ACP image block, or code60_show_image (path, caption)
+- Prerequisite: runtime
+- Agent access: existing-tools
+- Confirmation: Existing permissions apply.
+- Limits: Only files in the agent's working folder, symlinks resolved; no '..', URLs or data URLs. PNG, JPEG, GIF or WebP by signature, up to 5 MiB; shown at most 2560 px, 1 MiB. 8 per turn. Kept privately by hash across restarts; never in titles, memory, briefs, reviews, telemetry or exports. Caption is plain text.
 - Pages: none
 - Settings sections: none
 - Tools: none

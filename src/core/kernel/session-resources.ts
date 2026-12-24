@@ -25,6 +25,11 @@ export interface SessionResourceControls {
   reconnect(): Promise<void>;
   /** Records a script's tool call with the run. Absent where nothing keeps a record of it. */
   scriptCall?(report: ScriptCallReport): void;
+  /**
+   * Shows an image in the run's current turn, as `code60_show_image` asks. Resolves once it is in
+   * the chat; rejects with the reason to tell the agent. Absent where nothing can show it.
+   */
+  showImage?(bytes: Uint8Array, caption?: string): Promise<void>;
 }
 interface SessionResources {
   servers: readonly AgentMcpServer[];

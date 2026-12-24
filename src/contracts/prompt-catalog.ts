@@ -71,6 +71,7 @@ import {
   SCHEDULE_RUN_HEADER,
   SCHEDULE_RUN_ITEM_TEMPLATE,
 } from "./schedule-prompts.js";
+import { renderShowImageToolText } from "./shown-images.js";
 import {
   renderCampaignToolText,
   renderMemoryToolText,
@@ -116,6 +117,7 @@ export const READONLY_PROMPT_IDS = [
   "context.resume-notice",
   "context.mail-cut-short",
   "context.code-mode-tools",
+  "context.image-tools",
   "context.comms-tools",
   "agent.message",
   "agent.reply",
@@ -483,6 +485,15 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Chats & workers with Code Mode",
     "Tool descriptions state fixed sandbox rules and limits enforced by Code60.",
     renderCodeModeToolText(),
+  ),
+  readOnlyEntry(
+    "context.image-tools",
+    "context",
+    "Image tool description",
+    "Describes the tool an agent uses to show an image file from its working folder in its own chat turn.",
+    "Project chats, Work Owners, Relay, Custom Assistants and workers",
+    "The tool description states which files Code60 accepts and its limits, and Code60 enforces them.",
+    renderShowImageToolText(),
   ),
   readOnlyEntry(
     "context.comms-tools",

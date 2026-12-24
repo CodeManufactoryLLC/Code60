@@ -177,6 +177,15 @@ export class ImageRedactor {
     this.add(images);
   }
 
+  /**
+   * Whether `data` is exactly an image sent in this session. An image block the agent shows is
+   * checked whole with this, never by fragment: unrelated images share fragments, so scrubbing
+   * them would corrupt the agent's own pictures.
+   */
+  sent(data: string): boolean {
+    return this.sources.includes(data);
+  }
+
   /** Remembers images sent in this session. Longer payloads match first. */
   add(images: readonly PromptImage[]): void {
     const known = new Set(this.payloads.map(({ data }) => data));

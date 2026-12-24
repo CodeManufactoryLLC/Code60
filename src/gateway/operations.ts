@@ -50,7 +50,9 @@ export function bindOperations(handlers: OperationHandlers): ReadonlyMap<string,
         "gateway.operation",
         async (span) => {
           const result = await handler(parse(value), context);
-          if (name !== "orchestration-chat") span.set({ result: telemetryPreview(result) });
+          // Chat actions and image bytes stay out of contributor telemetry.
+          if (name !== "orchestration-chat" && name !== "shown-image")
+            span.set({ result: telemetryPreview(result) });
           return result;
         },
         {
@@ -354,6 +356,7 @@ export function applicationOperations(
     "search-summary": (request) => controller.search.summarizeSearch(request),
     "search-summary-cancel": (requestId) => controller.search.cancelSearchSummary(requestId),
     "delivered-text": (sha256) => controller.deliveredText(sha256),
+    "shown-image": async (sha256) => (await controller.readShownImage(sha256)) ?? null,
 
     start: (request) => controller.startRuns(request),
     "prompt-save": ({ request, databaseEpoch }) =>

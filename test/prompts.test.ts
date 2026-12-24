@@ -35,12 +35,15 @@ import {
 describe("prompt catalog and canonical IDs", () => {
   it("gives every internal prompt and contract clause a unique, user-readable dotted ID", () => {
     expect(PROMPT_IDS).toHaveLength(9);
-    expect(READONLY_PROMPT_IDS).toHaveLength(53);
-    expect(INTERNAL_PROMPT_IDS).toHaveLength(62);
-    expect(PROMPT_CATALOG).toHaveLength(62);
+    expect(READONLY_PROMPT_IDS).toHaveLength(54);
+    expect(INTERNAL_PROMPT_IDS).toHaveLength(63);
+    expect(PROMPT_CATALOG).toHaveLength(63);
+    // The image tool's description is a read-only entry with a dotted ID.
+    expect(READONLY_PROMPT_IDS).toContain("context.image-tools");
+    expect("context.image-tools").toMatch(PROMPT_ID_PATTERN);
 
     const unique = new Set<string>(INTERNAL_PROMPT_IDS);
-    expect(unique.size).toBe(62);
+    expect(unique.size).toBe(63);
 
     for (const id of INTERNAL_PROMPT_IDS) {
       expect(id).toMatch(PROMPT_ID_PATTERN);

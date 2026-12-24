@@ -44,6 +44,9 @@ import {
   loadConfig,
   type Orchestrator,
   openWorkspace,
+  type SessionResourceFactory,
+  type ShownImageStore,
+  shownImageStore,
   type Workspace,
 } from "../core/index.js";
 import {
@@ -64,7 +67,11 @@ import {
   type OpenRouterKeyStore,
   openRouterKeyStore,
 } from "./code60-provider.js";
-import { CodebaseIndexService, type CodebaseWorkerClient } from "./codebase-service.js";
+import {
+  CodebaseIndexService,
+  type CodebaseWorkerClient,
+  composeSessionResources,
+} from "./codebase-service.js";
 import { createCodexProvider } from "./codex-provider.js";
 import { ConversationCoordinator } from "./conversation-coordinator.js";
 import { ScheduleHub } from "./conversation-schedules.js";
@@ -121,6 +128,7 @@ import { RelayFiles } from "./relay-files.js";
 import { ReviewStore } from "./reviews.js";
 import { ScopedPoller } from "./scoped-poller.js";
 import { inspectSetupDatabase, prepareSetupDatabase } from "./setup-database.js";
+import { showImageResources } from "./show-image-tool.js";
 import { ApplicationTerminals } from "./terminals.js";
 
 export interface DesktopDialogs {
@@ -164,6 +172,7 @@ export class ApplicationHost {
   readonly mcp: McpManagement;
   readonly terminals: ApplicationTerminals;
   readonly codebase: CodebaseIndexService;
+  private readonly shownImages: ShownImageStore;
   private readonly connectors: McpRuntime;
   private readonly authentication: McpAuthentication | undefined;
   private readonly openRouterKeys: OpenRouterKeyStore | undefined;
@@ -172,25 +181,48 @@ export class ApplicationHost {
   readonly mcpOperations: McpOperations;
   codebaseSessionResources = (path: string) =>
     this.codebase.sessionResources(path, this.storage.mcpRuntime?.expose);
+  /**
+   * Adds `code60_show_image` to a session's connectors, so every kind of chat can show images. A
+   * project chat (and Work Owner) runs in its own private folder, so it may also show files from
+   * its project folder.
+   */
+  private withImageTool(
+    connectors: SessionResourceFactory,
+    project?: string,
+  ): SessionResourceFactory {
+    return (
+      composeSessionResources(
+        connectors,
+        showImageResources(this.storage.mcpRuntime?.expose, project),
+      ) ?? connectors
+    );
+  }
+  /** Reads an image an agent showed, by the hash its chat event names. */
+  readShownImage(sha256: string) {
+    return this.shownImages.read(sha256);
+  }
   private connectorResources(role: McpConnectorRole, root?: string) {
     const owner = this.projectHost.current;
     let projectPin: string | undefined;
-    return this.connectors.factory(
-      async () => {
-        this.projectHost.assertCurrent(owner);
-        const snapshot = await this.mcp.runtimeSnapshot(
-          role === "project-chat" && !root ? "relay" : role,
-          root,
-          projectPin,
-        );
-        this.projectHost.assertCurrent(owner);
-        projectPin ??= snapshot.project?.projectId;
-        return snapshot;
-      },
-      (warning) => {
-        owner.state.warnings.push(warning);
-        this.changed();
-      },
+    return this.withImageTool(
+      this.connectors.factory(
+        async () => {
+          this.projectHost.assertCurrent(owner);
+          const snapshot = await this.mcp.runtimeSnapshot(
+            role === "project-chat" && !root ? "relay" : role,
+            root,
+            projectPin,
+          );
+          this.projectHost.assertCurrent(owner);
+          projectPin ??= snapshot.project?.projectId;
+          return snapshot;
+        },
+        (warning) => {
+          owner.state.warnings.push(warning);
+          this.changed();
+        },
+      ),
+      role === "project-chat" ? root : undefined,
     );
   }
   private readonly projectHost: Projects = new ProjectHost(
@@ -590,8 +622,10 @@ export class ApplicationHost {
       sessionLabel: (runId) => this.snapshots.mcpSessionLabel(runId),
     });
 
+    this.shownImages = dependencies.images ?? shownImageStore(code60Paths(env).shownImages);
     const deps = {
       ...dependencies,
+      images: this.shownImages,
       agents: providerAgents(dependencies.agents, this.env, this.openRouterKeys),
       globalRules: () => this.providers.globalRules.text(),
     };
@@ -638,11 +672,13 @@ export class ApplicationHost {
       this.orchestrationAutoApproval,
       (role, root, warning) => {
         let projectPin: string | undefined;
-        return this.connectors.factory(async () => {
-          const snapshot = await this.mcp.runtimeSnapshot(role, root, projectPin);
-          projectPin ??= snapshot.project?.projectId;
-          return snapshot;
-        }, warning);
+        return this.withImageTool(
+          this.connectors.factory(async () => {
+            const snapshot = await this.mcp.runtimeSnapshot(role, root, projectPin);
+            projectPin ??= snapshot.project?.projectId;
+            return snapshot;
+          }, warning),
+        );
       },
       this.codebase,
       (cwd) => this.codebase.workerResources(cwd, this.connectors),
