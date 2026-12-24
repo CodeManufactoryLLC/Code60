@@ -55,11 +55,27 @@ const record = z
     "Invalid enabled agents",
   );
 export type AgentSetupRecord = z.infer<typeof record>;
-export const parseAgentSetupRecord = (value: unknown): AgentSetupRecord => record.parse(value);
-const providerAction = z.strictObject({
-  type: z.enum(["set-primary", "disconnect"]),
-  provider,
-});
+/**
+ * `enabled` is the person's provider order and position 1 is the primary. A record whose
+ * primary is elsewhere (saved by an earlier release, or a primary just chosen) has the primary
+ * moved to the front while the rest keep their order; an ordered record is returned unchanged.
+ * `primary` is still written so older readers find it.
+ */
+export const parseAgentSetupRecord = (value: unknown): AgentSetupRecord => {
+  const parsed = record.parse(value);
+  if (parsed.enabled[0] === parsed.primary) return parsed;
+  return {
+    ...parsed,
+    enabled: [parsed.primary, ...parsed.enabled.filter((id) => id !== parsed.primary)],
+  };
+};
+const position = z.number().int().min(0).max(99);
+const providerAction = z.union([
+  z.strictObject({ type: z.enum(["set-primary", "disconnect"]), provider }),
+  /** Moves a provider to `index` in the order, or by `delta` places; position 0 is the primary. */
+  z.strictObject({ type: z.literal("move"), provider, index: position }),
+  z.strictObject({ type: z.literal("move"), provider, delta: z.number().int().min(-99).max(99) }),
+]);
 export type ProviderAction = z.infer<typeof providerAction>;
 export const parseProviderAction = (value: unknown): ProviderAction => providerAction.parse(value);
 /** "reauth" signs a connected provider in again without changing which providers are connected. */

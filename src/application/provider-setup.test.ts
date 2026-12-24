@@ -166,12 +166,12 @@ it.each(["antigravity", "claude", "copilot", "droid", "kiro", "opencode"] as Set
 async function connected(f: ReturnType<typeof fixture>) {
   await f.setup.abandon({ sessionId: f.request.sessionId });
   const identity = commandIdentity(f.command);
-  // Claude is connected after Codex, which stays primary while Claude signs in again.
+  // Claude sits between Codex, the primary, and Droid; signing in again keeps that order.
   f.setup.restore({
     version: 1,
     primary: "codex",
-    enabled: ["claude", "codex"],
-    commands: { claude: identity, codex: identity },
+    enabled: ["codex", "claude", "droid"],
+    commands: { claude: identity, codex: identity, droid: identity },
   });
   f.found();
 }
@@ -189,7 +189,7 @@ it("signs a connected provider in again after a failed sign-in without changing 
     failureReason: "authentication",
     error: "Sign in to Claude to continue.",
     primary: "codex",
-    verified: ["codex"],
+    verified: ["codex", "droid"],
   });
   const request = { ...f.request, sessionId: session?.id ?? "" };
   // A sign-in that fails still offers sign-in again in the same session.
@@ -210,6 +210,7 @@ it("signs a connected provider in again after a failed sign-in without changing 
   await vi.waitFor(() => expect(f.setup.snapshot().session?.phase).toBe("success"));
   await f.setup.finish({ sessionId: request.sessionId });
   expect(f.setup.record).toEqual(before);
+  expect(f.setup.record?.enabled).toEqual(["codex", "claude", "droid"]);
   expect(f.save).toHaveBeenCalledWith(before);
   expect(f.setup.snapshot().session).toBeNull();
 });

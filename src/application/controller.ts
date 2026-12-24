@@ -1473,15 +1473,12 @@ export class ApplicationHost {
     });
   }
 
-  /** The primary provider when it is ready, else the first ready one. */
+  /** The first ready provider in the person's saved order, which starts with the primary. */
   defaultProvider(): string | null {
-    const setup = this.agentSetup.record;
-    const enabled = new Set(setup?.enabled ?? []);
-    const ready = PROVIDERS.map(({ id }) => id).filter(
-      (id) => enabled.has(id) && this.config?.agents[id],
+    const known = new Set(PROVIDERS.map(({ id }) => id));
+    return (
+      this.agentSetup.record?.enabled.find((id) => known.has(id) && this.config?.agents[id]) ?? null
     );
-    const primary = setup?.primary ?? null;
-    return primary && ready.some((id) => id === primary) ? primary : (ready[0] ?? null);
   }
 
   /** How to start a connected provider in `cwd`. */

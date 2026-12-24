@@ -321,9 +321,10 @@ describe("browser capability catalog", () => {
     expect(providers).toMatchObject({
       label: "Providers",
       access:
-        "Settings → Providers → More actions beside a provider → Sign in again, Disconnect or Set as Primary; Settings → Providers → Code60 Agent → OpenRouter API key",
+        "Settings → Providers → a row's drag handle, Move up or Move down, or Alt+Up Arrow and Alt+Down Arrow on a row; More actions beside a provider → Sign in again, Disconnect or Set as Primary; Settings → Providers → Code60 Agent → OpenRouter API key",
       prerequisite: "none",
     });
+    expect(providers?.limitations).toContain("position 1 is the primary");
     expect(providers?.limitations).toContain("stopped interactive agent work");
     expect(providers?.limitations).toContain(
       "explicit installation of pinned @openai/codex@0.171.0",

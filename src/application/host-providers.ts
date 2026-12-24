@@ -119,9 +119,11 @@ export class HostProviders {
         try {
           await this.ports.reloadConfig();
           await this.cancelOrchestrationTest();
+          const primary = this.ports.agentSetup.record?.primary ?? null;
           const record = await this.ports.agentSetup.manage(request);
-          // A null record means the only provider was disconnected, so there is no primary left.
-          if (request.type === "set-primary" || record === null) {
+          // Set as Primary, or a move into or out of position 1, changes the primary; a null
+          // record means the only provider was disconnected, so there is no primary left.
+          if (record === null || record.primary !== primary) {
             await this.ports.cancelSearchSummary();
             this.ports.resetChatIdentity();
             this.ports.setOrchestration({

@@ -1,3 +1,4 @@
+import { type DragEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import {
   type ApplicationClient,
   CODE_MODE_SUPPORT,
@@ -8,11 +9,16 @@ import { AgentLogo } from "./agent-logo.js";
 import { Button } from "./carbon/button.js";
 import { Switch as CarbonSwitch } from "./carbon/switch.js";
 import { ErrorNotice } from "./error-notice.js";
+import { Icon } from "./icons.js";
 import { OpenRouterKeyRow } from "./openrouter-key.js";
 import { ControlDescription } from "./overlays.js";
 import { PageTitle } from "./page-title.js";
-import type { ProviderManagement } from "./provider-management.js";
+import { type ProviderManagement, providerActionReasons } from "./provider-management.js";
 import { ProviderMenu } from "./provider-menu.js";
+import { moveAnnouncement, orderKeyTarget, PROVIDER_DRAG_TYPE } from "./provider-order.js";
+
+/** Which control of which row keeps focus once a move has re-rendered the list. */
+type FocusAfterMove = { provider: string; control: "handle" | "up" | "down" };
 
 export function ProvidersPage({
   api,
@@ -26,6 +32,32 @@ export function ProvidersPage({
   active?: boolean;
 }) {
   const setup = snapshot?.agentSetup;
+  const list = useRef<HTMLOListElement>(null);
+  const focusAfterMove = useRef<FocusAfterMove | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const [dragging, setDragging] = useState<string | null>(null);
+  const order = setup?.enabled.join(" ") ?? "";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Focus is restored when the saved order changes.
+  useEffect(() => {
+    const target = focusAfterMove.current;
+    if (!target) return;
+    focusAfterMove.current = null;
+    const row = list.current?.querySelector(`[data-provider="${CSS.escape(target.provider)}"]`);
+    const control = row?.querySelector<HTMLButtonElement>(`[data-order="${target.control}"]`);
+    // A move button that reached an end is disabled, so focus stays on the row's handle.
+    (control && !control.disabled
+      ? control
+      : row?.querySelector<HTMLElement>('[data-order="handle"]')
+    )?.focus();
+  }, [order]);
+  const move = (provider: string, name: string, to: number, control: FocusAfterMove["control"]) => {
+    const count = setup?.enabled.length ?? 0;
+    if (!setup || to < 0 || to >= count || setup.enabled[to] === provider) return;
+    if (providerActionReasons(setup, provider, management.pending).move) return;
+    focusAfterMove.current = { provider, control };
+    setAnnouncement(moveAnnouncement(name, to, count));
+    void management.act({ type: "move", provider, index: to });
+  };
   return (
     <main className="home-page providers-page" aria-label="Providers">
       <div className="table-controls">
@@ -44,20 +76,107 @@ export function ProvidersPage({
       <div className="home-content">
         {management.error && <ErrorNotice message={management.error} />}
         {setup?.enabled.length === 0 && <p>No providers.</p>}
-        <ul className="navigation-list" aria-label="Connected providers">
-          {setup?.enabled.map((id) => {
+        {Boolean(setup?.enabled.length) && (
+          <p id="provider-order-hint" className="provider-order-hint">
+            Code60 uses providers in this order, and position 1 is the primary. Drag a row or press
+            Alt+Up Arrow or Alt+Down Arrow on it to reorder.
+          </p>
+        )}
+        <ol
+          ref={list}
+          className="navigation-list provider-order"
+          aria-label="Connected providers"
+          aria-describedby="provider-order-hint"
+        >
+          {setup?.enabled.map((id, index) => {
             const provider = setup.providers.find((item) => item.id === id);
             if (!provider) return null;
             const providerId = id as ModelDefaultAction["provider"];
             const defaults = snapshot?.modelDefaults?.providers[providerId];
+            const count = setup.enabled.length;
+            const blocked = Boolean(providerActionReasons(setup, id, management.pending).move);
+            const onKeyDown = (event: KeyboardEvent<HTMLLIElement>) => {
+              const to = orderKeyTarget(event.key, event.altKey, index, count);
+              if (to === undefined) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const control = (event.target as HTMLElement).getAttribute?.("data-order");
+              move(
+                id,
+                provider.name,
+                to,
+                control === "up" || control === "down" ? control : "handle",
+              );
+            };
+            const onDrop = (event: DragEvent<HTMLLIElement>) => {
+              const dragged = event.dataTransfer.getData(PROVIDER_DRAG_TYPE);
+              if (!dragged) return;
+              event.preventDefault();
+              setDragging(null);
+              const name = setup.providers.find((item) => item.id === dragged)?.name ?? dragged;
+              move(dragged, name, index, "handle");
+            };
             return (
-              <li key={id} className="provider-row">
+              <li
+                key={id}
+                className="provider-row"
+                data-provider={id}
+                data-dragging={dragging === id ? "true" : undefined}
+                onKeyDown={onKeyDown}
+                onDragOver={(event) => {
+                  if (event.dataTransfer.types.includes(PROVIDER_DRAG_TYPE)) event.preventDefault();
+                }}
+                onDrop={onDrop}
+              >
                 <div className="provider-row-header">
+                  <span className="provider-position" aria-hidden="true">
+                    {index + 1}.
+                  </span>
+                  <Button
+                    className="icon-button provider-drag-handle"
+                    data-order="handle"
+                    aria-label={`Reorder ${provider.name}, position ${index + 1} of ${count}`}
+                    aria-describedby="provider-order-hint"
+                    data-tooltip="Drag to reorder"
+                    disabled={blocked}
+                    draggable={!blocked}
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData(PROVIDER_DRAG_TYPE, id);
+                      event.dataTransfer.effectAllowed = "move";
+                      const row = event.currentTarget.closest("li");
+                      if (row) event.dataTransfer.setDragImage(row, 16, 16);
+                      // Chrome cancels a drag whose dragstart changes the DOM, so mark it next frame.
+                      requestAnimationFrame(() => setDragging(id));
+                    }}
+                    onDragEnd={() => setDragging(null)}
+                  >
+                    <Icon name="draggable" />
+                  </Button>
                   <AgentLogo id={provider.logo} />
                   <h2>
                     {provider.name}
                     {id === setup.primary && " (Primary)"}
                   </h2>
+                  <Button
+                    className="icon-button"
+                    data-order="up"
+                    aria-label={`Move ${provider.name} up`}
+                    data-tooltip="Move up"
+                    disabled={blocked || index === 0}
+                    onClick={() => move(id, provider.name, index - 1, "up")}
+                  >
+                    <Icon name="arrow--up" />
+                  </Button>
+                  <Button
+                    className="icon-button"
+                    data-order="down"
+                    aria-label={`Move ${provider.name} down`}
+                    data-tooltip="Move down"
+                    disabled={blocked || index === count - 1}
+                    onClick={() => move(id, provider.name, index + 1, "down")}
+                  >
+                    <Icon name="arrow--down" />
+                  </Button>
                   <ProviderMenu
                     provider={id}
                     name={provider.name}
@@ -118,7 +237,10 @@ export function ProvidersPage({
               </li>
             );
           })}
-        </ul>
+        </ol>
+        <span className="sr-only" role="status">
+          {announcement}
+        </span>
       </div>
     </main>
   );
