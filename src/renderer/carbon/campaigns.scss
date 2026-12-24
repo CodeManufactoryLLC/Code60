@@ -32,9 +32,10 @@ $card-radius: 5px;
     display: flex;
     flex-direction: column;
     min-inline-size: 0;
+    // Without a shadow, a hairline keeps the card's edge where its fill matches the page.
+    border: 1px solid var(--cds-border-subtle-01);
     border-radius: $card-radius;
     background: var(--cds-layer-01);
-    box-shadow: 0 0 2px 2px var(--cds-shadow);
   }
 
   // A highlight follows the card's corners. The card itself does not clip, as a tab's tooltip can
@@ -214,6 +215,36 @@ $card-radius: 5px;
           border: 0;
           border-radius: 0;
         }
+
+        // The fills match the header's icon buttons (.product-utilities): Carbon's ghost button
+        // hover, and the header's selected fill. Carbon's own fills (layer-hover, and the inverse
+        // fill under the selected tab) are cleared so only these show.
+        background-color: transparent;
+
+        &::after,
+        &:focus::after,
+        &:focus:hover::after {
+          background-color: transparent;
+        }
+
+        .cds--content-switcher__icon,
+        svg {
+          fill: var(--cds-icon-primary);
+        }
+
+        @media (any-hover: hover) {
+          &:hover,
+          &:focus:hover {
+            background-color: var(--cds-background-hover);
+          }
+        }
+
+        &.cds--content-switcher--selected,
+        &.cds--content-switcher--selected:hover,
+        &.cds--content-switcher--selected:focus:hover {
+          background-color: var(--cds-layer-selected-01);
+          color: var(--cds-text-primary);
+        }
       }
     }
   }
@@ -358,12 +389,13 @@ $card-radius: 5px;
   }
 
   @media (forced-colors: active) {
-    // Shadows are not drawn here, so the card needs an edge.
+    // The card's fill is not drawn here, so its edge takes the system's text color.
     .campaign-card {
       border: 1px solid CanvasText;
     }
 
-    .campaign-card-tabs .cds--content-switcher--selected::after {
+    // As specific as the rule that clears Carbon's fill under the selected tab.
+    .carbon-app .campaign-card .campaign-card-tabs.cds--content-switcher .cds--content-switcher--selected::after {
       background: Highlight;
       forced-color-adjust: none;
     }
