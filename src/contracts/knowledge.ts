@@ -419,11 +419,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "archive",
     "Archive",
-    "Find, restore or delete every archived chat, campaign and Custom Assistant, from every project, in one list.",
+    "Restore or delete archived chats, campaigns and Custom Assistants.",
     "Settings → Archive",
     "none",
     "human-only",
-    "Newest archived first; items archived before archive times were kept come last. Filter by project (items of no project stay listed) and search by name. Restore keeps the page open and shows a toast with Open. An item of an archived campaign is restored only with its campaign, after a confirmation. An item whose project folder is missing stays archived. Delete asks first and cannot be undone: it removes the item's records and local files, its campaign workspace folder, its workers' worktrees and local code60/ branches, and a campaign's own chats and assistants. Nothing on GitHub is touched. What could not be removed is listed. This is the only place that restores or deletes archived items; other lists hide them. Agents have no archive tools. Chats and campaigns need a database; assistants do not.",
+    "Newest first, all projects; filter by project and search by name. Items of an archived campaign restore only with it; a missing project folder blocks restore. Delete is confirmed, cannot be undone, removes local records, files, worktrees and code60/ branches, and never touches GitHub. The only place that restores or deletes.",
   ),
   feature(
     "message-envelopes",

@@ -64,6 +64,20 @@ Schema version: 1
 - Settings sections: `rules`
 - Tools: none
 
+## Archive
+
+- ID: `archive`
+- Status: shipped
+- Purpose: Restore or delete archived chats, campaigns and Custom Assistants.
+- Access: Settings → Archive
+- Prerequisite: none
+- Agent access: human-only
+- Confirmation: Existing permissions apply.
+- Limits: Newest first, all projects; filter by project and search by name. Items of an archived campaign restore only with it; a missing project folder blocks restore. Delete is confirmed, cannot be undone, removes local records, files, worktrees and code60/ branches, and never touches GitHub. The only place that restores or deletes.
+- Pages: none
+- Settings sections: `archive`
+- Tools: none
+
 ## Model and reasoning
 
 - ID: `model-settings`
