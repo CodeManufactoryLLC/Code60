@@ -582,16 +582,8 @@ $card-radius: 5px;
     }
   }
 
-<<<<<<< HEAD:src/renderer/carbon/workstreams.scss
   // Two columns while both fit, one below that.
-  .workstream-home-columns {
-||||||| 3b397879:src/renderer/carbon/workstreams.scss
-  // Two columns while both fit, one below that; no column grows past a readable width.
-  .workstream-home-columns {
-=======
-  // Two columns while both fit, one below that; no column grows past a readable width.
   .campaign-home-columns {
->>>>>>> ceaba07838b7c254e39ec5bba873b6499a641419:src/renderer/carbon/campaigns.scss
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
     gap: space.$spacing-07 space.$spacing-09;
