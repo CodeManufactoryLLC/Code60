@@ -2,6 +2,7 @@ import { Misuse } from "@carbon/icons-react";
 import { Button, Header, HeaderName, SkipToContent } from "@carbon/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ApplicationClient, HeaderMetrics } from "../bridge/index.js";
+import code60Logo from "./agent-logos/code60.svg";
 import { AlertBellButton, AlertPopover, type HeaderAlertsProps } from "./alert-bell.js";
 import type { Theme } from "./appearance.js";
 import { ASK_DRAWER_ID } from "./ask-drawer-model.js";
@@ -404,6 +405,23 @@ export function PageTabBar({
       <nav id="activity-bar" className="product-activity-bar" aria-label="Activity bar">
         <div className="product-activity-bar-top">
           <Button
+            size="md"
+            kind="ghost"
+            className="activity-bar-button activity-bar-relay"
+            data-activity-item="relay"
+            onClick={() => {
+              if (ask) ask.onToggle();
+              else onSelect("chat");
+            }}
+            aria-expanded={ask ? ask.open : undefined}
+            aria-controls={ask?.open ? ASK_DRAWER_ID : undefined}
+            aria-keyshortcuts={ask ? shortcutAria(keymap, "ask.toggle") : undefined}
+            title={ask ? shortcutTitle(keymap, "Relay", "ask.toggle") : "Relay"}
+            aria-label="Relay"
+          >
+            <img src={code60Logo} alt="" aria-hidden="true" className="activity-bar-logo" />
+          </Button>
+          <Button
             // Its page takes its name from this button, as the other pages do from their icons.
             id={sidebarPageElementId("projects")}
             size="md"
@@ -432,23 +450,6 @@ export function PageTabBar({
             aria-label="Search"
           >
             <Icon name="search" className="activity-bar-icon" />
-          </Button>
-          <Button
-            size="md"
-            kind="ghost"
-            className="activity-bar-button"
-            data-activity-item="relay"
-            onClick={() => {
-              if (ask) ask.onToggle();
-              else onSelect("chat");
-            }}
-            aria-expanded={ask ? ask.open : undefined}
-            aria-controls={ask?.open ? ASK_DRAWER_ID : undefined}
-            aria-keyshortcuts={ask ? shortcutAria(keymap, "ask.toggle") : undefined}
-            title={ask ? shortcutTitle(keymap, "Relay", "ask.toggle") : "Relay"}
-            aria-label="Relay"
-          >
-            <Icon name="chat" className="activity-bar-icon" />
           </Button>
         </div>
         <div className="product-activity-bar-bottom">

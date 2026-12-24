@@ -70,7 +70,7 @@ function navigation(
 }
 
 describe("database connection navigation", () => {
-  it("renders the activity bar with Projects, Search, Relay at top and Workspace above Settings at bottom, keeping Commands in the header", () => {
+  it("renders the activity bar with Relay (Code60 logo), Projects, Search at top and Workspace above Settings at bottom, keeping Commands in the header", () => {
     const html = navigation(null);
     expect(html).not.toContain("data-sidebar-item");
     expect(html).not.toContain('role="tablist"');
@@ -92,10 +92,11 @@ describe("database connection navigation", () => {
     const top = bar.match(/<div class="product-activity-bar-top">[\s\S]*?<\/div>/)?.[0] ?? "";
     const bottom = bar.match(/<div class="product-activity-bar-bottom">[\s\S]*?<\/div>/)?.[0] ?? "";
     expect([...top.matchAll(/data-activity-item="([^"]+)"/g)].map((m) => m[1])).toEqual([
+      "relay",
       "projects",
       "search",
-      "relay",
     ]);
+    expect(top).toContain('class="activity-bar-logo"');
     // From bottom: Settings at the very bottom, Workspace directly above it.
     expect([...bottom.matchAll(/data-activity-item="([^"]+)"/g)].map((m) => m[1])).toEqual([
       "workspace",

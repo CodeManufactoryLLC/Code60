@@ -82,20 +82,82 @@ function extractDigitGroup(svg) {
   return match[1];
 }
 
-/** The macOS app icon grid (Big Sur and later): 824px disc centered on a 1024px canvas, flat per Brand Guide Edition 02. */
+/** The macOS app icon grid (Big Sur and later), in pixels of the 1024 canvas. */
 const CANVAS = 1024;
-const DISC = 824;
-const MARGIN = (CANVAS - DISC) / 2;
+const TILE = 824;
+const MARGIN = (CANVAS - TILE) / 2;
+
+/**
+ * The tile outline: a superellipse with exponent 5, the standard approximation of the continuous
+ * corners of a macOS squircle icon.
+ */
+function squirclePath(left, top, size, exponent = 5, steps = 256) {
+  const half = size / 2;
+  const points = Array.from({ length: steps }, (_, index) => {
+    const angle = (2 * Math.PI * index) / steps;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const x = left + half + half * Math.sign(cos) * Math.abs(cos) ** (2 / exponent);
+    const y = top + half + half * Math.sign(sin) * Math.abs(sin) ** (2 / exponent);
+    return `${x.toFixed(2)} ${y.toFixed(2)}`;
+  });
+  return `M${points.join("L")}Z`;
+}
 
 const drawing = await readFile(new URL("../media/brand/code60.svg", import.meta.url), "utf8");
-const innerDrawing = drawing.replace(
-  /^<svg /,
-  `<svg x="${MARGIN}" y="${MARGIN}" width="${DISC}" height="${DISC}" `,
+const lightDrawing = await readFile(
+  new URL("../media/brand/code60-light.svg", import.meta.url),
+  "utf8",
 );
+// Strip the flat circle from the inner drawing so the macOS squircle carries the Carbon Blue 100
+// domed background while preserving the exact pastel "60" cutout geometry.
+const cutoutDigitsOnly = drawing
+  .replace(/<circle[^>]*\/>/, "")
+  .replace(/^<svg /, `<svg x="${MARGIN}" y="${MARGIN}" width="${TILE}" height="${TILE}" `);
+const tile = squirclePath(MARGIN, MARGIN, TILE);
+
 const appIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CANVAS} ${CANVAS}" role="img" aria-label="Code60">
-  ${innerDrawing}
+  <defs>
+    <path id="tile-shape" d="${tile}"/>
+    <clipPath id="tile"><use href="#tile-shape"/></clipPath>
+    <!-- Carbon Blue 100 (#001141) base with a gentle convex 3D bulge. -->
+    <radialGradient id="bulge-dome" cx="50%" cy="36%" r="68%" fx="50%" fy="28%">
+      <stop offset="0%" stop-color="#14327a"/>
+      <stop offset="38%" stop-color="#071e5c"/>
+      <stop offset="72%" stop-color="#001141"/>
+      <stop offset="100%" stop-color="#00071f"/>
+    </radialGradient>
+    <!-- Soft overhead specular sheen to reinforce the pillowed bulge. -->
+    <radialGradient id="top-sheen" cx="50%" cy="16%" r="58%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="55%" stop-color="#ffffff" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Subtle inner edge vignette and top rim highlight for 3D depth. -->
+    <linearGradient id="rim-light" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="22%" stop-color="#ffffff" stop-opacity="0.04"/>
+      <stop offset="78%" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.35"/>
+    </linearGradient>
+    <filter id="tile-shadow" x="-10%" y="-10%" width="120%" height="125%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000000" flood-opacity="0.28"/>
+    </filter>
+    <filter id="digit-shadow" x="-10%" y="-10%" width="120%" height="130%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000516" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+  <use href="#tile-shape" fill="url(#bulge-dome)" filter="url(#tile-shadow)"/>
+  <g clip-path="url(#tile)">
+    <use href="#tile-shape" fill="url(#top-sheen)"/>
+    <use href="#tile-shape" fill="none" stroke="url(#rim-light)" stroke-width="6"/>
+    <g filter="url(#digit-shadow)">
+      ${cutoutDigitsOnly}
+    </g>
+  </g>
 </svg>
 `;
+
 const digitPaths = extractDigitGroup(drawing);
 const flatDigits = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><g fill="#000000">${digitPaths}</g></svg>`;
 
@@ -114,7 +176,7 @@ try {
     writeFile(new URL("../packaging/icon.png", import.meta.url), desktop.png),
     writeFile(new URL("../packaging/icon.ico", import.meta.url), icoFile(windows)),
     writeFile(new URL("../src/renderer/favicon.svg", import.meta.url), drawing),
-    writeFile(new URL("../src/renderer/agent-logos/code60.svg", import.meta.url), drawing),
+    writeFile(new URL("../src/renderer/agent-logos/code60.svg", import.meta.url), lightDrawing),
   ]);
 } finally {
   await browser.close();

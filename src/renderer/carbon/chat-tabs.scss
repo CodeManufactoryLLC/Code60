@@ -80,6 +80,13 @@
       block-size: 1rem;
       fill: currentColor;
     }
+
+    .chat-tab-icon {
+      flex: 0 0 auto;
+      inline-size: 1rem;
+      block-size: 1rem;
+      object-fit: contain;
+    }
   }
 
   .carbon-app .chat-tab-strip .chat-tab-button {
@@ -143,6 +150,7 @@
 
   // The shown chat's header row, with its view switcher at the end.
   .chat-view-header {
+    position: relative;
     display: flex;
     flex: 0 0 auto;
     align-items: center;
@@ -151,6 +159,15 @@
     padding-inline-end: space.$spacing-05;
     // One rule under the whole row, the heading's and the switcher's part alike.
     border-block-end: 1px solid var(--cds-border-subtle-01);
+
+    &:has(> .campaign-heading)::before {
+      content: '';
+      position: absolute;
+      inset: 0 0 auto;
+      block-size: 3px;
+      background: var(--code60-pastel-strip);
+      pointer-events: none;
+    }
 
     > .campaign-heading {
       flex: 1 1 auto;

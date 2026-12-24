@@ -97,6 +97,29 @@ it("reserves a leading working slot before the icon and name on every chat tab",
   );
 });
 
+it("replaces the generic chat icon with the origami figure or Work Owner flag when iconUrl is provided", () => {
+  const html = renderToStaticMarkup(
+    <ChatTabStrip
+      {...props({
+        chats: [
+          { id: "a", label: "Work Owner", kept: true, iconUrl: "/icons/location.svg" },
+          { id: "b", label: "Subagent", kept: true, iconUrl: "/icons/fox-blue.svg" },
+          { id: "c", label: "Relay", kept: true },
+        ],
+      })}
+    />,
+  );
+  expect(html).toMatch(
+    /data-chat-tab="a"[^>]*><span class="agent-working-slot" aria-hidden="true"><\/span><img class="chat-tab-icon" src="\/icons\/location\.svg" alt="" width="16" height="16"\/><span class="chat-tab-label">Work Owner<\/span>/,
+  );
+  expect(html).toMatch(
+    /data-chat-tab="b"[^>]*><span class="agent-working-slot" aria-hidden="true"><\/span><img class="chat-tab-icon" src="\/icons\/fox-blue\.svg" alt="" width="16" height="16"\/><span class="chat-tab-label">Subagent<\/span>/,
+  );
+  expect(html).toMatch(
+    /data-chat-tab="c"[^>]*><span class="agent-working-slot" aria-hidden="true"><\/span><svg[^>]*>.*<span class="chat-tab-label">Relay<\/span>/,
+  );
+});
+
 it("selects a document, leaves out what has nothing to offer, and never closes the last chat", () => {
   const html = renderToStaticMarkup(
     <ChatTabStrip

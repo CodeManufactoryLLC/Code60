@@ -1688,6 +1688,14 @@ $activity-bar-width: 3rem;
       block-size: 1.125rem;
       --icon-size: 1.125rem;
     }
+
+    // Code60 disc mark at the top of the activity bar (opens Relay), with >= 0.25x clear space.
+    .activity-bar-logo {
+      display: block;
+      inline-size: 1.75rem;
+      block-size: 1.75rem;
+      object-fit: contain;
+    }
   }
   .carbon-app .app-sidebar:not([hidden]) {
     position: relative;

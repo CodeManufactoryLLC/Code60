@@ -50,11 +50,12 @@ $pulse: 2s;
     display: flex;
     flex-direction: column;
     gap: space.$spacing-03;
-    padding: 0 space.$spacing-03 space.$spacing-05;
+    padding: 0 0 space.$spacing-05;
     border-block-end: 1px solid var(--cds-border-subtle-01);
 
     > .cds--btn {
       align-self: flex-start;
+      margin-inline: space.$spacing-03;
     }
   }
 
@@ -63,16 +64,16 @@ $pulse: 2s;
     flex-direction: column;
     min-inline-size: 0;
     border: 0;
-    border-radius: $card-radius;
+    border-radius: 0;
     background: var(--cds-layer-01);
   }
 
-  // A highlight follows the card's corners. The card itself does not clip, as a tab's tooltip can
-  // reach past its edge.
+  // Full-width square header spanning the left sidebar. The card itself does not clip, as a tab's
+  // tooltip can reach past its edge.
   .campaign-card-header {
     display: flex;
     align-items: center;
-    border-radius: $card-radius;
+    border-radius: 0;
     overflow: clip;
 
     // The name and the chevron light up as one.
@@ -205,8 +206,8 @@ $pulse: 2s;
   // fills at a fixed size per icon.
   .carbon-app :is(.campaign-card .campaign-card-tabs, .chat-view-switcher .chat-view-tabs) {
     &.cds--content-switcher {
-      inline-size: auto;
-      margin: space.$spacing-01 space.$spacing-04 0;
+      inline-size: 100%;
+      margin: space.$spacing-01 0 0;
       border: 0;
       border-radius: 0;
       // Lets an icon's tooltip show below it.
@@ -286,8 +287,8 @@ $pulse: 2s;
   }
 
   .campaign-card-panel {
-    border-end-start-radius: $card-radius;
-    border-end-end-radius: $card-radius;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
     overflow: clip;
     padding-block-start: space.$spacing-03;
   }
@@ -456,15 +457,18 @@ $pulse: 2s;
   }
 
   // One line above the Work Owner's chat, beside the button that opens the files panel.
-  // The 9-band pastel strip marks campaign headers (Code60 Brand Guide, Edition 02).
+  // The 9-band pastel strip marks standalone campaign headers (e.g. Campaign Home) full-width.
+  // When inside .chat-view-header, chat-tabs.scss draws the strip across the entire header row.
   .carbon-app .campaign-heading {
     position: relative;
-    &::before {
-      content: '';
-      display: block;
-      block-size: 3px;
-      background: var(--code60-pastel-strip);
-    }
+  }
+  .carbon-app :not(.chat-view-header) > .campaign-heading::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    block-size: 3px;
+    background: var(--code60-pastel-strip);
+    pointer-events: none;
   }
   .carbon-app .campaign-heading .content-page-heading {
     min-block-size: 3rem;
