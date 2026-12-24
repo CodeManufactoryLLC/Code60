@@ -86,7 +86,24 @@ test("browser: Settings, Archive lists, filters, restores and deletes archived i
     await expect(campaigns.getByRole("button", { name: /^Orders export/ }).first()).toBeVisible({
       timeout: PROCESS_CONDITION_WAIT_MS,
     });
-    await archiveChat(page, await firstChat(page, shop), "Fix login");
+    // The chat says something Search can find before it is archived.
+    const login = await firstChat(page, shop);
+    await page.evaluate(
+      (id) =>
+        window.code60.orchestrationChatAction({
+          type: "send",
+          id,
+          text: "Please fix the cedarwood login form",
+        }),
+      login,
+    );
+    await expect
+      .poll(async () => {
+        const snapshot = await page.evaluate(() => window.code60.snapshot());
+        return snapshot.chats.find((chat) => chat.run?.id === login)?.run?.status;
+      })
+      .toBe("idle");
+    await archiveChat(page, login, "Fix login");
     await openProject(page, fixture.directory, "web");
     await archiveChat(page, await firstChat(page, web), "Update docs");
     await openProject(page, fixture.directory, "old");
@@ -127,6 +144,20 @@ test("browser: Settings, Archive lists, filters, restores and deletes archived i
     await expect(history.locator('cds-aichat-history-panel-item[name="Fix login"]')).toHaveCount(0);
     await expect(campaigns.getByRole("button", { name: /^Archived/ })).toHaveCount(0);
     await shot(page, "chats-history");
+
+    // Search lists no archived chat either (REQ-016).
+    const searchFor = async (text: string) => {
+      await page.getByRole("banner").getByRole("button", { name: "Search", exact: true }).click();
+      const panel = page.locator("#panel-search");
+      const query = panel.getByRole("searchbox", { name: "Query", exact: true });
+      await query.fill(text);
+      await query.press("Enter");
+      return panel;
+    };
+    const searched = await searchFor("cedarwood");
+    await expect(searched.getByText("No results", { exact: true })).toBeVisible();
+    await expect(searched.getByRole("list", { name: "Search results" })).toHaveCount(0);
+    await shot(page, "search-results");
 
     // One list of every kind and project, newest archived first (REQ-001, REQ-003, REQ-004).
     await openSettingsPage(page, "Archive");
@@ -228,6 +259,11 @@ test("browser: Settings, Archive lists, filters, restores and deletes archived i
     ).toHaveAttribute("selected", /.*/);
     // The campaign restored with its Work Owner is back in Chat History.
     await expect(campaigns.getByRole("button", { name: /^Orders export/ }).first()).toBeVisible();
+    // Restored, the chat is found by Search again.
+    const found = await searchFor("cedarwood");
+    await expect(
+      found.getByRole("list", { name: "Search results" }).getByRole("listitem").first(),
+    ).toContainText(/cedarwood/i);
 
     // A missing project folder keeps its item archived, and the page says so (REQ-020).
     await rename(old, join(fixture.directory, "old-moved"));
