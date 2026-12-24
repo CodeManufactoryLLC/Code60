@@ -28,6 +28,7 @@ import { AppMenus } from "./app-menus.js";
 import { useBackgroundFailure, useErrorToast, withNotification } from "./app-notifications.js";
 import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
+import { AppSidebar, SidebarSlotContext } from "./app-sidebar.js";
 import { AskDrawer, openInChats } from "./ask-drawer.js";
 import { askRelayChat } from "./ask-drawer-model.js";
 import { AskStore, AskStoreContext, useAskState } from "./ask-store.js";
@@ -51,12 +52,7 @@ import {
 import { useKnowledgeNavigation } from "./knowledge-report.js";
 import { pageAvailable, type RenderedPageId } from "./navigation.js";
 import { useNavigationActions } from "./navigation-actions.js";
-import {
-  DOCKED_NAVIGATION_QUERY,
-  toggleDockedNavigation,
-  useMediaQuery,
-  useNavigationHidden,
-} from "./navigation-dock.js";
+import { toggleDockedNavigation, useNavigationHidden } from "./navigation-dock.js";
 import { focusNavigation } from "./navigation-focus.js";
 import { isNavigationHome, sidebarPageElementId } from "./navigation-tree.js";
 import { OpenChatContext, OpenPageContext } from "./open-page.js";
@@ -87,7 +83,6 @@ import {
   paletteCommandList,
   savedCommandsKey,
   shortcutScopes,
-  toggleNavigation,
   watchKeymap,
 } from "./shortcut-runner.js";
 import { ShowChatContext, type ShownChat, useShownView } from "./shown-view.js";
@@ -170,15 +165,9 @@ export function App({
   /** The item that had focus when the palette opened; its actions come first (plan 4.3). */
   const [paletteItem, setPaletteItem] = useState<{ kind: string; id: string }>();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [navigationOpen, setNavigationOpen] = useState(false);
-  // A desktop-sized window keeps the navigation docked beside the page, unless the person hid it.
-  const navigationDocked = useMediaQuery(DOCKED_NAVIGATION_QUERY);
-  const [navigationHidden, setNavigationHidden] = useNavigationHidden();
-  // The overlay belongs to a narrow window: it does not open again when the window narrows later.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: it closes when the window crosses over.
-  useEffect(() => {
-    setNavigationOpen(false);
-  }, [navigationDocked]);
+  // The chat history is the left sidebar beside every page, open until the person hides it.
+  const [sidebarHidden, setSidebarHidden] = useNavigationHidden();
+  const [sidebarSlot, setSidebarSlot] = useState<HTMLElement | null>(null);
   const [userKeymap, setUserKeymap] = useState<UserKeymap>(emptyUserKeymap);
   const [keymapRead, setKeymapRead] = useState<{ loaded: boolean; error: string | null }>({
     loaded: false,
@@ -450,9 +439,9 @@ export function App({
     }
   };
   const toggleNavigationPanel = () =>
-    navigationDocked
-      ? toggleDockedNavigation(navigationHidden, setNavigationHidden, document)
-      : toggleNavigation(navigationOpen, setNavigationOpen, document, requestAnimationFrame);
+    toggleDockedNavigation(sidebarHidden, setSidebarHidden, document);
+  // Mission Control keeps its own chat history column, so the sidebar steps aside there.
+  const sidebarShown = !splash && !sidebarHidden && tabs.active !== "mission-control";
   const commands: Command[] = withShortcutLabels(
     [
       ...baseCommands,
@@ -648,11 +637,10 @@ export function App({
         inert={splash}
         data-chat={!splash && tabs.active === "chat"}
         data-ask-open={(!splash && askState.open) || undefined}
-        data-navigation-docked={(!splash && navigationDocked && !navigationHidden) || undefined}
+        data-sidebar-open={sidebarShown || undefined}
       >
         {!splash && (
           <PageTabBar
-            appVersion={snapshot?.versions.code60}
             readMetrics={connected === false ? undefined : transport.headerMetrics}
             projectCount={snapshot && storedProjects(snapshot).length}
             worktreeCount={snapshot?.openWorktreeCount}
@@ -669,80 +657,79 @@ export function App({
             }}
             commands={() => openPalette(null)}
             ask={{ open: askState.open, onToggle: () => ask.toggle() }}
-            navigationOpen={navigationOpen}
-            onNavigationOpenChange={setNavigationOpen}
-            docked={
-              navigationDocked
-                ? {
-                    hidden: navigationHidden,
-                    onToggle: () =>
-                      toggleDockedNavigation(navigationHidden, setNavigationHidden, document),
-                  }
-                : undefined
-            }
+            sidebar={{ hidden: sidebarHidden, onToggle: toggleNavigationPanel }}
             workspace={(close) => (
               <>
                 {footer(close)}
                 {backendControls}
               </>
             )}
-            connected={connected}
-            services={services}
             theme={theme}
             onThemeChange={setTheme}
             tabs={tabs}
             settingsSection={settingsSection}
-            navigation={navigation}
             database={database}
             onSettingsSectionSelect={setSettingsSection}
             onSelect={selectPage}
-            onOpenChat={() => {
-              const id = builtinRelayId(snapshot?.chats ?? []);
-              if (id) void navigation.open({ kind: "conversation", id });
-              else selectPage("chat");
-            }}
             canGoBack={history.canGoBack}
             canGoForward={history.canGoForward}
             onBack={history.back}
             onForward={history.forward}
           />
         )}
-        <AppPages
-          providerManagement={providerManagement}
-          updates={updates}
-          api={api}
-          state={state}
-          project={project}
-          preferences={preferences}
-          tabs={tabs}
-          settingsSection={settingsSection}
-          navigation={navigation}
-          navigationRuns={navigationRuns}
-          conversationOpens={conversationOpens}
-          setSettingsSection={setSettingsSection}
-          splash={splash}
-          busy={busy}
-          error={error}
-          workerId={workerId}
-          fileBrowser={fileBrowser}
-          transcripts={transcripts}
-          orchestratorConfigured={orchestratorConfigured}
-          setTabs={setTabs}
-          setError={setError}
-          openProjectFolder={openProjectFolder}
-          connectDatabase={connectDatabase}
-          attempt={databaseAttempt}
-          notify={notify}
-          openChat={openChat}
-          showProject={showProject}
-          openReview={openReview}
-          openRelay={() => openRelay()}
-          act={act}
-          fileAction={fileAction}
-          accept={accept}
-          alerts={alerts}
-          openAlert={openAlert}
-        />
+        <div className="app-frame">
+          {!splash && (
+            <AppSidebar
+              hidden={!sidebarShown}
+              slot={setSidebarSlot}
+              connected={connected}
+              services={services}
+              appVersion={snapshot?.versions.code60}
+              database={database}
+              onSelect={selectPage}
+              onSettingsSectionSelect={setSettingsSection}
+            />
+          )}
+          <SidebarSlotContext.Provider value={splash ? null : sidebarSlot}>
+            <AppPages
+              sidebarShown={sidebarShown}
+              providerManagement={providerManagement}
+              updates={updates}
+              api={api}
+              state={state}
+              project={project}
+              preferences={preferences}
+              tabs={tabs}
+              settingsSection={settingsSection}
+              navigation={navigation}
+              navigationRuns={navigationRuns}
+              conversationOpens={conversationOpens}
+              setSettingsSection={setSettingsSection}
+              splash={splash}
+              busy={busy}
+              error={error}
+              workerId={workerId}
+              fileBrowser={fileBrowser}
+              transcripts={transcripts}
+              orchestratorConfigured={orchestratorConfigured}
+              setTabs={setTabs}
+              setError={setError}
+              openProjectFolder={openProjectFolder}
+              connectDatabase={connectDatabase}
+              attempt={databaseAttempt}
+              notify={notify}
+              openChat={openChat}
+              showProject={showProject}
+              openReview={openReview}
+              openRelay={() => openRelay()}
+              act={act}
+              fileAction={fileAction}
+              accept={accept}
+              alerts={alerts}
+              openAlert={openAlert}
+            />
+          </SidebarSlotContext.Provider>
+        </div>
         {!splash && askState.open && (
           <AskDrawer
             api={api}

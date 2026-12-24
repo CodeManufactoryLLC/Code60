@@ -149,33 +149,3 @@ export function createKeymapStore(
     reload: retry,
   };
 }
-
-interface FocusDocument {
-  activeElement: Element | null;
-  getElementById(id: string): HTMLElement | null;
-}
-
-/**
- * Opens or closes the product navigation. Opening moves focus into it; closing returns focus to
- * the menu button when focus was inside.
- */
-export function toggleNavigation(
-  open: boolean,
-  setOpen: (open: boolean) => void,
-  page: FocusDocument,
-  nextFrame: (callback: () => void) => void,
-): void {
-  if (open) {
-    setOpen(false);
-    if (page.getElementById("navigation-sidebar")?.contains(page.activeElement))
-      page.getElementById("navigation-menu-button")?.focus();
-    return;
-  }
-  setOpen(true);
-  nextFrame(() =>
-    page
-      .getElementById("navigation-sidebar")
-      ?.querySelector<HTMLElement>('[aria-selected="true"], [role="tab"], button')
-      ?.focus(),
-  );
-}

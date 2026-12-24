@@ -55,7 +55,6 @@ import { SessionsTable } from "./sessions.js";
 import { SettingsHomePage } from "./settings-home-page.js";
 import { SettingsPage } from "./settings-page.js";
 import { SystemManagerPage } from "./system-manager.js";
-import { SystemPage } from "./system-page.js";
 import { updateTabs } from "./tabs.js";
 import { TokenVisionPage } from "./token-vision-page.js";
 import { UpdatesSection } from "./updates.js";
@@ -350,16 +349,6 @@ export function AppPages(props: AppPagesProps) {
         density={density}
         fit={fit}
         textStyles={textStyles}
-      />
-    ),
-    system: (
-      <SystemPage
-        database={database}
-        onOpen={(id) =>
-          void navigation.open(
-            isSettingsSection(id) ? { kind: "settings", id } : { kind: "page", id },
-          )
-        }
       />
     ),
     home: (
@@ -754,7 +743,12 @@ export function AppPages(props: AppPagesProps) {
               }
               hidden={tabs.active !== id}
             >
-              <PagePanelContent hidden={tabs.active !== id} scope={panelScope}>
+              <PagePanelContent
+                // Chats owns the chat history in the sidebar, so it keeps rendering while the
+                // sidebar shows another page beside it.
+                hidden={tabs.active !== id && !(id === "chat" && props.sidebarShown)}
+                scope={panelScope}
+              >
                 {hasPageHeader(id) && (
                   <ContentHeaderSlot
                     fallback={

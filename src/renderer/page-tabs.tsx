@@ -1,21 +1,6 @@
 import { Misuse } from "@carbon/icons-react";
-import {
-  Button,
-  Header,
-  HeaderMenuButton,
-  HeaderName,
-  SideNav,
-  SideNavItems,
-  SkipToContent,
-} from "@carbon/react";
-import {
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactNode,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { Button, Header, HeaderName, SkipToContent } from "@carbon/react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ApplicationClient, HeaderMetrics } from "../bridge/index.js";
 import { AlertBellButton, AlertPopover, type HeaderAlertsProps } from "./alert-bell.js";
 import type { Theme } from "./appearance.js";
@@ -32,10 +17,8 @@ import {
   settingsLabels,
   startPage,
 } from "./navigation.js";
-import type { NavigationActions } from "./navigation-actions.js";
-import { NAVIGATION_DOCK_BUTTON_ID } from "./navigation-dock.js";
+import { NAVIGATION_DOCK_BUTTON_ID, SIDEBAR_ID } from "./navigation-dock.js";
 import { sidebarPageElementId, sidebarRowOf } from "./navigation-tree.js";
-import { primaryItems } from "./page-icons.js";
 import type { ServiceDot } from "./service-status.js";
 import type { PageId, PageTabs, SettingsSectionId } from "./tabs.js";
 
@@ -143,24 +126,6 @@ function useWindowControlsOverlay(): boolean {
   return visible;
 }
 
-/**
- * The backend connection at the foot of the navigation: a small green dot while connected, so
- * the healthy state stays quiet, and a red cross while reconnecting. The words appear on hover
- * and reach screen readers.
- */
-const navigationMenuButtonId = "navigation-menu-button";
-
-/**
- * Whether a SideNav toggle is Escape asking the open overlay navigation to close. Focus leaving
- * the navigation also toggles it, but `onSideNavBlur` already closes it then; an Escape that a
- * dialog inside the navigation already handled leaves it open.
- */
-export function escapeClosesNavigation(event: unknown, open: boolean | undefined): boolean {
-  if (open !== false || typeof event !== "object" || event === null) return false;
-  const { type, defaultPrevented } = event as { type?: unknown; defaultPrevented?: unknown };
-  return type === "keydown" && defaultPrevented !== true;
-}
-
 /** Where each status dot leads: the page that shows and controls that service. */
 export const statusDestinations = {
   backend: "system-manager",
@@ -239,6 +204,11 @@ function StatusMark({
   );
 }
 
+/**
+ * The backend connection at the foot of the sidebar: a small green dot while connected, so the
+ * healthy state stays quiet, and a red cross while reconnecting. The words appear on hover and
+ * reach screen readers.
+ */
 export function BackendStatus({
   connected,
   onOpen,
@@ -292,42 +262,31 @@ export function PageTabBar({
   worktreeCount,
   projectCount,
   readMetrics,
-  appVersion,
   alerts,
   commands,
   ask,
   workspace,
-  connected,
-  services = [],
   theme,
   onThemeChange,
   tabs,
   settingsSection,
   onSelect,
-  onOpenChat,
   onSettingsSectionSelect,
-  navigation,
   database,
   canGoBack = false,
   canGoForward = false,
   onBack = () => {},
   onForward = () => {},
-  navigationOpen: controlledNavigationOpen,
-  onNavigationOpenChange,
-  docked,
+  sidebar,
 }: {
   readMetrics?: ApplicationClient["headerMetrics"];
   projectCount?: number | undefined;
   worktreeCount?: number | null | undefined;
-  appVersion?: string | undefined;
   alerts?: HeaderAlertsProps | undefined;
   commands?(): void;
   /** The Ask drawer: whether it is open, and the header button that opens and closes it. */
   ask?: { open: boolean; onToggle(): void } | undefined;
   workspace?(close: () => void): import("react").ReactNode;
-  connected?: boolean | undefined;
-  /** Background services shown as dots after the backend connection. */
-  services?: readonly ServiceDot[] | undefined;
   theme: Theme;
   onThemeChange(theme: Theme): void;
   canGoBack?: boolean;
@@ -337,28 +296,19 @@ export function PageTabBar({
   tabs: PageTabs;
   settingsSection: SettingsSectionId | null;
   onSelect(id: PageId): void;
-  onOpenChat(): void;
   onSettingsSectionSelect(id: SettingsSectionId | null): void;
-  navigation: Pick<NavigationActions, "busy">;
   database: string | null;
-  /** Lets the app open and close the product navigation, for its keyboard shortcut. */
-  navigationOpen?: boolean | undefined;
-  onNavigationOpenChange?: ((open: boolean) => void) | undefined;
   /**
-   * In a desktop-sized window the navigation is docked beside the page instead of opening over
-   * it: the header shows a button that hides and shows it, and no menu button.
+   * The left sidebar (the chat history): whether the person hid it, and the header button that
+   * hides and shows it. Only that button closes it.
    */
-  docked?: { hidden: boolean; onToggle(): void } | undefined;
+  sidebar?: { hidden: boolean; onToggle(): void } | undefined;
 }) {
-  const [ownNavigationOpen, setOwnNavigationOpen] = useState(false);
-  const navigationOpen = controlledNavigationOpen ?? ownNavigationOpen;
-  const setNavigationOpen = onNavigationOpenChange ?? setOwnNavigationOpen;
   const keymap = useKeymap();
   const [utilities, setUtilities] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const alertTriggerRef = useRef<HTMLButtonElement>(null);
   const alertPanelId = "header-alerts-panel";
-  const closeNavigation = () => setNavigationOpen(false);
   // A page Settings lists, such as Providers, marks the Settings icon without being its page.
   const settingsMark =
     shownRow(tabs, settingsSection) !== "settings"
@@ -366,13 +316,6 @@ export function PageTabBar({
       : tabs.active === "settings" && settingsSection === null
         ? "page"
         : "true";
-  const opens = (to: StatusDestination) =>
-    statusOpener(to, database, { close: closeNavigation, onSelect, onSettingsSectionSelect });
-  // Closing the overlay hides whatever had focus inside it, so hand focus back to its menu button.
-  const dismissNavigation = () => {
-    closeNavigation();
-    document.getElementById(navigationMenuButtonId)?.focus();
-  };
   const titleBar = useWindowControlsOverlay();
   return (
     <>
@@ -387,19 +330,6 @@ export function PageTabBar({
             document.getElementById(`panel-${tabs.active}`)?.focus();
           }}
         />
-        {/* A narrow window opens the navigation over the page from the menu button. */}
-        {!docked && (
-          <HeaderMenuButton
-            aria-label={navigationOpen ? "Close product navigation" : "Open product navigation"}
-            isActive={navigationOpen}
-            isCollapsible
-            aria-expanded={navigationOpen}
-            aria-controls="navigation-sidebar"
-            aria-keyshortcuts={shortcutAria(keymap, "navigation.toggle")}
-            id={navigationMenuButtonId}
-            onClick={() => setNavigationOpen(!navigationOpen)}
-          />
-        )}
         {/* In the desktop app the header is the title bar, which carries no product name. */}
         {!titleBar && (
           <HeaderName
@@ -407,7 +337,6 @@ export function PageTabBar({
             href="#panel-home"
             onClick={(event) => {
               event.preventDefault();
-              closeNavigation();
               onSelect(startPage(database));
             }}
           >
@@ -420,39 +349,49 @@ export function PageTabBar({
           onBack={onBack}
           onForward={onForward}
         >
-          {docked && (
+          {sidebar && (
             <AppButton
               id={NAVIGATION_DOCK_BUTTON_ID}
               type="button"
               className="icon-button"
-              aria-label={docked.hidden ? "Show sidebar" : "Hide sidebar"}
+              aria-label={sidebar.hidden ? "Show sidebar" : "Hide sidebar"}
               title={shortcutTitle(
                 keymap,
-                docked.hidden ? "Show sidebar" : "Hide sidebar",
+                sidebar.hidden ? "Show sidebar" : "Hide sidebar",
                 "navigation.toggle",
               )}
-              aria-expanded={!docked.hidden}
-              aria-controls="navigation-sidebar"
+              aria-expanded={!sidebar.hidden}
+              aria-controls={SIDEBAR_ID}
               aria-keyshortcuts={shortcutAria(keymap, "navigation.toggle")}
-              onClick={docked.onToggle}
+              onClick={sidebar.onToggle}
             >
-              <Icon name={docked.hidden ? "left-panel--open" : "left-panel--close"} />
+              <Icon name={sidebar.hidden ? "left-panel--open" : "left-panel--close"} />
             </AppButton>
           )}
         </HistoryControls>
         <HeaderReadings read={readMetrics} projects={projectCount} worktrees={worktreeCount} />
         <div className="product-utilities">
           <Button
-            // Its page takes its name from this button, as the other pages do from their rows.
+            // Its page takes its name from this button, as the other pages do from their icons.
+            id={sidebarPageElementId("projects")}
+            size="md"
+            kind="ghost"
+            aria-current={shownRow(tabs, settingsSection) === "projects" ? "page" : undefined}
+            disabled={!pageAvailable("projects", database)}
+            onClick={() => onSelect("projects")}
+            title="Projects"
+            aria-label="Projects"
+          >
+            <Icon name="folder" className="commands-icon" />
+          </Button>
+          <Button
+            // Its page takes its name from this button, as the other pages do from their icons.
             id={sidebarPageElementId("search")}
             size="md"
             kind="ghost"
             aria-current={tabs.active === "search" ? "page" : undefined}
             disabled={!pageAvailable("search", database)}
-            onClick={() => {
-              closeNavigation();
-              onSelect("search");
-            }}
+            onClick={() => onSelect("search")}
             title="Search"
             aria-label="Search"
           >
@@ -499,7 +438,6 @@ export function PageTabBar({
             kind="ghost"
             aria-current={settingsMark}
             onClick={() => {
-              closeNavigation();
               // It opens the Settings page on its list of destinations.
               onSettingsSectionSelect(null);
               onSelect("settings");
@@ -528,52 +466,6 @@ export function PageTabBar({
           onClose={() => setAlertsOpen(false)}
         />
       )}
-      <SideNav
-        id="navigation-sidebar"
-        aria-busy={navigation.busy || undefined}
-        className="product-navigation"
-        aria-label="Product navigation"
-        isPersistent={false}
-        // Docked, it stays beside the page while the person works: no scrim, and choosing a
-        // page, clicking away or Escape leaves it open. Only its header button hides it.
-        {...(docked
-          ? { expanded: !docked.hidden, isFixedNav: true }
-          : {
-              expanded: navigationOpen,
-              onOverlayClick: closeNavigation,
-              onSideNavBlur: closeNavigation,
-              onToggle: (event: unknown, open?: boolean) => {
-                if (escapeClosesNavigation(event, open)) dismissNavigation();
-              },
-              onClick: (event: MouseEvent<HTMLElement>) => {
-                if ((event.target as HTMLElement).closest('[role="tab"]')) dismissNavigation();
-              },
-            })}
-      >
-        <div id="navigation-sidebar-content">
-          <PageTabList
-            tabs={tabs}
-            settingsSection={settingsSection}
-            onSelect={onSelect}
-            onOpenChat={onOpenChat}
-            database={database}
-          />
-        </div>
-        {/* The backend and service marks sit at the foot of the navigation, above the version. */}
-        {connected !== undefined && (
-          <div className="product-navigation-status">
-            <BackendStatus connected={connected} onOpen={opens(statusDestinations.backend)} />
-            {services.map((dot) => (
-              <ServiceStatus key={dot.id} dot={dot} onOpen={opens(statusDestinations[dot.id])} />
-            ))}
-          </div>
-        )}
-        {appVersion && (
-          <div className="product-navigation-version" role="note" aria-label="Code60 version">
-            {appVersion.startsWith("v") ? appVersion : `v${appVersion}`}
-          </div>
-        )}
-      </SideNav>
       {utilities && (
         <Modal
           passive
@@ -669,91 +561,6 @@ function HistoryControls({
   );
 }
 
-// The sidebar names the concept; the page heading keeps the entity name.
-const sidebarLabels: { readonly [item: string]: string } = {
-  chat: "Chats",
-};
-
-type PrimaryItem = (typeof primaryItems)[number];
-type SidebarItem = PrimaryItem;
-
-/** The row, or header icon, of the page or Settings section that shows. */
+/** The header icon marked for the page or Settings section that shows. */
 const shownRow = (tabs: PageTabs, section: SettingsSectionId | null) =>
   sidebarRowOf(tabs.active === "settings" ? (section ?? "settings") : tabs.active);
-
-function PageTabList({
-  tabs,
-  settingsSection,
-  onSelect,
-  onOpenChat,
-  database,
-}: {
-  tabs: PageTabs;
-  settingsSection: SettingsSectionId | null;
-  onSelect(id: PageId): void;
-  onOpenChat(): void;
-  database: string | null;
-}) {
-  // A page a hub lists, such as Usage on System, selects the hub's row.
-  const selectedRow = shownRow(tabs, settingsSection);
-  const visible = primaryItems.filter((item) => pageAvailable(item, database));
-  function moveTo(item: SidebarItem | undefined) {
-    if (!item) return;
-    const button = document.getElementById(sidebarPageElementId(item));
-    if (button?.getAttribute("aria-selected") !== "true") button?.click();
-    button?.focus();
-  }
-  function navigate(event: KeyboardEvent<HTMLButtonElement>, id: SidebarItem) {
-    const index = visible.indexOf(id);
-    const next =
-      event.key === "ArrowDown"
-        ? (index + 1) % visible.length
-        : event.key === "ArrowUp"
-          ? (index - 1 + visible.length) % visible.length
-          : event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? visible.length - 1
-              : undefined;
-    if (next === undefined) return;
-    event.preventDefault();
-    moveTo(visible[next]);
-  }
-  function link(item: SidebarItem) {
-    const label = sidebarLabels[item] ?? pageDefinitions[item].label;
-    const selected = selectedRow === item;
-    return (
-      <div className="page-tab" data-nav-active={selected}>
-        <AppButton
-          type="button"
-          role="tab"
-          id={sidebarPageElementId(item)}
-          aria-controls={`panel-${item}`}
-          aria-selected={selected}
-          disabled={!pageAvailable(item, database)}
-          tabIndex={0}
-          onClick={() => {
-            if (item === "chat") onOpenChat();
-            else onSelect(item);
-          }}
-          onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => navigate(event, item)}
-        >
-          <span className="page-tab-label">{label}</span>
-        </AppButton>
-      </div>
-    );
-  }
-  return (
-    <SideNavItems className="page-tabs">
-      <li className="cds--side-nav__item product-nav-primary">
-        <div role="tablist" aria-label="Primary" aria-orientation="vertical">
-          {primaryItems.map((item) => (
-            <div key={item} data-sidebar-item={item}>
-              {link(item)}
-            </div>
-          ))}
-        </div>
-      </li>
-    </SideNavItems>
-  );
-}

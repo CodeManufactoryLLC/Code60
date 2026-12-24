@@ -15,6 +15,8 @@ import type { useUpdates } from "./updates.js";
 import type { KeptChat } from "./worker-chat-retention.js";
 
 export interface AppPagesProps {
+  /** The left sidebar shows, so Chats keeps its chat history there current on every page. */
+  sidebarShown?: boolean;
   providerManagement: import("./provider-management.js").ProviderManagement;
   api: ApplicationClient;
   state: ShownState | undefined;

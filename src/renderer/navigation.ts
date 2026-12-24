@@ -34,6 +34,7 @@ export type PageId = (typeof pages)[number]["id"];
  * conversations.
  * The Decision Model was removed, so its id opens Settings, where it was listed.
  * The OpenSpec plugin was removed, so its id opens Chats.
+ * The System page listed pages the Settings page lists now, so its id opens Settings on that list.
  */
 const retiredPages = {
   files: "chat",
@@ -50,6 +51,7 @@ const retiredPages = {
   rag: "search",
   "decision-model": "settings",
   openspec: "chat",
+  system: "settings",
 } as const;
 type RetiredPageId = keyof typeof retiredPages;
 const isRetired = (id: PageId): id is RetiredPageId => Object.hasOwn(retiredPages, id);
@@ -94,8 +96,7 @@ export function pageCommands(
   database: string | null,
   navigate: (id: PageId) => void,
 ): Command[] {
-  // Primary pages first in the sidebar's conceptual order, then the rest alphabetically
-  // (UX-1.2.4).
+  // Primary pages first in their conceptual order, then the rest alphabetically (UX-1.2.4).
   const primary: readonly string[] = primaryItems;
   const rank = (id: PageId) => {
     const index = primary.indexOf(id);

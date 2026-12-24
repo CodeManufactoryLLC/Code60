@@ -3,15 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
   chooseNavigationHidden,
-  DOCKED_NAVIGATION_QUERY,
-  mediaMatches,
   NAVIGATION_DOCK_BUTTON_ID,
   NAVIGATION_HIDDEN_KEY,
   readNavigationHidden,
+  SIDEBAR_ID,
   toggleDockedNavigation,
-  useMediaQuery,
   useNavigationHidden,
-  watchMedia,
   writeNavigationHidden,
 } from "./navigation-dock.js";
 
@@ -36,14 +33,13 @@ const refusing = {
   },
 };
 
-/** Shows what the two hooks start with. */
+/** Shows what the hook starts with. */
 function Probe() {
-  const docked = useMediaQuery(DOCKED_NAVIGATION_QUERY);
   const [hidden] = useNavigationHidden();
-  return createElement("output", null, `${docked} ${hidden}`);
+  return createElement("output", null, `${hidden}`);
 }
 
-describe("the docked navigation's Hide sidebar choice", () => {
+describe("the sidebar's Hide sidebar choice", () => {
   it("is remembered in this browser, and shown when nothing says otherwise", () => {
     const storage = memory();
     expect(readNavigationHidden(storage)).toBe(false);
@@ -95,7 +91,7 @@ describe("toggleDockedNavigation", () => {
       page: {
         activeElement: active as Element,
         getElementById: (id: string) =>
-          (id === "navigation-sidebar"
+          (id === SIDEBAR_ID
             ? navigation
             : id === NAVIGATION_DOCK_BUTTON_ID
               ? button
@@ -125,48 +121,20 @@ describe("toggleDockedNavigation", () => {
   });
 });
 
-describe("watching the window's width", () => {
-  const fakeWindow = (initially: boolean) => {
-    const listeners = new Set<() => void>();
-    const media = {
-      matches: initially,
-      addEventListener: (_: string, listener: () => void) => void listeners.add(listener),
-      removeEventListener: (_: string, listener: () => void) => void listeners.delete(listener),
-    };
-    return {
-      listeners,
-      resize(matches: boolean) {
-        media.matches = matches;
-        for (const listener of listeners) listener();
-      },
-      view: { matchMedia: () => media } as unknown as Pick<Window, "matchMedia">,
-    };
-  };
-
-  it("says whether the query matches now, and no where there is no window", () => {
-    expect(mediaMatches(DOCKED_NAVIGATION_QUERY, fakeWindow(true).view)).toBe(true);
-    expect(mediaMatches(DOCKED_NAVIGATION_QUERY, fakeWindow(false).view)).toBe(false);
-    expect(mediaMatches(DOCKED_NAVIGATION_QUERY, undefined)).toBe(false);
+describe("the sidebar on first run and after an upgrade", () => {
+  it("is open, even where the retired navigation column was hidden", () => {
+    const storage = memory();
+    storage.setItem("code60.navigation.hidden", "true");
+    expect(NAVIGATION_HIDDEN_KEY).not.toBe("code60.navigation.hidden");
+    expect(readNavigationHidden(storage)).toBe(false);
   });
 
-  it("reports the match at once and on each change, until stopped", () => {
-    const window = fakeWindow(false);
-    const seen: boolean[] = [];
-    const stop = watchMedia(DOCKED_NAVIGATION_QUERY, (matches) => seen.push(matches), window.view);
-    window.resize(true);
-    stop();
-    window.resize(false);
-    expect(seen).toEqual([false, true]);
-    expect(window.listeners.size).toBe(0);
-    expect(() => watchMedia(DOCKED_NAVIGATION_QUERY, () => {}, undefined)()).not.toThrow();
-  });
-
-  it("starts a component docked or not from the window, and shown unless hidden before", () => {
-    vi.stubGlobal("window", { matchMedia: () => ({ matches: true }) });
+  it("starts a component shown unless the person hid it before", () => {
     vi.stubGlobal("localStorage", memory());
-    writeNavigationHidden(true);
     try {
-      expect(renderToStaticMarkup(createElement(Probe))).toBe("<output>true true</output>");
+      expect(renderToStaticMarkup(createElement(Probe))).toBe("<output>false</output>");
+      writeNavigationHidden(true);
+      expect(renderToStaticMarkup(createElement(Probe))).toBe("<output>true</output>");
     } finally {
       vi.unstubAllGlobals();
     }

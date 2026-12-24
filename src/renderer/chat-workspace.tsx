@@ -1,6 +1,7 @@
 import { Activity, Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
+import { InSidebar } from "./app-sidebar.js";
 import { connectedProviders } from "./ask-drawer-model.js";
 import { useCampaignViews } from "./campaigns/use-campaign-views.js";
 import { Surface as Card } from "./carbon/surfaces.js";
@@ -359,28 +360,30 @@ export function ChatWorkspace({
   });
   return (
     <div className="chat-workspace-body">
-      <ChatHistoryPanel
-        chatOpen={tabs.active === "chat"}
-        conversationVisible={tabs.active === "chat" && !navigation.projectPending && !home}
-        chats={snapshot?.chats ?? []}
-        runs={navigationRuns}
-        loadedProjects={loadedProjects(snapshot ?? {})}
-        customAgents={snapshot?.customAgents ?? []}
-        selectedId={home ? undefined : selectedHistoryId}
-        database={database}
-        eventsByRun={{ ...transcripts.events, ...state?.chatEventsByRun }}
-        busy={busy}
-        navigation={navigation}
-        onOpenProject={openProjectFolder}
-        onConnectDatabase={connectDatabase}
-        assistants={assistants}
-        campaigns={campaigns.list}
-        onTabIntent={(how, id) => {
-          // Any choice of a chat shows the chat, not the document that was over it.
-          tabActions.leaveDocument();
-          workArea.intend(how, id);
-        }}
-      />
+      <InSidebar>
+        <ChatHistoryPanel
+          chatOpen={tabs.active === "chat"}
+          conversationVisible={tabs.active === "chat" && !navigation.projectPending && !home}
+          chats={snapshot?.chats ?? []}
+          runs={navigationRuns}
+          loadedProjects={loadedProjects(snapshot ?? {})}
+          customAgents={snapshot?.customAgents ?? []}
+          selectedId={home ? undefined : selectedHistoryId}
+          database={database}
+          eventsByRun={{ ...transcripts.events, ...state?.chatEventsByRun }}
+          busy={busy}
+          navigation={navigation}
+          onOpenProject={openProjectFolder}
+          onConnectDatabase={connectDatabase}
+          assistants={assistants}
+          campaigns={campaigns.list}
+          onTabIntent={(how, id) => {
+            // Any choice of a chat shows the chat, not the document that was over it.
+            tabActions.leaveDocument();
+            workArea.intend(how, id);
+          }}
+        />
+      </InSidebar>
       {assistantEditor}
       {campaigns.dialog}
       <Card className="chat-conversations" data-document-view={documentView || undefined}>
