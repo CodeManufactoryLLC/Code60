@@ -40,6 +40,37 @@ describe("the left sidebar", () => {
     expect(html).toContain('<div class="app-sidebar-history"></div>');
   });
 
+  it("shows the chat history once Chats has published its part", () => {
+    const store = new SidebarHistoryStore();
+    store.publish({
+      selectedId: undefined,
+      home: false,
+      assistants: undefined,
+      campaigns: undefined,
+      onTabIntent: undefined,
+    });
+    const html = sidebar({
+      history: {
+        store,
+        shared: {
+          chatOpen: true,
+          chats: [],
+          runs: [],
+          loadedProjects: [],
+          customAgents: [],
+          database: "/db",
+          eventsByRun: {},
+          busy: false,
+          navigation: { pending: false, projectPending: false } as never,
+          onOpenProject: () => {},
+          onConnectDatabase: () => {},
+        },
+      },
+    });
+    expect(html).toContain('aria-label="Chat history"');
+    expect(html).toMatch(/<div class="app-sidebar-history"><aside[^>]*class="chat-history-rail"/);
+  });
+
   it("shows the backend and service marks at its foot, each leading to its page", () => {
     const html = sidebar({
       connected: true,

@@ -2,15 +2,25 @@ import {
   createContext,
   memo,
   useContext,
+  useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useSyncExternalStore,
 } from "react";
+import {
+  type DatabaseMode,
+  type DesktopRun,
+  type Snapshot as DesktopSnapshot,
+  loadedProjects,
+} from "../bridge/index.js";
 import { ChatHistoryPanel, type ChatHistoryPanelProps } from "./chat-history-panel.js";
-import { SIDEBAR_ID } from "./navigation-dock.js";
+import type { NavigationActions } from "./navigation-actions.js";
+import { SIDEBAR_ID, toggleDockedNavigation, useNavigationHidden } from "./navigation-dock.js";
 import { BackendStatus, ServiceStatus, statusDestinations, statusOpener } from "./page-tabs.js";
 import type { ServiceDot } from "./service-status.js";
-import type { PageId, SettingsSectionId } from "./tabs.js";
+import type { ShownChat } from "./shown-view.js";
+import { type PageId, type PageTabs, type SettingsSectionId, shownPage } from "./tabs.js";
 
 /**
  * What only Chats knows about its chat history: the chat it shows, whether Campaign Home stands
@@ -88,12 +98,12 @@ export function sameHistoryProps(previous: ChatHistoryPanelProps, next: ChatHist
 const MemoHistory = memo(ChatHistoryPanel, sameHistoryProps);
 
 /** True when two records hold the same values under the same keys. */
-export function sameRecord(a: object, b: object) {
+function sameRecord(a: object, b: object) {
   return sameEntries(a, b);
 }
 
 /** True when two values serialize alike: a fresh snapshot often repeats the same chats and runs. */
-export function sameJson(a: unknown, b: unknown) {
+function sameJson(a: unknown, b: unknown) {
   return Object.is(a, b) || JSON.stringify(a) === JSON.stringify(b);
 }
 
@@ -101,7 +111,7 @@ export function sameJson(a: unknown, b: unknown) {
  * Keeps the previous value while `equal` says nothing changed, so the sidebar's history does not
  * render again for a snapshot that repeats what it shows.
  */
-export function useStable<T>(value: T, equal: (a: T, b: T) => boolean): T {
+function useStable<T>(value: T, equal: (a: T, b: T) => boolean): T {
   const kept = useRef(value);
   if (!Object.is(kept.current, value) && !equal(kept.current, value)) kept.current = value;
   return kept.current;
@@ -176,4 +186,82 @@ export function AppSidebar({
       )}
     </div>
   );
+}
+
+const noChats: never[] = [];
+const noAgents: never[] = [];
+
+/** Custom Assistants live in the chat history, so asking for them shows a hidden sidebar. */
+export function revealForAssistants(asked: boolean, hidden: boolean, show: () => void) {
+  if (asked && hidden) show();
+}
+
+/**
+ * Shows a chat, and Chats with it: the sidebar opens projects from any page, so an opened
+ * project's chat should not stay behind the page that was showing.
+ */
+export function showOnChats(show: (key: ShownChat) => void, select: (id: "chat") => void) {
+  return (key: ShownChat) => {
+    show(key);
+    select("chat");
+  };
+}
+
+interface SidebarInputs {
+  splash: boolean;
+  tabs: PageTabs;
+  snapshot: DesktopSnapshot | undefined;
+  runs: readonly DesktopRun[];
+  events: ChatHistoryPanelProps["eventsByRun"];
+  chatEvents: ChatHistoryPanelProps["eventsByRun"] | undefined;
+  database: string | null;
+  busy: boolean;
+  navigation: NavigationActions;
+  connection: { openProjectFolder(): void; connectDatabase(mode: DatabaseMode): void };
+  page: Pick<Document, "activeElement" | "getElementById">;
+}
+
+/**
+ * The app's left sidebar: whether the person hid it, the panel button's toggle, whether it shows
+ * now (Mission Control keeps its own history column), and the chat history's store and data.
+ */
+export function useAppSidebar(inputs: SidebarInputs) {
+  const { splash, tabs, snapshot } = inputs;
+  const [hidden, setHidden] = useNavigationHidden();
+  const store = useMemo(() => new SidebarHistoryStore(), []);
+  // The history renders again only when its inputs change, so its callbacks stay put.
+  const latest = useRef(inputs.connection);
+  latest.current = inputs.connection;
+  const actions = useMemo(
+    () => ({
+      onOpenProject: () => latest.current.openProjectFolder(),
+      onConnectDatabase: (mode: DatabaseMode) => latest.current.connectDatabase(mode),
+    }),
+    [],
+  );
+  // A snapshot or transcript read that repeats what the history shows keeps its inputs as they
+  // were, so the history renders again only for a real change.
+  const shared: SharedHistoryProps = {
+    chatOpen: tabs.active === "chat",
+    chats: useStable(snapshot?.chats ?? noChats, sameJson),
+    runs: useStable(inputs.runs, sameJson),
+    loadedProjects: useStable(loadedProjects(snapshot ?? {}), sameJson),
+    customAgents: useStable(snapshot?.customAgents ?? noAgents, sameJson),
+    database: inputs.database,
+    eventsByRun: useStable({ ...inputs.events, ...inputs.chatEvents }, sameRecord),
+    busy: inputs.busy,
+    navigation: inputs.navigation,
+    ...actions,
+  };
+  const asked =
+    !splash && (["custom-agents", "assistants"] as const).some((id) => shownPage(tabs) === id);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new ask shows it again.
+  useEffect(() => revealForAssistants(asked, hidden, () => setHidden(false)), [asked]);
+  return {
+    hidden,
+    shown: !splash && !hidden && tabs.active !== "mission-control",
+    toggle: () => toggleDockedNavigation(hidden, setHidden, inputs.page),
+    store,
+    history: { store, shared },
+  };
 }

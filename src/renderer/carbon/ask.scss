@@ -10,14 +10,7 @@
     // a dark band beside the page.
     column-gap: 0;
 
-    // The sidebar, the page and the drawer share the row: the frame holding the sidebar and the
-    // page takes what the drawer leaves.
-    > .app-frame {
-      flex: 1 1 0;
-      min-inline-size: 0;
-    }
-
-    > .app-frame > .product-page-grid {
+    > .product-page-grid {
       flex: 1 1 0;
       min-inline-size: 0;
       margin: 0;

@@ -929,7 +929,8 @@
     padding-block-start: 3rem;
     box-sizing: border-box;
     background: var(--cds-background);
-    .app-workspace { display: block; min-inline-size: 0; margin: 0; overflow: hidden; }
+    // The sidebar and the page share the workspace's row (the header is fixed above it).
+    .app-workspace { display: flex; column-gap: 0; min-inline-size: 0; margin: 0; overflow: hidden; }
     .product-page-grid {height:100%; grid-template-rows:minmax(0,1fr);}
     @media (width > 42rem) {
       .product-page-grid {
@@ -1574,11 +1575,7 @@
   // The left sidebar is the chat history, beside every page (`app-sidebar.tsx`). It stays open
   // until the header's panel button hides it; no width closes it. The history rail keeps its own
   // width and resize handle; the backend and service marks and the version sit at its foot.
-  .app[data-product-screen] .app-frame {
-    display: flex;
-    block-size: 100%;
-    min-block-size: 0;
-    min-inline-size: 0;
+  .app[data-product-screen] .app-workspace {
     > .product-page-grid {
       flex: 1 1 auto;
       min-inline-size: 0;

@@ -28,14 +28,7 @@ import { AppMenus } from "./app-menus.js";
 import { useBackgroundFailure, useErrorToast, withNotification } from "./app-notifications.js";
 import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
-import {
-  AppSidebar,
-  SidebarHistoryContext,
-  SidebarHistoryStore,
-  sameJson,
-  sameRecord,
-  useStable,
-} from "./app-sidebar.js";
+import { AppSidebar, SidebarHistoryContext, showOnChats, useAppSidebar } from "./app-sidebar.js";
 import { AskDrawer, openInChats } from "./ask-drawer.js";
 import { askRelayChat } from "./ask-drawer-model.js";
 import { AskStore, AskStoreContext, useAskState } from "./ask-store.js";
@@ -59,7 +52,6 @@ import {
 import { useKnowledgeNavigation } from "./knowledge-report.js";
 import { pageAvailable, type RenderedPageId } from "./navigation.js";
 import { useNavigationActions } from "./navigation-actions.js";
-import { toggleDockedNavigation, useNavigationHidden } from "./navigation-dock.js";
 import { focusNavigation } from "./navigation-focus.js";
 import { isNavigationHome, sidebarPageElementId } from "./navigation-tree.js";
 import { OpenChatContext, OpenPageContext } from "./open-page.js";
@@ -100,9 +92,6 @@ import { initialTabs, openedTabs, type SettingsSectionId, shownPage, updateTabs 
 import { selectedTerminalSource } from "./terminal-source.js";
 import { everyProjectHistory } from "./transcripts.js";
 import { useUpdateNotice, useUpdates } from "./updates.js";
-
-const noChats: never[] = [];
-const noAgents: never[] = [];
 
 export function App({
   api: transport,
@@ -175,9 +164,6 @@ export function App({
   /** The item that had focus when the palette opened; its actions come first (plan 4.3). */
   const [paletteItem, setPaletteItem] = useState<{ kind: string; id: string }>();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  // The chat history is the left sidebar beside every page, open until the person hides it.
-  const [sidebarHidden, setSidebarHidden] = useNavigationHidden();
-  const sidebarHistory = useMemo(() => new SidebarHistoryStore(), []);
   const [userKeymap, setUserKeymap] = useState<UserKeymap>(emptyUserKeymap);
   const [keymapRead, setKeymapRead] = useState<{ loaded: boolean; error: string | null }>({
     loaded: false,
@@ -397,31 +383,23 @@ export function App({
     setError,
     orchestratorConfigured,
     enterApp,
-    // The sidebar opens projects from any page, so an opened project's chat shows on Chats.
-    showChat: (key) => {
-      showChat(key);
-      selectPage("chat");
-    },
+    showChat: showOnChats(showChat, selectPage),
   });
   const { connectDatabase, openProjectFolder } = connection;
-  // The sidebar's history renders again only when its inputs change, so its callbacks stay put.
-  const latestConnection = useRef(connection);
-  latestConnection.current = connection;
-  const sidebarActions = useMemo(
-    () => ({
-      onOpenProject: () => latestConnection.current.openProjectFolder(),
-      onConnectDatabase: (mode: Parameters<typeof connectDatabase>[0]) =>
-        latestConnection.current.connectDatabase(mode),
-    }),
-    [],
-  );
-  // A snapshot or transcript read that repeats what the history shows keeps its inputs as they
-  // were, so the history renders again only for a real change.
-  const sidebarEvents = useStable({ ...transcripts.events, ...state?.chatEventsByRun }, sameRecord);
-  const sidebarProjects = useStable(loadedProjects(snapshot ?? {}), sameJson);
-  const sidebarChats = useStable(snapshot?.chats ?? noChats, sameJson);
-  const sidebarRuns = useStable(navigationRuns, sameJson);
-  const sidebarAgents = useStable(snapshot?.customAgents ?? noAgents, sameJson);
+  // The chat history is the left sidebar beside every page, open until the person hides it.
+  const sidebar = useAppSidebar({
+    splash,
+    tabs,
+    snapshot,
+    database,
+    busy,
+    navigation,
+    connection,
+    page: document,
+    runs: navigationRuns,
+    events: transcripts.events,
+    chatEvents: state?.chatEventsByRun,
+  });
   const sessionCommands = (target: DesktopRun) =>
     createSessionCommands(target, {
       busy,
@@ -470,17 +448,7 @@ export function App({
       requestAnimationFrame(() => requestAnimationFrame(focus));
     }
   };
-  const toggleNavigationPanel = () =>
-    toggleDockedNavigation(sidebarHidden, setSidebarHidden, document);
-  // Custom Assistants live in the chat history, so asking for them shows a hidden sidebar.
-  const assistantsAsked =
-    !splash && (["custom-agents", "assistants"] as const).some((id) => shownPage(tabs) === id);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new ask shows it again.
-  useEffect(() => {
-    if (assistantsAsked && sidebarHidden) setSidebarHidden(false);
-  }, [assistantsAsked]);
-  // Mission Control keeps its own chat history column, so the sidebar steps aside there.
-  const sidebarShown = !splash && !sidebarHidden && tabs.active !== "mission-control";
+  const toggleNavigationPanel = sidebar.toggle;
   const commands: Command[] = withShortcutLabels(
     [
       ...baseCommands,
@@ -676,7 +644,7 @@ export function App({
         inert={splash}
         data-chat={!splash && tabs.active === "chat"}
         data-ask-open={(!splash && askState.open) || undefined}
-        data-sidebar-open={sidebarShown || undefined}
+        data-sidebar-open={sidebar.shown || undefined}
       >
         {!splash && (
           <PageTabBar
@@ -696,7 +664,7 @@ export function App({
             }}
             commands={() => openPalette(null)}
             ask={{ open: askState.open, onToggle: () => ask.toggle() }}
-            sidebar={{ hidden: sidebarHidden, onToggle: toggleNavigationPanel }}
+            sidebar={{ hidden: sidebar.hidden, onToggle: sidebar.toggle }}
             workspace={(close) => (
               <>
                 {footer(close)}
@@ -716,72 +684,54 @@ export function App({
             onForward={history.forward}
           />
         )}
-        <div className="app-frame">
-          {!splash && (
-            <AppSidebar
-              hidden={!sidebarShown}
-              history={{
-                store: sidebarHistory,
-                shared: {
-                  chatOpen: tabs.active === "chat",
-                  chats: sidebarChats,
-                  runs: sidebarRuns,
-                  loadedProjects: sidebarProjects,
-                  customAgents: sidebarAgents,
-                  database,
-                  eventsByRun: sidebarEvents,
-                  busy,
-                  navigation,
-                  ...sidebarActions,
-                },
-              }}
-              connected={connected}
-              services={services}
-              appVersion={snapshot?.versions.code60}
-              database={database}
-              onSelect={selectPage}
-              onSettingsSectionSelect={setSettingsSection}
-            />
-          )}
-          <SidebarHistoryContext.Provider value={splash ? null : sidebarHistory}>
-            <AppPages
-              providerManagement={providerManagement}
-              updates={updates}
-              api={api}
-              state={state}
-              project={project}
-              preferences={preferences}
-              tabs={tabs}
-              settingsSection={settingsSection}
-              navigation={navigation}
-              navigationRuns={navigationRuns}
-              conversationOpens={conversationOpens}
-              setSettingsSection={setSettingsSection}
-              splash={splash}
-              busy={busy}
-              error={error}
-              workerId={workerId}
-              fileBrowser={fileBrowser}
-              transcripts={transcripts}
-              orchestratorConfigured={orchestratorConfigured}
-              setTabs={setTabs}
-              setError={setError}
-              openProjectFolder={openProjectFolder}
-              connectDatabase={connectDatabase}
-              attempt={databaseAttempt}
-              notify={notify}
-              openChat={openChat}
-              showProject={showProject}
-              openReview={openReview}
-              openRelay={() => openRelay()}
-              act={act}
-              fileAction={fileAction}
-              accept={accept}
-              alerts={alerts}
-              openAlert={openAlert}
-            />
-          </SidebarHistoryContext.Provider>
-        </div>
+        {!splash && (
+          <AppSidebar
+            hidden={!sidebar.shown}
+            history={sidebar.history}
+            connected={connected}
+            services={services}
+            appVersion={snapshot?.versions.code60}
+            database={database}
+            onSelect={selectPage}
+            onSettingsSectionSelect={setSettingsSection}
+          />
+        )}
+        <AppPages
+          providerManagement={providerManagement}
+          updates={updates}
+          api={api}
+          state={state}
+          project={project}
+          preferences={preferences}
+          tabs={tabs}
+          settingsSection={settingsSection}
+          navigation={navigation}
+          navigationRuns={navigationRuns}
+          conversationOpens={conversationOpens}
+          setSettingsSection={setSettingsSection}
+          splash={splash}
+          busy={busy}
+          error={error}
+          workerId={workerId}
+          fileBrowser={fileBrowser}
+          transcripts={transcripts}
+          orchestratorConfigured={orchestratorConfigured}
+          setTabs={setTabs}
+          setError={setError}
+          openProjectFolder={openProjectFolder}
+          connectDatabase={connectDatabase}
+          attempt={databaseAttempt}
+          notify={notify}
+          openChat={openChat}
+          showProject={showProject}
+          openReview={openReview}
+          openRelay={() => openRelay()}
+          act={act}
+          fileAction={fileAction}
+          accept={accept}
+          alerts={alerts}
+          openAlert={openAlert}
+        />
         {!splash && askState.open && (
           <AskDrawer
             api={api}
@@ -827,7 +777,11 @@ export function App({
           <ItemCommandsContext.Provider value={itemCommands}>
             <OpenPageContext.Provider value={openPage}>
               <OpenChatContext.Provider value={openChatContext}>
-                <ShowChatContext.Provider value={showChat}>{content}</ShowChatContext.Provider>
+                <ShowChatContext.Provider value={showChat}>
+                  <SidebarHistoryContext.Provider value={splash ? null : sidebar.store}>
+                    {content}
+                  </SidebarHistoryContext.Provider>
+                </ShowChatContext.Provider>
               </OpenChatContext.Provider>
             </OpenPageContext.Provider>
           </ItemCommandsContext.Provider>
