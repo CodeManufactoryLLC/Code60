@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -86,6 +86,38 @@ describe("readShowImageFile", () => {
     await expect(readShowImageFile({ path: "escape/secret.png" }, work)).rejects.toThrow(
       /inside your working folder/,
     );
+  });
+
+  it("refuses a file swapped for a symlink to outside after the path was checked", async () => {
+    const { work, outside, png } = await folders();
+    await writeFile(join(outside, "secret.png"), Buffer.concat([png, Buffer.from("secret")]));
+    const swap = async () => {
+      await rm(join(work, "shots", "login.png"));
+      await symlink(join(outside, "secret.png"), join(work, "shots", "login.png"));
+    };
+    await expect(
+      readShowImageFile({ path: "shots/login.png" }, work, undefined, swap),
+    ).rejects.toThrow("Could not show the image. The file must be inside your working folder.");
+  });
+
+  it("refuses a parent folder swapped for a symlink to outside after the path was checked", async () => {
+    const { base, work, outside, png } = await folders();
+    await writeFile(join(outside, "login.png"), png);
+    const swap = async () => {
+      await rename(join(work, "shots"), join(base, "moved"));
+      await symlink(outside, join(work, "shots"));
+    };
+    await expect(
+      readShowImageFile({ path: join(work, "shots", "login.png") }, work, undefined, swap),
+    ).rejects.toThrow("Could not show the image. The file must be inside your working folder.");
+  });
+
+  it("refuses a file removed after the path was checked", async () => {
+    const { work } = await folders();
+    const remove = () => rm(join(work, "shots", "login.png"));
+    await expect(
+      readShowImageFile({ path: "shots/login.png" }, work, undefined, remove),
+    ).rejects.toThrow("Could not show the image. There is no file at that path.");
   });
 
   it("refuses an oversized file before reading it, and bad arguments", async () => {

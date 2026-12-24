@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { open, realpath, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 import {
   SHOW_IMAGE_SERVER_NAME,
@@ -9,6 +10,7 @@ import {
   shownImageCaption,
 } from "../contracts/index.js";
 import { type SessionResourceFactory, ShownImageError } from "../core/index.js";
+import { hostPlatform } from "../platform/index.js";
 import type { McpRuntimePorts } from "./mcp-runtime.js";
 
 const refuse = (reason: string): never => {
@@ -25,6 +27,8 @@ export async function readShowImageFile(
   args: unknown,
   folder: string,
   also?: string,
+  /** Runs between the path checks and the open; tests use it to swap the file meanwhile. */
+  checked: () => Promise<void> = async () => {},
 ): Promise<{ bytes: Buffer; caption?: string }> {
   if (args === null || typeof args !== "object" || Array.isArray(args))
     refuse("Give the file as path.");
@@ -42,20 +46,43 @@ export async function readShowImageFile(
   const roots = [root];
   if (also) roots.push(await realpath(also).catch(() => root));
   const target = isAbsolute(given) ? given : resolve(root, given);
+  const outside = "The file must be inside your working folder.";
+  const inRoots = (path: string) =>
+    roots.some((base) => {
+      const inside = relative(base, path);
+      return !!inside && !inside.startsWith("..") && !isAbsolute(inside);
+    });
   const real = await realpath(target).catch(() => refuse("There is no file at that path."));
-  const within = (base: string) => {
-    const inside = relative(base, real);
-    return !!inside && !inside.startsWith("..") && !isAbsolute(inside);
-  };
-  if (!roots.some(within)) refuse("The file must be inside your working folder.");
-  const info = await stat(real).catch(() => refuse("There is no file at that path."));
-  if (!info.isFile()) refuse("The path is not a file.");
-  if (info.size > SHOWN_IMAGE_LIMITS.sourceBytes)
-    refuse(`It is larger than ${SHOWN_IMAGE_LIMITS.sourceBytes / 1024 / 1024} MiB.`);
-  // Read at most one byte past the limit, so a file that grew since is still refused.
-  const handle = await open(real, "r");
+  if (!inRoots(real)) refuse(outside);
+  await checked();
+  // Open first and check what was opened, never the path again: the path can be swapped for a
+  // symlink between a check and the open. The host refuses a link as the last component (with
+  // O_NOFOLLOW on POSIX, by checking the entry around the open on Windows) and never waits on a
+  // FIFO; the identity check below covers swapped parent folders.
+  const handle = await hostPlatform()
+    .openNoFollow(real, constants.O_RDONLY)
+    .catch((cause: NodeJS.ErrnoException) =>
+      refuse(
+        cause.code === "ELOOP"
+          ? outside
+          : cause.code === "EISDIR"
+            ? "The path is not a file."
+            : "There is no file at that path.",
+      ),
+    );
   let bytes: Buffer;
   try {
+    const info = await handle.stat();
+    if (!info.isFile()) refuse("The path is not a file.");
+    if (info.size > SHOWN_IMAGE_LIMITS.sourceBytes)
+      refuse(`It is larger than ${SHOWN_IMAGE_LIMITS.sourceBytes / 1024 / 1024} MiB.`);
+    // The open file must be the one inside the folder now: resolve the path again and compare
+    // device and inode, so a parent folder swapped before the open is refused too.
+    const again = await realpath(target).catch(() => refuse(outside));
+    if (!inRoots(again)) refuse(outside);
+    const named = await stat(again).catch(() => refuse(outside));
+    if (named.dev !== info.dev || named.ino !== info.ino) refuse(outside);
+    // Read at most one byte past the limit from the handle, so a file that grew is still refused.
     const buffer = Buffer.alloc(SHOWN_IMAGE_LIMITS.sourceBytes + 1);
     let length = 0;
     for (;;) {
