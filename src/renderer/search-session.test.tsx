@@ -8,7 +8,6 @@ import type {
 } from "../bridge/index.js";
 import { SearchPage, SearchResultsView } from "./search-page.js";
 import {
-  archivedNotice,
   initialSearchState,
   noProviderOverview,
   type SearchApi,
@@ -81,7 +80,6 @@ function fakeApi(overrides: Partial<SearchApi> = {}) {
         databaseEpoch: request.databaseEpoch,
         source: { ...message("m2"), project },
         conversation: true,
-        archived: false,
       }),
     ),
     summarizeSearch: vi.fn(async (request) => ({
@@ -213,16 +211,13 @@ describe("SearchSession", () => {
     expect(session.state.opening).toBe(false);
   });
 
-  it("opens conversations through the backend and explains archived ones in place", async () => {
+  it("opens conversations through the backend, and says why a chat archived since cannot open", async () => {
     const archived = fakeApi({
-      openSearchSource: vi.fn(async (request) => ({
-        revision: 1,
-        projectId: "p",
-        databaseEpoch: request.databaseEpoch,
-        source: { ...message("m2"), project },
-        conversation: true,
-        archived: true,
-      })),
+      openSearchSource: vi.fn(async () =>
+        Promise.reject(
+          new Error("Could not open the chat. It is archived; restore it in Settings, Archive."),
+        ),
+      ),
     });
     const { session, onOpen } = create(archived);
     await session.submit("parser");
@@ -231,7 +226,8 @@ describe("SearchSession", () => {
       expect.objectContaining({ sourceId: "m2" }),
     );
     expect(onOpen).not.toHaveBeenCalled();
-    expect(session.state.notice).toBe(archivedNotice);
+    expect(session.state.sourceError).toContain("restore it in Settings, Archive");
+    expect(session.state.notice).toBe("");
 
     const open = create();
     await open.session.submit("parser");
@@ -319,7 +315,7 @@ describe("SearchResultsView", () => {
         text: `It was fixed [1] and [9]. ${"More detail. ".repeat(50)}`,
         sources: [message("m2"), { ...message("x"), project: null }],
       },
-      notice: archivedNotice,
+      notice: "Search stopped.",
     });
     expect(markup).toContain("2 results");
     expect(markup).toContain("Conversation › app");
@@ -333,7 +329,7 @@ describe("SearchResultsView", () => {
     expect(markup).toContain("[9]");
     expect(markup).toContain('data-clamped="true"');
     expect(markup).toContain("More results");
-    expect(markup).toContain(archivedNotice);
+    expect(markup).toContain("Search stopped.");
     expect(markup).toContain("<mark>parser</mark>");
     expect(markup).not.toContain("overflow");
   });

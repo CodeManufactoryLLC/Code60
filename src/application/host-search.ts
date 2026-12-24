@@ -137,6 +137,7 @@ export class HostSearch {
           histories.push({
             runId: session.run.id,
             title: session.title,
+            archived: session.archived,
             events: session.chatEvents.map((entry) => ({ ...entry.event })),
           });
       }
@@ -227,13 +228,17 @@ export class HostSearch {
       const session = owner.state.conversations.sessions.find(
         (entry) => entry.run?.id === source.runId,
       );
+      // A result read before its chat was archived never opens it: Settings, Archive restores it.
+      if (session?.archived)
+        throw new Error(
+          "Could not open the chat. It is archived; restore it in Settings, Archive.",
+        );
       return {
         revision: this.ports.revision(),
         projectId: owner.id,
         databaseEpoch: request.databaseEpoch,
         source,
         conversation: !!session,
-        archived: session?.archived ?? false,
       };
     });
   }

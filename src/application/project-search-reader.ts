@@ -13,6 +13,7 @@ import {
   stateHome,
 } from "../core/index.js";
 import { ChatCheckpoints } from "./chat-checkpoints.js";
+import { savedArchived } from "./chat-saved.js";
 import { ChatStore } from "./chat-store.js";
 import { HISTORY_READ_LIMITS, mergeHistoryEvents, readHistoryFile } from "./history-files.js";
 import { type IndexedPaths, projectSearchEvidence } from "./search-evidence.js";
@@ -22,6 +23,8 @@ export interface SearchLiveHistory {
   runId: string;
   events: readonly RunEvent[];
   title?: string | undefined;
+  /** An archived chat: Search lists it nowhere, as other lists do not (REQ-016). */
+  archived?: boolean | undefined;
 }
 export type SearchEvidenceReader = (
   project: string,
@@ -181,6 +184,9 @@ export function projectEvidenceReader(
       issue("Saved project history could not be read");
     }
     const hidden = new Set<string>();
+    // The workers of archived chats leave Search with their chat, as Chat History hides them.
+    const archivedOwners = new Set<string>();
+    const archivedListed = new Set<string>();
     const exclusions = new Map<string, { from: number; to: number }[]>();
     const captured = live.get(project) ?? [];
     const chatStore = new ChatStore(projectChatRoot(database, project));
@@ -194,6 +200,15 @@ export function projectEvidenceReader(
         if (snapshot.errors.length) issue("Some saved conversations could not be read");
         for (const saved of snapshot.chats) {
           signal.throwIfAborted();
+          const current = captured.find((entry) => entry.runId === saved.runId);
+          // Archived items are listed only in Settings, Archive (REQ-016).
+          if (current?.archived ?? savedArchived(saved)) {
+            archivedOwners.add(`chat:${saved.runId}`);
+            for (const task of saved.tasks)
+              for (const entry of task.workers) archivedListed.add(entry.runId);
+            for (const id of saved.retiredWorkers ?? []) archivedListed.add(id);
+            continue;
+          }
           try {
             if (remaining <= 0) throw new Error("History limit reached");
             const directory = await chatStore.directory(saved.directoryId, true);
@@ -223,7 +238,6 @@ export function projectEvidenceReader(
               if (ranges.length)
                 exclusions.set(worker.id, [...(exclusions.get(worker.id) ?? []), ...ranges]);
             }
-            const current = captured.find((entry) => entry.runId === saved.runId);
             // Keep original event indexes; masking with status events prevents indexing rewound text.
             const events = mergeHistoryEvents(history.events, current?.events ?? []).map(
               (event, index): RunEvent =>
@@ -256,6 +270,13 @@ export function projectEvidenceReader(
     for (const record of workers) {
       signal.throwIfAborted();
       if (hidden.has(record.id)) continue;
+      // A record that names its owner is that owner's; one that names none, the chat that saved it.
+      if (
+        record.ownerAddress
+          ? archivedOwners.has(record.ownerAddress)
+          : archivedListed.has(record.id)
+      )
+        continue;
       try {
         const disk = await workerStores.get(record)?.readEvents(record.id);
         const current = captured.find((entry) => entry.runId === record.id);

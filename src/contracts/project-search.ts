@@ -111,6 +111,4 @@ export interface ProjectSearchOpened {
   databaseEpoch: number;
   source: ProjectSearchSource & { project: SearchProject };
   conversation: boolean;
-  /** Archived chats stay read-only and are never restored merely by opening a result. */
-  archived: boolean;
 }
