@@ -16,7 +16,7 @@ import {
 import { SessionStartTimeoutError } from "../src/core/kernel/sessions.js";
 import { createOrchestrator, type OrchestratorOptions } from "../src/core/orchestrator.js";
 import type { ProviderFallback } from "../src/core/run.js";
-import type { RunEvent } from "../src/core/types.js";
+import type { RunEvent, RunRecord } from "../src/core/types.js";
 import { FakeClock, FakeGit, FakeProcesses, flush, MemoryStore } from "./fakes.js";
 import { ProviderAgents, signInError, spawnError } from "./support/provider-agents.js";
 
@@ -392,5 +392,116 @@ describe("the change reviewer", () => {
       reviewChangeInOrder(agents, ["claude", "codex"], spec, input, new AbortController().signal),
     ).rejects.toThrow();
     expect(agents.attempts).toEqual(["claude"]);
+  });
+});
+
+describe("start failures that are not quota refusals", () => {
+  it.each([
+    "spawn claude-acp ENOENT",
+    "the agent exited with code 1",
+    "/bin/sh: claude-acp: command not found",
+    "the agent exited with signal SIGTERM",
+  ])("treats %j as a spawn failure, retried once", (text) => {
+    expect(startFailure(new AgentStartError(text, ""))).toBe("spawn");
+  });
+});
+
+describe("a start whose order holds only the failing provider", () => {
+  it("rethrows the provider's own error, not the all-failed error", async () => {
+    const original = signInError();
+    const attempt = vi.fn(async (_attempt: FallbackAttempt): Promise<never> => {
+      throw original;
+    });
+    const failed = startWithFallback({ first: "claude", order: () => ["claude"], attempt });
+    await expect(failed).rejects.toBe(original);
+    expect(attempt).toHaveBeenCalledTimes(1);
+  });
+
+  it("rethrows the retry's error after a spawn failure is tried twice", async () => {
+    const second = spawnError("exited with code 1");
+    const attempt = vi
+      .fn(async (_attempt: FallbackAttempt): Promise<never> => {
+        throw second;
+      })
+      .mockRejectedValueOnce(spawnError());
+    const failed = startWithFallback({ first: "claude", order: () => ["claude"], attempt });
+    await expect(failed).rejects.toBe(second);
+    await expect(failed).rejects.not.toBeInstanceOf(AllProvidersFailedError);
+    expect(attempt).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a handoff to a fresh session after a restore failed", () => {
+  const record = (): RunRecord => ({
+    id: "run-1",
+    agent: "claude",
+    status: "interrupted",
+    firstPrompt: "Add a feature",
+    turns: 1,
+    base: null,
+    branch: null,
+    worktree: "/chat",
+    ownerPid: 50,
+    startedAt: "2026-01-01T00:00:00.000Z",
+    reason: "the owning process is gone",
+  });
+
+  async function recovered(agents: ProviderAgents, fallback: ProviderFallback) {
+    const store = new MemoryStore();
+    const saved = record();
+    await store.save(saved);
+    const orch = await createOrchestrator(
+      {
+        agents,
+        git: new FakeGit(),
+        store,
+        clock: new FakeClock(),
+        processes: new FakeProcesses(),
+        ownerPid: 500,
+      },
+      {
+        mode: "interactive",
+        agents: [{ name: "claude", config: { command: COMMANDS.claude as [string] } }],
+        recovery: saved,
+        base: "",
+        repoDir: "/chat",
+        worktreeRoot: "/unused",
+        turnTimeoutMs: TURN_TIMEOUT_MS,
+        maxParallel: 1,
+        policy: DEFAULT_PERMISSIONS,
+        providerFallback: fallback,
+      },
+    );
+    return { orch, run: () => orch.runs()[0] };
+  }
+
+  it("keeps a worker on its provider: the start failure ends the handoff as before", async () => {
+    const agents = new ProviderAgents().plan("claude", signInError());
+    const fallback = { ...fallbackOver(["claude", "codex"]), firstStartOnly: true };
+    const { orch, run } = await recovered(agents, fallback);
+    await expect(orch.handoff("run-1", "Summary", "Continue", "Fresh session")).rejects.toThrow(
+      "could not start a fresh agent session: Authentication required",
+    );
+    expect(agents.attempts).toEqual(["claude"]);
+    expect(run()?.agent).toBe("claude");
+    expect(fallback.adopted).not.toHaveBeenCalled();
+  });
+
+  it("moves a chat to the next provider, since a handoff is a turn start", async () => {
+    const agents = new ProviderAgents().plan("claude", signInError());
+    const fallback = fallbackOver(["claude", "codex"]);
+    const { orch, run } = await recovered(agents, fallback);
+    await orch.handoff("run-1", "Summary", "Continue", "Fresh session");
+    await vi.waitFor(() => expect(run()?.status).toBe("idle"));
+    expect(agents.attempts).toEqual(["claude", "codex"]);
+    expect(run()?.agent).toBe("codex");
+    expect(fallback.adopted).toHaveBeenCalledWith("claude", "codex", "run-1");
+    expect(agents.sessions.at(-1)?.prompts.at(-1)).toContain("Continue");
+  });
+
+  it("marks only the worker role as first-start-only", () => {
+    const source = { enabled: () => [], config: () => undefined, selections: () => [] };
+    expect(providerFallback(source, "worker").firstStartOnly).toBe(true);
+    expect(providerFallback(source, "orchestrator").firstStartOnly).toBeUndefined();
   });
 });

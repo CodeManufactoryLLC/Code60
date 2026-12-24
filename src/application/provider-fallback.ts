@@ -16,7 +16,8 @@ const known = new Set(PROVIDERS.map(({ id }) => id));
 /**
  * The saved provider order as a run's fallback. Only verified, catalogued providers with a
  * configured command are offered, so a disconnected or unverified provider is skipped. A fallback
- * start uses the target provider's own `role` defaults, as a manual switch does.
+ * start uses the target provider's own `role` defaults, as a manual switch does. Workers
+ * (`role` "worker") fall back only at their first session start.
  */
 export function providerFallback(
   source: ProviderFallbackSource,
@@ -37,6 +38,8 @@ export function providerFallback(
       return { command: found, ...(initialSettings?.length ? { initialSettings } : {}) };
     },
     displayName: providerDisplayName,
+    // A worker falls back only when it first starts; once it has run it keeps its provider.
+    ...(role === "worker" ? { firstStartOnly: true } : {}),
     ...(adopted ? { adopted } : {}),
   };
 }

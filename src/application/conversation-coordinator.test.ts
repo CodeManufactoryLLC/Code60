@@ -172,6 +172,18 @@ function ended() {
 afterEach(() => vi.useRealTimers());
 
 describe("conversation coordination", () => {
+  it("records the provider a new worker fell back to, and ignores a worker it does not know", () => {
+    const h = harness();
+    expect(h.coordinator.workers.get("worker")?.provider).toBe("claude");
+    h.coordinator.providerChanged("worker", "codex");
+    expect(h.coordinator.workers.get("worker")).toMatchObject({
+      provider: "codex",
+      directory: "/project",
+      generation: h.session.chatGeneration,
+    });
+    h.coordinator.providerChanged("missing", "droid");
+    expect(h.coordinator.workers.has("missing")).toBe(false);
+  });
   it("revokes discarded worker authority and deliveries without disturbing another conversation", () => {
     const h = harness();
     h.end();

@@ -178,6 +178,12 @@ export interface ProviderFallback {
   displayName(provider: string): string;
   /** Told after run `runId` moved from `from` to `to`, so its owner saves the new provider. */
   adopted?(from: string, to: string, runId: string): void | Promise<void>;
+  /**
+   * Set for workers: only the run's first session start falls back. A worker's later fresh
+   * session (a handoff after a failed restore) stays on its provider, so a worker that has run
+   * never changes provider.
+   */
+  firstStartOnly?: boolean;
 }
 
 /** One advertised session option value, identified by the harness's own option ID. */
@@ -609,6 +615,7 @@ export class Run {
         session = await this.openFresh(
           (spec, timeout) => this.openRecovery(spec, undefined, undefined, timeout),
           this.startAbort.signal,
+          false,
         );
       } catch (error) {
         this.log("recovery.end", "failed");
@@ -1473,9 +1480,11 @@ export class Run {
   private async openFresh(
     opener: (spec: AgentSpec, startTimeoutMs?: number) => Promise<AgentSession>,
     signal: AbortSignal,
+    /** True for the run's first session start; false for a handoff's fresh session. */
+    firstStart = true,
   ): Promise<AgentSession> {
     const fallback = this.settings.providerFallback;
-    if (!fallback) return opener(this.spec());
+    if (!fallback || (fallback.firstStartOnly && !firstStart)) return opener(this.spec());
     const from = this.record.agent;
     const started = await startWithFallback({
       first: from,
