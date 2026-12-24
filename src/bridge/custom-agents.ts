@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { parseValue, SCHEDULE_LIMITS } from "../contracts/index.js";
+import { assistantHandleSchema, parseValue, SCHEDULE_LIMITS } from "../contracts/index.js";
 
 z.config({ jitless: true });
 const fields = {
@@ -22,6 +22,8 @@ export const customAgentSchema = z.strictObject({
   archived: z.boolean(),
   /** The campaign it belongs to; absent for one that works across projects. */
   campaign: z.string().uuid().optional(),
+  /** Randomly generated origami handle using non-animal shapes; absent in older records. */
+  handle: assistantHandleSchema.optional(),
 });
 /** What a new assistant looks after, and how often it checks (REQ-8.1). */
 const goalSchema = z.strictObject({

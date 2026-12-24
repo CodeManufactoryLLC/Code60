@@ -36,12 +36,15 @@ import type { NavigationActions } from "./navigation-actions.js";
 import { pathLabel } from "./path-label.js";
 
 /**
- * Project chats and subagent workers with a handle display their origami animal icon
- * (replacing the provider mark for project chats) with the handle name as a hover tooltip.
- * Relay and Custom Assistant rows continue to carry their provider mark.
+ * Project chats, subagent workers, and Custom Assistants with a handle display their origami
+ * icon (replacing the provider mark for project chats and Custom Assistants) with the handle
+ * name as a hover tooltip. Relay continues to carry its provider mark.
  */
 function historyLogoProps(item: ChatHistoryItem) {
-  if ((item.kind === "project-chat" || item.kind === "worker") && item.handle) {
+  if (
+    (item.kind === "project-chat" || item.kind === "worker" || item.kind === "custom-agent") &&
+    item.handle
+  ) {
     return handleIconPartProps(item.handle);
   }
   return agentLogoPartProps(item.kind === "worker" ? undefined : item.agent);

@@ -445,12 +445,42 @@ describe("Carbon chat history", () => {
       "HistoryPanelItem",
     );
 
-    // Relay and Custom Assistants keep provider logos and no handle tooltips.
+    // Relay keeps its provider logo and no handle tooltip; Custom Assistants without a handle also keep provider logos.
     expect(items.get("relay-1")?.["data-agent"]).toBe("claude");
     expect(items.get("relay-1")).not.toHaveProperty("data-handle-icon");
     expect(items.get("relay-1")).not.toHaveProperty("data-tooltip");
     expect(items.get("custom-run-1")?.["data-agent"]).toBe("claude");
     expect(items.get("custom-run-1")).not.toHaveProperty("data-handle-icon");
+
+    // Custom Assistants with a handle replace their provider logo with their non-animal origami icon and tooltip.
+    const assistantHandle = {
+      name: "nimble-paper-plane",
+      shape: "paper-plane",
+      color: "blue",
+    } as const;
+    const withAssistantHandle = buildChatHistorySections({
+      chats: chats.map((chat, index) =>
+        index === 0 ? ({ ...chat, run: relayRun } as unknown as OrchestrationChat) : chat,
+      ),
+      runs,
+      loadedProjects: [projectA],
+      customAgents: customAgents.map((agent) =>
+        agent.id === "agent-1" ? { ...agent, handle: assistantHandle } : agent,
+      ),
+      selectedId: "relay-1",
+      chatOpen: true,
+      database: "default",
+      pending: false,
+    });
+    hookState.index = 0;
+    const assistantItems = historyItems(
+      CarbonChatHistory({ ...props, sections: withAssistantHandle }) as ReactNode,
+      "HistoryPanelItem",
+    );
+    expect(assistantItems.get("custom-run-1")).not.toHaveProperty("data-agent");
+    expect(assistantItems.get("custom-run-1")?.["data-handle-icon"]).toBe("");
+    expect(assistantItems.get("custom-run-1")?.["data-tooltip"]).toBe("nimble-paper-plane");
+    expect(String(assistantItems.get("custom-run-1")?.name)).not.toContain("nimble-paper-plane");
 
     // Project chat replaces provider logo with handle icon and exposes handle only via tooltip.
     expect(items.get("chat-1")).not.toHaveProperty("data-agent");

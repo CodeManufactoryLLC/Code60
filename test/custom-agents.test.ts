@@ -325,6 +325,7 @@ it.each(["corrupt-state", "missing-workspace"])(
       name: agent.name,
       archived: false,
       revision: 1,
+      handle: agent.handle,
     });
     expect(agents.sessions).toHaveLength(count);
     expect(await readFile(state)).toEqual(

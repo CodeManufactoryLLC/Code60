@@ -1,5 +1,6 @@
 import type {
   AgentHandle,
+  AssistantHandle,
   CustomAgentSummary,
   DesktopRun,
   OpenProject,
@@ -29,8 +30,8 @@ export interface ChatHistoryItem {
   assistant?: AssistantRef | undefined;
   /** Provider that runs this conversation, from its own run snapshot; absent before one starts. */
   agent?: string | undefined;
-  /** Randomly generated origami handle for project chats and workers; absent for Relay and Custom Assistants. */
-  handle?: AgentHandle | undefined;
+  /** Randomly generated origami handle for project chats, workers, and custom assistants; absent for Relay. */
+  handle?: AgentHandle | AssistantHandle | undefined;
   /** The run is starting or taking a turn; a run waiting on an approval is not working. */
   working: boolean;
   unread: number;
@@ -177,6 +178,7 @@ export function buildChatHistorySections({
     disabled: pending,
     canManage: false,
     assistant: ref(agent),
+    ...(agent.handle ? { handle: agent.handle } : {}),
     working: false,
     unread: 0,
     approvals: 0,
@@ -192,7 +194,15 @@ export function buildChatHistorySections({
         const entries = conversations([chat], agentRuns, selectedId);
         for (const entry of entries) {
           const item = toItem(entry, "custom-agent", "Custom Assistants");
-          items.push(item.kind === "worker" ? item : { ...item, assistant: ref(agent) });
+          items.push(
+            item.kind === "worker"
+              ? item
+              : {
+                  ...item,
+                  assistant: ref(agent),
+                  ...(agent.handle ? { handle: agent.handle } : {}),
+                },
+          );
         }
       } else {
         items.push(agentRow(agent, "Custom Assistants"));
