@@ -4,6 +4,39 @@ import { chromium } from "@playwright/test";
 /** Sizes Windows asks for: tray and title bar (16 to 32), taskbar and lists (48, 64), large views (256). */
 const ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 256];
 
+/** The macOS menu bar icon: an 18 pt square with the digits about 16 pt wide, like the old icon. */
+const TRAY = 18;
+const TRAY_DIGITS = 16;
+
+/**
+ * The menu bar icon as a macOS template image at one scale, as PNG bytes: the digits alone in
+ * black on transparent, which macOS recolors for light and dark menu bars.
+ */
+async function renderTemplate(browser, digits, scale) {
+  const page = await browser.newPage({
+    viewport: { width: TRAY, height: TRAY },
+    deviceScaleFactor: scale,
+  });
+  try {
+    await page.setContent(`<style>body{margin:0}svg{display:block}</style>${digits}`);
+    await page.locator("svg").evaluate(
+      (svg, { size, width }) => {
+        const box = svg.getBBox();
+        const side = (box.width * size) / width;
+        const x = box.x - (side - box.width) / 2;
+        const y = box.y + box.height / 2 - side / 2;
+        svg.setAttribute("viewBox", `${x} ${y} ${side} ${side}`);
+        svg.setAttribute("width", String(size));
+        svg.setAttribute("height", String(size));
+      },
+      { size: TRAY, width: TRAY_DIGITS },
+    );
+    return await page.screenshot({ omitBackground: true });
+  } finally {
+    await page.close();
+  }
+}
+
 /** The application icon drawn at one size, as PNG bytes. */
 async function render(browser, source, size) {
   const page = await browser.newPage({
@@ -80,8 +113,9 @@ function squirclePath(left, top, size, exponent = 5, steps = 256) {
 // a soft highlight along the top edge, digits shaded from white to light gray, a
 // soft shadow under the digits and another under the tile.
 const drawing = await readFile(new URL("../media/brand/code60.svg", import.meta.url), "utf8");
+const blackBackground = /<rect [^>]*fill="#000000"[^>]*\/>/;
 const raisedDrawing = [
-  [/<rect [^>]*fill="#000000"[^>]*\/>/, ""],
+  [blackBackground, ""],
   [/<svg /, `<svg x="${MARGIN}" y="${MARGIN}" width="${TILE}" height="${TILE}" `],
   [/<g fill="#FFFFFF"/, '<g fill="url(#digits)"'],
 ].reduce((text, [pattern, replacement]) => replaceOnce(text, pattern, replacement), drawing);
@@ -125,13 +159,23 @@ const appIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CANVAS} 
   </g>
 </svg>
 `;
+const flatDigits = replaceOnce(
+  replaceOnce(drawing, blackBackground, ""),
+  /<g fill="#FFFFFF"/,
+  '<g fill="#000000"',
+);
 const source = `data:image/svg+xml;base64,${Buffer.from(appIcon).toString("base64")}`;
 const browser = await chromium.launch({ headless: true });
 try {
   const [desktop, ...windows] = await Promise.all(
     [1024, ...ICO_SIZES].map((size) => render(browser, source, size)),
   );
+  const [tray, tray2x] = await Promise.all(
+    [1, 2].map((scale) => renderTemplate(browser, flatDigits, scale)),
+  );
   await Promise.all([
+    writeFile(new URL("../packaging/trayTemplate.png", import.meta.url), tray),
+    writeFile(new URL("../packaging/trayTemplate@2x.png", import.meta.url), tray2x),
     writeFile(new URL("../packaging/icon.png", import.meta.url), desktop.png),
     writeFile(new URL("../packaging/icon.ico", import.meta.url), icoFile(windows)),
     writeFile(new URL("../src/renderer/favicon.svg", import.meta.url), appIcon),

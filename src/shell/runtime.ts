@@ -10,6 +10,8 @@ export interface BackendRuntime {
   cwd: string;
   /** The application icon. */
   icon: string;
+  /** The menu bar (tray) icon. */
+  trayIcon: string;
 }
 
 export interface RuntimeInputs {
@@ -24,6 +26,8 @@ export interface RuntimeInputs {
   nodeExecutable?: string;
   /** File name of the application icon on this operating system. */
   iconFile?: string;
+  /** File name of the menu bar (tray) icon on this operating system; the application icon by default. */
+  trayIconFile?: string;
 }
 
 /** Asks the Code60 that is already running to quit: `Code60 --quit`. */
@@ -45,6 +49,7 @@ export function quitRequested(argv: readonly string[]): boolean {
 export function resolveBackendRuntime(inputs: RuntimeInputs): BackendRuntime {
   const executable = inputs.nodeExecutable ?? "node";
   const icon = inputs.iconFile ?? "icon.png";
+  const trayIcon = inputs.trayIconFile ?? icon;
   if (inputs.packaged) {
     const backend = join(inputs.resourcesPath, "backend");
     return {
@@ -52,6 +57,7 @@ export function resolveBackendRuntime(inputs: RuntimeInputs): BackendRuntime {
       entry: join(backend, "dist", "gateway", "main.js"),
       cwd: backend,
       icon: join(inputs.resourcesPath, icon),
+      trayIcon: join(inputs.resourcesPath, trayIcon),
     };
   }
   const node = inputs.env.CODE60_SHELL_NODE;
@@ -62,6 +68,7 @@ export function resolveBackendRuntime(inputs: RuntimeInputs): BackendRuntime {
     entry: join(inputs.sourceRoot, "dist", "gateway", "main.js"),
     cwd: inputs.sourceRoot,
     icon: join(inputs.sourceRoot, "packaging", icon),
+    trayIcon: join(inputs.sourceRoot, "packaging", trayIcon),
   };
 }
 

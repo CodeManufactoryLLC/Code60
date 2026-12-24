@@ -89,6 +89,7 @@ describe("backend runtime", () => {
       entry: join(resources, "backend", "dist", "gateway", "main.js"),
       cwd: join(resources, "backend"),
       icon: join(resources, "icon.png"),
+      trayIcon: join(resources, "icon.png"),
     });
   });
 
@@ -101,6 +102,7 @@ describe("backend runtime", () => {
       entry: join("/work/code60", "dist", "gateway", "main.js"),
       cwd: "/work/code60",
       icon: join("/work/code60", "packaging", "icon.png"),
+      trayIcon: join("/work/code60", "packaging", "icon.png"),
     });
     for (const env of [
       {},
@@ -121,6 +123,23 @@ describe("backend runtime", () => {
     });
     expect(runtime.node).toBe(join("resources", "node", "bin", "node.exe"));
     expect(runtime.icon).toBe(join("resources", "icon.ico"));
+    expect(runtime.trayIcon).toBe(join("resources", "icon.ico"));
+  });
+
+  it("finds a separate menu bar icon when told one", () => {
+    const inputs = {
+      resourcesPath: "resources",
+      sourceRoot: "/work/code60",
+      trayIconFile: "trayTemplate.png",
+    };
+    const env = { CODE60_SHELL_NODE: "/opt/node/bin/node" };
+    expect(resolveBackendRuntime({ ...inputs, packaged: true, env })).toMatchObject({
+      icon: join("resources", "icon.png"),
+      trayIcon: join("resources", "trayTemplate.png"),
+    });
+    expect(resolveBackendRuntime({ ...inputs, packaged: false, env }).trayIcon).toBe(
+      join("/work/code60", "packaging", "trayTemplate.png"),
+    );
   });
 
   it("recognises a request to quit only among a command line's arguments", () => {

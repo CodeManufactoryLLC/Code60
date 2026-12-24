@@ -155,7 +155,13 @@ describe("desktop package", () => {
     // into tar.extract(), which tar 8 no longer returns as a Node stream.
     expect(config.npmRebuild).toBe(false);
     expect(config.electronVersion).toBe(manifest.devDependencies.electron);
-    expect(config.extraResources.map((entry) => entry.to)).toEqual(["node", "icon.png"]);
+    // macOS also gets the menu bar template image at 1x and 2x.
+    expect(config.extraResources.map((entry) => entry.to)).toEqual([
+      "node",
+      "icon.png",
+      "trayTemplate.png",
+      "trayTemplate@2x.png",
+    ]);
     expect(typeof config.afterPack).toBe("function");
     // The packaging tool's own signing is skipped; the ad-hoc signature is applied with codesign
     // in afterSign, because the tool's signing library exhausts file handles on the backend tree.
@@ -171,6 +177,7 @@ describe("desktop package", () => {
       electronVersion: manifest.devDependencies.electron,
     });
     expect(linux.linux.target).toEqual(["AppImage", "deb"]);
+    expect(linux.extraResources.map((entry) => entry.to)).toEqual(["node", "icon.png"]);
     // Each section names formats only when it is the one being built: the tool rejects the others.
     expect(linux.mac.target).toBeUndefined();
     expect(config.mac.target).toEqual(["dmg", "zip"]);

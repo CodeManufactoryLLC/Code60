@@ -135,6 +135,13 @@ export function builderConfiguration({
     extraResources: [
       { from: join(stage, "node"), to: "node" },
       { from: join(repository, "packaging", "icon.png"), to: "icon.png" },
+      // The menu bar template image, at 1x and 2x; the names must keep their "Template" suffix.
+      ...(os === "darwin"
+        ? ["trayTemplate.png", "trayTemplate@2x.png"].map((name) => ({
+            from: join(repository, "packaging", name),
+            to: name,
+          }))
+        : []),
       ...(os === "win32"
         ? [{ from: join(repository, "packaging", "icon.ico"), to: "icon.ico" }]
         : []),

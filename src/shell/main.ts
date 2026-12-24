@@ -66,6 +66,7 @@ startDevTelemetry({
   probes: true,
 });
 const windows = hostPlatform().os === "win32";
+const macOS = hostPlatform().os === "darwin";
 const runtime = resolveBackendRuntime({
   packaged: app.isPackaged,
   resourcesPath: process.resourcesPath,
@@ -75,6 +76,9 @@ const runtime = resolveBackendRuntime({
   nodeExecutable: windows ? "node.exe" : "node",
   // Windows picks the size it needs for the tray, the taskbar and the window from one icon file.
   iconFile: windows ? "icon.ico" : "icon.png",
+  // A template image: the "Template" suffix makes macOS recolor it for light and dark menu bars,
+  // and Electron loads trayTemplate@2x.png beside it on Retina displays.
+  ...(macOS ? { trayIconFile: "trayTemplate.png" } : {}),
 });
 /** Always drains the backend's output pipes; dev telemetry also keeps stderr for the contributor's agent. */
 async function readBackendOutput(starting: ReturnType<typeof spawnOwnedProcess>) {
@@ -547,8 +551,9 @@ else {
       permissionGranted(appOrigin(), origin, permission),
     );
     try {
-      const icon = nativeImage.createFromPath(runtime.icon);
-      const image = windows ? icon : icon.resize({ width: 18, height: 18 });
+      const icon = nativeImage.createFromPath(runtime.trayIcon);
+      // The macOS template is already drawn at menu bar size; Linux scales the application icon.
+      const image = windows || macOS ? icon : icon.resize({ width: 18, height: 18 });
       tray = new Tray(image);
       tray.setToolTip("Code60");
       tray.on("click", showWindow);
