@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectSearchOpened } from "../bridge/index.js";
 import { loadedProjects, recentProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
+import { useOpenRestored } from "./archive-open.js";
+import { ArchivePage } from "./archive-page.js";
 import { autoApprovalSaver, githubAutoApprovalSaver } from "./auto-approve-settings.js";
 import { Surface as Card } from "./carbon/surfaces.js";
 import { chatDraftKey, prefillChatDraft } from "./chat-draft.js";
@@ -90,6 +92,7 @@ export function AppPages(props: AppPagesProps) {
     accept,
   } = props;
   const snapshot = state?.snapshot;
+  const openRestored = useOpenRestored({ api, snapshot, navigation, notify });
   // Opens a chat as the chat history does, for the Projects page's Chats tab.
   const openConversation = useOpenChat();
   const titleNavigation = useMemo(
@@ -372,6 +375,15 @@ export function AppPages(props: AppPagesProps) {
         )}
         <SettingsPage
           section={settingsSection}
+          archive={
+            <ArchivePage
+              api={api}
+              active={!splash && tabs.active === "settings" && settingsSection === "archive"}
+              databaseEpoch={snapshot?.databaseEpoch}
+              notify={notify}
+              onOpen={openRestored}
+            />
+          }
           memory={
             <MemoryPage
               api={api}

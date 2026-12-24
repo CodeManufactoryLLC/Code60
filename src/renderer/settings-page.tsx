@@ -17,6 +17,7 @@ import { TextSettings } from "./text-settings.js";
 import type { TextStyles } from "./typography.js";
 export function SettingsPage({
   section,
+  archive,
   updates,
   versions,
   memory,
@@ -45,6 +46,8 @@ export function SettingsPage({
   onCharts,
 }: {
   section: SettingsSectionId | null;
+  /** Settings, Archive; absent where the page is not built, such as in previews. */
+  archive?: ReactNode;
   updates: ReactNode;
   versions: Versions | undefined;
   memory?: ReactNode;
@@ -91,6 +94,7 @@ export function SettingsPage({
       hidden={section === null}
     >
       {settingsPanel("memory", memory)}
+      {settingsPanel("archive", archive)}
       {settingsPanel(
         "appearance",
         <section className="settings-section" aria-labelledby={`${id}-appearance`}>

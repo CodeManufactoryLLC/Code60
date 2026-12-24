@@ -19,6 +19,7 @@ export const hubPages = {
   settings: [
     "about",
     "appearance",
+    "archive",
     "auto-approve",
     "polling-settings",
     "vector-search",

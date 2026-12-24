@@ -417,6 +417,15 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "One application-wide text of at most 8,000 characters. Sent at the start of each turn to Relay, Custom Assistants, project chats and their workers, and Scheduled Jobs. A change applies from the next turn of live and future sessions. The rules do not show in transcripts. The headless CLI and one-turn helpers such as chat titles do not receive the rules.",
   ),
   feature(
+    "archive",
+    "Archive",
+    "Find, restore or delete every archived chat, campaign and Custom Assistant, from every project, in one list.",
+    "Settings → Archive",
+    "none",
+    "human-only",
+    "Newest archived first; items archived before archive times were kept come last. Filter by project (items of no project stay listed) and search by name. Restore keeps the page open and shows a toast with Open. An item of an archived campaign is restored only with its campaign, after a confirmation. An item whose project folder is missing stays archived. Delete asks first and cannot be undone: it removes the item's records and local files, its campaign workspace folder, its workers' worktrees and local code60/ branches, and a campaign's own chats and assistants. Nothing on GitHub is touched. What could not be removed is listed. This is the only place that restores or deletes archived items; other lists hide them. Agents have no archive tools. Chats and campaigns need a database; assistants do not.",
+  ),
+  feature(
     "message-envelopes",
     "What was sent to an agent",
     "See who sent each prompt, the parts Code60 built it from, and the exact text the agent received.",
@@ -782,6 +791,7 @@ export const PAGE_CAPABILITIES = {
 export const SETTINGS_CAPABILITIES = {
   memory: "memory",
   appearance: "settings",
+  archive: "archive",
   "auto-approve": "orchestration-permissions",
   "keyboard-shortcuts": "settings",
   "table-defaults": "settings",
@@ -932,6 +942,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "commands",
       "prompts",
       "global-rules",
+      "archive",
       "model-settings",
       "memory",
       "continuity",
