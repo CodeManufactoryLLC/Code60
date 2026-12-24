@@ -1,7 +1,9 @@
 import { expect, it, vi } from "vitest";
-import type { DesktopRun, OrchestrationChat } from "../bridge/index.js";
+import type { CustomAgentSummary, DesktopRun, OrchestrationChat } from "../bridge/index.js";
 import { type ChatTabs, updateChatTabs } from "./chat-tabs.js";
+import { handleIconUrl, workOwnerIconUrl } from "./handle-icon.js";
 import {
+  chatIconUrls,
   chatMode,
   chatViewAction,
   chatViewsHost,
@@ -59,11 +61,36 @@ it("names each open chat tab, and a chat it cannot name is just Chat", () => {
     { id: "b", kept: false, label: "Chat" },
   ]);
   expect(
-    stripChats(tabs, [{ id: "a", label: "Plan", role: "orchestrator" }], new Set(["a"])),
+    stripChats(
+      tabs,
+      [{ id: "a", label: "Plan", role: "orchestrator" }],
+      new Set(["a"]),
+      new Map([["a", "/icons/fox-blue.svg"]]),
+    ),
   ).toEqual([
-    { id: "a", kept: true, label: "Plan", working: true },
+    { id: "a", kept: true, label: "Plan", working: true, iconUrl: "/icons/fox-blue.svg" },
     { id: "b", kept: false, label: "Chat", working: false },
   ]);
+});
+
+it("resolves origami figures for agent chats and the flag for a campaign Work Owner", () => {
+  const fox = { animal: "fox", color: "blue", name: "Blue Fox" } as const;
+  const swan = { animal: "swan", color: "pink", name: "Pink Swan" } as const;
+  const star = { shape: "ninja-star", color: "green", name: "Green Ninja Star" } as const;
+  const chats = [
+    { kind: "project", run: { id: "owner-1" }, campaign: { id: "c-1" } },
+    { kind: "project", run: { id: "proj-1" }, handle: fox },
+    { kind: "relay", conversationId: "asst-chat", customAgentId: "asst-1" },
+    { kind: "relay", conversationId: "relay-1" },
+  ] as unknown as OrchestrationChat[];
+  const runs = [{ record: { id: "worker-1", handle: swan } }] as unknown as DesktopRun[];
+  const customAgents = [{ id: "asst-1", handle: star }] as unknown as CustomAgentSummary[];
+  const icons = chatIconUrls(chats, runs, customAgents);
+  expect(icons.get("owner-1")).toBe(workOwnerIconUrl);
+  expect(icons.get("proj-1")).toBe(handleIconUrl(fox));
+  expect(icons.get("asst-chat")).toBe(handleIconUrl(star));
+  expect(icons.get("worker-1")).toBe(handleIconUrl(swan));
+  expect(icons.has("relay-1")).toBe(false);
 });
 
 it("marks chats and runs whose status is running or queued as working", () => {

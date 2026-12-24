@@ -1,4 +1,5 @@
 import { createRoot } from "react-dom/client";
+import { watchWorkingDiamonds } from "./agent-activity.js";
 import { BrowserApp } from "./browser-app.js";
 import { rendererTelemetry } from "./dev-telemetry.js";
 import { watchTitleBarArea } from "./title-bar-area.js";
@@ -31,5 +32,6 @@ import "./carbon/ask.scss";
 
 document.documentElement.classList.add("carbon-app");
 watchTitleBarArea(window, document.documentElement.style);
+watchWorkingDiamonds(document);
 const root = document.getElementById("root");
 if (root) createRoot(root, rendererTelemetry.reactRootOptions()).render(<BrowserApp />);

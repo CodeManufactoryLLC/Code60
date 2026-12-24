@@ -70,23 +70,38 @@ function navigation(
 }
 
 describe("database connection navigation", () => {
-  it("has no navigation column: Projects, Search and Settings open from header icons", () => {
+  it("renders the activity bar with Relay (Code60 logo), Projects, Search at top and Workspace above Settings at bottom, keeping Commands in the header", () => {
     const html = navigation(null);
     expect(html).not.toContain("data-sidebar-item");
     expect(html).not.toContain('role="tablist"');
-    expect(html).not.toContain("<nav");
     expect(html).not.toContain("product navigation");
     expect(html).not.toContain('id="tab-chat"');
     expect(html).not.toContain('id="tab-system"');
     // Home, Scheduled Jobs, Custom Assistants (managed in the Chats history) and the pages
-    // Settings lists have no header icons of their own.
+    // Settings lists have no activity bar or header icons of their own.
     for (const id of ["home", "inbox", "automations", "custom-agents", ...hubPages.settings])
       expect(html).not.toContain(`id="tab-${id}"`);
-    const utilities = html.split('class="product-utilities"')[1] ?? "";
-    const labels = [...utilities.matchAll(/<button[^>]*aria-label="([^"]+)"/g)].map(
+    const header = html.split("</header>")[0] ?? "";
+    const utilities = header.split('class="product-utilities"')[1] ?? "";
+    const headerLabels = [...utilities.matchAll(/<button[^>]*aria-label="([^"]+)"/g)].map(
       (match) => match[1],
     );
-    expect(labels).toEqual(["Projects", "Search", "Commands", "Workspace", "Settings"]);
+    expect(headerLabels).toEqual(["Commands"]);
+    const bar = html.match(/<nav[^>]*id="activity-bar"[\s\S]*?<\/nav>/)?.[0] ?? "";
+    expect(bar).toContain('aria-label="Activity bar"');
+    const top = bar.match(/<div class="product-activity-bar-top">[\s\S]*?<\/div>/)?.[0] ?? "";
+    const bottom = bar.match(/<div class="product-activity-bar-bottom">[\s\S]*?<\/div>/)?.[0] ?? "";
+    expect([...top.matchAll(/data-activity-item="([^"]+)"/g)].map((m) => m[1])).toEqual([
+      "relay",
+      "projects",
+      "search",
+    ]);
+    expect(top).toContain('class="activity-bar-logo"');
+    // From bottom: Settings at the very bottom, Workspace directly above it.
+    expect([...bottom.matchAll(/data-activity-item="([^"]+)"/g)].map((m) => m[1])).toEqual([
+      "workspace",
+      "settings",
+    ]);
     const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
     expect(new Set(ids).size).toBe(ids.length);
   });
@@ -287,10 +302,14 @@ describe("database connection navigation", () => {
     expect(cleared).not.toContain("<kbd");
     expect(cleared).toContain('title="Commands"');
   });
-  it("offers Ask in the header with its shortcut, expanded while the drawer is open", () => {
-    expect(headerWithKeymap("mac")).not.toContain('aria-label="Ask"');
+  it("offers Relay in the activity bar with its shortcut, expanded while the drawer is open", () => {
+    const withoutAsk = headerWithKeymap("mac");
+    expect(withoutAsk).toContain('data-activity-item="relay"');
+    expect(withoutAsk).not.toContain('aria-controls="ask-drawer"');
     const closed = headerWithKeymap("mac", emptyUserKeymap, { open: false, onToggle: () => {} });
-    expect(closed).toMatch(/aria-expanded="false"[^>]*title="Ask \(⌘K\)"[^>]*aria-label="Ask"/);
+    expect(closed).toMatch(
+      /data-activity-item="relay"[^>]*aria-expanded="false"[^>]*title="Relay \(⌘K\)"[^>]*aria-label="Ask"/,
+    );
     expect(closed).not.toContain("<kbd");
     expect(closed).not.toContain('aria-controls="ask-drawer"');
     const open = headerWithKeymap("mac", emptyUserKeymap, { open: true, onToggle: () => {} });

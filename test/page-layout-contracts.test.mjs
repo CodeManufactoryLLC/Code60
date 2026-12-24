@@ -374,3 +374,9 @@ it("caps every page but the full-width ones at the standard content width", () =
   ])
     expect(app).toContain(part);
 });
+
+it("keeps live working diamonds and pulse bars animating inside the left sidebar", () => {
+  const nav = sheet("navigation");
+  expect(nav).not.toMatch(/\.app-sidebar \*::before[^{]*\{[^}]*animation:\s*none\s*!important/);
+  expect(nav).toContain(".app-sidebar :not(.agent-working-slot[data-working])::before");
+});

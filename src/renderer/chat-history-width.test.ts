@@ -159,5 +159,21 @@ describe("chat history resize handlers", () => {
         parentElement: null,
       }),
     ).toEqual({ left: 0, width: 256, available: undefined });
+    // Inside the left app sidebar, measure available space from the workspace, not the sidebar wrapper.
+    expect(
+      chatHistoryRailBox({
+        getBoundingClientRect: () => ({ left: 48, width: 320 }),
+        parentElement: { getBoundingClientRect: () => ({ width: 320 }) },
+        closest: (selector: string) =>
+          selector === ".app-sidebar"
+            ? {
+                getBoundingClientRect: () => ({ left: 48, width: 320 }),
+                parentElement: {
+                  getBoundingClientRect: () => ({ left: 0, right: 1440, width: 1440 }),
+                },
+              }
+            : null,
+      }),
+    ).toEqual({ left: 48, width: 320, available: 1392 });
   });
 });

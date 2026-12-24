@@ -43,6 +43,7 @@ import { projectChatIdentity } from "./session-panel.js";
 import { shownPage } from "./tabs.js";
 import { selectedTerminalSource, type TerminalSource } from "./terminal-source.js";
 import {
+  chatIconUrls,
   chatMode,
   chatViewAction,
   chatViewsHost,
@@ -362,8 +363,9 @@ export function ChatWorkspace({
         workArea.tabs,
         conversations(allChats ?? [], navigationRuns, selectedHistoryId),
         workingChatIds(allChats ?? [], navigationRuns),
+        chatIconUrls(allChats ?? [], navigationRuns, snapshot?.customAgents ?? []),
       ),
-    [workArea.tabs, allChats, navigationRuns, selectedHistoryId],
+    [workArea.tabs, allChats, navigationRuns, selectedHistoryId, snapshot?.customAgents],
   );
   const tabDocuments = extra?.tabs ?? noDocuments;
   const tabActions = workAreaActions({

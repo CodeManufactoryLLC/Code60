@@ -4,7 +4,8 @@ export function parseTheme(value: string | null): Theme {
   return value === "light" || value === "dark" ? value : "system";
 }
 
-export const defaultAccentColor = "#43b3ae";
+/** Quiet by default: grayscale app accent (Code60 Brand Guide, Edition 02). */
+export const defaultAccentColor = "#525252";
 
 export function parseAccentColor(value: string | null): string {
   return value && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : defaultAccentColor;

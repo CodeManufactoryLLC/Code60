@@ -17,7 +17,8 @@
 
 @include theme.add-component-tokens(carbon-icon-indicator-tokens.$status-tokens);
 
-// The product navigation's width, docked or opened over the page.
+// The left activity bar (~0.5in = 48px = 3rem).
+$activity-bar-width: 3rem;
 
 @layer carbon-app {
   @include meta.load-css('@carbon/react/scss/grid/css-grid');
@@ -32,6 +33,32 @@
     @include accent.theme(themes.$white);
     @include carbon-layout.emit-layout-tokens();
     @include carbon-layer.emit-layer-tokens(1);
+    --code60-white: #ffffff;
+    --code60-carbon-blue-100: #001141;
+    --code60-charcoal: #161616;
+    --code60-gray-10: #f4f4f4;
+    --code60-gray-30: #c6c6c6;
+    --code60-pastel-red: #f69c95;
+    --code60-pastel-orange: #fccc9b;
+    --code60-pastel-yellow: #fdedb1;
+    --code60-pastel-green: #bceaa7;
+    --code60-pastel-blue: #9bcff7;
+    --code60-pastel-purple: #c2a8ee;
+    --code60-pastel-pink: #faa4cf;
+    --code60-pastel-brown: #d3a082;
+    --code60-pastel-gray: #c6cbce;
+    --code60-pastel-strip: linear-gradient(
+      90deg,
+      #f69c95 0% 11.111%,
+      #fccc9b 11.111% 22.222%,
+      #fdedb1 22.222% 33.333%,
+      #bceaa7 33.333% 44.444%,
+      #9bcff7 44.444% 55.556%,
+      #c2a8ee 55.556% 66.667%,
+      #faa4cf 66.667% 77.778%,
+      #d3a082 77.778% 88.889%,
+      #c6cbce 88.889% 100%
+    );
     --font: 'IBM Plex Sans', sans-serif;
     --bg: var(--cds-background);
     --workspace-background: var(--cds-background);
@@ -656,8 +683,10 @@
         inset-block-start: calc(50% - 0.21875rem);
         inline-size: 0.4375rem;
         block-size: 0.4375rem;
-        background-color: var(--cds-interactive);
-        animation: agent-working-diamond 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+        background-color: var(--code60-pastel-red);
+        animation:
+          agent-working-diamond 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite,
+          agent-working-rainbow 6.3s linear infinite;
         will-change: transform;
         @media (prefers-reduced-motion: reduce) {
           animation: none;
@@ -665,11 +694,10 @@
         }
         @media (forced-colors: active) {
           forced-color-adjust: none;
+          animation-name: agent-working-diamond;
           background-color: Highlight;
         }
       }
-      // Waiting on agents it dispatched: the same diamond, flipping at half speed.
-      &[data-activity='monitoring']::part(name)::after { animation-duration: 2.8s; }
       &::part(date) { padding-inline-start: 2.25rem; }
       // Same per-provider contrast treatment as `.agent-logo-*` in settings.css.
       &[data-agent='droid'] { --icon-base-filter: invert(1); }
@@ -689,8 +717,10 @@
         inset-block-start: 0.15625rem;
         inline-size: 0.4375rem;
         block-size: 0.4375rem;
-        background-color: var(--cds-interactive);
-        animation: agent-working-diamond 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+        background-color: var(--code60-pastel-red);
+        animation:
+          agent-working-diamond 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite,
+          agent-working-rainbow 6.3s linear infinite;
         will-change: transform;
         @media (prefers-reduced-motion: reduce) {
           animation: none;
@@ -698,11 +728,11 @@
         }
         @media (forced-colors: active) {
           forced-color-adjust: none;
+          animation-name: agent-working-diamond;
           background-color: Highlight;
         }
       }
     }
-    .agent-working-slot[data-activity='monitoring']::before { animation-duration: 2.8s; }
     .agent-working-slot[tabindex]:focus-visible {
       outline: 2px solid var(--cds-focus);
       outline-offset: 1px;
@@ -717,6 +747,17 @@
       100% {
         transform: perspective(140px) rotateX(180deg) rotateY(180deg) rotate(45deg);
       }
+    }
+    @keyframes agent-working-rainbow {
+      0%, 100% { background-color: var(--code60-pastel-red); }
+      11.111% { background-color: var(--code60-pastel-orange); }
+      22.222% { background-color: var(--code60-pastel-yellow); }
+      33.333% { background-color: var(--code60-pastel-green); }
+      44.444% { background-color: var(--code60-pastel-blue); }
+      55.556% { background-color: var(--code60-pastel-purple); }
+      66.667% { background-color: var(--code60-pastel-pink); }
+      77.778% { background-color: var(--code60-pastel-brown); }
+      88.889% { background-color: var(--code60-pastel-gray); }
     }
     &[data-color-scheme='dark'] .carbon-chat-history-shell {
       [data-agent='codex'], [data-agent='copilot'], [data-agent='opencode'], [data-agent='terminal'] {
@@ -748,7 +789,6 @@
     .chat-history-projects-bar {
       margin-block-start: space.$spacing-03;
       padding: space.$spacing-03 space.$spacing-04;
-      border-block-start: 1px solid var(--cds-border-subtle-01);
       display: flex;
       flex-direction: column;
       gap: space.$spacing-02;
@@ -893,17 +933,19 @@
     background: var(--cds-background); color: var(--cds-text-primary);
   }
   // The full name is set as a single word, independent of the user's accent.
+  // Carbon Blue 100 on light, white on dark (Code60 Brand Guide, Edition 02).
   .carbon-app .wordmark {
     font-family: 'IBM Plex Sans', sans-serif;
     font-weight: 600;
     letter-spacing: .00714em;
     text-transform: none;
     white-space: nowrap;
-    color: #000;
+    color: var(--code60-carbon-blue-100);
   }
-  .carbon-app[data-color-scheme='dark'] .wordmark { color: #fff; }
+  .carbon-app[data-color-scheme='dark'] .wordmark { color: var(--code60-white); }
   // Use the Carbon bot for the built-in agent wherever the product name is
-  // already displayed. The native title bar has no wordmark.
+  // already displayed. The native title bar has no wordmark, so the cutout disc leads
+  // and holds on dark without a holding panel.
   .carbon-app:has(.wordmark) {
     .agent-logo-code60 { content: url('../icons/carbon/bot.svg'); }
     .carbon-chat-history-shell [data-agent='code60']::part(name)::before {
@@ -913,12 +955,14 @@
       --icon-base-filter: invert(1);
     }
   }
-  .carbon-app[data-color-scheme='dark']:has(.product-header--title-bar) {
-    .agent-logo-code60,
-    .carbon-chat-history-shell [data-agent='code60']::part(name)::before {
-      background-color: #f4f4f4;
-      box-shadow: 0 0 0 1px #f4f4f4;
-    }
+  .carbon-app .splash-brand::before {
+    content: '';
+    position: fixed;
+    inset: 0 0 auto;
+    block-size: 4px;
+    background: var(--code60-pastel-strip);
+    pointer-events: none;
+    z-index: 3;
   }
   .carbon-app .splash-title { margin: 0; }
   .carbon-app .splash-brand { background: var(--cds-background); }
@@ -1257,6 +1301,9 @@
         inline-size: 6px;
         cursor: col-resize;
         touch-action: none;
+        &:hover {
+          box-shadow: inset -2px 0 0 var(--cds-border-strong-01);
+        }
         &:focus-visible {
           background: var(--cds-border-interactive);
           outline: 0;
@@ -1589,6 +1636,81 @@
       margin-inline: 0;
     }
   }
+  // Fixed-width 0.5in (3rem) activity bar along the far left edge, below the header.
+  .carbon-app .product-activity-bar {
+    flex: 0 0 $activity-bar-width;
+    inline-size: $activity-bar-width;
+    block-size: 100%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    background: var(--cds-layer-01);
+    border-inline-end: 1px solid var(--cds-border-subtle-01);
+    padding-block: space.$spacing-02;
+    z-index: 6001;
+
+    .product-activity-bar-top,
+    .product-activity-bar-bottom {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      inline-size: 100%;
+    }
+
+    .activity-bar-button.cds--btn {
+      inline-size: $activity-bar-width;
+      min-inline-size: $activity-bar-width;
+      max-inline-size: $activity-bar-width;
+      block-size: $activity-bar-width;
+      min-block-size: $activity-bar-width;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--cds-text-secondary);
+      background: transparent;
+      border: 0;
+      box-shadow: none;
+
+      &:hover:not(:disabled) {
+        background: var(--cds-layer-hover-01);
+        color: var(--cds-text-primary);
+      }
+
+      &:disabled {
+        opacity: 0.4;
+      }
+
+      &:is([aria-current], [aria-expanded='true']) {
+        background: var(--cds-layer-selected-01);
+        color: var(--cds-text-primary);
+        box-shadow: inset 3px 0 0 var(--cds-border-interactive);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--cds-focus);
+        outline-offset: -2px;
+      }
+    }
+
+    // Activity bar icons (35% smaller than 1.75rem -> 1.125rem / 18px).
+    .activity-bar-icon {
+      display: block;
+      inline-size: 1.125rem;
+      block-size: 1.125rem;
+      --icon-size: 1.125rem;
+    }
+
+    // Code60 disc mark at the top of the activity bar (opens Relay), with >= 0.25x clear space.
+    .activity-bar-logo {
+      display: block;
+      inline-size: 1.75rem;
+      block-size: 1.75rem;
+      object-fit: contain;
+    }
+  }
   .carbon-app .app-sidebar:not([hidden]) {
     position: relative;
     z-index: 2;
@@ -1597,7 +1719,7 @@
     flex-direction: column;
     block-size: 100%;
     min-block-size: 0;
-    max-inline-size: calc(100vw - 22.5rem);
+    max-inline-size: calc(100vw - #{$activity-bar-width} - 22.5rem);
     background: var(--cds-layer-01);
     border-inline-end: 1px solid var(--cds-border-subtle-01);
     .app-sidebar-history {
@@ -1744,9 +1866,9 @@
     .carbon-app .app-sidebar:not([hidden]) {
       position: fixed;
       inset-block: 3rem 0;
-      inset-inline-start: 0;
+      inset-inline-start: $activity-bar-width;
       z-index: 6000;
-      inline-size: min(20rem, 100vw - 3rem);
+      inline-size: min(20rem, 100vw - #{$activity-bar-width});
       max-inline-size: none;
       block-size: auto;
       box-shadow: 0 2px 6px var(--cds-shadow);
