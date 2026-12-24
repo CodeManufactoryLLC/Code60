@@ -1062,7 +1062,7 @@ describe("a campaign's assistants", () => {
     call(await input("-instructions"), "onChange", { target: { value: "Watch the issues." } });
     expect(button(await show(), "Add").props.disabled).toBe(true);
     type(await goal(), "Goal", "No bug report waits a day");
-    type(await goal(), "Check in every", "1440");
+    type(await goal(), "Check-ins", "1440");
     call(
       field(await goal(), "Skip when nothing in the campaign or its project changed"),
       "onChange",
@@ -1090,6 +1090,50 @@ describe("a campaign's assistants", () => {
     });
     expect(onClose).toHaveBeenCalledOnce();
     expect(onProblem).toHaveBeenCalledWith("No schedules.");
+    expect(onCreated).toHaveBeenCalledWith(agent);
+  });
+
+  it("adds one with no schedule, which needs no goal and sends none", async () => {
+    const customAgent = vi.fn(async () => ({ agent }));
+    const onCreated = vi.fn();
+    const show = () =>
+      shown(() =>
+        AgentEditor({
+          agent: { campaign: "w", onCreated },
+          api: { customAgent } as unknown as ApplicationClient,
+          onClose: vi.fn(),
+        }),
+      );
+    const goal = async () => {
+      const drawn = all(await show()).find((each) => each.type === GoalFields) as Node;
+      return (GoalFields as unknown as Fn)(drawn.props);
+    };
+    const input = async (tag: string) =>
+      all(await show()).find((each) => String(each.props.id ?? "").endsWith(tag)) as Node;
+    call(await input("-name"), "onChange", { target: { value: "Helper" } });
+    call(await input("-instructions"), "onChange", { target: { value: "Answer questions." } });
+    const options = all(field(await goal(), "Check-ins")).filter((each) => each.type === "option");
+    expect(options.map((each) => words(each))).toContain("No schedule (runs only when messaged)");
+    // A goal typed before choosing no schedule is not sent.
+    type(await goal(), "Goal", "Something");
+    type(await goal(), "Check-ins", "none");
+    expect(field(await goal(), "Check-ins").props.value).toBe("none");
+    const unscheduled = await goal();
+    expect(() => field(unscheduled, "Goal")).toThrow("No field Goal");
+    expect(() => field(unscheduled, "Check in as soon as the assistant is added")).toThrow();
+    type(await goal(), "Check-ins", "60");
+    type(await goal(), "Goal", "");
+    expect(button(await show(), "Add").props.disabled).toBe(true);
+    type(await goal(), "Check-ins", "none");
+    expect(button(await show(), "Add").props.disabled).toBe(false);
+    submit(await show());
+    await settle();
+    expect(customAgent).toHaveBeenCalledWith({
+      type: "create",
+      name: "Helper",
+      instructions: "Answer questions.",
+      campaign: "w",
+    });
     expect(onCreated).toHaveBeenCalledWith(agent);
   });
 });

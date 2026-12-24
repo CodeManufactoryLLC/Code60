@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { ApplicationClient, CustomAgent } from "../bridge/index.js";
-import { GoalFields, NEW_GOAL } from "./campaigns/campaign-assistant.js";
+import { GoalFields, goalReady, goalRequest, NEW_GOAL } from "./campaigns/campaign-assistant.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
@@ -115,7 +115,7 @@ export function AgentEditor({
               !changed ||
               !name.trim() ||
               !instructions.trim() ||
-              (!!added && !goal.statement.trim())
+              (!!added && !goalReady(goal))
             }
           >
             {added ? "Add" : "Save"}
@@ -134,6 +134,7 @@ export function AgentEditor({
           if (!api.customAgent || busy) return;
           setBusy(true);
           setError("");
+          const schedule = added && goalRequest(goal);
           void api
             .customAgent(
               agent === "new"
@@ -141,7 +142,8 @@ export function AgentEditor({
                     type: "create",
                     name,
                     instructions,
-                    ...(added ? { campaign: added.campaign, goal } : {}),
+                    ...(added ? { campaign: added.campaign } : {}),
+                    ...(schedule ? { goal: schedule } : {}),
                   }
                 : { type: "edit", id: agent.id, revision: agent.revision, name, instructions },
             )
