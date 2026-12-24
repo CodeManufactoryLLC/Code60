@@ -149,7 +149,7 @@ export class ChatStore {
    * run data. Only paths derived from the validated id inside this store are removed. Returns
    * what could not be removed.
    */
-  remove(id: string): Promise<string[]> {
+  async remove(id: string): Promise<string[]> {
     const directoryId = savedChatSchema.shape.directoryId.parse(id);
     const result = this.writes.then(async () => {
       await safeDirectory(this.root, true);

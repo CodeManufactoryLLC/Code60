@@ -1,0 +1,270 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SavedChat } from "../bridge/index.js";
+import type { RunRecord } from "../core/index.js";
+import { privateDirectory } from "../platform/index.js";
+import {
+  type ArchiveChatPorts,
+  ArchiveChats,
+  chatWorkers,
+  restoredSaved,
+} from "./archive-chats.js";
+import { ChatStore } from "./chat-store.js";
+import { ChatSession } from "./conversation-coordinator.js";
+import { projectChatRoot } from "./project-search-reader.js";
+
+let home: string;
+let database: string;
+let project: string;
+let other: string;
+beforeEach(async () => {
+  home = await realpath(await mkdtemp(join(tmpdir(), "code60-archive-chats-")));
+  database = join(home, "data", "code60.sqlite");
+  project = join(home, "shop");
+  other = join(home, "web");
+  await mkdir(project);
+  await mkdir(other);
+  await mkdir(join(home, "data"));
+});
+afterEach(() => rm(home, { recursive: true, force: true }));
+
+const saved = (over: Partial<SavedChat> = {}): SavedChat => ({
+  format: 1,
+  directoryId: randomUUID(),
+  runId: `chat-${randomUUID().slice(0, 8)}`,
+  provider: "claude",
+  commandHash: "a".repeat(64),
+  archived: true,
+  selectedAt: 1,
+  tasks: [],
+  ...over,
+});
+
+/** Saves chats of a project that is not loaded, each with a transcript folder. */
+async function onDisk(folder: string, ...chats: SavedChat[]) {
+  const root = projectChatRoot(database, folder);
+  await privateDirectory(root);
+  const store = new ChatStore(root);
+  for (const chat of chats) {
+    await store.save(chat);
+    await mkdir(join(root, chat.directoryId, ".code60"), { recursive: true });
+    await writeFile(join(root, chat.directoryId, ".code60", "transcript"), "said");
+  }
+  return { root, store };
+}
+
+function ports(over: Partial<ArchiveChatPorts> = {}) {
+  const workers = vi.fn<ArchiveChatPorts["workers"]>(async () => []);
+  const value: ArchiveChatPorts = {
+    database: () => database,
+    projects: { find: () => undefined, run: (_owner, operation) => operation() },
+    exclusive: (operation) => operation(),
+    saveChat: vi.fn(async () => {}),
+    disposeChat: vi.fn(async () => {}),
+    stopWorkers: vi.fn(async () => {}),
+    endSchedules: vi.fn(async () => {}),
+    workers,
+    folderExists: async () => true,
+    indexChanged: vi.fn(),
+    changed: vi.fn(),
+    ...over,
+  };
+  return { ports: value, workers };
+}
+
+describe("archived chats of a project that is not loaded", () => {
+  it("lists only archived chats, with their campaign and archive time", async () => {
+    const campaign = randomUUID();
+    const owner = saved({ title: undefined, campaign: { id: campaign }, archivedAt: 5, format: 3 });
+    const open = saved({ archived: false, title: "Open" });
+    const plain = saved({ title: "Plain" });
+    await onDisk(project, owner, open, plain);
+    const { chats, problems } = await new ArchiveChats(ports().ports).list([project, other]);
+    expect(problems).toEqual([]);
+    expect(chats.sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      { project, directoryId: plain.directoryId, runId: plain.runId, name: "Plain" },
+      {
+        project,
+        directoryId: owner.directoryId,
+        runId: owner.runId,
+        name: "Work Owner",
+        archivedAt: 5,
+        campaignId: campaign,
+      },
+    ]);
+  });
+
+  it("restores a chat on disk: open, without its archive time, at the lowest format", async () => {
+    const chat = saved({ title: "Old", format: 3, archivedAt: 9 });
+    const { store } = await onDisk(project, chat);
+    const { ports: p } = ports();
+    expect(await new ArchiveChats(p).restore(project, chat.directoryId)).toBe(chat.runId);
+    const [after] = (await store.load(true)).chats;
+    expect(after).toMatchObject({ archived: false, format: 1 });
+    expect(after?.archivedAt).toBeUndefined();
+    expect(p.indexChanged).toHaveBeenCalledWith(project);
+  });
+
+  it("deletes only its own record, folder and workers", async () => {
+    const chat = saved({ title: "Gone" });
+    const kept = saved({ title: "Kept" });
+    const { root } = await onDisk(project, chat, kept);
+    const { ports: p, workers } = ports();
+    expect(await new ArchiveChats(p).delete(project, chat.directoryId)).toEqual([]);
+    expect((await readdir(join(root, "chats"))).sort()).toEqual([`${kept.directoryId}.json`]);
+    expect(await readdir(root)).not.toContain(chat.directoryId);
+    expect(await readdir(root)).toContain(kept.directoryId);
+    expect(workers).toHaveBeenCalledWith(project, expect.any(Function));
+    expect(p.endSchedules).toHaveBeenCalledWith(chat.directoryId);
+    // The project folder is never touched.
+    expect(await readdir(project)).toEqual([]);
+  });
+
+  it("refuses to delete a chat that is not archived", async () => {
+    const chat = saved({ archived: false });
+    const { root } = await onDisk(project, chat);
+    const { ports: p, workers } = ports();
+    await expect(new ArchiveChats(p).delete(project, chat.directoryId)).rejects.toThrow(
+      "Archive this chat before deleting it.",
+    );
+    expect(await readdir(join(root, "chats"))).toEqual([`${chat.directoryId}.json`]);
+    expect(workers).not.toHaveBeenCalled();
+  });
+
+  it("lets its campaign's delete take a campaign chat that is open, and no other", async () => {
+    const campaign = randomUUID();
+    const owner = saved({ archived: false, campaign: { id: campaign } });
+    const stranger = saved({ archived: false, campaign: { id: randomUUID() } });
+    await onDisk(project, owner, stranger);
+    const chats = new ArchiveChats(ports().ports);
+    expect(await chats.ofCampaign(project, campaign)).toEqual([owner.directoryId]);
+    await expect(chats.delete(project, stranger.directoryId, campaign)).rejects.toThrow(
+      "Archive this chat",
+    );
+    expect(await chats.delete(project, owner.directoryId, campaign)).toEqual([]);
+  });
+
+  it("leaves workers alone and says so when the project folder is missing", async () => {
+    const chat = saved({
+      tasks: [
+        {
+          id: randomUUID(),
+          title: "t",
+          turn: 1,
+          project,
+          planIds: [],
+          workers: [{ runId: "w-1", turn: 1 }],
+        } as unknown as SavedChat["tasks"][number],
+      ],
+    });
+    await onDisk(project, chat);
+    const { ports: p, workers } = ports({ folderExists: async () => false });
+    const left = await new ArchiveChats(p).delete(project, chat.directoryId);
+    expect(left).toEqual([
+      "The worktrees of its workers in shop were left: the project folder is missing.",
+    ]);
+    expect(workers).not.toHaveBeenCalled();
+  });
+
+  it("reopens a campaign's Work Owner archived last", async () => {
+    const campaign = randomUUID();
+    const older = saved({ campaign: { id: campaign }, archivedAt: 1, format: 3 });
+    const newer = saved({ campaign: { id: campaign }, archivedAt: 2, format: 3 });
+    const { store } = await onDisk(project, older, newer);
+    expect(await new ArchiveChats(ports().ports).reopenOwner(project, campaign)).toBe(newer.runId);
+    const after = (await store.load(true)).chats;
+    expect(after.find((chat) => chat.runId === newer.runId)?.archived).toBe(false);
+    expect(after.find((chat) => chat.runId === older.runId)?.archived).toBe(true);
+    expect(await new ArchiveChats(ports().ports).reopenOwner(project, randomUUID())).toBe(
+      undefined,
+    );
+  });
+});
+
+describe("archived chats of a loaded project", () => {
+  function loaded(...sessions: ChatSession[]) {
+    const forget = vi.fn((session: ChatSession) => {
+      list.splice(list.indexOf(session), 1);
+    });
+    const list = [...sessions];
+    const owner = {
+      closed: false,
+      state: { chatRegistryLoaded: true, conversations: { sessions: list, forget } },
+    };
+    return { owner, forget, list };
+  }
+  const session = (archived: boolean, title: string) => {
+    const value = new ChatSession(1);
+    value.archived = archived;
+    value.title = title;
+    value.chatDirectory = join(home, randomUUID());
+    value.historyRun = { id: `chat-${title}` } as ChatSession["historyRun"];
+    return value;
+  };
+
+  it("lists, restores and deletes the live sessions, stopping a deleted chat's workers", async () => {
+    const archived = session(true, "a");
+    archived.archivedAt = 7;
+    const open = session(false, "b");
+    const { owner, forget } = loaded(archived, open);
+    await privateDirectory(projectChatRoot(database, project));
+    const { ports: p } = ports({
+      projects: { find: () => owner as never, run: (_owner, operation) => operation() },
+    });
+    const chats = new ArchiveChats(p);
+    const listed = await chats.list([project]);
+    expect(listed.chats.map((chat) => [chat.name, chat.archivedAt])).toEqual([["a", 7]]);
+    const directory = listed.chats[0]?.directoryId ?? "";
+    expect(await chats.restore(project, directory)).toBe("chat-a");
+    expect(archived.archived).toBe(false);
+    expect(archived.archivedAt).toBeUndefined();
+    expect(p.saveChat).toHaveBeenCalledWith(archived);
+    archived.archived = true;
+    expect(await chats.delete(project, directory)).toEqual([]);
+    expect(p.stopWorkers).toHaveBeenCalledWith(archived);
+    expect(p.disposeChat).toHaveBeenCalledWith(archived);
+    expect(forget).toHaveBeenCalledWith(archived);
+    // Nothing saves a deleted chat again.
+    expect(archived.chatDirectory).toBeNull();
+  });
+});
+
+describe("the workers a chat owns", () => {
+  const run = (id: string, ownerAddress?: string) =>
+    ({ id, ...(ownerAddress ? { ownerAddress } : {}) }) as RunRecord;
+  it("are those whose record names it, or names nobody and the chat saved", () => {
+    const { owned, listed } = chatWorkers({
+      runId: "chat-1",
+      tasks: [{ workers: [{ runId: "w-1" }, { runId: "w-2" }] }] as never,
+      retiredWorkers: ["w-3"],
+    });
+    expect([...listed].sort()).toEqual(["w-1", "w-2", "w-3"]);
+    expect(owned(run("w-9", "chat:chat-1"))).toBe(true);
+    expect(owned(run("w-1"))).toBe(true);
+    expect(owned(run("w-3"))).toBe(true);
+    // Another owner's worker is never this chat's, even when this chat saved its id.
+    expect(owned(run("w-2", "chat:chat-2"))).toBe(false);
+    expect(owned(run("w-4"))).toBe(false);
+    expect(owned(run("w-5", "assistant:x"))).toBe(false);
+  });
+});
+
+it("a restored saved chat drops what only archived and legacy chats carry", () => {
+  const restored = restoredSaved({
+    ...saved({ format: 3, archivedAt: 3 }),
+    spec: { id: "x" },
+    workflow: { id: "y" },
+  } as SavedChat);
+  expect(restored).not.toHaveProperty("spec");
+  expect(restored).not.toHaveProperty("workflow");
+  expect(restored).not.toHaveProperty("archivedAt");
+  expect(restored).toMatchObject({ archived: false, format: 1 });
+  expect(
+    restoredSaved(saved({ format: 3, queue: [{ images: [{}] }] as unknown as SavedChat["queue"] }))
+      .format,
+  ).toBe(2);
+  expect(restoredSaved(saved({ format: 2 })).format).toBe(2);
+});

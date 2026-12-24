@@ -179,3 +179,29 @@ it("reserves read-only snapshots between pending and subsequent metadata writes"
   await next;
   expect((await store.snapshot()).chats[0]?.title).toBe("After");
 });
+
+it("removes one chat's record and folder, and refuses any id that is not a chat's", async () => {
+  const { root, record, store } = await setup();
+  const kept = { ...record, directoryId: randomUUID(), runId: "chat-2" };
+  await store.save(record);
+  await store.save(kept);
+  for (const chat of [record, kept])
+    await mkdir(join(root, chat.directoryId, ".code60"), { recursive: true });
+  // A path, not a generated id, never reaches the filesystem.
+  await expect(store.remove("../state")).rejects.toThrow();
+  await expect(store.remove("chats")).rejects.toThrow();
+  expect(await store.remove(record.directoryId)).toEqual([]);
+  expect((await store.load()).chats.map((chat) => chat.runId)).toEqual(["chat-2"]);
+  await expect(lstat(join(root, record.directoryId))).rejects.toThrow();
+  expect((await lstat(join(root, kept.directoryId))).isDirectory()).toBe(true);
+  expect((await lstat(root)).isDirectory()).toBe(true);
+});
+
+it("saves an archived chat's archive time at format 3 and refuses a mismatched format", async () => {
+  const { record, store } = await setup();
+  await store.save({ ...record, archived: true, archivedAt: 5, format: 3 });
+  expect((await store.load()).chats[0]).toMatchObject({ format: 3, archivedAt: 5 });
+  await expect(store.save({ ...record, archived: true, archivedAt: 5 })).rejects.toThrow(
+    "Unexpected saved chat format",
+  );
+});

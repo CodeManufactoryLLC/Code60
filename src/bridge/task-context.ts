@@ -85,7 +85,10 @@ export const savedChatSchema = z
     queue: z.array(queuedMessageSchema).max(MAX_QUEUED_MESSAGES).optional(),
   })
   .refine(
-    (chat) => chat.format === (chat.queue?.some((item) => item.images?.length) ? 2 : 1),
+    // The lowest format that holds the chat: 3 with an archive time, 2 with queued images.
+    (chat) =>
+      chat.format ===
+      (chat.archivedAt !== undefined ? 3 : chat.queue?.some((item) => item.images?.length) ? 2 : 1),
     "Unexpected saved chat format",
   );
 export type SavedChat = z.infer<typeof savedChatSchema>;

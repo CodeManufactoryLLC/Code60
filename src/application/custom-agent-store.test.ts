@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmod, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -141,7 +141,7 @@ it("keeps format 1 until an assistant has a campaign, then writes format 3", asy
     campaign,
   });
   await store.close();
-  const newer = JSON.stringify({ ...JSON.parse(await readFile(path, "utf8")), format: 4 });
+  const newer = JSON.stringify({ ...JSON.parse(await readFile(path, "utf8")), format: 5 });
   await writeFile(path, newer);
   await expect(open()).rejects.toThrow(/newer/i);
   expect(await readFile(path, "utf8")).toBe(newer);
@@ -165,4 +165,49 @@ it("loads every assistant when some belong to an unreleased workstream", async (
   expect(await store.get(own.id)).toEqual(own);
   await store.save({ name: "Reviewer", instructions: "Review more" }, plain.id, 1);
   expect(JSON.parse(await readFile(path, "utf8")).format).toBe(3);
+});
+
+it("keeps an archived assistant's archive time at format 4, and drops it on restore", async () => {
+  let store = await open();
+  const path = join(store.root, "agents.json");
+  const format = async () => JSON.parse(await readFile(path, "utf8")).format;
+  const agent = await store.save({ name: "Reviewer", instructions: "Review" });
+  await store.archive(agent.id, 1, true, "2026-12-24T10:00:00.000Z");
+  expect(await format()).toBe(4);
+  await store.close();
+  store = await open();
+  expect(store.list()[0]).toMatchObject({ archived: true, archivedAt: "2026-12-24T10:00:00.000Z" });
+  // An edit keeps it; a restore drops it and writes the lowest format again.
+  await store.save({ name: "Reviewer", instructions: "Review more" }, agent.id, 2);
+  expect(store.list()[0]?.archivedAt).toBe("2026-12-24T10:00:00.000Z");
+  await store.archive(agent.id, 3, false);
+  expect(store.list()[0]).not.toHaveProperty("archivedAt");
+  expect(await format()).toBe(1);
+});
+
+it("deletes only an archived assistant, with its definition and conversation folder", async () => {
+  const store = await open();
+  const gone = await store.save({ name: "Gone", instructions: "x" });
+  const kept = await store.save({ name: "Kept", instructions: "y" });
+  await mkdir(join(store.root, gone.id), { recursive: true });
+  await mkdir(join(store.root, kept.id), { recursive: true });
+  await expect(store.remove(gone.id)).rejects.toThrow("Archive this assistant before deleting it.");
+  await store.archive(gone.id, 1, true);
+  expect(await store.remove(gone.id)).toEqual([]);
+  expect(store.list().map((agent) => agent.name)).toEqual(["Kept"]);
+  const names = await readdir(store.root);
+  expect(names).not.toContain(gone.id);
+  expect(names).toContain(kept.id);
+  expect(await readdir(join(store.root, "definitions"))).toHaveLength(1);
+  await expect(store.get(kept.id)).resolves.toMatchObject({ instructions: "y" });
+});
+
+it("lets a campaign's delete take its own assistant that is not archived, and no other", async () => {
+  const store = await open();
+  const campaign = "6f0c2a8e-1b3d-4c5e-9f7a-8b6c5d4e3f21";
+  const own = await store.save({ name: "Own", instructions: "x", campaign });
+  const free = await store.save({ name: "Free", instructions: "y" });
+  await expect(store.remove(free.id, campaign)).rejects.toThrow("Archive this assistant");
+  expect(await store.remove(own.id, campaign)).toEqual([]);
+  expect(store.list().map((agent) => agent.name)).toEqual(["Free"]);
 });

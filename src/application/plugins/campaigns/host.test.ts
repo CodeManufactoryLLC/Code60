@@ -640,3 +640,54 @@ describe("a campaign's assistants", () => {
     expect(() => plugins.campaigns.requireTime(scope)).toThrow();
   });
 });
+
+describe("the archive", () => {
+  const exists = (path: string) =>
+    readdir(path).then(
+      () => true,
+      () => false,
+    );
+
+  it("keeps when a campaign was archived, and forgets it on restore", async () => {
+    const { plugins, id } = await started();
+    expect(plugins.campaigns.records()).toEqual([
+      { id, project, projectId: identity.projectId, title: "Refunds", archived: false },
+    ]);
+    await plugins.invoke("campaigns", "archive", { ...request(id), archived: true });
+    const [archived] = plugins.campaigns.records();
+    expect(archived?.archived).toBe(true);
+    expect(archived?.archivedAt).toMatch(/^2026-12-21T/);
+    await plugins.invoke("campaigns", "archive", { ...request(id), archived: false });
+    expect(plugins.campaigns.records()[0]?.archivedAt).toBeUndefined();
+  });
+
+  it("deletes an archived campaign's rows and its own folder, and nothing else", async () => {
+    const { plugins, id, root } = await started();
+    const other = randomUUID();
+    await plugins.invoke("campaigns", "create", { ...request(other), title: "Exports" });
+    await plugins.invoke("campaigns", "archive", { ...request(id), archived: true });
+    expect(await plugins.campaigns.remove(request(id))).toEqual([]);
+    expect(await exists(root)).toBe(false);
+    expect(plugins.campaigns.records().map((record) => record.id)).toEqual([other]);
+    // The other campaign's folder, the Campaigns folder and the project stay.
+    expect(await readdir(join(root, ".."))).toHaveLength(1);
+    expect(await exists(project)).toBe(true);
+  });
+
+  it("refuses to delete a campaign that is not archived", async () => {
+    const { plugins, id, root } = await started();
+    await expect(plugins.campaigns.remove(request(id))).rejects.toThrow(
+      "Archive this campaign before deleting it.",
+    );
+    expect(await exists(root)).toBe(true);
+    expect(plugins.campaigns.records()).toHaveLength(1);
+  });
+
+  it("deletes the rows of a campaign whose folder is gone already", async () => {
+    const { plugins, id, root } = await started();
+    await plugins.invoke("campaigns", "archive", { ...request(id), archived: true });
+    await rm(root, { recursive: true });
+    expect(await plugins.campaigns.remove(request(id))).toEqual([]);
+    expect(plugins.campaigns.records()).toEqual([]);
+  });
+});
