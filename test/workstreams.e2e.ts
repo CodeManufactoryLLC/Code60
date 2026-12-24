@@ -58,7 +58,7 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     // The Work Owner names it, writes a spec and shows it.
     const question = page.getByRole("region", { name: "Question from the Work Owner" });
     await expect(question).toContainText("Every order is one row.");
-    await expect(page.getByRole("heading", { name: "Orders export", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toBeVisible();
     await expect(row(/^Orders export, Needs you/)).toBeVisible();
     await shot(page, "2-question");
 
@@ -134,25 +134,25 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     // An open from outside the Chats page ends Home too, also of the chat Home stands over.
     const chats = page.locator("#tab-chat");
     await chats.click();
-    await expect(page.getByRole("heading", { name: "Orders export", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toHaveCount(0);
     await section.getByText("Orders export", { exact: true }).first().click();
     await expect(home).toBeVisible();
     await chats.click();
     await expect(home).toHaveCount(0);
     await expect(message).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Orders export", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toHaveCount(0);
 
     // Back and Forward show the conversation they go to, never Home.
     await section.getByText("Orders export", { exact: true }).first().click();
     await expect(home).toBeVisible();
     await row(/^Work Owner/).click();
-    await expect(page.getByRole("heading", { name: "Orders export", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Back", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Orders export", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toHaveCount(0);
     await expect(home).toHaveCount(0);
     await expect(message).toBeVisible();
     await page.getByRole("button", { name: "Forward", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Orders export", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toBeVisible();
     await expect(home).toHaveCount(0);
     await expect(message).toBeVisible();
 
@@ -275,7 +275,8 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await shot(again, "6-restart");
     const turns = again.getByText("Needs you:", { exact: true });
     const before = await turns.count();
-    await again.getByRole("button", { name: "Catch Me Up", exact: true }).click();
+    await again.getByRole("button", { name: "Actions", exact: true }).click();
+    await again.getByRole("menuitem", { name: "Catch Me Up", exact: true }).click();
     await expect(turns).toHaveCount(before + 1);
 
     // A file put in the inbox wakes the Work Owner by itself.
@@ -293,7 +294,8 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await again.getByRole("button", { name: "Send", exact: true }).click();
     const stop = again.getByRole("button", { name: "Stop", exact: true });
     await expect(stop).toBeVisible();
-    await again.getByRole("button", { name: "Catch Me Up", exact: true }).click();
+    await again.getByRole("button", { name: "Actions", exact: true }).click();
+    await again.getByRole("menuitem", { name: "Catch Me Up", exact: true }).click();
     await expect(brief.getByRole("status")).toContainText("when the Work Owner finishes");
     await shot(again, "7-brief-waits");
     await stop.click();
@@ -422,7 +424,7 @@ test("browser: Workstream Home cuts long names off, shows the rest on request an
     await info.attach("13-home-long", { path: long, contentType: "image/png" });
 
     // Tab walks the rows in order, to Show All.
-    await page.getByRole("button", { name: "Catch Me Up", exact: true }).focus();
+    await page.getByRole("button", { name: "Actions", exact: true }).focus();
     const focused = () =>
       page.evaluate(() => {
         const node = document.activeElement as HTMLElement | null;
