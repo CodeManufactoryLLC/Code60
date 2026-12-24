@@ -133,3 +133,18 @@ it("opens setup at the sign-in step of a connected provider and refuses others",
   render().closeSetup();
   expect(render()).toMatchObject({ mode: null, provider: null });
 });
+it("sends moves, including the primary's own, only for connected providers while unblocked", async () => {
+  const { api, snapshot, render } = fixture();
+  await render().act({ type: "move", provider: "claude", index: 1 });
+  expect(api.providerAction).toHaveBeenLastCalledWith({
+    type: "move",
+    provider: "claude",
+    index: 1,
+  });
+  await render().act({ type: "move", provider: "kiro", index: 0 });
+  expect(api.providerAction).toHaveBeenCalledTimes(1);
+  if (!snapshot.agentSetup) throw new Error("Missing setup");
+  snapshot.agentSetup.management = { blockedReason: "Finish active work" };
+  await render().act({ type: "move", provider: "codex", index: 0 });
+  expect(api.providerAction).toHaveBeenCalledTimes(1);
+});

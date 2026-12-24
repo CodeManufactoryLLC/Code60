@@ -5,7 +5,7 @@ import {
   parseSetupAttempt,
   pinnedAdapterCommand,
 } from "../bridge/index.js";
-import { AgentSetup, type SetupDependencies } from "./agent-setup.js";
+import { AgentSetup, moveProvider, type SetupDependencies } from "./agent-setup.js";
 import { CodexSetupError } from "./codex-login.js";
 import { commandIdentity, PROVIDERS, ProviderMissingError } from "./provider-catalog.js";
 
@@ -42,7 +42,8 @@ describe("agent setup transaction", () => {
     expect(setup.snapshot().session?.verified).toEqual(["codex"]);
     await attempt("droid");
     await setup.finish(identity());
-    expect(setup.record).toMatchObject({ primary: "droid", enabled: ["codex", "droid"] });
+    // The new primary takes position 1.
+    expect(setup.record).toMatchObject({ primary: "droid", enabled: ["droid", "codex"] });
   });
   it("detects then connects a primary and repeated additions, preserving primary and preventing duplicates", async () => {
     const { setup, deps, identity, attempt } = fixture();
@@ -99,7 +100,7 @@ describe("agent setup transaction", () => {
       },
     });
     expect(setup.complete).toBe(true);
-    expect(setup.enabled).toEqual(["claude", "codex"]);
+    expect(setup.enabled).toEqual(["codex", "claude"]);
     expect(setup.record?.commands.codex).toBe(commandIdentity(pinnedAdapterCommand("codex")));
   });
   it("keeps existing settings until a successful add or primary commit", async () => {
@@ -120,7 +121,7 @@ describe("agent setup transaction", () => {
     await attempt("droid");
     expect(setup.record?.primary).toBe("claude");
     await setup.finish(identity());
-    expect(setup.enabled).toEqual(["claude", "codex", "droid"]);
+    expect(setup.enabled).toEqual(["droid", "claude", "codex"]);
   });
   it("does not persist detection or authentication failures and allows retry", async () => {
     const { setup, deps, identity, attempt } = fixture();
@@ -222,7 +223,8 @@ it("changes primary without probing or losing other memberships, then disconnect
   const old = structuredClone(setup.record);
   const calls = vi.mocked(deps.probe).mock.calls.length;
   await setup.manage({ type: "set-primary", provider: "codex" });
-  expect(setup.record).toEqual({ ...old, primary: "codex" });
+  // Set as Primary moves the provider to position 1; the others keep their order.
+  expect(setup.record).toEqual({ ...old, primary: "codex", enabled: ["codex", "claude", "droid"] });
   expect(vi.mocked(deps.probe).mock.calls).toHaveLength(calls);
   await setup.manage({ type: "disconnect", provider: "claude" });
   expect(setup.record).toMatchObject({ primary: "codex", enabled: ["codex", "droid"] });
@@ -494,4 +496,90 @@ it("shows why a provider cannot be installed on this host instead of offering an
   expect(() =>
     f.setup.startProvider({ ...f.identity(), provider: "droid", method: "default" }, "page", true),
   ).toThrow("unavailable");
+});
+
+it("saves the connection order, restores it, and keeps it when a provider is disconnected", async () => {
+  const { setup, deps } = await connectedFixture();
+  expect(setup.record).toMatchObject({ primary: "claude", enabled: ["claude", "codex", "droid"] });
+  expect(vi.mocked(deps.save)).toHaveBeenLastCalledWith(setup.record);
+  await setup.manage({ type: "move", provider: "droid", index: 1 });
+  expect(setup.record?.enabled).toEqual(["claude", "droid", "codex"]);
+  const restored = fixture().setup;
+  restored.restore(structuredClone(setup.record));
+  expect(restored.snapshot()).toMatchObject({
+    primary: "claude",
+    enabled: ["claude", "droid", "codex"],
+  });
+  await setup.manage({ type: "disconnect", provider: "droid" });
+  expect(setup.record).toMatchObject({ primary: "claude", enabled: ["claude", "codex"] });
+});
+
+it("moves the saved primary to position 1 when an earlier release saved it elsewhere", () => {
+  const legacy = {
+    version: 1,
+    primary: "droid",
+    enabled: ["claude", "codex", "droid"],
+    commands: Object.fromEntries(
+      ["claude", "codex", "droid"].map((id) => [id, commandIdentity([id])]),
+    ),
+  };
+  const migrated = parseAgentSetupRecord(legacy);
+  expect(migrated).toEqual({ ...legacy, enabled: ["droid", "claude", "codex"] });
+  // Migration is idempotent and leaves an ordered record exactly as it was.
+  expect(parseAgentSetupRecord(migrated)).toEqual(migrated);
+  const { setup } = fixture();
+  setup.restore(legacy);
+  expect(setup.snapshot()).toMatchObject({
+    primary: "droid",
+    enabled: ["droid", "claude", "codex"],
+  });
+});
+
+it("reorders by index or delta, and a move into or out of position 1 changes the primary", async () => {
+  const { setup, deps } = await connectedFixture();
+  await setup.manage({ type: "move", provider: "claude", delta: 2 });
+  expect(setup.record).toMatchObject({ primary: "codex", enabled: ["codex", "droid", "claude"] });
+  await setup.manage({ type: "move", provider: "claude", index: 0 });
+  expect(setup.record).toMatchObject({ primary: "claude", enabled: ["claude", "codex", "droid"] });
+  expect(vi.mocked(deps.save)).toHaveBeenLastCalledWith(setup.record);
+  await setup.manage({ type: "move", provider: "droid", delta: -1 });
+  expect(setup.record).toMatchObject({ primary: "claude", enabled: ["claude", "droid", "codex"] });
+  // A move that changes nothing saves nothing.
+  const saves = vi.mocked(deps.save).mock.calls.length;
+  await setup.manage({ type: "move", provider: "droid", index: 1 });
+  expect(vi.mocked(deps.save).mock.calls).toHaveLength(saves);
+  const saved = structuredClone(setup.record);
+  for (const action of [
+    { type: "move", provider: "kiro", index: 0 },
+    { type: "move", provider: "unknown", delta: 1 },
+  ] as const)
+    await expect(setup.manage(action)).rejects.toThrow("verify");
+  await expect(setup.manage({ type: "move", provider: "codex", delta: 1 })).rejects.toThrow(
+    "cannot move further",
+  );
+  await expect(setup.manage({ type: "move", provider: "claude", index: 3 })).rejects.toThrow(
+    "cannot move further",
+  );
+  deps.canChangePrimary = () => false;
+  await expect(setup.manage({ type: "move", provider: "codex", index: 0 })).rejects.toThrow(
+    "active agent work",
+  );
+  expect(setup.record).toEqual(saved);
+});
+
+it("counts moves among verified providers and leaves an unverified one in its place", () => {
+  const identity = commandIdentity(["claude"]);
+  const previous = parseAgentSetupRecord({
+    version: 1,
+    primary: "claude",
+    enabled: ["claude", "codex", "droid"],
+    commands: { claude: identity, codex: identity, droid: identity },
+  });
+  // Codex's command changed, so the page lists only Claude and Droid.
+  expect(
+    moveProvider(previous, ["claude", "droid"], { type: "move", provider: "droid", index: 0 }),
+  ).toMatchObject({ primary: "droid", enabled: ["droid", "codex", "claude"] });
+  expect(() =>
+    moveProvider(previous, ["claude", "droid"], { type: "move", provider: "codex", index: 0 }),
+  ).toThrow("verify");
 });

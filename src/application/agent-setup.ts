@@ -77,6 +77,29 @@ function migrateLegacyVerification(record: AgentSetupRecord): AgentSetupRecord {
   );
   return { ...record, commands };
 }
+/**
+ * Moves one connected provider within the saved order. `visible` is the verified providers the
+ * Providers page lists; indexes count among them, and a saved provider that is not verified keeps
+ * its place. Returns `previous` itself when nothing moves.
+ */
+export function moveProvider(
+  previous: AgentSetupRecord,
+  visible: readonly string[],
+  action: Extract<ProviderAction, { type: "move" }>,
+): AgentSetupRecord {
+  const from = visible.indexOf(action.provider);
+  if (from === -1) throw new Error("Connect and verify this provider first");
+  const to = "index" in action ? action.index : from + action.delta;
+  if (to < 0 || to >= visible.length) throw new Error("This provider cannot move further");
+  if (to === from) return previous;
+  const order = visible.filter((id) => id !== action.provider);
+  order.splice(to, 0, action.provider);
+  let slot = 0;
+  const enabled = previous.enabled.map((id) =>
+    visible.includes(id) ? (order[slot++] as string) : id,
+  );
+  return parseAgentSetupRecord({ ...previous, enabled, primary: enabled[0] });
+}
 /** Setup attempts are transactional; finish and explicit management save membership atomically. */
 export class AgentSetup {
   record: AgentSetupRecord | null = null;
@@ -141,8 +164,10 @@ export class AgentSetup {
     this.record = value == null ? null : migrateLegacyVerification(parseAgentSetupRecord(value));
   }
   /**
-   * Applies a human set-primary or disconnect. Returns the new record, or null when the only
+   * Applies a human set-primary, move or disconnect. Returns the new record, or null when the only
    * connected provider was disconnected (membership only; credentials are never touched).
+   * The saved order is the person's: position 1 is the primary, so moving a provider there makes
+   * it the primary and moving the primary down makes the provider below it the primary.
    */
   async manage(value: ProviderAction): Promise<AgentSetupRecord | null> {
     this.ready();
@@ -158,6 +183,10 @@ export class AgentSetup {
       throw new Error("Connect and verify this provider first");
     const previous = this.record;
     if (!previous) throw new Error("Complete provider setup first");
+    if (action.type === "move") {
+      const record = moveProvider(previous, this.enabled, action);
+      return record === previous ? previous : this.save(record);
+    }
     // The only connected provider is always the primary; disconnecting it leaves no provider
     // and returns to first-run setup, which reconnects through the normal verified transaction.
     const sole =
@@ -186,6 +215,9 @@ export class AgentSetup {
                 ),
               },
         );
+    return this.save(record);
+  }
+  private async save<T extends AgentSetupRecord | null>(record: T): Promise<T> {
     this.managing = true;
     try {
       await this.deps.save(record);

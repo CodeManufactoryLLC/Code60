@@ -291,6 +291,11 @@ $product-navigation-width: 12rem;
     .provider-row { padding-block: space.$spacing-03; border-block-end: 1px solid var(--cds-border-subtle-01); }
     .provider-row-header { display: flex; align-items: center; gap: space.$spacing-04; }
     .provider-row-header h2 { @include type.type-style('heading-compact-01'); flex: 1; }
+    .provider-order { list-style: none; padding: 0; margin: 0; }
+    .provider-order-hint { @include type.type-style('helper-text-01'); color: var(--cds-text-secondary); margin-block-end: space.$spacing-03; }
+    .provider-position { @include type.type-style('heading-compact-01'); min-inline-size: 1.5rem; text-align: end; font-variant-numeric: tabular-nums; }
+    .provider-drag-handle { cursor: grab; }
+    .provider-row[data-dragging="true"] { opacity: 0.5; }
     .navigation-row-actions { display: flex; align-items: center; }
     .navigation-create { margin-block-end: 1.5rem; }
     .home-content { align-items: flex-start; justify-content: flex-start; }

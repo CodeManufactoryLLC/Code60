@@ -39,7 +39,7 @@ const management: ProviderManagement = {
 };
 const api = { modelDefault: async () => {} } as unknown as ApplicationClient;
 
-it("lists enabled providers in membership order with their menus, defaults and one primary label", () => {
+it("lists enabled providers in the saved order with their menus, defaults and one primary label", () => {
   const html = renderToStaticMarkup(
     <ProvidersPage snapshot={snapshot} api={api} management={management} />,
   );
@@ -113,11 +113,13 @@ it("derives primary and work restrictions consistently for every management surf
   const setup = snapshot.agentSetup;
   expect(providerActionReasons(setup, "claude")).toEqual({
     disconnect: "Set another provider as primary first",
+    move: null,
     primary: "This is already the primary provider",
     signIn: "Sign in with this provider's own command, then start a new chat",
   });
   expect(providerActionReasons(setup, "codex")).toEqual({
     disconnect: null,
+    move: null,
     primary: null,
     signIn: "Sign in with this provider's own command, then start a new chat",
   });
@@ -132,6 +134,7 @@ it("derives primary and work restrictions consistently for every management surf
     ),
   ).toEqual({
     disconnect: "Finish active work",
+    move: "Finish active work",
     primary: "Finish active work",
     signIn: "Finish active work",
   });
@@ -159,6 +162,7 @@ it("allows only the sole connected primary to disconnect and shows an empty stat
   const sole = { ...setup, enabled: ["claude"] };
   expect(providerActionReasons(sole, "claude")).toEqual({
     disconnect: null,
+    move: null,
     primary: "This is already the primary provider",
     signIn: "Sign in with this provider's own command, then start a new chat",
   });
@@ -271,4 +275,51 @@ it("shows only a status, with no key entry, until the status request answers", (
   const html = renderToStaticMarkup(<OpenRouterKeyRow api={api} />);
   expect(html).toContain("Checking…");
   expect(html).not.toMatch(/<input|<button|<form/);
+});
+
+it("numbers providers in the saved order with the primary first and offers move controls", () => {
+  const setup = snapshot.agentSetup;
+  if (!setup) throw new Error("Missing setup");
+  const three = {
+    ...snapshot,
+    agentSetup: { ...setup, enabled: ["claude", "codex", "droid"] },
+  } as Snapshot;
+  const html = renderToStaticMarkup(
+    <ProvidersPage snapshot={three} api={api} management={management} />,
+  );
+  expect(html).toMatch(/<ol\b[^>]*aria-label="Connected providers"/);
+  expect(html).toContain("position 1 is the primary");
+  const rows = [...html.matchAll(/<li\b[^>]*>(.*?)<\/li>/gs)].map((match) => match[1] ?? "");
+  expect(rows.map((value) => /provider-position[^>]*>(\d+)\./.exec(value)?.[1])).toEqual([
+    "1",
+    "2",
+    "3",
+  ]);
+  expect(rows[0]).toContain("<h2>claude (Primary)</h2>");
+  for (const [index, name] of ["claude", "codex", "droid"].entries()) {
+    const value = rows[index] ?? "";
+    expect(value).toContain(`aria-label="Reorder ${name}, position ${index + 1} of 3"`);
+    expect(value).toMatch(/draggable="true"/);
+    const button = (label: string) =>
+      new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`).exec(value)?.[0] ?? "";
+    // Move up is disabled on the first row and Move down on the last.
+    expect(button(`Move ${name} up`).includes('disabled=""')).toBe(index === 0);
+    expect(button(`Move ${name} down`).includes('disabled=""')).toBe(index === 2);
+  }
+  const blocked = renderToStaticMarkup(
+    <ProvidersPage
+      snapshot={
+        {
+          ...three,
+          agentSetup: { ...three.agentSetup, management: { blockedReason: "Finish active work" } },
+        } as Snapshot
+      }
+      api={api}
+      management={management}
+    />,
+  );
+  expect(blocked.match(/<button[^>]*aria-label="Move \w+ (up|down)"[^>]*>/g)).toHaveLength(6);
+  for (const control of blocked.match(/<button[^>]*aria-label="Move \w+ (up|down)"[^>]*>/g) ?? [])
+    expect(control).toContain('disabled=""');
+  expect(blocked).not.toMatch(/draggable="true"/);
 });

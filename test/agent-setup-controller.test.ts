@@ -364,7 +364,8 @@ it("publishes management eligibility, saves membership changes and preserves it 
   await controller.providers.setOrchestrationAutoApproval(false);
   await controller.providers.providerAction({ type: "set-primary", provider: "codex" });
   expect(controller.snapshot().orchestration).toMatchObject({ provider: "codex", allowAll: false });
-  expect(controller.snapshot().agents).toEqual(["claude", "codex"]);
+  // Set as Primary moves the provider to position 1.
+  expect(controller.snapshot().agents).toEqual(["codex", "claude"]);
   // Changing the primary restarts Relay on it and probes nothing.
   await relayIdle(controller);
   expect(agents.specs.slice(probeCount).map((spec) => spec.name)).toEqual(["codex"]);
@@ -551,3 +552,61 @@ it.skipIf(!sqliteAvailable())(
     ).toEqual(["Alpha", "Beta"]);
   },
 );
+
+it("moves providers in the saved order, makes position 1 the primary and picks the default from that order", async () => {
+  const { controller, preferences, create, identity, attempt } = await fixture();
+  await controller.providers.beginAgentSetup({ mode: "primary" });
+  await attempt("claude");
+  await attempt("codex");
+  await attempt("droid");
+  await controller.providers.finishAgentSetup(identity());
+  await relayIdle(controller);
+  expect(controller.defaultProvider()).toBe("claude");
+  // A move below position 1 keeps the primary and Relay's provider.
+  await controller.providers.providerAction({ type: "move", provider: "droid", delta: -1 });
+  expect(controller.snapshot().agentSetup).toMatchObject({
+    primary: "claude",
+    enabled: ["claude", "droid", "codex"],
+  });
+  expect(controller.snapshot().orchestration.provider).toBe("claude");
+  // Moving a provider to position 1 has the same effects as Set as Primary.
+  await controller.providers.providerAction({ type: "move", provider: "codex", index: 0 });
+  expect(controller.snapshot().orchestration.provider).toBe("codex");
+  expect(controller.snapshot().defaultAgent).toBe("codex");
+  expect(await preferences.agentSetup?.()).toMatchObject({
+    primary: "codex",
+    enabled: ["codex", "claude", "droid"],
+  });
+  await relayIdle(controller);
+  expect(controller.defaultProvider()).toBe("codex");
+  await expect(
+    controller.providers.providerAction({ type: "move", provider: "kiro", index: 0 }),
+  ).rejects.toThrow("verify");
+  const restored = create();
+  await restored.restore();
+  expect(restored.snapshot().agents).toEqual(["codex", "claude", "droid"]);
+  expect(restored.snapshot().orchestration.provider).toBe("codex");
+});
+
+it("falls back to the next ready provider in the saved order, not the catalog order", async () => {
+  const { dir, controller, identity, attempt } = await fixture();
+  await controller.providers.beginAgentSetup({ mode: "primary" });
+  await attempt("droid");
+  await attempt("codex");
+  await attempt("claude");
+  await controller.providers.finishAgentSetup(identity());
+  await relayIdle(controller);
+  expect(controller.snapshot().agentSetup?.enabled).toEqual(["droid", "codex", "claude"]);
+  expect(controller.defaultProvider()).toBe("droid");
+  // Once Droid's command changes it is no longer verified. The catalog order would then pick
+  // Claude; the saved order picks Codex. The change is this test's own config.json, so the shared
+  // default configuration is never touched.
+  await fs.mkdir(join(dir, "config", "code60"), { recursive: true });
+  await fs.writeFile(
+    join(dir, "config", "code60", "config.json"),
+    JSON.stringify({ agents: { droid: { command: ["changed-droid"] } } }),
+  );
+  await controller.polling.poll(["config"]);
+  expect(controller.snapshot().agentSetup?.enabled).toEqual(["codex", "claude"]);
+  expect(controller.defaultProvider()).toBe("codex");
+});

@@ -1594,6 +1594,7 @@ test("browser: manage providers on a single page", async ({ browser }) => {
     const configPath = join(fixture.directory, "config/code60/config.json");
     const config = JSON.parse(await readFile(configPath, "utf8"));
     config.agents.droid = config.agents.claude;
+    config.agents.kiro = config.agents.claude;
     await writeFile(configPath, JSON.stringify(config));
     await fixture.restart();
     const { page } = await fixture.open();
@@ -1606,28 +1607,50 @@ test("browser: manage providers on a single page", async ({ browser }) => {
     const providers = page.getByRole("main", { name: "Providers", exact: true });
     const names = providers.getByRole("heading", { level: 2 });
     await expect(names).toHaveText(["Claude (Primary)"]);
-    await page
-      .locator("#panel-providers")
-      .getByRole("button", { name: "Add Provider", exact: true })
-      .click();
     const wizard = page.locator(".agent-setup-dialog");
-    await wizard.getByRole("button", { name: "Droid", exact: true }).click();
-    await expect(wizard.getByRole("status")).toHaveText("Droid connected");
-    await wizard.getByRole("button", { name: "Close provider setup" }).click();
-    await expect(names).toHaveText(["Claude (Primary)", "Droid"]);
+    for (const name of ["Droid", "Kiro"]) {
+      await page
+        .locator("#panel-providers")
+        .getByRole("button", { name: "Add Provider", exact: true })
+        .click();
+      await wizard.getByRole("button", { name, exact: true }).click();
+      await expect(wizard.getByRole("status")).toHaveText(`${name} connected`);
+      await wizard.getByRole("button", { name: "Close provider setup" }).click();
+    }
+    await expect(names).toHaveText(["Claude (Primary)", "Droid", "Kiro"]);
+    await expect(providers.locator(".provider-position")).toHaveText(["1.", "2.", "3."]);
+    await expect(providers.getByRole("button", { name: "Move Claude up" })).toBeDisabled();
+    await expect(providers.getByRole("button", { name: "Move Kiro down" })).toBeDisabled();
+    // Move up keeps focus on the moved row's button and announces the new position.
+    const kiroUp = providers.getByRole("button", { name: "Move Kiro up" });
+    await kiroUp.click();
+    await expect(names).toHaveText(["Claude (Primary)", "Kiro", "Droid"]);
+    await expect(kiroUp).toBeFocused();
+    await expect(providers.getByRole("status")).toHaveText("Kiro moved to position 2 of 3.");
+    // Alt+ArrowUp on a focused row moves it; reaching position 1 makes it the primary.
+    const droidHandle = providers.getByRole("button", { name: /^Reorder Droid/ });
+    await droidHandle.focus();
+    await page.keyboard.press("Alt+ArrowUp");
+    await expect(names).toHaveText(["Claude (Primary)", "Droid", "Kiro"]);
+    await expect(providers.getByRole("button", { name: /^Reorder Droid/ })).toBeFocused();
+    // Dragging a row onto position 1 makes it the primary.
+    await providers
+      .getByRole("button", { name: /^Reorder Kiro/ })
+      .dragTo(providers.locator('[data-provider="claude"]'));
+    await expect(names).toHaveText(["Kiro (Primary)", "Claude", "Droid"]);
     await providers.getByRole("button", { name: "More actions for Droid" }).click();
     await page.getByRole("menuitem", { name: "Set as Primary" }).click();
-    await expect(names).toHaveText(["Claude", "Droid (Primary)"]);
+    await expect(names).toHaveText(["Droid (Primary)", "Kiro", "Claude"]);
     await providers.getByRole("button", { name: "More actions for Claude" }).click();
     await page.getByRole("menuitem", { name: "Disconnect" }).click();
     const disconnectModal = page.getByRole("dialog", { name: "Disconnect Claude?" });
     await expect(disconnectModal).toBeVisible();
     await disconnectModal.getByRole("button", { name: "Disconnect", exact: true }).click();
-    await expect(names).toHaveText(["Droid (Primary)"]);
+    await expect(names).toHaveText(["Droid (Primary)", "Kiro"]);
     const saved = JSON.parse(
       await readFile(join(fixture.directory, "state/code60/desktop.json"), "utf8"),
     );
-    expect(saved.agentSetup).toMatchObject({ primary: "droid", enabled: ["droid"] });
+    expect(saved.agentSetup).toMatchObject({ primary: "droid", enabled: ["droid", "kiro"] });
   } finally {
     await fixture.close();
   }

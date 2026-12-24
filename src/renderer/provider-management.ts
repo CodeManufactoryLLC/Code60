@@ -41,6 +41,8 @@ export function providerActionReasons(
       provider === setup?.primary
         ? "This is already the primary provider"
         : (blocked ?? membership),
+    /** Moving within the order; moving into position 1 makes the provider the primary. */
+    move: blocked ?? membership,
   };
 }
 
@@ -94,7 +96,13 @@ export function useProviderManagement(api: ApplicationClient, snapshot: Snapshot
     closeSetup: () => setRequest(null),
     act: (request: ProviderAction) => {
       const reasons = providerActionReasons(setup, request.provider, inFlight.current);
-      if (request.type === "disconnect" ? reasons.disconnect : reasons.primary) return;
+      const reason =
+        request.type === "disconnect"
+          ? reasons.disconnect
+          : request.type === "move"
+            ? reasons.move
+            : reasons.primary;
+      if (reason) return;
       return run(() => api.providerAction(request));
     },
     /** Turns Code Mode off or back on for one provider's new sessions. */
