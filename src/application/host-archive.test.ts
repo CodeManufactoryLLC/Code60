@@ -33,7 +33,7 @@ function source(kind: ArchiveSource["kind"], entries: ArchiveEntry[], calls: str
       calls.push(`restore ${item.kind} ${item.name}`);
       return { kind: "custom-agent" as const, id: item.id };
     }),
-    delete: vi.fn(async (item: ArchiveEntry) => {
+    delete: vi.fn(async (item: ArchiveEntry): Promise<string[]> => {
       calls.push(`delete ${item.kind} ${item.name}`);
       return [];
     }),
@@ -227,7 +227,7 @@ describe("the three kinds' sources", () => {
       manage: vi.fn(async () => ({})),
       remove: vi.fn(async (id: string) => [`assistant ${id} left`]),
     };
-    const workers = vi.fn(async () => []);
+    const workers = vi.fn<ArchiveSourcePorts["workers"]>(async () => []);
     const ports: ArchiveSourcePorts = {
       connected: () => true,
       chats: chats as unknown as ArchiveChats,

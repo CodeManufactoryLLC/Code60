@@ -94,6 +94,225 @@ export function archiveActions({ api, databaseEpoch, notify, onOpen, reload }: A
 
 type Confirm = { type: "delete" | "both"; item: ArchivedItem };
 
+/** What the Archive page shows, and what each of its controls asks for. */
+export interface ArchiveViewProps {
+  id: string;
+  list: ArchiveList | null;
+  error: string;
+  loading: boolean;
+  busy: boolean;
+  lastCheckedAt: number | null;
+  project: string;
+  query: string;
+  confirm: Confirm | undefined;
+  /** What a delete could not remove. */
+  left: { name: string; lines: string[] } | undefined;
+  onProject(project: string): void;
+  onQuery(query: string): void;
+  onRefresh(): void;
+  /** Restore; `withCampaign` once the person agreed to restore its campaign too. */
+  onRestore(item: ArchivedItem, withCampaign: boolean): void;
+  onAskDelete(item: ArchivedItem): void;
+  onDelete(item: ArchivedItem): void;
+  onCancel(): void;
+}
+
+/** The Archive page's content, without state of its own. */
+export function ArchiveView({
+  id,
+  list,
+  error,
+  loading,
+  busy,
+  lastCheckedAt,
+  project,
+  query,
+  confirm,
+  left,
+  onProject,
+  onQuery,
+  onRefresh,
+  onRestore,
+  onAskDelete,
+  onDelete,
+  onCancel,
+}: ArchiveViewProps) {
+  const items = list?.items ?? [];
+  const choices = projectChoices(items);
+  // A project that no longer has archived items is not offered; the filter goes back to all.
+  const chosen = choices.some((choice) => choice.id === project) ? project : ALL_PROJECTS;
+  const shown = shownItems(items, chosen, query);
+  return (
+    <section className="settings-section archive-page" aria-labelledby={`${id}-archive`}>
+      <SettingsHeader
+        page="archive"
+        id={`${id}-archive`}
+        actionBarItems={
+          <RefreshAction
+            lastCheckedAt={lastCheckedAt}
+            busy={loading}
+            disabled={busy}
+            onRefresh={onRefresh}
+          />
+        }
+      />
+      {error && <ErrorNotice title="Could not load the archive." message={error} />}
+      {list?.problems.map((problem) => (
+        <ErrorNotice key={problem} title="Could not read everything." message={problem} />
+      ))}
+      {left && (
+        <ErrorNotice title={`Could not remove everything of ${left.name}.`}>
+          <ul className="archive-left">
+            {left.lines.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </ErrorNotice>
+      )}
+      <div className="archive-controls">
+        <div className="archive-project">
+          <Select
+            labelText="Project"
+            value={chosen}
+            onChange={(event) => onProject(event.target.value)}
+          >
+            <option value={ALL_PROJECTS}>All projects</option>
+            {choices.map((choice) => (
+              <option key={choice.id} value={choice.id}>
+                {choice.name}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="archive-search">
+          <Search
+            id={`${id}-search`}
+            size="md"
+            labelText="Search"
+            placeholder="Search by name"
+            closeButtonLabelText="Clear search"
+            value={query}
+            onChange={(event) => onQuery(event.target.value)}
+            onClear={() => onQuery("")}
+          />
+        </div>
+      </div>
+      <TableContainer>
+        <Table size="md" aria-label="Archived items">
+          <TableHead>
+            <TableRow>
+              <TableHeader>Name</TableHeader>
+              <TableHeader>Kind</TableHeader>
+              <TableHeader>Project</TableHeader>
+              <TableHeader>Archived</TableHeader>
+              <TableHeader>
+                <span className="cds--visually-hidden">Actions</span>
+              </TableHeader>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {list && shown.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={5}>{emptyText(items.length)}</TableCell>
+              </TableRow>
+            )}
+            {shown.map((item) => (
+              <TableRow key={`${item.kind}:${item.project?.id ?? ""}:${item.id}`}>
+                <TableCell>
+                  <span className="archive-name">{item.name}</span>
+                  {item.campaign && (
+                    <span className="archive-detail">Campaign: {item.campaign.name}</span>
+                  )}
+                </TableCell>
+                <TableCell>{kindLabel(item)}</TableCell>
+                <TableCell>
+                  {projectName(item)}
+                  {item.folderMissing && (
+                    <span className="archive-detail archive-missing">
+                      Project folder is missing
+                    </span>
+                  )}
+                </TableCell>
+                <TableCell>{formatDateTime(item.archivedAt, { empty: "Unknown" })}</TableCell>
+                <TableCell className="cds--table-column-menu">
+                  <OverflowMenu
+                    aria-label={`Actions for ${item.name}`}
+                    iconDescription={`Actions for ${item.name}`}
+                    flipped
+                    size="sm"
+                    disabled={busy}
+                  >
+                    <OverflowMenuItem
+                      itemText="Restore"
+                      disabled={item.folderMissing}
+                      onClick={() => onRestore(item, false)}
+                    />
+                    <OverflowMenuItem
+                      itemText="Delete"
+                      isDelete
+                      hasDivider
+                      onClick={() => onAskDelete(item)}
+                    />
+                  </OverflowMenu>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+      {confirm?.type === "delete" && (
+        <Modal
+          title={`Delete ${confirm.item.name}?`}
+          size="sm"
+          busy={busy}
+          initialFocus="[data-archive-cancel]"
+          onClose={onCancel}
+          footer={
+            <>
+              <Button variant="secondary" data-archive-cancel="" disabled={busy} onClick={onCancel}>
+                Cancel
+              </Button>
+              <Button
+                className="destructive"
+                disabled={busy}
+                onClick={() => onDelete(confirm.item)}
+              >
+                Delete
+              </Button>
+            </>
+          }
+        >
+          <p>{deleteText(confirm.item)}</p>
+        </Modal>
+      )}
+      {confirm?.type === "both" && (
+        <Modal
+          title={`Restore ${confirm.item.campaign?.name ?? "its campaign"} too?`}
+          size="sm"
+          busy={busy}
+          onClose={onCancel}
+          footer={
+            <>
+              <Button variant="secondary" disabled={busy} onClick={onCancel}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                disabled={busy}
+                onClick={() => onRestore(confirm.item, true)}
+              >
+                Restore both
+              </Button>
+            </>
+          }
+        >
+          <p>{bothText(confirm.item)}</p>
+        </Modal>
+      )}
+    </section>
+  );
+}
+
 /** Settings, Archive: every archived item in one list, to restore or delete (REQ-001). */
 export function ArchivePage({
   api,
@@ -150,187 +369,25 @@ export function ArchivePage({
       setConfirm(undefined);
     }
   };
-  const restore = (item: ArchivedItem, withCampaign = false) => {
-    // An item of an archived campaign asks first (REQ-017); Cancel leaves both (REQ-019).
-    if (needsCampaign(item) && !withCampaign) return setConfirm({ type: "both", item });
-    void run(() => actions.restore(item, withCampaign), `Could not restore ${item.name}.`);
-  };
-  const remove = (item: ArchivedItem) =>
-    void run(async () => {
-      const lines = await actions.remove(item);
-      setLeft(lines.length ? { name: item.name, lines } : undefined);
-    }, `Could not delete ${item.name}.`);
-
-  const items = list?.items ?? [];
-  const shown = shownItems(items, project, query);
-  const choices = projectChoices(items);
-  // A project that no longer has archived items is not offered; the filter goes back to all.
-  const chosen = choices.some((choice) => choice.id === project) ? project : ALL_PROJECTS;
-
   return (
-    <section className="settings-section archive-page" aria-labelledby={`${id}-archive`}>
-      <SettingsHeader
-        page="archive"
-        id={`${id}-archive`}
-        actionBarItems={
-          <RefreshAction
-            lastCheckedAt={lastCheckedAt}
-            busy={loading}
-            disabled={busy}
-            onRefresh={() => void load()}
-          />
-        }
-      />
-      {error && <ErrorNotice title="Could not load the archive." message={error} />}
-      {list?.problems.map((problem) => (
-        <ErrorNotice key={problem} title="Could not read everything." message={problem} />
-      ))}
-      {left && (
-        <ErrorNotice title={`Could not remove everything of ${left.name}.`}>
-          <ul className="archive-left">
-            {left.lines.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-        </ErrorNotice>
-      )}
-      <div className="archive-controls">
-        <div className="archive-project">
-          <Select
-            labelText="Project"
-            value={chosen}
-            onChange={(event) => setProject(event.target.value)}
-          >
-            <option value={ALL_PROJECTS}>All projects</option>
-            {choices.map((choice) => (
-              <option key={choice.id} value={choice.id}>
-                {choice.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div className="archive-search">
-          <Search
-            id={`${id}-search`}
-            size="md"
-            labelText="Search"
-            placeholder="Search by name"
-            closeButtonLabelText="Clear search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onClear={() => setQuery("")}
-          />
-        </div>
-      </div>
-      <TableContainer>
-        <Table size="md" aria-label="Archived items">
-          <TableHead>
-            <TableRow>
-              <TableHeader>Name</TableHeader>
-              <TableHeader>Kind</TableHeader>
-              <TableHeader>Project</TableHeader>
-              <TableHeader>Archived</TableHeader>
-              <TableHeader>
-                <span className="cds--visually-hidden">Actions</span>
-              </TableHeader>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {list && shown.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={5}>{emptyText(items.length)}</TableCell>
-              </TableRow>
-            )}
-            {shown.map((item) => (
-              <TableRow key={`${item.kind}:${item.project?.id ?? ""}:${item.id}`}>
-                <TableCell>
-                  <span className="archive-name">{item.name}</span>
-                  {item.campaign && (
-                    <span className="archive-detail">Campaign: {item.campaign.name}</span>
-                  )}
-                </TableCell>
-                <TableCell>{kindLabel(item)}</TableCell>
-                <TableCell>
-                  {projectName(item)}
-                  {item.folderMissing && (
-                    <span className="archive-detail archive-missing">
-                      Project folder is missing
-                    </span>
-                  )}
-                </TableCell>
-                <TableCell>{formatDateTime(item.archivedAt, { empty: "Unknown" })}</TableCell>
-                <TableCell className="cds--table-column-menu">
-                  <OverflowMenu
-                    aria-label={`Actions for ${item.name}`}
-                    iconDescription={`Actions for ${item.name}`}
-                    flipped
-                    size="sm"
-                    disabled={busy}
-                  >
-                    <OverflowMenuItem
-                      itemText="Restore"
-                      disabled={item.folderMissing}
-                      onClick={() => restore(item)}
-                    />
-                    <OverflowMenuItem
-                      itemText="Delete"
-                      isDelete
-                      hasDivider
-                      onClick={() => setConfirm({ type: "delete", item })}
-                    />
-                  </OverflowMenu>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
-      {confirm?.type === "delete" && (
-        <Modal
-          title={`Delete ${confirm.item.name}?`}
-          size="sm"
-          busy={busy}
-          initialFocus="[data-archive-cancel]"
-          onClose={() => setConfirm(undefined)}
-          footer={
-            <>
-              <Button
-                variant="secondary"
-                data-archive-cancel=""
-                disabled={busy}
-                onClick={() => setConfirm(undefined)}
-              >
-                Cancel
-              </Button>
-              <Button className="destructive" disabled={busy} onClick={() => remove(confirm.item)}>
-                Delete
-              </Button>
-            </>
-          }
-        >
-          <p>{deleteText(confirm.item)}</p>
-        </Modal>
-      )}
-      {confirm?.type === "both" && (
-        <Modal
-          title={`Restore ${confirm.item.campaign?.name ?? "its campaign"} too?`}
-          size="sm"
-          busy={busy}
-          onClose={() => setConfirm(undefined)}
-          footer={
-            <>
-              <Button variant="secondary" disabled={busy} onClick={() => setConfirm(undefined)}>
-                Cancel
-              </Button>
-              <Button variant="primary" disabled={busy} onClick={() => restore(confirm.item, true)}>
-                Restore both
-              </Button>
-            </>
-          }
-        >
-          <p>{bothText(confirm.item)}</p>
-        </Modal>
-      )}
-    </section>
+    <ArchiveView
+      {...{ id, list, error, loading, busy, lastCheckedAt, project, query, confirm, left }}
+      onProject={setProject}
+      onQuery={setQuery}
+      onRefresh={() => void load()}
+      onRestore={(item, withCampaign) => {
+        // An item of an archived campaign asks first (REQ-017); Cancel leaves both (REQ-019).
+        if (needsCampaign(item) && !withCampaign) return setConfirm({ type: "both", item });
+        void run(() => actions.restore(item, withCampaign), `Could not restore ${item.name}.`);
+      }}
+      onAskDelete={(item) => setConfirm({ type: "delete", item })}
+      onDelete={(item) =>
+        void run(async () => {
+          const lines = await actions.remove(item);
+          setLeft(lines.length ? { name: item.name, lines } : undefined);
+        }, `Could not delete ${item.name}.`)
+      }
+      onCancel={() => setConfirm(undefined)}
+    />
   );
 }

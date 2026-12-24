@@ -339,3 +339,17 @@ it.each(["corrupt-state", "missing-workspace"])(
     expect(agents.sessions.at(-1)?.prompts).toEqual([]);
   },
 );
+it("deletes only an archived assistant, stopping it first, and lists every assistant for the archive", async () => {
+  const a = await define("A");
+  const b = await define("B");
+  await open(a);
+  await expect(host.remove(a.id)).rejects.toThrow("Archive this assistant before deleting it.");
+  await host.manage({ type: "archive", id: a.id, revision: 1 });
+  const listed = await host.allSummaries();
+  expect(listed.find((agent) => agent.id === a.id)).toMatchObject({ archived: true });
+  expect(listed.find((agent) => agent.id === a.id)?.archivedAt).toEqual(expect.any(String));
+  expect(await host.remove(a.id)).toEqual([]);
+  expect(host.summaries().map((agent) => agent.id)).toEqual([b.id]);
+  await expect(readFile(join(root, "code60/custom-agents", a.id, "state.json"))).rejects.toThrow();
+  await expect(host.remove(a.id)).rejects.toThrow("unavailable");
+});

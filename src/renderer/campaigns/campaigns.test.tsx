@@ -217,7 +217,7 @@ describe("the campaign list", () => {
 });
 
 describe("a campaign's card", () => {
-  it("lists a campaign's assistants with their state, and archived ones apart", () => {
+  it("lists a campaign's assistants with their state, and never its archived ones", () => {
     const agent = (id: string, change: Partial<CustomAgentSummary> = {}) =>
       ({ id, name: id, revision: 1, archived: false, campaign: "one", ...change }) as const;
     const chat = {
@@ -252,7 +252,10 @@ describe("a campaign's card", () => {
     expect(names(tab)).toEqual(["Tracker"]);
     for (const action of ["Chat", "Edit", "Archive"])
       expect(tab).toContain(`aria-label="${action}"`);
-    expect(tab).toContain("Archived (1)");
+    // Only Settings, Archive lists an archived assistant (REQ-016) and offers to restore it.
+    expect(tab).not.toContain("Archived");
+    expect(tab).not.toContain("Old");
+    expect(tab).not.toContain("Restore");
     expect(cardTab(first as CampaignView, "chats")).toContain('aria-label="Tracker, Needs you"');
     expect(matchingViews(views, "else").map((view) => view.summary.id)).toEqual(["two"]);
   });
@@ -416,8 +419,9 @@ describe("a campaign's card", () => {
     expect(isQuiet({ ...view, agents })).toBe(false);
     // A search shows what it found, not a closed group.
     expect(list([view], "one")).toContain('aria-label="one"');
-    // One the person archived is offered apart.
-    expect(list(views({ archived: true }))).toContain("Archived (1)");
+    // One the person archived is not listed: only Settings, Archive lists it (REQ-016).
+    expect(list(views({ archived: true }))).not.toContain("Archived");
+    expect(list(views({ archived: true }))).not.toContain("Reopen");
   });
 
   it("lists files and folders, with Loading for a folder not read yet", () => {

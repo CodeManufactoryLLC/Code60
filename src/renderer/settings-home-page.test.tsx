@@ -8,6 +8,7 @@ import { SettingsHomePage } from "./settings-home-page.js";
 const labels = [
   "About",
   "Appearance",
+  "Archive",
   "Auto-Approve",
   "Auto-Refresh",
   "Codebase Index",
