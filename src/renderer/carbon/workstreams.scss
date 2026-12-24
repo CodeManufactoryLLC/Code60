@@ -1,7 +1,19 @@
 // Workstreams on the Chats page: the cards above the chat history, what the Work Owner asks, and
 // the task, file or pull request open over the chat.
+@use '@carbon/react/scss/motion' as motion;
 @use '@carbon/react/scss/spacing' as space;
 @use '@carbon/react/scss/type' as type;
+
+$card-radius: 5px;
+
+// A chevron turns with the content it opens.
+@mixin turn {
+  transition: transform motion.$duration-moderate-01 motion.motion(standard, productive);
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
 
 @layer carbon-app {
   .workstream-list {
@@ -20,14 +32,35 @@
     display: flex;
     flex-direction: column;
     min-inline-size: 0;
-    border: 1px solid var(--cds-border-strong-01);
+    border-radius: $card-radius;
     background: var(--cds-layer-01);
+    box-shadow: 0 0 2px 2px var(--cds-shadow);
   }
 
+  // A highlight follows the card's corners. The card itself does not clip, as a tab's tooltip can
+  // reach past its edge.
   .workstream-card-header {
     display: flex;
     align-items: center;
-    padding-inline-end: space.$spacing-02;
+    border-radius: $card-radius;
+    overflow: clip;
+
+    // The name and the chevron light up as one.
+    &:has(> .workstream-card-title:is(:hover, :focus-visible, :active):not(:disabled)) {
+      background: var(--cds-layer-hover-01);
+    }
+
+    &:has(> .workstream-card-title[aria-current='true']) {
+      background: var(--cds-layer-selected-01);
+    }
+  }
+
+  .carbon-app .workstream-card-header > .cds--btn svg {
+    @include turn;
+  }
+
+  .carbon-app .workstream-card-header > .cds--btn[aria-expanded='true'] svg {
+    transform: rotate(180deg);
   }
 
   // Every row, box and heading of a card is one plain button.
@@ -74,8 +107,46 @@
     }
   }
 
+  // A card's or a group's content slides open and closed. While it moves it is clipped; open, it is
+  // not, so that a tab's tooltip can reach over the edge.
+  .workstream-reveal {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows motion.$duration-moderate-01 motion.motion(standard, productive);
+
+    > div {
+      min-inline-size: 0;
+      min-block-size: 0;
+      overflow: hidden;
+      visibility: hidden;
+      transition: visibility motion.$duration-moderate-01;
+    }
+
+    &[data-open] {
+      grid-template-rows: 1fr;
+
+      > div {
+        overflow: visible;
+        visibility: visible;
+        transition:
+          visibility motion.$duration-moderate-01,
+          overflow 0s motion.$duration-moderate-01 allow-discrete;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      &,
+      > div,
+      &[data-open] > div {
+        transition: none;
+      }
+    }
+  }
+
   .carbon-app .workstream-card-title {
     @include type.type-style('heading-compact-01');
+    // Light, the thinnest weight of the interface font that Code60 ships.
+    font-weight: 300;
     flex: 1;
     min-block-size: 2.5rem;
   }
@@ -100,60 +171,64 @@
     font-variant-numeric: tabular-nums;
   }
 
-  // Five icons share the width; a ring marks the shown tab.
+  // Five icons share the card's width.
   .carbon-app .workstream-card {
-    .workstream-card-tabs.cds--tabs {
-      inline-size: 100%;
-      block-size: auto;
-      min-block-size: 0;
-      max-block-size: none;
-      padding-inline: space.$spacing-03;
-    }
+    .workstream-card-tabs.cds--content-switcher {
+      inline-size: auto;
+      margin: space.$spacing-01 space.$spacing-04 0;
+      border: 0;
+      border-radius: 0;
+      // Lets an icon's tooltip show below it.
+      overflow: visible;
 
-    .workstream-card-tabs > .cds--tab--list {
-      grid-auto-columns: minmax(0, 1fr);
-      inline-size: 100%;
-      block-size: auto;
-      // The list clips what it holds, so the ring needs room.
-      padding-block: space.$spacing-01;
-    }
-
-    .workstream-card-tabs .cds--popover-container {
-      justify-self: center;
-    }
-
-    .workstream-card-tabs .cds--tabs__nav-link {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      inline-size: 2.25rem;
-      min-inline-size: 0;
-      block-size: 2.25rem;
-      padding: 0;
-      border: 1px solid transparent;
-      border-radius: 50%;
-      background: transparent;
-      box-shadow: none;
-      color: var(--cds-icon-secondary);
-
-      svg {
-        fill: currentColor;
+      > .cds--popover-container {
+        flex: 1;
+        min-inline-size: 0;
+        block-size: 100%;
       }
 
-      &:is(:hover, :focus-visible) {
-        background: var(--cds-layer-hover-01);
-        color: var(--cds-icon-primary);
+      .cds--tooltip-trigger__wrapper {
+        inline-size: 100%;
+        block-size: 100%;
       }
 
-      &[aria-selected='true'] {
-        border-color: var(--cds-icon-primary);
-        color: var(--cds-icon-primary);
+      .cds--content-switcher-btn {
+        justify-content: center;
+        inline-size: 100%;
+        min-inline-size: 0;
+        block-size: 100%;
+        min-block-size: 0;
+        // Only its fill marks a tab: no outline, no line between two, and square also while it has
+        // focus, when Carbon would round it.
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+
+        &::before {
+          display: none;
+        }
+
+        &::after,
+        &:focus::after,
+        &:focus:hover::after {
+          border: 0;
+          border-radius: 0;
+        }
       }
     }
+  }
 
-    .cds--tab-content {
-      padding: space.$spacing-03 0 0;
-    }
+  // Workspace files by name, as code. The app's other file trees keep the interface font.
+  .carbon-app .workstream-card-panel .code60-tree .cds--tree-node__label__text {
+    @include type.type-style('code-01');
+    font-family: var(--mono);
+  }
+
+  .workstream-card-panel {
+    border-end-start-radius: $card-radius;
+    border-end-end-radius: $card-radius;
+    overflow: clip;
+    padding-block-start: space.$spacing-03;
   }
 
   .workstream-rows,
@@ -243,16 +318,24 @@
     justify-content: space-between;
     color: var(--cds-text-secondary);
 
+    > svg {
+      @include turn;
+    }
+
     &[aria-expanded='true'] > svg {
       transform: rotate(180deg);
     }
   }
 
   // Quiet holds whole cards.
-  .workstream-list > .workstream-group {
+  .workstream-list > .workstream-group > .workstream-reveal > div {
     display: flex;
     flex-direction: column;
     gap: space.$spacing-03;
+
+    > .workstream-card:first-child {
+      margin-block-start: space.$spacing-03;
+    }
   }
 
   .workstream-card-footer {
@@ -275,6 +358,16 @@
   }
 
   @media (forced-colors: active) {
+    // Shadows are not drawn here, so the card needs an edge.
+    .workstream-card {
+      border: 1px solid CanvasText;
+    }
+
+    .workstream-card-tabs .cds--content-switcher--selected::after {
+      background: Highlight;
+      forced-color-adjust: none;
+    }
+
     .workstream-bar-fill,
     .workstream-step[data-done] {
       background: Highlight;

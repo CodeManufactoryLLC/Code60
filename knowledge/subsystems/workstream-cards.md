@@ -26,7 +26,7 @@ Chat History shows each [workstream](workstreams.md) as a card above the other c
 
 ## 1. Card and Home
 
-- Chat History shows each workstream as a card with a tab each for chats, tasks, workspace files, assistants and pull requests. The shown workstream's card opens by itself; the arrow collapses it.
+- Chat History shows each workstream as a card with a tab each for chats, tasks, workspace files, assistants and pull requests. The shown workstream's card opens by itself; the chevron collapses it. Cards and groups slide open and closed, at once when the system asks for reduced motion, and reopen as they were left.
 - Chats lists the Work Owner and the assistants. Show Subagents adds the subagents; one that needs the person, or is shown, is listed either way. A subagent has its origami icon, and its handle shows on hover.
 - A task's bar has a segment per step, or one bar past ten steps. A pull request's bar shows checks passed of all.
 - Choosing the card's name shows its Home in the chat's place: its agents, tasks with a bar for their finished steps, pull requests, and merges of the last 24 hours. Only the name does; creating or reopening one opens the Work Owner's chat.

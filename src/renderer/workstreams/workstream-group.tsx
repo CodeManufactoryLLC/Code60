@@ -1,5 +1,6 @@
 import { ChevronDown } from "@carbon/icons-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { Reveal } from "./workstream-reveal.js";
 
 /** A closed-at-first group of what is out of the way, with how many it holds. */
 export function Group({
@@ -29,7 +30,7 @@ export function Group({
         <span>{`${label} (${count})`}</span>
         <ChevronDown aria-hidden="true" />
       </button>
-      {open && children}
+      <Reveal open={open}>{children}</Reveal>
     </div>
   );
 }

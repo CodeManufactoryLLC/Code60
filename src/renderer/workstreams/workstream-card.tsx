@@ -1,15 +1,14 @@
 import {
   Add,
-  ArrowDown,
-  ArrowUp,
   Branch,
   Chat,
+  ChevronDown,
   Edit,
   TaskEdit,
   TrashCan,
   Workspace,
 } from "@carbon/icons-react";
-import { Checkbox, IconTab, TabList, TabPanel, TabPanels, Tabs } from "@carbon/react";
+import { Checkbox, ContentSwitcher, IconSwitch } from "@carbon/react";
 import { type ReactNode, useId } from "react";
 import type { AgentHandle, WorkstreamPull, WorkstreamTaskFile } from "../../bridge/index.js";
 import { Button } from "../carbon/button.js";
@@ -30,6 +29,7 @@ import {
   type WorkstreamRow,
   type WorkstreamView,
 } from "./workstream-model.js";
+import { Reveal } from "./workstream-reveal.js";
 
 const STATE = { waiting: "Needs you", working: "Working", idle: undefined } as const;
 
@@ -56,6 +56,31 @@ const TABS = [
   { id: "pulls", label: "Pull Requests", icon: <Branch /> },
 ] as const;
 export type CardTab = (typeof TABS)[number]["id"];
+
+/** What one tab shows. The others stay in place, hidden, so they come back as they were left. */
+function Panel({
+  id,
+  tabsId,
+  shown,
+  children,
+}: {
+  id: CardTab;
+  tabsId: string;
+  shown: CardTab;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      aria-labelledby={`${tabsId}-${id}`}
+      id={`${tabsId}-${id}-panel`}
+      role="tabpanel"
+      className="workstream-card-panel"
+      hidden={id !== shown}
+    >
+      {children}
+    </div>
+  );
+}
 
 const named = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(", ");
 
@@ -250,6 +275,7 @@ export function WorkstreamCard({
   onItem,
 }: WorkstreamCardProps) {
   const checkbox = useId();
+  const tabsId = useId();
   const { summary, owner, agents, assistants, waiting, held } = view;
   const workstreamId = summary.id;
   const chosen = selected && rowKey(selected);
@@ -300,6 +326,8 @@ export function WorkstreamCard({
       selected.kind === "task" ? row.id === selected.taskId : row.number === selected.number,
     );
 
+  const panels = { tabsId, shown: tab };
+
   return (
     <article className="workstream-card" aria-label={summary.title}>
       <div className="workstream-card-header">
@@ -321,174 +349,175 @@ export function WorkstreamCard({
           aria-expanded={open}
           onClick={() => onToggle(!open)}
         >
-          {open ? <ArrowUp /> : <ArrowDown />}
+          <ChevronDown />
         </Button>
       </div>
-      {open && (
-        <Tabs
+      <Reveal open={open}>
+        <ContentSwitcher
+          aria-label={summary.title}
+          className="workstream-card-tabs"
+          size="sm"
           selectedIndex={TABS.findIndex(({ id }) => id === tab)}
-          onChange={({ selectedIndex }) => {
-            const next = TABS[selectedIndex];
+          onChange={({ name }) => {
+            const next = TABS.find(({ id }) => id === name);
             if (next) onTab(next.id);
           }}
         >
-          <TabList aria-label={summary.title} className="workstream-card-tabs">
-            {TABS.map(({ id, label, icon }) => (
-              <IconTab key={id} label={label} enterDelayMs={400}>
-                {icon}
-              </IconTab>
+          {TABS.map(({ id, label, icon }) => (
+            <IconSwitch
+              key={id}
+              id={`${tabsId}-${id}`}
+              aria-controls={`${tabsId}-${id}-panel`}
+              name={id}
+              text={label}
+              align="bottom"
+              enterDelayMs={400}
+            >
+              {icon}
+            </IconSwitch>
+          ))}
+        </ContentSwitcher>
+        <Panel id="chats" {...panels}>
+          <Rows>
+            <ChatRow
+              label="Work Owner"
+              detail={ownerView && STATE[ownerView.state]}
+              selected={!!ownerView && isAgent(ownerView)}
+              disabled={disabled}
+              onOpen={() => onOwner(workstreamId)}
+            />
+            {active.map(({ agent, state }) => (
+              <ChatRow
+                key={agent.id}
+                label={agent.name}
+                detail={STATE[state]}
+                selected={is({ kind: "assistant", workstreamId, assistantId: agent.id })}
+                disabled={disabled}
+                onOpen={() => onAssistant(agent.id)}
+              />
             ))}
-          </TabList>
-          <TabPanels>
-            <TabPanel>
+            {workers.filter((agent) => !agent.archived).map(agentRow)}
+          </Rows>
+          {over.length > 0 && (
+            <Group label="Archived" count={over.length} reveal={over.some(isAgent)}>
+              <Rows>{over.map(agentRow)}</Rows>
+            </Group>
+          )}
+          <div className="workstream-card-footer">
+            <Checkbox
+              id={checkbox}
+              labelText="Show Subagents"
+              checked={subagents}
+              onChange={(_event, { checked }) => onSubagents(checked)}
+            />
+          </div>
+        </Panel>
+        <Panel id="tasks" {...panels}>
+          <Boxes>
+            <AddBox label="New Task" onAdd={() => onItem({ kind: "new-task", workstreamId })} />
+            {tasks.open.map(taskBox)}
+            {summary.unreadable.map(({ id, problem }) => (
+              <li key={id} className="workstream-box" title={problem}>
+                <span className="workstream-box-heading">
+                  <span className="workstream-row-name">{id}</span>
+                  <span className="workstream-row-detail">Unreadable</span>
+                </span>
+              </li>
+            ))}
+          </Boxes>
+          {tasks.finished.length > 0 && (
+            <Group
+              label="Finished"
+              count={tasks.finished.length}
+              reveal={holds("task", tasks.finished)}
+            >
+              <Boxes>{tasks.finished.map(taskBox)}</Boxes>
+            </Group>
+          )}
+        </Panel>
+        <Panel id="workspace" {...panels}>
+          {summary.problem ? (
+            <ErrorNotice message={summary.problem} />
+          ) : (
+            <WorkspaceFiles
+              active={open && tab === "workspace"}
+              version={version}
+              selected={selected?.kind === "file" ? selected.path : undefined}
+              list={(path) => files(workstreamId, path)}
+              onFile={(path) => onItem({ kind: "file", workstreamId, path })}
+            />
+          )}
+        </Panel>
+        <Panel id="assistants" {...panels}>
+          <Boxes>
+            <AddBox
+              label="New Assistant"
+              disabled={disabled}
+              onAdd={() => onNewAssistant(workstreamId)}
+            />
+            {active.map(({ agent, state }) => (
+              <li key={agent.id} className="workstream-assistant">
+                {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields. */}
+                <div role="group" aria-label={agent.name}>
+                  <span className="workstream-row-name" title={agent.name}>
+                    {agent.name}
+                  </span>
+                  {STATE[state] && <span className="workstream-row-detail">{STATE[state]}</span>}
+                  {(
+                    [
+                      ["Chat", <Chat key="chat" />, onAssistant],
+                      ["Edit", <Edit key="edit" />, onEditAssistant],
+                      ["Archive", <TrashCan key="archive" />, onArchiveAssistant],
+                    ] as const
+                  ).map(([label, icon, run]) => (
+                    <Button
+                      key={label}
+                      className="icon-button"
+                      aria-label={label}
+                      disabled={disabled}
+                      onClick={() => run(agent.id)}
+                    >
+                      {icon}
+                    </Button>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </Boxes>
+          {retired.length > 0 && (
+            <Group label="Archived" count={retired.length}>
               <Rows>
-                <ChatRow
-                  label="Work Owner"
-                  detail={ownerView && STATE[ownerView.state]}
-                  selected={!!ownerView && isAgent(ownerView)}
-                  disabled={disabled}
-                  onOpen={() => onOwner(workstreamId)}
-                />
-                {active.map(({ agent, state }) => (
-                  <ChatRow
-                    key={agent.id}
-                    label={agent.name}
-                    detail={STATE[state]}
-                    selected={is({ kind: "assistant", workstreamId, assistantId: agent.id })}
-                    disabled={disabled}
-                    onOpen={() => onAssistant(agent.id)}
-                  />
+                {retired.map(({ agent }) => (
+                  <li key={agent.id}>
+                    <button
+                      type="button"
+                      className="workstream-row"
+                      title="Restore"
+                      disabled={disabled}
+                      onClick={() => onRestoreAssistant(agent.id)}
+                    >
+                      <span className="workstream-row-name">{agent.name}</span>
+                    </button>
+                  </li>
                 ))}
-                {workers.filter((agent) => !agent.archived).map(agentRow)}
               </Rows>
-              {over.length > 0 && (
-                <Group label="Archived" count={over.length} reveal={over.some(isAgent)}>
-                  <Rows>{over.map(agentRow)}</Rows>
-                </Group>
-              )}
-              <div className="workstream-card-footer">
-                <Checkbox
-                  id={checkbox}
-                  labelText="Show Subagents"
-                  checked={subagents}
-                  onChange={(_event, { checked }) => onSubagents(checked)}
-                />
-              </div>
-            </TabPanel>
-            <TabPanel>
-              <Boxes>
-                <AddBox label="New Task" onAdd={() => onItem({ kind: "new-task", workstreamId })} />
-                {tasks.open.map(taskBox)}
-                {summary.unreadable.map(({ id, problem }) => (
-                  <li key={id} className="workstream-box" title={problem}>
-                    <span className="workstream-box-heading">
-                      <span className="workstream-row-name">{id}</span>
-                      <span className="workstream-row-detail">Unreadable</span>
-                    </span>
-                  </li>
-                ))}
-              </Boxes>
-              {tasks.finished.length > 0 && (
-                <Group
-                  label="Finished"
-                  count={tasks.finished.length}
-                  reveal={holds("task", tasks.finished)}
-                >
-                  <Boxes>{tasks.finished.map(taskBox)}</Boxes>
-                </Group>
-              )}
-            </TabPanel>
-            <TabPanel>
-              {summary.problem ? (
-                <ErrorNotice message={summary.problem} />
-              ) : (
-                <WorkspaceFiles
-                  active={tab === "workspace"}
-                  version={version}
-                  selected={selected?.kind === "file" ? selected.path : undefined}
-                  list={(path) => files(workstreamId, path)}
-                  onFile={(path) => onItem({ kind: "file", workstreamId, path })}
-                />
-              )}
-            </TabPanel>
-            <TabPanel>
-              <Boxes>
-                <AddBox
-                  label="New Assistant"
-                  disabled={disabled}
-                  onAdd={() => onNewAssistant(workstreamId)}
-                />
-                {active.map(({ agent, state }) => (
-                  <li key={agent.id} className="workstream-assistant">
-                    {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields. */}
-                    <div role="group" aria-label={agent.name}>
-                      <span className="workstream-row-name" title={agent.name}>
-                        {agent.name}
-                      </span>
-                      {STATE[state] && (
-                        <span className="workstream-row-detail">{STATE[state]}</span>
-                      )}
-                      {(
-                        [
-                          ["Chat", <Chat key="chat" />, onAssistant],
-                          ["Edit", <Edit key="edit" />, onEditAssistant],
-                          ["Archive", <TrashCan key="archive" />, onArchiveAssistant],
-                        ] as const
-                      ).map(([label, icon, run]) => (
-                        <Button
-                          key={label}
-                          className="icon-button"
-                          aria-label={label}
-                          disabled={disabled}
-                          onClick={() => run(agent.id)}
-                        >
-                          {icon}
-                        </Button>
-                      ))}
-                    </div>
-                  </li>
-                ))}
-              </Boxes>
-              {retired.length > 0 && (
-                <Group label="Archived" count={retired.length}>
-                  <Rows>
-                    {retired.map(({ agent }) => (
-                      <li key={agent.id}>
-                        <button
-                          type="button"
-                          className="workstream-row"
-                          title="Restore"
-                          disabled={disabled}
-                          onClick={() => onRestoreAssistant(agent.id)}
-                        >
-                          <span className="workstream-row-name">{agent.name}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </Rows>
-                </Group>
-              )}
-            </TabPanel>
-            <TabPanel>
-              {pulls.open.length > 0 && <Boxes>{pulls.open.map(pullBox)}</Boxes>}
-              {!pulls.open.length && (
-                <p className="workstream-card-empty">
-                  {pulls.closed.length ? "No open pull requests" : "No pull requests yet"}
-                </p>
-              )}
-              {pulls.closed.length > 0 && (
-                <Group
-                  label="Closed"
-                  count={pulls.closed.length}
-                  reveal={holds("pull", pulls.closed)}
-                >
-                  <Boxes>{pulls.closed.map(pullBox)}</Boxes>
-                </Group>
-              )}
-            </TabPanel>
-          </TabPanels>
-        </Tabs>
-      )}
+            </Group>
+          )}
+        </Panel>
+        <Panel id="pulls" {...panels}>
+          {pulls.open.length > 0 && <Boxes>{pulls.open.map(pullBox)}</Boxes>}
+          {!pulls.open.length && (
+            <p className="workstream-card-empty">
+              {pulls.closed.length ? "No open pull requests" : "No pull requests yet"}
+            </p>
+          )}
+          {pulls.closed.length > 0 && (
+            <Group label="Closed" count={pulls.closed.length} reveal={holds("pull", pulls.closed)}>
+              <Boxes>{pulls.closed.map(pullBox)}</Boxes>
+            </Group>
+          )}
+        </Panel>
+      </Reveal>
     </article>
   );
 }

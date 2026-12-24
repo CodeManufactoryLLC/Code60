@@ -41,6 +41,7 @@ import {
   WorkspaceFileView,
 } from "../src/renderer/workstreams/workstream-panel.js";
 import { WorkstreamQuestions } from "../src/renderer/workstreams/workstream-questions.js";
+import { Reveal } from "../src/renderer/workstreams/workstream-reveal.js";
 import { elements } from "./support/hook-harness.js";
 
 type Node = ReturnType<typeof elements>[number];
@@ -1171,7 +1172,7 @@ describe("the cards", () => {
       [{ kind: "pull", workstreamId: "w", number: 7 }],
     ]);
     const tabs = all(output).find((each) => each.props.selectedIndex !== undefined) as Node;
-    call(tabs, "onChange", { selectedIndex: 4 });
+    call(tabs, "onChange", { index: 4, name: "pulls" });
     expect(card.onTab).toHaveBeenCalledWith("pulls");
     const box = all(output).find((each) => each.props.labelText === "Show Subagents") as Node;
     call(box, "onChange", {}, { checked: false });
@@ -1206,6 +1207,20 @@ describe("the cards", () => {
     expect(list.mock.calls.map(([path]) => path)).toEqual(["", "", "specs"]);
     call(await carbon(), "onSelect", "specs");
     expect(((await carbon()).props.expanded as Set<string>).size).toBe(0);
+  });
+
+  it("draws content when it first opens and keeps it, so it can slide closed", () => {
+    const { render } = harness();
+    const draw = (open: boolean) => {
+      const show = () => Reveal({ open, children: "inside" });
+      render(show);
+      return renderToStaticMarkup(render(show) as never);
+    };
+    expect(draw(false)).not.toContain("inside");
+    expect(draw(true)).toMatch(/data-open="true".*inside/);
+    const closed = draw(false);
+    expect(closed).toContain("inside");
+    expect(closed).not.toContain("data-open");
   });
 
   it("opens a group for what is shown in it, and lets the person close it", async () => {

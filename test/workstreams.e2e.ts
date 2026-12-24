@@ -82,6 +82,11 @@ test("browser: a workstream is created, agreed on, worked on and kept across a r
     await expect(section.getByRole("tablist")).toHaveCount(0);
     await row("Expand").click();
     await expect(row(/^Export writer/)).toBeVisible();
+    // The column keeps its scrollbar's space, so rows do not move when the scrollbar shows.
+    await expect(page.locator("cds-aichat-history-content")).toHaveCSS(
+      "scrollbar-gutter",
+      "stable",
+    );
 
     // The workstream's own row shows its Home in the chat's place, and stays the selected row.
     const message = page.getByRole("textbox", { name: "Message", exact: true });
