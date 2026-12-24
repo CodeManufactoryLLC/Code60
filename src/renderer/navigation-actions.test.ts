@@ -321,3 +321,52 @@ it("keeps the active page when stayOnPage is set for chats, workers, custom assi
   expect(context.showChat).toHaveBeenLastCalledWith("a:fresh");
   expect(context.onPage).not.toHaveBeenCalled();
 });
+
+it("switches between Relay and already-open Custom Assistants synchronously without flashing pending or busy", async () => {
+  const { actions, context, status } = fixture();
+  context.api.customAgent = vi.fn(async () => ({}));
+  context.showChat = vi.fn();
+  context.chats = [
+    ...context.chats,
+    {
+      kind: "relay",
+      customAgentId: "reviewer-id",
+      conversationId: "reviewer-conv",
+      run: { id: "reviewer-run" },
+      workers: [],
+    } as unknown as OrchestrationChat,
+  ];
+
+  expect(await actions.open({ kind: "conversation", id: "relay" })).toBe(true);
+  expect(context.showChat).toHaveBeenLastCalledWith("relay:");
+  expect(context.api.orchestrationChatAction).not.toHaveBeenCalled();
+  expect(status).not.toHaveBeenCalledWith(
+    true,
+    expect.anything(),
+    expect.anything(),
+    expect.anything(),
+  );
+
+  expect(await actions.open({ kind: "custom-agent", id: "reviewer-id" })).toBe(true);
+  expect(context.api.customAgent).not.toHaveBeenCalled();
+  expect(context.showChat).toHaveBeenLastCalledWith("relay:reviewer-id");
+  expect(status).not.toHaveBeenCalledWith(
+    true,
+    expect.anything(),
+    expect.anything(),
+    expect.anything(),
+  );
+});
+
+it("opens an unopened Custom Assistant non-blockingly so navigation controls stay enabled", async () => {
+  const { actions, context, status } = fixture();
+  const pending = deferred();
+  context.api.customAgent = vi.fn(() => pending.promise.then(() => ({})));
+  context.showChat = vi.fn();
+
+  const opening = actions.open({ kind: "custom-agent", id: "new-assistant" });
+  expect(status).toHaveBeenCalledWith(true, "", false, false);
+  pending.resolve();
+  expect(await opening).toBe(true);
+  expect(context.showChat).toHaveBeenCalledWith("relay:new-assistant");
+});

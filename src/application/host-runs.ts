@@ -110,6 +110,8 @@ export interface HostRunsPorts {
   exclusive<T>(operation: () => Promise<T>): Promise<T>;
   /** Publishes a new snapshot for the current project, or the one named. */
   changed(projectId?: string | null): void;
+  /** Flushes any queued broadcast immediately instead of waiting for the coalesce window. */
+  flushChanged?(): void;
   /** Assigns the next unique origami handle for a project worker. */
   assignHandle(): AgentHandle;
 }
@@ -836,6 +838,13 @@ export class HostRuns {
   }
 
   action(action: Action): Promise<ActionResult> {
+    return this.executeAction(action).then((result) => {
+      this.ports.flushChanged?.();
+      return result;
+    });
+  }
+
+  private executeAction(action: Action): Promise<ActionResult> {
     let owner: ProjectOwner;
     try {
       const target = this.actionOwner(action);
@@ -845,7 +854,7 @@ export class HostRuns {
       return Promise.reject(cause);
     }
     if (owner !== this.ports.projects.scope)
-      return this.ports.projects.run(owner, () => this.action(action));
+      return this.ports.projects.run(owner, () => this.executeAction(action));
     if (isChatQueueAction(action)) return this.workerMessages.queueAction(action);
     if (action.type === "reply")
       return this.workerMessages

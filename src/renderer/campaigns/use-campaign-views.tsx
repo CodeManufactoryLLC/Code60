@@ -470,7 +470,6 @@ export function useCampaignViews({
     header: assistant ? (
       <AssistantHeader
         timers={setTimerTarget}
-        key={assistant.id}
         id={assistant.id}
         name={assistant.name}
         onAction={(action) => assistants?.run(action, assistant)}

@@ -169,9 +169,11 @@ export function ChatTimers({
       {count}
     </Button>
   );
+  // When a surrounding header owns placement (`target !== undefined`), wait for its ref instead
+  // of rendering inline above the chat for one frame before teleporting into the header.
   return (
     <>
-      {target ? createPortal(trigger, target) : trigger}
+      {target ? createPortal(trigger, target) : target === undefined ? trigger : null}
       {open && <ChatTimersDialog {...props} busy={busy} onClose={() => setOpen(false)} />}
     </>
   );

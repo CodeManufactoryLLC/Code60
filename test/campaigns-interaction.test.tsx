@@ -1032,6 +1032,7 @@ describe("a campaign's assistants", () => {
       assistantId: "bugs",
     });
     const header = part(parts, AssistantHeader);
+    expect((header as unknown as { key: unknown }).key).toBeNull();
     const heading = (AssistantHeader as unknown as Fn)(header.props);
     action(heading, "edit");
     action(heading, "archive");

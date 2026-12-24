@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RunEvent } from "../src/core/index.js";
 
 const runtime = vi.hoisted(() => ({
   current: undefined as
@@ -13,8 +12,18 @@ vi.mock("react", async (original) => {
   return { ...actual, ...runtime.current.hooks };
 });
 
+import type { ChatImage, OrchestrationChat, Snapshot } from "../src/bridge/index.js";
+import type { RunEvent, RunStatus } from "../src/core/index.js";
+import { ChatHistoryPanel } from "../src/renderer/chat-history-panel.js";
+import { ImagePreview } from "../src/renderer/chat-image.js";
+import { ChatTranscript } from "../src/renderer/chat-transcript.js";
+import type { NavigationActions } from "../src/renderer/navigation-actions.js";
 import { usePendingPrompt } from "../src/renderer/pending-prompt.js";
+import { useShownView } from "../src/renderer/shown-view.js";
+import { applyUpdate } from "../src/renderer/snapshot-state.js";
 import { useStickToBottom } from "../src/renderer/stick-to-bottom.js";
+import { useWorkAreaTabs } from "../src/renderer/work-area-tabs.js";
+import { elements } from "./support/hook-harness.js";
 
 const harness = () => {
   if (!runtime.current) throw new Error("Hook runtime missing");
@@ -82,6 +91,36 @@ describe("pending prompt", () => {
     key = "a";
     expect(render().pending).toBeUndefined();
   });
+
+  it("keeps sending latched after settle(true) until the run turns active or the prompt lands", () => {
+    vi.useFakeTimers();
+    let events = [prompt(1)];
+    let status: RunStatus = "idle";
+    const render = () => harness().render(() => usePendingPrompt(events, "chat", status));
+    expect(render().sending).toBe(false);
+    render().begin("Hello");
+    expect(render().sending).toBe(true);
+    // HTTP 200 settles before SSE delivers run.status="running" or the prompt event.
+    render().settle(true);
+    expect(render().sending).toBe(true);
+    // Once the run transitions to running, the live run status takes over immediately.
+    status = "running";
+    expect(render().sending).toBe(false);
+    expect(render().pending?.text).toBe("Hello");
+    // Once the recorded prompt lands, pending clears synchronously without waiting for an effect.
+    events = [...events, prompt(2)];
+    expect(render().pending).toBeUndefined();
+    expect(render().sending).toBe(false);
+
+    // If a turn finishes before running is ever observed, recording the prompt also clears sending.
+    status = "idle";
+    render().begin("Quick");
+    render().settle(true);
+    expect(render().sending).toBe(true);
+    events = [...events, prompt(3)];
+    expect(render().sending).toBe(false);
+    expect(render().pending).toBeUndefined();
+  });
 });
 
 describe("stick to bottom hook", () => {
@@ -139,9 +178,16 @@ describe("stick to bottom hook", () => {
     element.scrollHeight = 1500;
     observers.at(-1)?.callback();
     expect(element.scrollTop).toBe(1100);
+    // Synchronous sync keeps pinned readers at the bottom before paint without waiting for ResizeObserver.
+    element.scrollHeight = 1800;
+    render().sync();
+    expect(element.scrollTop).toBe(1400);
     element.scrollTop = 200;
     element.listeners.get("scroll")?.();
     expect(render().pinned).toBe(false);
+    element.scrollHeight = 2200;
+    render().sync();
+    expect(element.scrollTop).toBe(200);
     element.scrollHeight = 3000;
     observers.at(-1)?.callback();
     expect(element.scrollTop).toBe(200);
@@ -167,5 +213,166 @@ describe("stick to bottom hook", () => {
     render();
     expect(render().pinned).toBe(true);
     expect(element.scrollTop).toBe(2600);
+  });
+});
+
+describe("visual stability hooks", () => {
+  it("holds the last resolved conversation in useShownView while a newly opened chat is arriving", () => {
+    const relay = {
+      kind: "relay",
+      conversationId: "relay-conv",
+      run: { id: "relay-run", status: "idle" },
+      events: [],
+      directory: null,
+      updates: { paused: false, pending: 0 },
+      error: null,
+    } as unknown as OrchestrationChat;
+    const assistant = {
+      kind: "relay",
+      customAgentId: "reviewer",
+      conversationId: "reviewer-conv",
+      run: { id: "reviewer-run", status: "idle" },
+      events: [],
+      directory: null,
+      updates: { paused: false, pending: 0 },
+      error: null,
+    } as unknown as OrchestrationChat;
+    const baseSnapshot = {
+      revision: 1,
+      database: "/db",
+      databaseEpoch: 1,
+      active: false,
+      runs: [],
+      liveIds: [],
+      events: [],
+      chats: [relay, assistant],
+      knownProjects: [],
+    } as unknown as Snapshot;
+    let state = applyUpdate(undefined, baseSnapshot);
+    let shown: string | undefined = "relay:reviewer";
+    const render = () => harness().render(() => useShownView(state, shown));
+
+    expect(render()?.snapshot.chat.conversationId).toBe("reviewer-conv");
+    // Navigating to an assistant not yet in snapshot.chats keeps showing reviewer instead of flashing relay.
+    shown = "relay:fresh";
+    expect(render()?.snapshot.chat.conversationId).toBe("reviewer-conv");
+    // Once the fresh assistant arrives in snapshot.chats, it takes over immediately.
+    const fresh = {
+      ...assistant,
+      customAgentId: "fresh",
+      conversationId: "fresh-conv",
+      run: { id: "fresh-run", status: "idle" },
+    } as unknown as OrchestrationChat;
+    state = applyUpdate(state, { ...baseSnapshot, revision: 2, chats: [relay, assistant, fresh] });
+    expect(render()?.snapshot.chat.conversationId).toBe("fresh-conv");
+  });
+
+  it("initializes useWorkAreaTabs with the shown tab synchronously on the first render", () => {
+    const result = harness().render(() =>
+      useWorkAreaTabs({ shown: "relay", known: "relay", ready: true }),
+    );
+    expect(result.tabs.entries).toEqual([{ id: "relay", kept: false }]);
+  });
+
+  it("renders ChatTranscript rows on the first active frame instead of flashing blank", () => {
+    let active = false;
+    const render = () =>
+      harness().render(() =>
+        ChatTranscript({
+          scrollKey: "chat",
+          active,
+          label: "Chat",
+          items: [
+            {
+              kind: "prompt",
+              id: "t1:p",
+              index: 0,
+              block: { key: "0", type: "prompt", text: "Hello" },
+            },
+          ],
+          openLink: vi.fn(),
+        }),
+      );
+    expect(elements(render()).some((node) => node.props["data-row"] === "t1:p")).toBe(false);
+    active = true;
+    // Rows appear on the very first active render without waiting for a post-paint effect.
+    expect(elements(render()).some((node) => node.props["data-row"] === "t1:p")).toBe(true);
+  });
+
+  it("creates and revokes ImagePreview blob URLs before paint via useLayoutEffect", () => {
+    const createObjectURL = vi.fn(() => "blob:preview-1");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
+    const image: ChatImage = {
+      name: "shot.png",
+      mimeType: "image/png",
+      data: "iVBORw0KGgo=",
+    };
+    harness().render(() => ImagePreview({ image }));
+    expect(createObjectURL).toHaveBeenCalledOnce();
+    const second = harness().render(() => ImagePreview({ image }));
+    expect(second.props.src).toBe("blob:preview-1");
+    harness().unmount();
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:preview-1");
+  });
+
+  it("skips scanning eventsByRun in ChatHistoryPanel when server reply summaries exist, and falls back when absent", () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+    });
+    const nav = { pending: false, error: "", open: vi.fn() } as unknown as NavigationActions;
+    const reply = (runId: string, turn: number): RunEvent =>
+      ({ runId, at: "2026-01-01", type: "turnEnd", turn, stopReason: "end_turn" }) as RunEvent;
+    const message = (runId: string): RunEvent =>
+      ({ runId, at: "2026-01-01", type: "message", text: "Hi" }) as RunEvent;
+
+    // A chat with a server `replies` summary should use it without scanning eventsByRun.
+    const summarized = {
+      kind: "project",
+      projectId: "p1",
+      run: { id: "c1", status: "idle", agent: "claude", pending: [] },
+      replies: { count: 2 },
+      workers: [],
+    } as unknown as OrchestrationChat;
+    const unsummarized = {
+      kind: "project",
+      projectId: "p1",
+      run: { id: "c2", status: "idle", agent: "claude", pending: [] },
+      workers: [],
+    } as unknown as OrchestrationChat;
+    const scannedEvents: RunEvent[] = [prompt(1), message("c2"), reply("c2", 1)];
+    const render = (chats: OrchestrationChat[], eventsByRun: Record<string, readonly RunEvent[]>) =>
+      harness().render(() =>
+        ChatHistoryPanel({
+          chatOpen: true,
+          conversationVisible: true,
+          chats,
+          runs: [],
+          loadedProjects: [
+            { id: "p1", path: "/p1", active: true, chatIds: ["c1", "c2"], workerIds: [] },
+          ],
+          customAgents: [],
+          selectedId: "other",
+          database: "/db",
+          eventsByRun,
+          navigation: nav,
+          onOpenProject: vi.fn(),
+          onConnectDatabase: vi.fn(),
+        }),
+      );
+
+    // With only summarized chats, even an entry in eventsByRun is skipped.
+    const tree1 = render([summarized], { c1: scannedEvents });
+    const sections1 = elements(tree1).find((node) => Array.isArray(node.props.sections))?.props
+      .sections as { items: { id: string; unread: number }[] }[];
+    expect(sections1.flatMap((s) => s.items).find((i) => i.id === "c1")?.unread).toBe(2);
+
+    // With an unsummarized chat, fallback scans its eventsByRun entry.
+    const tree2 = render([summarized, unsummarized], { c1: scannedEvents, c2: scannedEvents });
+    const sections2 = elements(tree2).find((node) => Array.isArray(node.props.sections))?.props
+      .sections as { items: { id: string; unread: number }[] }[];
+    expect(sections2.flatMap((s) => s.items).find((i) => i.id === "c2")?.unread).toBe(1);
   });
 });
