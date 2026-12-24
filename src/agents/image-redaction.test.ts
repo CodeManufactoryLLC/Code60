@@ -60,8 +60,59 @@ it("scrubs keys and values of untrusted tool payloads, and clipped fragments in 
     rawInput: { nested: [{ [sample]: `data:image/jpeg;base64,${sample}` }] },
   });
   expect(JSON.stringify(update)).not.toContain(sample);
-  expect(redactor.text(`Request body: ${sample.slice(5, 40)}...`)).toBe(
-    "Request body: [image omitted]...",
-  );
+  const long = Buffer.from(
+    "Synthetic image bytes, long enough for clipped fragments. ".repeat(4),
+  ).toString("base64");
+  const clipped = new ImageRedactor([{ mimeType: "image/png", data: long }]);
+  // Any clipped part of 47 characters or more is found, wherever it starts.
+  for (let start = 0; start + 47 <= long.length; start += 5)
+    expect(clipped.text(`Request body: ${long.slice(start, start + 47)}...`)).toBe(
+      "Request body: [image omitted]...",
+    );
+  // Short base64-like words are left alone.
+  expect(clipped.text(`id ${long.slice(3, 30)} ok`)).toBe(`id ${long.slice(3, 30)} ok`);
   expect(redactor.text("An ordinary sentence stays.")).toBe("An ordinary sentence stays.");
+});
+
+// Generous for CI under load; locally this takes tens of milliseconds.
+const LARGE_REDACTION_BUDGET_MS = 1_000;
+
+it("redacts a megabyte of base64-like text against a multi-megabyte image in linear time", () => {
+  let seed = 7;
+  const random = (length: number) => {
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let out = "";
+    for (let i = 0; i < length; i++) {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      out += alphabet[(seed >>> 0) % 64];
+    }
+    return out;
+  };
+  const data = random(4 * 1024 * 1024);
+  const redactor = new ImageRedactor([{ mimeType: "image/png", data }]);
+  const fragment = data.slice(1_000_003, 1_000_063);
+  // About 1 MB in thousands of base64 runs, as a large file read would have, plus one long run.
+  const runs = Array.from({ length: 5000 }, () => random(200));
+  runs.splice(2500, 0, fragment);
+  const input = `${runs.join(" ")} ${random(64 * 1024)}`;
+  expect(input.length).toBeGreaterThan(1_000_000);
+  const started = performance.now();
+  const output = redactor.text(input);
+  const elapsed = performance.now() - started;
+  expect(output).not.toContain(fragment);
+  expect(output.split("[image omitted]")).toHaveLength(2);
+  expect(output.length).toBe(input.length - fragment.length + "[image omitted]".length);
+  expect(elapsed).toBeLessThan(LARGE_REDACTION_BUDGET_MS);
+});
+
+it("indexes a highly repetitive image quickly and still finds its fragments", () => {
+  const data = `${"A".repeat(2 * 1024 * 1024)}QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo${"A".repeat(4096)}`;
+  const started = performance.now();
+  const redactor = new ImageRedactor([{ mimeType: "image/png", data }]);
+  const fragment = data.slice(2 * 1024 * 1024 - 30, 2 * 1024 * 1024 + 40);
+  expect(redactor.text(`see ${fragment} end`)).toBe("see [image omitted] end");
+  expect(redactor.text(`plain ${"A".repeat(20)} words`)).toBe(`plain ${"A".repeat(20)} words`);
+  expect(performance.now() - started).toBeLessThan(LARGE_REDACTION_BUDGET_MS);
 });

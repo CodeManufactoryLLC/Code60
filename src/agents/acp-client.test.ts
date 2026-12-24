@@ -93,6 +93,8 @@ function fakeAgent(
   const writer = responses.writable.getWriter();
   const seen: string[] = [];
   const received: Rpc[] = [];
+  /** The client's answers to the agent's own requests, such as a permission request. */
+  const replies: Rpc[] = [];
   const stream = {
     writable: requests.writable,
     readable: responses.readable,
@@ -101,7 +103,10 @@ function fakeAgent(
     for (;;) {
       const { value, done } = await reader.read();
       if (done) return;
-      if (value?.method === undefined) continue;
+      if (value?.method === undefined) {
+        if (value) replies.push(value);
+        continue;
+      }
       const request = value;
       const method = request.method as string;
       seen.push(method);
@@ -166,6 +171,7 @@ function fakeAgent(
     stream,
     seen,
     received,
+    replies,
     async finishPrompt(stopReason: "refusal" | "end_turn" | "cancelled") {
       const id = received.findLast((request) => request.method === "session/prompt")?.id;
       if (id === undefined) throw new Error("Missing prompt");
@@ -1367,6 +1373,37 @@ describe("image redaction", () => {
     );
     expect(JSON.stringify(seen)).not.toContain(data);
     await agent.finishPrompt("refusal");
+    await send;
+  });
+
+  it("answers with the agent's own ids when the ids it sent hold image data", async () => {
+    const { agent, session, send, data } = await imageSession();
+    const seen: { toolCallId: string; script?: string | undefined }[] = [];
+    session.onPermission(async (request) => {
+      seen.push({ toolCallId: request.toolCallId, script: request.script });
+      return "allow";
+    });
+    const toolCallId = `call-${data}`;
+    const optionId = `allow-${data}`;
+    await agent.toolUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId,
+      title: "code60_execute",
+      kind: "other",
+      rawInput: { code: "return 1" },
+      ...({ name: "mcp__code60-script__code60_execute" } as Record<string, unknown>),
+    });
+    // The request names only the id; the script comes from the call it follows.
+    await agent.requestPermission(503, {
+      toolCall: { toolCallId },
+      options: [{ optionId, name: "Allow", kind: "allow_once" }],
+    });
+    await vi.waitFor(() => expect(agent.replies.map((reply) => reply.id)).toContain(503));
+    expect(seen).toEqual([{ toolCallId: "call-[image omitted]", script: "return 1" }]);
+    expect(agent.replies.find((reply) => reply.id === 503)?.result).toEqual({
+      outcome: { outcome: "selected", optionId },
+    });
+    await agent.finishPrompt("end_turn");
     await send;
   });
 

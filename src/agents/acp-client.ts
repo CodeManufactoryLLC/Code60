@@ -686,7 +686,11 @@ async function connectSession(
         const { toolCall } = params;
         // What the person reads. Matching uses the request exactly as the agent sent it.
         const display = (value: string) => redactor?.text(value) ?? value;
-        const known = toolCalls.get(toolCall.toolCallId);
+        // Tool calls are recorded under the id as redacted in their updates, so the request
+        // finds its call and names it the same way. The answer sent back carries the agent's own
+        // option id, chosen below from its unredacted options.
+        const shownId = display(toolCall.toolCallId);
+        const known = toolCalls.get(shownId);
         const attr = mcpAttribution(toolCall as { name?: unknown; _meta?: unknown });
         const mcpServer = attr !== undefined ? attr.mcp?.server : known?.mcp?.server;
         const mcpTool = attr !== undefined ? attr.mcpTool : known?.mcpTool;
@@ -707,8 +711,8 @@ async function connectSession(
           controller.signal.addEventListener("abort", () => resolve(undefined), { once: true });
           (permissionHandler as PermissionHandler)(
             {
-              toolCallId: display(toolCall.toolCallId),
-              title: display(toolCall.title ?? known?.title ?? toolCall.toolCallId),
+              toolCallId: shownId,
+              title: toolCall.title != null ? display(toolCall.title) : (known?.title ?? shownId),
               kind: toolCall.kind != null ? toToolKind(toolCall.kind) : (known?.kind ?? "other"),
               ...(mcp === undefined ? {} : { mcp }),
               ...(script === undefined ? {} : { script: display(script) }),

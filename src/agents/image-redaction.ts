@@ -10,6 +10,28 @@ const MAX_SUBTYPE = 127;
 // short false start (ordinary words that happen to begin like the payload) through as prose.
 const MIN_ECHO_PREFIX = 24;
 
+// Clipped fragments are found through windows of WINDOW characters taken every STRIDE
+// characters of each payload. Any fragment of at least WINDOW + STRIDE - 1 characters holds one
+// whole window, so it is found; shorter runs are found only when they happen to hold one.
+const WINDOW = 32;
+const STRIDE = 16;
+// Payloads indexed for fragments; later ones are still matched whole and while streaming.
+const SOURCES = 4096;
+const FRAGMENT = new RegExp(`[A-Za-z0-9+/=]{${WINDOW},}`, "g");
+// A polynomial hash over 32-bit wrapping arithmetic: no division on the hot path. Hits are
+// confirmed by an exact comparison, so a hash collision never redacts ordinary text.
+const BASE = 0x01000193;
+let POW = 1;
+for (let i = 1; i < WINDOW; i++) POW = Math.imul(POW, BASE);
+
+/** Hash of `text.slice(start, start + WINDOW)`. */
+function hashAt(text: string, start: number): number {
+  let hash = 0;
+  for (let i = start; i < start + WINDOW; i++)
+    hash = (Math.imul(hash, BASE) + text.charCodeAt(i)) | 0;
+  return hash;
+}
+
 type Chunk = Extract<SessionUpdate, { sessionUpdate: `${string}_chunk` }>;
 type TextChunk = Chunk["sessionUpdate"];
 
@@ -143,6 +165,12 @@ class TextStream {
  */
 export class ImageRedactor {
   private payloads: Payload[] = [];
+  // Every payload ever added, in a stable order the index refers to.
+  private readonly sources: string[] = [];
+  // Window hash to where it was taken, encoded as `offset * SOURCES + source`. The rare windows
+  // sharing a hash go to `collisions`, so every window stays findable.
+  private readonly index = new Map<number, number>();
+  private readonly collisions = new Map<number, number[]>();
   private readonly streams = new Map<TextChunk, TextStream>();
 
   constructor(images: readonly PromptImage[] = []) {
@@ -156,6 +184,22 @@ export class ImageRedactor {
       if (!data || known.has(data)) continue;
       known.add(data);
       this.payloads.push(new Payload(data));
+      const source = this.sources.push(data) - 1;
+      if (source >= SOURCES) continue; // matched whole and streamed, not as fragments
+      for (let start = 0; start + WINDOW <= data.length; start += STRIDE) {
+        const key = hashAt(data, start);
+        const place = start * SOURCES + source;
+        const first = this.index.get(key);
+        if (first === undefined) this.index.set(key, place);
+        else {
+          // Repetitive images repeat windows. Keep one place per distinct window.
+          const others = this.collisions.get(key) ?? [];
+          const window = data.slice(start, start + WINDOW);
+          if ([first, ...others].some((known) => this.windowAt(known) === window)) continue;
+          others.push(place);
+          this.collisions.set(key, others);
+        }
+      }
     }
     this.payloads.sort((a, b) => b.data.length - a.data.length);
   }
@@ -163,11 +207,39 @@ export class ImageRedactor {
   /** Whole text that is not streamed: a data URL, bare bytes, or a clipped part of an image. */
   text(text: string): string {
     let safe = text.replace(DATA_URL, OMITTED);
-    for (const { data } of this.payloads) safe = safe.replaceAll(data, OMITTED);
-    // Recognize substantial fragments even across different diagnostic fields.
-    return safe.replace(/[A-Za-z0-9+/]{12,}={0,2}/g, (part) =>
-      this.payloads.some(({ data }) => data.includes(part)) ? OMITTED : part,
-    );
+    for (const { data } of this.payloads)
+      if (safe.length >= data.length) safe = safe.replaceAll(data, OMITTED);
+    // Recognize substantial fragments even across different diagnostic fields. Linear in the
+    // text: one rolling pass per base64 run, and an exact check only on a hash hit.
+    return safe.replace(FRAGMENT, (part) => (this.holdsFragment(part) ? OMITTED : part));
+  }
+
+  /** Whether `part` holds one of the payload windows, in one rolling pass. */
+  private holdsFragment(part: string): boolean {
+    if (this.index.size === 0) return false;
+    let hash = hashAt(part, 0);
+    for (let start = 0; ; start++) {
+      if (this.index.has(hash) && this.confirm(part, start, hash)) return true;
+      const next = start + WINDOW;
+      if (next >= part.length) return false;
+      hash =
+        (Math.imul(hash - Math.imul(part.charCodeAt(start), POW), BASE) + part.charCodeAt(next)) |
+        0;
+    }
+  }
+
+  private windowAt(place: number): string {
+    const offset = Math.floor(place / SOURCES);
+    return (this.sources[place % SOURCES] as string).slice(offset, offset + WINDOW);
+  }
+
+  private confirm(part: string, start: number, hash: number): boolean {
+    const window = part.slice(start, start + WINDOW);
+    const places = [this.index.get(hash) as number, ...(this.collisions.get(hash) ?? [])];
+    return places.some((place) => {
+      const data = this.sources[place % SOURCES] as string;
+      return data.startsWith(window, Math.floor(place / SOURCES));
+    });
   }
 
   update(update: SessionUpdate): SessionUpdate {
