@@ -1,8 +1,10 @@
 import { expect, it } from "vitest";
 import {
+  CAMPAIGN_ASSISTANT_RULES,
   CAMPAIGN_ASSISTANT_TEMPLATE,
   CAMPAIGN_BRIEF_TEMPLATE,
   CAMPAIGN_EVENT_TEMPLATE,
+  CAMPAIGN_OWNER_RULES,
   CAMPAIGN_OWNER_TEMPLATE,
   CAMPAIGN_PROMPT_SEEDS,
   CAMPAIGN_REQUEST_LEAD,
@@ -38,6 +40,20 @@ it("sends the catalogued text while a campaign has no text of its own", () => {
   );
   expect(CAMPAIGN_PROMPT_SEEDS["prompts/REVIEWER-RULES.md"]).toBe(CHANGE_REVIEW_INSTRUCTIONS);
   expect(renderChatRules({})).toBe("");
+});
+
+it("tells the Work Owner the inbox order and precedence, and assistants inbox versus send", () => {
+  expect(CAMPAIGN_OWNER_RULES).toContain(
+    "When several files are waiting in inbox/, deal with them in the order they arrived, oldest first. Take up a newer file before an older one only when the person asks you to.",
+  );
+  expect(CAMPAIGN_OWNER_RULES).toContain(
+    "When rules conflict, follow the person's message in this chat first, then these rules, then campaign.md, then updates from Code60.",
+  );
+  expect(CAMPAIGN_ASSISTANT_RULES).toContain("write a file in inbox/ with code60_workspace");
+  expect(CAMPAIGN_ASSISTANT_RULES).toContain(
+    "stays in inbox/ until the Work Owner has dealt with it",
+  );
+  expect(CAMPAIGN_ASSISTANT_RULES).toContain("When you need a reply in your chat, use code60_send");
 });
 
 it("uses a campaign's own text and adds back only the rules it lost", () => {
