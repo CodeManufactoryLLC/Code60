@@ -31,6 +31,7 @@ import {
   supportsModeChange,
   type UsageAttribution,
   type UsageSink,
+  usageLimitMessage,
 } from "../contracts/index.js";
 import { devTelemetry, telemetryPreview, userErrorMessage } from "../platform/index.js";
 import { ImageRedactor } from "./image-redaction.js";
@@ -146,6 +147,30 @@ function providerDetail(error: unknown): string | undefined {
       if (typeof value === "string" && !parts.includes(value)) parts.push(value);
     }
   return userErrorMessage(parts.filter((part) => part.trim() !== "").join("\n"));
+}
+
+/** A clock time, with an optional English date before it, as Codex writes when a limit resets. */
+const RESET_TIME =
+  /\btry again at ((?:[A-Z][a-z]{2} \d{1,2}(?:st|nd|rd|th), \d{4} )?\d{1,2}:\d{2} [AP]M)\b/;
+
+/**
+ * Whether a provider refused because the account's usage limit is reached, and when it resets if
+ * the provider says so. Kiro and Codex name the cause in a structured field. Droid only marks the
+ * request as rejected, so its wording is read too, and only beside that mark: provider text can
+ * echo a prompt. The one piece of text returned is a time in a fixed format.
+ */
+function usageLimit(error: unknown): { resetsAt?: string } | undefined {
+  if (!(error instanceof RequestError)) return undefined;
+  const data = object(error.data);
+  const text =
+    typeof data.message === "string" ? `${error.message}\n${data.message}` : error.message;
+  const limited =
+    data.errorType === "UsageLimitReachedError" ||
+    data.codexErrorInfo === "usageLimitExceeded" ||
+    (data.reason === "model_request_rejected" && /\busage limit\b/i.test(text));
+  if (!limited) return undefined;
+  const resetsAt = RESET_TIME.exec(text)?.[1];
+  return resetsAt === undefined ? {} : { resetsAt };
 }
 
 export class AcpRestoreUnavailableError extends AcpError {
@@ -829,6 +854,14 @@ async function connectSession(
       // The user sees a fixed message below; the contributor's agent sees the original error.
       if (!imageTurn)
         devTelemetry().error("acp.request_failed", error, { agent: options.agentName });
+      // Before the sign-in check: Kiro reports a used-up allowance with the sign-in error code.
+      const limit = usageLimit(error);
+      if (limit)
+        throw new AcpError(
+          usageLimitMessage(options.agentName, limit.resetsAt),
+          false,
+          imageTurn ? undefined : providerDetail(error),
+        );
       if (isAuthError(error)) throw new AcpError(authMessage(options.agentName), true);
       if (error instanceof AcpError) throw error;
       // Keep the SDK's fixed closure diagnostic and our own numeric process-exit context.
@@ -837,8 +870,8 @@ async function connectSession(
       if (error instanceof Error && /^agent exited with code \d+$/.test(error.message))
         throw new AcpError(error.message);
       // Provider errors can echo private prompts, tool payloads, or credentials, so the message,
-      // which runs and agents report, is fixed. The one cause named here is recognized by its
-      // error code alone. The provider's own words go only to the person, redacted.
+      // which runs and agents report, is fixed. The path cause named here is recognized
+      // by its error code alone. The provider's own words go only to the person, redacted.
       if (nameTooLong(error))
         throw new AcpError(
           `agent '${options.agentName}' could not use this working folder because its path is too long; move the project or Code60's data folder to a shorter path`,

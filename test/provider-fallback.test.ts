@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AgentStartError } from "../src/agents/index.js";
 import { ChatSession } from "../src/application/conversation-coordinator.js";
 import { providerFallback } from "../src/application/provider-fallback.js";
+import { usageLimitMessage } from "../src/contracts/index.js";
 import { DEFAULT_PERMISSIONS } from "../src/core/config.js";
 import { type Config, reviewChangeInOrder } from "../src/core/index.js";
 import {
@@ -113,6 +114,7 @@ describe("start failures that count as can't connect", () => {
     expect(
       startFailure(new AgentStartError("refused", "", false, false, "Monthly quota exceeded")),
     ).toBe("quota");
+    expect(startFailure(new AgentStartError(usageLimitMessage("kiro"), ""))).toBe("quota");
     expect(startFailure(new SessionStartTimeoutError(60_000))).toBe("timeout");
     // A cancelled start, a restore the provider cannot do, or any other error is not.
     expect(startFailure(new AgentStartError("agent start cancelled", ""))).toBeUndefined();

@@ -6,6 +6,7 @@ import {
   AGENT_NOTICE_LIMITS,
   CODE_MODE_LIMITS,
   codeModeScriptKey,
+  signInRequiredMessage,
 } from "../contracts/index.js";
 import { USER_ERROR_TEXT_BYTES } from "../platform/index.js";
 import {
@@ -21,7 +22,7 @@ import {
   toToolKind,
 } from "./acp-client.js";
 import { TailBuffer } from "./process.js";
-import type { AgentUpdate } from "./types.js";
+import type { AgentUpdate, PromptImage } from "./types.js";
 
 describe("raw ACP updates", () => {
   const message = (text: string): SessionUpdate => ({
@@ -85,7 +86,7 @@ function fakeAgent(
   protocolVersion = 1,
   authState = "unknown",
   /** Per-method answer: never respond, or respond with this JSON-RPC error. */
-  answers: Record<string, "hang" | { code: number; message: string }> = {},
+  answers: Record<string, "hang" | { code: number; message: string; data?: unknown }> = {},
 ) {
   const requests = new TransformStream<Rpc, Rpc>();
   const responses = new TransformStream<Rpc, Rpc>();
@@ -563,6 +564,103 @@ describe("ACP provider error text for the person", () => {
       session.close();
       agent.close();
     }
+  });
+});
+
+describe("ACP usage limits", () => {
+  type Refusal = { code: number; message: string; data?: unknown };
+  const refused = async (agentName: string, refusal: Refusal, images?: PromptImage[]) => {
+    const agent = fakeAgent(
+      { promptCapabilities: { image: true } },
+      undefined,
+      false,
+      1,
+      "unknown",
+      { "session/prompt": refusal },
+    );
+    const session = await openSession(agent.stream, { cwd: "/work", agentName });
+    try {
+      const failure = await session.prompt("anything", images).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(failure).toBeInstanceOf(AcpError);
+      return failure as AcpError;
+    } finally {
+      session.close();
+      agent.close();
+    }
+  };
+  const noReset = "Try again when the limit resets, or use another provider.";
+  const codex = (message: string): Refusal => ({
+    code: -32603,
+    message: "Internal error",
+    data: { message, codexErrorInfo: "usageLimitExceeded" },
+  });
+
+  it("tells Kiro's used-up allowance from a sign-in failure with the same code", async () => {
+    const error = await refused("kiro", {
+      code: -32000,
+      message: "You've reached your monthly usage limit. Upgrade your plan.",
+      data: { errorType: "UsageLimitReachedError", actions: ["upgradePlan"] },
+    });
+    expect(error.message).toBe(`Kiro has hit a usage limit. ${noReset}`);
+    expect(error.authRequired).toBe(false);
+    expect(error.detail).toContain("monthly usage limit");
+  });
+
+  it.each(["Dec 26th, 2026 2:58 PM", "2:58 PM"])("gives Codex's reset time %s", async (time) => {
+    const error = await refused(
+      "codex",
+      codex(`You've hit your usage limit. Upgrade or try again at ${time}.`),
+    );
+    expect(error.message).toBe(
+      `Codex has hit a usage limit. Try again after ${time}, or use another provider.`,
+    );
+    expect(error.authRequired).toBe(false);
+  });
+
+  it("keeps any other provider text out of the message and redacts the detail", async () => {
+    const token = ["sk-ant-api03", "Ab9x".repeat(8)].join("-");
+    const error = await refused(
+      "codex",
+      codex(`You've hit your usage limit, try again at PRIVATE place. api_key=${token}`),
+    );
+    expect(error.message).toBe(`Codex has hit a usage limit. ${noReset}`);
+    expect(error.detail).toContain("PRIVATE place");
+    expect(error.detail).not.toContain(token);
+  });
+
+  it("names Droid's limit", async () => {
+    const error = await refused("droid", {
+      code: -32603,
+      message: "Your ChatGPT plan has reached its usage limit",
+      data: { reason: "model_request_rejected" },
+    });
+    expect(error.message).toBe(`Droid has hit a usage limit. ${noReset}`);
+  });
+
+  it("withholds the provider's words on an image turn", async () => {
+    const image = { mimeType: "image/png", data: "aGVsbG8gd29ybGQ=" } as PromptImage;
+    const error = await refused("codex", codex("You've hit your usage limit."), [image]);
+    expect(error.message).toBe(`Codex has hit a usage limit. ${noReset}`);
+    expect(error.detail).toBeUndefined();
+  });
+
+  it("still reports a real -32000 refusal as sign-in", async () => {
+    const error = await refused("kiro", { code: -32000, message: "Authentication required" });
+    expect(error.message).toBe(signInRequiredMessage("kiro"));
+    expect(error.authRequired).toBe(true);
+  });
+
+  it("does not read a limit into text without the provider's own mark", async () => {
+    const error = await refused("droid", {
+      code: -32603,
+      message: "could not run: explain why my usage limit was reached",
+    });
+    expect(error.message).toBe(
+      "ACP request failed; check the agent's connection and configuration",
+    );
   });
 });
 

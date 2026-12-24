@@ -27,6 +27,17 @@ export function signInRequiredMessage(agentName: string): string {
   return `${name} ${marker} On the Providers page, choose Sign in again from its actions or add its key, then try again.`;
 }
 
+/**
+ * The words for a provider that refuses work because the account's allowance is used up. It is
+ * signed in and connected, so this never reads as a sign-in problem. `resetsAt` is the provider's
+ * own time, already checked by the caller.
+ */
+export function usageLimitMessage(agentName: string, resetsAt?: string): string {
+  const name = agentName.charAt(0).toUpperCase() + agentName.slice(1);
+  const when = resetsAt ? `after ${resetsAt}` : "when the limit resets";
+  return `${name} has hit a usage limit. Try again ${when}, or use another provider.`;
+}
+
 /** Whether a failure reason, possibly wrapped in other text, says the provider needs sign-in. */
 export function isSignInRequired(reason: string | null | undefined): boolean {
   return !!reason?.includes(marker);

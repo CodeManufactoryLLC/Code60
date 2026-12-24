@@ -72,3 +72,7 @@ Yes, in **Relay**, **Custom Assistants**, and project chats when two or more pro
 **Settings → Providers** keeps an active provider list in priority order, with the primary provider first. Users can reorder that list at any time.
 
 When a session cannot start, Code60 tries the next active provider in that order and posts a switch notice in the chat. Code60 never switches mid-session and never switches back on its own.
+
+### What happens when a provider reaches its usage limit?
+
+The chat says the provider has hit a usage limit, and when to try again if Codex gives a time. Providers usually refuse the first message rather than the session start, so Code60 does not switch by itself. Wait for the reset or pick another provider in the composer.
