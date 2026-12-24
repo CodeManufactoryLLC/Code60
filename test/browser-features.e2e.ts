@@ -190,9 +190,9 @@ async function start(page: Page, directory: string) {
   await openChat(page);
   await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
 }
-/** Opens Search from its icon in the header. */
+/** Opens Search from its icon in the activity bar. */
 async function openSearch(page: Page) {
-  await page.getByRole("banner").getByRole("button", { name: "Search", exact: true }).click();
+  await page.locator("#activity-bar").getByRole("button", { name: "Search", exact: true }).click();
 }
 /** Opens a destination the System or Settings page lists, from that page. */
 async function app(page: Page, name: "Data Viewer" | "Memory" | "Appearance" | "Updates") {
@@ -783,11 +783,11 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expect(appearance.getByRole("switch", { name: "Monochrome" })).toHaveCount(0);
     const picker = appearance.getByLabel("Accent color", { exact: true });
     const reset = appearance.getByRole("button", { name: "Reset", exact: true });
-    await expect(picker).toHaveValue("#43b3ae");
+    await expect(picker).toHaveValue("#525252");
     await expect(reset).toBeDisabled();
     const otherTab = await page.context().newPage();
     await otherTab.goto(page.url());
-    await expect(otherTab.locator("html")).toHaveCSS("--code60-accent", "#43b3ae");
+    await expect(otherTab.locator("html")).toHaveCSS("--code60-accent", "#525252");
     await picker.fill("#813051");
     await expect(otherTab.locator("html")).toHaveCSS("--code60-accent", "#813051");
     await otherTab.close();
@@ -805,7 +805,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expect(page.locator("html")).toHaveCSS("--cds-link-primary", "LinkText");
     await page.emulateMedia({ forcedColors: "none" });
     await reset.click();
-    await expect(picker).toHaveValue("#43b3ae");
+    await expect(picker).toHaveValue("#525252");
     await openNavigation(page);
     await page.screenshot({
       path: test.info().outputPath("carbon-appearance-dark.png"),
@@ -1845,7 +1845,11 @@ test("browser: Carbon project commands retain arguments after a rejected send an
               // end where that space starts.
               const body = document.querySelector<HTMLElement>(".chat-workspace-body");
               const gutter = body ? body.offsetWidth - body.clientWidth : 0;
-              const left = beside && beside.width > 0 ? beside.right : column.left;
+              const activityBar = document.getElementById("activity-bar")?.getBoundingClientRect();
+              const left =
+                beside && beside.width > 0
+                  ? beside.right
+                  : Math.max(column.left, activityBar?.right ?? 0);
               // The tab strip is the work area's first row and the chat's header with its view
               // switcher the second; the chat starts right under them.
               const strip = document.querySelector(".chat-tab-strip")?.getBoundingClientRect();
@@ -2366,7 +2370,7 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     await expect(sidebar.locator("[role=tab]")).toHaveCount(0);
     await expect(sidebar.locator("[id^=nav-group-]")).toHaveCount(0);
     await expect(page.locator("#tab-chat, #tab-system")).toHaveCount(0);
-    const projectsIcon = page.locator(".product-utilities #tab-projects");
+    const projectsIcon = page.locator("#activity-bar #tab-projects");
     await expect(projectsIcon).toHaveAccessibleName("Projects");
     await expect(projectsIcon).toHaveAttribute("title", "Projects");
     const pkg = JSON.parse(await readFile(resolve("package.json"), "utf8")) as { version: string };
