@@ -286,3 +286,39 @@ it("keeps campaign tools from an assistant outside a campaign", async () => {
   const env = session().spec?.mcpServers?.find((entry) => entry.name === "code60");
   expect(JSON.stringify(env)).toContain('"value":"assistant"');
 });
+
+it("adds one with no schedule that works only when messaged, and takes one on and off later", async () => {
+  const { agent, problem } = await host.manage({
+    ...{ type: "create", name: "Bug Tracker", instructions: "Answer when asked." },
+    campaign,
+  });
+  expect(problem).toBeUndefined();
+  const id = agent?.id ?? "";
+  expect(await hub.list()).toEqual([]);
+  // No check-in ever starts it on its own.
+  minutes += 24 * 60;
+  await scheduler.tick();
+  expect(agents.sessions).toHaveLength(1);
+  const chat = await open(id);
+  await host.action({ type: "send", id: chat, text: "Anything new?" });
+  await vi.waitFor(() => expect(session().prompts).toHaveLength(1), wait);
+  expect(session().prompts[0]).toContain("Answer when asked.");
+  await vi.waitFor(() => expect(chatOf(id)?.run?.status).toBe("idle"), wait);
+  // Asked to, it sets itself a schedule, which then runs.
+  await tool("code60_set_schedule", {
+    ...{ name: "Check-in", brief: "Look at the bug reports.", everyMinutes: 60 },
+  });
+  const [schedule] = await hub.list();
+  expect(schedule).toMatchObject({ owner: { kind: "assistant", id }, name: "Check-in" });
+  minutes += 60;
+  await scheduler.tick();
+  await vi.waitFor(() => expect(session().prompts).toHaveLength(2), wait);
+  expect(session().prompts[1]).toContain("Look at the bug reports.");
+  await vi.waitFor(() => expect(chatOf(id)?.run?.status).toBe("idle"), wait);
+  // The person ends it from Timers, and it is back to working only when messaged.
+  await hub.request({ action: "scheduleEnd", id: schedule?.scheduleId ?? "" });
+  expect(await hub.list()).toEqual([]);
+  minutes += 120;
+  await scheduler.tick();
+  expect(session().prompts).toHaveLength(2);
+});
