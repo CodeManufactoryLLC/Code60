@@ -649,7 +649,7 @@ $product-navigation-width: 12rem;
         background: var(--chat-history-agent-logo) center / contain no-repeat;
         filter: var(--icon-base-filter, none);
       }
-      // A chat whose run is starting or taking a turn flips a diamond to the left of its mark.
+      // A chat taking a turn, or waiting on agents it dispatched, flips a diamond before its mark.
       &[data-working]::part(name)::after {
         content: '';
         position: absolute;
@@ -669,6 +669,8 @@ $product-navigation-width: 12rem;
           background-color: Highlight;
         }
       }
+      // Waiting on agents it dispatched: the same diamond, flipping at half speed.
+      &[data-activity='monitoring']::part(name)::after { animation-duration: 2.8s; }
       &::part(date) { padding-inline-start: 2.25rem; }
       // Same per-provider contrast treatment as `.agent-logo-*` in settings.css.
       &[data-agent='droid'] { --icon-base-filter: invert(1); }
@@ -700,6 +702,11 @@ $product-navigation-width: 12rem;
           background-color: Highlight;
         }
       }
+    }
+    .agent-working-slot[data-activity='monitoring']::before { animation-duration: 2.8s; }
+    .agent-working-slot[tabindex]:focus-visible {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: 1px;
     }
     @keyframes agent-working-diamond {
       0% {

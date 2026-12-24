@@ -12,6 +12,7 @@ import {
   taskProgress,
   timeReached,
 } from "../../bridge/index.js";
+import { monitoredAgents } from "../agent-activity.js";
 import type { StripDocument } from "../chat-tab-strip.js";
 import { conversationId, workerLabel } from "../chats.js";
 
@@ -36,6 +37,8 @@ export interface AgentView {
   id: string;
   label: string;
   state: "working" | "waiting" | "idle";
+  /** Agents this one dispatched that are at work now; absent for subagents. */
+  monitoring?: number;
   /** Randomly generated origami handle for subagents; absent for Work Owner. */
   handle?: AgentHandle | undefined;
   /** A subagent whose work is over, listed apart; it comes back when it is given more. */
@@ -45,6 +48,8 @@ export interface AgentView {
 interface AssistantView {
   agent: CustomAgentSummary;
   state: AgentView["state"];
+  /** Agents its chat dispatched that are at work now. */
+  monitoring?: number;
 }
 
 export interface CampaignView {
@@ -112,7 +117,12 @@ export function campaignViews(
     const agents: AgentView[] = [];
     const ownerId = owner && conversationId(owner);
     if (owner && ownerId)
-      agents.push({ id: ownerId, label: "Work Owner", state: chatState(owner) });
+      agents.push({
+        id: ownerId,
+        label: "Work Owner",
+        state: chatState(owner),
+        monitoring: monitoredAgents(owner, runs),
+      });
     // Agents linked to a task are known after a restart, when the chat no longer lists them.
     const tasks = summary.tasks.map(({ task }) => task);
     const linked = tasks.flatMap((task) => task.agents ?? []);
@@ -136,7 +146,12 @@ export function campaignViews(
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((agent) => {
         const chat = assistantChats.find((each) => each.customAgentId === agent.id);
-        return { agent, state: chatState(chat), pending: chat?.run?.pending.length ?? 0 } as const;
+        return {
+          agent,
+          state: chatState(chat),
+          monitoring: monitoredAgents(chat, runs),
+          pending: chat?.run?.pending.length ?? 0,
+        } as const;
       });
     const approvals =
       assistants.reduce((sum, { pending }) => sum + pending, 0) +
@@ -152,7 +167,7 @@ export function campaignViews(
       summary,
       owner,
       agents,
-      assistants: assistants.map(({ agent, state }) => ({ agent, state })),
+      assistants: assistants.map(({ agent, state, monitoring }) => ({ agent, state, monitoring })),
       waiting: summary.questions.length + summary.confirmations.length + cards + approvals,
       held: timeReached(summary),
     };

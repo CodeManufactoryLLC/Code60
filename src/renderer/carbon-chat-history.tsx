@@ -11,6 +11,7 @@ import {
 } from "@carbon/ai-chat-components/es/react/history/index.js";
 import { type ReactNode, useMemo, useState } from "react";
 import type { OpenProject } from "../bridge/index.js";
+import { activityAttributes, activityTooltip } from "./agent-activity.js";
 import { agentLogoPartProps } from "./agent-logo.js";
 import { Button as AppButton } from "./carbon/button.js";
 import {
@@ -48,6 +49,23 @@ function historyLogoProps(item: ChatHistoryItem) {
     return handleIconPartProps(item.handle);
   }
   return agentLogoPartProps(item.kind === "worker" ? undefined : item.agent);
+}
+
+/**
+ * A row's mark, activity diamond and tooltip. Carbon's history item draws its label in shadow DOM
+ * with no slot before it, so the row itself carries the tooltip, as it does a handle's name.
+ */
+export function historyRowProps(item: ChatHistoryItem) {
+  const logo = historyLogoProps(item);
+  const tooltip = activityTooltip(
+    item.activity,
+    "data-tooltip" in logo ? logo["data-tooltip"] : undefined,
+  );
+  return {
+    ...logo,
+    ...activityAttributes(item.activity),
+    ...(tooltip ? { "data-tooltip": tooltip } : {}),
+  };
 }
 
 export interface CarbonChatHistoryProps {
@@ -182,8 +200,7 @@ export default function CarbonChatHistory({
         id={elementId}
         data-conversation-id={item.id}
         {...(item.kind === "new-project-session" ? {} : itemAttributes("conversation", item.id))}
-        {...historyLogoProps(item)}
-        data-working={item.working ? "" : undefined}
+        {...historyRowProps(item)}
         name={renamingId === item.id ? item.rawLabel : item.label}
         selected={item.selected}
         rename={renamingId === item.id}
@@ -253,8 +270,7 @@ export default function CarbonChatHistory({
                     <HistorySearchItem
                       key={item.id}
                       id={idPrefix ? `${idPrefix}${item.id}` : item.id}
-                      {...historyLogoProps(item)}
-                      data-working={item.working ? "" : undefined}
+                      {...historyRowProps(item)}
                       name={item.label}
                       date={item.groupLabel}
                       onSelected={() => activateItem(item)}
