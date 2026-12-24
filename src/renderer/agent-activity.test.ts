@@ -117,4 +117,68 @@ describe("agent activity", () => {
     target.dispatchEvent(matchEvent);
     expect(anim.startTime).toBe(9_100);
   });
+
+  it("observes data-working mutations, coalesces alignment frames, and disconnects on cleanup", () => {
+    const target = new EventTarget();
+    const anim = {
+      animationName: WORKING_ANIMATION,
+      startTime: 1_000,
+      effect: { getTiming: () => ({ delay: 0 }) },
+    };
+    let observedCallback: (() => void) | undefined;
+    let disconnected = false;
+    const origObserver = globalThis.MutationObserver;
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCancel = globalThis.cancelAnimationFrame;
+    const pending = new Map<number, () => void>();
+    let nextId = 1;
+    const cancelled: number[] = [];
+    globalThis.MutationObserver = class {
+      constructor(cb: () => void) {
+        observedCallback = cb;
+      }
+      observe() {}
+      disconnect() {
+        disconnected = true;
+      }
+      takeRecords() {
+        return [];
+      }
+    } as unknown as typeof MutationObserver;
+    globalThis.requestAnimationFrame = (cb) => {
+      const id = nextId++;
+      pending.set(id, () => cb(0));
+      return id;
+    };
+    globalThis.cancelAnimationFrame = (id) => {
+      cancelled.push(id);
+      pending.delete(id);
+    };
+    try {
+      const stop = watchWorkingDiamonds({
+        addEventListener: target.addEventListener.bind(target),
+        removeEventListener: target.removeEventListener.bind(target),
+        getAnimations: () => [anim] as unknown as Animation[],
+        documentElement: {} as Element,
+      });
+      anim.startTime = 2_500;
+      observedCallback?.();
+      observedCallback?.();
+      expect(pending.size).toBe(1);
+      for (const fn of [...pending.values()]) fn();
+      pending.clear();
+      expect(anim.startTime).toBe(0);
+      anim.startTime = 3_000;
+      observedCallback?.();
+      expect(pending.size).toBe(1);
+      stop();
+      expect(disconnected).toBe(true);
+      expect(cancelled).toHaveLength(1);
+      expect(anim.startTime).toBe(3_000);
+    } finally {
+      globalThis.MutationObserver = origObserver;
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCancel;
+    }
+  });
 });

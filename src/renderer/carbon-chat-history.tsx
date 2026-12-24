@@ -9,9 +9,9 @@ import {
   HistoryShell,
   HistoryToolbar,
 } from "@carbon/ai-chat-components/es/react/history/index.js";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import type { OpenProject } from "../bridge/index.js";
-import { activityAttributes, activityTooltip, alignWorkingDiamonds } from "./agent-activity.js";
+import { activityAttributes, activityTooltip } from "./agent-activity.js";
 import { agentLogoPartProps } from "./agent-logo.js";
 import { Button as AppButton } from "./carbon/button.js";
 import {
@@ -110,29 +110,6 @@ export default function CarbonChatHistory({
   const [newChatOpen, setNewChatOpen] = useState(false);
 
   const searching = query.trim().length > 0;
-  const activeKey = useMemo(
-    () =>
-      sections
-        .flatMap((section) =>
-          section.items
-            .filter((item) => item.activity.kind !== "idle")
-            .map((item) => `${item.id}:${item.activity.kind}`),
-        )
-        .join(","),
-    [sections],
-  );
-  // Shadow-DOM animationstart events do not bubble to document, so align history diamonds when
-  // the set of active history items changes.
-  useEffect(() => {
-    if (
-      !activeKey ||
-      typeof document === "undefined" ||
-      typeof document.getAnimations !== "function"
-    )
-      return;
-    const frame = requestAnimationFrame(() => alignWorkingDiamonds(document));
-    return () => cancelAnimationFrame(frame);
-  }, [activeKey]);
   const searchMatches = useMemo(
     () => (searching ? filterChatHistoryItems(sections, query) : []),
     [sections, query, searching],

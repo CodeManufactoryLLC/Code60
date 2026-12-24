@@ -308,7 +308,7 @@ describe("database connection navigation", () => {
     expect(withoutAsk).not.toContain('aria-controls="ask-drawer"');
     const closed = headerWithKeymap("mac", emptyUserKeymap, { open: false, onToggle: () => {} });
     expect(closed).toMatch(
-      /data-activity-item="relay"[^>]*aria-expanded="false"[^>]*title="Relay \(⌘K\)"[^>]*aria-label="Relay"/,
+      /data-activity-item="relay"[^>]*aria-expanded="false"[^>]*title="Relay \(⌘K\)"[^>]*aria-label="Ask"/,
     );
     expect(closed).not.toContain("<kbd");
     expect(closed).not.toContain('aria-controls="ask-drawer"');

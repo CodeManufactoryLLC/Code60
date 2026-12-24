@@ -417,7 +417,7 @@ export function PageTabBar({
             aria-controls={ask?.open ? ASK_DRAWER_ID : undefined}
             aria-keyshortcuts={ask ? shortcutAria(keymap, "ask.toggle") : undefined}
             title={ask ? shortcutTitle(keymap, "Relay", "ask.toggle") : "Relay"}
-            aria-label="Relay"
+            aria-label={ask ? "Ask" : "Relay"}
           >
             <img src={code60Logo} alt="" aria-hidden="true" className="activity-bar-logo" />
           </Button>
