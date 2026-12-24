@@ -21,7 +21,7 @@ describe("incident tools", () => {
       expect(names("assistant")).toContain(tool);
       expect(names("project")).toContain(tool);
     }
-    // A Custom Assistant has exactly Relay's tools, except the list of workstreams.
+    // A Custom Assistant has exactly Relay's tools, except the list of campaigns.
     expect(names("assistant")).toEqual(names("relay").filter((name) => !isRelayOnlyTool(name)));
     expect(INCIDENT_TOOLS.every(isIncidentTool)).toBe(true);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "incident")).toHaveLength(

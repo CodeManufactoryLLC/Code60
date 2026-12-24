@@ -50,13 +50,13 @@ export function scheduleRunSender(): PromptSender {
   };
 }
 
-/** Something finished for a workstream. The words may be another agent's: data. */
-export function workstreamEventSender(): PromptSender {
+/** Something finished for a campaign. The words may be another agent's: data. */
+export function campaignEventSender(): PromptSender {
   return {
     channel: "update",
     from: SYSTEM,
     automatic: true,
-    part: catalogPart("context.workstream-event", {
+    part: catalogPart("context.campaign-event", {
       kind: "quoted",
       author: SYSTEM,
       authority: "data-only",
@@ -121,7 +121,7 @@ export function mailSender(): PromptSender {
   };
 }
 
-/** The actor an address names: the built-in Relay, or a workstream's Work Owner or assistant. */
+/** The actor an address names: the built-in Relay, or a campaign's Work Owner or assistant. */
 const addressActor = (address: AgentAddress): Actor =>
   address.type === "relay"
     ? agentActor("relay")

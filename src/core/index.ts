@@ -104,13 +104,13 @@ export type { SessionSelection } from "./run.js";
 export {
   agentMessageSender,
   briefSender,
+  campaignEventSender,
   MAIL_SENDER_ID,
   mailSender,
   personActionSender,
   reviewSender,
   scheduleRunSender,
   workerUpdatesSender,
-  workstreamEventSender,
 } from "./senders.js";
 export type {
   ScriptCallReport,

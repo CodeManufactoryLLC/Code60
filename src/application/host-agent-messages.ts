@@ -1,6 +1,6 @@
 import { AgentMessages } from "./agent-messages.js";
+import { postToOwner } from "./host-campaigns.js";
 import type { HostChatsPorts } from "./host-chats.js";
-import { postToOwner } from "./host-workstreams.js";
 import { agentMessageStore } from "./plugins/index.js";
 
 type Ports = Pick<
@@ -11,14 +11,14 @@ type Ports = Pick<
   | "mailbox"
   | "closing"
   | "changed"
-  | "workstreams"
+  | "campaigns"
   | "withProject"
 >;
 
 /**
  * Messages between agents (`code60_send`, `code60_reply`) for the connected database: records in
  * its plugin store, posted to the receiver's lasting mailbox. A send opens the project of the
- * workstream it is for. The host calls `requeue` when a project loads, so records whose mail no
+ * campaign it is for. The host calls `requeue` when a project loads, so records whose mail no
  * turn took are posted again.
  */
 export function hostAgentMessages(portsOf: () => Ports): AgentMessages {
@@ -28,9 +28,9 @@ export function hostAgentMessages(portsOf: () => Ports): AgentMessages {
       if (!database) throw new Error("Connect to a database first");
       return agentMessageStore(database.pluginStore());
     },
-    workstreams: () => portsOf().workstreams().active(),
+    campaigns: () => portsOf().campaigns().active(),
     open: (projectId) => portsOf().withProject(projectId, () => Promise.resolve()),
-    workOwner: (workstream, operation) => postToOwner(portsOf().projects, workstream, operation),
+    workOwner: (campaign, operation) => postToOwner(portsOf().projects, campaign, operation),
     mail: {
       post: (post) => portsOf().mailbox.post(post),
       list: (address) => portsOf().mailbox.list(address),

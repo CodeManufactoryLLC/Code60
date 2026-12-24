@@ -358,7 +358,7 @@ export class ChatMessages {
       session.taskId = previous;
       session.reviewTask = previousReview;
       // Building the prompt marked these notes as heard. A refused turn never carried them.
-      if (message.images?.length && session.workstream)
+      if (message.images?.length && session.campaign)
         for (const note of session.directNotes) if (note.turn === task.turn) delete note.turn;
       // Nothing reached the chat, so the request's checkpoint must not remain as an Undo target.
       if (message.images?.length || session.chatEvents.length === before)
@@ -397,9 +397,9 @@ export class ChatMessages {
               await rollback();
               return;
             }
-            if (session.workstream)
+            if (session.campaign)
               this.ports.imageReplied(
-                session.workstream.id,
+                session.campaign.id,
                 message.text,
                 new Date(submittedAt).toISOString(),
               );

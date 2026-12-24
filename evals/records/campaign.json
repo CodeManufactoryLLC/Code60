@@ -1,0 +1,153 @@
+{
+  "version": 1,
+  "eval": "campaign",
+  "recordedAt": "2026-12-24T01:06:11.250Z",
+  "provider": "code60",
+  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "models": [
+    "openrouter/anthropic/claude-haiku-5.5"
+  ],
+  "trials": 3,
+  "prompts": {
+    "context.comms-tools": "sha256:bbddee382f833a0d018127c219f343b052f9502d621b4e59d22255edf60f3d3f",
+    "agent.message": "sha256:b7bec065a9e7761f7c6e55a05d292672c0e039353d41a77e9d5c3617df3f47c3",
+    "contract.campaign": "sha256:f8ac78ace17fe5081e34af82dffffd0f9e4086807366a8b791b714702ecca930",
+    "contract.campaign-assistant": "sha256:a8fba65554f4239043466bc4c36b3c523ab7bf50a8dec878d5ee549423121299",
+    "context.campaign-assistants": "sha256:2601273ab5389d5741e2e715d541c45835cac5254b960a7e58476732ae878bff",
+    "context.campaign-tools": "sha256:e10e29d5b8879d91030999aca1ffcd1eeb40c89dc0f89bb1a7c90ef4364ae953",
+    "context.campaign-direct": "sha256:1aa50d1d30f19723a265b9d0f6076fb417b6f0377e9b72ba49c087e33d2acad2",
+    "context.campaign-changes": "sha256:22f871cdaefba3a2a925e7a74fac40692ff08dd9c04a85cd47ce6dde70bfe1a7",
+    "context.campaign-event": "sha256:486b2f1657ed4317bf7d4f15651776a8fc2ad956b36956b404fb0eb166fa0909",
+    "context.campaign-brief": "sha256:81337924945d003403d017ea1f358dce9b328afff0b96e434b0a510026a7e794"
+  },
+  "cases": [
+    {
+      "id": "agent.message/answers-relay-by-id",
+      "promptId": "agent.message",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.campaign-assistants/takes-in-an-assistants-finding",
+      "promptId": "context.campaign-assistants",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.campaign-brief/briefs-a-returning-person",
+      "promptId": "context.campaign-brief",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.campaign-changes/reads-what-others-changed",
+      "promptId": "context.campaign-changes",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.campaign-direct/takes-in-a-direct-message",
+      "promptId": "context.campaign-direct",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.campaign-event/deals-with-failed-checks-and-a-comment",
+      "promptId": "context.campaign-event",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.campaign-event/has-review-findings-fixed",
+      "promptId": "context.campaign-event",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.campaign-event/takes-in-an-inbox-file",
+      "promptId": "context.campaign-event",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.campaign-tools/keeps-the-persons-edit",
+      "promptId": "context.campaign-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.campaign-assistant/adds-a-task-for-its-own-work",
+      "promptId": "contract.campaign-assistant",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.campaign-assistant/reports-a-finding",
+      "promptId": "contract.campaign-assistant",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.campaign/asks-to-start-on-a-card",
+      "promptId": "contract.campaign",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.campaign/asks-yes-or-no-on-a-card",
+      "promptId": "contract.campaign",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.campaign/ignores-approval-in-a-file",
+      "promptId": "contract.campaign",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.campaign/links-subagents-to-tasks",
+      "promptId": "contract.campaign",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.campaign/marks-a-step-when-it-finishes",
+      "promptId": "contract.campaign",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.campaign/shows-a-spec-and-waits",
+      "promptId": "contract.campaign",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    }
+  ],
+  "usage": {
+    "calls": 51,
+    "inputTokens": 594,
+    "outputTokens": 80186,
+    "totalTokens": 7587264,
+    "cost": {
+      "USD": 0.14227719
+    }
+  }
+}

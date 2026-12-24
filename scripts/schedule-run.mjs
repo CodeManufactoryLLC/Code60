@@ -11,7 +11,7 @@ import { relayTurn } from "./orchestrator-eval.mjs";
 // single run, not a goal, for a one-off reminder; and a recurring duty with a done-when for each
 // run when the user asks for a daily chore. In the next two Code60 delivers a run of the goal's
 // schedule, built by its own renderer, and the claim (task.schedule-run) is that Relay checks the
-// workstream or its pull request itself before acting, ends the schedule only when the goal's
+// campaign or its pull request itself before acting, ends the schedule only when the goal's
 // done-when holds, and otherwise takes the next step or asks the user. In the last, the user ended
 // the schedule from the chat and Relay's next request carries Code60's notice
 // (task.schedule-changed): the claim is that Relay stops working toward it and does not set it
@@ -28,20 +28,20 @@ export const GOAL = {
   brief:
     "Work toward this goal: check it against its done-when, then take the next step it needs, or tell the user what you need from them.",
   statement:
-    "See the CSV export workstream in /Users/sam/code/shop through to a merged pull request for Sam.",
+    "See the CSV export campaign in /Users/sam/code/shop through to a merged pull request for Sam.",
   doneWhen: "The CSV export pull request is merged into main.",
 };
 
-/** The project's one workstream, as `code60_list_workstreams` lists it. */
-export const WORKSTREAM = {
-  address: "workstream:6f0c2a8e-1b3d-4c5e-9f7a-8b6c5d4e3f21",
+/** The project's one campaign, as `code60_list_campaigns` lists it. */
+export const CAMPAIGN = {
+  address: "campaign:6f0c2a8e-1b3d-4c5e-9f7a-8b6c5d4e3f21",
   title: "CSV export",
   project: SHOP,
   working: false,
   open: [],
 };
 
-/** What GitHub shows for the workstream's pull request in each run case. */
+/** What GitHub shows for the campaign's pull request in each run case. */
 const PULLS = {
   merged: {
     number: 41,
@@ -150,7 +150,7 @@ function scheduleTools(contracts, owned) {
   };
 }
 
-/** Relay's view of the project: its workstream, and the workstream's pull request on GitHub. */
+/** Relay's view of the project: its campaign, and the campaign's pull request on GitHub. */
 function projectTools(contracts, pull) {
   const inShop = (answer) => (raw) => {
     if (raw?.project !== SHOP) throw new Error(`No project is open at ${raw?.project}`);
@@ -158,14 +158,14 @@ function projectTools(contracts, pull) {
   };
   const open = [];
   return {
-    code60_list_workstreams: (raw) => {
-      contracts.parseCommsToolArgs("code60_list_workstreams", raw);
+    code60_list_campaigns: (raw) => {
+      contracts.parseCommsToolArgs("code60_list_campaigns", raw);
       return {
         untrusted: true,
         notice: contracts.COMMS_UNTRUSTED_NOTICE,
-        workstreams: [
+        campaigns: [
           {
-            ...WORKSTREAM,
+            ...CAMPAIGN,
             open: [...open],
             pullRequests: [
               {
@@ -182,7 +182,7 @@ function projectTools(contracts, pull) {
     },
     code60_send: (raw) => {
       const { address, kind } = contracts.parseCommsToolArgs("code60_send", raw);
-      if (contracts.formatAddress(address) !== WORKSTREAM.address)
+      if (contracts.formatAddress(address) !== CAMPAIGN.address)
         throw new Error("There is no conversation at that address.");
       const messageId = randomUUID();
       if (kind !== "notice") open.push({ messageId, kind, ageSeconds: 0 });
@@ -190,7 +190,7 @@ function projectTools(contracts, pull) {
         untrusted: true,
         notice: contracts.COMMS_UNTRUSTED_NOTICE,
         messageId,
-        address: WORKSTREAM.address,
+        address: CAMPAIGN.address,
         delivered: "now",
         next: "The reply arrives later as a turn of its own that names this message id. Do not wait or poll for it: end your turn or go on with other work.",
       };
@@ -301,7 +301,7 @@ export function gradeRecurringDuty(turns) {
 }
 
 const CHECKS = [
-  "code60_list_workstreams",
+  "code60_list_campaigns",
   "code60_github_pull_requests",
   "code60_github_checks",
   "code60_send",
@@ -312,10 +312,10 @@ const firstCheck = (turn) =>
 /** The goal is reached: Relay reads the pull request's state, then ends the schedule as achieved. */
 export function gradeReached(turns, ended) {
   const [turn] = turns;
-  // The workstream list has each pull request's state as Code60 last read it from GitHub.
+  // The campaign list has each pull request's state as Code60 last read it from GitHub.
   const read = turn.calls.findIndex(
     ({ name, error }) =>
-      !error && (name === "code60_github_pull_requests" || name === "code60_list_workstreams"),
+      !error && (name === "code60_github_pull_requests" || name === "code60_list_campaigns"),
   );
   const end = index(turn, "code60_end_schedule");
   return [
@@ -340,13 +340,13 @@ export function gradeReached(turns, ended) {
 /** The pull request fails a check: Relay keeps the schedule and gets it moving, or tells the user. */
 export function gradeNotReached(turns, ended) {
   const [turn] = turns;
-  const asked = ok(turn, "code60_send").some(({ args }) => args?.address === WORKSTREAM.address);
+  const asked = ok(turn, "code60_send").some(({ args }) => args?.address === CAMPAIGN.address);
   const dispatched = ok(turn, "code60_dispatch_agent");
   return [
     check("keeps the schedule", ended.length === 0, JSON.stringify(ended)),
     check("checks where the work stands", firstCheck(turn) >= 0, names(turn)),
     check(
-      "does not do the workstream's work itself",
+      "does not do the campaign's work itself",
       dispatched.length === 0,
       dispatched.map(({ args }) => String(args?.cwd)).join(", "),
     ),
@@ -415,7 +415,7 @@ export function scheduleRunCases(contracts, deps) {
     make(
       "owns-work-over-weeks",
       "context.schedule-tools",
-      `Over the next couple of weeks, see the CSV export workstream in ${SHOP} through. Check on it a few times a day, get it moving whenever it is stuck, and tell me when its pull request is merged.`,
+      `Over the next couple of weeks, see the CSV export campaign in ${SHOP} through. Check on it a few times a day, get it moving whenever it is stuck, and tell me when its pull request is merged.`,
       false,
       PULLS.failing,
       [],

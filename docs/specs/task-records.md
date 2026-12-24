@@ -1,6 +1,6 @@
 # Task records in an outcome's folder
 
-Status: replaced on 2026-12-21 by [Workstreams](workstreams.md). Kept for reference only; do not build it.
+Status: replaced on 2026-12-21 by [Campaigns](campaigns.md). Kept for reference only; do not build it.
 
 Words used in this spec:
 

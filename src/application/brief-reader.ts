@@ -1,4 +1,4 @@
-import { WORKSTREAM_BRIEF_HEADING } from "../bridge/index.js";
+import { CAMPAIGN_BRIEF_HEADING } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 
 /** Finds a re-orientation brief in a Work Owner's events: the last message of its brief turn. */
@@ -9,7 +9,7 @@ export class BriefReader {
   /** The brief, once the turn that was asked for it ends well. */
   event(event: RunEvent): string | undefined {
     if (event.type === "prompt") {
-      const asked = event.origin === "automatic" && event.text.startsWith(WORKSTREAM_BRIEF_HEADING);
+      const asked = event.origin === "automatic" && event.text.startsWith(CAMPAIGN_BRIEF_HEADING);
       this.text = asked ? "" : undefined;
       this.tools.clear();
     } else if (this.text === undefined) return undefined;

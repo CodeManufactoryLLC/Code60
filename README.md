@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  Say what you want in a chat, or start a workstream for work that takes days. Agents work in parallel in isolated Git worktrees, and a workstream brings the result to a pull request. It runs on your machine, with your keys and the agents you already use.
+  Say what you want in a chat, or start a campaign for work that takes days. Agents work in parallel in isolated Git worktrees, and a campaign brings the result to a pull request. It runs on your machine, with your keys and the agents you already use.
 </p>
 
 <p align="center">
@@ -32,9 +32,19 @@
 
 ## What Code60 does
 
-### Workstreams that carry the work through
+### Campaigns: context for the work at hand
 
-A workstream is a lasting body of work in one project, led by one agent, its Work Owner. It agrees the details with you, keeps its tasks and files, starts subagents on their own branches, and brings the changes to pull requests. You can write to it, or to any subagent, at any time. You set how far it goes without asking: report only, up to a pull request, or merge. You can also limit its agent hours per day. Code60 is Apache 2.0 and runs entirely on your machine.
+Skills, memories and context files are easy to collect and costly to keep current. They help at first, then go out of date and slow agents down. A campaign keeps the files, prompts, tasks and assistants for one piece of work together, outside your repository. It can be a feature, a sprint or something with no set end.
+
+1. **Decide what to work on.** Start a campaign for it.
+2. **Gather context widely.** It costs your repository nothing.
+3. **Start again when it stops helping.** Archive the campaign and create a new one. Its files and history stay, and you can open it again.
+
+Put what should last, such as a rule for every contributor, in the repository.
+
+### Campaigns that carry the work through
+
+A campaign is a lasting body of work in one project, led by one agent, its Work Owner. It agrees the details with you, keeps its tasks and files, starts subagents on their own branches, and brings the changes to pull requests. You can write to it, or to any subagent, at any time. You set how far it goes without asking: report only, up to a pull request, or merge. You can also limit its agent hours per day. Code60 is Apache 2.0 and runs entirely on your machine.
 
 ### Bring your own key, or your own harness over ACP
 
@@ -44,17 +54,17 @@ Use the built-in Code60 Agent with your own OpenRouter key, or bring the harness
 
 ### Built for long-horizon work
 
-A workstream's tasks, files and decisions outlive any one chat session or restart. The Work Owner can ask for an independent review, in which a new agent reads the commit and answers approve, changes or blocked. Close the browser and the work keeps going while the local backend runs. Chats can also set schedules, so they check on something later or work toward a goal for days.
+A campaign's tasks, files and decisions outlive any one chat session or restart. The Work Owner can ask for an independent review, in which a new agent reads the commit and answers approve, changes or blocked. Close the browser and the work keeps going while the local backend runs. Chats can also set schedules, so they check on something later or work toward a goal for days.
 
 ### Parallel agents in isolated Git worktrees
 
-Relay and project chats split one request into tasks and give each to its own worker in its own Git worktree, so agents never overwrite each other. A chat's finished work merges straight into your project folder, and **Undo** puts it back. A workstream's subagents stay on their own branches.
+Relay and project chats split one request into tasks and give each to its own worker in its own Git worktree, so agents never overwrite each other. A chat's finished work merges straight into your project folder, and **Undo** puts it back. A campaign's subagents stay on their own branches.
 
 <img src="docs/readme/workers.png" width="100%" alt="Three workers listed under Relay, each in its own worktree, beside one worker's steps: files read and edited and tests run">
 
 ### One assistant across your projects
 
-Relay works across every open project. Ask it for a change in any of them, or what is going on. It dispatches workers, lists your workstreams and messages their Work Owners. Custom Assistants do the same kind of work with instructions you write.
+Relay works across every open project. Ask it for a change in any of them, or what is going on. It dispatches workers, lists your campaigns and messages their Work Owners. Custom Assistants do the same kind of work with instructions you write.
 
 ### Code Mode across harnesses
 
@@ -78,15 +88,15 @@ Mission Control charts estimated token spend, working agents, host CPU and tool 
 
 ```mermaid
 flowchart LR
-  C[Chat, Relay or workstream] --> W1[Worker in worktree A]
+  C[Chat, Relay or campaign] --> W1[Worker in worktree A]
   C --> W2[Worker in worktree B]
   C --> W3[Worker in worktree C]
   W1 & W2 & W3 -->|Chat or Relay| F[Your project folder]
-  W1 & W2 & W3 -->|Workstream| R[Pull request]
+  W1 & W2 & W3 -->|Campaign| R[Pull request]
   R -->|Merge, within your limits| M[Your remote]
 ```
 
-Code60 is a Node backend with a browser interface, bound to your machine's loopback address. Agents run as local processes, and project workers edit in Git worktrees. Code60 pushes, opens and merges pull requests only for a workstream, within the limits you set.
+Code60 is a Node backend with a browser interface, bound to your machine's loopback address. Agents run as local processes, and project workers edit in Git worktrees. Code60 pushes, opens and merges pull requests only for a campaign, within the limits you set.
 
 ## Quick start
 
@@ -120,9 +130,9 @@ In a project chat, type `/` or `$` to browse commands. Select a suggestion and a
 </details>
 
 <details>
-<summary><b>Workstreams</b></summary>
+<summary><b>Campaigns</b></summary>
 
-Choose **Create Workstream** under **Chats**. Each workstream is a card with tabs for its chats, tasks, files, assistants and pull requests. Its name shows its Home: task progress, pull requests and merges per day. **Work Owner** opens its chat. Its Work Owner asks you questions and shows you files to approve in the conversation. A push, pull request or merge past its limit waits for your **Confirm**. See [the workstreams FAQ](knowledge/reference/faq/workstreams.md) for limits, reviews and what happens after a restart.
+Choose **Create Campaign** under **Chats**. Each campaign is a card with tabs for its chats, tasks, files, assistants and pull requests. Its name shows its Home: task progress, pull requests and merges per day. **Work Owner** opens its chat. Its Work Owner asks you questions and shows you files to approve in the conversation. A push, pull request or merge past its limit waits for your **Confirm**. See [the campaigns FAQ](knowledge/reference/faq/campaigns.md) for limits, reviews and what happens after a restart.
 
 </details>
 

@@ -273,7 +273,7 @@ const githubWrite = z.discriminatedUnion("action", [
 export type GithubWrite = z.infer<typeof githubWrite>;
 
 /**
- * The pull request a workstream opens, from any branch Code60 made for an agent into a branch of
+ * The pull request a campaign opens, from any branch Code60 made for an agent into a branch of
  * the project's repository. It is not a `GithubWrite`: the GitHub page cannot ask for it.
  */
 export const githubBranchPullSchema = z.strictObject({
@@ -348,7 +348,7 @@ export interface GithubPullRemark {
   lines?: { path: string; line: number | null; text: string }[];
 }
 
-/** The merge a workstream asks for: one pull request it opened, at one commit. */
+/** The merge a campaign asks for: one pull request it opened, at one commit. */
 export interface GithubPullMerge {
   number: number;
   /** The head commit to merge; nothing newer is merged. */

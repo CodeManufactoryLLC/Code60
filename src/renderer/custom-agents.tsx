@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { ApplicationClient, CustomAgent } from "../bridge/index.js";
+import { GoalFields, NEW_GOAL } from "./campaigns/campaign-assistant.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
@@ -13,11 +14,10 @@ import type { AssistantRef } from "./chat-history-model.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Modal } from "./modal.js";
-import { GoalFields, NEW_GOAL } from "./workstreams/workstream-assistant.js";
 
-/** One being added to a workstream, and who hears of it once it is saved. */
+/** One being added to a campaign, and who hears of it once it is saved. */
 interface NewAssistant {
-  workstream: string;
+  campaign: string;
   onCreated(agent: CustomAgent): void;
 }
 
@@ -58,8 +58,8 @@ export function useAssistantManager(
           create: () => {
             if (!busy) setEditor("new");
           },
-          createIn: (workstream, onCreated) => {
-            if (!busy) setEditor({ workstream, onCreated });
+          createIn: (campaign, onCreated) => {
+            if (!busy) setEditor({ campaign, onCreated });
           },
           run: (action, assistant) => {
             if (!busy) void run(action, assistant);
@@ -68,7 +68,7 @@ export function useAssistantManager(
       : undefined,
     editor: editor && (
       <AgentEditor
-        key={editor === "new" ? "new" : "id" in editor ? editor.id : editor.workstream}
+        key={editor === "new" ? "new" : "id" in editor ? editor.id : editor.campaign}
         agent={editor}
         api={api}
         onProblem={onError}
@@ -141,7 +141,7 @@ export function AgentEditor({
                     type: "create",
                     name,
                     instructions,
-                    ...(added ? { workstream: added.workstream, goal } : {}),
+                    ...(added ? { campaign: added.campaign, goal } : {}),
                   }
                 : { type: "edit", id: agent.id, revision: agent.revision, name, instructions },
             )

@@ -2,7 +2,7 @@
 
 Reviewed 2026-12-21: the draft [task-records.md](task-records.md), against the code at `bb78bcef`.
 
-**Superseded:** the reviewed draft was replaced by [Workstreams](workstreams.md) on the same day.
+**Superseded:** the reviewed draft was replaced by [Campaigns](campaigns.md) on the same day.
 
 **Verdict: the storage design holds, but the workflow around it does not yet.** Plain files read fresh every time work well for people, agents and recovery. The list would still go wrong in ordinary use, because nothing prompts the Work Owner to finish tasks, build links break on a rebuild, and the Work Owner would have two task lists.
 

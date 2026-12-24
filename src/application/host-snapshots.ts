@@ -369,7 +369,7 @@ export class HostSnapshots {
       replies: session.replies.snapshot(),
       restored: session.restored,
       ...(session.taskId ? { taskId: session.taskId } : {}),
-      ...(session.workstream ? { workstream: { ...session.workstream } } : {}),
+      ...(session.campaign ? { campaign: { ...session.campaign } } : {}),
       ...(session.title === undefined ? {} : { title: session.title }),
       ...(session.handle ? { handle: session.handle } : {}),
       ...(this.ports.projects.current.state.workspace

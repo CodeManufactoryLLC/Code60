@@ -54,8 +54,8 @@ export interface ChatHistoryPanelProps {
   onNewChatStarted?: () => void;
   /** Custom Assistants are created and changed in this history. */
   assistants?: AssistantManager | undefined;
-  /** Workstreams above the other chats, for the search text. Their chats show only there. */
-  workstreams?: ((query: string) => ReactNode) | undefined;
+  /** Campaigns above the other chats, for the search text. Their chats show only there. */
+  campaigns?: ((query: string) => ReactNode) | undefined;
   /** What a choice of a chat asks of the window's tabs; undefined for a plain choice. */
   onTabIntent?: ((how: TabIntent | undefined, id: string) => void) | undefined;
 }
@@ -80,7 +80,7 @@ export function ChatHistoryPanel({
   onConversationActivated,
   onNewChatStarted,
   assistants,
-  workstreams,
+  campaigns,
   onTabIntent,
 }: ChatHistoryPanelProps) {
   const open = collapsible?.open ?? true;
@@ -200,12 +200,12 @@ export function ChatHistoryPanel({
     return result;
   }, [chats, chatOpen, selectedId, replies, summaries, database, relayChats]);
 
-  const apart = workstreams !== undefined;
+  const apart = campaigns !== undefined;
   const sections = useMemo(() => {
-    // A workstream's agents show only on its own card.
-    const members = new Set(customAgents.flatMap(({ id, workstream }) => (workstream ? [id] : [])));
+    // A campaign's agents show only on its own card.
+    const members = new Set(customAgents.flatMap(({ id, campaign }) => (campaign ? [id] : [])));
     const inside = (chat: OrchestrationChat) =>
-      !!chat.workstream || (!!chat.customAgentId && members.has(chat.customAgentId));
+      !!chat.campaign || (!!chat.customAgentId && members.has(chat.customAgentId));
     const owners = apart ? chats.filter(inside) : [];
     const theirs = new Set(owners.flatMap((chat) => chat.workers ?? []));
     return buildChatHistorySections({
@@ -259,7 +259,7 @@ export function ChatHistoryPanel({
           onConversationActivated={onConversationActivated}
           onNewChatStarted={onNewChatStarted}
           assistants={assistants}
-          workstreams={workstreams}
+          campaigns={campaigns}
         />
       </Suspense>
       {/* biome-ignore lint/a11y/useSemanticElements: A focusable separator is the ARIA window-splitter pattern; <hr> cannot take focus or keys. */}

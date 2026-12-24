@@ -11,11 +11,11 @@
  * This file must not construct Zod schemas; `index.ts` enables jitless mode before it builds them.
  */
 
+import { MCP_CAMPAIGN_TOOL_DEFINITIONS } from "./campaign-tools.js";
 import { MCP_CHAT_STATE_TOOL_DEFINITIONS } from "./chat-state-tools.js";
 import { MCP_MEMORY_TOOL_DEFINITIONS } from "./memory-tools.js";
 import { MCP_OPTION_CARD_TOOL_DEFINITIONS } from "./option-cards.js";
 import { MCP_SCHEDULE_TOOL_DEFINITIONS } from "./schedule-tools.js";
-import { MCP_WORKSTREAM_TOOL_DEFINITIONS } from "./workstream-tools.js";
 
 interface DescribedTool {
   name: string;
@@ -32,8 +32,7 @@ export const renderScheduleToolText = (): string => renderToolText(MCP_SCHEDULE_
 export const renderStateToolText = (): string => renderToolText(MCP_CHAT_STATE_TOOL_DEFINITIONS);
 export const renderOptionCardToolText = (): string =>
   renderToolText(MCP_OPTION_CARD_TOOL_DEFINITIONS);
-export const renderWorkstreamToolText = (): string =>
-  renderToolText(MCP_WORKSTREAM_TOOL_DEFINITIONS);
+export const renderCampaignToolText = (): string => renderToolText(MCP_CAMPAIGN_TOOL_DEFINITIONS);
 
 /**
  * The catalog entry that holds the descriptions of each kind of MCP tool. Code
@@ -44,7 +43,7 @@ export const TOOL_KIND_PROMPTS = {
   schedule: "context.schedule-tools",
   state: "context.state-tools",
   options: "context.option-tools",
-  workstream: "context.workstream-tools",
+  campaign: "context.campaign-tools",
   comms: "context.comms-tools",
 } as const;
 

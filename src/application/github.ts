@@ -822,7 +822,7 @@ export class GithubService {
     throw new GithubError(result.problem ?? "invalid-response");
   }
 
-  /** Opens a workstream's pull request, from a branch Code60 made, sent once. */
+  /** Opens a campaign's pull request, from a branch Code60 made, sent once. */
   async openBranchPull(
     directory: string,
     pull: GithubPullDraft,
@@ -931,7 +931,7 @@ export class GithubService {
   }
 
   /**
-   * A workstream's merge at exactly `head`, or its place in the merge queue, sent once. GitHub's
+   * A campaign's merge at exactly `head`, or its place in the merge queue, sent once. GitHub's
    * own branch rules decide whether it may merge.
    */
   async mergePull(

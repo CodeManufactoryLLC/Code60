@@ -45,18 +45,18 @@
   process/container/image/volume identities. Verify cleanup without touching other
   agents' state. Real login/reboot certification remains separate Phase 9 work.
 
-## Workstreams
+## Campaigns
 
 - **Start:** isolated HOME, config/data/state, verified fake ACP provider, and a
   synthetic Git repository with staged, unstaged, and untracked edits. Use a fake
   GitHub boundary; never a real remote.
-- **Actions:** create a workstream, write to its Work Owner, answer a question and
+- **Actions:** create a campaign, write to its Work Owner, answer a question and
   approve a file, open a task and the workspace, message a subagent, change the
   limits, confirm and decline a waiting delivery, reload, archive and reopen.
 - **Invariants:** the project folder, its index and HEAD stay unchanged; subagents
   write only their own worktrees. Nothing past a limit is sent before the person
   confirms. No push, open or merge happens twice after a reload or restart.
-- **Evidence:** `test/workstreams.e2e.ts` with traces and screenshots, the task files
+- **Evidence:** `test/campaigns.e2e.ts` with traces and screenshots, the task files
   on disk, saved actions, and independent Git checks.
 
 Use synthetic projects and isolated private state. Each card is a user journey,

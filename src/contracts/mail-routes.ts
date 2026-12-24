@@ -33,8 +33,8 @@ export type MailSenderSpec =
       template: boolean;
     }
   | { builder: "scheduleRunSender" }
-  | { builder: "workstreamEventSender" }
-  | { builder: "workstreamBriefSender" }
+  | { builder: "campaignEventSender" }
+  | { builder: "campaignBriefSender" }
   | { builder: "reviewSender"; promptId: InternalPromptId }
   | { builder: "briefSender"; from: "supervisor" }
   /**
@@ -77,7 +77,7 @@ const RANK = {
   /** A Debugger brief goes before any other automatic mail to Relay, as it always has. */
   brief: 5,
   /** The person asked for it by coming back, so it goes before other automatic mail. */
-  workstreamBrief: 10,
+  campaignBrief: 10,
   feedback: 15,
   note: 50,
   workers: 60,
@@ -175,28 +175,28 @@ export const MAIL_ROUTES = {
     },
   },
   /** Something its Work Owner should know of: a finished review, an inbox file, a pull request event. */
-  "workstream.event": {
+  "campaign.event": {
     kind: "result",
     trust: "data",
     group: { mode: "alone" },
     receivers: {
       chat: {
-        promptIds: ["context.workstream-event"],
-        sender: { builder: "workstreamEventSender" },
+        promptIds: ["context.campaign-event"],
+        sender: { builder: "campaignEventSender" },
         rank: RANK.note,
       },
     },
   },
-  /** The person came back to a workstream, or pressed Catch Me Up: its Work Owner writes a brief. */
-  "workstream.brief": {
+  /** The person came back to a campaign, or pressed Catch Me Up: its Work Owner writes a brief. */
+  "campaign.brief": {
     kind: "request",
     trust: "act",
     group: { mode: "alone" },
     receivers: {
       chat: {
-        promptIds: ["context.workstream-brief"],
-        sender: { builder: "workstreamBriefSender" },
-        rank: RANK.workstreamBrief,
+        promptIds: ["context.campaign-brief"],
+        sender: { builder: "campaignBriefSender" },
+        rank: RANK.campaignBrief,
       },
     },
   },

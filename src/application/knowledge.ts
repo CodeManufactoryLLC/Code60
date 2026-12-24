@@ -21,8 +21,8 @@ export type KnowledgeCaller =
       kind: "relay";
       conversationId: string;
       generation: number;
-      /** A Custom Assistant, and whether it belongs to a workstream. */
-      assistant?: "assistant" | "workstream-assistant";
+      /** A Custom Assistant, and whether it belongs to a campaign. */
+      assistant?: "assistant" | "campaign-assistant";
     }
   | {
       kind: "project";

@@ -32,10 +32,10 @@ let turns: { session: unknown; label: string; text: string }[];
 
 const sessions = [
   { run: { id: "run-chat" }, title: " Fix the build ", chatGeneration: 1 },
-  { run: { id: "run-owner" }, workstream: { id: randomUUID() }, title: "", chatGeneration: 2 },
+  { run: { id: "run-owner" }, campaign: { id: randomUUID() }, title: "", chatGeneration: 2 },
 ];
 
-/** One open project with a project chat that dispatched a worker, and a workstream's Work Owner. */
+/** One open project with a project chat that dispatched a worker, and a campaign's Work Owner. */
 const projects = {
   all: () => [
     {

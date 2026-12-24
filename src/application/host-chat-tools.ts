@@ -14,6 +14,7 @@ import {
   formatOwner,
   type IncidentTool,
   isActivityTool,
+  isCampaignTool,
   isChatStateTool,
   isCodebaseSearchTool,
   isCommsTool,
@@ -25,7 +26,6 @@ import {
   isOptionCardTool,
   isProjectTool,
   isScheduleTool,
-  isWorkstreamTool,
   type McpControlTool,
   parseActivityContextArgs,
   parseCommsToolArgs,
@@ -65,7 +65,7 @@ import { replaceHistory } from "./host-runs.js";
 import type { HostSnapshots } from "./host-snapshots.js";
 import { type ControlArgs, parseControlArgs, workerTranscript } from "./mcp-control.js";
 import { type McpTableRow, readMcpTool } from "./mcp-tables.js";
-import type { HostWorkstreams } from "./plugins/index.js";
+import type { HostCampaigns } from "./plugins/index.js";
 import type { ProjectDatabase } from "./projects.js";
 import type { ReviewStore } from "./reviews.js";
 import type { ScopedPoller } from "./scoped-poller.js";
@@ -187,7 +187,7 @@ export interface HostChatToolsPorts {
   chatExclusive<T>(session: ChatSession, operation: () => Promise<T>): Promise<T>;
   /** Messages between agents, `code60_send` and `code60_reply`, for the connected database. */
   agentMessages(): import("./agent-messages.js").AgentMessages;
-  workstreams(): HostWorkstreams;
+  campaigns(): HostCampaigns;
   /** Publishes a new snapshot. */
   changed(): void;
 }
@@ -274,7 +274,7 @@ export class HostChatTools {
     if (name === "code60_reply") return messages.reply(caller, parseCommsToolArgs(name, args));
     if (name === "code60_send")
       return messages.send(caller, project, parseCommsToolArgs(name, args));
-    throw new Error("Only Relay lists workstreams.");
+    throw new Error("Only Relay lists campaigns.");
   }
 
   /**
@@ -304,11 +304,11 @@ export class HostChatTools {
     signal?: AbortSignal,
   ): Promise<unknown> {
     this.ports.projects.current.state.conversations.assertCurrent(session);
-    if (isWorkstreamTool(name))
-      return this.ports.workstreams().tool(name, args, this.workstreamScope(session), signal);
-    // The workstream a chat leads comes from the session Code60 keeps, never from the call.
+    if (isCampaignTool(name))
+      return this.ports.campaigns().tool(name, args, this.campaignScope(session), signal);
+    // The campaign a chat leads comes from the session Code60 keeps, never from the call.
     if (isCommsTool(name))
-      return this.commsTool(name, args, { type: "chat", workstreamId: session.workstream?.id });
+      return this.commsTool(name, args, { type: "chat", campaignId: session.campaign?.id });
     if (name === "code60_browser") {
       const run = session.chat?.runs()[0];
       if (
@@ -352,11 +352,11 @@ export class HostChatTools {
         args,
         this.ports.knowledgeModel.knowledgeCaller(session),
       );
-    if (session.workstream && isGithubWriteTool(name)) {
-      // The workstream's own limit decides first, so no other setting can go past it.
+    if (session.campaign && isGithubWriteTool(name)) {
+      // The campaign's own limit decides first, so no other setting can go past it.
       const sent = await this.ports
-        .workstreams()
-        .github(parseGithubWriteTool(name, args), this.workstreamScope(session));
+        .campaigns()
+        .github(parseGithubWriteTool(name, args), this.campaignScope(session));
       if (sent !== undefined) return sent;
     }
     if (isGithubTool(name) || isGithubWriteTool(name))
@@ -410,21 +410,21 @@ export class HostChatTools {
     }
   }
 
-  /** The chat's own workstream, from the session Code60 keeps. */
-  private workstreamScope(session: ChatSession) {
+  /** The chat's own campaign, from the session Code60 keeps. */
+  private campaignScope(session: ChatSession) {
     const project = this.ports.projects.current.state.workspace?.dir;
-    if (!project || !session.workstream || session.revoked)
-      throw new Error("Only a workstream's Work Owner can use this tool.");
+    if (!project || !session.campaign || session.revoked)
+      throw new Error("Only a campaign's Work Owner can use this tool.");
     return {
       project,
       epoch: this.ports.projects.databaseEpoch,
-      workstreamId: session.workstream.id,
+      campaignId: session.campaign.id,
     };
   }
 
-  /** Refuses a new agent turn once a workstream has used its time for today. */
+  /** Refuses a new agent turn once a campaign has used its time for today. */
   private requireTime(session: ChatSession): void {
-    if (session.workstream) this.ports.workstreams().requireTime(this.workstreamScope(session));
+    if (session.campaign) this.ports.campaigns().requireTime(this.campaignScope(session));
   }
 
   /** Stops every live worker the chat started. */
@@ -898,10 +898,8 @@ export class HostChatTools {
         const reserved = 1;
         this.ports.requireScope(request.scope, session);
         this.requireTime(session);
-        if (request.workstreamTask !== undefined)
-          this.ports
-            .workstreams()
-            .requireTask(this.workstreamScope(session), request.workstreamTask);
+        if (request.campaignTask !== undefined)
+          this.ports.campaigns().requireTask(this.campaignScope(session), request.campaignTask);
         this.ports.projects.current.state.conversations.assertCapacity(
           session,
           this.ports.config()?.maxParallel ?? 4,
@@ -940,8 +938,8 @@ export class HostChatTools {
             const reviewStore = this.ports.projects.current.state.reviews;
             let review: Review | undefined;
             if (reviewStore) {
-              // A workstream's subagents keep their changes on their own branches.
-              const exploratory = request.exploratory === true || session.workstream !== undefined;
+              // A campaign's subagents keep their changes on their own branches.
+              const exploratory = request.exploratory === true || session.campaign !== undefined;
               // An exploratory worker starts a review of its own unless it names an exploratory one,
               // so it never joins, or holds back, the merge of the request's other workers.
               const id =
@@ -1056,11 +1054,11 @@ export class HostChatTools {
             session.reservations -= reserved;
           })
           .then(async (result) => {
-            const task = request.workstreamTask;
+            const task = request.campaignTask;
             if (task === undefined) return result;
             // Not inside the chat's queue, which the database write needs.
             try {
-              await this.ports.workstreams().linkAgent(this.workstreamScope(session), task, {
+              await this.ports.campaigns().linkAgent(this.campaignScope(session), task, {
                 id: result.runId,
                 label: request.label,
               });

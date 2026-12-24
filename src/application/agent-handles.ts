@@ -26,13 +26,13 @@ export function assignAgentHandle(
   return generateAgentHandle(used);
 }
 
-/** Assigns a handle to a regular project chat (excluding workstreams) if it does not have one. */
+/** Assigns a handle to a regular project chat (excluding campaigns) if it does not have one. */
 export function ensureChatHandle(
   session: ChatSession,
   projects: Projects,
   relay?: Pick<ApplicationAgents, "workerSnapshot">,
 ): boolean {
-  if (session.handle || session.workstream) return false;
+  if (session.handle || session.campaign) return false;
   session.handle = assignAgentHandle(projects, relay);
   return true;
 }

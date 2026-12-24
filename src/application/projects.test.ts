@@ -417,7 +417,7 @@ describe.skipIf(!sqliteAvailable())("project IDs and plugin tables", () => {
       .map(({ name }) => String(name));
   const pluginVersions = [
     { key: "plugin:agent-messages:schema", value: "1" },
-    { key: "plugin:workstreams:schema", value: "3" },
+    { key: "plugin:campaigns:schema", value: "4" },
   ];
 
   it("creates fresh databases at the current schema, without the removed plugins' tables", () => {
@@ -427,7 +427,7 @@ describe.skipIf(!sqliteAvailable())("project IDs and plugin tables", () => {
     expect(raw.prepare("SELECT value FROM code60_meta WHERE key = 'schema'").get()).toEqual({
       value: "8",
     });
-    expect(raw.prepare("SELECT COUNT(*) AS count FROM code60_workstreams").get()).toEqual({
+    expect(raw.prepare("SELECT COUNT(*) AS count FROM code60_campaigns").get()).toEqual({
       count: 0,
     });
     expect(tables(raw).filter((name) => /spec|project_tasks|factory/.test(name))).toEqual([]);
@@ -485,16 +485,16 @@ describe.skipIf(!sqliteAvailable())("project IDs and plugin tables", () => {
     db.record("/repo", "2026-01-01");
     db.close();
     const raw = new (sqlite().DatabaseSync)(path);
-    for (const name of tables(raw).filter((name) => name.startsWith("code60_workstream")))
+    for (const name of tables(raw).filter((name) => name.startsWith("code60_campaign")))
       raw.exec(`DROP TABLE ${name}`);
     raw.exec(
       "UPDATE code60_meta SET value = '6' WHERE key = 'schema';" +
-        "DELETE FROM code60_meta WHERE key = 'plugin:workstreams:schema'",
+        "DELETE FROM code60_meta WHERE key = 'plugin:campaigns:schema'",
     );
     raw.close();
     const upgraded = openProjectDatabase(path, false);
     expect(upgraded.list()).toMatchObject([{ path: "/repo", openedAt: "2026-01-01" }]);
-    expect(upgraded.pluginStore().all("SELECT * FROM code60_workstreams")).toEqual([]);
+    expect(upgraded.pluginStore().all("SELECT * FROM code60_campaigns")).toEqual([]);
     upgraded.close();
     const check = new (sqlite().DatabaseSync)(path);
     expect(check.prepare("SELECT value FROM code60_meta WHERE key = 'schema'").get()).toEqual({
@@ -509,7 +509,7 @@ describe.skipIf(!sqliteAvailable())("project IDs and plugin tables", () => {
     db.record("/repo", "2026-01-01");
     db.close();
     const raw = new (sqlite().DatabaseSync)(path);
-    // Older than any workstream, and with versions this Code60 no longer knows.
+    // Older than any campaign, and with versions this Code60 no longer knows.
     raw.exec(
       "CREATE TABLE code60_project_tasks (id TEXT PRIMARY KEY, name TEXT NOT NULL);" +
         "INSERT INTO code60_project_tasks VALUES ('t1', 'Write docs');" +
@@ -551,31 +551,31 @@ describe.skipIf(!sqliteAvailable())("project IDs and plugin tables", () => {
     const path = join(directory, "newer-plugin.sqlite");
     openProjectDatabase(path, true).close();
     const raw = new (sqlite().DatabaseSync)(path);
-    raw.exec("UPDATE code60_meta SET value = '9' WHERE key = 'plugin:workstreams:schema'");
+    raw.exec("UPDATE code60_meta SET value = '9' WHERE key = 'plugin:campaigns:schema'");
     raw.close();
     expect(() => openProjectDatabase(path, false)).toThrow(
-      "The workstreams plugin data was saved by a newer version of Code60",
+      "The campaigns plugin data was saved by a newer version of Code60",
     );
     const check = new (sqlite().DatabaseSync)(path);
     expect(
-      check.prepare("SELECT value FROM code60_meta WHERE key = 'plugin:workstreams:schema'").get(),
+      check.prepare("SELECT value FROM code60_meta WHERE key = 'plugin:campaigns:schema'").get(),
     ).toEqual({ value: "9" });
     check.close();
   });
 
-  it("keeps a project's workstreams when it leaves the recent history", () => {
+  it("keeps a project's campaigns when it leaves the recent history", () => {
     const path = join(directory, "history.sqlite");
     const db = openProjectDatabase(path, true);
     db.record("/one", "a");
     db.pluginStore().run(
-      "INSERT INTO code60_workstreams (id, project_path, title, folder, created_at, updated_at) " +
+      "INSERT INTO code60_campaigns (id, project_path, title, folder, created_at, updated_at) " +
         "VALUES ('w1', '/one', 'Refunds', 'refunds', 'a', 'a')",
     );
     db.remove("/one");
     expect(db.list()).toEqual([]);
     db.close();
     const reopened = openProjectDatabase(path, false);
-    expect(reopened.pluginStore().all("SELECT id, title FROM code60_workstreams")).toEqual([
+    expect(reopened.pluginStore().all("SELECT id, title FROM code60_campaigns")).toEqual([
       { id: "w1", title: "Refunds" },
     ]);
     reopened.close();

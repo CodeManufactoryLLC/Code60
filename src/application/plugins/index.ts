@@ -8,16 +8,24 @@ import {
   pluginMethodOf,
 } from "../../bridge/index.js";
 import { AGENT_MESSAGES_MIGRATIONS } from "./agent-messages.js";
+import { HostCampaigns } from "./campaigns/host.js";
+import { CAMPAIGNS_MIGRATIONS } from "./campaigns/store.js";
 import type { PluginHostPorts } from "./ports.js";
 import type { PluginMigrations } from "./store.js";
-import { HostWorkstreams } from "./workstreams/host.js";
-import { WORKSTREAMS_MIGRATIONS } from "./workstreams/store.js";
 
 export {
   type AgentMessageRecord,
   type AgentMessageStore,
   agentMessageStore,
 } from "./agent-messages.js";
+export type { CampaignDelivery } from "./campaigns/delivery.js";
+export type {
+  ActiveCampaign,
+  CampaignAssistants,
+  CampaignChats,
+  CampaignToolScope,
+  HostCampaigns,
+} from "./campaigns/host.js";
 export type { PluginHostPorts, PluginProjectIdentity } from "./ports.js";
 export {
   migratePlugins,
@@ -26,14 +34,6 @@ export {
   pluginsBehind,
   sqliteStore,
 } from "./store.js";
-export type { WorkstreamDelivery } from "./workstreams/delivery.js";
-export type {
-  ActiveWorkstream,
-  HostWorkstreams,
-  WorkstreamAssistants,
-  WorkstreamChats,
-  WorkstreamToolScope,
-} from "./workstreams/host.js";
 
 /**
  * Every plugin's table migrations, applied when a database is opened. The tables of the removed
@@ -41,7 +41,7 @@ export type {
  */
 export const PLUGIN_MIGRATIONS: readonly PluginMigrations[] = [
   AGENT_MESSAGES_MIGRATIONS,
-  WORKSTREAMS_MIGRATIONS,
+  CAMPAIGNS_MIGRATIONS,
 ];
 
 type Handlers<P extends PluginId> = {
@@ -50,7 +50,7 @@ type Handlers<P extends PluginId> = {
   ) => PluginResult<P, M> | Promise<PluginResult<P, M>>;
 };
 
-function workstreamsHandlers(host: HostWorkstreams): Handlers<"workstreams"> {
+function campaignsHandlers(host: HostCampaigns): Handlers<"campaigns"> {
   return {
     listAll: (input) => host.listAll(input),
     create: (input) => host.create(input),
@@ -77,19 +77,19 @@ function workstreamsHandlers(host: HostWorkstreams): Handlers<"workstreams"> {
 export class HostPlugins {
   readonly #revisions: Partial<Record<PluginId, number>> = {};
   readonly #handlers: { [P in PluginId]: Handlers<P> };
-  /** Workstreams: their records, workspace files and tasks. */
-  readonly workstreams: HostWorkstreams;
+  /** Campaigns: their records, workspace files and tasks. */
+  readonly campaigns: HostCampaigns;
 
   /** Plugins get these ports, with `changed` wrapped per plugin so each counts its own revisions. */
   constructor(ports: PluginHostPorts) {
-    this.workstreams = new HostWorkstreams({
+    this.campaigns = new HostCampaigns({
       ...ports,
       changed: () => {
-        this.#revisions.workstreams = (this.#revisions.workstreams ?? 0) + 1;
+        this.#revisions.campaigns = (this.#revisions.campaigns ?? 0) + 1;
         ports.changed();
       },
     });
-    this.#handlers = { workstreams: workstreamsHandlers(this.workstreams) };
+    this.#handlers = { campaigns: campaignsHandlers(this.campaigns) };
   }
 
   /** One counter per plugin that has written since the application started. */

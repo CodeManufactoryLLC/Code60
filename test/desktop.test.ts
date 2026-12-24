@@ -7,7 +7,7 @@ import { basename, join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ChatStore } from "../src/application/chat-store.js";
 import { ApplicationHost } from "../src/application/controller.js";
-import type { McpRuntimePorts, WorkstreamDelivery } from "../src/application/index.js";
+import type { CampaignDelivery, McpRuntimePorts } from "../src/application/index.js";
 import {
   migratePlugins,
   PLUGIN_MIGRATIONS,
@@ -231,12 +231,12 @@ function savedDatabase(path: string) {
   const data = databases.get(path);
   if (!data) return undefined;
   const { store, ...rest } = data;
-  return { ...structuredClone(rest), workstreams: store.all("SELECT * FROM code60_workstreams") };
+  return { ...structuredClone(rest), campaigns: store.all("SELECT * FROM code60_campaigns") };
 }
 
 /** The fake databases keep no files of their own, so their stores get a private folder here. */
-async function workstreamFolders() {
-  const home = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "code60-workstream-")));
+async function campaignFolders() {
+  const home = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "code60-campaign-")));
   onTestFinished(() => fs.rm(home, { recursive: true, force: true }));
   await fs.mkdir(join(home, ".code60_workspace"), { mode: 0o700 });
   for (const { store } of databases.values())
@@ -437,7 +437,8 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await controller.shutdown(true);
-  await fs.rm(directory, { recursive: true, force: true });
+  // A helper turn is logged in the background, so its last write can land during the removal.
+  await fs.rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 it("saves main-owned confirmed model defaults by role, applies only to new sessions, and clears independently", async () => {
@@ -2064,47 +2065,47 @@ describe("retained project runtimes", {
     expect(agents.sessions[0]?.prompts).toEqual([]);
   });
 
-  it("keeps workstreams per project, fenced by identity and kept after the project closes", async () => {
+  it("keeps campaigns per project, fenced by identity and kept after the project closes", async () => {
     await prepareRelay();
     const invoke = controller.plugins.invoke.bind(controller.plugins);
     const epoch = controller.snapshot().databaseEpoch as number;
     const id = randomUUID();
     // Every request names its project and database epoch; none is implied.
-    await expect(invoke("workstreams", "create", { id, title: "No project" })).rejects.toThrow(
+    await expect(invoke("campaigns", "create", { id, title: "No project" })).rejects.toThrow(
       "Invalid input",
     );
-    const a = await project("workstreams-a");
-    const b = await project("workstreams-b");
-    await workstreamFolders();
+    const a = await project("campaigns-a");
+    const b = await project("campaigns-b");
+    await campaignFolders();
     const identity = { projectId: a.id, databaseEpoch: epoch };
     const inB = { projectId: b.id, databaseEpoch: epoch };
-    const list = () => invoke("workstreams", "listAll", { databaseEpoch: epoch });
-    const revision = () => controller.snapshot().pluginRevisions?.workstreams ?? 0;
+    const list = () => invoke("campaigns", "listAll", { databaseEpoch: epoch });
+    const revision = () => controller.snapshot().pluginRevisions?.campaigns ?? 0;
     const before = revision();
-    const created = await invoke("workstreams", "create", { ...identity, id, title: "Docs" });
+    const created = await invoke("campaigns", "create", { ...identity, id, title: "Docs" });
     expect(created).toMatchObject({ id, title: "Docs", archived: false });
     expect(revision()).toBeGreaterThan(before);
     expect(await list()).toMatchObject([{ id, title: "Docs" }]);
     // Another open project cannot reach it, by its own identity or by taking its id.
-    await expect(invoke("workstreams", "archive", { ...inB, id, archived: true })).rejects.toThrow(
+    await expect(invoke("campaigns", "archive", { ...inB, id, archived: true })).rejects.toThrow(
       "unavailable in this project",
     );
-    await expect(invoke("workstreams", "create", { ...inB, id, title: "Taken" })).rejects.toThrow(
+    await expect(invoke("campaigns", "create", { ...inB, id, title: "Taken" })).rejects.toThrow(
       "in another project",
     );
     await expect(
-      invoke("workstreams", "create", { projectId: a.id, id: randomUUID(), title: "Unpaired" }),
+      invoke("campaigns", "create", { projectId: a.id, id: randomUUID(), title: "Unpaired" }),
     ).rejects.toThrow("Invalid input");
     const later = { ...identity, databaseEpoch: epoch + 1 };
     await expect(
-      invoke("workstreams", "create", { ...later, id: randomUUID(), title: "Later" }),
+      invoke("campaigns", "create", { ...later, id: randomUUID(), title: "Later" }),
     ).rejects.toThrow(/instance changed/);
-    await expect(invoke("workstreams", "listAll", { databaseEpoch: epoch + 1 })).rejects.toThrow(
+    await expect(invoke("campaigns", "listAll", { databaseEpoch: epoch + 1 })).rejects.toThrow(
       /instance changed/,
     );
     // A path never names a project.
     await expect(
-      invoke("workstreams", "create", {
+      invoke("campaigns", "create", {
         projectPath: a.path,
         databaseEpoch: epoch,
         id: randomUUID(),
@@ -2115,47 +2116,47 @@ describe("retained project runtimes", {
 
     await controller.unloadProject(b.id);
     await expect(
-      invoke("workstreams", "create", { ...inB, id: randomUUID(), title: "Closed" }),
+      invoke("campaigns", "create", { ...inB, id: randomUUID(), title: "Closed" }),
     ).rejects.toThrow("no longer open");
     // A closed project stays reachable by its stored ID, which needs no runtime.
     const stored = controller.snapshot().knownProjects?.find((entry) => entry.path === b.path);
     expect(stored?.instanceId).toBeUndefined();
     const byStored = { projectId: stored?.id as string, databaseEpoch: epoch };
     const other = randomUUID();
-    await invoke("workstreams", "create", { ...byStored, id: other, title: "Later" });
+    await invoke("campaigns", "create", { ...byStored, id: other, title: "Later" });
     expect((await list()).map((entry) => entry.id).sort()).toEqual([id, other].sort());
     // Forgetting the project ends its stored ID.
     await controller.removeProject(b.path, epoch);
     await expect(
-      invoke("workstreams", "archive", { ...byStored, id: other, archived: true }),
+      invoke("campaigns", "archive", { ...byStored, id: other, archived: true }),
     ).rejects.toThrow("no longer open");
   });
 
-  it("keeps one Work Owner for a workstream when Retry starts it afresh", async () => {
+  it("keeps one Work Owner for a campaign when Retry starts it afresh", async () => {
     await prepareRelay();
-    const opened = await project("workstream-retry");
-    await workstreamFolders();
+    const opened = await project("campaign-retry");
+    await campaignFolders();
     const databaseEpoch = controller.snapshot().databaseEpoch as number;
-    const workstream = { id: randomUUID() };
-    await controller.plugins.invoke("workstreams", "create", {
+    const campaign = { id: randomUUID() };
+    await controller.plugins.invoke("campaigns", "create", {
       projectId: opened.id,
       databaseEpoch,
-      ...workstream,
+      ...campaign,
       title: "Docs",
     });
-    const start = () => chatAction({ type: "new", projectId: opened.id, workstream });
+    const start = () => chatAction({ type: "new", projectId: opened.id, campaign });
     const first = await start();
     if (first?.type !== "chat-opened") throw new Error("Expected the Work Owner to open");
     const restarted = await chatAction({ type: "restart", id: first.id });
     if (restarted?.type !== "chat-opened") throw new Error("Expected a fresh Work Owner");
     expect(restarted.id).not.toBe(first.id);
-    // Opening the workstream shows the fresh Work Owner; the one it replaced is saved closed.
+    // Opening the campaign shows the fresh Work Owner; the one it replaced is saved closed.
     expect(await start()).toEqual(restarted);
     const root = projectChatRoot(controller.snapshot().database as string, opened.path);
     const { chats } = await new ChatStore(root).load(true);
     expect(
       chats
-        .filter((chat) => chat.workstream?.id === workstream.id)
+        .filter((chat) => chat.campaign?.id === campaign.id)
         .map(({ runId, archived }) => ({ runId, archived }))
         .sort((a, b) => Number(a.archived) - Number(b.archived)),
     ).toEqual([
@@ -7178,29 +7179,29 @@ describe("orchestrated workers over ACP", {
       expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
     });
 
-    it("runs one Work Owner per workstream, with its subagents apart and on their tasks", async () => {
+    it("runs one Work Owner per campaign, with its subagents apart and on their tasks", async () => {
       const { identity } = await taskFixture(Buffer.from("after\n"), "automatic");
       const id = randomUUID();
-      const workstreams = { ...shown(), id };
-      await workstreamFolders();
-      await controller.plugins.invoke("workstreams", "create", { ...workstreams, title: "Export" });
+      const campaigns = { ...shown(), id };
+      await campaignFolders();
+      await controller.plugins.invoke("campaigns", "create", { ...campaigns, title: "Export" });
       const open = () =>
-        chatAction({ type: "new", projectId: shown().projectId, workstream: { id } });
+        chatAction({ type: "new", projectId: shown().projectId, campaign: { id } });
       await open();
       await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
       const owner = shownChat().run?.id as string;
-      expect(shownChat().workstream).toEqual({ id });
+      expect(shownChat().campaign).toEqual({ id });
       const ownerSession = agents.sessions.at(-1);
       const prompts = () => ownerSession?.prompts ?? [];
       await chatAction({ type: "send", id: owner, text: "Build the export" });
       await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
-      expect(prompts().at(-1)).toContain("You are the Work Owner of one workstream");
+      expect(prompts().at(-1)).toContain("You are the Work Owner of one campaign");
       const call = caller();
       const { scope } = (await call("code60_get_context")).body.result;
       const made = await call("code60_tasks", { action: "create", task: { title: "Export" } });
       expect(made.status, made.body.error).toBe(200);
       const task = (made.body.result as unknown as { task: { id: string } }).task.id;
-      const missing = { scope, requestId: "missing", prompt: "Work", workstreamTask: "missing" };
+      const missing = { scope, requestId: "missing", prompt: "Work", campaignTask: "missing" };
       expect((await call("code60_dispatch_agent", missing)).body.error).toContain(
         "no longer exists",
       );
@@ -7209,13 +7210,13 @@ describe("orchestrated workers over ACP", {
         requestId: "export",
         prompt: "HANG export",
         label: "Export button",
-        workstreamTask: task,
+        campaignTask: task,
       });
       expect(started.status, started.body.error).toBe(200);
-      // Not asked for: a workstream's subagents are never merged into the project folder.
+      // Not asked for: a campaign's subagents are never merged into the project folder.
       expect(started.body.result).toMatchObject({ exploratory: true });
       const worker = started.body.result.runId as string;
-      const [summary] = await controller.plugins.invoke("workstreams", "listAll", {
+      const [summary] = await controller.plugins.invoke("campaigns", "listAll", {
         databaseEpoch: identity.databaseEpoch,
       });
       expect(summary?.tasks[0]?.task.agents).toEqual([{ id: worker, label: "Export button" }]);
@@ -7234,13 +7235,13 @@ describe("orchestrated workers over ACP", {
       }
       expect(told()).toHaveLength(1);
 
-      // What Code60 finished for the workstream reaches its Work Owner as information.
-      controller.plugins.workstreams.attachDelivery({
+      // What Code60 finished for the campaign reaches its Work Owner as information.
+      controller.plugins.campaigns.attachDelivery({
         turnTime: () => 0,
         tip: async () => ({ commit: "1".repeat(40), uncommitted: false }),
         repository: async () => ({ defaultBranch: "main" }),
         review: async () => ({ decision: "approve", summary: "Reads well.", findings: [] }),
-      } as unknown as WorkstreamDelivery);
+      } as unknown as CampaignDelivery);
       await chatAction({ type: "send", id: owner, text: "Review it" });
       await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
       const review = { branch: "code60/export", title: "Export", brief: "As CSV." };
@@ -7253,22 +7254,22 @@ describe("orchestrated workers over ACP", {
 
       // At the daily limit nothing starts by itself; the person is still answered.
       const limit = (dailyMinutes: number | null) =>
-        controller.plugins.invoke("workstreams", "setLimits", {
-          ...{ ...workstreams, asDefault: false },
+        controller.plugins.invoke("campaigns", "setLimits", {
+          ...{ ...campaigns, asDefault: false },
           limits: { autonomy: "pull_request", dailyMinutes },
         });
       const time = { used: 60 * 60_000 };
-      controller.plugins.workstreams.attachDelivery({
+      controller.plugins.campaigns.attachDelivery({
         turnTime: () => time.used,
         tip: async () => ({ commit: "2".repeat(40), uncommitted: false }),
         repository: async () => ({ defaultBranch: "main" }),
-      } as unknown as WorkstreamDelivery);
+      } as unknown as CampaignDelivery);
       await limit(30);
       const answered = prompts().length;
       await chatAction({ type: "send", id: owner, text: "Still there?" });
       await vi.waitFor(() => expect(prompts().length).toBeGreaterThan(answered));
       await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
-      const again = { scope, requestId: "again", prompt: "More", workstreamTask: task };
+      const again = { scope, requestId: "again", prompt: "More", campaignTask: task };
       for (const refused of [
         await call("code60_dispatch_agent", again),
         await call("code60_send_agent", {
@@ -7285,7 +7286,7 @@ describe("orchestrated workers over ACP", {
       expect(controller.snapshot().chats).toHaveLength(count);
       expect(shownChat().run?.id).toBe(owner);
 
-      await controller.plugins.invoke("workstreams", "archive", { ...workstreams, archived: true });
+      await controller.plugins.invoke("campaigns", "archive", { ...campaigns, archived: true });
       expect(controller.snapshot().chats.find((chat) => chat.run?.id === owner)?.archived).toBe(
         true,
       );

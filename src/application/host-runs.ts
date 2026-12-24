@@ -53,11 +53,11 @@ import { type CodebaseIndexService, composeSessionResources } from "./codebase-s
 import type { DesktopDialogs } from "./controller.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import type { DiffReads as DiffReadsType } from "./diff-reads.js";
+import { noteDirectMessage } from "./host-campaigns.js";
 import type { HostChatTools } from "./host-chat-tools.js";
 import type { HostGit } from "./host-git.js";
 import type { HostBatch, ProjectOwner, ProjectState, Projects } from "./host-project-state.js";
 import type { HostReviews } from "./host-reviews.js";
-import { noteDirectMessage } from "./host-workstreams.js";
 import { logProjectId } from "./log-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import type { McpRuntime } from "./mcp-runtime.js";

@@ -2,6 +2,8 @@ import { z } from "zod";
 
 export * from "./agent-prompts.js";
 export * from "./agent-routes.js";
+export * from "./campaign-prompts.js";
+export * from "./campaign-tools.js";
 export * from "./chat-state-prompts.js";
 export * from "./chat-state-tools.js";
 export * from "./comms-tools.js";
@@ -18,8 +20,6 @@ export * from "./schedule-prompts.js";
 export * from "./schedule-tools.js";
 export * from "./usage.js";
 export * from "./worker-stall-prompts.js";
-export * from "./workstream-prompts.js";
-export * from "./workstream-tools.js";
 
 import { type OperatingContractClauses, type PromptId, validatePromptTemplate } from "./prompts.js";
 

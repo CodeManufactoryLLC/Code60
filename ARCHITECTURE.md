@@ -2,11 +2,11 @@
 
 Code60 is a local Node.js 24 backend and React 19 / IBM Carbon browser application for orchestrating coding agents in isolated Git worktrees on macOS (`darwin-arm64`), Linux (`linux-x64`) and Windows (`win32-x64`, from source). An Electron desktop shell (`src/shell`) wraps that backend as a window, tray and supervisor on macOS, Linux and Windows; it is built and smoke-tested, and unsigned previews are attached to GitHub pre-releases. There is no preload bridge and no external engine daemon.
 
-## Workstream files
+## Campaign files
 
-The project database sidecar owns a `Workstreams` directory outside Git. Each workstream has one folder there with its tasks, one JSON file each, and any other files its Work Owner keeps. These files are the only copy: Code60 reads them each time and builds no index. SQLite holds the workstream's record, its limits, its questions with the exact text a person approved, and every delivery action.
+The project database sidecar owns a `Campaigns` directory outside Git. Each campaign has one folder there with its tasks, one JSON file each, and any other files its Work Owner keeps. These files are the only copy: Code60 reads them each time and builds no index. SQLite holds the campaign's record, its limits, its questions with the exact text a person approved, and every delivery action.
 
-The person, the Work Owner and its subagents work with ordinary files. The host takes the workstream from the session it keeps, never from a tool call. Saving a file does not send a message or grant authority. See [workstreams.md](knowledge/subsystems/workstreams.md) (`KB-SUB-005`) and [workstream-delivery.md](knowledge/subsystems/workstream-delivery.md) (`KB-SUB-004`).
+The person, the Work Owner and its subagents work with ordinary files. The host takes the campaign from the session it keeps, never from a tool call. Saving a file does not send a message or grant authority. See [campaigns.md](knowledge/subsystems/campaigns.md) (`KB-SUB-005`) and [campaign-delivery.md](knowledge/subsystems/campaign-delivery.md) (`KB-SUB-004`).
 
 ## Accepted Direction: Electron Desktop Apps
 
@@ -38,7 +38,7 @@ All 16 modules under `src/` are enforced statically by [test/boundaries.test.ts]
 | Module | Allowed internal dependencies | Role |
 | --- | --- | --- |
 | `gateway` | `application`, `automation`, `bridge`, `contracts`, `core`, `platform`, `agents`, `usage` | HTTP/SSE server, pairing/sessions, LAN ingress, MCP broker, OAuth callback |
-| `application` | `core`, `bridge`, `platform`, `automation`, `search`, `usage`, `debugger` | `ApplicationHost`, Relay, projects, MCP, workstreams, terminals, Memory |
+| `application` | `core`, `bridge`, `platform`, `automation`, `search`, `usage`, `debugger` | `ApplicationHost`, Relay, projects, MCP, campaigns, terminals, Memory |
 | `management` | `gateway`, `platform`, `core`, `contracts`, `usage` | `code60` CLI (`status`, `open`, `pairing`, `roots`, `usage`, `heartbeat`) |
 | `automation` | `core`, `contracts`, `platform`, `search` | In-process 1s scheduler, lanes, per-repo locks, headless prompt executor |
 | `renderer` | `bridge`, `core` *(type-only)* | React 19 + Carbon SPA, Monaco, xterm.js, `BrowserClient` |
@@ -56,7 +56,7 @@ All 16 modules under `src/` are enforced statically by [test/boundaries.test.ts]
 
 ## Automatic Messages
 
-Code60 sends a conversation text it generated itself (worker results and stall notices, schedule runs, review feedback, workstream events, messages from other agents, Debugger briefs) only through that conversation's mailbox: the `Conversation Mailbox` component in `src/application/mail` and `src/application/mailbox*.ts` ([conversation-mailboxes.md](knowledge/architecture/conversation-mailboxes.md), `KB-ARCH-009`). Each route is named in `MAIL_ROUTES` (`src/contracts/mail-routes.ts`) and posted with `postAutomatic`; `npm run check:mail-seam` fails on any other automatic send.
+Code60 sends a conversation text it generated itself (worker results and stall notices, schedule runs, review feedback, campaign events, messages from other agents, Debugger briefs) only through that conversation's mailbox: the `Conversation Mailbox` component in `src/application/mail` and `src/application/mailbox*.ts` ([conversation-mailboxes.md](knowledge/architecture/conversation-mailboxes.md), `KB-ARCH-009`). Each route is named in `MAIL_ROUTES` (`src/contracts/mail-routes.ts`) and posted with `postAutomatic`; `npm run check:mail-seam` fails on any other automatic send.
 
 ## Viewing & Validating the C4 Model
 

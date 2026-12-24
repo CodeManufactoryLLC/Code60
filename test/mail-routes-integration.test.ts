@@ -189,13 +189,13 @@ describe("project chats and Work Owners through the mailbox (application host, f
     return found[0] as FakeSession;
   };
 
-  /** Starts a project chat, or a workstream's Work Owner, as New chat does, once it is idle. */
-  async function start(workstreamId?: string) {
+  /** Starts a project chat, or a campaign's Work Owner, as New chat does, once it is idle. */
+  async function start(campaignId?: string) {
     const before = new Set(sessions());
     await controller.chats.orchestrationChatAction({
       type: "new",
       projectId: identity().projectId,
-      ...(workstreamId ? { workstream: { id: workstreamId } } : {}),
+      ...(campaignId ? { campaign: { id: campaignId } } : {}),
     });
     await vi.waitFor(() => {
       const created = sessions().find((session) => !before.has(session));
@@ -205,10 +205,10 @@ describe("project chats and Work Owners through the mailbox (application host, f
     return { session, provider: providerOf(session) };
   }
 
-  /** A new workstream, for a Work Owner to lead. */
-  async function addWorkstream(title: string): Promise<string> {
+  /** A new campaign, for a Work Owner to lead. */
+  async function addCampaign(title: string): Promise<string> {
     const id = randomUUID();
-    await controller.plugins.invoke("workstreams", "create", { ...identity(), id, title });
+    await controller.plugins.invoke("campaigns", "create", { ...identity(), id, title });
     return id;
   }
 
@@ -282,13 +282,13 @@ describe("project chats and Work Owners through the mailbox (application host, f
   });
 
   it("keeps a Work Owner's order and labels while its mail piles up (REQ-1.4, REQ-2.3, REQ-3.2)", async () => {
-    const { session, provider } = await start(await addWorkstream("Mail routes"));
+    const { session, provider } = await start(await addCampaign("Mail routes"));
     const to = `chat:${session.run?.id}` as const;
     await busy(session, provider);
     const post = (route: MailRouteId, text: string, key: string) =>
       postAutomatic(route, to, { text, key }, controller.mailbox);
     const message = golden("agent.message", "chat");
-    const event = golden("workstream.event", "chat");
+    const event = golden("campaign.event", "chat");
     const feedback = golden("review.feedback", "chat");
     // Posted in the reverse of the order they must go in.
     post("worker.updates", formatWorkerUpdate(update), "worker:worker-1:2:idle");
@@ -300,7 +300,7 @@ describe("project chats and Work Owners through the mailbox (application host, f
       text: "Which base branch?",
       key: "question:q-1",
     });
-    post("workstream.event", event.text, "workstream:review-1");
+    post("campaign.event", event.text, "campaign:review-1");
     post("agent.message", message.text, "agent-message:m-1:relay");
     post("review.feedback", feedback.text, "feedback:review-1:batch-1");
     provider.endTurn("end_turn");
@@ -324,7 +324,7 @@ describe("project chats and Work Owners through the mailbox (application host, f
   });
 
   it("lets a Work Owner start a worker in a turn Code60 began, under its latest task", async () => {
-    const { session, provider } = await start(await addWorkstream("Event dispatch"));
+    const { session, provider } = await start(await addCampaign("Event dispatch"));
     const id = session.run?.id as string;
     await controller.chats.orchestrationChatAction({ type: "send", id, text: "Fix the bugs" });
     await vi.waitFor(() => {
@@ -334,12 +334,12 @@ describe("project chats and Work Owners through the mailbox (application host, f
     const asked = session.tasks.at(-1);
     const before = session.tasks.length;
     // A merged pull request, say: the turn it starts carries no task of its own.
-    const event = golden("workstream.event", "chat");
+    const event = golden("campaign.event", "chat");
     hangOn = event.text.split("\n")[0];
     postAutomatic(
-      "workstream.event",
+      "campaign.event",
       `chat:${id}`,
-      { text: event.text, key: "workstream:merged-1" },
+      { text: event.text, key: "campaign:merged-1" },
       controller.mailbox,
     );
     await vi.waitFor(() => expect(provider.turnActive).toBe(true), settled);
@@ -623,7 +623,7 @@ describe("the mailbox and a project's chats across a restart and a refused deliv
     await fs.rm(root, { recursive: true, force: true });
   });
 
-  /** The run of the Work Owner's chat, and of a chat without a workstream. */
+  /** The run of the Work Owner's chat, and of a chat without a campaign. */
   const OWNER = randomUUID();
   const RUN = randomUUID();
   /** A worker the Work Owner dispatched. */
@@ -663,8 +663,8 @@ describe("the mailbox and a project's chats across a restart and a refused deliv
    */
   function open(turn: () => "end" | "refuse" | "hang", time = clock()) {
     const batches: { address: string; label: string; text: string }[] = [];
-    const make = (id: string, title: string, workstream?: { id: string }) =>
-      ({ run: { id }, workstream, title, chatGeneration: id }) as unknown as ChatSession;
+    const make = (id: string, title: string, campaign?: { id: string }) =>
+      ({ run: { id }, campaign, title, chatGeneration: id }) as unknown as ChatSession;
     const owner = make(OWNER, "Mail routes", { id: randomUUID() });
     const chat = make(RUN, "Chat");
     const conversations = {
@@ -731,7 +731,7 @@ describe("the mailbox and a project's chats across a restart and a refused deliv
     return [
       post("agent.message", owner, "agent-message:m-1:relay"),
       post("agent.reply", owner, "agent-reply:m-2:relay"),
-      post("workstream.event", owner, "workstream:e-1"),
+      post("campaign.event", owner, "campaign:e-1"),
       post("worker.updates", owner, "worker:w-1:1:idle"),
       post("worker.stall", chat, "worker:w-2:3:stall-permission"),
       post("schedule.run", chat, `schedule:${"b".repeat(64)}`),

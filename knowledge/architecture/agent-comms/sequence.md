@@ -11,7 +11,7 @@ code_refs:
   - src/application/host-chat-tools.ts
   - src/application/agent-messages.ts
   - src/application/mail/post.ts
-  - src/application/host-workstreams.ts
+  - src/application/host-campaigns.ts
   - src/application/mailbox.ts
   - src/application/mailbox-store.ts
   - src/application/host-mailbox.ts
@@ -43,12 +43,12 @@ sequenceDiagram
     participant Q as Mailbox store (SQLite)
     participant W as Work Owner (agent)
 
-    R->>T: code60_send(workstream:id, request, text)
+    R->>T: code60_send(campaign:id, request, text)
     T->>A: send(caller from Code60 state, project, args)
-    A->>A: routeAllows(relay, workstream, request), open limit
+    A->>A: routeAllows(relay, campaign, request), open limit
     A->>S: open the project, find the started Work Owner
-    A->>D: insert record (from relay, to workstream:id)
-    A->>S: postToOwner(workstream, post)
+    A->>D: insert record (from relay, to campaign:id)
+    A->>S: postToOwner(campaign, post)
     S->>M: postAutomatic(agent.message, key agent-message:rec:relay)
     M->>Q: insert row, state waiting, trust data
     A-->>R: delivered now or queued, "do not wait or poll"
@@ -67,9 +67,9 @@ sequenceDiagram
     end
 
     W->>T: code60_reply(messageId, text)
-    T->>A: reply(caller workstream:id, args)
+    T->>A: reply(caller campaign:id, args)
     A->>D: replyAllowed, insert reply, markAnswered (one reply only)
-    A->>M: postAutomatic(agent.reply, to relay, key agent-reply:rec:workstream:id)
+    A->>M: postAutomatic(agent.reply, to relay, key agent-reply:rec:campaign:id)
     M->>Q: insert row for relay, waiting
     W-->>S: turn ends
     S-->>M: turn ended
@@ -106,24 +106,24 @@ Trigger: what causes the step. Content: what is sent. Recovery: what happens on 
 
 | # | Trigger | Content | Recovery |
 | --- | --- | --- | --- |
-| 1 | In its turn, Relay wants a Work Owner to do, answer or know something | Address `workstream:<id>`, kind, text | A refused call returns an error; nothing is recorded |
+| 1 | In its turn, Relay wants a Work Owner to do, answer or know something | Address `campaign:<id>`, kind, text | A refused call returns an error; nothing is recorded |
 | 2 | Relay's tool call reaches Code60's MCP gateway | Caller from Code60's state, open project, parsed args | No open project, or bad args (text over 8,000 chars): error, nothing sent |
 | 3 | First check on every `code60_send` | Sender type, receiver type, kind; open requests and questions (limit 50) | Closed route or limit reached: error, nothing sent |
-| 4 | The route is open and the receiver is a Work Owner | Workstream id, its project | Unknown or archived workstream, or a Work Owner that has not started: error, nothing recorded |
-| 5 | The workstream is active and its Work Owner has started | Record: id, project, from, to, kind, text, time | No database: error. Written before any mail, so mail never lacks a record |
-| 6 | The record is saved; Code60 now delivers it | Workstream, post callback | Any failure in 6 to 8 reads as `queued`; `requeue` posts the record later |
+| 4 | The route is open and the receiver is a Work Owner | Campaign id, its project | Unknown or archived campaign, or a Work Owner that has not started: error, nothing recorded |
+| 5 | The campaign is active and its Work Owner has started | Record: id, project, from, to, kind, text, time | No database: error. Written before any mail, so mail never lacks a record |
+| 6 | The record is saved; Code60 now delivers it | Campaign, post callback | Any failure in 6 to 8 reads as `queued`; `requeue` posts the record later |
 | 7 | The Work Owner's mail address (`chat:<runId>`) is found | From `code60`, kind and trust `data` from `MAIL_ROUTES`, rendered text, sender key | Wrong receiver kind or refused post: caught as `queued` |
 | 8 | The mailbox stores the post | One mail row, state `waiting` | Over 32,000 chars, 500 waiting or 4 MiB: refused. Same key returns the first row |
 | 9 | The post returned, or its failure was caught | Message id, `now` or `queued`, untrusted notice, "do not poll" | Also starts `requeue` for records left behind |
 | 10 | New mail, a turn end, a retry wait running out, or a start | Address | One look per address at a time; a call during a look runs one more |
 | 11 | The oldest waiting message may be tried now | Address | Unreachable: one try. Gone: mail is passed on (31 to 33) |
-| 12 | The Work Owner is mid-turn, a person's message waits, or its workstream is at its daily limit | Nothing | No try counted; the turn end or a new day starts step 10 again |
+| 12 | The Work Owner is mid-turn, a person's message waits, or its campaign is at its daily limit | Nothing | No try counted; the turn end or a new day starts step 10 again |
 | 13 | The Work Owner is idle with nothing queued ahead | Due rows; it answers with the ids for this turn | Nothing chosen: wait for the next due row |
 | 14 | The Work Owner chose this message | The chosen rows (at most 20), now `in_turn` | Code60 stops mid-turn: rows recovered at start (34) |
 | 15 | The rows are marked for this turn | The rows, joined into one prompt | Turn held: rows released, no try. Refused or thrown: 30 |
 | 16 | The Work Owner's chat accepts the prompt | The `agent.message` text, sent as Relay, as an automatic turn | Saved chat is resumed first; turn not taken: 30 |
 | 17 | In that turn, the Work Owner answers | Message id, reply text | Error returned to the Work Owner; nothing sent |
-| 18 | The Work Owner's tool call reaches the gateway | Caller `workstream:<id>` from Code60's state, args | As 2 |
+| 18 | The Work Owner's tool call reaches the gateway | Caller `campaign:<id>` from Code60's state, args | As 2 |
 | 19 | First check on every `code60_reply` | Reply record; original marked answered | Not its message or already answered: error, nothing sent |
 | 20 | The reply is saved and the original closed | `agent.reply` to `relay`, sender key with reply id | Refused post reads as `queued`; `requeue` posts later |
 | 21 | The mailbox stores the post | One row in Relay's mailbox, `waiting` | As 8; delivered at Relay's next free turn |

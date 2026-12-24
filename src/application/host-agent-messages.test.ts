@@ -25,7 +25,7 @@ describe("hostAgentMessages", () => {
   });
 
   /**
-   * A database and one workstream, whose project a send opens unless it cannot be; its Work Owner
+   * A database and one campaign, whose project a send opens unless it cannot be; its Work Owner
    * has started. The mailbox and Relay are fakes.
    */
   function harness(options: { connected?: boolean; opens?: boolean } = {}) {
@@ -42,7 +42,7 @@ describe("hostAgentMessages", () => {
       list: vi.fn((address: string) => rows.filter((row) => row.to === address)),
     };
     const session = {
-      workstream: { id },
+      campaign: { id },
       archived: false,
       restored: false,
       run: { id: "run-owner" },
@@ -74,7 +74,7 @@ describe("hostAgentMessages", () => {
           return operation();
         },
       },
-      workstreams: () => ({
+      campaigns: () => ({
         active: () => [
           { id, title: "Checkout", project: root, projectId: "p1", working: true, pulls: [] },
         ],
@@ -91,7 +91,7 @@ describe("hostAgentMessages", () => {
   it("records in the connected database and reaches a Work Owner in its own project's scope", async () => {
     const h = harness();
     const result = await h.messages.send({ type: "relay" }, base, {
-      address: { type: "workstream", id: h.id },
+      address: { type: "campaign", id: h.id },
       kind: "request",
       text: "Write the parser.",
     });
@@ -110,26 +110,26 @@ describe("hostAgentMessages", () => {
         key: `agent-message:${result.messageId}:relay`,
       }),
     ]);
-    // The record names the workstream's own project.
+    // The record names the campaign's own project.
     expect(agentMessageStore(database.pluginStore()).openFor("relay")).toMatchObject([
-      { id: result.messageId, project: root, to: `workstream:${h.id}` },
+      { id: result.messageId, project: root, to: `campaign:${h.id}` },
     ]);
-    expect(h.messages.listWorkstreams().workstreams).toMatchObject([
-      { address: `workstream:${h.id}`, open: [{ messageId: result.messageId, kind: "request" }] },
+    expect(h.messages.listCampaigns().campaigns).toMatchObject([
+      { address: `campaign:${h.id}`, open: [{ messageId: result.messageId, kind: "request" }] },
     ]);
-    // A workstream this database does not have is refused before any project is opened.
+    // A campaign this database does not have is refused before any project is opened.
     h.withProject.mockClear();
     await expect(
       h.messages.send({ type: "relay" }, root, {
-        address: { type: "workstream", id: randomUUID() },
+        address: { type: "campaign", id: randomUUID() },
         kind: "notice",
         text: "Hello.",
       }),
-    ).rejects.toThrow("No open workstream");
+    ).rejects.toThrow("No open campaign");
     expect(h.withProject).not.toHaveBeenCalled();
     // The Work Owner's reply goes to the built-in Relay's mailbox.
     const reply = await h.messages.reply(
-      { type: "chat", workstreamId: h.id },
+      { type: "chat", campaignId: h.id },
       { messageId: result.messageId, text: "Done." },
     );
     expect(reply.delivered).toBe("now");
@@ -138,16 +138,16 @@ describe("hostAgentMessages", () => {
       to: "relay",
       kind: "result",
       trust: "data",
-      key: `agent-reply:${reply.messageId}:workstream:${h.id}`,
+      key: `agent-reply:${reply.messageId}:campaign:${h.id}`,
     });
-    expect(h.posts.at(-1)?.text).toContain(`--- Reply from workstream:${h.id} ---`);
+    expect(h.posts.at(-1)?.text).toContain(`--- Reply from campaign:${h.id} ---`);
   });
 
   it("refuses a send when the project cannot be opened, and records nothing", async () => {
     const h = harness({ opens: false });
     await expect(
       h.messages.send({ type: "relay" }, root, {
-        address: { type: "workstream", id: h.id },
+        address: { type: "campaign", id: h.id },
         kind: "request",
         text: "Write it.",
       }),
@@ -160,7 +160,7 @@ describe("hostAgentMessages", () => {
     const h = harness({ connected: false });
     await expect(
       h.messages.send({ type: "relay" }, root, {
-        address: { type: "workstream", id: h.id },
+        address: { type: "campaign", id: h.id },
         kind: "request",
         text: "Write it.",
       }),

@@ -37,7 +37,7 @@ Every conversation has one lasting mailbox. A part of Code60 posts a message to 
 | --- | --- |
 | `relay` | Relay |
 | `assistant:<id>` | A Custom Assistant |
-| `chat:<runId>` | A project chat, including a workstream's Work Owner |
+| `chat:<runId>` | A project chat, including a campaign's Work Owner |
 | `worker:<runId>` | A worker |
 
 `code60` sends mail but has no mailbox. `spec:<id>` and `workflow:<id>` are only read, in rows an earlier version saved, and take no new mail. A message (`src/contracts/mailbox.ts`) has a sender, a receiver, a kind (`request`, `question`, `notice` or `result`), a trust mark and a text. The code path that posts sets the trust mark; `data` text is shown to the receiver as untrusted data and is never an instruction. A sender key makes a post repeatable: the same sender and key give the first row back.
@@ -61,7 +61,7 @@ A post is refused when its receiver has no mailbox here, its text is longer than
 7. Tries are spaced 5 seconds apart at first, then twice as long each time, at most 5 minutes. After 6 tries the message is passed on (section 4).
 8. At a start, rows a turn was carrying when Code60 stopped wait again, and their next delivery is marked `(repeat)`. Delivery is therefore at least once.
 
-A project chat whose project is not open cannot be reached. A Work Owner takes no automatic mail while its workstream is at its daily limit; the mail waits and no try is counted. Relay or a Custom Assistant cannot be reached while a person's Stop or Cancel holds it, or while it is not connected.
+A project chat whose project is not open cannot be reached. A Work Owner takes no automatic mail while its campaign is at its daily limit; the mail waits and no try is counted. Relay or a Custom Assistant cannot be reached while a person's Stop or Cancel holds it, or while it is not connected.
 
 ## 4. Passing mail on
 
@@ -81,14 +81,14 @@ The person's step is one Inbox alert per first message ("Message not delivered")
 Each automatic message is posted to `chat:<runId>` from `code60` with `postAutomatic`. The sender key names the route and what it is about, so both last a restart with the row. The chat's receiver picks each turn (`src/application/mail/chat-mail.ts`), after the person's queued messages:
 
 1. Review feedback.
-2. Messages and replies from other agents, and workstream events, one a turn.
+2. Messages and replies from other agents, and campaign events, one a turn.
 3. Mail from other conversations, as one batch.
 4. Worker results and stall notices, together by task, at most 20.
 5. Schedule runs.
 
-A Work Owner gets everything that only reports (workstream events, mail from other conversations, worker results and stall notices, of any task) in one turn, at most 20 in the order they were accepted, as one batch when there is more than one route in it. Its turns can be long, so mail would otherwise pile up behind them. Requests (feedback, messages from other agents, schedule runs) still go one a turn.
+A Work Owner gets everything that only reports (campaign events, mail from other conversations, worker results and stall notices, of any task) in one turn, at most 20 in the order they were accepted, as one batch when there is more than one route in it. Its turns can be long, so mail would otherwise pile up behind them. Requests (feedback, messages from other agents, schedule runs) still go one a turn.
 
-Each route's turn has its own text and sender. Only a Work Owner gets workstream events and messages from other agents. `postToOwner` in `src/application/host-workstreams.ts` finds its chat from the workstream's id.
+Each route's turn has its own text and sender. Only a Work Owner gets campaign events and messages from other agents. `postToOwner` in `src/application/host-campaigns.ts` finds its chat from the campaign's id.
 
 ## 6. Relay's and Custom Assistants' own mail
 

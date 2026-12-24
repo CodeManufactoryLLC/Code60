@@ -76,7 +76,7 @@ describe("image attachment boundaries", () => {
   });
   it("recovers an interrupted Work Owner image ahead of held text and returns to format 1 after editing", () => {
     const session = new ChatSession(1);
-    session.workstream = { id: randomUUID() };
+    session.campaign = { id: randomUUID() };
     session.directNotes = [{ runId: "worker-1", text: "Use blue" }];
     const identity = {
       directoryId: randomUUID(),
@@ -93,7 +93,7 @@ describe("image attachment boundaries", () => {
     expect(savedChatSchema.safeParse({ ...saved, format: 1 }).success).toBe(false);
     const restored = new ChatSession(2);
     takeSavedChat(restored, savedChatSchema.parse(JSON.parse(JSON.stringify(saved))));
-    expect(restored.workstream).toEqual(session.workstream);
+    expect(restored.campaign).toEqual(session.campaign);
     expect(restored.directNotes).toEqual(session.directNotes);
     expect(restored.queueHeld).toBe(true);
     expect(restored.queue).toMatchObject([
