@@ -547,7 +547,7 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
           type: "string",
           maxLength: 128,
           description:
-            "Only for a campaign's Work Owner: the id code60_tasks returned for the task this worker is for. Code60 links the two and refuses an id it does not know.",
+            "Only for a campaign's Work Owner and its assistants: the id code60_tasks returned for the task this worker is for. An assistant must give it. Code60 links the two and refuses an id it does not know.",
         },
       },
       ["scope", "requestId", "prompt"],

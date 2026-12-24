@@ -8,6 +8,7 @@ import {
   realpath,
   rename,
   rm,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -115,6 +116,19 @@ describe("a campaign's inbox", () => {
     expect(work.woken).toHaveLength(2);
     expect(work.woken[1]).toContain("order 7 and 8");
     expect(work.woken[1]).not.toContain("photo.png");
+  });
+
+  it("lists files that arrive together oldest first, by modified time", async () => {
+    const work = await started();
+    await writeFile(join(work.inbox, "a-new.md"), "newer");
+    await writeFile(join(work.inbox, "z-old.md"), "older");
+    await utimes(join(work.inbox, "z-old.md"), 1_000, 1_000);
+    await utimes(join(work.inbox, "a-new.md"), 2_000, 2_000);
+    await work.look(2);
+    expect(work.woken).toHaveLength(1);
+    const text = work.woken[0] ?? "";
+    expect(text.indexOf("inbox/z-old.md")).toBeGreaterThan(-1);
+    expect(text.indexOf("inbox/z-old.md")).toBeLessThan(text.indexOf("inbox/a-new.md"));
   });
 
   it("does not let a file that never stops changing hold the others for long", async () => {

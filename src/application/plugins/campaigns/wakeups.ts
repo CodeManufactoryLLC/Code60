@@ -118,6 +118,8 @@ export class CampaignWakeups {
     const gone = [...known.keys()].filter((path) => inInbox(path) && !files.has(path));
     const ready = settled.length > 0 && (settled.length === fresh.size || waited >= TOGETHER_MS);
     if (!ready && !gone.length) return;
+    // Oldest first, by modified time and then name, so the update lists them in arrival order.
+    settled.sort((a, b) => compareArrival(files.get(a), files.get(b)) || (a < b ? -1 : 1));
     await this.hooks.ports.write(epoch, async () => {
       this.hooks.ports.storage().transaction(() => {
         const store = this.store(record);
@@ -261,6 +263,11 @@ export class CampaignWakeups {
 }
 
 const inInbox = (path: string) => path.startsWith(`${INBOX}/`);
+/** Orders two versions (`<ISO modified time> <size>`) by their modified time. */
+const compareArrival = (a = "", b = "") => {
+  const [at, bt] = [a.split(" ")[0] ?? "", b.split(" ")[0] ?? ""];
+  return at < bt ? -1 : at > bt ? 1 : 0;
+};
 const taskAt = (tasks: readonly CampaignTask[], path: string) =>
   tasks.find(({ task }) => path === `tasks/${task.id}/task.json`);
 

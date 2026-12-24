@@ -40,11 +40,16 @@ function contractsWith({ coverage = {}, overrides = [] } = {}) {
   };
 }
 
-/** One passing record per eval, with a case for every prompt its coverage names. */
+/**
+ * One passing record per eval, with a case for every prompt its coverage names. An eval whose
+ * prompts are all waived for now covers nothing, so it gets no record here.
+ */
 function passingRecords(contracts, passed = 3) {
   const records = {};
   for (const { name } of contracts.PROMPT_EVALS) {
-    const cases = Object.keys(evalPrompts(contracts, name)).map((promptId) => ({
+    const prompts = Object.keys(evalPrompts(contracts, name));
+    if (!prompts.length) continue;
+    const cases = prompts.map((promptId) => ({
       id: `${promptId}/case`,
       promptId,
       passed,
