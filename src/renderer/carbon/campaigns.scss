@@ -15,6 +15,36 @@ $card-radius: 5px;
   }
 }
 
+// A bar whose task or pull request is being worked on pulses. Its element runs one animation of
+// --campaign-pulse, and the filled part (or the track, while nothing is filled) takes it as its
+// opacity, so a step that fills later joins the same pulse. Every bar's delay is set from the
+// page's clock when it starts (pulseDelay in campaign-model.ts, with the same length), so all
+// working bars rise and fall together.
+$pulse: 2s;
+
+@property --campaign-pulse {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+
+@keyframes campaign-pulse {
+  50% {
+    --campaign-pulse: 0.45;
+  }
+}
+
+@mixin pulse {
+  &[data-pulse] {
+    animation: campaign-pulse $pulse ease-in-out var(--campaign-pulse-delay, 0ms) infinite;
+
+    // Still bars without motion, and full contrast where the system picks the colors.
+    @media (prefers-reduced-motion: reduce), (forced-colors: active) {
+      animation: none;
+    }
+  }
+}
+
 @layer carbon-app {
   .campaign-list {
     display: flex;
@@ -305,6 +335,15 @@ $card-radius: 5px;
 
   .campaign-bar-fill {
     background: var(--cds-support-success);
+  }
+
+  .campaign-bar {
+    @include pulse;
+
+    &[data-pulse='fill'] :is(.campaign-bar-fill, .campaign-step[data-done]),
+    &[data-pulse='track'] {
+      opacity: var(--campaign-pulse);
+    }
   }
 
   .campaign-step {
@@ -709,6 +748,13 @@ $card-radius: 5px;
 
     .cds--progress-bar__bar {
       background-color: var(--cds-support-success);
+    }
+
+    @include pulse;
+
+    &[data-pulse='fill'] .cds--progress-bar__bar,
+    &[data-pulse='track'] .cds--progress-bar__track {
+      opacity: var(--campaign-pulse);
     }
   }
 

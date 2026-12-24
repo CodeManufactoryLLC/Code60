@@ -16,7 +16,10 @@ import {
   splitTasks,
   statText,
   taskBar,
+  taskWorking,
+  workingRuns,
 } from "./campaign-model.js";
+import { usePulse } from "./campaign-pulse.js";
 
 const STATE = { waiting: "Needs you", working: "Working", idle: undefined } as const;
 
@@ -86,10 +89,20 @@ function Row({
   );
 }
 
-function TaskRow({ task, onOpen }: { task: CampaignTaskFile; onOpen(): void }) {
+function TaskRow({
+  task,
+  working,
+  onOpen,
+}: {
+  task: CampaignTaskFile;
+  /** It is being worked on, so its bar pulses. */
+  working: boolean;
+  onOpen(): void;
+}) {
   const { value, max, text } = taskBar(task);
+  const pulse = usePulse(working, value === 0);
   return (
-    <li className="campaign-home-task">
+    <li className="campaign-home-task" {...pulse}>
       <Button className="small" title={task.title} onClick={onOpen}>
         {task.title}
       </Button>
@@ -211,6 +224,7 @@ export function CampaignHome({
   );
   const { open, finished } = splitTasks(summary);
   const tasks = homeRows(open, finished, allTasks);
+  const atWork = workingRuns(view.agents);
   const pulls = splitPulls(summary.pullRequests);
   const waiting = homeWaiting(view);
   return (
@@ -262,6 +276,7 @@ export function CampaignHome({
                   <TaskRow
                     key={task.id}
                     task={task}
+                    working={taskWorking(task, atWork)}
                     onOpen={() => onItem({ kind: "task", campaignId, taskId: task.id })}
                   />
                 ))}
