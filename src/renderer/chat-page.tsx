@@ -752,6 +752,7 @@ export function ChatPage({
           onReachTop={reachTop}
           openLink={api.openWebLink}
           readDelivered={api.deliveredText}
+          readImage={api.readShownImage}
           onCopied={onCopied}
           target={
             target?.eventIndex === undefined

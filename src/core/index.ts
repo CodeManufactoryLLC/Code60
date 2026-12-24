@@ -101,6 +101,7 @@ export { recordedAgentAlive } from "./processes.js";
 export { buildHandoffPrompt, HANDOFF_PROMPT_LIMIT, keepEnd } from "./recovery.js";
 export * from "./recurrence.js";
 export type { ProviderFallback, SessionSelection } from "./run.js";
+export * from "./run-images.js";
 export {
   agentMessageSender,
   briefSender,
@@ -137,6 +138,8 @@ export interface CoreDeps {
   processes: Processes;
   /** PID recorded as each run's owner. */
   ownerPid: number;
+  /** Where images agents show in their chats are kept; absent, runs show none. */
+  images?: import("./run-images.js").ShownImageStore;
 }
 
 export function defaultDeps(

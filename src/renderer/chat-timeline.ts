@@ -39,6 +39,8 @@ export type TimelineItem =
   /** A message saved before the live conversation, read back while scrolling up. */
   | { kind: "saved"; id: string; message: RelayHistoryMessage }
   | { kind: "note"; id: string; index: number; block: Block }
+  /** An image the agent showed in its turn, read in place after the reply it follows. */
+  | { kind: "image"; id: string; index: number; at: string | undefined; block: Block }
   | { kind: "revision"; id: string }
   | {
       kind: "approvals";
@@ -177,10 +179,13 @@ export function chatHistory(
     for (const { block, ordinal } of turn.body) {
       placeRevisions(at(block));
       const index = Number(block.key);
+      const id = `${turn.key}:m${ordinal}`;
       items.push(
         block.type === "message"
-          ? { kind: "reply", id: `${turn.key}:m${ordinal}`, index, at: at(block), block }
-          : { kind: "note", id: `${turn.key}:m${ordinal}`, index, block },
+          ? { kind: "reply", id, index, at: at(block), block }
+          : block.type === "image"
+            ? { kind: "image", id, index, at: at(block), block }
+            : { kind: "note", id, index, block },
       );
     }
   }

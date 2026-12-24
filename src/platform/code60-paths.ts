@@ -95,6 +95,8 @@ export function code60Paths(env: Env) {
     /** Contributor dev telemetry; written only when `CODE60_DEV_TELEMETRY=1`. */
     devTelemetry: join(state, "dev-telemetry"),
     alerts: join(state, "alerts"),
+    /** Images agents showed in their chats, private and named by the SHA-256 of their bytes. */
+    shownImages: join(state, "chat-images"),
     /** What one-turn helpers (titles, overviews, reviews, drafts, memory) were sent. */
     helperTurns: join(state, "helper-turns"),
     /**

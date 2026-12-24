@@ -236,6 +236,15 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "Finds a tool's name with the search tool, makes independent calls in one script and returns their result, and reports a failed call without repeating it.",
   },
+  "context.image-tools": {
+    kind: "waiver",
+    reason:
+      "The description names only the file, its folder, its formats and its limits, which Code60 enforces in code; no eval offers the image tool yet. Needs an eval where an agent takes a screenshot and shows it with code60_show_image, then a rerun with --record.",
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-24",
+    expires: "2027-01-07",
+  },
   "context.memory-tools": {
     kind: "waiver",
     reason:

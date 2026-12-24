@@ -1,8 +1,8 @@
 // A scriptable ACP agent for tests. Each prompt is a JSON array of steps; any
 // other prompt text gets one "ok" message and `end_turn`.
 import { spawn } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { agent, methods, PROTOCOL_VERSION, RequestError } from "@agentclientprotocol/sdk";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -11,6 +11,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export function createFakeAgent(options = {}) {
   let cwd = process.cwd();
   let gateway = {};
+  /** The MCP servers the session was given, to call a connector the way an agent would. */
+  let servers = [];
   const tool = async (name, args = {}) => {
     const response = await fetch(gateway.CODE60_MCP_GATEWAY_URL, {
       method: "POST",
@@ -95,6 +97,7 @@ export function createFakeAgent(options = {}) {
     .onRequest(methods.agent.session.new, async ({ params, client }) => {
       if (options.authRequired) throw RequestError.authRequired();
       cwd = params.cwd;
+      servers = params.mcpServers ?? [];
       gateway = Object.fromEntries(
         (params.mcpServers?.[0]?.env ?? []).map((entry) => [entry.name, entry.value]),
       );
@@ -706,6 +709,54 @@ export function createFakeAgent(options = {}) {
             sessionUpdate: "agent_message_chunk",
             content: { type: "text", text: step.message },
           });
+        } else if (step.connectorCall !== undefined) {
+          // Calls a tool of a brokered MCP server, such as code60-images, and says the result.
+          const { server, name, arguments: args } = step.connectorCall;
+          const env = Object.fromEntries(
+            (servers.find((entry) => entry.name === server)?.env ?? []).map((e) => [
+              e.name,
+              e.value,
+            ]),
+          );
+          const response = await fetch(`${env.CODE60_CONNECTOR_ENDPOINT}/request`, {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${env.CODE60_CONNECTOR_CAPABILITY}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              owner: env.CODE60_CONNECTOR_OWNER,
+              method: "tools/call",
+              name,
+              arguments: args,
+            }),
+          }).catch(() => undefined);
+          const result = response?.ok ? await response.json() : undefined;
+          await update({
+            sessionUpdate: "agent_message_chunk",
+            content: {
+              type: "text",
+              text: `Tool result: ${result?.content?.[0]?.text ?? "unavailable"}\n`,
+            },
+          });
+        } else if (step.image !== undefined) {
+          // An image block, read from a file in the session's folder so the prompt stays small.
+          const { file, toolCallId, ...image } = step.image;
+          const content = {
+            type: "image",
+            ...image,
+            ...(file ? { data: readFileSync(resolve(cwd, file)).toString("base64") } : {}),
+          };
+          await update(
+            toolCallId
+              ? {
+                  sessionUpdate: "tool_call_update",
+                  toolCallId,
+                  status: "completed",
+                  content: [{ type: "content", content }],
+                }
+              : { sessionUpdate: "agent_message_chunk", content },
+          );
         } else if (step.usage !== undefined) {
           await update({ sessionUpdate: "usage_update", ...step.usage });
         } else if (step.thought !== undefined) {

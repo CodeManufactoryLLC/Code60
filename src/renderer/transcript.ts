@@ -30,7 +30,15 @@ export interface Block {
   tone?: "info" | "warning" | "error";
   /** For agent stderr: shown as an Error or as collapsed Diagnostics. */
   level?: StderrLevel;
+  /** An image the agent showed: the hash its bytes are read by, never the bytes. */
+  image?: ShownImageBlock;
 }
+
+/** What a chat needs to show one image; `text` holds its caption. */
+export type ShownImageBlock = Pick<
+  Extract<RunEvent, { type: "image" }>,
+  "sha256" | "mimeType" | "width" | "height" | "caption"
+>;
 
 type StderrLevel = NonNullable<Extract<RunEvent, { type: "stderr" }>["level"]>;
 
@@ -228,6 +236,21 @@ export function transcript(events: readonly RunEvent[]): Block[] {
         blocks.push(block);
         continue;
       }
+      case "image":
+        // The caption is untrusted agent text, shown only as text.
+        blocks.push({
+          key: String(index),
+          type: event.type,
+          text: event.caption ?? "",
+          image: {
+            sha256: event.sha256,
+            mimeType: event.mimeType,
+            width: event.width,
+            height: event.height,
+            ...(event.caption === undefined ? {} : { caption: event.caption }),
+          },
+        });
+        continue;
       case "note":
         blocks.push({
           key: String(index),

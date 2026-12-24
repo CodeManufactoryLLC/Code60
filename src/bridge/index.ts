@@ -908,6 +908,11 @@ export interface ApplicationClient {
    * envelope. Null when no record store this backend has opened holds it.
    */
   deliveredText(sha256: string): Promise<string | null>;
+  /**
+   * An image an agent showed in its chat, named by the hash in its `image` event: base64 bytes
+   * and the type their signature shows. Null when it is not saved.
+   */
+  readShownImage(sha256: string): Promise<ShownImageRead | null>;
   setFileContext(context: FileContext | null): Promise<void>;
   orchestrationChatAction(request: OrchestrationChatAction): Promise<OrchestrationChatResult>;
   snapshot(): Promise<Snapshot>;
@@ -1540,6 +1545,11 @@ export const parseSearchSummary = (value: unknown): SearchSummaryRequest =>
   parseValue(searchSummarySchema, value);
 export const parseSearchSummaryRequestId = (value: unknown): string =>
   parseValue(memoryRequestIdSchema, value);
+/** An image an agent showed, as the browser reads it. */
+export interface ShownImageRead {
+  mimeType: import("../contracts/index.js").ShownImageType;
+  data: string;
+}
 const deliveredTextSchema = z.string().regex(/^[a-f0-9]{64}$/);
 export const parseDeliveredText = (value: unknown): string =>
   parseValue(deliveredTextSchema, value);
