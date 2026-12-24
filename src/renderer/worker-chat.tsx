@@ -104,8 +104,8 @@ export function WorkerChat({
   const [editNotice, setNotice] = useState("");
   // What this view asked for, so the status names it instead of guessing from "busy".
   const [requested, setRequest] = useState<"continue" | "reply" | "cancel" | null>(null);
-  const echo = usePendingPrompt(events, id);
   const status = run.view?.status ?? run.record.status;
+  const echo = usePendingPrompt(events, id, status);
   const ended = endedStatuses.has(status);
   const blocker = run.relay
     ? ended
@@ -187,7 +187,7 @@ export function WorkerChat({
   const live = active
     ? liveStatus({
         run: run.view,
-        pending: busy ? requested : null,
+        pending: busy ? requested : echo.sending ? (resumable ? "continue" : "reply") : null,
         latest: latestActivityEvent(events),
       })
     : null;
@@ -209,8 +209,8 @@ export function WorkerChat({
   ];
   // The record is only re-read when it changes; current state is appended each render.
   const history = useMemo(
-    () => chatHistory({ events, status, visible }),
-    [events, status, visible],
+    () => chatHistory({ events, blocks, status, visible }),
+    [events, blocks, status, visible],
   );
   const earlier = history.earlier;
   const items = [

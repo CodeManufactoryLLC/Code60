@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef } from "react";
+import { useLayoutEffect, useReducer, useRef } from "react";
 import type { CustomAgentSummary, DesktopRun, OrchestrationChat } from "../bridge/index.js";
 import type { StripChat, StripSelection } from "./chat-tab-strip.js";
 import {
@@ -247,16 +247,21 @@ export function useWorkAreaTabs({
   /** The chat lists have loaded, so a missing chat is really gone. */
   ready: boolean;
 }) {
-  const [tabs, dispatch] = useReducer(updateChatTabs, emptyChatTabs);
+  const [tabs, dispatch] = useReducer(
+    updateChatTabs,
+    shown !== undefined
+      ? updateChatTabs(emptyChatTabs, { type: "show", id: shown })
+      : emptyChatTabs,
+  );
   const intent = useRef<TabIntent | undefined>(undefined);
-  const last = useRef<string | undefined>(undefined);
-  useEffect(() => {
+  const last = useRef<string | undefined>(shown);
+  useLayoutEffect(() => {
     if (shown === undefined) return;
     dispatch({ type: "show", id: shown, from: last.current, how: intent.current });
     intent.current = undefined;
     last.current = shown;
   }, [shown]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (ready) dispatch({ type: "prune", known: new Set(known.split("\n")), shown });
   }, [ready, known, shown]);
   return {

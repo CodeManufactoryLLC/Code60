@@ -164,3 +164,21 @@ it("reports a non-blocking selection as busy until its request settles", async (
   expect(await selection).toBe(true);
   expect(render().busy).toBe(false);
 });
+
+it("switches to an already-open custom assistant without RPC or busy state, and opens a new one without pending", async () => {
+  const { context, reviewer, customAgent, render } = fixture();
+  context.chats = [...context.chats, reviewer];
+  expect(await render().open({ kind: "custom-agent", id: "reviewer-definition" })).toBe(true);
+  expect(customAgent).not.toHaveBeenCalled();
+  expect(render()).toMatchObject({ pending: false, busy: false });
+
+  let finish!: () => void;
+  customAgent.mockImplementationOnce(
+    () => new Promise<Record<string, never>>((resolve) => (finish = () => resolve({}))),
+  );
+  const opening = render().open({ kind: "custom-agent", id: "fresh-definition" });
+  expect(render()).toMatchObject({ pending: false, busy: true });
+  finish();
+  expect(await opening).toBe(true);
+  expect(render()).toMatchObject({ pending: false, busy: false });
+});

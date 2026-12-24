@@ -197,9 +197,14 @@ describe("orchestrator chat flows", () => {
     expect(kinds(sending.items)).toEqual(["prompt", "echo", "status"]);
     expect(sending.items.at(-1)).toMatchObject({ status: { label: "Sending" } });
     expect(sending.follow).toBe(1);
-    page.state.events = [...page.state.events, event({ type: "prompt", turn: 2, text: "Second" })];
+    // HTTP 200 settling before SSE delivers the new prompt or running status keeps the Sending row mounted.
     page.finish();
     expect(await sent).toBe(true);
+    const between = page.render().transcript;
+    expect(kinds(between.items)).toEqual(["prompt", "echo", "status"]);
+    expect(between.items.at(-1)).toMatchObject({ status: { label: "Sending" } });
+    // Once SSE delivers the recorded prompt, both echo and Sending status clear cleanly.
+    page.state.events = [...page.state.events, event({ type: "prompt", turn: 2, text: "Second" })];
     page.render();
     expect(kinds(page.render().transcript.items)).toEqual(["prompt", "prompt"]);
   });
@@ -586,6 +591,20 @@ describe("worker chat flows", () => {
     expect(kinds(items)).toEqual(["prompt", "notice"]);
     expect(items.at(-1)).toMatchObject({ notice: { text: "Worker unavailable." } });
     expect(await worker.render().composer.onSend("  ")).toBe(false);
+
+    // An accepted worker reply keeps the Sending row mounted after HTTP 200 until SSE delivers the prompt.
+    const accepted = worker.render().composer.onSend("Accepted follow up");
+    worker.finish();
+    expect(await accepted).toBe(true);
+    const latched = worker.render().transcript;
+    expect(kinds(latched.items)).toEqual(["prompt", "echo", "status"]);
+    expect(latched.items.at(-1)).toMatchObject({ status: { label: "Sending" } });
+    worker.state.events = [
+      ...worker.state.events,
+      event({ type: "prompt", turn: 2, text: "Accepted follow up" }),
+    ];
+    worker.render();
+    expect(kinds(worker.render().transcript.items)).toEqual(["prompt", "prompt"]);
   });
 
   it("stops a running turn, answers approvals, and retries failed history reads", async () => {

@@ -137,6 +137,8 @@ export interface HostChatsPorts {
   settleImage(operation: () => Promise<void>): Promise<void>;
   /** Publishes a new snapshot for the current project, or the one named. */
   changed(projectId?: string | null): void;
+  /** Flushes any queued broadcast immediately instead of waiting for the coalesce window. */
+  flushChanged?(): void;
 }
 
 /** Project chat sessions: persistence, start, continuation, provider switch, undo and human actions. */
@@ -1221,6 +1223,7 @@ export class HostChats {
   async customAgent(value: unknown) {
     const response = await this.ports.relay.manage(value);
     this.ports.changed();
+    this.ports.flushChanged?.();
     return response;
   }
 
@@ -1242,17 +1245,14 @@ export class HostChats {
     return session;
   }
 
-  orchestrationChatAction(value: OrchestrationChatAction): Promise<OrchestrationChatResult> {
-    let request: OrchestrationChatAction;
-    try {
-      request = parseOrchestrationChatAction(value);
-    } catch (cause) {
-      return Promise.reject(cause);
-    }
+  async orchestrationChatAction(value: OrchestrationChatAction): Promise<OrchestrationChatResult> {
+    const request = parseOrchestrationChatAction(value);
     const projectId = "projectId" in request ? request.projectId : undefined;
-    return projectId
+    const result = await (projectId
       ? this.ports.withProject(projectId, () => this.chatAction(request))
-      : this.chatAction(request);
+      : this.chatAction(request));
+    this.ports.flushChanged?.();
+    return result;
   }
 
   private chatAction(request: OrchestrationChatAction): Promise<OrchestrationChatResult> {

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ScheduleSummary } from "../bridge/index.js";
 import {
   ChatScheduleList,
+  ChatTimers,
   ChatTimersDialog,
   scheduleDetail,
   scheduleStatus,
@@ -193,6 +194,21 @@ describe("chat schedule list", () => {
     expect(scheduleKind({ when: "every 1 hour" })).toBe("Recurring");
     expect(scheduleKind({ when: "every 6 hours", goal: { statement: "S", doneWhen: "D" } })).toBe(
       "Goal",
+    );
+  });
+
+  it("renders nothing while a portal target ref is still null, and renders inline when no target is supplied", () => {
+    const props = {
+      schedules: [schedule()],
+      busy: false,
+      disabled: false,
+      onRun: vi.fn(),
+      onPause: vi.fn(),
+      onEnd: vi.fn(),
+    };
+    expect(renderToStaticMarkup(<ChatTimers {...props} target={null} />)).toBe("");
+    expect(renderToStaticMarkup(<ChatTimers {...props} target={undefined} />)).toContain(
+      "chat-timer-button",
     );
   });
 });

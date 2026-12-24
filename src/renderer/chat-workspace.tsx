@@ -392,6 +392,11 @@ export function ChatWorkspace({
     selectedId: selectedHistoryId,
     home,
   });
+  const chatEventsByRun = state?.chatEventsByRun;
+  const eventsByRun = useMemo(
+    () => ({ ...transcripts.events, ...chatEventsByRun }),
+    [transcripts.events, chatEventsByRun],
+  );
   return (
     <div className="chat-workspace-body">
       {!inSidebar && (
@@ -404,7 +409,7 @@ export function ChatWorkspace({
           customAgents={snapshot?.customAgents ?? []}
           selectedId={home ? undefined : selectedHistoryId}
           database={database}
-          eventsByRun={{ ...transcripts.events, ...state?.chatEventsByRun }}
+          eventsByRun={eventsByRun}
           busy={busy}
           navigation={navigation}
           onOpenProject={openProjectFolder}

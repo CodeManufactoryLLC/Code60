@@ -583,6 +583,50 @@ describe("Carbon chat history assistants", () => {
       elements(tree).some((element) => element.props["data-history-assistants-group"] === ""),
     ).toBe(false);
   });
+
+  it("keeps referentially identical item actions across renders so Lit rows skip Shadow DOM re-renders", () => {
+    const withProject = buildChatHistorySections({
+      chats,
+      runs,
+      loadedProjects: [projectA],
+      customAgents,
+      selectedId: undefined,
+      chatOpen: false,
+      database: "default",
+      pending: false,
+      manageAssistants: true,
+    });
+    const renderWith = (pending: boolean) => {
+      hookState.index = 0;
+      hookState.slots = [];
+      return CarbonChatHistory({
+        sections: withProject,
+        collapsedGroups: new Set(),
+        loadedProjects: [projectA],
+        database: "default",
+        navigation: { pending, error: "", open: vi.fn() } as unknown as NavigationActions,
+        onOpenProject: () => {},
+        onConnectDatabase: () => {},
+        assistants: { ...assistants, pending },
+      }) as ReactNode;
+    };
+    const first = historyItems(renderWith(false), "HistoryPanelItem");
+    const second = historyItems(renderWith(false), "HistoryPanelItem");
+    expect(second.get("chat-1")?.actions).toBe(first.get("chat-1")?.actions);
+    expect(second.get("custom-run-1")?.actions).toBe(first.get("custom-run-1")?.actions);
+    expect(second.get("custom-agent:agent-archived")?.actions).toBe(
+      first.get("custom-agent:agent-archived")?.actions,
+    );
+    expect(second.get("relay-1")?.actions).toBe(first.get("relay-1")?.actions);
+
+    const disabled = historyItems(renderWith(true), "HistoryPanelItem");
+    const firstDisabled = (id: string) =>
+      (disabled.get(id)?.actions as { disabled: boolean }[] | undefined)?.[0]?.disabled;
+    expect(disabled.get("chat-1")?.actions).not.toBe(first.get("chat-1")?.actions);
+    expect(firstDisabled("chat-1")).toBe(true);
+    expect(firstDisabled("custom-run-1")).toBe(true);
+    expect(firstDisabled("custom-agent:agent-archived")).toBe(true);
+  });
 });
 
 describe("chat history activity diamond", () => {

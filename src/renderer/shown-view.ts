@@ -193,7 +193,9 @@ export function shownGeneration(
 
 /**
  * `shownView`, with a project generation that also moves when the shown project changes, so
- * project-scoped view state resets as it does when the backend's selection moves.
+ * project-scoped view state resets as it does when the backend's selection moves. While a newly
+ * opened chat is still arriving in the snapshot, keeps the last resolved chat on screen instead
+ * of flashing a fallback conversation.
  */
 export function useShownView(
   state: DesktopState | undefined,
@@ -201,9 +203,24 @@ export function useShownView(
   lastProject?: { current: string | undefined },
 ): ShownState | undefined {
   const previous = lastProject?.current;
-  const view = useMemo(() => shownView(state, shown, previous), [state, shown, previous]);
+  const lastResolved = useRef<ShownChat>(undefined);
+  const holding =
+    state !== undefined &&
+    shown !== undefined &&
+    shown !== lastResolved.current &&
+    !shownChat(state, shown) &&
+    lastResolved.current !== undefined &&
+    shownChat(state, lastResolved.current) !== undefined;
+  const effectiveShown = holding ? lastResolved.current : shown;
+  const view = useMemo(
+    () => shownView(state, effectiveShown, previous),
+    [state, effectiveShown, previous],
+  );
   const last = useRef<ShownGeneration>(undefined);
   if (!view) return view;
+  if (!holding) {
+    lastResolved.current = shownChatKey(view.snapshot.chat);
+  }
   // Relay's chats keep showing the project this window showed last.
   if (lastProject && view.snapshot.projectId) lastProject.current = view.snapshot.projectId;
   last.current = shownGeneration(

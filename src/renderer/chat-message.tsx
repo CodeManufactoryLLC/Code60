@@ -1,4 +1,4 @@
-import { memo, type ReactNode } from "react";
+import { isValidElement, memo, type ReactNode } from "react";
 import type { ApplicationClient } from "../bridge/index.js";
 import { BubbleContent } from "./carbon/transcript-content.js";
 import { ChatMarkdown } from "./chat-markdown.js";
@@ -12,6 +12,21 @@ import type { Block } from "./transcript.js";
  */
 type ChatMessageProps = Parameters<typeof ChatMessageRow>[0];
 
+function sameNode(before: ReactNode, after: ReactNode): boolean {
+  if (Object.is(before, after)) return true;
+  if (!isValidElement(before) || !isValidElement(after)) return false;
+  if (before.type !== after.type || before.key !== after.key) return false;
+  const beforeProps = before.props as Record<string, unknown>;
+  const afterProps = after.props as Record<string, unknown>;
+  const beforeKeys = Object.keys(beforeProps);
+  const afterKeys = Object.keys(afterProps);
+  if (beforeKeys.length !== afterKeys.length) return false;
+  for (const key of beforeKeys) {
+    if (!Object.is(beforeProps[key], afterProps[key])) return false;
+  }
+  return true;
+}
+
 /**
  * The transcript is rebuilt from its events on every update, so an unchanged message arrives as a
  * new block object. Compare what the row shows, or every message renders again on every chunk.
@@ -22,6 +37,10 @@ export function sameMessage(before: ChatMessageProps, after: ChatMessageProps): 
   >;
   for (const key of keys) {
     if (key === "block") continue;
+    if (key === "prompt" || key === "actions") {
+      if (!sameNode(before[key], after[key])) return false;
+      continue;
+    }
     if (!Object.is(before[key], after[key])) return false;
   }
   return (

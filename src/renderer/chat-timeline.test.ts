@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { RunEvent } from "../core/index.js";
 import { latestActivityEvent, liveStatus } from "./chat-presentation.js";
-import { chatTimeline, lastUserTurn, stepsContaining, type TimelineItem } from "./chat-timeline.js";
+import {
+  chatHistory,
+  chatTimeline,
+  lastUserTurn,
+  stepsContaining,
+  type TimelineItem,
+} from "./chat-timeline.js";
+import { transcript } from "./transcript.js";
 
 let clock = 0;
 const event = (body: Record<string, unknown>): RunEvent =>
@@ -262,6 +269,10 @@ describe("chat timeline order", () => {
       "steps:t1:s",
       "prompt:t1~1:p",
     ]);
+    // Precomputed blocks produce the exact same timeline without rescanning events.
+    expect(
+      shape(chatHistory({ events, blocks: transcript(events), status: "idle" }).items),
+    ).toEqual(["prompt:t1:p", "steps:t1:s", "prompt:t1~1:p"]);
   });
 
   it("places revision cards before the first later message and undated ones last", () => {
