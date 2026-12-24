@@ -97,9 +97,27 @@ export function sameHistoryProps(previous: ChatHistoryPanelProps, next: ChatHist
 
 const MemoHistory = memo(ChatHistoryPanel, sameHistoryProps);
 
-/** True when two records hold the same values under the same keys. */
-function sameRecord(a: object, b: object) {
-  return sameEntries(a, b);
+/**
+ * True when two transcript records hold the same events under the same keys. A transcript read
+ * that repeats what is held gives a new array of the same events, which is no change.
+ */
+export function sameEvents(
+  a: ChatHistoryPanelProps["eventsByRun"],
+  b: ChatHistoryPanelProps["eventsByRun"],
+) {
+  const left = Object.entries(a);
+  return (
+    left.length === Object.keys(b).length &&
+    left.every(([key, events]) => {
+      const other = b[key];
+      return (
+        Object.is(events, other) ||
+        (other !== undefined &&
+          events.length === other.length &&
+          events.every((event, index) => Object.is(event, other[index])))
+      );
+    })
+  );
 }
 
 /** True when two values serialize alike: a fresh snapshot often repeats the same chats and runs. */
@@ -117,8 +135,56 @@ function useStable<T>(value: T, equal: (a: T, b: T) => boolean): T {
   return kept.current;
 }
 
+/** The campaign list Chats published last, rendered on its own so it alone follows Chats. */
+function PublishedCampaigns({ store, query }: { store: SidebarHistoryStore; query: string }) {
+  const owned = useSyncExternalStore(store.subscribe, store.read, store.read);
+  return owned?.campaigns?.(query) ?? null;
+}
+
+/**
+ * Chats gives the sidebar new callbacks, and a new campaign list function, each time it renders.
+ * These stand in for them and always call the latest, so the history renders again only when
+ * what it shows changes. The campaign list follows Chats by itself (`PublishedCampaigns`).
+ */
+export function useOwnedForwarders(store: SidebarHistoryStore, owned: SidebarHistoryOwned) {
+  const latest = useRef(owned);
+  latest.current = owned;
+  const assistants = owned.assistants !== undefined;
+  const pending = owned.assistants?.pending === true;
+  const forwarded = useMemo(
+    () =>
+      assistants
+        ? {
+            pending,
+            create: () => latest.current.assistants?.create(),
+            createIn: (...args: Parameters<NonNullable<typeof owned.assistants>["createIn"]>) =>
+              latest.current.assistants?.createIn(...args),
+            run: (...args: Parameters<NonNullable<typeof owned.assistants>["run"]>) =>
+              latest.current.assistants?.run(...args),
+          }
+        : undefined,
+    [assistants, pending],
+  );
+  const campaigns = owned.campaigns !== undefined;
+  const list = useMemo(
+    () =>
+      campaigns ? (query: string) => <PublishedCampaigns store={store} query={query} /> : undefined,
+    [campaigns, store],
+  );
+  const tabIntent = owned.onTabIntent !== undefined;
+  const onTabIntent = useMemo(
+    () =>
+      tabIntent
+        ? (...args: Parameters<NonNullable<typeof owned.onTabIntent>>) =>
+            latest.current.onTabIntent?.(...args)
+        : undefined,
+    [tabIntent],
+  );
+  return { assistants: forwarded, campaigns: list, onTabIntent };
+}
+
 /** The chat history in the sidebar: the app's data, with Chats' part once it has published it. */
-function SidebarHistory({
+const SidebarHistory = memo(function SidebarHistory({
   store,
   shared,
 }: {
@@ -127,14 +193,25 @@ function SidebarHistory({
 }) {
   const owned = useSyncExternalStore(store.subscribe, store.read, store.read);
   if (!owned) return null;
+  return <OwnedHistory store={store} shared={shared} owned={owned} />;
+});
+
+function OwnedHistory({
+  store,
+  shared,
+  owned,
+}: {
+  store: SidebarHistoryStore;
+  shared: SharedHistoryProps;
+  owned: SidebarHistoryOwned;
+}) {
+  const forwarded = useOwnedForwarders(store, owned);
   return (
     <MemoHistory
       {...shared}
       selectedId={owned.home ? undefined : owned.selectedId}
       conversationVisible={shared.chatOpen && !shared.navigation.projectPending && !owned.home}
-      assistants={owned.assistants}
-      campaigns={owned.campaigns}
-      onTabIntent={owned.onTabIntent}
+      {...forwarded}
     />
   );
 }
@@ -144,7 +221,7 @@ function SidebarHistory({
  * foot. It is open until the person hides it with the header's panel button, which is the only
  * thing that hides it; a very narrow window shows it over the page instead of beside it.
  */
-export function AppSidebar({
+export const AppSidebar = memo(function AppSidebar({
   hidden,
   history,
   connected,
@@ -164,20 +241,19 @@ export function AppSidebar({
   onSelect(id: PageId): void;
   onSettingsSectionSelect(id: SettingsSectionId | null): void;
 }) {
-  const opens = (to: (typeof statusDestinations)[keyof typeof statusDestinations]) =>
-    statusOpener(to, database, { close: () => {}, onSelect, onSettingsSectionSelect });
   return (
     <div id={SIDEBAR_ID} className="app-sidebar" hidden={hidden}>
       <div className="app-sidebar-history">
         {history && <SidebarHistory store={history.store} shared={history.shared} />}
       </div>
       {connected !== undefined && (
-        <div className="product-navigation-status">
-          <BackendStatus connected={connected} onOpen={opens(statusDestinations.backend)} />
-          {services.map((dot) => (
-            <ServiceStatus key={dot.id} dot={dot} onOpen={opens(statusDestinations[dot.id])} />
-          ))}
-        </div>
+        <SidebarStatus
+          connected={connected}
+          services={services}
+          database={database}
+          onSelect={onSelect}
+          onSettingsSectionSelect={onSettingsSectionSelect}
+        />
       )}
       {appVersion && (
         <div className="product-navigation-version" role="note" aria-label="Code60 version">
@@ -186,7 +262,33 @@ export function AppSidebar({
       )}
     </div>
   );
-}
+});
+
+/** The backend and service marks; they render again only when one of them changes. */
+const SidebarStatus = memo(function SidebarStatus({
+  connected,
+  services,
+  database,
+  onSelect,
+  onSettingsSectionSelect,
+}: {
+  connected: boolean;
+  services: readonly ServiceDot[];
+  database: string | null;
+  onSelect(id: PageId): void;
+  onSettingsSectionSelect(id: SettingsSectionId | null): void;
+}) {
+  const opens = (to: (typeof statusDestinations)[keyof typeof statusDestinations]) =>
+    statusOpener(to, database, { close: () => {}, onSelect, onSettingsSectionSelect });
+  return (
+    <div className="product-navigation-status">
+      <BackendStatus connected={connected} onOpen={opens(statusDestinations.backend)} />
+      {services.map((dot) => (
+        <ServiceStatus key={dot.id} dot={dot} onOpen={opens(statusDestinations[dot.id])} />
+      ))}
+    </div>
+  );
+});
 
 const noChats: never[] = [];
 const noAgents: never[] = [];
@@ -219,6 +321,8 @@ interface SidebarInputs {
   navigation: NavigationActions;
   connection: { openProjectFolder(): void; connectDatabase(mode: DatabaseMode): void };
   page: Pick<Document, "activeElement" | "getElementById">;
+  onSelect(id: PageId): void;
+  onSettingsSectionSelect(id: SettingsSectionId | null): void;
 }
 
 /**
@@ -230,29 +334,43 @@ export function useAppSidebar(inputs: SidebarInputs) {
   const [hidden, setHidden] = useNavigationHidden();
   const store = useMemo(() => new SidebarHistoryStore(), []);
   // The history renders again only when its inputs change, so its callbacks stay put.
-  const latest = useRef(inputs.connection);
-  latest.current = inputs.connection;
+  const latest = useRef(inputs);
+  latest.current = inputs;
   const actions = useMemo(
     () => ({
-      onOpenProject: () => latest.current.openProjectFolder(),
-      onConnectDatabase: (mode: DatabaseMode) => latest.current.connectDatabase(mode),
+      onOpenProject: () => latest.current.connection.openProjectFolder(),
+      onConnectDatabase: (mode: DatabaseMode) => latest.current.connection.connectDatabase(mode),
+    }),
+    [],
+  );
+  // The sidebar renders again only when what it shows changes, so its page openers stay put too.
+  const openers = useMemo(
+    () => ({
+      onSelect: (id: PageId) => latest.current.onSelect(id),
+      onSettingsSectionSelect: (id: SettingsSectionId | null) =>
+        latest.current.onSettingsSectionSelect(id),
     }),
     [],
   );
   // A snapshot or transcript read that repeats what the history shows keeps its inputs as they
   // were, so the history renders again only for a real change.
-  const shared: SharedHistoryProps = {
+  const fresh: SharedHistoryProps = {
     chatOpen: tabs.active === "chat",
     chats: useStable(snapshot?.chats ?? noChats, sameJson),
     runs: useStable(inputs.runs, sameJson),
     loadedProjects: useStable(loadedProjects(snapshot ?? {}), sameJson),
     customAgents: useStable(snapshot?.customAgents ?? noAgents, sameJson),
     database: inputs.database,
-    eventsByRun: useStable({ ...inputs.events, ...inputs.chatEvents }, sameRecord),
+    eventsByRun: useStable({ ...inputs.events, ...inputs.chatEvents }, sameEvents),
     busy: inputs.busy,
     navigation: inputs.navigation,
     ...actions,
   };
+  // `navigation` is a new object on each app render; its fields say whether it changed.
+  const shared = useStable(fresh, (a, b) =>
+    sameHistoryProps(a as ChatHistoryPanelProps, b as ChatHistoryPanelProps),
+  );
+  const history = useMemo(() => ({ store, shared }), [store, shared]);
   const asked =
     !splash && (["custom-agents", "assistants"] as const).some((id) => shownPage(tabs) === id);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new ask shows it again.
@@ -262,6 +380,7 @@ export function useAppSidebar(inputs: SidebarInputs) {
     shown: !splash && !hidden && tabs.active !== "mission-control",
     toggle: () => toggleDockedNavigation(hidden, setHidden, inputs.page),
     store,
-    history: { store, shared },
+    history,
+    ...openers,
   };
 }

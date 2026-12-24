@@ -27,9 +27,14 @@ vi.mock("react", async (original) => {
   return { ...actual, ...hooks };
 });
 
-const { revealForAssistants, showOnChats, useAppSidebar } = await import(
-  "../src/renderer/app-sidebar.js"
-);
+const {
+  revealForAssistants,
+  sameEvents,
+  showOnChats,
+  SidebarHistoryStore,
+  useAppSidebar,
+  useOwnedForwarders,
+} = await import("../src/renderer/app-sidebar.js");
 const { NAVIGATION_DOCK_BUTTON_ID, NAVIGATION_HIDDEN_KEY, SIDEBAR_ID } = await import(
   "../src/renderer/navigation-dock.js"
 );
@@ -80,6 +85,8 @@ function inputs(overrides: Partial<Inputs> = {}): Inputs {
     navigation: { pending: false, projectPending: false } as unknown as Inputs["navigation"],
     connection: { openProjectFolder: vi.fn(), connectDatabase: vi.fn() },
     page: page().document,
+    onSelect: vi.fn(),
+    onSettingsSectionSelect: vi.fn(),
     ...overrides,
   };
 }
@@ -175,6 +182,103 @@ describe("the app's left sidebar", () => {
     first.history.shared.onConnectDatabase("create");
     expect(latest.openProjectFolder).toHaveBeenCalledOnce();
     expect(latest.connectDatabase).toHaveBeenCalledWith("create");
+  });
+
+  it("keeps its history and page openers while an app render repeats what it shows", () => {
+    const first = render(inputs());
+    const repeat = render(
+      inputs({
+        navigation: { pending: false, projectPending: false } as unknown as Inputs["navigation"],
+        onSelect: vi.fn(),
+      }),
+    );
+    expect(repeat.history).toBe(first.history);
+    expect(repeat.onSelect).toBe(first.onSelect);
+    expect(repeat.onSettingsSectionSelect).toBe(first.onSettingsSectionSelect);
+    expect(render(inputs({ busy: true })).history).not.toBe(first.history);
+  });
+
+  it("opens pages through the latest page openers", () => {
+    const first = render(inputs());
+    const latest = { onSelect: vi.fn(), onSettingsSectionSelect: vi.fn() };
+    render(inputs(latest));
+    first.onSelect("usage");
+    first.onSettingsSectionSelect("about");
+    expect(latest.onSelect).toHaveBeenCalledWith("usage");
+    expect(latest.onSettingsSectionSelect).toHaveBeenCalledWith("about");
+  });
+});
+
+describe("useOwnedForwarders", () => {
+  const owned = (pending = false) => ({
+    selectedId: undefined,
+    home: false,
+    assistants: { pending, create: vi.fn(), createIn: vi.fn(), run: vi.fn() },
+    campaigns: vi.fn(() => "campaigns"),
+    onTabIntent: vi.fn(),
+  });
+  const store = new SidebarHistoryStore();
+  const forward = (value: ReturnType<typeof owned>) =>
+    harness.render(() => useOwnedForwarders(store, value));
+
+  it("stays put while Chats publishes new callbacks, and calls the latest", () => {
+    const first = forward(owned());
+    const latest = owned();
+    const again = forward(latest);
+    expect(again.assistants).toBe(first.assistants);
+    expect(again.campaigns).toBe(first.campaigns);
+    expect(again.onTabIntent).toBe(first.onTabIntent);
+    first.assistants?.create();
+    first.assistants?.createIn("campaign", vi.fn());
+    first.assistants?.run("Edit", { id: "a", revision: 1 } as never);
+    first.onTabIntent?.(undefined, "chat-1");
+    expect(latest.assistants.create).toHaveBeenCalledOnce();
+    expect(latest.assistants.createIn).toHaveBeenCalledWith("campaign", expect.any(Function));
+    expect(latest.assistants.run).toHaveBeenCalledWith("Edit", { id: "a", revision: 1 });
+    expect(latest.onTabIntent).toHaveBeenCalledWith(undefined, "chat-1");
+  });
+
+  it("changes when assistants turn pending, and leaves out what Chats does not offer", () => {
+    const first = forward(owned());
+    const pending = forward(owned(true));
+    expect(pending.assistants).not.toBe(first.assistants);
+    expect(pending.assistants?.pending).toBe(true);
+    const none = forward({
+      ...owned(),
+      assistants: undefined,
+      campaigns: undefined,
+      onTabIntent: undefined,
+    } as never);
+    expect(none).toEqual({ assistants: undefined, campaigns: undefined, onTabIntent: undefined });
+  });
+
+  it("renders the campaign list Chats published last, with the history's query", () => {
+    const element = forward(owned()).campaigns?.("needle") as {
+      type: (props: { store: unknown; query: string }) => unknown;
+      props: { store: unknown; query: string };
+    };
+    expect(element.props).toEqual({ store, query: "needle" });
+    const published = owned();
+    store.publish(published);
+    expect(element.type(element.props)).toBe("campaigns");
+    expect(published.campaigns).toHaveBeenCalledWith("needle");
+    store.publish({ ...published, campaigns: undefined } as never);
+    expect(element.type(element.props)).toBeNull();
+  });
+});
+
+describe("sameEvents", () => {
+  const event = { type: "message", runId: "a", at: "", text: "hi" } as const;
+  it("treats a new array of the same events as no change", () => {
+    const events = [event];
+    expect(sameEvents({ a: events }, { a: events })).toBe(true);
+    expect(sameEvents({ a: [event] }, { a: [event] })).toBe(true);
+  });
+  it("sees a new, changed or missing event and a changed key set", () => {
+    expect(sameEvents({ a: [event] }, { a: [{ ...event }] })).toBe(false);
+    expect(sameEvents({ a: [event] }, { a: [event, event] })).toBe(false);
+    expect(sameEvents({ a: [event] }, { b: [event] })).toBe(false);
+    expect(sameEvents({ a: [event] }, { a: [event], b: [] })).toBe(false);
   });
 });
 

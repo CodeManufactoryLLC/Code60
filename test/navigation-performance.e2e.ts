@@ -16,6 +16,9 @@ import { NAVIGATION_JOURNEY_BUDGET_MS, NAVIGATION_SETTLE_BUDGET_MS } from "./sup
  * machine speed: saved transcripts read, bytes received and React components rendered inside
  * pages that stay hidden. Timings are reported for diagnosis only.
  *
+ * The chat history sidebar shows beside every page, so its renders are visible work, counted on
+ * their own and held to a budget just above what it needs.
+ *
  * Every metric is compared with test/navigation-performance.baseline.json. A step that gets worse
  * fails. A step that gets much better also fails until the baseline is lowered, so an improvement
  * cannot be lost again later. To record new values, run this test with
@@ -30,6 +33,8 @@ const QUIET_MS = 1_500;
 const BASELINE = resolve("test/navigation-performance.baseline.json");
 /** The render key of the chat history sidebar, which shows beside every page. */
 const SIDEBAR = "sidebar";
+/** Components one render of the sidebar's whole chat history takes in this journey. */
+const SIDEBAR_HISTORY_RENDER = 45;
 
 interface StepMetrics {
   /** `events` reads of saved run transcripts started by the step. */
@@ -38,6 +43,8 @@ interface StepMetrics {
   responseKiB: number;
   /** React components rendered inside pages that were hidden both before and after the step. */
   hiddenRenders: number;
+  /** React components rendered inside the chat history sidebar. */
+  sidebarRenders: number;
 }
 interface StepReport extends StepMetrics {
   step: string;
@@ -319,6 +326,7 @@ function metrics(report: ReturnType<Probe["end"]>, after: string): StepMetrics {
       report.operations.reduce((total, item) => total + item.bytes, 0) / 1024,
     ),
     hiddenRenders: hidden,
+    sidebarRenders: report.renders[SIDEBAR] ?? 0,
   };
 }
 
@@ -326,7 +334,9 @@ function metrics(report: ReturnType<Probe["end"]>, after: string): StepMetrics {
  * Worse than the baseline fails. Much better also fails, so the ratchet only moves down. Byte and
  * render counts allow a little slack for background polling that lands inside a step. Render
  * counts also allow two extra commits of the step's average size, because the same responses can
- * arrive in one commit or several.
+ * arrive in one commit or several. The sidebar renders again only when what it shows changes, but
+ * two responses that change it can land in one commit or two, so its budget allows one more
+ * history render (about 45 components) or a tenth over its baseline, whichever is more.
  */
 function compare(step: string, actual: StepMetrics, expected: Baseline[string] | undefined) {
   if (!expected) return [`${step}: no baseline recorded`];
@@ -336,8 +346,13 @@ function compare(step: string, actual: StepMetrics, expected: Baseline[string] |
     ["transcriptReads", 0, 0],
     ["responseKiB", 0.15, 64],
     ["hiddenRenders", 0.15, Math.max(40, 2 * perCommit)],
+    ["sidebarRenders", 0.1, SIDEBAR_HISTORY_RENDER],
   ];
   for (const [metric, ratio, absolute] of limits) {
+    if (typeof expected[metric] !== "number") {
+      failures.push(`${step}: no ${metric} baseline recorded`);
+      continue;
+    }
     const slack = Math.max(absolute, Math.ceil(expected[metric] * ratio));
     if (actual[metric] > expected[metric] + slack)
       failures.push(`${step}: ${metric} rose to ${actual[metric]} (baseline ${expected[metric]})`);
@@ -433,7 +448,7 @@ test("browser: sidebar navigation stays within its performance baseline", async 
         transcriptReads,
         responseKiB,
         hiddenRenders,
-        sidebarRenders: timing.renders[SIDEBAR] ?? 0,
+        sidebarRenders: timing.sidebarRenders,
         commits,
         clickProcessingMs: timing.clickProcessingMs,
         panelVisibleMs: timing.panelVisibleMs,
@@ -441,10 +456,12 @@ test("browser: sidebar navigation stays within its performance baseline", async 
     );
 
     const measured: Baseline = Object.fromEntries(
-      reports.map(({ step, transcriptReads, responseKiB, hiddenRenders, commits }) => [
-        step,
-        { transcriptReads, responseKiB, hiddenRenders, commits },
-      ]),
+      reports.map(
+        ({ step, transcriptReads, responseKiB, hiddenRenders, sidebarRenders, commits }) => [
+          step,
+          { transcriptReads, responseKiB, hiddenRenders, sidebarRenders, commits },
+        ],
+      ),
     );
     if (process.env.CODE60_UPDATE_NAVIGATION_BASELINE === "1") {
       await writeFile(BASELINE, `${JSON.stringify(measured, null, 2)}\n`);
