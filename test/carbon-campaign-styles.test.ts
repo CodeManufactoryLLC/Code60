@@ -2,13 +2,15 @@ import { fileURLToPath } from "node:url";
 import { compile } from "sass";
 import { expect, it } from "vitest";
 
-const { css } = compile(
-  fileURLToPath(new URL("../src/renderer/carbon/campaigns.scss", import.meta.url)),
-  {
+// Compiled once, while the file loads: application.scss with all of Carbon is slow to build on a
+// loaded runner, and a test's own time limit does not cover module loading.
+const compiled = (file: string) =>
+  compile(fileURLToPath(new URL(`../src/renderer/carbon/${file}`, import.meta.url)), {
     loadPaths: [fileURLToPath(new URL("../node_modules", import.meta.url))],
     logger: { warn: () => {}, debug: () => {} },
-  },
-);
+  }).css;
+const css = compiled("campaigns.scss");
+const app = compiled("application.scss");
 
 /** The CSS without its forced-colors blocks, which keep the outlines high contrast needs. */
 const forced = (() => {
@@ -91,14 +93,9 @@ it("centers an assistant's icon with its name on one row", () => {
   expect(row).toMatch(/gap: /);
 });
 
-it("gives the header's icon buttons the card tabs' hover, and keeps their resting and selected fills", () => {
-  const { css: app } = compile(
-    fileURLToPath(new URL("../src/renderer/carbon/application.scss", import.meta.url)),
-    {
-      loadPaths: [fileURLToPath(new URL("../node_modules", import.meta.url))],
-      logger: { warn: () => {}, debug: () => {} },
-    },
-  );
+it("gives the header's icon buttons the card tabs' hover, and keeps their resting and selected fills", {
+  timeout: 30_000,
+}, () => {
   const header = (selectorEnd: string) => rule(selectorEnd, app);
   expect(header(".product-utilities button:hover:not(:disabled):not([aria-current])")).toContain(
     "background: var(--cds-background-hover)",
