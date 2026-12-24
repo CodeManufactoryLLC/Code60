@@ -90,3 +90,25 @@ it("centers an assistant's icon with its name on one row", () => {
   expect(row).toContain("align-items: center");
   expect(row).toMatch(/gap: /);
 });
+
+it("gives the header's icon buttons the card tabs' hover, and keeps their resting and selected fills", () => {
+  const { css: app } = compile(
+    fileURLToPath(new URL("../src/renderer/carbon/application.scss", import.meta.url)),
+    {
+      loadPaths: [fileURLToPath(new URL("../node_modules", import.meta.url))],
+      logger: { warn: () => {}, debug: () => {} },
+    },
+  );
+  const header = (selectorEnd: string) => rule(selectorEnd, app);
+  expect(header(".product-utilities button:hover:not(:disabled):not([aria-current])")).toContain(
+    "background: var(--cds-background-hover)",
+  );
+  expect(header(".product-utilities button")).toContain("background: transparent");
+  expect(header(".product-utilities button[aria-current]")).toContain(
+    "background: var(--cds-layer-selected-01)",
+  );
+  // The tabs use the same hover token.
+  expect(rule(".cds--content-switcher-btn:hover")).toContain(
+    "background-color: var(--cds-background-hover)",
+  );
+});
