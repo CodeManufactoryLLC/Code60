@@ -372,7 +372,10 @@ export function imageContents(
 ): Extract<AgentUpdate, { type: "imageContent" }>[] {
   const image = (block: unknown) => {
     const value = block as { type?: unknown; data?: unknown; mimeType?: unknown } | null;
-    return value?.type === "image" && typeof value.data === "string" && value.data
+    // Data that is not base64, such as a redaction marker, is never shown.
+    return value?.type === "image" &&
+      typeof value.data === "string" &&
+      /^[A-Za-z0-9+/]+={0,2}$/.test(value.data)
       ? { type: "imageContent" as const, mimeType: String(value.mimeType ?? ""), data: value.data }
       : undefined;
   };
@@ -666,9 +669,19 @@ async function connectSession(
       });
     }
     if (listeners.size === 0) retainRaw(raw);
+    // Image blocks come from the original update, under the redacted tool call id: fragment
+    // redaction would corrupt unrelated images. An echo of an image the person sent is dropped
+    // whole, so it is never shown or saved again.
+    const images = imageContents(
+      "toolCallId" in safe
+        ? ({ ...original, toolCallId: safe.toolCallId } as SessionUpdate)
+        : original,
+      shownToolImages,
+    ).filter((image) => !redactor?.sent(image.data));
     for (const listener of listeners) {
       listener(raw);
       if (update !== undefined) listener(update);
+      for (const image of images) listener(image);
     }
   }
 
@@ -701,105 +714,7 @@ async function connectSession(
         params.update.sessionUpdate === "tool_call_update"
       )
         acknowledge?.();
-<<<<<<< HEAD
-      trackState(params.update);
-      // Tool-call state must track replayed history even when the replay itself is suppressed.
-      const update = mapUpdate(params.update, toolCalls, compactions);
-      if (suppressUpdates) {
-        if (params.update.sessionUpdate === "usage_update") {
-          usageCollector?.observeUpdate(params.update, 0);
-        }
-        return;
-      }
-      const raw = rawUpdate(params.update);
-      usageCollector?.observeUpdate(params.update, raw.size);
-      const isToolCall = params.update.sessionUpdate === "tool_call";
-      const isThought = !isToolCall && update?.type === "thought";
-      const baseMeta = baseTelemetryMeta();
-      emitMissionControlEvent(options.telemetry, "acp_payload", {
-        ...baseMeta,
-        updateType: raw.update,
-        sizeBytes: raw.size,
-        summary: `${raw.update}, ${raw.size.toLocaleString("en-US")} B`,
-        recordInStream: !isToolCall && !isThought,
-      });
-      if (params.update.sessionUpdate === "tool_call") {
-        const toolTitle = update?.type === "toolCall" ? update.title : params.update.title;
-        const toolStatus =
-          update?.type === "toolCall" ? update.status : (params.update.status ?? "pending");
-        const toolKind = update?.type === "toolCall" ? update.kind : toToolKind(params.update.kind);
-        emitMissionControlEvent(options.telemetry, "tool_call", {
-          ...baseMeta,
-          updateType: raw.update,
-          toolName: toolTitle,
-          toolKind,
-          status: toolStatus,
-          summary: `${toolTitle || toolKind}${toolStatus ? `, ${toolStatus}` : ""}`,
-        });
-      } else if (isThought) {
-        emitMissionControlEvent(options.telemetry, "thought", {
-          ...baseMeta,
-          updateType: raw.update,
-          summary: update.text,
-        });
-      }
-      if (listeners.size === 0) retainRaw(raw);
-      const images = imageContents(params.update, shownToolImages);
-      for (const listener of listeners) {
-        listener(raw);
-        if (update !== undefined) listener(update);
-        for (const image of images) listener(image);
-      }
-||||||| 3e8137d1
-      trackState(params.update);
-      // Tool-call state must track replayed history even when the replay itself is suppressed.
-      const update = mapUpdate(params.update, toolCalls, compactions);
-      if (suppressUpdates) {
-        if (params.update.sessionUpdate === "usage_update") {
-          usageCollector?.observeUpdate(params.update, 0);
-        }
-        return;
-      }
-      const raw = rawUpdate(params.update);
-      usageCollector?.observeUpdate(params.update, raw.size);
-      const isToolCall = params.update.sessionUpdate === "tool_call";
-      const isThought = !isToolCall && update?.type === "thought";
-      const baseMeta = baseTelemetryMeta();
-      emitMissionControlEvent(options.telemetry, "acp_payload", {
-        ...baseMeta,
-        updateType: raw.update,
-        sizeBytes: raw.size,
-        summary: `${raw.update}, ${raw.size.toLocaleString("en-US")} B`,
-        recordInStream: !isToolCall && !isThought,
-      });
-      if (params.update.sessionUpdate === "tool_call") {
-        const toolTitle = update?.type === "toolCall" ? update.title : params.update.title;
-        const toolStatus =
-          update?.type === "toolCall" ? update.status : (params.update.status ?? "pending");
-        const toolKind = update?.type === "toolCall" ? update.kind : toToolKind(params.update.kind);
-        emitMissionControlEvent(options.telemetry, "tool_call", {
-          ...baseMeta,
-          updateType: raw.update,
-          toolName: toolTitle,
-          toolKind,
-          status: toolStatus,
-          summary: `${toolTitle || toolKind}${toolStatus ? `, ${toolStatus}` : ""}`,
-        });
-      } else if (isThought) {
-        emitMissionControlEvent(options.telemetry, "thought", {
-          ...baseMeta,
-          updateType: raw.update,
-          summary: update.text,
-        });
-      }
-      if (listeners.size === 0) retainRaw(raw);
-      for (const listener of listeners) {
-        listener(raw);
-        if (update !== undefined) listener(update);
-      }
-=======
       publishUpdate(redactor?.update(params.update) ?? params.update, params.update);
->>>>>>> fd279284ed047fe05fa7974a4c231e1125f60358
     })
     .onRequest(methods.client.elicitation.create, async () => {
       // Login belongs to explicit provider setup, never a connection probe or agent run.

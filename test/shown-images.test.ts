@@ -4,6 +4,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { imageContents } from "../src/agents/acp-client.js";
+import { ImageRedactor } from "../src/agents/image-redaction.js";
 import { showImageResources } from "../src/application/show-image-tool.js";
 import { SHOWN_IMAGE_LIMITS } from "../src/contracts/index.js";
 import { DEFAULT_PERMISSIONS } from "../src/core/config.js";
@@ -131,6 +132,22 @@ describe("ACP image content", () => {
         content: { type: "text", text: "hello" },
       }),
     ).toEqual([]);
+  });
+
+  it("never shows an image the redactor replaced, and keeps the agent's own images whole", async () => {
+    const sent = (await png(30, 20, "purple")).toString("base64");
+    const own = (await png(31, 20, "olive")).toString("base64");
+    const redactor = new ImageRedactor([{ mimeType: "image/png", data: sent }]);
+    expect(redactor.sent(sent)).toBe(true);
+    // Unrelated images share fragments, so the agent's own is checked whole, never scrubbed.
+    expect(redactor.sent(own)).toBe(false);
+    const block = (data: string) => ({
+      sessionUpdate: "agent_message_chunk" as const,
+      content: { type: "image" as const, mimeType: "image/png", data },
+    });
+    // A marker left by redaction is not base64, so nothing is shown for it.
+    expect(imageContents(redactor.update(block(sent)))).toEqual([]);
+    expect(imageContents(block("[image omitted]"))).toEqual([]);
   });
 
   it("shows an image block in the agent's turn and keeps only its hash in the record", async () => {

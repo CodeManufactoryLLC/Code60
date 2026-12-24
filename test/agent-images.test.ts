@@ -13,7 +13,7 @@ import { PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
 import { createHermeticEnvironment } from "./support/hermetic-env.js";
 import { projectChat } from "./support/host-view.js";
 
-async function setup() {
+async function setup(flags: string[] = []) {
   const { home, env, cleanup } = await createHermeticEnvironment({ tools: ["node", "git"] });
   const deps = defaultDeps();
   const preferences = filePreferences(join(home, "desktop.json"));
@@ -31,7 +31,7 @@ async function setup() {
   });
   const path = code60Paths(env).configFile;
   await mkdir(dirname(path), { recursive: true });
-  const command = [process.execPath, resolve("test/fixtures/fake-agent.mjs")];
+  const command = [process.execPath, resolve("test/fixtures/fake-agent.mjs"), ...flags];
   await writeFile(path, JSON.stringify({ agents: { claude: { command } } }));
   await preferences.setAgentSetup?.(verifiedAgents(await loadConfig(deps.fs, env), "claude"));
   await host.restore();
@@ -119,6 +119,46 @@ it(
     }
     expect(holders.length).toBeGreaterThan(0);
     expect(holders.filter((path) => !path.startsWith(images))).toEqual([]);
+  },
+  PROCESS_CONDITION_WAIT_MS * 3,
+);
+
+it(
+  "never shows back an image the person sent, and keeps the agent's own images whole",
+  async () => {
+    const { home, act, id, idle, shown, host } = await setup(["--images"]);
+    const picture = (background: string, width: number) =>
+      sharp({ create: { width, height: 20, channels: 3, background } })
+        .png()
+        .toBuffer();
+    const sent = await picture("purple", 30);
+    const own = await picture("olive", 31);
+    await act({
+      type: "send",
+      id,
+      text: "",
+      images: [{ name: "sent.png", mimeType: "image/png", data: sent.toString("base64") }],
+    });
+    await idle();
+    await writeFile(join(home, "echo.png"), sent);
+    await writeFile(join(home, "own.png"), own);
+    await act({
+      type: "send",
+      id,
+      text: JSON.stringify([
+        { image: { mimeType: "image/png", file: join(home, "echo.png") } },
+        { image: { mimeType: "image/png", file: join(home, "own.png"), toolCallId: "read" } },
+        { message: "Both sent." },
+      ]),
+    });
+    await vi.waitFor(() => expect(shown()).toHaveLength(1), { timeout: PROCESS_CONDITION_WAIT_MS });
+    await idle();
+    expect(shown()).toHaveLength(1);
+    // Redaction of the sent image never corrupts the agent's own picture.
+    expect(await host().readShownImage(shown()[0]?.sha256 ?? "")).toEqual({
+      mimeType: "image/png",
+      data: own.toString("base64"),
+    });
   },
   PROCESS_CONDITION_WAIT_MS * 3,
 );
