@@ -1,0 +1,1367 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  ApplicationClient,
+  CampaignFile,
+  CampaignSummary,
+  CampaignTask,
+} from "../src/bridge/index.js";
+
+const runtime = vi.hoisted(() => ({
+  current: undefined as
+    | ReturnType<typeof import("./support/hook-harness.js").createHookHarness>
+    | undefined,
+}));
+vi.mock("react", async (original) => {
+  const actual = await original<typeof import("react")>();
+  const { createHookHarness } = await import("./support/hook-harness.js");
+  runtime.current = createHookHarness();
+  return { ...actual, ...runtime.current.hooks };
+});
+
+import { AssistantHeader, GoalFields } from "../src/renderer/campaigns/campaign-assistant.js";
+import { CampaignBrief } from "../src/renderer/campaigns/campaign-brief.js";
+import { CampaignCard } from "../src/renderer/campaigns/campaign-card.js";
+import { CampaignConfirmations } from "../src/renderer/campaigns/campaign-confirmations.js";
+import { WorkspaceFiles } from "../src/renderer/campaigns/campaign-files.js";
+import { Group } from "../src/renderer/campaigns/campaign-group.js";
+import { CampaignHeader } from "../src/renderer/campaigns/campaign-header.js";
+import { CampaignHome, HomeRepository } from "../src/renderer/campaigns/campaign-home.js";
+import { LimitFields, LimitsDialog } from "../src/renderer/campaigns/campaign-limits.js";
+import { CampaignList } from "../src/renderer/campaigns/campaign-list.js";
+import { PullView, TaskView, WorkspaceFileView } from "../src/renderer/campaigns/campaign-panel.js";
+import { CampaignQuestions } from "../src/renderer/campaigns/campaign-questions.js";
+import { Reveal } from "../src/renderer/campaigns/campaign-reveal.js";
+import { CreateCampaignDialog } from "../src/renderer/campaigns/create-campaign.js";
+import { useCampaignViews } from "../src/renderer/campaigns/use-campaign-views.js";
+import type { AssistantManager } from "../src/renderer/chat-history-assistants.js";
+import { ContentPageHeader } from "../src/renderer/content-page-header.js";
+import { AgentEditor } from "../src/renderer/custom-agents.js";
+import type { NavigationActions } from "../src/renderer/navigation-actions.js";
+import type { ShownSnapshot } from "../src/renderer/shown-view.js";
+import { elements } from "./support/hook-harness.js";
+
+type Node = ReturnType<typeof elements>[number];
+type Fn = (...args: unknown[]) => unknown;
+const harness = () => {
+  if (!runtime.current) throw new Error("Hook runtime missing");
+  return runtime.current;
+};
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+/** Elements with those a component takes in other props, such as a dialog's footer. */
+const all = (node: unknown): Node[] =>
+  elements(node).flatMap((each) => [each, ...all(each.props.footer)]);
+const words = (node: unknown): string =>
+  Array.isArray(node)
+    ? node.map(words).join("")
+    : typeof node === "string"
+      ? node
+      : node && typeof node === "object" && "props" in node
+        ? words((node as Node).props.children)
+        : "";
+const button = (node: unknown, label: string) => {
+  const found = all(node).find(
+    (each) =>
+      ("onClick" in each.props || each.props.type === "submit") &&
+      (words(each) === label || each.props.label === label),
+  );
+  if (!found) throw new Error(`No button ${label}`);
+  return found;
+};
+const field = (node: unknown, label: string) => {
+  const found = all(node).find(
+    (each) => each.props.labelText === label || each.props["aria-label"] === label,
+  );
+  if (!found) throw new Error(`No field ${label}`);
+  return found;
+};
+const call = (node: Node, prop: string, ...args: unknown[]) => (node.props[prop] as Fn)(...args);
+const click = (node: unknown, label: string) => call(button(node, label), "onClick");
+const type = (node: unknown, label: string, value: string) =>
+  call(field(node, label), "onChange", { target: { value } });
+const notices = (node: unknown) =>
+  all(node)
+    .filter((each) => typeof each.props.message === "string")
+    .map((each) => each.props.message);
+/** Runs one of a heading's actions. */
+const action = (node: unknown, id: string) => {
+  const actions = all(node).find((each) => Array.isArray(each.props.actions))?.props.actions;
+  (actions as { id: string; run(): void }[]).find((each) => each.id === id)?.run();
+};
+const submit = (node: unknown) => {
+  const form = all(node).find((each) => each.type === "form");
+  if (!form) throw new Error("No form");
+  call(form, "onSubmit", { preventDefault() {} });
+};
+
+/** Renders until its effects and promises have settled. */
+async function shown<T>(component: () => T): Promise<T> {
+  harness().render(component);
+  await settle();
+  harness().render(component);
+  await settle();
+  return harness().render(component);
+}
+
+const task = (digest: string, title = "Write"): CampaignTask => ({
+  digest,
+  modified: "",
+  task: { format: 1, id: "t", title, status: "open", steps: [{ text: "One" }] },
+});
+const file = (text: string, digest = "d1") => ({ path: "a.md", text, digest }) as CampaignFile;
+const keeper = () => {
+  let value: unknown;
+  return {
+    get: () => value,
+    set: (next: unknown) => {
+      value = next;
+    },
+  };
+};
+
+const LIMITS = { autonomy: "pull_request" as const, dailyMinutes: null };
+
+beforeEach(() => {
+  vi.stubGlobal("document", { visibilityState: "visible" });
+  vi.stubGlobal("window", new EventTarget());
+});
+afterEach(() => {
+  harness().unmount();
+  vi.unstubAllGlobals();
+});
+
+describe("creating a campaign", () => {
+  it("tries again with the same id, so a lost reply never makes a second one", async () => {
+    const onCreate = vi.fn().mockRejectedValueOnce(new Error("Lost")).mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    const view = () =>
+      shown(() =>
+        CreateCampaignDialog({
+          projects: [{ id: "p", path: "/shop" }],
+          initialProject: "p",
+          defaults: LIMITS,
+          onCreate,
+          onOpenProject: vi.fn(),
+          onClose,
+        }),
+      );
+    submit(await view());
+    expect(onCreate).not.toHaveBeenCalled();
+    type(await view(), "What do you want to do?", " Export orders ");
+    submit(await view());
+    const failed = await view();
+    expect(notices(failed)).toEqual(["Lost."]);
+    expect(onClose).not.toHaveBeenCalled();
+    submit(failed);
+    await view();
+    expect(onClose).toHaveBeenCalledOnce();
+    const [first, second] = onCreate.mock.calls;
+    expect(second).toEqual(first);
+    expect(first?.slice(1)).toEqual(["p", "Export orders", LIMITS]);
+  });
+});
+
+describe("the campaign's name", () => {
+  const heading = (node: unknown) => {
+    const found = all(node).find((each) => each.type === ContentPageHeader);
+    if (!found) throw new Error("No heading");
+    return found;
+  };
+  const view =
+    (onRename: Fn, onArchive: Fn, onLimits: Fn = vi.fn()) =>
+    () =>
+      shown(() =>
+        CampaignHeader({
+          ownerKey: "w",
+          title: "Orders",
+          limits: LIMITS,
+          briefing: false,
+          onCatchUp: vi.fn(),
+          onRename: onRename as never,
+          onLimits: onLimits as never,
+          onArchive: onArchive as never,
+        }),
+      );
+  it("keeps the dialog open with the reason when a rename fails", async () => {
+    const rename = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(undefined);
+    const show = view(rename, vi.fn());
+    action(await show(), "rename");
+    type(await show(), "Name", " Export ");
+    click(await show(), "Rename");
+    const failed = await show();
+    expect(notices(failed)).toEqual(["Offline."]);
+    call(field(failed, "Name"), "onKeyDown", { key: "Enter" });
+    expect(rename).toHaveBeenLastCalledWith("Export");
+  });
+
+  it("says Work Owner above the chat, and keeps the campaign's name for Archive", async () => {
+    const header = () =>
+      shown(() =>
+        CampaignHeader({
+          ownerKey: "w",
+          title: "Orders",
+          heading: "Work Owner",
+          limits: LIMITS,
+          briefing: false,
+          onCatchUp: vi.fn(),
+          onRename: vi.fn() as never,
+          onLimits: vi.fn() as never,
+          onArchive: vi.fn() as never,
+        }),
+      );
+    expect(heading(await header()).props.title).toBe("Work Owner");
+    action(await header(), "archive");
+    expect(all(await header()).some((each) => each.props.title === "Archive Orders?")).toBe(true);
+  });
+
+  it("asks for a brief from the Actions menu, not a button of its own", async () => {
+    const onCatchUp = vi.fn();
+    const render = (briefing: boolean) =>
+      shown(() =>
+        CampaignHeader({
+          ownerKey: "w",
+          title: "Orders",
+          limits: LIMITS,
+          briefing,
+          onCatchUp,
+          onRename: vi.fn() as never,
+          onLimits: vi.fn() as never,
+          onArchive: vi.fn() as never,
+        }),
+      );
+    const ready = await render(false);
+    expect(() => button(ready, "Catch Me Up")).toThrow("No button Catch Me Up");
+    const actions = heading(ready).props.actions as {
+      id: string;
+      label: string;
+      disabled?: boolean;
+    }[];
+    expect(actions.map(({ label }) => label)).toEqual([
+      "Catch Me Up",
+      "Rename",
+      "Limits",
+      "Archive",
+    ]);
+    expect(actions[0]?.disabled).toBe(false);
+    action(ready, "catch-up");
+    expect(onCatchUp).toHaveBeenCalledOnce();
+    // While a brief is being written it cannot be asked for again.
+    const busy = heading(await render(true)).props.actions as { disabled?: boolean }[];
+    expect(busy[0]?.disabled).toBe(true);
+  });
+
+  it("archives only after the person confirms", async () => {
+    const archive = vi.fn().mockResolvedValue(undefined);
+    const show = view(vi.fn(), archive);
+    action(await show(), "archive");
+    const dialog = await show();
+    expect(archive).not.toHaveBeenCalled();
+    click(dialog, "Cancel");
+    action(await show(), "archive");
+    click(await show(), "Archive");
+    await show();
+    expect(archive).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a question", () => {
+  const card = (onAnswer: Fn, digest = "d1", readFile: Fn = async () => file("# Spec")) => {
+    const list = CampaignQuestions({
+      questions: [{ id: "q", question: "Right?", path: "a.md", digest, askedAt: "" }],
+      readFile: readFile as never,
+      openLink: vi.fn(),
+      onOpenFile: vi.fn(),
+      onAnswer: onAnswer as never,
+    });
+    const element = elements(list).find((each) => "question" in each.props) as Node;
+    return () => shown(() => (element.type as Fn)(element.props));
+  };
+
+  it("needs words for a change, and none to approve", async () => {
+    const answer = vi.fn().mockResolvedValue(undefined);
+    const show = card(answer);
+    click(await show(), "Request Changes");
+    expect(button(await show(), "Send").props.disabled).toBe(true);
+    type(await show(), "What should change?", " Add totals ");
+    click(await show(), "Send");
+    expect(answer).toHaveBeenLastCalledWith(expect.anything(), "change", "Add totals");
+  });
+
+  it("goes back from a disagreement, and says why an answer failed", async () => {
+    const answer = vi.fn().mockRejectedValue(new Error("Already answered"));
+    const show = card(answer);
+    click(await show(), "Disagree");
+    expect(button(await show(), "Send").props.disabled).toBe(false);
+    click(await show(), "Back");
+    click(await show(), "Approve");
+    const failed = await show();
+    expect(notices(failed)).toEqual(["Already answered."]);
+    expect(button(failed, "Approve").props.disabled).toBe(false);
+  });
+
+  it("does not show another version as the one to approve", async () => {
+    const view = await card(vi.fn(), "older")();
+    expect(notices(view)[0]).toContain("changed after it was shown");
+    expect(all(view).some((each) => each.props.text === "# Spec")).toBe(false);
+  });
+
+  it("says when its file cannot be read", async () => {
+    const view = await card(vi.fn(), "d1", async () => Promise.reject(new Error("Gone")))();
+    expect(notices(view)).toEqual(["Gone."]);
+  });
+});
+
+describe("a task in the work area", () => {
+  const panel = (props: Partial<Parameters<typeof TaskView>[0]>) =>
+    shown(() =>
+      TaskView({
+        saved: task("1"),
+        agents: [],
+        kept: keeper(),
+        onSave: vi.fn(),
+        onAgent: vi.fn(),
+        onFile: vi.fn(),
+        onPull: vi.fn(),
+        ...props,
+      }),
+    );
+
+  it("edits steps and saves against the version it was made from", async () => {
+    const kept = keeper();
+    const onSave = vi.fn().mockResolvedValue(task("2", "Write it"));
+    const show = () => panel({ kept, onSave });
+    type(await show(), "Title", "Write it");
+    call(field(await show(), "Step 1 done"), "onChange", { target: { checked: true } });
+    click(await show(), "Add step");
+    type(await show(), "Step 2", "Two");
+    type(await show(), "Status", "done");
+    submit(await show());
+    expect(onSave).toHaveBeenCalledWith(
+      {
+        title: "Write it",
+        status: "done",
+        steps: [{ text: "One", done: true }, { text: "Two" }],
+      },
+      task("1"),
+    );
+    await settle();
+    expect(kept.get()).toBeDefined();
+  });
+
+  it("follows the saved task until the person types, then never overwrites a newer one", async () => {
+    const kept = keeper();
+    const onSave = vi.fn();
+    await panel({ kept });
+    const followed = await panel({ kept, saved: task("2", "Renamed") });
+    expect(field(followed, "Title").props.value).toBe("Renamed");
+    type(followed, "Notes", "Mine");
+    const stale = await panel({ kept, onSave, saved: task("3", "Again") });
+    expect(notices(stale)).toEqual(["This task changed while you were editing it."]);
+    const notice = all(stale).find((each) => each.props.action)?.props.action;
+    (notice as { onClick(): void }).onClick();
+    const current = await panel({ kept, saved: task("3", "Again") });
+    expect(field(current, "Title").props.value).toBe("Again");
+    expect(kept.get()).toBeUndefined();
+  });
+
+  it("keeps the edit when saving fails, and drops it on Discard Changes", async () => {
+    const kept = keeper();
+    const onSave = vi.fn().mockRejectedValue(new Error("Disk full"));
+    const show = () => panel({ kept, onSave });
+    click(await show(), "Delete");
+    submit(await show());
+    const failed = await show();
+    expect(notices(failed)).toEqual(["Disk full."]);
+    expect(kept.get()).toBeDefined();
+    click(failed, "Discard Changes");
+    expect(field(await show(), "Step 1").props.value).toBe("One");
+  });
+});
+
+describe("a file in the work area", () => {
+  it("saves against the version it was opened at and keeps the text when that fails", async () => {
+    const kept = keeper();
+    const onSave = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("The file changed"))
+      .mockResolvedValue(file("New", "d2"));
+    const show = () =>
+      shown(() =>
+        WorkspaceFileView({
+          path: "a.md",
+          version: 1,
+          kept,
+          readFile: async () => file("Old"),
+          onSave,
+          openLink: vi.fn(),
+        }),
+      );
+    click(await show(), "Edit");
+    type(await show(), "a.md", "New");
+    click(await show(), "Save");
+    const failed = await show();
+    expect(notices(failed)).toEqual(["The file changed."]);
+    expect(kept.get()).toEqual({ file: file("Old"), draft: "New" });
+    click(failed, "Save");
+    await show();
+    expect(onSave).toHaveBeenLastCalledWith("a.md", "New", "d1");
+    expect(kept.get()).toBeUndefined();
+  });
+});
+
+const summary = (change: Partial<CampaignSummary> = {}) =>
+  ({
+    id: "w",
+    projectId: "stored",
+    title: "Orders",
+    archived: false,
+    tasks: [task("1")],
+    unreadable: [],
+    questions: [],
+    limits: { autonomy: "pull_request", dailyMinutes: null },
+    confirmations: [],
+    pullRequests: [],
+    ...change,
+  }) as unknown as CampaignSummary;
+
+/** The page's campaign parts over a fake client. */
+function page(
+  list: CampaignSummary[],
+  options: {
+    shownOwner?: boolean;
+    loaded?: boolean;
+    assistants?: AssistantManager;
+    chat?: object;
+    customAgents?: object[];
+  } = {},
+) {
+  const owner = {
+    id: "chat",
+    kind: "project",
+    run: { id: "owner", status: "idle", pending: [] },
+    campaign: { id: "w" },
+    workers: [],
+  };
+  const pluginCall = vi.fn(async (_plugin: string, method: string, _input: unknown) => {
+    if (method === "listAll") return list as unknown;
+    if (method === "defaults") return { autonomy: "merge", dailyMinutes: 60 };
+    if (method === "confirm") return { message: "Confirmed: Merge pull request 412" };
+    if (method === "answer") return { message: "Approved: a.md" };
+    if (method === "saveTask") return task("2");
+    return {};
+  });
+  const chatAction = vi.fn(async (request: { type: string }) =>
+    request.type === "new" ? { type: "chat-opened", id: "chat" } : undefined,
+  );
+  const openProject = vi.fn(async () => "loaded-now");
+  // As in the app: every conversation that is shown is counted, whoever opened it, and the
+  // count is what tells Campaign Home to step aside.
+  const app = { opens: 0, chat: undefined as object | undefined };
+  const navigation = {
+    pending: false,
+    open: vi.fn(async (_target: unknown) => true),
+    chatAction: vi.fn(async (_request: unknown) => undefined),
+  };
+  const counted = {
+    pending: false,
+    open: async (target: unknown) => {
+      const opened = await navigation.open(target);
+      if (opened) app.opens++;
+      return opened;
+    },
+    chatAction: async (request: unknown) => {
+      const done = await navigation.chatAction(request);
+      app.opens++;
+      return done;
+    },
+  };
+  const notify = vi.fn();
+  const loaded = options.loaded !== false;
+  const base = {
+    database: "/db",
+    databaseEpoch: 3,
+    projectId: "live",
+    knownProjects: [
+      { id: "stored", path: "/shop", ...(loaded ? { instanceId: "live", loaded: {} } : {}) },
+    ],
+    chats: options.shownOwner === false ? [] : [owner],
+    chat: options.chat ?? (options.shownOwner === false ? { id: "other" } : owner),
+    customAgents: options.customAgents ?? [],
+  };
+  const githubProjects = vi.fn(async () => ({
+    databaseEpoch: 3,
+    projects: [{ repository: { owner: "acme", name: "shop" } }],
+  }));
+  const client = {
+    pluginCall,
+    orchestrationChatAction: chatAction,
+    openProject,
+    openWebLink: vi.fn(),
+    githubProjects,
+  } as unknown as ApplicationClient;
+  const show = () =>
+    shown(() =>
+      useCampaignViews({
+        api: client,
+        snapshot: (app.chat ? { ...base, chat: app.chat } : base) as unknown as ShownSnapshot,
+        runs: [],
+        workerId: undefined,
+        navigation: counted as unknown as NavigationActions,
+        conversationOpens: app.opens,
+        shown: true,
+        assistants: options.assistants,
+        onOpenProject: vi.fn(),
+        notify,
+      }),
+    );
+  const calls = (method: string) =>
+    pluginCall.mock.calls.filter(([, name]) => name === method).map(([, , input]) => input);
+  return {
+    ...{ show, calls, pluginCall, chatAction, openProject, navigation, notify, githubProjects },
+    /** What the rest of the app does: its own navigation, and the conversation it shows. */
+    app: {
+      ...counted,
+      show(chat: object | undefined) {
+        app.chat = chat;
+      },
+      owner,
+    },
+  };
+}
+/** The view of the tab that fills the work area. */
+const viewed = (parts: { documents: { view: unknown } | undefined }) =>
+  parts.documents?.view as Node;
+const cardList = (parts: { list(query: string): unknown }) => parts.list("") as Node;
+const part = (parts: { header: unknown }, type: unknown) => {
+  const found = all(parts.header).find((each) => each.type === type);
+  if (!found) throw new Error("Not shown");
+  return found;
+};
+
+describe("campaigns on the Chats page", () => {
+  it("creates one, then sends the request to its Work Owner once", async () => {
+    const { show, calls, chatAction, navigation } = page([], { shownOwner: false });
+    call(cardList(await show()), "onCreate");
+    await settle();
+    const dialog = (await show()).dialog as Node;
+    expect(dialog.props.initialProject).toBe("stored");
+    expect(dialog.props.defaults).toEqual({ autonomy: "merge", dailyMinutes: 60 });
+    await call(dialog, "onCreate", "w", "stored", "Export orders\nas CSV", LIMITS);
+    expect(calls("create")).toEqual([
+      {
+        projectId: "stored",
+        databaseEpoch: 3,
+        id: "w",
+        title: "Export orders",
+        request: "Export orders\nas CSV",
+        limits: LIMITS,
+      },
+    ]);
+    expect(chatAction.mock.calls.map(([request]) => request)).toEqual([
+      { type: "new", projectId: "live", campaign: { id: "w" } },
+      { type: "open", projectId: "live", id: "chat" },
+      { type: "send", id: "chat", text: "Export orders\nas CSV" },
+    ]);
+    expect(navigation.chatAction).toHaveBeenCalledOnce();
+    call(dialog, "onClose");
+    expect((await show()).dialog).toBeNull();
+  });
+
+  it("loads the project first when no window has it open", async () => {
+    const { show, openProject, chatAction } = page([summary()], {
+      shownOwner: false,
+      loaded: false,
+    });
+    // Its row shows Home without loading anything; the Work Owner's row there starts the chat.
+    call(cardList(await show()), "onOpen", "w");
+    await settle();
+    expect(openProject).not.toHaveBeenCalled();
+    call((await show()).home as Node, "onOwner");
+    await settle();
+    expect(openProject).toHaveBeenCalledWith("/shop", 3);
+    expect(chatAction).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "new", projectId: "loaded-now" }),
+    );
+  });
+
+  it("offers to send an answer again when it did not reach the Work Owner", async () => {
+    const question = { id: "q", question: "Right?", path: "a.md", digest: "d1", askedAt: "" };
+    const { show, calls, chatAction } = page([summary({ questions: [question] } as never)]);
+    chatAction.mockRejectedValueOnce(new Error("No provider"));
+    const cards = all((await show()).questions).find((each) => each.props.onAnswer) as Node;
+    await call(cards, "onAnswer", question, "approve", "");
+    const after = (await show()).questions;
+    expect(notices(after)).toEqual(["No provider."]);
+    const retry = all(after).find((each) => each.props.action)?.props.action as {
+      onClick(): void;
+    };
+    retry.onClick();
+    await settle();
+    expect(calls("answer")).toHaveLength(1);
+    expect(chatAction).toHaveBeenLastCalledWith({
+      type: "send",
+      id: "chat",
+      text: "Approved: a.md",
+    });
+    expect(notices((await show()).questions)).toEqual([]);
+  });
+
+  it("does what the person confirms, tells the Work Owner, and shows the pull request", async () => {
+    const action = {
+      ...{ id: "a", kind: "merge", title: "Merge pull request 412", about: "Add refunds" },
+      ...{ commit: "1".repeat(40), url: "https://github.com/acme/shop/pull/412", askedAt: "" },
+    };
+    const pull = {
+      ...{ repository: "acme/shop", number: 412, title: "Add refunds", branch: "code60/a" },
+      ...{ base: "main", head: "1".repeat(40), state: "merged", review: "none", updatedAt: "" },
+      ...{ openedOutside: false, mergedOutside: true },
+      checks: { state: "success", total: 3, failed: 0, pending: 0 },
+    };
+    const { show, calls, chatAction } = page([
+      summary({ confirmations: [action], pullRequests: [pull] } as never),
+    ]);
+    const cards = all((await show()).questions).find((each) => each.props.onConfirm) as Node;
+    expect(calls("refresh")).toHaveLength(1);
+    await call(cards, "onConfirm", action, true);
+    expect(calls("confirm")).toEqual([
+      { projectId: "stored", databaseEpoch: 3, id: "w", actionId: "a", confirmed: true },
+    ]);
+    expect(chatAction).toHaveBeenLastCalledWith({
+      type: "send",
+      id: "chat",
+      text: "Confirmed: Merge pull request 412",
+    });
+    call(cardList(await show()), "onItem", { kind: "pull", campaignId: "w", number: 412 });
+    const panel = viewed(await show());
+    expect(panel.type).toBe(PullView);
+    const html = renderToStaticMarkup(panel as never);
+    expect(html).toContain("Merged without an independent review");
+    expect(html).toContain("Merged outside Code60");
+    expect(html).toContain("3 passed");
+  });
+
+  it("opens a task, saves it with its version, and opens a file from it", async () => {
+    const { show, calls } = page([summary()]);
+    call(cardList(await show()), "onItem", { kind: "task", campaignId: "w", taskId: "t" });
+    const panel = viewed(await show());
+    expect(panel.type).toBe(TaskView);
+    await call(panel, "onSave", { title: "New" }, task("1"));
+    expect(calls("saveTask")).toEqual([
+      {
+        projectId: "stored",
+        databaseEpoch: 3,
+        id: "w",
+        taskId: "t",
+        expected: "1",
+        changes: { title: "New" },
+      },
+    ]);
+    call(panel, "onFile", "a.md");
+    // The file opens as a tab next to the task's.
+    const { documents } = await show();
+    expect(documents?.tabs.map(({ id, label }) => [id, label])).toEqual([
+      [-1, task("1").task.title],
+      [-2, "a.md"],
+    ]);
+    expect(documents?.active).toBe(-2);
+    const view = documents?.view as Node;
+    expect(view.type).toBe(WorkspaceFileView);
+    await call(view, "readFile", "a.md");
+    await call(view, "onSave", "a.md", "Text", "d1");
+    expect(calls("readFile")).toHaveLength(1);
+    expect(calls("writeFile")).toEqual([
+      expect.objectContaining({ path: "a.md", text: "Text", expected: "d1" }),
+    ]);
+    // Leaving the file keeps its tab; closing the tab removes it.
+    documents?.act({ type: "leave" });
+    const left = (await show()).documents;
+    expect(left?.active).toBeNull();
+    expect(left?.view).toBeNull();
+    expect(left?.tabs).toHaveLength(2);
+    left?.act({ type: "close", id: -2 });
+    expect((await show()).documents?.tabs).toHaveLength(1);
+  });
+
+  it("turns the form of a new task into that task's tab", async () => {
+    const { show, calls } = page([summary()]);
+    call(cardList(await show()), "onItem", { kind: "new-task", campaignId: "w" });
+    const form = await show();
+    expect(form.documents?.tabs.map(({ label }) => label)).toEqual(["Add task"]);
+    (viewed(form).props.kept as ReturnType<typeof keeper>).set("typed");
+    await call(viewed(form), "onSave", { title: "New" }, undefined);
+    expect(calls("saveTask")).toEqual([
+      { projectId: "stored", databaseEpoch: 3, id: "w", changes: { title: "New" } },
+    ]);
+    const saved = await show();
+    expect(cardList(saved).props.selected).toEqual({
+      kind: "task",
+      campaignId: "w",
+      taskId: "t",
+    });
+    expect(saved.documents?.tabs.map(({ id }) => id)).toEqual([-1]);
+    // The next new task starts empty.
+    call(cardList(saved), "onItem", { kind: "new-task", campaignId: "w" });
+    const next = viewed(await show());
+    expect((next.props.kept as ReturnType<typeof keeper>).get()).toBeUndefined();
+  });
+
+  it("shows the chat again when any conversation is opened, and keeps the tab", async () => {
+    const { show, app } = page([summary()]);
+    call(cardList(await show()), "onItem", { kind: "task", campaignId: "w", taskId: "t" });
+    expect((await show()).documents?.active).toBe(-1);
+    // The Work Owner's row, an alert or Relay: the very chat under the task.
+    await app.open({ kind: "conversation", id: "owner" });
+    const parts = await show();
+    expect(parts.documents?.active).toBeNull();
+    expect(parts.documents?.tabs).toHaveLength(1);
+  });
+
+  it("brings up the campaign's chat for an item opened from another one", async () => {
+    const relay = { id: "relay", kind: "relay", run: { id: "relay", status: "idle", pending: [] } };
+    const { show, app, navigation } = page([summary()], { chat: relay });
+    call(cardList(await show()), "onItem", { kind: "task", campaignId: "w", taskId: "t" });
+    await settle();
+    expect(navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "owner" });
+    app.show(app.owner);
+    expect(viewed(await show()).type).toBe(TaskView);
+  });
+
+  it("renames, archives and reopens, and says why opening failed", async () => {
+    const { show, calls, navigation, notify, chatAction } = page([summary()]);
+    const header = part(await show(), CampaignHeader);
+    await call(header, "onRename", "Export");
+    await call(header, "onArchive");
+    navigation.open.mockResolvedValue(false);
+    chatAction.mockRejectedValueOnce(new Error("Not ready"));
+    call(cardList(await show()), "onReopen", "w");
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledWith("Not ready.", "error"));
+    expect(calls("rename")).toEqual([expect.objectContaining({ title: "Export" })]);
+    expect(calls("archive")).toEqual([
+      expect.objectContaining({ archived: true }),
+      expect.objectContaining({ archived: false }),
+    ]);
+  });
+
+  it("keeps showing the last list, with the reason, when reading it fails", async () => {
+    const { show, pluginCall } = page([summary()]);
+    const header = part(await show(), CampaignHeader);
+    pluginCall.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("Disconnected"));
+    await call(header, "onRename", "X");
+    const props = cardList(await show()).props;
+    expect(props.error).toBe("Disconnected.");
+    expect(props.views).toHaveLength(1);
+  });
+});
+
+describe("Campaign Home", () => {
+  const rowOf = (parts: { list(query: string): unknown }) => cardList(parts).props.selected;
+  const homeOf = (parts: { home: unknown }) => parts.home as Node | null;
+  const viewOf = (parts: { home: unknown }) =>
+    homeOf(parts)?.props.view as { agents: unknown[]; waiting: number };
+
+  it("takes the chat's place when the campaign's own row is chosen, and opens no chat", async () => {
+    // Another conversation is shown: choosing the row must not move the person to the Work Owner.
+    const { show, navigation, chatAction, githubProjects } = page([summary()], {
+      chat: { id: "other", kind: "project", run: { id: "other-run", status: "idle", pending: [] } },
+    });
+    expect((await show()).home).toBeNull();
+    call(cardList(await show()), "onOpen", "w");
+    const parts = await show();
+    expect(homeOf(parts)?.type).toBe(CampaignHome);
+    expect(rowOf(parts)).toEqual({ kind: "campaign", campaignId: "w" });
+    expect(navigation.open).not.toHaveBeenCalled();
+    expect(navigation.chatAction).not.toHaveBeenCalled();
+    expect(chatAction).not.toHaveBeenCalled();
+    // Its name, what a person may do with it and the repository stand above it.
+    expect(part(parts, CampaignHeader).props.title).toBe("Orders");
+    expect(part(parts, CampaignHeader).props.heading).toBe("Orders");
+    expect(githubProjects).toHaveBeenCalledWith({ projectIds: ["stored"], databaseEpoch: 3 });
+    expect(part(parts, HomeRepository).props.repository).toBe("acme/shop");
+    // No chat shows its timers there.
+    expect(parts.timerTarget).toBeUndefined();
+  });
+
+  it("takes the repository from a pull request without asking GitHub", async () => {
+    const pulls = [{ repository: "acme/web", number: 7, title: "Change", state: "open" }];
+    const { show, githubProjects } = page([
+      summary({ pullRequests: pulls } as unknown as Partial<CampaignSummary>),
+    ]);
+    call(cardList(await show()), "onOpen", "w");
+    expect(part(await show(), HomeRepository).props.repository).toBe("acme/web");
+    expect(githubProjects).not.toHaveBeenCalled();
+  });
+
+  it("opens the Work Owner's chat from its row, also when that chat is the one under Home", async () => {
+    const { show, navigation } = page([summary()]);
+    call(cardList(await show()), "onOpen", "w");
+    const shownHome = await show();
+    expect(viewOf(shownHome).agents).toEqual([{ id: "owner", label: "Work Owner", state: "idle" }]);
+    call(homeOf(shownHome) as Node, "onAgent", "owner");
+    await settle();
+    expect(navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "owner" });
+    const parts = await show();
+    expect(parts.home).toBeNull();
+    expect(rowOf(parts)).toEqual({ kind: "agent", campaignId: "w", runId: "owner" });
+    // Above the chat the heading says whose chat it is; Rename and Archive still name the campaign.
+    expect(part(parts, CampaignHeader).props.title).toBe("Orders");
+    expect(part(parts, CampaignHeader).props.heading).toBe("Work Owner");
+    // The card's own Work Owner row does the same.
+    call(cardList(parts), "onOpen", "w");
+    call(cardList(await show()), "onOwner", "w");
+    await settle();
+    expect(navigation.open).toHaveBeenCalledTimes(2);
+    expect((await show()).home).toBeNull();
+  });
+
+  it("stays when the chat could not be opened", async () => {
+    const { show, navigation } = page([summary()]);
+    navigation.open.mockResolvedValue(false);
+    call(cardList(await show()), "onOpen", "w");
+    call(homeOf(await show()) as Node, "onAgent", "owner");
+    await settle();
+    expect(homeOf(await show())?.type).toBe(CampaignHome);
+  });
+
+  it("starts the Work Owner of a campaign that has no chat yet", async () => {
+    const { show, navigation, chatAction } = page([summary()], { shownOwner: false });
+    navigation.open.mockResolvedValue(false);
+    call(cardList(await show()), "onOpen", "w");
+    const shownHome = await show();
+    expect(viewOf(shownHome).agents).toEqual([]);
+    call(homeOf(shownHome) as Node, "onOwner");
+    await vi.waitFor(() =>
+      expect(navigation.chatAction).toHaveBeenCalledWith({
+        type: "new",
+        projectId: "live",
+        campaign: { id: "w" },
+      }),
+    );
+    expect(chatAction.mock.calls.map(([request]) => request.type)).toEqual(["new", "open"]);
+    expect((await show()).home).toBeNull();
+  });
+
+  it("gives way to its chat when a task or a pull request is opened, as a tab there", async () => {
+    const pulls = [{ repository: "acme/shop", number: 7, title: "Change", state: "open" }];
+    const { show, navigation } = page([
+      summary({ pullRequests: pulls } as unknown as Partial<CampaignSummary>),
+    ]);
+    call(cardList(await show()), "onOpen", "w");
+    call(homeOf(await show()) as Node, "onItem", { kind: "task", campaignId: "w", taskId: "t" });
+    const withTask = await show();
+    expect(withTask.home).toBeNull();
+    expect(viewed(withTask).type).toBe(TaskView);
+    expect(rowOf(withTask)).toEqual({ kind: "task", campaignId: "w", taskId: "t" });
+    call(cardList(withTask), "onOpen", "w");
+    call(homeOf(await show()) as Node, "onItem", { kind: "pull", campaignId: "w", number: 7 });
+    const withPull = await show();
+    expect(withPull.home).toBeNull();
+    expect(viewed(withPull).type).toBe(PullView);
+    expect(withPull.documents?.tabs).toHaveLength(2);
+    expect(navigation.open).not.toHaveBeenCalled();
+  });
+
+  it("shows what waits on the person", async () => {
+    const question = { id: "q", question: "Right?", askedAt: "" };
+    const { show } = page([
+      summary({ questions: [question] } as unknown as Partial<CampaignSummary>),
+    ]);
+    call(cardList(await show()), "onOpen", "w");
+    const parts = await show();
+    const cards = all(homeOf(parts)?.props.questions).find(
+      (each) => each.type === CampaignQuestions,
+    );
+    expect(cards?.props.questions).toEqual([question]);
+    expect(viewOf(parts).waiting).toBe(1);
+  });
+
+  it("ends when an alert, Relay or the Chats button opens the very chat it stands over", async () => {
+    // The Work Owner's chat is under Home. An alert for its question opens that same chat from
+    // outside the Chats page: nothing else changes, and Home must still step aside.
+    const { show, app, navigation } = page([summary()]);
+    call(cardList(await show()), "onOpen", "w");
+    expect(homeOf(await show())?.type).toBe(CampaignHome);
+    await app.open({ kind: "conversation", id: "owner" });
+    expect(navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "owner" });
+    const parts = await show();
+    expect(parts.home).toBeNull();
+    expect(part(parts, CampaignHeader).props.title).toBe("Orders");
+    expect(rowOf(parts)).toEqual({ kind: "agent", campaignId: "w", runId: "owner" });
+  });
+
+  it("ends when anything in the app opens another conversation", async () => {
+    const { show, app } = page([summary()]);
+    call(cardList(await show()), "onOpen", "w");
+    expect(homeOf(await show())?.type).toBe(CampaignHome);
+    await app.chatAction({ type: "show", id: "relay" });
+    app.show({ id: "relay", kind: "relay", run: { id: "relay", status: "idle", pending: [] } });
+    const parts = await show();
+    expect(parts.home).toBeNull();
+    expect(rowOf(parts)).toBeUndefined();
+  });
+
+  it("does not come back by itself with the conversation it stood over", async () => {
+    const other = { id: "relay", kind: "relay", run: { id: "relay", status: "idle", pending: [] } };
+    const { show, app } = page([summary()]);
+    call(cardList(await show()), "onOpen", "w");
+    expect(homeOf(await show())?.type).toBe(CampaignHome);
+    // Another conversation is shown, by a path that counts no open here (a restored view).
+    app.show(other);
+    expect((await show()).home).toBeNull();
+    // Back to the Work Owner's chat, as Back does: the chat, not Home.
+    app.show(app.owner);
+    const back = await show();
+    expect(back.home).toBeNull();
+    expect(part(back, CampaignHeader).props.title).toBe("Orders");
+    expect(part(back, CampaignHeader).props.heading).toBe("Work Owner");
+  });
+
+  it("gives way to its chat when a file is opened, which shows as a tab there", async () => {
+    const { show } = page([summary()]);
+    call(cardList(await show()), "onOpen", "w");
+    const home = await show();
+    expect(homeOf(home)?.type).toBe(CampaignHome);
+    // Under Home there is no tab strip, so no documents are listed.
+    expect(home.documents).toBeUndefined();
+    call(cardList(home), "onItem", { kind: "file", campaignId: "w", path: "a.md" });
+    const parts = await show();
+    expect(parts.home).toBeNull();
+    const view = parts.documents?.view as Node;
+    expect(view.type).toBe(WorkspaceFileView);
+    expect(cardList(parts).props.selected).toEqual({
+      kind: "file",
+      campaignId: "w",
+      path: "a.md",
+    });
+  });
+});
+
+describe("coming back to a campaign", () => {
+  it("says the person is there while they use the page, not while it is left open", async () => {
+    vi.useFakeTimers({ now: 0, toFake: ["Date"] });
+    try {
+      const { show, calls } = page([summary()]);
+      await show();
+      const use = () => window.dispatchEvent(new Event("pointermove"));
+      expect(calls("visit")).toEqual([{ projectId: "stored", databaseEpoch: 3, id: "w" }]);
+      vi.setSystemTime(30_000);
+      use();
+      expect(calls("visit")).toHaveLength(1);
+      vi.setSystemTime(9 * 3_600_000);
+      expect(calls("visit")).toHaveLength(1);
+      use();
+      expect(calls("visit")).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the last brief with its date, closed only for that one", async () => {
+    const list = [summary({ brief: { text: "All **quiet**.", at: "2026-12-21T09:05:00.000Z" } })];
+    const { show, calls } = page(list);
+    const brief = part(await show(), CampaignBrief);
+    const html = renderToStaticMarkup(brief as never);
+    expect(html).toContain("Brief from Dec 21");
+    expect(html).toContain("<strong>quiet</strong>");
+    expect(html).not.toContain("Writing a brief");
+    expect(brief.props.open).toBe(true);
+    call(brief, "onToggle", false);
+    expect(part(await show(), CampaignBrief).props.open).toBe(false);
+    call(brief, "onToggle", true);
+    expect(part(await show(), CampaignBrief).props.open).toBe(true);
+    call(part(await show(), CampaignHeader), "onCatchUp");
+    await settle();
+    expect(calls("brief")).toEqual([{ projectId: "stored", databaseEpoch: 3, id: "w" }]);
+  });
+
+  it("says that a brief is being written, and shows nothing before there is one", () => {
+    const show = (briefing: CampaignSummary["briefing"]) =>
+      renderToStaticMarkup(
+        <CampaignBrief
+          brief={undefined}
+          briefing={briefing}
+          open
+          onToggle={vi.fn()}
+          openLink={vi.fn()}
+        />,
+      );
+    expect(show("writing")).toContain("Writing a brief");
+    expect(show("waiting")).toContain("starts when the Work Owner finishes");
+    expect(show("waiting")).not.toContain("Writing a brief");
+    expect(show(null)).toBe("");
+  });
+});
+
+describe("a campaign's assistants", () => {
+  const agent = { id: "bugs", name: "Bug Tracker", revision: 1, archived: false, campaign: "w" };
+
+  it("opens one from its card, and adds, edits, archives and restores through the assistant editor", async () => {
+    const assistants = { pending: false, create: vi.fn(), createIn: vi.fn(), run: vi.fn() };
+    const { show, navigation } = page([summary()], { assistants, customAgents: [agent] });
+    call(cardList(await show()), "onAssistant", "bugs");
+    expect(navigation.open).toHaveBeenCalledWith({ kind: "custom-agent", id: "bugs" });
+    call(cardList(await show()), "onNewAssistant", "w");
+    const [campaign, created] = assistants.createIn.mock.calls[0] as [string, Fn];
+    expect(campaign).toBe("w");
+    created({ id: "new" });
+    expect(navigation.open).toHaveBeenLastCalledWith({ kind: "custom-agent", id: "new" });
+    for (const name of ["onEditAssistant", "onArchiveAssistant", "onRestoreAssistant"])
+      call(cardList(await show()), name, "bugs");
+    expect(assistants.run.mock.calls).toEqual([
+      ["Edit", agent],
+      ["Archive", agent],
+      ["Restore", agent],
+    ]);
+  });
+
+  it("names the shown assistant above its chat, with Edit and Archive", async () => {
+    const assistants = { pending: false, create: vi.fn(), createIn: vi.fn(), run: vi.fn() };
+    const { show } = page([summary()], {
+      assistants,
+      customAgents: [agent],
+      chat: { id: "chat-2", kind: "relay", customAgentId: "bugs" },
+    });
+    await show();
+    await settle();
+    const parts = await show();
+    expect(cardList(parts).props.selected).toEqual({
+      kind: "assistant",
+      campaignId: "w",
+      assistantId: "bugs",
+    });
+    const header = part(parts, AssistantHeader);
+    const heading = (AssistantHeader as unknown as Fn)(header.props);
+    action(heading, "edit");
+    action(heading, "archive");
+    expect(assistants.run.mock.calls).toEqual([
+      ["Edit", agent],
+      ["Archive", agent],
+    ]);
+  });
+
+  it("asks for a goal with a new one, and says when its check-ins were not set", async () => {
+    const customAgent = vi.fn(async () => ({ agent, problem: "No schedules." }));
+    const onCreated = vi.fn();
+    const onProblem = vi.fn();
+    const onClose = vi.fn();
+    const show = () =>
+      shown(() =>
+        AgentEditor({
+          agent: { campaign: "w", onCreated },
+          api: { customAgent } as unknown as ApplicationClient,
+          onProblem,
+          onClose,
+        }),
+      );
+    const goal = async () => {
+      const drawn = all(await show()).find((each) => each.type === GoalFields) as Node;
+      return (GoalFields as unknown as Fn)(drawn.props);
+    };
+    const input = async (tag: string) =>
+      all(await show()).find((each) => String(each.props.id ?? "").endsWith(tag)) as Node;
+    call(await input("-name"), "onChange", { target: { value: "Bug Tracker" } });
+    call(await input("-instructions"), "onChange", { target: { value: "Watch the issues." } });
+    expect(button(await show(), "Add").props.disabled).toBe(true);
+    type(await goal(), "Goal", "No bug report waits a day");
+    type(await goal(), "Check in every", "1440");
+    call(
+      field(await goal(), "Skip when nothing in the campaign or its project changed"),
+      "onChange",
+      { target: { checked: false } },
+    );
+    const first = "Check in as soon as the assistant is added";
+    expect(field(await goal(), first).props.checked).toBe(true);
+    call(field(await goal(), first), "onChange", { target: { checked: false } });
+    expect(field(await goal(), first).props.checked).toBe(false);
+    call(field(await goal(), first), "onChange", { target: { checked: true } });
+    expect(button(await show(), "Add").props.disabled).toBe(false);
+    submit(await show());
+    await settle();
+    expect(customAgent).toHaveBeenCalledWith({
+      type: "create",
+      name: "Bug Tracker",
+      instructions: "Watch the issues.",
+      campaign: "w",
+      goal: {
+        statement: "No bug report waits a day",
+        everyMinutes: 1_440,
+        onlyIfChanged: false,
+        runNow: true,
+      },
+    });
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onProblem).toHaveBeenCalledWith("No schedules.");
+    expect(onCreated).toHaveBeenCalledWith(agent);
+  });
+});
+
+describe("the cards", () => {
+  const handlers = () => ({
+    files: vi.fn(async () => []),
+    onCreate: vi.fn(),
+    onOpen: vi.fn(),
+    onReopen: vi.fn(),
+    onOwner: vi.fn(),
+    onAgent: vi.fn(),
+    onAssistant: vi.fn(),
+    onNewAssistant: vi.fn(),
+    onEditAssistant: vi.fn(),
+    onArchiveAssistant: vi.fn(),
+    onRestoreAssistant: vi.fn(),
+    onItem: vi.fn(),
+  });
+  const view = (change: Partial<CampaignSummary> = {}) => ({
+    summary: summary(change),
+    owner: { id: "chat", run: { id: "owner" } } as never,
+    agents: [
+      { id: "owner", label: "Work Owner", state: "idle" as const },
+      { id: "writer", label: "Writer", state: "idle" as const },
+      { id: "past", label: "Past", state: "idle" as const, archived: true },
+    ],
+    assistants: [
+      { agent: { id: "bugs", name: "Bug Tracker", archived: false }, state: "idle" as const },
+      { agent: { id: "old", name: "Old watcher", archived: true }, state: "idle" as const },
+    ].map((entry) => ({ ...entry, agent: { ...entry.agent, revision: 1, campaign: "w" } })),
+    waiting: 0,
+    held: false,
+  });
+  /** Everything drawn, with this test's own small components run in place. */
+  const drawn = (node: unknown): Node[] =>
+    elements(node).flatMap((each) => {
+      const own = typeof each.type === "function" ? each.type.name : "";
+      return /^(ChatRow|TaskBox|PullBox|AddBox|Rows|Boxes)$/.test(own)
+        ? drawn((each.type as Fn)(each.props))
+        : [each];
+    });
+  const press = (node: unknown, label: string, at = 0) => {
+    const found = drawn(node).filter(
+      (each) =>
+        each.props.onClick &&
+        (words(each) === label ||
+          words(each).startsWith(label) ||
+          each.props["aria-label"] === label),
+    )[at];
+    if (!found) throw new Error(`No button ${label}`);
+    call(found, "onClick");
+  };
+
+  it("opens the shown campaign, and keeps each card's tab and subagents apart", async () => {
+    const acts = handlers();
+    const views = [
+      view(),
+      { ...view({ id: "other", title: "Billing" }), agents: [], assistants: [] },
+      view({ id: "old", title: "Past work", archived: true }),
+    ];
+    const show = () =>
+      shown(() =>
+        CampaignList({
+          views,
+          error: "",
+          version: 1,
+          query: "",
+          selected: { kind: "campaign", campaignId: "w" },
+          disabled: false,
+          ...acts,
+        }),
+      );
+    const card = async (id: string) =>
+      all(await show()).find(
+        (each) =>
+          each.type === CampaignCard &&
+          (each.props.view as { summary: { id: string } }).summary.id === id,
+      ) as Node;
+    expect((await card("w")).props).toMatchObject({ open: true, tab: "chats", subagents: false });
+    expect((await card("other")).props).toMatchObject({ open: false, selected: undefined });
+    call(await card("w"), "onTab", "tasks");
+    call(await card("w"), "onSubagents", true);
+    expect((await card("w")).props).toMatchObject({ tab: "tasks", subagents: true });
+    expect((await card("other")).props).toMatchObject({ tab: "chats", subagents: false });
+    call(await card("w"), "onToggle", false);
+    expect((await card("w")).props).toMatchObject({ open: false, tab: "tasks" });
+    // Its name shows Home and opens the card.
+    call(await card("other"), "onOpen");
+    expect((await card("other")).props.open).toBe(true);
+    expect(acts.onOpen).toHaveBeenCalledWith("other");
+    press(await show(), "Create Campaign");
+    press(await show(), "Past work");
+    expect(acts.onCreate).toHaveBeenCalledOnce();
+    expect(acts.onReopen).toHaveBeenCalledWith("old");
+  });
+
+  it("sends each row, box and icon to its place", () => {
+    const acts = handlers();
+    const card = { onOpen: vi.fn(), onToggle: vi.fn(), onTab: vi.fn(), onSubagents: vi.fn() };
+    const pull = { repository: "acme/shop", number: 7, title: "Change", state: "open" };
+    const output = harness().render(() =>
+      CampaignCard({
+        ...acts,
+        ...card,
+        view: view({ pullRequests: [pull] as never }),
+        version: 1,
+        selected: undefined,
+        disabled: false,
+        open: true,
+        tab: "chats",
+        subagents: true,
+      }),
+    );
+    press(output, "Orders");
+    press(output, "Collapse");
+    press(output, "Work Owner");
+    press(output, "Bug Tracker");
+    press(output, "Writer");
+    press(output, "Past");
+    press(output, "New Task");
+    const [task] = drawn(output).filter((each) =>
+      String(each.props["aria-label"]).startsWith("Write,"),
+    );
+    call(task as Node, "onClick");
+    press(output, "New Assistant");
+    for (const label of ["Chat", "Edit", "Archive"]) press(output, label);
+    press(output, "Old watcher");
+    press(output, "#7 Change");
+    expect(card.onOpen).toHaveBeenCalledOnce();
+    expect(card.onToggle).toHaveBeenCalledWith(false);
+    expect(acts.onOwner).toHaveBeenCalledWith("w");
+    expect(acts.onAgent.mock.calls).toEqual([["writer"], ["past"]]);
+    expect(acts.onAssistant.mock.calls).toEqual([["bugs"], ["bugs"]]);
+    expect(acts.onNewAssistant).toHaveBeenCalledWith("w");
+    expect(acts.onEditAssistant).toHaveBeenCalledWith("bugs");
+    expect(acts.onArchiveAssistant).toHaveBeenCalledWith("bugs");
+    expect(acts.onRestoreAssistant).toHaveBeenCalledWith("old");
+    expect(acts.onItem.mock.calls).toEqual([
+      [{ kind: "new-task", campaignId: "w" }],
+      [{ kind: "task", campaignId: "w", taskId: "t" }],
+      [{ kind: "pull", campaignId: "w", number: 7 }],
+    ]);
+    const tabs = all(output).find((each) => each.props.selectedIndex !== undefined) as Node;
+    call(tabs, "onChange", { index: 4, name: "pulls" });
+    expect(card.onTab).toHaveBeenCalledWith("pulls");
+    const box = all(output).find((each) => each.props.labelText === "Show Subagents") as Node;
+    call(box, "onChange", {}, { checked: false });
+    expect(card.onSubagents).toHaveBeenCalledWith(false);
+    const files = all(output).find((each) => each.type === WorkspaceFiles) as Node;
+    call(files, "list", "docs");
+    expect(acts.files).toHaveBeenCalledWith("w", "docs");
+    call(files, "onFile", "a.md");
+    expect(acts.onItem).toHaveBeenLastCalledWith({ kind: "file", campaignId: "w", path: "a.md" });
+  });
+
+  it("reads files only while their tab is shown, a folder when it opens", async () => {
+    const list = vi.fn(async (path: string) => {
+      if (path) throw new Error("No access");
+      return [
+        { path: "specs", directory: true, modified: "" },
+        { path: "a.md", directory: false, modified: "" },
+      ];
+    });
+    const onFile = vi.fn();
+    let active = false;
+    const show = () =>
+      shown(() => WorkspaceFiles({ active, version: 1, selected: undefined, list, onFile }));
+    await show();
+    expect(list).not.toHaveBeenCalled();
+    active = true;
+    const carbon = async () => all(await show()).find((each) => each.props.onSelect) as Node;
+    call(await carbon(), "onSelect", "a.md");
+    expect(onFile).toHaveBeenCalledWith("a.md");
+    call(await carbon(), "onSelect", "specs");
+    expect(notices(await show())).toEqual(["No access."]);
+    expect(list.mock.calls.map(([path]) => path)).toEqual(["", "", "specs"]);
+    call(await carbon(), "onSelect", "specs");
+    expect(((await carbon()).props.expanded as Set<string>).size).toBe(0);
+  });
+
+  it("draws content when it first opens and keeps it, so it can slide closed", () => {
+    const { render } = harness();
+    const draw = (open: boolean) => {
+      const show = () => Reveal({ open, children: "inside" });
+      render(show);
+      return renderToStaticMarkup(render(show) as never);
+    };
+    expect(draw(false)).not.toContain("inside");
+    expect(draw(true)).toMatch(/data-open="true".*inside/);
+    const closed = draw(false);
+    expect(closed).toContain("inside");
+    expect(closed).not.toContain("data-open");
+  });
+
+  it("opens a group for what is shown in it, and lets the person close it", async () => {
+    let reveal = false;
+    const show = () => shown(() => Group({ label: "Quiet", count: 2, reveal, children: "inside" }));
+    const isOpen = async () =>
+      all(await show()).find((each) => each.props.onClick)?.props["aria-expanded"];
+    expect(await isOpen()).toBe(false);
+    reveal = true;
+    expect(await isOpen()).toBe(true);
+    press(await show(), "Quiet (2)");
+    expect(await isOpen()).toBe(false);
+  });
+});
+
+describe("a campaign's limits", () => {
+  it("changes both, and refuses hours that cannot be saved", async () => {
+    const save = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    const show = () => shown(() => LimitsDialog({ limits: LIMITS, onSave: save, onClose }));
+    /** The two fields as they are now drawn. */
+    const fields = (view: unknown) => {
+      const drawn = all(view).find((each) => each.type === LimitFields) as Node;
+      return (LimitFields as unknown as Fn)(drawn.props);
+    };
+    call(field(fields(await show()), "Agents may go without asking"), "onChange", {
+      target: { value: "merge" },
+    });
+    type(fields(await show()), "Agent hours per day", "300");
+    expect(button(await show(), "Save").props.disabled).toBe(true);
+    expect(field(fields(await show()), "Agent hours per day").props.invalid).toBe(true);
+    type(fields(await show()), "Agent hours per day", "1.5");
+    call(field(await show(), "Use for new campaigns"), "onChange", {
+      target: { checked: true },
+    });
+    click(await show(), "Save");
+    expect(notices(await show())).toEqual(["Offline."]);
+    expect(save).toHaveBeenCalledWith({ autonomy: "merge", dailyMinutes: 90 }, true);
+    expect(onClose).not.toHaveBeenCalled();
+    click(await show(), "Save");
+    await show();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+});
+
+describe("what an agent may not do by itself", () => {
+  const action = {
+    ...{ id: "a", kind: "merge" as const, title: "Merge pull request 412", about: "Add refunds" },
+    ...{ commit: "abcdef0".padEnd(40, "0"), url: "https://github.com/a/b/pull/412", askedAt: "" },
+  };
+  const show = (onConfirm: Fn, openLink: Fn = vi.fn()) =>
+    shown(() => {
+      const [card] = all(
+        CampaignConfirmations({
+          confirmations: [action],
+          openLink: openLink as never,
+          onConfirm: onConfirm as never,
+        }),
+      ).filter((each) => each.props.action);
+      return ((card as Node).type as Fn)((card as Node).props);
+    });
+
+  it("names the one action on its button and keeps it when sending fails", async () => {
+    const confirm = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Offline"))
+      .mockResolvedValue(undefined);
+    const link = vi.fn();
+    const view = await show(confirm, link);
+    expect(words(view)).toContain("Commit abcdef0");
+    click(view, "Open on GitHub");
+    expect(link).toHaveBeenCalledWith({ url: action.url });
+    click(view, "Merge pull request 412");
+    const failed = await show(confirm);
+    expect(notices(failed)).toEqual(["Offline."]);
+    click(failed, "Decline");
+    expect(confirm.mock.calls).toEqual([
+      [action, true],
+      [action, false],
+    ]);
+  });
+});

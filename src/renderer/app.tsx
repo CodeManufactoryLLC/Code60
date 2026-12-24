@@ -122,7 +122,7 @@ export function App({
   // The chat this window shows is its own choice, not a selection held by the backend.
   const [shownChatKey, setShownChat] = useState<ShownChat>();
   // Goes up each time a conversation is shown or a worker's chat chosen, also the one already
-  // shown. Every such open ends here, so a view that stands in a chat's place (Workstream Home)
+  // shown. Every such open ends here, so a view that stands in a chat's place (Campaign Home)
   // steps aside for all of them, whoever asked.
   const [conversationOpens, setConversationOpens] = useState(0);
   const countOpen = useCallback(() => setConversationOpens((count) => count + 1), []);

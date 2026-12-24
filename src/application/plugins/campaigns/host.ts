@@ -1,0 +1,1011 @@
+import { randomUUID } from "node:crypto";
+import { dirname } from "node:path";
+import {
+  type AllCampaignsRequest,
+  type AnswerCampaign,
+  type ArchiveCampaign,
+  type BriefCampaign,
+  CAMPAIGN_FILE,
+  CAMPAIGN_LIMITS,
+  CAMPAIGN_PROMPT_FILES,
+  CAMPAIGN_PROMPT_FOLDER,
+  CAMPAIGN_PROMPT_SEEDS,
+  CAMPAIGN_SETUP_PENDING,
+  CAMPAIGN_TEMPLATE_FOLDER,
+  type CampaignChanges,
+  type CampaignFile,
+  type CampaignFileEntry,
+  type CampaignFilesRequest,
+  type CampaignLimits,
+  type CampaignPull,
+  type CampaignSummary,
+  type CampaignTask,
+  type CampaignTool,
+  CHANGE_REVIEW_FILE,
+  type ConfirmCampaignAction,
+  type CreateCampaign,
+  campaignTaskFileSchema,
+  formatAddress,
+  type GithubWrite,
+  type LimitCampaign,
+  parseCampaignToolArgs,
+  parseValue,
+  type ReadCampaignFile,
+  type RefreshCampaign,
+  type RenameCampaign,
+  renderCampaignAnswer,
+  renderCampaignBrief,
+  renderCampaignEvent,
+  renderCampaignFile,
+  type SaveCampaignTask,
+  type VisitCampaign,
+  type WriteCampaignFile,
+} from "../../../bridge/index.js";
+import {
+  capabilityDirectory,
+  diagnosticMessage,
+  listCapabilityFiles,
+  moveCapabilityFile,
+  readCapabilityText,
+  writeCapabilityText,
+} from "../../../platform/index.js";
+import type { PluginHostPorts } from "../ports.js";
+import { AWAY_MS, newsSince } from "./brief.js";
+import { CampaignDeliveries, type CampaignDelivery } from "./delivery.js";
+import {
+  applyChanges,
+  campaignFolder,
+  campaignFolderName,
+  createTask,
+  listTasks,
+  markSteps,
+  present,
+  promptFile,
+  readTask,
+  TASK_FILE,
+  taskPath,
+  updateTask,
+} from "./files.js";
+import { readable } from "./readable.js";
+import { type CampaignRecord, campaignStore } from "./store.js";
+import { CampaignWakeups, versions } from "./wakeups.js";
+import { CampaignWatch, watched } from "./watch.js";
+
+/** The Work Owner's own campaign, as its session names it. */
+export interface CampaignToolScope {
+  project: string;
+  epoch: number;
+  campaignId: string;
+  /** The assistant that calls; absent for the Work Owner. */
+  assistantId?: string | undefined;
+}
+
+/** The campaigns' assistants, as the application holds them. */
+export interface CampaignAssistants {
+  /** Those that are not archived. */
+  list(campaignId: string): { id: string; name: string }[];
+  /** The conversations their turns are recorded under, and when the running ones began. */
+  turns(campaignId: string): { conversationIds: string[]; running: number[] };
+  /** Mail that waited for the daily limit is looked at again. */
+  limitsChanged(campaignId: string): void;
+  /** Stops them when their campaign is archived; they start again with it. */
+  archived(campaignId: string): Promise<void>;
+}
+
+/** The Work Owners' chats, as the open projects hold them. */
+export interface CampaignChats {
+  /** Stops them when their campaign is archived. */
+  archived(projectId: string, id: string): Promise<void>;
+  /** The conversations a campaign's turns are recorded under, and when its running ones began. */
+  turns(project: string, id: string): { conversationIds: string[]; running: number[] };
+  /** Mail that waited for the daily limit is looked at again. */
+  limitsChanged(project: string): void;
+  /** Sends the Work Owner an automatic message at its next free turn. */
+  notify(project: string, id: string, key: string, text: string): void;
+  /**
+   * The same for an update that may come while the project is closed: it is opened. False when the
+   * campaign has no chat to wake yet.
+   */
+  wake(projectId: string, project: string, id: string, key: string, text: string): Promise<boolean>;
+  /**
+   * Asks the Work Owner for a brief, at its next free turn and past the daily limit. False when
+   * its chat is not open. One that is already asked for is kept.
+   */
+  brief(project: string, id: string, text: string): boolean;
+  /** Whether a brief is asked for and not written yet. */
+  briefing(project: string, id: string): CampaignSummary["briefing"];
+}
+
+/** A campaign another agent can message. */
+export interface ActiveCampaign {
+  id: string;
+  /** The path of its project, and the id a request names it by. */
+  project: string;
+  projectId: string;
+  title: string;
+  /** Whether one of its agents is in a turn now. */
+  working: boolean;
+  /** Its pull requests, newest first, as Code60 last read them. */
+  pulls: Pick<CampaignPull, "number" | "title" | "base" | "state" | "updatedAt">[];
+  assistants: { id: string; name: string }[];
+}
+
+/** The start of the local day `at` is in, and of the next one. */
+function dayOf(at: string): { start: number; end: number } {
+  const start = new Date(at).setHours(0, 0, 0, 0);
+  return { start, end: new Date(start).setHours(24, 0, 0, 0) };
+}
+
+/** Pull requests are read from GitHub this often (REQ-7.1). */
+const PULLS_MS = 60_000;
+const NO_CHANGES: CampaignChanges = { files: [], tasks: [], removed: [] };
+const SEARCH_FILES = 2_000;
+const SEARCH_RESULTS = 50;
+
+/** Campaigns of every known project: records in the database, everything else in files. */
+export class HostCampaigns {
+  /** Answers given on a card and not yet sent on by the browser. */
+  private readonly answers = new Set<string>();
+  #chats: CampaignChats | undefined;
+  #assistants: CampaignAssistants | undefined;
+  private readonly watch = new CampaignWatch();
+  #delivery: CampaignDelivery | undefined;
+  private readonly deliveries: CampaignDeliveries;
+  private readonly wakeups: CampaignWakeups;
+  /** Campaigns whose trouble was reported, so that it is reported once until it is over. */
+  private readonly unreachable = new Set<string>();
+  private pullsReadAt = Number.NEGATIVE_INFINITY;
+
+  constructor(private readonly ports: PluginHostPorts) {
+    this.wakeups = new CampaignWakeups({
+      ports,
+      root: (record) => this.root(record),
+      wake: (projectId, { project, id }, key, text) =>
+        this.#chats?.wake(projectId, project, id, key, text) ?? Promise.resolve(false),
+    });
+    this.deliveries = new CampaignDeliveries({
+      ports,
+      delivery: () => {
+        if (!this.#delivery) throw new Error("This build of Code60 cannot reach GitHub.");
+        return this.#delivery;
+      },
+      current: ({ project, id }) => {
+        const record = this.record(project, id);
+        if (record.archived) throw new Error("This campaign is archived.");
+        return record;
+      },
+      branches: (record) =>
+        this.tasks(record).flatMap(({ task }) =>
+          (task.agents ?? []).map((agent) => `code60/${agent.id}`),
+        ),
+      link: (record, pull) => this.linkPull(record, pull),
+      notify: (record, key, text) =>
+        this.#chats?.notify(
+          record.project,
+          record.id,
+          key,
+          renderCampaignEvent(text, this.ownPrompt(record, CAMPAIGN_PROMPT_FILES.update)),
+        ),
+      wake: (record, text) => this.wakeups.add(record, text),
+      conversationId: ({ project, id }) => this.#chats?.turns(project, id).conversationIds[0],
+      reviewInstructions: (record) => this.ownPrompt(record, CHANGE_REVIEW_FILE),
+    });
+  }
+
+  /** The gateway provides Git, GitHub, the reviewer and the usage records once they exist. */
+  attachDelivery(delivery: CampaignDelivery): void {
+    this.#delivery = delivery;
+  }
+
+  /**
+   * A new Work Owner replaced one whose first turn failed (its provider refused it, say), so the
+   * person's request never got an answer. The new one is told, so the campaign is still set up.
+   */
+  resumeSetup(project: string, id: string): void {
+    const record = this.store().get(id);
+    if (!record || record.project !== project || record.archived) return;
+    this.#chats?.notify(
+      project,
+      id,
+      `setup:${randomUUID()}`,
+      renderCampaignEvent(
+        CAMPAIGN_SETUP_PENDING,
+        this.ownPrompt(record, CAMPAIGN_PROMPT_FILES.update),
+      ),
+    );
+  }
+
+  attachChats(chats: CampaignChats): void {
+    this.#chats = chats;
+  }
+
+  attachAssistants(assistants: CampaignAssistants): void {
+    this.#assistants = assistants;
+  }
+
+  /** The assistants a Work Owner is told of, with the address of each. */
+  assistants(id: string | undefined): { name: string; address: string }[] {
+    const list = id === undefined ? undefined : this.#assistants?.list(id);
+    return (list ?? []).map((assistant) => ({
+      name: assistant.name,
+      address: formatAddress({ type: "assistant", id: assistant.id }),
+    }));
+  }
+
+  /**
+   * The campaign's own text for one of its agents' prompts, as its file is now; undefined
+   * while the file, the folder or the database is missing, which leaves the built-in text in use.
+   */
+  ownPromptText(
+    id: string | undefined,
+    file: keyof typeof CAMPAIGN_PROMPT_FILES,
+  ): string | undefined {
+    if (id === undefined) return undefined;
+    try {
+      const record = this.store().get(id);
+      return record && this.ownPrompt(record, CAMPAIGN_PROMPT_FILES[file]);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private ownPrompt(record: CampaignRecord, path: string): string | undefined {
+    return promptFile(() => this.root(record), path);
+  }
+
+  /** What an assistant can see that changed since this schedule's last check-in (REQ-8.2). */
+  async watched(
+    scope: CampaignToolScope & { assistantId: string },
+    scheduleId: string,
+  ): Promise<string[]> {
+    const record = this.scoped(scope);
+    const heads = (await this.#delivery?.heads(record.project)) ?? new Map<string, string>();
+    const own = new Set(
+      this.tasks(record).flatMap(({ task }) => (task.agents ?? []).map(({ id }) => id)),
+    );
+    // Other campaigns' subagents work in the same project, on branches of their own.
+    const branches = new Map(
+      [...heads].filter(([name]) => {
+        const agent = /(?:^|\/)code60\/(.+)$/.exec(name)?.[1];
+        return agent === undefined || own.has(agent);
+      }),
+    );
+    this.ports.assertDatabase(scope.epoch);
+    return this.watch.look(
+      scope.assistantId,
+      scheduleId,
+      watched(versions(this.root(record)), this.deliveries.pulls(record), branches),
+    );
+  }
+
+  listAll(request: AllCampaignsRequest): CampaignSummary[] {
+    this.ports.assertDatabase(request.databaseEpoch);
+    const known = new Map(this.ports.knownProjects().map(({ id, path }) => [path, id]));
+    return this.store()
+      .all()
+      .flatMap((record) => {
+        const projectId = known.get(record.project);
+        return projectId ? [this.summary(record, projectId)] : [];
+      });
+  }
+
+  /**
+   * Looks for what wakes a Work Owner: new inbox files at every look, and its pull requests about
+   * once a minute. One campaign's trouble never keeps the others waiting.
+   */
+  async check(epoch: number): Promise<void> {
+    this.ports.assertDatabase(epoch);
+    const now = Date.parse(this.ports.now());
+    const pulls = !!this.#delivery && now - this.pullsReadAt >= PULLS_MS;
+    if (pulls) this.pullsReadAt = now;
+    const known = new Map(this.ports.knownProjects().map(({ id, path }) => [path, id]));
+    for (const record of this.store().all()) {
+      const projectId = known.get(record.project);
+      if (record.archived || !projectId) continue;
+      const steps = [
+        () => this.wakeups.checkInbox(record, epoch),
+        ...(pulls ? [() => this.deliveries.watch({ record, epoch })] : []),
+        () => this.wakeups.send(projectId, record, epoch),
+      ];
+      let failed = false;
+      for (const step of steps)
+        try {
+          this.ports.assertDatabase(epoch);
+          await step();
+        } catch (error) {
+          this.ports.assertDatabase(epoch);
+          // A missing folder is shown as the campaign's problem; the rest is tried again.
+          if (!this.unreachable.has(record.id))
+            process.emitWarning(`Could not check a campaign: ${diagnosticMessage(error)}`);
+          this.unreachable.add(record.id);
+          failed = true;
+        }
+      if (!failed) this.unreachable.delete(record.id);
+    }
+  }
+
+  /** What others changed in the workspace, for the Work Owner's turn number `turn` (REQ-7.4). */
+  changes(id: string | undefined, turn: number): CampaignChanges {
+    if (id === undefined) return NO_CHANGES;
+    try {
+      const record = this.store().get(id);
+      return record ? this.wakeups.changes(record, turn) : NO_CHANGES;
+    } catch {
+      // Without its folder or database there is nothing to compare, and its tools say why.
+      return NO_CHANGES;
+    }
+  }
+
+  /** The campaigns that are not archived, in the projects this database knows. */
+  active(): ActiveCampaign[] {
+    const known = new Map(this.ports.knownProjects().map(({ id, path }) => [path, id]));
+    return this.store()
+      .all()
+      .flatMap((record) => {
+        const { id, project, title, archived } = record;
+        const projectId = known.get(project);
+        if (archived || !projectId) return [];
+        const working = this.turns(record).running.length > 0;
+        const assistants = this.#assistants?.list(id) ?? [];
+        const pulls = this.deliveries.pulls(record);
+        return [{ id, project, projectId, title, working, pulls, assistants }];
+      });
+  }
+
+  create(request: CreateCampaign): Promise<CampaignSummary> {
+    return this.write(request, (project, at) => {
+      const store = this.store();
+      const existing = store.get(request.id);
+      if (existing) {
+        if (existing.project !== project) throw new Error("This campaign is in another project.");
+        return this.summary(existing, request.projectId);
+      }
+      const record: CampaignRecord = {
+        id: request.id,
+        project,
+        title: request.title,
+        folder: campaignFolderName(request.title, request.id),
+        archived: false,
+        limits: request.limits ?? store.defaults(),
+        createdAt: at,
+        updatedAt: at,
+      };
+      const storage = this.ports.storage();
+      storage.transaction(() => {
+        const root = campaignFolder(storage, record, true);
+        for (const folder of ["inbox", "inbox/handled", "tasks", CAMPAIGN_PROMPT_FOLDER])
+          capabilityDirectory(root, folder, true, storage.onRollback);
+        // The project's own starting files, when it keeps any beside its campaign folders.
+        const template = (path: string) =>
+          promptFile(dirname(root), `${CAMPAIGN_TEMPLATE_FOLDER}/${path}`)?.trim();
+        const seed = (path: string, text: string) =>
+          writeCapabilityText(root, path, `${text.trimEnd()}\n`, null, storage.onRollback);
+        seed(
+          CAMPAIGN_FILE,
+          renderCampaignFile(request.title, template(CAMPAIGN_FILE), request.request),
+        );
+        for (const [path, builtIn] of Object.entries(CAMPAIGN_PROMPT_SEEDS))
+          seed(path, template(path) || builtIn);
+        // Only a project that keeps its own contract starts a campaign with one.
+        const contract = template(CAMPAIGN_PROMPT_FILES.contract);
+        if (contract) seed(CAMPAIGN_PROMPT_FILES.contract, contract);
+        store.insert(record);
+        this.wakeups.record(record);
+      });
+      return this.summary(record, request.projectId);
+    });
+  }
+
+  rename(request: RenameCampaign): Promise<CampaignSummary> {
+    return this.write(request, (project, at) => {
+      this.record(project, request.id);
+      this.store().rename(request.id, request.title, at);
+      return this.summary(this.record(project, request.id), request.projectId);
+    });
+  }
+
+  async archive(request: ArchiveCampaign): Promise<CampaignSummary> {
+    const summary = await this.write(request, (project, at) => {
+      this.record(project, request.id);
+      this.store().archive(request.id, request.archived, at);
+      return this.summary(this.record(project, request.id), request.projectId);
+    });
+    // After the write: closing the chat takes the queue the write held.
+    if (request.archived) {
+      const stopped = await Promise.allSettled([
+        this.#chats?.archived(request.projectId, request.id),
+        this.#assistants?.archived(request.id),
+      ]);
+      for (const result of stopped) if (result.status === "rejected") throw result.reason;
+    }
+    return summary;
+  }
+
+  /** The limits a new campaign starts with. */
+  defaults(request: AllCampaignsRequest): CampaignLimits {
+    this.ports.assertDatabase(request.databaseEpoch);
+    return this.store().defaults();
+  }
+
+  /** Only the page reaches this: no agent tool changes a limit (REQ-9.4). */
+  async setLimits(request: LimitCampaign): Promise<CampaignSummary> {
+    const summary = await this.write(request, (project, at) => {
+      this.record(project, request.id);
+      const store = this.store();
+      this.ports.storage().transaction(() => {
+        store.setLimits(request.id, request.limits, at);
+        if (request.asDefault) store.setDefaults(request.limits);
+      });
+      return this.summary(this.record(project, request.id), request.projectId);
+    });
+    this.#chats?.limitsChanged(this.ports.project(request));
+    this.#assistants?.limitsChanged(request.id);
+    return summary;
+  }
+
+  /** Reads the campaign's pull requests from GitHub again. */
+  async refresh(request: RefreshCampaign): Promise<null> {
+    const record = this.read(request);
+    if (!record.archived) await this.deliveries.refresh({ record, epoch: request.databaseEpoch });
+    return null;
+  }
+
+  /**
+   * The person is in the campaign now. After hours away, when something changed meanwhile, its
+   * Work Owner is asked for a brief (REQ-6.1); with nothing new no turn starts (REQ-6.4).
+   */
+  async visit(request: VisitCampaign): Promise<null> {
+    const record = this.read(request);
+    const at = this.ports.now();
+    const { visitedAt, brief, archived } = record;
+    if (visitedAt && !archived && Date.parse(at) - Date.parse(visitedAt) >= AWAY_MS) {
+      // What the last brief told is not new, also when it was written after the person left.
+      const since = brief && brief.at > visitedAt ? brief.at : visitedAt;
+      const { changed, data } = await this.news(record, request.databaseEpoch, since);
+      // Without an open chat nobody was asked, so the next visit still finds the person back.
+      if (changed && !this.askBrief(record, data)) return null;
+    }
+    await this.ports.write(request.databaseEpoch, async () => {
+      this.store().visited(request.id, at);
+    });
+    return null;
+  }
+
+  /** Catch Me Up: a new brief on what changed since the last one (REQ-6.3). */
+  async brief(request: BriefCampaign): Promise<null> {
+    const record = this.read(request);
+    if (record.archived) throw new Error("This campaign is archived.");
+    const since = record.brief?.at ?? record.createdAt;
+    const { data } = await this.news(record, request.databaseEpoch, since);
+    if (!this.askBrief(record, data))
+      throw new Error("The Work Owner's chat is not open. Open the campaign and try again.");
+    return null;
+  }
+
+  /** The Work Owner wrote the brief it was asked for. */
+  briefed(id: string, epoch: number, text: string): Promise<void> {
+    return this.ports.write(epoch, async () => {
+      this.store().saveBrief(id, text.slice(0, CAMPAIGN_LIMITS.brief), this.ports.now());
+      this.ports.changed();
+    });
+  }
+
+  private askBrief({ project, id }: CampaignRecord, data: unknown): boolean {
+    const own = this.ownPromptText(id, "brief");
+    const asked = this.#chats?.brief(project, id, renderCampaignBrief(data, own)) ?? false;
+    if (asked) this.ports.changed();
+    return asked;
+  }
+
+  private async news(record: CampaignRecord, epoch: number, since: string) {
+    try {
+      await this.deliveries.refresh({ record, epoch });
+    } catch {
+      // Offline or signed out: the brief goes by what was read last.
+    }
+    const now = this.ports.now();
+    const files: CampaignFileEntry[] = [];
+    try {
+      for (const file of this.walk(this.root(record))) {
+        if (files.length >= SEARCH_FILES) break;
+        if (!file.path.startsWith("tasks/")) files.push(file);
+      }
+    } catch {
+      // A missing workspace is shown as the campaign's problem.
+    }
+    return newsSince(
+      {
+        files,
+        tasks: this.tasks(record),
+        pulls: this.deliveries.pulls(record),
+        actions: this.deliveries.recent(record, 200),
+        questions: this.store().waiting(record.id),
+        confirmations: this.deliveries.confirmations(record),
+        agentMs: this.spent(record, Date.parse(since)),
+      },
+      since,
+      now,
+    );
+  }
+
+  async confirm(request: ConfirmCampaignAction): Promise<{ message: string }> {
+    const record = this.read(request);
+    const message = await this.deliveries.confirm(
+      { record, epoch: request.databaseEpoch },
+      request.actionId,
+      request.confirmed,
+    );
+    this.answers.add(message);
+    return { message };
+  }
+
+  files(request: CampaignFilesRequest): CampaignFileEntry[] {
+    return this.entries(this.root(this.read(request)), request.path);
+  }
+
+  readFile(request: ReadCampaignFile): CampaignFile {
+    return this.file(this.root(this.read(request)), request.path);
+  }
+
+  writeFile(request: WriteCampaignFile): Promise<CampaignFile> {
+    return this.write(request, (project, at) => {
+      const record = this.record(project, request.id);
+      const saved = this.saveFile(record, request.path, request.text, request.expected, at);
+      // After the file is written: the person's own change is not news to them.
+      this.store().visited(record.id, this.ports.now());
+      return saved;
+    });
+  }
+
+  saveTask(request: SaveCampaignTask): Promise<CampaignTask> {
+    return this.write(request, (project, at) => {
+      const record = this.record(project, request.id);
+      const root = this.root(record);
+      const { taskId, expected, changes } = request;
+      const saved =
+        taskId !== undefined && expected !== undefined
+          ? updateTask(root, taskId, expected, applyChanges(changes))
+          : createTask(root, { ...changes, title: changes.title ?? "" }, project);
+      this.store().touch(record.id, at);
+      this.store().visited(record.id, this.ports.now());
+      return saved;
+    });
+  }
+
+  answer(request: AnswerCampaign): Promise<{ message: string }> {
+    return this.write(request, (project, at) => {
+      const record = this.record(project, request.id);
+      const store = this.store();
+      const question = store.waiting(record.id).find((entry) => entry.id === request.questionId);
+      if (!question || !store.answer(record.id, question.id, request.answer, at))
+        throw new Error("This question was already answered or withdrawn.");
+      store.touch(record.id, at);
+      let note = request.note ?? "";
+      if (question.path && question.digest && request.answer === "approve") {
+        const now = this.digest(this.root(record), question.path);
+        if (now !== question.digest)
+          note = `${note}\n\nThe file changed after it was shown to me. I approved the version that was shown.`;
+      }
+      const message = renderCampaignAnswer(request.answer, question, note);
+      this.answers.add(message);
+      return { message };
+    });
+  }
+
+  /**
+   * The person's message, sent at `at`, reached a Work Owner. Runs inside the chat's own queued
+   * action. An answer given on a card is about that card's file only.
+   */
+  replied(id: string, text: string, at: string): void {
+    const now = this.ports.now();
+    if (!this.answers.delete(text)) this.store().replied(id, at, now);
+    this.store().visited(id, now);
+  }
+
+  /** Whether a chat may be started or kept as this campaign's Work Owner. */
+  owns(project: string, id: string): boolean {
+    const record = this.store().get(id);
+    return record?.project === project && !record.archived;
+  }
+
+  /** Adds a subagent to the task it was started for. The link is Code60's, not the agent's. */
+  async linkAgent(
+    scope: CampaignToolScope,
+    taskId: string,
+    agent: { id: string; label?: string | undefined },
+  ): Promise<void> {
+    await this.toolWrite(scope, (record) => {
+      const root = this.root(record);
+      const { digest } = readTask(root, taskId);
+      this.wakeups.keep(record, taskPath(taskId), () =>
+        updateTask(root, taskId, digest, (task) =>
+          parseValue(campaignTaskFileSchema, {
+            ...task,
+            agents: [
+              ...(task.agents ?? []).filter((entry) => entry.id !== agent.id),
+              { id: agent.id, ...(agent.label ? { label: agent.label } : {}) },
+            ],
+          }),
+        ),
+      );
+      if (scope.assistantId !== undefined) this.own(record, scope, taskPath(taskId));
+    });
+  }
+
+  /**
+   * When the campaign's next automatic turn may start: undefined for now, else the time its
+   * daily limit starts again (REQ-9.3).
+   */
+  heldUntil(id: string | undefined): number | undefined {
+    if (id === undefined) return undefined;
+    let record: CampaignRecord | undefined;
+    try {
+      record = this.store().get(id);
+    } catch {
+      // Without its database the campaign has no limit to read, and its tools refuse anyway.
+      return undefined;
+    }
+    const limit = record?.limits.dailyMinutes;
+    if (!record || limit === null || limit === undefined) return undefined;
+    return this.spent(record) >= limit * 60_000 ? dayOf(this.ports.now()).end : undefined;
+  }
+
+  /** Throws when the campaign may start no further agent turns today. */
+  requireTime(scope: CampaignToolScope): void {
+    if (this.heldUntil(this.scoped(scope).id) !== undefined)
+      throw new Error(
+        "This campaign has used its agent time for today. Code60 starts no further turns until tomorrow, unless the person raises the limit. Tell them if work is waiting.",
+      );
+  }
+
+  /** A change asked for with a general GitHub tool; undefined when the chat should ask itself. */
+  github(write: GithubWrite, scope: CampaignToolScope): Promise<unknown | undefined> {
+    return this.deliveries.write(this.deliveryScope(scope), write);
+  }
+
+  /** Throws when a dispatch names a task this campaign does not have. */
+  requireTask(scope: CampaignToolScope, taskId: string): void {
+    this.ports.assertDatabase(scope.epoch);
+    readTask(this.root(this.record(scope.project, scope.campaignId)), taskId);
+  }
+
+  async tool(
+    name: CampaignTool,
+    args: unknown,
+    scope: CampaignToolScope,
+    caller?: AbortSignal,
+  ): Promise<unknown> {
+    if (name === "code60_tasks") return this.taskTool(args, scope);
+    if (name === "code60_workspace") return this.workspaceTool(args, scope);
+    if (name === "code60_deliver") {
+      const parsed = parseCampaignToolArgs("code60_deliver", args);
+      if (parsed.action === "open" && parsed.task) this.requireTask(scope, parsed.task);
+      return this.deliveries.deliver({ ...this.deliveryScope(scope), caller }, parsed);
+    }
+    if (name === "code60_review") {
+      const parsed = parseCampaignToolArgs("code60_review", args);
+      this.requireTime(scope);
+      return this.deliveries.review(this.deliveryScope(scope), parsed);
+    }
+    const { question, path } = parseCampaignToolArgs("code60_ask_person", args);
+    return this.toolWrite(scope, (record, at) => {
+      const file = path === undefined ? undefined : this.file(this.root(record), path);
+      const store = this.store();
+      const id = randomUUID();
+      this.ports.storage().transaction(() => {
+        if (path !== undefined) store.withdraw(record.id, path);
+        store.ask(record.id, {
+          id,
+          question,
+          ...(file ? { path: file.path, digest: file.digest, text: file.text } : {}),
+          askedAt: at,
+        });
+      });
+      return {
+        shown: true,
+        questionId: id,
+        note: "The person sees this in the chat. Their answer arrives as their next message.",
+      };
+    });
+  }
+
+  private async taskTool(value: unknown, scope: CampaignToolScope): Promise<unknown> {
+    const args = parseCampaignToolArgs("code60_tasks", value);
+    if (args.action === "list" || args.action === "read") {
+      const root = this.root(this.scoped(scope));
+      return args.action === "read" ? readTask(root, args.id) : listTasks(root);
+    }
+    return this.toolWrite(scope, (record) => {
+      const root = this.root(record);
+      if (args.action === "note" || args.action === "mark") {
+        // Neither needs a read first: each changes one part of the task as it is now.
+        const { digest } = readTask(root, args.id);
+        const change = () =>
+          updateTask(
+            root,
+            args.id,
+            digest,
+            args.action === "mark"
+              ? markSteps(args.steps, args.done ?? true)
+              : (task) =>
+                  applyChanges({ notes: [task.notes, args.note].filter(Boolean).join("\n\n") })(
+                    task,
+                  ),
+          );
+        if (scope.assistantId === undefined)
+          return this.wakeups.keep(record, taskPath(args.id), change);
+        const changed = change();
+        this.own(record, scope, taskPath(args.id));
+        return changed;
+      }
+      const saved =
+        args.action === "create"
+          ? createTask(root, args.task, record.project)
+          : updateTask(root, args.id, args.expected, applyChanges(args.changes));
+      this.own(record, scope, taskPath(saved.task.id));
+      return saved;
+    });
+  }
+
+  private async workspaceTool(value: unknown, scope: CampaignToolScope): Promise<unknown> {
+    const args = parseCampaignToolArgs("code60_workspace", value);
+    if (args.action === "list")
+      return { entries: this.entries(this.root(this.scoped(scope)), args.path ?? "") };
+    if (args.action === "search") return this.search(this.root(this.scoped(scope)), args.query);
+    if (args.action === "read") {
+      const record = this.scoped(scope);
+      const file = this.file(this.root(record), args.path);
+      const approved = this.store().approved(record.id, args.path);
+      return {
+        ...file,
+        ...(approved
+          ? approved.digest === file.digest
+            ? { approved: true }
+            : { approved: false, approvedVersion: approved.text }
+          : {}),
+      };
+    }
+    return this.toolWrite(scope, (record, at) => {
+      if (args.action === "name") {
+        this.store().rename(record.id, args.title, at);
+        return { title: args.title };
+      }
+      if (args.action === "handled") return this.wakeups.handled(record, args.paths);
+      if (args.action === "write") {
+        const saved = this.saveFile(record, args.path, args.text, args.expected, at);
+        this.own(record, scope, args.path);
+        return saved;
+      }
+      for (const path of [args.path, args.to]) this.assertNotTask(path);
+      const root = this.root(record);
+      const parent = args.to.split("/").slice(0, -1).join("/");
+      if (parent) capabilityDirectory(root, parent, true);
+      moveCapabilityFile(root, args.path, root, args.to, args.expected);
+      this.own(record, scope, args.path, args.to);
+      return { path: args.to };
+    });
+  }
+
+  private search(root: string, query: string) {
+    const needle = query.toLowerCase();
+    const results: { path: string; excerpt?: string }[] = [];
+    let read = 0;
+    let more = false;
+    for (const { path } of this.walk(root)) {
+      if (results.length >= SEARCH_RESULTS || read >= SEARCH_FILES) {
+        more = true;
+        break;
+      }
+      read++;
+      let excerpt: string | undefined;
+      try {
+        const text = readCapabilityText(root, path)?.text ?? "";
+        const at = text.toLowerCase().indexOf(needle);
+        if (at >= 0) excerpt = text.slice(Math.max(0, at - 80), at + needle.length + 120);
+      } catch {
+        // Large and binary files can still be found by name.
+      }
+      if (excerpt !== undefined) results.push({ path, excerpt });
+      else if (path.toLowerCase().includes(needle)) results.push({ path });
+    }
+    return { results, more };
+  }
+
+  /** Every file in the workspace, folder by folder. */
+  private *walk(root: string, folder = ""): Generator<CampaignFileEntry> {
+    for (const entry of this.entries(root, folder))
+      if (entry.directory) yield* this.walk(root, entry.path);
+      else yield entry;
+  }
+
+  private saveFile(
+    record: CampaignRecord,
+    path: string,
+    text: string,
+    expected: string | null,
+    at: string,
+  ): CampaignFile {
+    this.assertNotTask(path);
+    readable(text);
+    const root = this.root(record);
+    const parent = path.split("/").slice(0, -1).join("/");
+    if (parent) capabilityDirectory(root, parent, true);
+    writeCapabilityText(root, path, text, expected);
+    this.store().touch(record.id, at);
+    return this.file(root, path);
+  }
+
+  private assertNotTask(path: string) {
+    if (TASK_FILE.test(path)) throw new Error("Change a task as a task, not as a file.");
+  }
+
+  private entries(root: string, folder: string): CampaignFileEntry[] {
+    return present("The folder was moved or deleted.", () => listCapabilityFiles(root, folder))
+      .map(({ path, directory, modified }) => ({ path, directory, modified }))
+      .sort((a, b) =>
+        a.directory === b.directory ? (a.path < b.path ? -1 : 1) : a.directory ? -1 : 1,
+      );
+  }
+
+  private file(root: string, path: string): CampaignFile {
+    const missing = "The file was moved or deleted.";
+    const file = present(missing, () => readCapabilityText(root, path));
+    if (!file) throw new Error(missing);
+    return { path, ...file };
+  }
+
+  private digest(root: string, path: string): string | undefined {
+    try {
+      return readCapabilityText(root, path)?.digest;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private summary(record: CampaignRecord, projectId: string): CampaignSummary {
+    const { id, title, archived, limits, createdAt, updatedAt, brief } = record;
+    const base = {
+      ...{ id, projectId, title, archived, createdAt, updatedAt, limits },
+      ...(brief ? { brief } : {}),
+      briefing: archived ? null : (this.#chats?.briefing(record.project, id) ?? null),
+      reviewing: this.deliveries.underReview(record),
+      ...(limits.dailyMinutes === null
+        ? {}
+        : { minutesToday: Math.floor(this.spent(record) / 60_000) }),
+      confirmations: this.deliveries.confirmations(record),
+      pullRequests: this.deliveries.pulls(record),
+    };
+    const questions = this.store()
+      .waiting(id)
+      .map(({ text: _text, ...question }) => question);
+    try {
+      return { ...base, ...listTasks(this.root(record)), questions };
+    } catch (error) {
+      return { ...base, tasks: [], unreadable: [], questions, problem: diagnosticMessage(error) };
+    }
+  }
+
+  /** Milliseconds of agent turns since `start`, today's if absent: ended, running, and reviews. */
+  private spent(record: CampaignRecord, since?: number): number {
+    const at = this.ports.now();
+    const now = Date.parse(at);
+    const start = since ?? dayOf(at).start;
+    const turns = this.turns(record);
+    const running = turns.running.reduce((sum, from) => sum + now - Math.max(start, from), 0);
+    return (
+      (this.#delivery?.turnTime(turns.conversationIds, start) ?? 0) +
+      running +
+      this.deliveries.reviewing(record, start, now)
+    );
+  }
+
+  /** The turns of everyone in it: the Work Owner, its assistants and their subagents (REQ-9.4). */
+  private turns({ project, id }: CampaignRecord) {
+    const all = [this.#chats?.turns(project, id), this.#assistants?.turns(id)];
+    return {
+      conversationIds: all.flatMap((turns) => turns?.conversationIds ?? []),
+      running: all.flatMap((turns) => turns?.running ?? []),
+    };
+  }
+
+  /**
+   * An agent changed these files with its tools. The Work Owner is told of what an assistant
+   * changed, as of any change that is not its own.
+   */
+  private own(record: CampaignRecord, scope: CampaignToolScope, ...paths: string[]): void {
+    const { assistantId } = scope;
+    if (assistantId === undefined) this.wakeups.own(record, ...paths);
+    else
+      for (const path of paths)
+        this.watch.own(assistantId, path, this.wakeups.version(record, path));
+  }
+
+  private tasks(record: CampaignRecord): CampaignTask[] {
+    try {
+      return listTasks(this.root(record)).tasks;
+    } catch {
+      return [];
+    }
+  }
+
+  private linkPull(
+    record: CampaignRecord,
+    pull: { repository: string; number: number; branch: string; taskId?: string | undefined },
+  ): string | undefined {
+    const tasks = this.tasks(record);
+    const saved =
+      tasks.find(({ task }) => task.id === pull.taskId) ??
+      tasks.find(({ task }) => task.agents?.some(({ id }) => `code60/${id}` === pull.branch));
+    if (!saved) return undefined;
+    const { task, digest } = saved;
+    const { repository, number } = pull;
+    const links = task.pullRequests ?? [];
+    if (!links.some((link) => link.repository === repository && link.number === number))
+      this.wakeups.keep(record, taskPath(task.id), () =>
+        updateTask(this.root(record), task.id, digest, (current) =>
+          parseValue(campaignTaskFileSchema, {
+            ...current,
+            pullRequests: [...links, { repository, number }],
+          }),
+        ),
+      );
+    return task.id;
+  }
+
+  private store() {
+    return campaignStore(this.ports.storage());
+  }
+
+  private root(record: CampaignRecord): string {
+    return campaignFolder(this.ports.storage(), record);
+  }
+
+  private record(project: string, id: string): CampaignRecord {
+    const record = this.store().get(id);
+    if (record?.project !== project)
+      throw new Error("This campaign is unavailable in this project.");
+    return record;
+  }
+
+  private read(request: { projectId: string; databaseEpoch: number; id: string }) {
+    this.ports.assertDatabase(request.databaseEpoch);
+    return this.record(this.ports.project(request), request.id);
+  }
+
+  private scoped(scope: CampaignToolScope): CampaignRecord {
+    this.ports.assertDatabase(scope.epoch);
+    return this.record(scope.project, scope.campaignId);
+  }
+
+  private deliveryScope(scope: CampaignToolScope) {
+    const record = this.scoped(scope);
+    if (record.archived) throw new Error("This campaign is archived.");
+    return { record, epoch: scope.epoch };
+  }
+
+  private write<T>(
+    request: { projectId: string; databaseEpoch: number },
+    operation: (project: string, at: string) => T,
+  ): Promise<T> {
+    return this.ports.write(request.databaseEpoch, async () => {
+      const result = operation(this.ports.project(request), this.ports.now());
+      this.ports.changed();
+      return result;
+    });
+  }
+
+  private toolWrite<T>(
+    scope: CampaignToolScope,
+    operation: (record: CampaignRecord, at: string) => T,
+  ): Promise<T> {
+    return this.ports.write(scope.epoch, async () => {
+      const record = this.scoped(scope);
+      if (record.archived) throw new Error("This campaign is archived.");
+      const at = this.ports.now();
+      const result = operation(record, at);
+      this.store().touch(record.id, at);
+      this.ports.changed();
+      return result;
+    });
+  }
+}

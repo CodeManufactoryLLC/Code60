@@ -20,8 +20,8 @@ export const customAgentSchema = z.strictObject({
   revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   ...fields,
   archived: z.boolean(),
-  /** The workstream it belongs to; absent for one that works across projects. */
-  workstream: z.string().uuid().optional(),
+  /** The campaign it belongs to; absent for one that works across projects. */
+  campaign: z.string().uuid().optional(),
 });
 /** What a new assistant looks after, and how often it checks (REQ-8.1). */
 const goalSchema = z.strictObject({
@@ -31,7 +31,7 @@ const goalSchema = z.strictObject({
     .int()
     .min(SCHEDULE_LIMITS.minGoalEveryMinutes)
     .max(SCHEDULE_LIMITS.maxEveryMinutes),
-  /** Skip a check-in when nothing in the workstream or its project changed (REQ-8.2). */
+  /** Skip a check-in when nothing in the campaign or its project changed (REQ-8.2). */
   onlyIfChanged: z.boolean(),
   /** Check once as soon as it is made, before the first interval has passed. */
   runNow: z.boolean().optional(),
@@ -42,7 +42,7 @@ const requestSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("create"),
     ...fields,
-    workstream: customAgentSchema.shape.workstream,
+    campaign: customAgentSchema.shape.campaign,
     goal: goalSchema.optional(),
   }),
   z.strictObject({ type: z.literal("edit"), ...identity, ...fields }),

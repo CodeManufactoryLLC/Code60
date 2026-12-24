@@ -872,7 +872,7 @@ describe("GithubService writes", () => {
     expect(reads()).toHaveLength(2);
   });
 
-  describe("a workstream's pull requests", () => {
+  describe("a campaign's pull requests", () => {
     const HEAD = "0123456789abcdef0123456789abcdef01234567";
     const pull = { head: "code60/claude-1", base: "main", title: "Refunds", body: "Why" };
     const changes = (github: ReturnType<typeof fakeGithub>) =>

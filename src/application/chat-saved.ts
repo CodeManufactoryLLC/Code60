@@ -22,7 +22,7 @@ export function savedChatOf(session: ChatSession, identity: Identity): SavedChat
       ? { retiredWorkers: [...session.retiredWorkers].slice(-10_000) }
       : {}),
     ...(session.integration ? { integration: session.integration } : {}),
-    ...(session.workstream ? { workstream: session.workstream } : {}),
+    ...(session.campaign ? { campaign: session.campaign } : {}),
     ...(session.handle ? { handle: session.handle } : {}),
     ...(session.directNotes.length ? { directNotes: session.directNotes } : {}),
     ...(queue.length ? { queue } : {}),
@@ -66,7 +66,7 @@ export function takeSavedChat(session: ChatSession, saved: SavedChat): void {
   session.tasks = saved.tasks.map(({ tactic: _tactic, cleared: _cleared, ...task }) => task);
   for (const id of saved.retiredWorkers ?? []) session.retiredWorkers.add(id);
   session.taskId = saved.taskId;
-  session.workstream = saved.workstream;
+  session.campaign = saved.campaign;
   session.handle = saved.handle;
   session.directNotes = saved.directNotes ?? [];
   session.integration = saved.integration;

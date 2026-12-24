@@ -15,25 +15,25 @@ export const isMessageKind = (value: unknown): value is MessageKind =>
   (MESSAGE_KINDS as readonly unknown[]).includes(value);
 
 /**
- * The address of one conversation: `relay` for the built-in Relay, `workstream:<id>` for the Work
- * Owner of that workstream, and `assistant:<id>` for an assistant in a workstream. Parsed, never
+ * The address of one conversation: `relay` for the built-in Relay, `campaign:<id>` for the Work
+ * Owner of that campaign, and `assistant:<id>` for an assistant in a campaign. Parsed, never
  * free text.
  */
 export type AgentAddress =
-  { type: "relay" } | { type: "workstream"; id: string } | { type: "assistant"; id: string };
+  { type: "relay" } | { type: "campaign"; id: string } | { type: "assistant"; id: string };
 export type AddressType = AgentAddress["type"];
 
 export const ADDRESS_TYPES = [
   "relay",
-  "workstream",
+  "campaign",
   "assistant",
 ] as const satisfies readonly AddressType[];
 
 /** The address forms, as an error or a tool description names them. */
-export const ADDRESS_FORMS = "relay, workstream:<id> or assistant:<id>";
+export const ADDRESS_FORMS = "relay, campaign:<id> or assistant:<id>";
 
 const ID_ADDRESS =
-  /^(workstream|assistant):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+  /^(campaign|assistant):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
 /** Parses an address. Throws an error that names the bad form. */
 export function parseAddress(value: string): AgentAddress {
@@ -41,8 +41,8 @@ export function parseAddress(value: string): AgentAddress {
   const text = value.trim();
   if (text === "relay") return { type: "relay" };
   const [, type, id] = ID_ADDRESS.exec(text) ?? [];
-  if (id) return { type: type === "assistant" ? "assistant" : "workstream", id: id.toLowerCase() };
-  const prefix = ["workstream", "assistant"].find((kind) => text.startsWith(`${kind}:`));
+  if (id) return { type: type === "assistant" ? "assistant" : "campaign", id: id.toLowerCase() };
+  const prefix = ["campaign", "assistant"].find((kind) => text.startsWith(`${kind}:`));
   if (prefix)
     throw new Error(
       `Unknown address ${JSON.stringify(text.slice(0, 80))}: ${prefix}: is followed by the ${prefix}'s id (a UUID)`,
@@ -64,19 +64,19 @@ export interface AgentRoute {
  * Relay and Work Owners can contact one another directly. The host stamps the sender and resolves
  * the recipient.
  *
- * An assistant in a workstream and its own Work Owner message one another; which workstream an
+ * An assistant in a campaign and its own Work Owner message one another; which campaign an
  * assistant is in, the host checks. A conversation with no address (a project chat that is not a
- * Work Owner, a Custom Assistant outside workstreams) can send nothing.
+ * Work Owner, a Custom Assistant outside campaigns) can send nothing.
  *
  * Reply is not a row: any conversation may reply to a message it was sent, addressed to that
  * message's sender (`replyAllowed`).
  */
 export const AGENT_ROUTES: readonly AgentRoute[] = [
-  { from: "relay", to: "workstream", kinds: MESSAGE_KINDS },
-  { from: "workstream", to: "relay", kinds: MESSAGE_KINDS },
-  { from: "workstream", to: "workstream", kinds: MESSAGE_KINDS },
-  { from: "assistant", to: "workstream", kinds: MESSAGE_KINDS },
-  { from: "workstream", to: "assistant", kinds: MESSAGE_KINDS },
+  { from: "relay", to: "campaign", kinds: MESSAGE_KINDS },
+  { from: "campaign", to: "relay", kinds: MESSAGE_KINDS },
+  { from: "campaign", to: "campaign", kinds: MESSAGE_KINDS },
+  { from: "assistant", to: "campaign", kinds: MESSAGE_KINDS },
+  { from: "campaign", to: "assistant", kinds: MESSAGE_KINDS },
 ];
 
 /** Whether the route table lets `from` send a message of `kind` to `to`. */

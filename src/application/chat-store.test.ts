@@ -64,6 +64,16 @@ it("roundtrips private records with frozen tasks and reads what tactic-era chats
   expect(await store.directory(record.directoryId)).toBe(join(root, record.directoryId));
   await expect(store.directory("../other")).rejects.toThrow();
 });
+it("loads the chat of an unreleased workstream as a campaign's", async () => {
+  const { root, record, store, file } = await setup();
+  await store.save(record);
+  const id = randomUUID();
+  await writeFile(file, JSON.stringify({ ...record, workstream: { id } }));
+  expect(await new ChatStore(root).load()).toEqual({
+    chats: [{ ...record, campaign: { id } }],
+    errors: [],
+  });
+});
 it("reports malformed, oversized, and wrong-identity records without deleting them", async () => {
   const { record, store, file } = await setup();
   await store.save(record);

@@ -1,6 +1,6 @@
 # Code60
 
-Code60 is a local browser application for orchestrating coding agents in parallel with Git worktrees, workstreams, reviews, local offline embeddings, scheduled jobs, and MCP server management.
+Code60 is a local browser application for orchestrating coding agents in parallel with Git worktrees, campaigns, reviews, local offline embeddings, scheduled jobs, and MCP server management.
 
 - Source repository: https://github.com/CodeManufactoryLLC/code60
 - License: Apache-2.0

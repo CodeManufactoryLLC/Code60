@@ -8,7 +8,7 @@ summary: Executable runtime processes, sidecars, helpers, and persistent data st
 updated: 2026-12-22
 code_refs:
   - architecture/structurizr/model/containers.dsl
-  - src/application/plugins/workstreams/files.ts
+  - src/application/plugins/campaigns/files.ts
   - src/gateway/main.ts
   - src/management/cli.ts
 related:
@@ -44,7 +44,7 @@ Structurizr view: `code60-containers` ([containers.dsl](../../../architecture/st
 
 | Store | Primary paths | Format & retention |
 | --- | --- | --- |
-| **Project DB & Sidecar** | User `.sqlite` or `$XDG_DATA_HOME/code60/databases/default.sqlite` + `.code60_workspace/` | SQLite `SCHEMA = 8` (projects, configs, prompts, commands), plugin tables for workstreams and messages between agents, JSON chats, reviews and checkpoints. Each workstream's tasks and files are ordinary files under `Workstreams/`. Search and worker reads use the current files independently of Memory. |
+| **Project DB & Sidecar** | User `.sqlite` or `$XDG_DATA_HOME/code60/databases/default.sqlite` + `.code60_workspace/` | SQLite `SCHEMA = 8` (projects, configs, prompts, commands), plugin tables for campaigns and messages between agents, JSON chats, reviews and checkpoints. Each campaign's tasks and files are ordinary files under `Campaigns/`. Search and worker reads use the current files independently of Memory. |
 | **Memory Database** | `$XDG_STATE_HOME/code60/memory/memory.sqlite` | SQLite `user_version = 2` (FTS5 + 768-dim vector blobs). |
 | **Operational Stores** | `$XDG_STATE_HOME/code60/{usage/usage.sqlite,mailbox.sqlite,automations/state.json,relay/state.json,debugger/state.json,custom-agents/}` | SQLite (`usage.sqlite` 90d / 500k turns, `mailbox.sqlite`) and private CAS JSON. |
 | **Run Records & Logs** | `<gitCommonDir>/code60/runs/<id>/` (or `$XDG_STATE_HOME/code60/dirs/<key>/runs/`) & `$XDG_STATE_HOME/code60/logs/` | Private `0700`/`0600` `run.json` + `events.jsonl` (unexpired) and typed diagnostic JSONL (7d / 20 MiB cap). |

@@ -218,7 +218,7 @@ function harness(now: () => Date = () => new Date()) {
 describe.skipIf(!sqliteAvailable())("project chats as mail receivers", () => {
   it("gives a Work Owner its feedback alone first, then everything that reports in one turn", async () => {
     const h = harness();
-    h.chat.workstream = { id: randomUUID() };
+    h.chat.campaign = { id: randomUUID() };
     h.busy();
     const feedback = postAutomatic(
       "review.feedback",
@@ -389,10 +389,10 @@ describe.skipIf(!sqliteAvailable())("project chats as mail receivers", () => {
   it("sends a Work Owner only its new mail after a turn was cut short", async () => {
     let now = Date.parse("2026-12-22T20:00:00Z");
     const h = harness(() => new Date(now));
-    h.chat.workstream = { id: randomUUID() };
+    h.chat.campaign = { id: randomUUID() };
     h.busy();
     const event = (id: string) =>
-      postAutomatic("workstream.event", CHAT, { text: id, key: `workstream:${id}` }, h.mailbox);
+      postAutomatic("campaign.event", CHAT, { text: id, key: `campaign:${id}` }, h.mailbox);
     const first = event("Review one");
     h.endTurn();
     await vi.waitFor(() => expect(h.log).toHaveLength(1));
@@ -462,7 +462,7 @@ describe.skipIf(!sqliteAvailable())("project chats as mail receivers", () => {
 
   it("reaches a Work Owner by its chat alone, and a chat that never started by nothing", () => {
     const h = harness();
-    h.chat.workstream = { id: randomUUID() };
+    h.chat.campaign = { id: randomUUID() };
     expect(chatMailAddresses(h.chat)).toEqual([CHAT]);
     expect(chatMailAddresses(h.coordinator.create())).toEqual([]);
     const closed = vi.spyOn(h.mailbox, "closed");

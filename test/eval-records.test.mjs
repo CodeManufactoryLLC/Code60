@@ -86,7 +86,7 @@ describe("prompt eval records", () => {
     expect(promptText(real, "contract.operating")).toBe(
       real.assembleOperatingContract(real.DEFAULT_PROMPT_TEMPLATES["contract.operating"]),
     );
-    expect(promptText(real, "contract.workstream")).toContain(real.WORKSTREAM_OWNER_TEMPLATE);
+    expect(promptText(real, "contract.campaign")).toContain(real.CAMPAIGN_OWNER_TEMPLATE);
     expect(promptFingerprint("a")).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(promptFingerprint("a")).not.toBe(promptFingerprint("b"));
     expect(() => promptText(real, "utility.nothing")).toThrow("Unknown prompt catalog ID");

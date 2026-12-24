@@ -3,11 +3,11 @@ import {
   type AgentAddress,
   COMMS_LIMITS,
   COMMS_UNTRUSTED_NOTICE,
+  type CommsCampaignsResult,
   type CommsDelivery,
   type CommsReplyResult,
   type CommsSendResult,
   type CommsToolArgs,
-  type CommsWorkstreamsResult,
   formatAddress,
   type MailAddress,
   type OwnerAddress,
@@ -19,25 +19,24 @@ import {
 } from "../bridge/index.js";
 import { type AgentMailRoute, agentMailKey, postAutomatic } from "./mail/post.js";
 import type { MailPost, MailRecord } from "./mailbox-store.js";
-import type { ActiveWorkstream, AgentMessageRecord, AgentMessageStore } from "./plugins/index.js";
+import type { ActiveCampaign, AgentMessageRecord, AgentMessageStore } from "./plugins/index.js";
 
 /**
  * The conversation that calls a messaging tool, as Code60 knows it from its own state: the
- * built-in Relay, a Custom Assistant with the workstream it belongs to, or a project chat with the workstream it leads when it is a
+ * built-in Relay, a Custom Assistant with the campaign it belongs to, or a project chat with the campaign it leads when it is a
  * Work Owner. Never built from a tool's arguments or from message text.
  */
 export type AgentCaller =
   | { type: "relay" }
-  | { type: "assistant"; id: string; workstreamId?: string | undefined }
-  | { type: "chat"; workstreamId?: string | undefined };
+  | { type: "assistant"; id: string; campaignId?: string | undefined }
+  | { type: "chat"; campaignId?: string | undefined };
 
 /** The caller's address. A conversation without one can send nothing and is sent nothing. */
 function addressOf(caller: AgentCaller): AgentAddress | undefined {
   if (caller.type === "relay") return { type: "relay" };
-  if (caller.type === "chat" && caller.workstreamId)
-    return { type: "workstream", id: caller.workstreamId };
-  if (caller.type === "assistant" && caller.workstreamId)
-    return { type: "assistant", id: caller.id };
+  if (caller.type === "chat" && caller.campaignId)
+    return { type: "campaign", id: caller.campaignId };
+  if (caller.type === "assistant" && caller.campaignId) return { type: "assistant", id: caller.id };
   return undefined;
 }
 
@@ -54,8 +53,8 @@ function savedAddress(value: string): AgentAddress | undefined {
 export interface AgentMessagesPorts {
   /** The records in the connected database. Throws when none is connected. */
   store(): AgentMessageStore;
-  /** The workstreams that are not archived. */
-  workstreams(): ActiveWorkstream[];
+  /** The campaigns that are not archived. */
+  campaigns(): ActiveCampaign[];
   /** Opens a known project, so its Work Owners can take a message. */
   open(projectId: string): Promise<void>;
   /**
@@ -63,7 +62,7 @@ export interface AgentMessagesPorts {
    * free. Undefined when its project is not open or its chat has not started.
    */
   workOwner<T>(
-    workstream: { project: string; id: string },
+    campaign: { project: string; id: string },
     operation: (to: OwnerAddress, mail: { post(post: MailPost): MailRecord }, free: boolean) => T,
   ): T | undefined;
   /**
@@ -101,7 +100,7 @@ export class AgentMessages {
 
   /**
    * `code60_send`. `project` is the caller's own project, which a message to Relay is recorded
-   * under. Refuses, with nothing recorded or delivered, a send no route allows and a workstream
+   * under. Refuses, with nothing recorded or delivered, a send no route allows and a campaign
    * that is unknown, archived or has no started Work Owner.
    */
   async send(
@@ -115,8 +114,8 @@ export class AgentMessages {
       !from ||
       formatAddress(from) === formatAddress(to) ||
       !routeAllows(from.type, to.type, args.kind) ||
-      // An assistant reports to the Work Owner of its own workstream, never to another's.
-      (caller.type === "assistant" && to.type === "workstream" && to.id !== caller.workstreamId)
+      // An assistant reports to the Work Owner of its own campaign, never to another's.
+      (caller.type === "assistant" && to.type === "campaign" && to.id !== caller.campaignId)
     )
       throw new Error(
         `The route is not open: ${from ? formatAddress(from) : "this conversation"} may not send a ${args.kind} to ${formatAddress(to)}. Nothing was sent. Relay and Work Owners can message one another, and a Work Owner and its own assistants.`,
@@ -131,26 +130,26 @@ export class AgentMessages {
         `${COMMS_LIMITS.open} of your requests and questions still wait for a reply, which is the limit. Nothing was sent. Wait for replies before you send another.`,
       );
     let folder = project;
-    if (to.type === "workstream") {
-      const workstream = this.ports.workstreams().find(({ id }) => id === to.id);
-      if (!workstream)
+    if (to.type === "campaign") {
+      const campaign = this.ports.campaigns().find(({ id }) => id === to.id);
+      if (!campaign)
         throw new Error(
-          `No open workstream has the id ${to.id}, so nothing was sent. It may be archived.`,
+          `No open campaign has the id ${to.id}, so nothing was sent. It may be archived.`,
         );
-      await this.ports.open(workstream.projectId);
-      if (!this.ports.workOwner(workstream, () => true))
+      await this.ports.open(campaign.projectId);
+      if (!this.ports.workOwner(campaign, () => true))
         throw new Error(
-          `The Work Owner of "${workstream.title}" has not started, so nothing was sent. The person starts it by writing in the workstream.`,
+          `The Work Owner of "${campaign.title}" has not started, so nothing was sent. The person starts it by writing in the campaign.`,
         );
-      folder = workstream.project;
+      folder = campaign.project;
     }
     if (to.type === "assistant") {
-      const workstream = this.workstreamWith(to.id);
-      if (!workstream || from.type !== "workstream" || workstream.id !== from.id)
+      const campaign = this.campaignWith(to.id);
+      if (!campaign || from.type !== "campaign" || campaign.id !== from.id)
         throw new Error(
-          `No assistant of your workstream has the id ${to.id}, so nothing was sent. It may be archived.`,
+          `No assistant of your campaign has the id ${to.id}, so nothing was sent. It may be archived.`,
         );
-      folder = workstream.project;
+      folder = campaign.project;
     }
     const record = store.insert({
       id: randomUUID(),
@@ -223,16 +222,16 @@ export class AgentMessages {
     };
   }
 
-  /** `code60_list_workstreams`: whom Relay can message, and what each still has to answer. */
-  listWorkstreams(): CommsWorkstreamsResult {
+  /** `code60_list_campaigns`: whom Relay can message, and what each still has to answer. */
+  listCampaigns(): CommsCampaignsResult {
     this.refresh();
     const store = this.ports.store();
     const now = this.now();
     return {
       untrusted: true,
       notice: COMMS_UNTRUSTED_NOTICE,
-      workstreams: this.ports.workstreams().map(({ id, title, project, working, pulls }) => {
-        const address = formatAddress({ type: "workstream", id });
+      campaigns: this.ports.campaigns().map(({ id, title, project, working, pulls }) => {
+        const address = formatAddress({ type: "campaign", id });
         const open = store
           .openFor(address)
           .filter((record) => record.to === address)
@@ -303,7 +302,7 @@ export class AgentMessages {
     let rows: MailRecord[];
     try {
       const address: MailAddress | undefined =
-        to.type !== "workstream"
+        to.type !== "campaign"
           ? (formatAddress(to) as MailAddress)
           : this.ports.workOwner({ project: this.projectOf(record, to.id), id: to.id }, (at) => at);
       rows = address ? this.ports.mail.list(address) : [];
@@ -320,16 +319,16 @@ export class AgentMessages {
     );
   }
 
-  /** The open workstream an assistant belongs to; undefined once either is archived. */
-  private workstreamWith(assistantId: string): ActiveWorkstream | undefined {
+  /** The open campaign an assistant belongs to; undefined once either is archived. */
+  private campaignWith(assistantId: string): ActiveCampaign | undefined {
     return this.ports
-      .workstreams()
+      .campaigns()
       .find(({ assistants }) => assistants.some(({ id }) => id === assistantId));
   }
 
   /** A reply is recorded under its message's project, so a Work Owner's own is looked up. */
   private projectOf(record: AgentMessageRecord, id: string): string {
-    return this.ports.workstreams().find((entry) => entry.id === id)?.project ?? record.project;
+    return this.ports.campaigns().find((entry) => entry.id === id)?.project ?? record.project;
   }
 
   /**
@@ -363,13 +362,13 @@ export class AgentMessages {
       }
       if (to.type === "assistant") {
         // Its mailbox opens an assistant that is closed.
-        if (this.workstreamWith(to.id)) post(`assistant:${to.id}`, this.ports.mail);
+        if (this.campaignWith(to.id)) post(`assistant:${to.id}`, this.ports.mail);
         return "queued";
       }
-      const workstream = this.ports.workstreams().find(({ id }) => id === to.id);
-      // An archived workstream is not woken; its messages wait until it is opened again.
-      if (!workstream) return "queued";
-      const posted = this.ports.workOwner(workstream, (address, mail, free) => {
+      const campaign = this.ports.campaigns().find(({ id }) => id === to.id);
+      // An archived campaign is not woken; its messages wait until it is opened again.
+      if (!campaign) return "queued";
+      const posted = this.ports.workOwner(campaign, (address, mail, free) => {
         post(address, mail);
         return free;
       });

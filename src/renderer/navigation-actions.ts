@@ -153,8 +153,8 @@ export function createNavigationActions(
       () => {
         if (request.type === "show")
           return read().chats.some((chat) => canOpenChat(chat, request.id));
-        // A workstream's project may have been loaded for this, before its snapshot arrives.
-        if (request.type === "new" && request.projectId && !request.workstream)
+        // A campaign's project may have been loaded for this, before its snapshot arrives.
+        if (request.type === "new" && request.projectId && !request.campaign)
           return read().projects.some((project) => project.id === request.projectId);
         return true;
       },

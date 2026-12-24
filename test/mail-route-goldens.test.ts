@@ -17,21 +17,21 @@ import {
   promptSender,
   renderAgentMessage,
   renderAgentReply,
+  renderCampaignBrief,
+  renderCampaignEvent,
   renderPrompt,
   renderRelayFeedbackPrefix,
   renderScheduleRun,
-  renderWorkstreamBrief,
-  renderWorkstreamEvent,
   systemActor,
 } from "../src/contracts/index.js";
 import {
   agentMessageSender,
   briefSender,
+  campaignEventSender,
   personActionSender,
   reviewSender,
   scheduleRunSender,
   workerUpdatesSender,
-  workstreamEventSender,
 } from "../src/core/index.js";
 import { formatRelayBrief } from "../src/debugger/index.js";
 
@@ -46,13 +46,13 @@ import { formatRelayBrief } from "../src/debugger/index.js";
 
 const TEMPLATES = DEFAULT_PROMPT_TEMPLATES;
 const TASK = "task-1";
-const WORKSTREAM = "0b6f7f5e-2c1a-4c1e-9b7a-3f1d2e4c5a6b";
+const CAMPAIGN = "0b6f7f5e-2c1a-4c1e-9b7a-3f1d2e4c5a6b";
 const MESSAGE = "01900000-0000-4000-8000-00000000c0a1";
 const REPLY = "01900000-0000-4000-8000-00000000c0a2";
 /** The stamped sender of each message between agents, which its mail's sender key carries. */
 const AGENT_FROM = {
   "agent.message": { type: "relay" },
-  "agent.reply": { type: "workstream", id: WORKSTREAM },
+  "agent.reply": { type: "campaign", id: CAMPAIGN },
 } as const;
 
 const update: WorkerUpdate = {
@@ -184,12 +184,12 @@ function todaysRoutes(): Golden[] {
       to: "relay",
       text: renderAgentReply({
         id: REPLY,
-        from: { type: "workstream", id: WORKSTREAM },
+        from: { type: "campaign", id: CAMPAIGN },
         kind: "request",
         text: "Rebased.",
         answers: MESSAGE,
       }),
-      sender: agentMessageSender({ type: "workstream", id: WORKSTREAM }, "reply"),
+      sender: agentMessageSender({ type: "campaign", id: CAMPAIGN }, "reply"),
     },
     {
       route: "agent.message",
@@ -248,18 +248,18 @@ function todaysRoutes(): Golden[] {
       sender: briefSender(systemActor("supervisor")),
     },
     {
-      // WorkstreamDeliveries.review -> workstreamChats.notify, for a workstream's Work Owner.
-      route: "workstream.event",
+      // CampaignDeliveries.review -> campaignChats.notify, for a campaign's Work Owner.
+      route: "campaign.event",
       to: "chat:run-1",
-      text: renderWorkstreamEvent("Independent review of code60/a at commit 1: approve"),
-      sender: workstreamEventSender(),
+      text: renderCampaignEvent("Independent review of code60/a at commit 1: approve"),
+      sender: campaignEventSender(),
     },
     {
-      // HostWorkstreams.askBrief -> workstreamChats.brief, for a workstream's Work Owner.
-      route: "workstream.brief",
+      // HostCampaigns.askBrief -> campaignChats.brief, for a campaign's Work Owner.
+      route: "campaign.brief",
       to: "chat:run-1",
-      text: renderWorkstreamBrief({ since: "2026-12-18T02:00:00.000Z", changedTasks: [] }),
-      sender: personActionSender("context.workstream-brief"),
+      text: renderCampaignBrief({ since: "2026-12-18T02:00:00.000Z", changedTasks: [] }),
+      sender: personActionSender("context.campaign-brief"),
     },
   ];
 }

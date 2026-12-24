@@ -15,7 +15,7 @@ import { PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
 import { createHermeticEnvironment } from "./support/hermetic-env.js";
 import { projectChat, relayChat } from "./support/host-view.js";
 
-async function setup(kind: "relay" | "project", workstream?: { id: string }) {
+async function setup(kind: "relay" | "project", campaign?: { id: string }) {
   const { home, env, cleanup } = await createHermeticEnvironment({ tools: ["node", "git"] });
   const deps = defaultDeps();
   const preferences = filePreferences(join(home, "desktop.json"));
@@ -57,18 +57,18 @@ async function setup(kind: "relay" | "project", workstream?: { id: string }) {
   const project = join(home, "project");
   await mkdir(project);
   let projectId = await host.open(project);
-  if (workstream) {
+  if (campaign) {
     const databaseEpoch = host.snapshot().databaseEpoch;
     if (databaseEpoch === undefined) throw new Error("Missing database epoch");
-    await host.plugins.invoke("workstreams", "create", {
+    await host.plugins.invoke("campaigns", "create", {
       projectId,
       databaseEpoch,
-      ...workstream,
+      ...campaign,
       title: "Layout",
     });
   }
   const act = (action: OrchestrationChatAction) => host.chats.orchestrationChatAction(action);
-  await act({ type: "new", projectId, ...(workstream ? { workstream } : {}) });
+  await act({ type: "new", projectId, ...(campaign ? { campaign } : {}) });
   const data = await sharp({
     create: { width: 32, height: 16, channels: 3, background: "blue" },
   })
@@ -212,14 +212,14 @@ it(
     const { host, home, act, projectId, send } = await setup("project");
     const databaseEpoch = host.snapshot().databaseEpoch;
     if (databaseEpoch === undefined) throw new Error("Missing database epoch");
-    const workstream = { id: randomUUID() };
-    await host.plugins.invoke("workstreams", "create", {
+    const campaign = { id: randomUUID() };
+    await host.plugins.invoke("campaigns", "create", {
       projectId,
       databaseEpoch,
-      ...workstream,
+      ...campaign,
       title: "Layout",
     });
-    const opened = await act({ type: "new", projectId, workstream });
+    const opened = await act({ type: "new", projectId, campaign });
     if (opened?.type !== "chat-opened") throw new Error("Missing Work Owner");
     const id = opened.id;
     const idle = () =>
@@ -228,17 +228,17 @@ it(
         { timeout: PROCESS_CONDITION_WAIT_MS },
       );
     await idle();
-    await host.plugins.workstreams.tool(
+    await host.plugins.campaigns.tool(
       "code60_ask_person",
       { question: "Which layout?" },
       {
         project: join(home, "project"),
         epoch: databaseEpoch,
-        workstreamId: workstream.id,
+        campaignId: campaign.id,
       },
     );
     const questions = async () =>
-      (await host.plugins.invoke("workstreams", "listAll", { databaseEpoch }))[0]?.questions;
+      (await host.plugins.invoke("campaigns", "listAll", { databaseEpoch }))[0]?.questions;
     await expect(act({ ...send, id, text: "refuse this image" })).rejects.toThrow(
       "Could not send images",
     );

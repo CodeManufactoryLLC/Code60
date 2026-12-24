@@ -11,12 +11,12 @@
 - Run `git` with argument arrays, an explicit working directory, and a timeout. Never build shell strings.
 - Touch only worktrees and `code60/<run-id>` branches that the tool created.
 - Never merge, rebase, or prune, except that `commitWorktree` and `mergeBase` serve a
-  workstream's delivery: each acts only in a worktree whose checked-out branch is the named
+  campaign's delivery: each acts only in a worktree whose checked-out branch is the named
   `code60/*` branch. Push only on an explicit user command for that push, only a
   `code60/<run-id>` branch that the tool created, and only to the `origin` remote. The one
   push without a command for it is `pushBranch`: a full commit hash at
-  the tip of a `code60/*` branch, for a workstream within the person's limits.
-  Force-push only there, and only when a workstream's Work Owner asks for it. Never push to another branch name, and never push tags. Run the push with
+  the tip of a `code60/*` branch, for a campaign within the person's limits.
+  Force-push only there, and only when a campaign's Work Owner asks for it. Never push to another branch name, and never push tags. Run the push with
   `GIT_TERMINAL_PROMPT=0` and a timeout. Use normal Git operations for guided initial commits,
   preserving hooks, signing and unrelated staged entries. Internal desktop task commits are
   limited to snapshot refs.

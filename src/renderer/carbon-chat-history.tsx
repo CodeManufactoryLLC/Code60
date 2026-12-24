@@ -64,7 +64,7 @@ export interface CarbonChatHistoryProps {
   onNewChatStarted?: (() => void) | undefined;
   /** Custom Assistants are created and changed here; absent, their rows only open them. */
   assistants?: AssistantManager | undefined;
-  workstreams?: ((query: string) => ReactNode) | undefined;
+  campaigns?: ((query: string) => ReactNode) | undefined;
 }
 
 export default function CarbonChatHistory({
@@ -82,7 +82,7 @@ export default function CarbonChatHistory({
   onConversationActivated,
   onNewChatStarted,
   assistants,
-  workstreams,
+  campaigns,
 }: CarbonChatHistoryProps) {
   const [query, setQuery] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -241,7 +241,7 @@ export default function CarbonChatHistory({
           {navigation.error && (
             <ErrorNotice message={navigation.error} className="chat-history-error" />
           )}
-          {workstreams?.(query)}
+          {campaigns?.(query)}
           <HistoryPanel expanded isNotChildOfHeader>
             <HistoryPanelItems>
               {searching ? (

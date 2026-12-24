@@ -131,7 +131,7 @@ describe("HostPlugins", () => {
     const { plugins, changed } = host();
     expect(plugins.revisions()).toEqual({});
     const id = randomUUID();
-    const created = await plugins.invoke("workstreams", "create", {
+    const created = await plugins.invoke("campaigns", "create", {
       ...identity,
       id,
       title: "  Refunds  ",
@@ -144,33 +144,33 @@ describe("HostPlugins", () => {
       archived: false,
       createdAt: "2026-12-05T00:00:00.000Z",
     });
-    expect(plugins.revisions()).toEqual({ workstreams: 1 });
+    expect(plugins.revisions()).toEqual({ campaigns: 1 });
     expect(changed).toHaveBeenCalledTimes(1);
-    expect(await plugins.invoke("workstreams", "listAll", { databaseEpoch: 1 })).toEqual([created]);
-    expect(plugins.revisions()).toEqual({ workstreams: 1 });
-    await plugins.invoke("workstreams", "rename", { ...identity, id, title: "Returns" });
-    expect(plugins.revisions()).toEqual({ workstreams: 2 });
+    expect(await plugins.invoke("campaigns", "listAll", { databaseEpoch: 1 })).toEqual([created]);
+    expect(plugins.revisions()).toEqual({ campaigns: 1 });
+    await plugins.invoke("campaigns", "rename", { ...identity, id, title: "Returns" });
+    expect(plugins.revisions()).toEqual({ campaigns: 2 });
     expect(changed).toHaveBeenCalledTimes(2);
   });
 
   it("refuses unknown methods, invalid input and results that break the method's schema", async () => {
     const { plugins, changed, store } = host();
     await expect(
-      plugins.call({ plugin: "workstreams", method: "delete", input: identity }),
+      plugins.call({ plugin: "campaigns", method: "delete", input: identity }),
     ).rejects.toThrow("Unknown method");
     await expect(
-      plugins.invoke("workstreams", "create", { ...identity, id: randomUUID(), title: " " }),
+      plugins.invoke("campaigns", "create", { ...identity, id: randomUUID(), title: " " }),
     ).rejects.toThrow();
-    await expect(plugins.invoke("workstreams", "listAll", identity)).rejects.toThrow();
+    await expect(plugins.invoke("campaigns", "listAll", identity)).rejects.toThrow();
     expect(changed).not.toHaveBeenCalled();
     const id = randomUUID();
-    await plugins.invoke("workstreams", "create", { ...identity, id, title: "Refunds" });
+    await plugins.invoke("campaigns", "create", { ...identity, id, title: "Refunds" });
     // A row the result schema rejects never leaves the backend.
-    store.run("UPDATE code60_workstreams SET autonomy = 'boundless' WHERE id = ?", id);
-    await expect(plugins.invoke("workstreams", "listAll", { databaseEpoch: 1 })).rejects.toThrow();
+    store.run("UPDATE code60_campaigns SET autonomy = 'boundless' WHERE id = ?", id);
+    await expect(plugins.invoke("campaigns", "listAll", { databaseEpoch: 1 })).rejects.toThrow();
   });
 
-  it("lists every known project's workstreams, newest first, and leaves out unknown projects", async () => {
+  it("lists every known project's campaigns, newest first, and leaves out unknown projects", async () => {
     const other = join(home, "blog");
     await mkdir(other);
     const paths: Record<string, string> = {
@@ -192,14 +192,14 @@ describe("HostPlugins", () => {
       [blog, "Newer"],
       [gone, "Gone"],
     ] as const)
-      await plugins.invoke("workstreams", "create", {
+      await plugins.invoke("campaigns", "create", {
         projectId,
         databaseEpoch: 1,
         id: randomUUID(),
         title,
       });
     assertDatabase.mockClear();
-    const all = await plugins.invoke("workstreams", "listAll", { databaseEpoch: 1 });
+    const all = await plugins.invoke("campaigns", "listAll", { databaseEpoch: 1 });
     expect(all.map((entry) => [entry.projectId, entry.title])).toEqual([
       [blog, "Newer"],
       [shop, "Older"],

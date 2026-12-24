@@ -59,11 +59,11 @@ describe("the change reviewer's prompt (utility.factory-review)", () => {
     );
   });
 
-  it("uses a workstream's own text, and keeps the two fixed rules", () => {
+  it("uses a campaign's own text, and keeps the two fixed rules", () => {
     const rest = (prompt: string) => prompt.slice(prompt.indexOf("\n\nSpec title:"));
     const builtIn = renderChangeReview(input);
     expect(builtIn.startsWith(`${CHANGE_REVIEW_INSTRUCTIONS}\n\nSpec title:`)).toBe(true);
-    // An empty file, and a new workstream's file, give the built-in prompt.
+    // An empty file, and a new campaign's file, give the built-in prompt.
     expect(renderChangeReview({ ...input, instructions: " \n" })).toBe(builtIn);
     expect(renderChangeReview({ ...input, instructions: `${CHANGE_REVIEW_INSTRUCTIONS}\n` })).toBe(
       builtIn,

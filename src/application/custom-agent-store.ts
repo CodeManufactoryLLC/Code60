@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { type CustomAgent, customAgentSchema } from "../bridge/index.js";
+import { type CustomAgent, customAgentSchema, withCampaignKey } from "../bridge/index.js";
 import { privateDirectory } from "../platform/index.js";
 import {
   lockRelay,
@@ -15,12 +15,18 @@ import {
 const entrySchema = customAgentSchema
   .omit({ instructions: true })
   .extend({ definition: z.string().uuid() });
-/** Format 2 adds an assistant's workstream; it is written only once one has it. */
-const FORMATS = [1, 2] as const;
+/**
+ * Format 3 adds an assistant's campaign; it is written only once one has it. Format 2 was never
+ * released and named it a workstream.
+ */
+const FORMATS = [1, 2, 3] as const;
 const schema = z
-  .strictObject({ format: z.literal(FORMATS), agents: z.array(entrySchema).max(64) })
+  .strictObject({
+    format: z.literal(FORMATS),
+    agents: z.array(z.preprocess(withCampaignKey, entrySchema)).max(64),
+  })
   .refine((s) => new Set(s.agents.map((a) => a.id)).size === s.agents.length);
-const newerSchema = z.looseObject({ format: z.number().int().gt(2) });
+const newerSchema = z.looseObject({ format: z.number().int().gt(3) });
 const definitionSchema = customAgentSchema.pick({ name: true, instructions: true });
 const LIMIT = 65_536;
 const DEFINITION_LIMIT = 256 * 1024;
@@ -31,6 +37,8 @@ export class CustomAgentStore {
   private constructor(
     readonly root: string,
     private state: z.infer<typeof schema>,
+    /** The catalog as it is on disk, which the next write must still find there. */
+    private stored: unknown,
     private readonly release: () => Promise<void>,
   ) {}
   static async open(root: string): Promise<CustomAgentStore> {
@@ -48,7 +56,7 @@ export class CustomAgentStore {
       }
       if (newerSchema.safeParse(state, { jitless: true }).success)
         throw new Error("A newer version of Code60 wrote the assistants. Update Code60.");
-      return new CustomAgentStore(root, schema.parse(state), release);
+      return new CustomAgentStore(root, schema.parse(state), state, release);
     } catch (error) {
       await release();
       throw error;
@@ -76,20 +84,20 @@ export class CustomAgentStore {
     return { ...content, ...agent };
   }
   async save(
-    value: Pick<CustomAgent, "name" | "instructions" | "workstream">,
+    value: Pick<CustomAgent, "name" | "instructions" | "campaign">,
     id?: string,
     revision?: number,
   ) {
     const previous = id ? this.entry(id, revision) : undefined;
-    // An assistant stays in the workstream it was made in.
-    const workstream = previous ? previous.workstream : value.workstream;
+    // An assistant stays in the campaign it was made in.
+    const campaign = previous ? previous.campaign : value.campaign;
     const agent = customAgentSchema.parse({
       name: value.name,
       instructions: value.instructions,
       id: id ?? randomUUID(),
       revision: (previous?.revision ?? 0) + 1,
       archived: previous?.archived ?? false,
-      ...(workstream ? { workstream } : {}),
+      ...(campaign ? { campaign } : {}),
     });
     const { instructions, ...summary } = agent;
     const definition = randomUUID();
@@ -115,11 +123,12 @@ export class CustomAgentStore {
     const agents = this.state.agents.some((a) => a.id === agent.id)
       ? this.state.agents.map((a) => (a.id === agent.id ? agent : a))
       : [...this.state.agents, agent];
-    return schema.parse({ format: agents.some((a) => a.workstream) ? 2 : 1, agents });
+    return schema.parse({ format: agents.some((a) => a.campaign) ? 3 : 1, agents });
   }
   private async commit(next: z.infer<typeof schema>) {
-    await writeRelayState(join(this.root, "agents.json"), next, this.state, LIMIT);
+    await writeRelayState(join(this.root, "agents.json"), next, this.stored, LIMIT);
     this.state = next;
+    this.stored = next;
   }
   close() {
     this.closing ??= this.release();

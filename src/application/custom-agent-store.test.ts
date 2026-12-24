@@ -116,7 +116,7 @@ it("reads instruction bodies lazily and preserves a damaged definition without b
   expect(await readFile(definition, "utf8")).toBe("{bad");
 });
 
-it("keeps format 1 until an assistant has a workstream, then writes format 2", async () => {
+it("keeps format 1 until an assistant has a campaign, then writes format 3", async () => {
   let store = await open();
   const path = join(store.root, "agents.json");
   const format = async () => JSON.parse(await readFile(path, "utf8")).format;
@@ -126,20 +126,40 @@ it("keeps format 1 until an assistant has a workstream, then writes format 2", a
   // A catalog an earlier Code60 wrote opens unchanged.
   store = await open();
   expect(await store.get(plain.id)).toEqual(plain);
-  const workstream = "6f0c2a8e-1b3d-4c5e-9f7a-8b6c5d4e3f21";
-  const own = await store.save({ name: "Tracker", instructions: "Track", workstream });
-  expect(await format()).toBe(2);
+  const campaign = "6f0c2a8e-1b3d-4c5e-9f7a-8b6c5d4e3f21";
+  const own = await store.save({ name: "Tracker", instructions: "Track", campaign });
+  expect(await format()).toBe(3);
   const edited = await store.save({ name: "Bugs", instructions: "Track" }, own.id, 1);
-  expect(edited).toMatchObject({ name: "Bugs", workstream });
+  expect(edited).toMatchObject({ name: "Bugs", campaign });
   await store.close();
   store = await open();
   expect(store.list()).toContainEqual({
     ...{ id: own.id, revision: 2, name: "Bugs", archived: false },
-    workstream,
+    campaign,
   });
   await store.close();
-  const newer = JSON.stringify({ ...JSON.parse(await readFile(path, "utf8")), format: 3 });
+  const newer = JSON.stringify({ ...JSON.parse(await readFile(path, "utf8")), format: 4 });
   await writeFile(path, newer);
   await expect(open()).rejects.toThrow(/newer/i);
   expect(await readFile(path, "utf8")).toBe(newer);
+});
+
+it("loads every assistant when some belong to an unreleased workstream", async () => {
+  let store = await open();
+  const path = join(store.root, "agents.json");
+  const plain = await store.save({ name: "Reviewer", instructions: "Review" });
+  const campaign = "6f0c2a8e-1b3d-4c5e-9f7a-8b6c5d4e3f21";
+  const own = await store.save({ name: "Tracker", instructions: "Track", campaign });
+  await store.close();
+  const saved = (await readFile(path, "utf8"))
+    .replace('"campaign"', '"workstream"')
+    .replace(/"format":\s*3/, '"format":2');
+  expect(saved).toContain('"workstream"');
+  await writeFile(path, saved);
+  store = await open();
+  expect(await store.get(plain.id)).toEqual(plain);
+  // It belongs to the campaign its workstream became, and never turns into a general assistant.
+  expect(await store.get(own.id)).toEqual(own);
+  await store.save({ name: "Reviewer", instructions: "Review more" }, plain.id, 1);
+  expect(JSON.parse(await readFile(path, "utf8")).format).toBe(3);
 });

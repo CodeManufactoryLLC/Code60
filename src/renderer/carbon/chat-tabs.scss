@@ -137,7 +137,7 @@
 
   // A document tab fills the work area in the chat's place: under the strip, only the open
   // document shows. The chat stays mounted, so it is as it was left.
-  .carbon-app .chat-conversations[data-document-view] > :not(.chat-tab-strip, .project-file-panel-scope, .workstream-document) {
+  .carbon-app .chat-conversations[data-document-view] > :not(.chat-tab-strip, .project-file-panel-scope, .campaign-document) {
     display: none;
   }
 }

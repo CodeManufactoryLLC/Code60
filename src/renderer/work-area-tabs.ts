@@ -89,7 +89,7 @@ export interface DocumentHost {
 }
 
 /**
- * More documents in the strip, listed after the host's and kept by someone else: a workstream's
+ * More documents in the strip, listed after the host's and kept by someone else: a campaign's
  * tasks, Workspace files and pull requests. One of them on show takes the work area from the chat and the host alike.
  */
 export interface ExtraDocuments {

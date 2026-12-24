@@ -12,7 +12,7 @@ export function handleIconUrl(handle: Pick<AgentHandle, "animal" | "color">): st
   return handleIcons[`./handle-icons/${handle.animal}-${handle.color}.svg`];
 }
 
-/** The flag a workstream's Work Owner shows where its subagents show their origami handles. */
+/** The flag a campaign's Work Owner shows where its subagents show their origami handles. */
 export const workOwnerIconUrl: string | undefined = handleIcons["./handle-icons/location.svg"];
 
 /**

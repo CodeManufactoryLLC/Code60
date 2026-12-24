@@ -288,28 +288,28 @@ digit. Titles are single-line and at most 120 characters, descriptions at most
 The tool is create-only: duplicate names fail rather than overwrite. Edit or delete
 commands in Command Builder. Workers and CLI runs do not receive this capability.
 
-## Workstream tools
+## Campaign tools
 
-The Work Owner of a workstream has five more tools. Relay, Custom Assistants, workers and
-other chats are refused. The workstream comes from the session Code60 keeps, never from the
+The Work Owner of a campaign has five more tools. Relay, Custom Assistants, workers and
+other chats are refused. The campaign comes from the session Code60 keeps, never from the
 call.
 
 | Tool | What it does |
 | --- | --- |
-| `code60_tasks` | Lists, reads, creates and changes the workstream's tasks. |
-| `code60_workspace` | Lists, searches, reads, writes and moves the workstream's files, and names the workstream. |
+| `code60_tasks` | Lists, reads, creates and changes the campaign's tasks. |
+| `code60_workspace` | Lists, searches, reads, writes and moves the campaign's files, and names the campaign. |
 | `code60_ask_person` | Asks the person a question, or shows a file to approve, disagree with or change. |
 | `code60_deliver` | Pushes a branch, and opens, edits, updates or merges its pull request, within the person's limits. |
 | `code60_review` | Starts an independent review of one committed branch. |
 
-A Work Owner can also pass `workstreamTask` to `code60_dispatch_agent`, which links the
+A Work Owner can also pass `campaignTask` to `code60_dispatch_agent`, which links the
 subagent to that task.
 
 ## Messages between agents
 
 Relay and Work Owners can message each other with `code60_send` and answer once with
-`code60_reply`. The addresses are `relay` and `workstream:<id>`. Relay finds the ids with
-`code60_list_workstreams`. A message is information for its receiver and grants no authority.
+`code60_reply`. The addresses are `relay` and `campaign:<id>`. Relay finds the ids with
+`code60_list_campaigns`. A message is information for its receiver and grants no authority.
 
 ## Guided configuration management
 

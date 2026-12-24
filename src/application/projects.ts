@@ -110,6 +110,8 @@ function sqlite(): typeof import("node:sqlite") {
   return process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 }
 
+const capabilityRoot = (path: string) => join(dirname(path), ".code60_workspace", "Capabilities");
+
 function prepare(db: DatabaseSync, path: string): void {
   const tables = db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -170,7 +172,7 @@ function prepare(db: DatabaseSync, path: string): void {
   } else if (schema !== SCHEMA)
     throw new Error(`${path} has an unsupported Code60 database format`);
   // A current core schema can still have plugin tables that are behind.
-  const store = sqliteStore(db);
+  const store = sqliteStore(db, capabilityRoot(path));
   if (pluginsBehind(store, PLUGIN_MIGRATIONS))
     store.transaction(() => migratePlugins(store, PLUGIN_MIGRATIONS));
 }
@@ -214,7 +216,7 @@ export const openProjectDatabase: OpenProjectDatabase = (path, create) => {
     throw new Error(text.startsWith(path) ? text : `Could not open ${path}: ${text}`);
   }
   const database = db;
-  const store = sqliteStore(database, join(dirname(path), ".code60_workspace", "Capabilities"));
+  const store = sqliteStore(database, capabilityRoot(path));
   const list = database.prepare(
     "SELECT path, opened_at, id FROM code60_projects ORDER BY opened_at DESC, path LIMIT ?",
   );

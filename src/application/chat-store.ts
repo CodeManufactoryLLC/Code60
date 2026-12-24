@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { parseValue, type SavedChat, savedChatSchema } from "../bridge/index.js";
+import { parseValue, type SavedChat, savedChatSchema, withCampaignKey } from "../bridge/index.js";
 import {
   atomicReplace,
   hostPlatform,
@@ -89,7 +89,7 @@ export class ChatStore {
       try {
         const text = await readText(join(this.records, name), Math.min(MAX_BYTES, remaining));
         remaining -= Buffer.byteLength(text);
-        const record = parseValue(savedChatSchema, JSON.parse(text));
+        const record = parseValue(savedChatSchema, withCampaignKey(JSON.parse(text)));
         if (`${record.directoryId}.json` !== name) throw new Error("Saved chat identity mismatch");
         if (
           new Set(record.tasks.map((task) => task.id)).size !== record.tasks.length ||

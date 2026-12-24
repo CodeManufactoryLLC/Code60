@@ -14,7 +14,7 @@ code_refs:
   - src/application/mcp-gateway.ts
   - src/application/github.ts
   - src/application/relay-reviews.ts
-  - src/gateway/workstream-delivery.ts
+  - src/gateway/campaign-delivery.ts
 related:
   - KB-REF-011
   - KB-REF-015
@@ -91,11 +91,11 @@ Yes. Code60 has a built-in GitHub connection for the `github.com` repositories o
 - **Connecting:** Open **Settings → GitHub**. Select **Sign In with GitHub** and enter the code it shows on GitHub. Sign-in reaches only repositories where the Code60 app is installed.
 - **What Code60 shows:** The **GitHub** page lists up to **30** open pull requests and **30** open issues, with check counts. The **Projects** page shows the pull requests and issues of every open project.
 - **What you can change:** A row's menu offers **Comment**, **Merge**, **Rerun Failed Checks**, and **Close**. Merge and Close ask you to confirm first. Code60 sends each change once.
-- **What agents can do:** A project chat's orchestrator can read the same items and make the same changes. Code60 asks you in the chat first, unless **Settings → Auto-Approve → Auto-approve GitHub changes by agents** is on. A Work Owner follows its workstream's limits instead.
+- **What agents can do:** A project chat's orchestrator can read the same items and make the same changes. Code60 asks you in the chat first, unless **Settings → Auto-Approve → Auto-approve GitHub changes by agents** is on. A Work Owner follows its campaign's limits instead.
 - **Other agents:** **Relay** and **Custom Assistants** can do the same in a project they name. Workers cannot.
 - **No personal access tokens:** Code60 accepts only the GitHub sign-in.
-- **Sign-in storage:** The sign-in stays in macOS Keychain or Linux Secret Service, or with consent in backend memory until restart. A Code60 container can keep it in a private file. Code60 sends its token only to `api.github.com` and to a workstream's fetch and push on `github.com`, never to an agent.
-- **Current limits:** Only a workstream pushes, opens and merges pull requests, within the limits you set. Code60 cannot review or label. It supports neither GitHub Enterprise Server nor a second account.
+- **Sign-in storage:** The sign-in stays in macOS Keychain or Linux Secret Service, or with consent in backend memory until restart. A Code60 container can keep it in a private file. Code60 sends its token only to `api.github.com` and to a campaign's fetch and push on `github.com`, never to an agent.
+- **Current limits:** Only a campaign pushes, opens and merges pull requests, within the limits you set. Code60 cannot review or label. It supports neither GitHub Enterprise Server nor a second account.
 
 ### Does Code60 limit the number of agents that I can run simultaneously?
 
@@ -104,6 +104,6 @@ Yes. Code60 applies per-feature concurrency limits alongside the host machine's 
 - **Interactive workers:** Each orchestration conversation (such as **Relay**, a **Custom Assistant**, or a project chat) defaults to **4** simultaneous workers (`maxParallel` in `config.json`). Idle workers still hold a slot while their process stays alive. Finishing or stopping an idle worker frees its slot.
 - **Adjusting worker slots:** A user can raise `maxParallel` to any positive integer in `config.json`. Manual multi-copy runs cap at **32** copies per batch.
 - **Scheduled Jobs:** At most **1** job runs at a time. It holds its repository lock until it finishes or stops.
-- **Workstreams:** Each Work Owner has the same worker limit as a project chat. One delivery runs at a time in each workstream.
+- **Campaigns:** Each Work Owner has the same worker limit as a project chat. One delivery runs at a time in each campaign.
 - **Custom Assistants:** Code60 supports up to **64** **Custom Assistants** application-wide.
 - **Hardware and provider limits:** Running many agents at once still depends on local CPU, memory, and each **Agent Provider's** own rate limits.

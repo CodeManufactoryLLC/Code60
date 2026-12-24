@@ -1,17 +1,17 @@
 import { z } from "zod";
 import { PLUGIN_IDS, type PluginId, parseValue } from "../../contracts/index.js";
+import { CAMPAIGNS_METHODS } from "./campaigns.js";
 import type { PluginMethod } from "./method.js";
-import { WORKSTREAMS_METHODS } from "./workstreams.js";
 
+export * from "./campaigns.js";
 export type { PluginProjectRequest } from "./project.js";
-export * from "./workstreams.js";
 
 // biome-ignore lint/suspicious/noExplicitAny: the table holds methods of every input and output type.
 type AnyMethod = PluginMethod<any, any, any>;
 
 /** Every plugin's methods, keyed by plugin id. */
 const PLUGIN_METHODS = {
-  workstreams: WORKSTREAMS_METHODS,
+  campaigns: CAMPAIGNS_METHODS,
 } as const satisfies Record<PluginId, Record<string, AnyMethod>>;
 
 export type PluginMethodName<P extends PluginId> = keyof (typeof PLUGIN_METHODS)[P] & string;

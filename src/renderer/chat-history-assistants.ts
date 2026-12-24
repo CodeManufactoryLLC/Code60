@@ -12,8 +12,8 @@ export interface AssistantManager {
   /** An assistant action or editor is in flight; the history's assistant actions wait. */
   pending: boolean;
   create(): void;
-  /** Adds one to a workstream; `onCreated` hears of it once it is saved. */
-  createIn(workstream: string, onCreated: (agent: CustomAgent) => void): void;
+  /** Adds one to a campaign; `onCreated` hears of it once it is saved. */
+  createIn(campaign: string, onCreated: (agent: CustomAgent) => void): void;
   run(action: AssistantAction, assistant: AssistantRef): void;
 }
 

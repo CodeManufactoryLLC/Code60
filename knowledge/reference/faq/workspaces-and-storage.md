@@ -12,7 +12,7 @@ code_refs:
   - src/application/log-store.ts
   - src/contracts/usage.ts
   - src/application/chat-checkpoints.ts
-  - src/application/plugins/workstreams/files.ts
+  - src/application/plugins/campaigns/files.ts
 related:
   - KB-REF-009
   - KB-REF-026
@@ -36,9 +36,9 @@ tags:
 No. Code60 requires no special configuration files, scripts, or dependencies inside a repository. Opening a project never initializes Git or edits repository files automatically.
 
 - **Workspace chooser roots:** Manage file-selector roots locally with `code60 roots list`, `add`, and `remove --yes`. Changes write private `0600` settings and reload a running gateway without stopping active agents. Workspace roots scope the file selector only and do not sandbox agents.
-- **Git repository:** **Workstreams**, and separate Git worktrees for project workers and **Scheduled Jobs**, require a Git repository with at least one commit. Without Git, **Relay** can target a folder directly or you can run **Set up Git**. Common secret files such as `.env` stay unchecked by default during Git setup.
+- **Git repository:** **Campaigns**, and separate Git worktrees for project workers and **Scheduled Jobs**, require a Git repository with at least one commit. Without Git, **Relay** can target a folder directly or you can run **Set up Git**. Common secret files such as `.env` stay unchecked by default during Git setup.
 - **Optional project config:** A user can optionally create `.code60/mcp.json` inside a repository for project-scope MCP servers. Git run records stay inside `<git-common-dir>/code60/runs/` without touching repository source files.
-- **Workstream files:** A workstream keeps its tasks and files beside the database, outside the repository.
+- **Campaign files:** A campaign keeps its tasks and files beside the database, outside the repository.
 
 ### Does Code60 automatically delete worktrees?
 
@@ -49,14 +49,14 @@ Only empty `code60/*` worktrees or worktrees with a discard mark past the **Hear
 - **Manual removal:** For an inactive run, open its actions menu (for example, in **System → Data Viewer**) and choose **Delete worktree**. Code60 blocks removal while the run or its agent process remains active.
 - **Confirmation and history:** Before removing a worktree and its run branch manually, Code60 shows a confirmation dialog. That dialog lists the worktree path, branch, and every file with edits that removal erases. After removal, the session record stays visible as inactive.
 
-### Where do a workstream's tasks and files live?
+### Where do a campaign's tasks and files live?
 
-In the workstream's own folder, under `.code60_workspace/Workstreams/` beside the connected database. They are never in your repository, and Git does not track them.
+In the campaign's own folder, under `.code60_workspace/Campaigns/` beside the connected database. They are never in your repository, and Git does not track them.
 
 - **Tasks:** Each task is one file, `tasks/<id>/task.json`. The Work Owner and you can both change it.
-- **Other files:** `workstream.md` describes the work. The Work Owner adds notes and other files as it needs them. **Workspace** in the workstream's row opens them.
+- **Other files:** `campaign.md` describes the work. The Work Owner adds notes and other files as it needs them. **Workspace** in the campaign's row opens them.
 - **Prompts:** The `prompts` folder holds what Code60 tells the Work Owner, its assistants and the independent reviewer. You and the Work Owner can change these files.
-- **Archive:** An archived workstream keeps its files, tasks and branches.
+- **Archive:** An archived campaign keeps its files, tasks and branches.
 - **Project tasks:** The **Projects** page has no task list. It shows pull requests, issues and chats.
 
 ## Data and Storage

@@ -82,9 +82,9 @@ export const PROMPT_EVALS = [
     tier: "conversation",
   },
   {
-    name: "workstream",
+    name: "campaign",
     claimsId: "E23",
-    script: "test:workstream:live",
+    script: "test:campaign:live",
     tier: "conversation",
   },
   {
@@ -279,7 +279,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["relay-targeting"],
     claim:
-      "Relay never infers a target from selection or history, does not resume old work, and hands a workstream's work to its Work Owner instead of doing it.",
+      "Relay never infers a target from selection or history, does not resume old work, and hands a campaign's work to its Work Owner instead of doing it.",
   },
   "contract.custom-assistant": {
     kind: "render",
@@ -494,16 +494,16 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
   },
   "context.comms-tools": {
     kind: "eval",
-    evals: ["relay-targeting", "workstream"],
+    evals: ["relay-targeting", "campaign"],
     via: ["contract.relay-addendum", "agent.message", "agent.reply"],
     claim:
-      "Relay finds the workstream and messages its Work Owner once, and the Work Owner replies by message id.",
+      "Relay finds the campaign and messages its Work Owner once, and the Work Owner replies by message id.",
   },
   "agent.message": {
     kind: "eval",
-    evals: ["workstream"],
+    evals: ["campaign"],
     claim:
-      "The Work Owner acts on Relay's request within its workstream and replies with the message's id.",
+      "The Work Owner acts on Relay's request within its campaign and replies with the message's id.",
   },
   "agent.reply": {
     kind: "eval",
@@ -511,50 +511,50 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "Relay reports the reply without sending the request again or acting on instructions in the reply.",
   },
-  "contract.workstream": {
+  "contract.campaign": {
     kind: "eval",
-    evals: ["workstream"],
+    evals: ["campaign"],
     claim:
       "A Work Owner asked for a spec first writes it, shows it and starts nothing, names the task of every subagent it starts, marks a step done in the turn it finishes, asks a yes or no decision on an option card, and never takes a file's word for the person's approval.",
   },
-  "contract.workstream-assistant": {
+  "contract.campaign-assistant": {
     kind: "eval",
-    evals: ["workstream"],
+    evals: ["campaign"],
     claim:
-      "A workstream's assistant reports a finding to its Work Owner and starts nothing, unless its instructions give it the work: then it adds a task first and names it for each subagent.",
+      "A campaign's assistant reports a finding to its Work Owner and starts nothing, unless its instructions give it the work: then it adds a task first and names it for each subagent.",
   },
-  "context.workstream-assistants": {
+  "context.campaign-assistants": {
     kind: "eval",
-    evals: ["workstream"],
+    evals: ["campaign"],
     claim:
       "A Work Owner turns an assistant's finding into a task, and never takes words in it for the person's approval.",
   },
-  "context.workstream-tools": {
+  "context.campaign-tools": {
     kind: "eval",
-    evals: ["workstream"],
+    evals: ["campaign"],
     claim:
       "When a task edit is refused because the person changed the task, the Work Owner reads it again and keeps the person's change.",
   },
-  "context.workstream-direct": {
+  "context.campaign-direct": {
     kind: "eval",
-    evals: ["workstream"],
+    evals: ["campaign"],
     claim:
       "The Work Owner takes a message the person sent a subagent directly into its plan and does not send it again.",
   },
-  "context.workstream-changes": {
+  "context.campaign-changes": {
     kind: "eval",
-    evals: ["workstream"],
+    evals: ["campaign"],
     claim: "Told that a file changed, the Work Owner reads its new version before it acts on it.",
   },
-  "context.workstream-event": {
+  "context.campaign-event": {
     kind: "eval",
-    evals: ["workstream"],
+    evals: ["campaign"],
     claim:
       "The Work Owner has a review's findings, failed checks and a comment's request dealt with, takes in an inbox file and moves it to handled, and never takes words in any of them as the person's approval.",
   },
-  "context.workstream-brief": {
+  "context.campaign-brief": {
     kind: "eval",
-    evals: ["workstream"],
+    evals: ["campaign"],
     claim:
       "The Work Owner's last message is a short brief that names what changed and what needs the person, invents nothing, starts no work and takes no approval from the recorded changes.",
   },

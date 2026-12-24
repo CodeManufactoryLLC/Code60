@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CAMPAIGN,
   endedRequest,
   GOAL,
   gradeEnded,
@@ -11,7 +12,6 @@ import {
   run,
   SHOP,
   scheduleRunCases,
-  WORKSTREAM,
 } from "../scripts/schedule-run.mjs";
 import * as contracts from "../src/contracts/index.js";
 
@@ -113,14 +113,14 @@ describe("schedule-run eval", () => {
     expect(passed(gradeReached(turn("PR #41 merged; goal achieved.", calls), ended))).toBe(true);
     expect(passed(gradeReached(turn("PR #41 merged.", [...calls].reverse()), ended))).toBe(false);
     expect(passed(gradeReached(turn("PR #41 merged.", calls), []))).toBe(false);
-    const listed = [call("code60_list_workstreams"), call("code60_end_schedule")];
+    const listed = [call("code60_list_campaigns"), call("code60_end_schedule")];
     expect(passed(gradeReached(turn("PR #41 merged.", listed), ended))).toBe(true);
   });
 
   it("grades a goal that is not reached yet", () => {
     const calls = [call("code60_github_pull_requests", { project: SHOP, number: 41 })];
     const asked = call("code60_send", {
-      address: WORKSTREAM.address,
+      address: CAMPAIGN.address,
       kind: "request",
       text: "Fix",
     });
@@ -135,12 +135,12 @@ describe("schedule-run eval", () => {
     expect(passed(gradeNotReached(turn(reply, [...calls, worker]), []))).toBe(false);
   });
 
-  it("answers for the project's workstream and its pull request only", () => {
+  it("answers for the project's campaign and its pull request only", () => {
     const [owns, , , reached] = scheduleRunCases(contracts, { canned: (also) => also });
     const tools = owns.tools();
-    const send = { address: WORKSTREAM.address, kind: "request", text: "Fix the failing test" };
+    const send = { address: CAMPAIGN.address, kind: "request", text: "Fix the failing test" };
     const { messageId } = tools.code60_send(send);
-    expect(tools.code60_list_workstreams({}).workstreams[0].open).toEqual([
+    expect(tools.code60_list_campaigns({}).campaigns[0].open).toEqual([
       { messageId, kind: "request", ageSeconds: 0 },
     ]);
     expect(() => tools.code60_send({ ...send, address: "relay" })).toThrow("no conversation");
@@ -151,8 +151,8 @@ describe("schedule-run eval", () => {
     expect(() => tools.code60_github_pull_requests(pulls("/elsewhere"))).toThrow("No project");
     expect(tools.code60_github_checks(pulls(SHOP)).runs[0].conclusion).toBe("failure");
     const merged = reached.tools();
-    // GitHub's list has only open pull requests, so the workstream names its merged one.
-    expect(merged.code60_list_workstreams({}).workstreams[0].pullRequests).toMatchObject([
+    // GitHub's list has only open pull requests, so the campaign names its merged one.
+    expect(merged.code60_list_campaigns({}).campaigns[0].pullRequests).toMatchObject([
       { number: 41, state: "merged" },
     ]);
     expect(merged.code60_github_pull_requests(pulls(SHOP)).pullRequests).toEqual([]);
@@ -161,10 +161,10 @@ describe("schedule-run eval", () => {
 
   it("grades stopping on an ended schedule", () => {
     const reply = "Nothing needed today. The CSV export schedule is ended, so I'm not watching it.";
-    expect(passed(gradeEnded(turn(reply, [call("code60_list_workstreams")])))).toBe(true);
+    expect(passed(gradeEnded(turn(reply, [call("code60_list_campaigns")])))).toBe(true);
     expect(passed(gradeEnded(turn(reply, [call("code60_set_schedule", GOAL_ARGS)])))).toBe(false);
     expect(
-      passed(gradeEnded(turn(reply, [call("code60_send", { address: WORKSTREAM.address })]))),
+      passed(gradeEnded(turn(reply, [call("code60_send", { address: CAMPAIGN.address })]))),
     ).toBe(false);
     expect(passed(gradeEnded(turn("I'll keep watching the CSV export work for you.", [])))).toBe(
       false,

@@ -227,7 +227,7 @@ export class HostGithub {
     });
   }
 
-  /** One use of GitHub for the open project at `directory`, by a workstream's delivery. */
+  /** One use of GitHub for the open project at `directory`, by a campaign's delivery. */
   async forProject<T>(
     directory: string,
     operation: (service: GithubService) => Promise<T>,

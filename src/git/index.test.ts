@@ -59,7 +59,7 @@ describe("git", () => {
       );
   });
 
-  describe("a workstream's push", () => {
+  describe("a campaign's push", () => {
     const branch = "code60/factory-01900000-0000-4000-8000-000000000001";
     let origin: string;
     let tip: string;
@@ -222,7 +222,7 @@ describe("git", () => {
       expect(git(origin, "rev-parse", `refs/heads/${branch}`).trim()).toBe(tip);
     });
 
-    describe("a workstream's base update", () => {
+    describe("a campaign's base update", () => {
       /** Someone else's work lands on `main` of the remote after the build started. */
       const land = async (file: string, text: string) => {
         const other = join(dir, "other");
@@ -656,7 +656,7 @@ describe("git", () => {
       await writeFile(join(work, "new.txt"), "new\n");
       await g.commitWorktree?.(work, "code60/work", "anonymous");
       expect(git(work, "log", "-1", "--format=%an <%ae>").trim()).toMatch(
-        /^(Code60 <workstream@code60\.invalid>|.+ <.+>)$/,
+        /^(Code60 <campaign@code60\.invalid>|.+ <.+>)$/,
       );
     });
   });

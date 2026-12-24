@@ -26,7 +26,7 @@ describe("MCP initialization", () => {
         tools.find((tool) => tool.name === "code60_dispatch_agent")?.inputSchema.properties ?? {},
       ).filter((name) => name === "cwd" || name === "workspaceMode");
     expect(workerTarget(relay)).toEqual(["cwd", "workspaceMode"]);
-    expect(relay.some((tool) => tool.name === "code60_list_workstreams")).toBe(true);
+    expect(relay.some((tool) => tool.name === "code60_list_campaigns")).toBe(true);
     expect(
       relay.find((tool) => tool.name === "code60_search_codebase")?.inputSchema.properties,
     ).toHaveProperty("cwd");

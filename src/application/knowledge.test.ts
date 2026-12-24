@@ -721,17 +721,17 @@ it("invalidates a discovered file view when its panel subscription or visibility
   }
 });
 
-it("describes workstreams by Git readiness and never offers specs, plans or workflows", async () => {
+it("describes campaigns by Git readiness and never offers specs, plans or workflows", async () => {
   const entries = async (query: string, gitReady: boolean) =>
     result(await setup({ gitReady }).knowledge.call("code60_get_capabilities", { query }, relay))
       .entries as { id: string; tools: string[] }[];
-  const workstreams = (await entries("Workstreams", true)).find(({ id }) => id === "workstreams");
-  expect(workstreams).toMatchObject({ availability: { status: "available" } });
-  expect(workstreams?.tools).toContain("code60_list_workstreams");
-  expect(workstreams?.tools).not.toContain("code60_deliver");
-  expect(await entries("Workstreams", false)).toContainEqual(
+  const campaigns = (await entries("Campaigns", true)).find(({ id }) => id === "campaigns");
+  expect(campaigns).toMatchObject({ availability: { status: "available" } });
+  expect(campaigns?.tools).toContain("code60_list_campaigns");
+  expect(campaigns?.tools).not.toContain("code60_deliver");
+  expect(await entries("Campaigns", false)).toContainEqual(
     expect.objectContaining({
-      id: "workstreams",
+      id: "campaigns",
       availability: expect.objectContaining({ status: "blocked" }),
     }),
   );

@@ -139,8 +139,8 @@ export class ChatSession {
   reservations = 0;
   tasks: TaskContext[] = [];
   taskId: string | undefined;
-  /** Set on the Work Owner of a workstream. */
-  workstream: { id: string } | undefined;
+  /** Set on the Work Owner of a campaign. */
+  campaign: { id: string } | undefined;
   /** What a person told this Work Owner's subagents directly; `turn` once a turn carries it. */
   directNotes: { runId: string; text: string; turn?: number | undefined }[] = [];
   /** Workers this chat dispatched and gave up by a rewind or restart. Presentation only. */
@@ -256,7 +256,7 @@ interface CoordinationDeps {
   mail?(): ChatMail | undefined;
   /**
    * When the chat's next automatic turn may start: undefined for now, else the time its
-   * workstream's daily limit starts again. A person's message never waits for it.
+   * campaign's daily limit starts again. A person's message never waits for it.
    */
   heldUntil?(session: ChatSession): number | undefined;
   /** Time for the stall watch and held turns; tests pass a fake one. */
@@ -324,8 +324,8 @@ export class ConversationCoordinator {
     if (previous) {
       // A restarted chat keeps the schedules it owns; their runs go to the new session.
       session.schedules = previous.schedules;
-      // A restarted Work Owner still leads its workstream, and hears what it was not told yet.
-      if (previous.workstream) session.workstream = { ...previous.workstream };
+      // A restarted Work Owner still leads its campaign, and hears what it was not told yet.
+      if (previous.campaign) session.campaign = { ...previous.campaign };
       session.directNotes = previous.directNotes;
       this.retire(session, [
         ...previous.retiredWorkers,

@@ -4,7 +4,7 @@ title: "Capabilities: Orchestration and Chat"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Relay, Custom Assistants, Projects, Workers, activity and file attachments; auto-approval is in KB-REF-006. Workstreams and the Projects page are in KB-REF-020.
+summary: Generated capability specs for Relay, Custom Assistants, Projects, Workers, activity and file attachments; auto-approval is in KB-REF-006. Campaigns and the Projects page are in KB-REF-020.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -26,7 +26,7 @@ Schema version: 1
 
 - ID: `relay`
 - Status: shipped
-- Purpose: Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line; during a turn Enter queues and Cmd/Ctrl+Enter sends now. Stop targets the current turn and holds the queue. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones. Relay is the one assistant: it has every Code60 tool a project chat has, naming a known project's folder for GitHub and table tools. It lists the workstreams of every project and messages their Work Owners, but cannot create or archive a workstream or change its limits. The Ask drawer always shows Relay. On a project page, each message carries that project as a tag above the message field that you can remove.
+- Purpose: Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line; during a turn Enter queues and Cmd/Ctrl+Enter sends now. Stop targets the current turn and holds the queue. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones. Relay is the one assistant: it has every Code60 tool a project chat has, naming a known project's folder for GitHub and table tools. It lists the campaigns of every project and messages their Work Owners, but cannot create or archive a campaign or change its limits. The Ask drawer always shows Relay. On a project page, each message carries that project as a tag above the message field that you can remove.
 - Access: Sidebar → Chats, or header → Ask (Mod+K)
 - Prerequisite: provider
 - Agent access: existing-tools
@@ -40,7 +40,7 @@ Schema version: 1
 
 - ID: `custom-agents`
 - Status: shipped
-- Purpose: Create personas: application-wide assistants with special instructions, Relay's tools and one persistent conversation each. One can also belong to a workstream.
+- Purpose: Create personas: application-wide assistants with special instructions, Relay's tools and one persistent conversation each. One can also belong to a campaign.
 - Access: Sidebar → Chats → Custom Assistants → New Assistant; assistant row → Actions → Edit or Archive; Archived Assistants → row → Restore
 - Prerequisite: none
 - Agent access: human-only
