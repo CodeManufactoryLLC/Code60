@@ -59,19 +59,40 @@ export function restoredSaved(saved: SavedChat): SavedChat {
   return { ...rest, archived: false, format: rest.format === 3 ? (images ? 2 : 1) : rest.format };
 }
 
-/** The workers a chat dispatched: those its record names as their owner, and those it saved. */
-export function chatWorkers(saved: Pick<SavedChat, "runId" | "tasks" | "retiredWorkers">) {
-  const listed = new Set([
-    ...saved.tasks.flatMap((task) => task.workers.map((entry) => entry.runId)),
-    ...(saved.retiredWorkers ?? []),
+/** The worker ids a chat saved in its tasks or as retired. */
+function listedBy(chat: {
+  tasks: readonly { workers: readonly { runId: string }[] }[];
+  retiredWorkers?: Iterable<string> | undefined;
+}): Set<string> {
+  return new Set([
+    ...chat.tasks.flatMap((task) => task.workers.map((entry) => entry.runId)),
+    ...(chat.retiredWorkers ?? []),
   ]);
+}
+
+/** The worker ids every other saved chat lists. */
+function listedByOthers(chats: readonly SavedChat[], directoryId: string): Set<string> {
+  return new Set(
+    chats.filter((chat) => chat.directoryId !== directoryId).flatMap((chat) => [...listedBy(chat)]),
+  );
+}
+
+/** The workers a chat dispatched: those its record names as their owner, and those it saved. */
+export function chatWorkers(
+  saved: Pick<SavedChat, "runId" | "tasks" | "retiredWorkers">,
+  /** Ids other chats of the project also list: a record naming no owner is then not this one's. */
+  others: ReadonlySet<string> = new Set(),
+) {
+  const listed = listedBy(saved);
   const owner = `chat:${saved.runId}`;
   return {
     runId: saved.runId,
     listed,
     // A record that names another owner is never this chat's, whatever the chat saved.
     owned: (record: RunRecord) =>
-      record.ownerAddress === undefined ? listed.has(record.id) : record.ownerAddress === owner,
+      record.ownerAddress === undefined
+        ? listed.has(record.id) && !others.has(record.id)
+        : record.ownerAddress === owner,
   };
 }
 
@@ -94,14 +115,19 @@ export class ArchiveChats {
     return loaded?.root === root ? loaded : new ChatStore(root);
   }
 
-  /** A not-loaded project's saved chats, read without changing anything. */
-  private async saved(project: string): Promise<{ chats: SavedChat[]; errors: string[] }> {
-    const store = this.store(project);
-    const exists = await lstat(store.root).then(
+  /** Whether the project has saved chats at all. */
+  private exists(project: string): Promise<boolean> {
+    return lstat(this.store(project).root).then(
       () => true,
       () => false,
     );
-    return exists ? store.snapshot(true) : { chats: [], errors: [] };
+  }
+
+  /** A not-loaded project's saved chats, read without changing anything. */
+  private async saved(project: string): Promise<{ chats: SavedChat[]; errors: string[] }> {
+    return (await this.exists(project))
+      ? this.store(project).snapshot(true)
+      : { chats: [], errors: [] };
   }
 
   async list(projects: readonly string[]): Promise<{ chats: ArchivedChat[]; problems: string[] }> {
@@ -164,16 +190,19 @@ export class ArchiveChats {
           return session.run.id;
         }),
       );
-    const store = this.store(project);
-    const saved = (await store.snapshot(true)).chats.find(
-      (chat) => chat.directoryId === directoryId,
-    );
-    if (!saved) throw new Error(NOT_FOUND);
-    if (!savedArchived(saved)) return saved.runId;
-    await store.save(restoredSaved(saved));
-    this.ports.indexChanged(project);
-    this.ports.changed();
-    return saved.runId;
+    // Held across the read and the write, so no other save of this store comes in between.
+    const { runId, changed } = await this.store(project).exclusive(async (held) => {
+      const saved = (await held.load()).chats.find((chat) => chat.directoryId === directoryId);
+      if (!saved) throw new Error(NOT_FOUND);
+      if (!savedArchived(saved)) return { runId: saved.runId, changed: false };
+      await held.save(restoredSaved(saved));
+      return { runId: saved.runId, changed: true };
+    });
+    if (changed) {
+      this.ports.indexChanged(project);
+      this.ports.changed();
+    }
+    return runId;
   }
 
   /**
@@ -206,21 +235,21 @@ export class ArchiveChats {
           return session.run?.id;
         }),
       );
-    const store = this.store(project);
-    const saved = (await this.saved(project)).chats.filter(
-      (chat) => chat.campaign?.id === campaignId,
-    );
-    const chat = latest(
-      saved.map((entry) => ({ ...entry, archived: savedArchived(entry) })),
-      (entry) => entry.selectedAt,
-    );
-    if (!chat) return undefined;
-    if (chat.archived) {
-      await store.save(restoredSaved(chat));
+    if (!(await this.exists(project))) return undefined;
+    const found = await this.store(project).exclusive(async (held) => {
+      const saved = (await held.load()).chats.filter((chat) => chat.campaign?.id === campaignId);
+      const chat = latest(
+        saved.map((entry) => ({ ...entry, archived: savedArchived(entry) })),
+        (entry) => entry.selectedAt,
+      );
+      if (chat?.archived) await held.save(restoredSaved(chat));
+      return chat && { runId: chat.runId, changed: chat.archived };
+    });
+    if (found?.changed) {
       this.ports.indexChanged(project);
       this.ports.changed();
     }
-    return chat.runId;
+    return found?.runId;
   }
 
   /** The archived chats of a campaign, to delete with it. */
@@ -248,60 +277,79 @@ export class ArchiveChats {
       if (!archived && (campaign === undefined || chatCampaign !== campaign))
         throw new Error("Archive this chat before deleting it.");
     };
-    let workers: ReturnType<typeof chatWorkers>;
-    const owner = this.live(project);
-    if (owner) {
-      workers = await this.ports.projects.run(owner, () =>
-        this.ports.exclusive(async () => {
-          const session = this.session(owner, directoryId);
-          deletable(session.archived, session.campaign?.id);
-          const runId = session.run?.id;
-          if (!runId) throw new Error(NOT_FOUND);
-          const found = chatWorkers({
-            runId,
-            tasks: session.tasks,
-            retiredWorkers: [...session.retiredWorkers],
-          });
-          await this.ports.stopWorkers(session).catch(() => {
-            notRemoved.push("Some of the chat's workers could not be stopped.");
-          });
-          await this.ports.disposeChat(session).catch(() => {
-            notRemoved.push("The chat's agent could not be stopped.");
-          });
-          owner.state.conversations.forget(session);
-          // Nothing saves it again once it has no folder.
-          session.chatDirectory = null;
-          this.ports.changed();
-          return found;
-        }),
-      );
-    } else {
-      const saved = (await this.saved(project)).chats.find(
-        (chat) => chat.directoryId === directoryId,
-      );
-      if (!saved) throw new Error(NOT_FOUND);
-      deletable(savedArchived(saved), saved.campaign?.id);
-      workers = chatWorkers(saved);
-    }
-    if (await this.ports.folderExists(project))
-      notRemoved.push(...(await this.ports.workers(project, workers.owned)));
-    else if (workers.listed.size)
-      notRemoved.push(
-        `The worktrees of its workers in ${basename(project)} were left: the project folder is missing.`,
-      );
-    await this.ports.endSchedules(directoryId);
     const store = this.store(project);
-    await this.ports.forgetMail(`chat:${workers.runId}`).catch(() => {
-      notRemoved.push("The chat's mailbox could not be removed.");
+    /** Everything but the chat's record and folder, then those; their removal is returned. */
+    const removeData = async (
+      workers: ReturnType<typeof chatWorkers>,
+      remove: (id: string) => Promise<string[]>,
+    ) => {
+      if (await this.ports.folderExists(project))
+        notRemoved.push(...(await this.ports.workers(project, workers.owned)));
+      else if (workers.listed.size)
+        notRemoved.push(
+          `The worktrees of its workers in ${basename(project)} were left: the project folder is missing.`,
+        );
+      await this.ports.endSchedules(directoryId).catch(() => {
+        notRemoved.push("The chat's schedules could not be ended.");
+      });
+      await this.ports.forgetMail(`chat:${workers.runId}`).catch(() => {
+        notRemoved.push("The chat's mailbox could not be removed.");
+      });
+      await this.ports.forgetMemory(join(store.root, directoryId)).catch(() => {
+        notRemoved.push("The memories only this chat kept could not be removed.");
+      });
+      // Usage records stay: they are aggregate accounting history of what was spent, not the
+      // chat's own data, and totals for past days must not change when a chat is deleted.
+      notRemoved.push(...(await remove(directoryId)));
+    };
+    const owner = this.live(project);
+    if (!owner) {
+      // Held across the read and the removal, so no save of this store comes in between.
+      await store.exclusive(async (held) => {
+        const { chats } = await held.load();
+        const saved = chats.find((chat) => chat.directoryId === directoryId);
+        if (!saved) throw new Error(NOT_FOUND);
+        deletable(savedArchived(saved), saved.campaign?.id);
+        await removeData(chatWorkers(saved, listedByOthers(chats, directoryId)), held.remove);
+      });
+      this.ports.indexChanged(project);
+      this.ports.changed();
+      return notRemoved;
+    }
+    const inScope = <T>(operation: () => Promise<T>) =>
+      this.ports.projects.run(owner, () => this.ports.exclusive(operation));
+    const { session, workers, directory } = await inScope(async () => {
+      const session = this.session(owner, directoryId);
+      deletable(session.archived, session.campaign?.id);
+      const runId = session.run?.id;
+      if (!runId) throw new Error(NOT_FOUND);
+      const others = owner.state.conversations.sessions.filter((entry) => entry !== session);
+      const workers = chatWorkers(
+        { runId, tasks: session.tasks, retiredWorkers: [...session.retiredWorkers] },
+        new Set(others.flatMap((entry) => [...listedBy(entry)])),
+      );
+      await this.ports.stopWorkers(session).catch(() => {
+        notRemoved.push("Some of the chat's workers could not be stopped.");
+      });
+      await this.ports.disposeChat(session).catch(() => {
+        notRemoved.push("The chat's agent could not be stopped.");
+      });
+      // Nothing saves it again while it is being deleted.
+      const directory = session.chatDirectory;
+      session.chatDirectory = null;
+      return { session, workers, directory };
     });
-    await this.ports.forgetMemory(join(store.root, directoryId)).catch(() => {
-      notRemoved.push("The memories only this chat kept could not be removed.");
-    });
-    // Usage records stay: they are aggregate accounting history of what was spent, not the
-    // chat's own data, and totals for past days must not change when a chat is deleted.
-    notRemoved.push(...(await store.remove(directoryId)));
-    if (!owner) this.ports.indexChanged(project);
-    this.ports.changed();
+    try {
+      await removeData(workers, (id) => store.remove(id));
+    } finally {
+      // The session goes only once its record is gone; else it stays, as the disk still has it.
+      const gone = !(await store.holds(directoryId).catch(() => true));
+      await inScope(async () => {
+        if (gone) owner.state.conversations.forget(session);
+        else session.chatDirectory = directory;
+        this.ports.changed();
+      });
+    }
     return notRemoved;
   }
 

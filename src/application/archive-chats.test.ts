@@ -142,6 +142,34 @@ describe("archived chats of a project that is not loaded", () => {
     expect(await readdir(join(root, "chats"))).toEqual([]);
   });
 
+  it("leaves a worker that names no owner when another saved chat lists it too", async () => {
+    const shared = {
+      id: randomUUID(),
+      title: "t",
+      turn: 1,
+      project,
+      planIds: [],
+      workers: [
+        { runId: "shared", turn: 1 },
+        { runId: "own", turn: 1 },
+      ],
+    } as unknown as SavedChat["tasks"][number];
+    const chat = saved({ tasks: [shared] });
+    const other = saved({
+      archived: false,
+      tasks: [{ ...shared, id: randomUUID(), workers: [{ runId: "shared", turn: 1 }] }],
+    });
+    await onDisk(project, chat, other);
+    const { ports: p, workers } = ports();
+    await new ArchiveChats(p).delete(project, chat.directoryId);
+    const owned = workers.mock.calls[0]?.[1];
+    if (!owned) throw new Error("No worker cleanup");
+    expect(owned({ id: "own" } as RunRecord)).toBe(true);
+    expect(owned({ id: "shared" } as RunRecord)).toBe(false);
+    // A record that names this chat is its own, whoever else listed the id.
+    expect(owned({ id: "shared", ownerAddress: `chat:${chat.runId}` } as RunRecord)).toBe(true);
+  });
+
   it("refuses to delete a chat that is not archived", async () => {
     const chat = saved({ archived: false });
     const { root } = await onDisk(project, chat);
@@ -249,6 +277,51 @@ describe("archived chats of a loaded project", () => {
     expect(p.forgetMail).toHaveBeenCalledWith("chat:chat-a");
     // Nothing saves a deleted chat again.
     expect(archived.chatDirectory).toBeNull();
+  });
+});
+
+describe("deleting a chat of a loaded project", () => {
+  /** An archived live session whose record and folder are on disk. */
+  async function live(over: Partial<ArchiveChatPorts> = {}) {
+    const chat = saved({ title: "Gone" });
+    const { root } = await onDisk(project, chat);
+    const value = new ChatSession(1);
+    value.archived = true;
+    value.saved = chat;
+    value.chatDirectory = join(root, chat.directoryId);
+    value.historyRun = { id: chat.runId } as ChatSession["historyRun"];
+    const forget = vi.fn();
+    const owner = {
+      closed: false,
+      state: { chatRegistryLoaded: true, conversations: { sessions: [value], forget } },
+    };
+    const { ports: p, workers } = ports({
+      projects: { find: () => owner as never, run: (_owner, operation) => operation() },
+      ...over,
+    });
+    return { chat, root, session: value, forget, chats: new ArchiveChats(p), workers };
+  }
+
+  it("removes the record before it forgets the session, and reports schedules it could not end", async () => {
+    const { chat, root, forget, chats } = await live({
+      endSchedules: async () => Promise.reject(new Error("scheduler gone")),
+    });
+    expect(await chats.delete(project, chat.directoryId)).toEqual([
+      "The chat's schedules could not be ended.",
+    ]);
+    expect(await readdir(join(root, "chats"))).toEqual([]);
+    expect(forget).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the session, with its folder, when its record could not be removed", async () => {
+    const { chat, root, session, forget, chats } = await live();
+    const directory = session.chatDirectory;
+    // The store's folder is replaced by a file, so nothing in it can be removed.
+    await rm(root, { recursive: true });
+    await writeFile(root, "not a folder");
+    await expect(chats.delete(project, chat.directoryId)).rejects.toThrow();
+    expect(forget).not.toHaveBeenCalled();
+    expect(session.chatDirectory).toBe(directory);
   });
 });
 

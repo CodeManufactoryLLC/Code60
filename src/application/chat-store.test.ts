@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, mkdtemp, open, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { SavedChat } from "../bridge/index.js";
 import { hostPlatform, privateDirectory } from "../platform/index.js";
 import { ChatStore } from "./chat-store.js";
@@ -204,4 +204,31 @@ it("saves an archived chat's archive time at format 3 and refuses a mismatched f
   await expect(store.save({ ...record, archived: true, archivedAt: 5 })).rejects.toThrow(
     "Unexpected saved chat format",
   );
+});
+
+it("holds its writes back while exclusive work reads and writes", async () => {
+  const { record, store } = await setup();
+  await store.save(record);
+  const order: string[] = [];
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const held = store.exclusive(async (own) => {
+    const [read] = (await own.load()).chats;
+    order.push(`read ${read?.title ?? "none"}`);
+    await gate;
+    await own.save({ ...record, title: "Exclusive" });
+    order.push("exclusive wrote");
+  });
+  // A save that arrives meanwhile waits until the exclusive work is done.
+  const later = store.save({ ...record, title: "Later" }).then(() => order.push("later wrote"));
+  await vi.waitFor(() => expect(order).toEqual(["read none"]));
+  release();
+  await Promise.all([held, later]);
+  expect(order).toEqual(["read none", "exclusive wrote", "later wrote"]);
+  expect((await store.load()).chats[0]?.title).toBe("Later");
+  expect(await store.holds(record.directoryId)).toBe(true);
+  await store.exclusive((own) => own.remove(record.directoryId));
+  expect(await store.holds(record.directoryId)).toBe(false);
 });
