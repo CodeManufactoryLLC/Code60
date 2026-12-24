@@ -573,14 +573,20 @@ $card-radius: 5px;
     padding: space.$spacing-06 space.$spacing-05 space.$spacing-07;
     overflow-y: auto;
     scrollbar-gutter: stable;
+
+    // The content keeps a readable width and sits centered; the scrollbar stays at the edge.
+    > * {
+      inline-size: 100%;
+      max-inline-size: 72rem;
+      margin-inline: auto;
+    }
   }
 
-  // Two columns while both fit, one below that; no column grows past a readable width.
+  // Two columns while both fit, one below that.
   .campaign-home-columns {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
     gap: space.$spacing-07 space.$spacing-09;
-    max-inline-size: 64rem;
   }
 
   .campaign-home-column {
@@ -592,13 +598,14 @@ $card-radius: 5px;
 
   .campaign-home-section {
     min-inline-size: 0;
-    max-inline-size: 64rem;
 
+    // Section titles: one and a half times heading-compact-02 (1rem), in thin Plex Serif.
     > h3 {
-      @include type.type-style('heading-compact-02');
-      padding-block-end: space.$spacing-03;
       margin: 0 0 space.$spacing-03;
-      border-block-end: 1px solid var(--cds-border-strong-01);
+      font-family: "IBM Plex Serif", Georgia, "Times New Roman", serif;
+      font-size: 1.5rem;
+      font-weight: 100;
+      line-height: 1.25;
     }
 
     .cds--accordion__item:first-child {
