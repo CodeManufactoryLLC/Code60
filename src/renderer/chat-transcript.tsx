@@ -107,13 +107,12 @@ export function ChatTranscript({
   copied.current = onCopied;
   const notifyCopied = useCallback(() => copied.current?.(), []);
   const list = useRef<HTMLDivElement | null>(null);
-  // Hidden conversations stay mounted for their drafts; their rows wait for a first visit.
+  // Hidden conversations stay mounted for their drafts; their rows render on the first active frame.
   const [visited, setVisited] = useState(active);
+  if (active && !visited) setVisited(true);
+  const shown = visited || active;
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const revealed = useRef(-1);
-  useEffect(() => {
-    if (active) setVisited(true);
-  }, [active]);
   // Only another conversation closes the disclosures; a paused view that shows again keeps them.
   const expandedFor = useRef(scrollKey);
   useEffect(() => {
@@ -121,7 +120,7 @@ export function ChatTranscript({
     expandedFor.current = scrollKey;
     setExpanded(new Set());
   }, [scrollKey]);
-  const { pin, unpin } = scroll;
+  const { pin, unpin, sync } = scroll;
   const viewport = useRef<HTMLDivElement | null>(null);
   const reachTop = useRef(onReachTop);
   reachTop.current = onReachTop;
@@ -141,21 +140,32 @@ export function ChatTranscript({
     if (!row || !list.current) return undefined;
     return row.getBoundingClientRect().top - list.current.getBoundingClientRect().top;
   };
+  // Only a new request follows again; a paused view that shows again keeps its reading position.
+  const followed = useRef(0);
+  useLayoutEffect(() => {
+    if (follow === followed.current) return;
+    followed.current = follow;
+    if (follow > 0) pin();
+  }, [follow, pin]);
   useLayoutEffect(() => {
     const element = viewport.current;
     const previous = before.current;
-    if (element && active && previous.first !== firstRow) {
-      const offset = offsetOf(previous.first);
-      if (offset !== undefined && !scroll.pinned) {
-        element.scrollTop = keptScrollTop(previous, offset);
-        unpin();
+    if (element && active) {
+      if (previous.first !== firstRow) {
+        const offset = offsetOf(previous.first);
+        if (offset !== undefined && !scroll.pinned) {
+          element.scrollTop = keptScrollTop(previous, offset);
+          unpin();
+        }
+        // A short conversation cannot be scrolled, so keep reading until it fills the view. A
+        // following reader is about to be moved to the bottom, so that is where they are.
+        const top = scroll.pinned
+          ? Math.max(0, element.scrollHeight - element.clientHeight)
+          : element.scrollTop;
+        if (nearTop(top)) reachTop.current?.();
       }
-      // A short conversation cannot be scrolled, so keep reading until it fills the view. A
-      // following reader is about to be moved to the bottom, so that is where they are.
-      const top = scroll.pinned
-        ? Math.max(0, element.scrollHeight - element.clientHeight)
-        : element.scrollTop;
-      if (nearTop(top)) reachTop.current?.();
+      // Keep pinned readers at the bottom before paint instead of waiting a frame for ResizeObserver.
+      sync();
     }
     // Measured only when the first row changes or the reader scrolls, never per streamed render.
     if (previous.first !== firstRow)
@@ -165,13 +175,6 @@ export function ChatTranscript({
         offset: offsetOf(firstRow) ?? 0,
       };
   });
-  // Only a new request follows again; a paused view that shows again keeps its reading position.
-  const followed = useRef(0);
-  useEffect(() => {
-    if (follow === followed.current) return;
-    followed.current = follow;
-    if (follow > 0) pin();
-  }, [follow, pin]);
   useLayoutEffect(() => {
     if (!active || !target || revealed.current === target.serial) return;
     const group = stepsContaining(items, target.eventIndex);
@@ -310,7 +313,7 @@ export function ChatTranscript({
   };
   return (
     <DeliveredTextContext.Provider value={readDelivered}>
-      <div className="chat-transcript-frame">
+      <div className="chat-transcript-frame" data-plain={plain || undefined}>
         <div
           className="chat-transcript"
           ref={(node) => {
@@ -353,7 +356,7 @@ export function ChatTranscript({
               </Button>
             )}
             {!items.some((item) => conversation.has(item.kind)) && empty}
-            {visited &&
+            {shown &&
               items.map((item) => {
                 const content = row(item);
                 return content ? (

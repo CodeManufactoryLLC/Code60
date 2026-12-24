@@ -100,10 +100,13 @@ interface Turn {
  * while the session's current state changes around it.
  */
 export function chatHistory(
-  input: Pick<TimelineInput, "events" | "status" | "visible" | "revisions">,
+  input: Pick<TimelineInput, "events" | "status" | "visible" | "revisions"> & {
+    /** Precomputed transcript blocks for `events`, so callers do not scan twice. */
+    blocks?: readonly Block[] | undefined;
+  },
 ): { items: TimelineItem[]; earlier: number } {
   const { events, visible = Number.POSITIVE_INFINITY } = input;
-  const blocks = transcript(events);
+  const blocks = input.blocks ?? transcript(events);
   const earlier = Math.max(0, blocks.length - visible);
   const timings = turnTimings(events, input.status);
   const turns: Turn[] = [];

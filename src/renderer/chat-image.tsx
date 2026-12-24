@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import {
   type ChatImage,
   chatImageSchema,
@@ -63,7 +63,7 @@ export async function readChatImage(file: PickedFile): Promise<ChatImage> {
 
 export function ImagePreview({ image }: { image: ChatImage }) {
   const [url, setUrl] = useState<string>();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const bytes = decodeImage(image.data);
     const src = URL.createObjectURL(new Blob([bytes], { type: image.mimeType }));
     setUrl(src);

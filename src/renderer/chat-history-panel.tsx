@@ -31,6 +31,7 @@ import type { NavigationActions } from "./navigation-actions.js";
 import { loadReadMarker, readMarkerKey, replyTurns, unreadCount } from "./unread.js";
 
 const CarbonChatHistory = lazy(() => import("./carbon-chat-history.js"));
+const emptyReplies: Readonly<Record<string, readonly number[]>> = {};
 
 export interface ChatHistoryPanelProps {
   /** History stays visible on Chats. Mission Control can collapse its copy. */
@@ -132,13 +133,6 @@ export function ChatHistoryPanel({
     );
     return relayOwner ? `relay:${relayOwner.conversationId ?? id}` : database;
   };
-  const replies = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(eventsByRun).map(([id, events]) => [id, replyTurns(events)]),
-      ),
-    [eventsByRun],
-  );
   const summaries = useMemo(
     () =>
       new Map([
@@ -149,6 +143,16 @@ export function ChatHistoryPanel({
       ]),
     [chats, runs],
   );
+  // Server reply counts cover almost every conversation; only scan events where no summary exists.
+  const replies = useMemo(() => {
+    let result: Record<string, number[]> | undefined;
+    for (const [id, events] of Object.entries(eventsByRun)) {
+      if (summaries.has(id)) continue;
+      result ??= {};
+      result[id] = replyTurns(events);
+    }
+    return result ?? emptyReplies;
+  }, [eventsByRun, summaries]);
   const markerKey = (scope: string, id: string) =>
     readMarkerKey(scope, id, summaries.has(id) ? "reply-count" : undefined);
 

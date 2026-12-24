@@ -101,9 +101,14 @@
     }
   }
 
-  // A sent prompt that is not yet recorded reads as provisional.
+  // A sent prompt that is not yet recorded reads as provisional and reserves the net height of
+  // MessageCopy so swapping to the recorded row never shifts the transcript vertically.
   .chat-row[data-pending] {
     opacity: 0.6;
+  }
+
+  .chat-transcript-frame:not([data-plain]) .chat-row[data-pending] .event.prompt {
+    padding-block-end: calc(max(24px, 1.5 * var(--text-size, 13px)) + 2px - #{space.$spacing-04});
   }
 
   // Steps belong to the reply that follows them.

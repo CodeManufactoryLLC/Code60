@@ -268,6 +268,8 @@ describe("transcript", () => {
     expect(empty.indexOf("Give Code60 a task.")).toBeLessThan(empty.indexOf(">Failed<"));
     expect(render({ empty: <p>Give Code60 a task.</p> })).not.toContain("Give Code60 a task.");
     expect(render({ plain: true })).not.toContain("message-copy");
+    expect(render({ plain: true })).toContain('data-plain="true"');
+    expect(render({ plain: false })).not.toContain('data-plain="true"');
     // A conversation that has never been shown keeps its rows unrendered.
     expect(render({ active: false })).not.toContain('class="chat-row"');
     expect(render({ onAnswer: undefined })).not.toContain("Allow once");

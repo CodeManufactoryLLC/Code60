@@ -87,5 +87,6 @@ export function useStickToBottom(active: boolean, key: string) {
     controller.current?.pin();
   }, []);
   const unpin = useCallback(() => controller.current?.unpin(), []);
-  return { viewport: setViewport, content: setContent, pinned, pin, unpin };
+  const sync = useCallback(() => controller.current?.update(), []);
+  return { viewport: setViewport, content: setContent, pinned, pin, unpin, sync };
 }

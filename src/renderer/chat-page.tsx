@@ -1,5 +1,5 @@
 import { DismissibleTag } from "@carbon/react";
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   type ApplicationClient,
   asSentence,
@@ -201,7 +201,7 @@ export function ChatPage({
   const lastFocusedKey = useRef("");
   const prevAttachments = useRef({ key, count: draftState.attachments.length });
   const shown = active && !hidden;
-  const echo = usePendingPrompt(events, key);
+  const echo = usePendingPrompt(events, key, run?.status);
   const scrollback = useRelayScrollback(api, relay ? chat : undefined, shown);
   const revisionFlow = useConversationRevisions({
     api,
@@ -255,7 +255,7 @@ export function ChatPage({
   const live = liveStatus({
     run,
     activity: chat?.activity,
-    pending,
+    pending: pending ?? (echo.sending ? "send" : null),
     latest: latestActivityEvent(events),
     delegated: delegatedActivity(chat?.workers ?? [], runs),
   });
@@ -297,6 +297,7 @@ export function ChatPage({
     () =>
       chatHistory({
         events,
+        blocks,
         status,
         visible,
         revisions: [
@@ -307,7 +308,7 @@ export function ChatPage({
           ...(hasRevisionNotes ? [{ id: "footer", at: "", here: false }] : []),
         ],
       }),
-    [events, status, chatId, visible, revisionKeys, hasRevisionNotes],
+    [events, blocks, status, chatId, visible, revisionKeys, hasRevisionNotes],
   );
   const earlier = history.earlier;
   // Saved messages sit above the live conversation once all of it is shown.
@@ -502,6 +503,25 @@ export function ChatPage({
       },
     );
   }
+  const undoRef = useRef(undoRequest);
+  undoRef.current = undoRequest;
+  const handleUndo = useCallback(() => {
+    void undoRef.current();
+  }, []);
+  // Snapshots clone `commands` on every update; keep a stable reference while names stay identical.
+  const stableCommandsRef = useRef(commands);
+  if (
+    stableCommandsRef.current.length !== commands.length ||
+    stableCommandsRef.current.some(
+      (entry, index) =>
+        entry.id !== commands[index]?.id ||
+        entry.name !== commands[index]?.name ||
+        entry.title !== commands[index]?.title,
+    )
+  ) {
+    stableCommandsRef.current = commands;
+  }
+  const stableCommands = stableCommandsRef.current;
   function editQueued(item: QueuedMessage) {
     if (!run) return;
     const sent = draftState.sent();
@@ -760,7 +780,7 @@ export function ChatPage({
               : { eventIndex: target.eventIndex, serial: target.serial }
           }
           promptContent={
-            relay ? undefined : (text) => <CommandMessage text={text} commands={commands} />
+            relay ? undefined : (text) => <CommandMessage text={text} commands={stableCommands} />
           }
           promptActions={(item) =>
             item.index === latestRequest &&
@@ -770,7 +790,7 @@ export function ChatPage({
                 className="message-undo"
                 type="button"
                 disabled={busy}
-                onClick={() => void undoRequest()}
+                onClick={handleUndo}
               >
                 Undo
               </Button>
@@ -917,7 +937,7 @@ export function ChatPage({
           }
           busy={turnRunning}
           disabled={!available || (!run && !startOnSend) || pending === "undo-request"}
-          commands={relay ? undefined : commands}
+          commands={relay ? undefined : stableCommands}
           hasImages={hasImages}
           onImages={attachFiles}
           onEdit={draftState.edit}
