@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on asking for a plan, provider planning modes, conversation schedules, and how Scheduled Jobs run and recover.
-updated: 2026-12-23
+updated: 2026-12-24
 code_refs:
   - src/contracts/commands.ts
   - src/automation/scheduler.ts
@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Plans, Schedules, and Scheduled Jobs
 
-> **Applies to:** Code60 `v1.0.0-alpha.24` · **Last update:** `2026-12-22`
+> **Applies to:** Code60 `v1.0.0-alpha.25` · **Last update:** `2026-12-24`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Plans
@@ -79,7 +79,7 @@ Yes. **Relay**, a **Custom Assistant** or a project chat can set a schedule with
 - **When a run comes due:** Code60 sends the schedule's name and brief to the chat at its next free turn, and starts no agent. A later run merges into one that still waits. A **Custom Assistant** that is not open opens in the background.
 - **Limits:** Each chat holds up to 10 schedules, 3 of them with a goal. A single run falls between 10 seconds and 7 days ahead. A repeating one runs every 1 minute to 7 days (15 minutes or more with a goal), or daily or weekly at a local time.
 - **Quiet runs:** A schedule can skip a run when no worker finished since the last run and one still works.
-- **Seeing and stopping schedules:** The chat composer lists its own schedules, and **System → Schedules** lists them all. **Run Now**, **Pause**, **Resume** and **End** work in both places.
+- **Managing schedules:** The header **Timers** dialog lists this chat's schedules, and **System → Schedules** lists all of them. Both offer **Run Now**, **Pause**, **Resume** and **End**.
 - **Run Now:** An extra run starts at the chat's next free turn, even for a paused schedule.
 - **Restarts and stops:** Schedules last through a restart, and a waiting run goes out afterwards. Code60 does not catch up repeating runs that fell while it was off. After a person stops a chat, its runs wait for that person's next message or **Run Now**.
 

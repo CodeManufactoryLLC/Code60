@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   CHANGE_REVIEW_INLINE_LIMIT,
   CHANGE_REVIEW_INSTRUCTIONS,
+  CHANGE_REVIEW_LIMITS,
   CHANGE_REVIEW_TEMPLATE,
   diffFiles,
   findPromptCatalogEntry,
@@ -162,6 +163,30 @@ describe("the change reviewer's prompt (utility.factory-review)", () => {
     });
   });
 
+  it("shortens a summary or finding longer than its limit instead of refusing the reply", () => {
+    // Reviewers wrote summaries of 1,217 to 1,559 characters and a 1,000+ character finding,
+    // and every one of those well-formed verdicts was refused.
+    const long = "word ".repeat(400);
+    const read = parseChangeReview(
+      JSON.stringify({
+        decision: "changes",
+        summary: long,
+        findings: [{ file: "a.ts", severity: "blocking", problem: long }],
+      }),
+    );
+    expect(read.decision).toBe("changes");
+    expect(read.summary).toHaveLength(CHANGE_REVIEW_LIMITS.summary);
+    expect(read.summary.endsWith("…")).toBe(true);
+    expect(read.summary.startsWith("word word")).toBe(true);
+    expect(read.findings[0]?.problem).toHaveLength(CHANGE_REVIEW_LIMITS.finding);
+    // Text at the limit is kept whole.
+    const exact = "x".repeat(CHANGE_REVIEW_LIMITS.summary);
+    expect(
+      parseChangeReview(JSON.stringify({ decision: "approve", summary: exact, findings: [] }))
+        .summary,
+    ).toBe(exact);
+  });
+
   it("reads escaped quotes in strings, and one code fence around the whole reply", () => {
     const reply = JSON.stringify({
       decision: "approve",
@@ -276,6 +301,138 @@ describe("one review of a change", () => {
         name,
       ).rejects.toThrow("could not be read");
     }
+  });
+
+  it("reads the verdict after the reviewer's last tool call or thought", async () => {
+    // The shape of the replies refused on 2026-12-23 and 24: a progress line, then tool calls,
+    // then the verdict, which Code60 joined into one message such as
+    // "Still checking the remaining callers before I decide.```json\n{...}\n```".
+    const fenced = `\`\`\`json\n${approve}\n\`\`\``;
+    const tool = {
+      type: "toolCall",
+      toolCallId: "t",
+      title: "read_file",
+      kind: "read",
+      status: "completed",
+    } as const;
+    type Step =
+      | { type: "message"; messageId?: string | null; text: string }
+      | typeof tool
+      | { type: "thought"; text: string };
+    const cases: [string, Step[]][] = [
+      [
+        "no IDs, a tool call between",
+        [
+          { type: "message", text: "Still checking the remaining callers before I decide." },
+          tool,
+          { type: "message", text: fenced },
+        ],
+      ],
+      [
+        "no IDs, a thought between",
+        [
+          { type: "message", messageId: null, text: "Checking the tests." },
+          { type: "thought", text: "Done." },
+          { type: "message", messageId: null, text: approve },
+        ],
+      ],
+      [
+        "one ID across a tool call",
+        [
+          { type: "message", messageId: "m", text: "Still reviewing." },
+          tool,
+          { type: "message", messageId: "m", text: approve },
+        ],
+      ],
+      [
+        "a whitespace-only message after the answer",
+        [
+          { type: "message", messageId: "a", text: "Reading." },
+          { type: "message", messageId: "b", text: fenced },
+          { type: "message", messageId: "c", text: "\n" },
+        ],
+      ],
+    ];
+    for (const [name, steps] of cases) {
+      const agents = new FakeAgents((_, session) => {
+        for (const step of steps)
+          if (step.type !== "message") session.update(step);
+          else
+            for (let i = 0; i < step.text.length; i += 9)
+              session.update({ ...step, text: step.text.slice(i, i + 9) });
+        return "end_turn";
+      });
+      await expect(
+        reviewChange(agents, spec, input, new AbortController().signal),
+        name,
+      ).resolves.toMatchObject({ decision: "approve" });
+    }
+    // Text around the verdict after the last tool call is still not an answer, and a tool call
+    // between two verdicts still leaves two competing answers.
+    for (const [name, steps] of [
+      ["prose before the verdict", [tool, { type: "message", text: `I approve.\n\n${approve}` }]],
+      [
+        "prose after the verdict",
+        [tool, { type: "message", text: `${fenced}\n\nOne note on my side.` }],
+      ],
+      [
+        "two verdicts",
+        [{ type: "message", text: approve }, tool, { type: "message", text: approve }],
+      ],
+    ] as [string, Step[]][]) {
+      const agents = new FakeAgents((_, session) => {
+        for (const step of steps) session.update(step);
+        return "end_turn";
+      });
+      await expect(
+        reviewChange(agents, spec, input, new AbortController().signal),
+        name,
+      ).rejects.toThrow("could not be read");
+    }
+  });
+
+  it("keeps a bounded, redacted excerpt of a reply it cannot read", async () => {
+    const token = `ghp_${"a1".repeat(18)}`;
+    const head = `Reading with ${token}. ${"h".repeat(600)}`;
+    const middle = "MIDDLE-OF-THE-REPLY";
+    const tail = `${"t".repeat(600)} {"decision":"approve"`;
+    const agents = new FakeAgents((_, session) => {
+      session.update({ type: "message", text: head });
+      session.update({ type: "message", text: middle });
+      session.update({
+        type: "toolCall",
+        toolCallId: "t",
+        title: "read_file",
+        kind: "read",
+        status: "completed",
+      });
+      session.update({ type: "message", text: tail });
+      return "end_turn";
+    });
+    const error: Error = await reviewChange(agents, spec, input, new AbortController().signal).then(
+      () => {
+        throw new Error("The reply was read");
+      },
+      (cause: Error) => cause,
+    );
+    const { message } = error;
+    expect(message.startsWith("The reviewer's answer could not be read: ")).toBe(true);
+    expect(message).toContain(
+      `${head.length + middle.length + tail.length} characters in 2 messages without IDs`,
+    );
+    expect(message).toContain("untrusted text");
+    expect(message).toContain(
+      JSON.stringify(`Reading with [REDACTED]. ${"h".repeat(500 - 15 - token.length)}`),
+    );
+    expect(message).toContain(JSON.stringify(tail.slice(-500)));
+    expect(message).not.toContain(token);
+    expect(message).not.toContain(middle);
+    expect(message.length).toBeLessThan(2_000);
+    // A short reply is quoted whole, and a schema error names its field.
+    const short = answering(JSON.stringify({ decision: "merge", summary: "", findings: [] }));
+    await expect(reviewChange(short, spec, input, new AbortController().signal)).rejects.toThrow(
+      /could not be read: decision: .*It was \(untrusted text\): "\{\\"decision\\":\\"merge\\"/,
+    );
   });
 
   it("counts progress messages toward the reply's limit", async () => {

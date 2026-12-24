@@ -8,21 +8,24 @@ export interface OutputCollector {
 
 /**
  * Collects message text up to `limit` characters. A chunk that would exceed the limit is dropped
- * and reported through `onOverflow`, which typically aborts the turn.
+ * and reported through `onOverflow`, which typically aborts the turn. `onText` also gets the
+ * number of tool calls and thoughts seen so far: text on either side of one is never one message.
  */
 export function collectOutput(
   session: AgentSession,
   limit: number,
   onOverflow: () => void,
-  onText?: (chunk: string, messageId?: string | null) => void,
+  onText?: (chunk: string, messageId: string | null | undefined, step: number) => void,
 ): OutputCollector {
   let text = "";
+  let step = 0;
   const dispose = session.onUpdate((update) => {
+    if (update.type === "toolCall" || update.type === "thought") step++;
     if (update.type !== "message") return;
     if (text.length + update.text.length > limit) onOverflow();
     else {
       text += update.text;
-      onText?.(update.text, update.messageId);
+      onText?.(update.text, update.messageId, step);
     }
   });
   return { text: () => text, dispose };
