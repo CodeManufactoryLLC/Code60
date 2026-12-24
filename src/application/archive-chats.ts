@@ -109,10 +109,9 @@ export class ArchiveChats {
   private store(project: string): ChatStore {
     const database = this.ports.database();
     if (!database) throw new Error("Connect to a database first.");
-    const root = projectChatRoot(database, project);
-    const loaded = this.ports.projects.find(project)?.state.chatStore;
-    // A loaded project's store serializes its own writes, so changes go through it.
-    return loaded?.root === root ? loaded : new ChatStore(root);
+    // One store per chat root, shared with the project when it loads, so every restore, delete
+    // and load of this root takes turns in the same queue.
+    return ChatStore.at(projectChatRoot(database, project));
   }
 
   /** Whether the project has saved chats at all. */
@@ -334,7 +333,9 @@ export class ArchiveChats {
       await this.ports.disposeChat(session).catch(() => {
         notRemoved.push("The chat's agent could not be stopped.");
       });
-      // Nothing saves it again while it is being deleted.
+      // The disk removal and the holds() check below run outside the project's exclusive scope.
+      // Only this null keeps the session from being saved again in that window: saveChat skips a
+      // session without a folder. It is put back if the record stays.
       const directory = session.chatDirectory;
       session.chatDirectory = null;
       return { session, workers, directory };

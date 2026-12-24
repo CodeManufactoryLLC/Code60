@@ -16,6 +16,9 @@ import { ChatStore } from "./chat-store.js";
 import { ChatSession } from "./conversation-coordinator.js";
 import { projectChatRoot } from "./project-search-reader.js";
 
+/** Ample time for a restore that is not held back to read and write one saved chat. */
+const RESTORE_WAIT_MS = 500;
+
 let home: string;
 let database: string;
 let project: string;
@@ -168,6 +171,40 @@ describe("archived chats of a project that is not loaded", () => {
     expect(owned({ id: "shared" } as RunRecord)).toBe(false);
     // A record that names this chat is its own, whoever else listed the id.
     expect(owned({ id: "shared", ownerAddress: `chat:${chat.runId}` } as RunRecord)).toBe(true);
+  });
+
+  it("takes turns: a restore that comes while a delete holds the same chat waits, then finds it gone", async () => {
+    const chat = saved({ title: "Contested" });
+    const { root } = await onDisk(project, chat);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let entered = false;
+    const { ports: p } = ports({
+      workers: async () => {
+        entered = true;
+        await gate;
+        return [];
+      },
+    });
+    const chats = new ArchiveChats(p);
+    const deleting = chats.delete(project, chat.directoryId);
+    await vi.waitFor(() => expect(entered).toBe(true));
+    // A second request on the same chat, as the gateway would pass it on at once.
+    let restoreSettled = false;
+    const restoring = chats.restore(project, chat.directoryId).finally(() => {
+      restoreSettled = true;
+    });
+    // While the delete holds the chat, the restore can neither read nor write it: given time it
+    // would take to finish on its own, it is still waiting.
+    await expect(
+      vi.waitFor(() => expect(restoreSettled).toBe(true), { timeout: RESTORE_WAIT_MS }),
+    ).rejects.toThrow();
+    release();
+    expect(await deleting).toEqual([]);
+    await expect(restoring).rejects.toThrow("This chat is no longer in the archive.");
+    expect(await readdir(join(root, "chats"))).toEqual([]);
   });
 
   it("refuses to delete a chat that is not archived", async () => {

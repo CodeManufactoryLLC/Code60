@@ -516,15 +516,16 @@ export class HostChats {
     }
     this.ports.projects.current.state.chatKey = key;
     if (this.ports.projects.current.state.chatStore?.root !== root)
-      this.ports.projects.current.state.chatStore = root ? new ChatStore(root) : undefined;
+      this.ports.projects.current.state.chatStore = root ? ChatStore.at(root) : undefined;
     if (
       loadSaved &&
       this.ports.projects.current.state.chatStore &&
       provider &&
       this.ports.agentSetup.complete
     ) {
+      // Read in the store's queue, so an archive restore or delete under way finishes first.
       const { chats, errors } = await this.ports.projects.current.state.chatStore
-        .load()
+        .snapshot()
         .catch(() => ({
           chats: [],
           errors: [

@@ -60,6 +60,20 @@ async function readText(path: string, limit = MAX_BYTES): Promise<string> {
 
 /** Desktop metadata only. Saved task provenance never restores capabilities or queues. */
 export class ChatStore {
+  private static readonly shared = new Map<string, ChatStore>();
+  /**
+   * The one store of a chat root, shared by everyone in this process who reads or writes it: the
+   * loaded project, the chat index and Settings, Archive. Sharing it shares its write queue, so
+   * an archive restore or delete and a project load of the same root never interleave.
+   */
+  static at(root: string): ChatStore {
+    let store = ChatStore.shared.get(root);
+    if (!store) {
+      store = new ChatStore(root);
+      ChatStore.shared.set(root, store);
+    }
+    return store;
+  }
   private writes: Promise<unknown> = Promise.resolve();
   private readonly records: string;
   constructor(readonly root: string) {

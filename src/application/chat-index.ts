@@ -22,7 +22,7 @@ interface IndexedProject {
 }
 
 async function readChats(database: string, project: string): Promise<ProjectChats> {
-  const store = new ChatStore(projectChatRoot(database, project));
+  const store = ChatStore.at(projectChatRoot(database, project));
   const exists = await lstat(store.root).catch((cause: NodeJS.ErrnoException) => {
     if (cause.code === "ENOENT") return null;
     throw cause;

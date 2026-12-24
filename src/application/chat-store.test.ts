@@ -232,3 +232,9 @@ it("holds its writes back while exclusive work reads and writes", async () => {
   await store.exclusive((own) => own.remove(record.directoryId));
   expect(await store.holds(record.directoryId)).toBe(false);
 });
+
+it("shares one store, and so one write queue, per chat root", async () => {
+  const { root } = await setup();
+  expect(ChatStore.at(root)).toBe(ChatStore.at(root));
+  expect(ChatStore.at(join(root, "other"))).not.toBe(ChatStore.at(root));
+});
