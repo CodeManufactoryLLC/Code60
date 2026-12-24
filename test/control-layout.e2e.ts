@@ -2,12 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import {
-  openNavigation,
-  openSettings,
-  openSettingsPage,
-  openSystemPage,
-} from "./fixtures/browser-actions.js";
+import { openChat, openSettings, openSettingsPage } from "./fixtures/browser-actions.js";
 import { browserApp, createDatabase, onboard, openProject } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 
@@ -126,8 +121,6 @@ test("Carbon form widths and label spacing across pages and dialogs", async ({ b
     const panel = page.locator(".page-panel:not([hidden])");
     const dialog = page.getByRole("dialog");
     const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
-    const navigate = async (name: string) =>
-      (await openNavigation(page)).getByRole("tab", { name, exact: true }).click();
     const counts: Record<string, number> = {
       Appearance: 1,
       "Auto-Approve": 2,
@@ -145,30 +138,27 @@ test("Carbon form widths and label spacing across pages and dialogs", async ({ b
       Commands: ["Name", "Title"],
     };
     const visited = new Set<string>();
-    for (const hub of ["Settings", "System"]) {
-      if (hub === "Settings") await openSettings(page);
-      else await navigate(hub);
-      const destinations = panel.locator(".navigation-destination");
-      await expect(destinations.first()).toBeVisible();
-      for (const name of await destinations.allTextContents()) {
-        const open = hub === "Settings" ? openSettingsPage : openSystemPage;
-        await open(page, name);
-        visited.add(name);
-        await checkLayout(page, panel, name, required[name], counts[name]);
-        if (name === "MCP Servers") {
-          await click("Add server");
-          await page.getByLabel("Transport", { exact: true }).selectOption("http");
-          await page.getByLabel("Authentication", { exact: true }).selectOption("oauth");
-          await checkLayout(page, dialog, name, [
-            "Starting definition",
-            "Server ID",
-            "Label",
-            "Transport",
-            "Authentication",
-            "Client ID type",
-          ]);
-          await page.keyboard.press("Escape");
-        }
+    // Settings lists every destination, including the pages the retired System page listed.
+    await openSettings(page);
+    const destinations = panel.locator(".navigation-destination");
+    await expect(destinations.first()).toBeVisible();
+    for (const name of await destinations.allTextContents()) {
+      await openSettingsPage(page, name);
+      visited.add(name);
+      await checkLayout(page, panel, name, required[name], counts[name]);
+      if (name === "MCP Servers") {
+        await click("Add server");
+        await page.getByLabel("Transport", { exact: true }).selectOption("http");
+        await page.getByLabel("Authentication", { exact: true }).selectOption("oauth");
+        await checkLayout(page, dialog, name, [
+          "Starting definition",
+          "Server ID",
+          "Label",
+          "Transport",
+          "Authentication",
+          "Client ID type",
+        ]);
+        await page.keyboard.press("Escape");
       }
     }
     for (const name of [...Object.keys(counts), ...Object.keys(required), "MCP Servers"]) {
@@ -179,13 +169,13 @@ test("Carbon form widths and label spacing across pages and dialogs", async ({ b
       else if (name === "Inbox") {
         await page.getByRole("button", { name: /^Alerts/ }).click();
         await page.getByRole("button", { name: "View all", exact: true }).click();
-      } else await navigate(name);
+      } else await openChat(page);
       await checkLayout(page, panel, name);
     }
     await click("New Assistant");
     await checkLayout(page, dialog, "Assistant", ["Name"]);
     await page.keyboard.press("Escape");
-    await navigate("Projects");
+    await page.locator("#tab-projects").click();
     await checkLayout(page, panel, "Projects");
   } finally {
     await fixture.close();
