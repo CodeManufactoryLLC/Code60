@@ -13,9 +13,35 @@ import { type Conversation, conversationId } from "./chats.js";
 import type { FileTabAction, FileTabs } from "./file-tabs.js";
 
 /** The open chat tabs as the strip lists them; a chat without a known name is just "Chat". */
-export function stripChats(tabs: ChatTabs, list: readonly Conversation[]): StripChat[] {
+export function stripChats(
+  tabs: ChatTabs,
+  list: readonly Conversation[],
+  working?: ReadonlySet<string>,
+): StripChat[] {
   const labels = new Map(list.map(({ id, label }) => [id, label]));
-  return tabs.entries.map((tab) => ({ ...tab, label: labels.get(tab.id) ?? "Chat" }));
+  return tabs.entries.map((tab) => ({
+    ...tab,
+    label: labels.get(tab.id) ?? "Chat",
+    ...(working ? { working: working.has(tab.id) } : {}),
+  }));
+}
+
+/** Conversation ids whose run is starting or taking a turn. */
+export function workingChatIds(
+  chats: readonly OrchestrationChat[],
+  runs: readonly DesktopRun[],
+): Set<string> {
+  const ids = new Set<string>();
+  for (const chat of chats) {
+    const id = conversationId(chat);
+    const status = chat.run?.status;
+    if (id && (status === "running" || status === "queued")) ids.add(id);
+  }
+  for (const run of runs) {
+    const status = run.view?.status ?? run.record.status;
+    if (status === "running" || status === "queued") ids.add(run.record.id);
+  }
+  return ids;
 }
 
 /** Every chat a tab may still point at: conversations that are not archived, and all runs. */

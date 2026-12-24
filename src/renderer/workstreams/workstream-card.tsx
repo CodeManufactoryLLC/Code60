@@ -87,6 +87,7 @@ const named = (...parts: (string | undefined)[]) => parts.filter(Boolean).join("
 function ChatRow({
   label,
   detail,
+  working = false,
   handle,
   selected,
   disabled,
@@ -94,6 +95,7 @@ function ChatRow({
 }: {
   label: string;
   detail: string | undefined;
+  working?: boolean | undefined;
   /** A subagent's handle: its icon before the name, and its own name on hover. */
   handle?: AgentHandle | undefined;
   selected: boolean;
@@ -112,6 +114,11 @@ function ChatRow({
         disabled={disabled}
         onClick={onOpen}
       >
+        <span
+          className="agent-working-slot"
+          data-working={working ? "" : undefined}
+          aria-hidden="true"
+        />
         {icon && <img className="workstream-row-icon" src={icon} alt="" width={16} height={16} />}
         <span className="workstream-row-name">{label}</span>
         {detail && <span className="workstream-row-detail">{detail}</span>}
@@ -294,6 +301,7 @@ export function WorkstreamCard({
       key={agent.id}
       label={agent.label}
       detail={STATE[agent.state]}
+      working={agent.state === "working"}
       handle={agent.handle}
       selected={isAgent(agent)}
       onOpen={() => onAgent(agent.id)}
@@ -382,6 +390,7 @@ export function WorkstreamCard({
             <ChatRow
               label="Work Owner"
               detail={ownerView && STATE[ownerView.state]}
+              working={ownerView?.state === "working"}
               selected={!!ownerView && isAgent(ownerView)}
               disabled={disabled}
               onOpen={() => onOwner(workstreamId)}
@@ -391,6 +400,7 @@ export function WorkstreamCard({
                 key={agent.id}
                 label={agent.name}
                 detail={STATE[state]}
+                working={state === "working"}
                 selected={is({ kind: "assistant", workstreamId, assistantId: agent.id })}
                 disabled={disabled}
                 onOpen={() => onAssistant(agent.id)}
@@ -459,6 +469,11 @@ export function WorkstreamCard({
               <li key={agent.id} className="workstream-assistant">
                 {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields. */}
                 <div role="group" aria-label={agent.name}>
+                  <span
+                    className="agent-working-slot"
+                    data-working={state === "working" ? "" : undefined}
+                    aria-hidden="true"
+                  />
                   <span className="workstream-row-name" title={agent.name}>
                     {agent.name}
                   </span>
