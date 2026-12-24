@@ -59,7 +59,7 @@ import {
   renderRelayFeedbackPrefix,
   splitProjectArgument,
 } from "../bridge/index.js";
-import type { SessionResourceFactory } from "../core/index.js";
+import type { ProviderFallback, SessionResourceFactory } from "../core/index.js";
 import {
   ACTIVE_STATUSES,
   type Actor,
@@ -152,6 +152,7 @@ import {
 } from "./message-queue.js";
 import type { ModelDefaults } from "./model-defaults.js";
 import { answerOptionCard, optionCardView } from "./option-card-actions.js";
+import { type ProviderFallbackSource, providerFallback } from "./provider-fallback.js";
 import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
 import type { RelayFileRoot } from "./relay-files.js";
 import { freshSessionNote, needsFreshSession } from "./relay-fresh-session.js";
@@ -456,6 +457,8 @@ export class RelayService {
   private closing = false;
   private storageFailed = false;
   private knowledge: Pick<DesktopKnowledge, "call" | "context" | "hint"> | undefined;
+  /** The saved provider order, once the application host attached it. */
+  private fallbackSource: ProviderFallbackSource | undefined;
   /** Explicit memory tools for Relay and Custom Assistants, scoped to this conversation. */
   private readonly memoryTools: MemoryToolHost | undefined;
 
@@ -510,6 +513,9 @@ export class RelayService {
         this.associateReview(worker, Math.max(1, worker.orchestrator.runs()[0]?.turns ?? 1)),
       changed: (targetId) => this.changed(targetId),
       initialSettings: (provider) => this.modelDefaults?.selections(provider, "worker") ?? [],
+      providerFallback: (moved) =>
+        this.fallbackSource &&
+        providerFallback(this.fallbackSource, "worker", (_from, to, runId) => moved(runId, to)),
       ...(this.assignHandle ? { assignHandle: this.assignHandle } : {}),
       sessionResources: (_owner, target) =>
         composeSessionResources(
@@ -525,6 +531,31 @@ export class RelayService {
       },
     });
   }
+  /** The saved provider order this conversation and its workers fall back through. */
+  attachProviderOrder(source: ProviderFallbackSource): void {
+    this.fallbackSource = source;
+  }
+
+  /**
+   * Relay or an assistant whose provider cannot connect at the start of a turn moves to the next
+   * provider in the saved order and stays there until the person switches it back.
+   */
+  private fallbackOption(): { providerFallback?: ProviderFallback } {
+    const fallback = this.conversationFallback();
+    return fallback ? { providerFallback: fallback } : {};
+  }
+
+  private conversationFallback(): ProviderFallback | undefined {
+    if (!this.fallbackSource) return undefined;
+    return providerFallback(this.fallbackSource, "orchestrator", async (_from, to) => {
+      const command = this.config?.agents[to]?.command;
+      this.provider = to;
+      if (command) this.key = JSON.stringify([to, command]);
+      await this.store?.setProvider(to);
+      this.changed();
+    });
+  }
+
   /** Gives this conversation the Supervisor's incident tools, as every orchestrator has them. */
   attachIncidents(incidents: NonNullable<typeof this.incidents>): void {
     this.incidents = incidents;
@@ -2070,6 +2101,7 @@ export class RelayService {
             },
           ],
           promptContext: () => this.knowledgeContext(),
+          ...this.fallbackOption(),
           identity: agentActor(this.identity ? "assistant" : "relay"),
           trace: () => ({ traceId: store.id, chatId: store.id }),
           usageAttribution: {
@@ -2770,6 +2802,7 @@ export class RelayService {
             },
           ],
           promptContext: () => this.knowledgeContext(),
+          ...this.fallbackOption(),
           identity: agentActor(this.identity ? "assistant" : "relay"),
           trace: () => ({ traceId: store.id, chatId: store.id }),
           usageAttribution: {

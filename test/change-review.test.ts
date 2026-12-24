@@ -384,7 +384,7 @@ describe("the reviewer the gateway runs", () => {
         }
         return "end_turn";
       });
-      const reviewer = changeReviewer(agents, fake, () => "codex");
+      const reviewer = changeReviewer(agents, fake, () => ["codex"]);
       try {
         const review = await reviewer.review(input, files, "chat-1");
         expect(review.decision).toBe(decision);
@@ -415,7 +415,7 @@ describe("the reviewer the gateway runs", () => {
       return "end_turn";
     });
     const resolve = vi.fn(fake);
-    const reviewer = changeReviewer(agents, resolve, () => "claude");
+    const reviewer = changeReviewer(agents, resolve, () => ["claude"]);
     try {
       expect(await reviewer.review(input, files, "chat-1")).toMatchObject({
         decision: "approve",
@@ -437,7 +437,7 @@ describe("the reviewer the gateway runs", () => {
   it("binds file reads and search to the review snapshot and revokes them at turn end", async () => {
     const broker = await createMcpBroker();
     const agents = new FakeAgents(() => "hang");
-    const reviewer = changeReviewer(agents, fake, () => "codex", broker.expose);
+    const reviewer = changeReviewer(agents, fake, () => ["codex"], broker.expose);
     const diff = "x".repeat(31_999) + "📁tail";
     const pending = reviewer.review({ ...input, diff }, files, "chat-1");
     try {
@@ -514,7 +514,7 @@ describe("the reviewer the gateway runs", () => {
 
   it("gives two reviews at once a folder each", async () => {
     const agents = answering(approve);
-    const reviewer = changeReviewer(agents, fake, () => "claude");
+    const reviewer = changeReviewer(agents, fake, () => ["claude"]);
     try {
       await Promise.all([
         reviewer.review(input, files, "chat-1"),
@@ -529,7 +529,7 @@ describe("the reviewer the gateway runs", () => {
   it("starts no reviewer when the commit's files cannot be copied, and removes the folder", async () => {
     const agents = answering(approve);
     const resolve = vi.fn(fake);
-    const reviewer = changeReviewer(agents, resolve, () => "claude");
+    const reviewer = changeReviewer(agents, resolve, () => ["claude"]);
     let folder = "";
     try {
       await expect(
@@ -552,7 +552,7 @@ describe("the reviewer the gateway runs", () => {
 
   it("records the conversation it reviews for with its usage, and nothing of it for the reviewer", async () => {
     const agents = answering(approve);
-    const reviewer = changeReviewer(agents, fake, () => "claude");
+    const reviewer = changeReviewer(agents, fake, () => ["claude"]);
     try {
       await reviewer.review(input, files, "chat-1");
       expect(agents.specs[0]?.usage).toMatchObject({
@@ -567,13 +567,13 @@ describe("the reviewer the gateway runs", () => {
   });
 
   it("needs a provider, and reviews nothing after it is stopped", async () => {
-    const none = changeReviewer(answering(approve), vi.fn(), () => null);
+    const none = changeReviewer(answering(approve), vi.fn(), () => []);
     await expect(none.review(input, files, "chat-1")).rejects.toThrow(
       "Connect a verified provider first.",
     );
     await none.stop();
     const agents = answering(approve);
-    const stopped = changeReviewer(agents, fake, () => "claude");
+    const stopped = changeReviewer(agents, fake, () => ["claude"]);
     await stopped.stop();
     await expect(stopped.review(input, files, "chat-1")).rejects.toThrow();
     expect(agents.sessions).toEqual([]);

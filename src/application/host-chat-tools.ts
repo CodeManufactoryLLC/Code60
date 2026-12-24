@@ -710,7 +710,7 @@ export class HostChatTools {
             gitReadiness: workspace ? await this.ports.git.checkProjectGit(workspace.dir) : null,
             folder: workspace?.repo ? await this.ports.codebase.folder(workspace.dir) : null,
             providers: this.ports.agentSetup.complete ? this.ports.agentSetup.enabled : [],
-            defaultProvider: this.ports.orchestration().provider,
+            defaultProvider: session.workerProvider(this.ports.orchestration().provider),
             turnTimeout: config.turnTimeout,
             maxParallel: config.maxParallel,
             liveWorkers: this.ports.projects.current.state.conversations.liveWorkerCount(session),
@@ -928,7 +928,10 @@ export class HostChatTools {
             await this.ports.git.requireGitRun();
             const workspace = this.ports.requireWorkspace();
             const config = await this.ports.reloadConfig();
-            const provider = request.provider ?? this.ports.orchestration().provider;
+            // After a fallback the chat's own provider, so its workers do not retry the one that
+            // could not connect.
+            const provider =
+              request.provider ?? session.workerProvider(this.ports.orchestration().provider);
             this.ports.requireEnabled(provider ?? "");
             if (!provider || !Object.hasOwn(config.agents, provider))
               throw new Error(

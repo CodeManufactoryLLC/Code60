@@ -146,6 +146,11 @@ export class ChatSession {
   /** Workers this chat dispatched and gave up by a rewind or restart. Presentation only. */
   readonly retiredWorkers = new Set<string>();
   saved: SavedChat | undefined;
+  /**
+   * The provider this chat fell back to when its own could not connect. While the chat is still
+   * on it, workers it dispatches without naming a provider use it too, not the primary.
+   */
+  fallbackProvider: string | undefined;
   historyRun: RunView | undefined;
   historyLoaded = false;
   restored = false;
@@ -153,6 +158,11 @@ export class ChatSession {
   deliveryPending = false;
   /** While a batch of mail is being handed to the chat: nothing else may start a turn. */
   mailDelivering = false;
+  /** The provider a worker this chat dispatches without naming one starts on. */
+  workerProvider(primary: string | null): string | null {
+    const current = this.run?.agent;
+    return current && this.fallbackProvider === current ? current : primary;
+  }
   /** The chat a `new` or `restart` made, so the window can show it; none before it has a run. */
   opened(projectId: string): ChatOpenedResult | undefined {
     const id = this.run?.id;
@@ -596,6 +606,12 @@ export class ConversationCoordinator {
             provider: "",
           });
     }
+  }
+
+  /** A new worker whose provider could not connect started on `provider` instead. */
+  providerChanged(id: string, provider: string): void {
+    const worker = this.registry.get(id);
+    if (worker) this.registry.set(id, { ...worker, provider });
   }
 
   /** A dispatched worker by ID: its registration, or the record its chat's saved tasks keep. */

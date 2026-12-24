@@ -95,9 +95,13 @@ export function moveProvider(
   const order = visible.filter((id) => id !== action.provider);
   order.splice(to, 0, action.provider);
   let slot = 0;
-  const enabled = previous.enabled.map((id) =>
+  let enabled = previous.enabled.map((id) =>
     visible.includes(id) ? (order[slot++] as string) : id,
   );
+  // Row 1 on the page is the primary, so a move there goes ahead of a saved primary that is not
+  // verified (its command changed), which the page does not list.
+  if (to === 0 && enabled[0] !== action.provider)
+    enabled = [action.provider, ...enabled.filter((id) => id !== action.provider)];
   return parseAgentSetupRecord({ ...previous, enabled, primary: enabled[0] });
 }
 /** Setup attempts are transactional; finish and explicit management save membership atomically. */
