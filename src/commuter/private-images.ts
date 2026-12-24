@@ -14,7 +14,7 @@ const OMITTED = "[image omitted]";
 const MIN_ECHO_PREFIX = 24;
 
 /** Replaces every submitted image a provider repeated in its reply, before pi saves the reply. */
-export function scrubEchoes(message: AssistantMessage, images: readonly ImageContent[]) {
+function scrubEchoes(message: AssistantMessage, images: readonly ImageContent[]) {
   function scrub(value: string) {
     for (const { data, mimeType } of images) {
       if (!data) continue;
