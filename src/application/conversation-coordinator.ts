@@ -175,6 +175,8 @@ export class ChatSession {
   /** Randomly generated origami handle for project chats; absent for workflow and spec chats. */
   handle: AgentHandle | undefined;
   archived = false;
+  /** When it was archived, in milliseconds since the epoch; absent while it is not archived. */
+  archivedAt: number | undefined;
   titleAttempted = false;
   /** Who set `title`. A `person` title is never replaced by an agent or fallback title. */
   titleSource: "person" | "agent" | "fallback" | undefined = undefined;
@@ -351,6 +353,18 @@ export class ConversationCoordinator {
     } else this.sessions = [session];
     this.current = session;
     return session;
+  }
+
+  /** A deleted chat leaves for good: its mail is passed on and its schedules' mail withdrawn. */
+  forget(session: ChatSession): void {
+    const index = this.sessions.indexOf(session);
+    if (index < 0) return;
+    this.sessions.splice(index, 1);
+    this.withdrawScheduleMail(session);
+    this.deps.mail?.()?.closed(session);
+    if (this.current === session)
+      this.current =
+        this.sessions.find((entry) => !entry.archived) ?? this.sessions[0] ?? this.create();
   }
 
   /** Gives a chat its schedules; a run coming due wakes it as a worker's turn ending does. */

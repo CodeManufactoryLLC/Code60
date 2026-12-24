@@ -61,6 +61,8 @@ import { probeAgent } from "./agent-connection.js";
 import { assignAgentHandle } from "./agent-handles.js";
 import { AgentSetup } from "./agent-setup.js";
 import { ApplicationAgents, type BriefArguments } from "./application-agents.js";
+import { ArchiveChats } from "./archive-chats.js";
+import { workerCleanup } from "./archive-workers.js";
 import { ChatIndex } from "./chat-index.js";
 import {
   code60SetupPolicy,
@@ -81,6 +83,7 @@ import { desktopPath } from "./environment.js";
 import type { GitSetup } from "./git-setup.js";
 import { GithubService } from "./github.js";
 import { HelperDirectory } from "./helper-directory.js";
+import { archiveSources, HostArchive } from "./host-archive.js";
 import { HostChatChanges } from "./host-chat-changes.js";
 import { HostChatTools } from "./host-chat-tools.js";
 import { HostChats } from "./host-chats.js";
@@ -320,6 +323,8 @@ export class ApplicationHost {
   readonly providers: HostProviders;
   /** Database-wide Search and its provider overview. */
   readonly search: HostSearch;
+  /** Settings, Archive: every archived item, restored or deleted by its kind's source. */
+  readonly archive: HostArchive;
   private readonly diffReads = new DiffReads();
   private get workspace(): Workspace | undefined {
     return this.projectState.workspace;
@@ -1124,6 +1129,35 @@ export class ApplicationHost {
       settleImage: (operation) => this.exclusive(operation, true),
       changed: (projectId) => (projectId === undefined ? this.changed() : this.changed(projectId)),
     });
+    const folderExists = (path: string) =>
+      stat(path).then(
+        (info) => info.isDirectory(),
+        () => false,
+      );
+    const workers = workerCleanup(this.deps, this.env);
+    const known = () => this.knownProjects.map(({ id, path }) => ({ id, path }));
+    const archiveChats = new ArchiveChats({
+      database: () => this.database?.path,
+      projects: this.projectHost,
+      exclusive: (operation) => this.exclusive(operation),
+      saveChat: (session) => this.chats.saveChat(session),
+      disposeChat: (session) => this.chats.disposeChat(session),
+      stopWorkers: (session) => this.chatTools.stopWorkers(session),
+      endSchedules: (id) => this.schedules.endAll({ kind: "chat", id }),
+      ...{ workers, folderExists },
+      indexChanged: (path) => {
+        if (this.database) void this.chatIndex.refresh(this.database.path, [path]);
+      },
+      changed: () => this.changed(),
+    });
+    this.archive = new HostArchive(
+      { knownProjects: known, campaigns: () => this.plugins.campaigns.records(), folderExists },
+      archiveSources({
+        connected: () => !!this.database,
+        ...{ chats: archiveChats, assistants: this.relay, knownProjects: known },
+        ...{ campaigns: () => this.plugins.campaigns, workers, folderExists },
+      }),
+    );
     this.poller = new ScopedPoller(
       (key) => this.polling.pollOwner(key),
       (scope) => this.changed(scope?.kind === "target" ? scope.id : null),

@@ -41,7 +41,7 @@ import type { ApplicationAgents as RelayRuntime } from "./application-agents.js"
 import { ChatCheckpoints, undoDetail, undoDraft } from "./chat-checkpoints.js";
 import { ChatMessages } from "./chat-messages.js";
 import { savedChatReferences } from "./chat-reference.js";
-import { buildSavedChat, takeSavedChat } from "./chat-saved.js";
+import { buildSavedChat, setArchived, takeSavedChat } from "./chat-saved.js";
 import { chatSchedules, isScheduleAction, runScheduleAction } from "./chat-schedule-actions.js";
 import { ChatStore } from "./chat-store.js";
 import { ChatTitles } from "./chat-titles.js";
@@ -502,7 +502,7 @@ export class HostChats {
       await this.disposeChat(previous);
       // A campaign has one Work Owner, so the saved one closes when a new one takes its place.
       if (previous.campaign) {
-        previous.archived = true;
+        setArchived(previous, true);
         await this.saveChat(previous);
       }
       this.ports.projects.current.state.conversations.replace(previous, workspace.dir);
@@ -1385,12 +1385,12 @@ export class HostChats {
         session.titleTask?.abort.abort();
         await this.saveChat(session);
       } else if (request.type === "archive") {
-        const archived = session.archived;
-        session.archived = true;
+        const { archived, archivedAt } = session;
+        setArchived(session, true);
         try {
           await this.saveChat(session);
         } catch (cause) {
-          session.archived = archived;
+          Object.assign(session, { archived, archivedAt });
           throw cause;
         }
         if (this.ports.projects.current.state.conversations.current === session) {

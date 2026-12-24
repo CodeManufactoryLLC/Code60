@@ -144,6 +144,29 @@ export class ChatStore {
     return result;
   }
 
+  /**
+   * Deletes one saved chat for good: its record and its folder, which holds its transcript and
+   * run data. Only paths derived from the validated id inside this store are removed. Returns
+   * what could not be removed.
+   */
+  remove(id: string): Promise<string[]> {
+    const directoryId = savedChatSchema.shape.directoryId.parse(id);
+    const result = this.writes.then(async () => {
+      await safeDirectory(this.root, true);
+      const notRemoved: string[] = [];
+      for (const [path, what] of [
+        [join(this.records, `${directoryId}.json`), "record"],
+        [join(this.root, directoryId), "transcript folder"],
+      ] as const)
+        await rm(path, { recursive: true, force: true }).catch(() => {
+          notRemoved.push(`The chat's ${what} could not be removed: ${path}`);
+        });
+      return notRemoved;
+    });
+    this.writes = result.catch(() => {});
+    return result;
+  }
+
   /** Only core-derived names in one validated saved run; never exposed through IPC. */
   async readHistory(
     directoryId: string,

@@ -46,6 +46,7 @@ import {
   parseSetupSession,
 } from "./agent-setup.js";
 import { parseAlertRequest } from "./alerts.js";
+import { parseArchiveDelete, parseArchiveRestore } from "./archive.js";
 import { parseCodeModeOffAction } from "./code-mode-settings.js";
 import { parseDatabaseWrite } from "./database.js";
 import { parseDebugRequest } from "./debugger.js";
@@ -249,6 +250,11 @@ export const OPERATIONS = {
   "custom-agent": op(unchecked)
     .returns<Bridge.CustomAgentResponse>()
     .accepts<Bridge.CustomAgentRequest>(),
+
+  // Archive (Settings)
+  "archive-list": op(none("Invalid archive request.")).returns<Bridge.ArchiveList>(),
+  "archive-restore": op(parseArchiveRestore).returns<Bridge.ArchiveRestored>(),
+  "archive-delete": op(parseArchiveDelete).returns<Bridge.ArchiveDeleted>(),
 
   // Diagnostic logs
   "logs-query": op(parseLogQuery).returns<Bridge.LogPage>(),

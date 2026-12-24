@@ -337,6 +337,9 @@ export function createBrowserClient(
     githubProjects: (request) => call("github-projects", request),
     githubWrite: (request) => call("github-write", request),
     customAgent: (request) => call("custom-agent", request),
+    archiveList: () => call("archive-list"),
+    archiveRestore: (request) => call("archive-restore", request),
+    archiveDelete: (request) => call("archive-delete", request),
     automation: (request) => call("automation", request),
     onAutomationChanged: (listener) => {
       return events.on("automation-changed", listener);

@@ -357,6 +357,49 @@ export class ApplicationAgents {
   summaries() {
     return this.store?.list() ?? [];
   }
+  /** Every assistant, archived or not, once their storage is open (the Archive page). */
+  async allSummaries() {
+    await this.load();
+    return this.summaries();
+  }
+  /**
+   * Deletes an archived assistant for good: its catalog entry, its definition and its saved
+   * conversation. Its runtime is stopped first. `campaign` lets that campaign's delete take its
+   * assistants that are not archived. Returns what could not be removed.
+   */
+  remove(id: string, campaign?: string): Promise<string[]> {
+    if (this.providerTransition)
+      return Promise.reject(new Error("Wait for the provider change to finish"));
+    const result = this.tail.then(async () => {
+      await this.load();
+      const store = this.store;
+      if (this.closing || !store) throw new Error("Custom assistants are unavailable");
+      const entry = store.list().find((agent) => agent.id === id);
+      if (!entry) throw new Error("Custom assistant is unavailable");
+      // A campaign's delete takes its assistants with it, archived or not.
+      if (!entry.archived && (campaign === undefined || entry.campaign !== campaign))
+        throw new Error("Archive this assistant before deleting it.");
+      const runtime = this.agents.get(id);
+      if (runtime) {
+        this.suspended.add(runtime);
+        try {
+          await runtime.shutdown();
+        } finally {
+          this.suspended.delete(runtime);
+        }
+        if (runtime === this.selected) this.selected = this.relay;
+        this.agents.delete(id);
+      }
+      await this.scheduleHub?.endAll({ kind: "assistant", id });
+      this.mailHooks?.closed?.(`assistant:${id}`);
+      const notRemoved = await store.remove(id, campaign);
+      this.saved.delete(id);
+      this.notify();
+      return notRemoved;
+    });
+    this.tail = result.catch(() => {});
+    return result;
+  }
   snapshots(summary = false) {
     return this.all().map((agent) => agent.snapshot(summary));
   }

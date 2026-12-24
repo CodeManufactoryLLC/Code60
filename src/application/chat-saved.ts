@@ -10,11 +10,18 @@ type Identity = Pick<SavedChat, "directoryId" | "runId" | "provider" | "commandH
 export function savedChatOf(session: ChatSession, identity: Identity): SavedChat {
   const queue = savedQueue(session);
   return {
-    format: queue.some((item) => item.images?.length) ? 2 : 1,
+    // Format 3 holds everything format 2 does, and the time an archived chat was archived.
+    format:
+      session.archived && session.archivedAt
+        ? 3
+        : queue.some((item) => item.images?.length)
+          ? 2
+          : 1,
     ...identity,
     ...(session.title === undefined ? {} : { title: session.title }),
     ...(session.title && session.titleSource ? { titleSource: session.titleSource } : {}),
     archived: session.archived,
+    ...(session.archived && session.archivedAt ? { archivedAt: session.archivedAt } : {}),
     selectedAt: session.selectedAt,
     tasks: session.tasks,
     ...(session.taskId ? { taskId: session.taskId } : {}),
@@ -35,6 +42,16 @@ export function savedChatOf(session: ChatSession, identity: Identity): SavedChat
  */
 export const savedArchived = (saved: SavedChat): boolean =>
   saved.archived || saved.spec !== undefined || saved.workflow !== undefined;
+
+/** Archives or restores a chat. An archived one keeps when it was archived; a restored one not. */
+export function setArchived(
+  session: Pick<ChatSession, "archived" | "archivedAt">,
+  archived: boolean,
+  at = Date.now(),
+): void {
+  session.archived = archived;
+  session.archivedAt = archived ? at : undefined;
+}
 
 /** Builds a `SavedChat` from a live session and its provider command. */
 export function buildSavedChat(
@@ -62,6 +79,7 @@ export function takeSavedChat(session: ChatSession, saved: SavedChat): void {
   // A title saved before sources were recorded may be a person's rename, so protect it.
   session.titleSource = saved.titleSource ?? (saved.title ? "person" : undefined);
   session.archived = savedArchived(saved);
+  session.archivedAt = saved.archivedAt;
   // Drop what chats saved with a tactic still carry.
   session.tasks = saved.tasks.map(({ tactic: _tactic, cleared: _cleared, ...task }) => task);
   for (const id of saved.retiredWorkers ?? []) session.retiredWorkers.add(id);

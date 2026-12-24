@@ -42,7 +42,7 @@ export type ChatIntegration = z.infer<typeof chatIntegrationSchema>;
 
 export const savedChatSchema = z
   .strictObject({
-    format: z.literal([1, 2]),
+    format: z.literal([1, 2, 3]),
     directoryId: z.string().uuid(),
     runId: runIdSchema,
     provider: z.string().min(1).max(128),
@@ -51,6 +51,8 @@ export const savedChatSchema = z
     /** Who set `title`. Absent in chats saved before titles recorded their source. */
     titleSource: z.enum(["person", "agent", "fallback"]).optional(),
     archived: z.boolean(),
+    /** Format 3: when the chat was archived, in milliseconds since the epoch. */
+    archivedAt: z.number().nonnegative().optional(),
     selectedAt: z.number().nonnegative(),
     tactic: legacy,
     tasks: z.array(taskContextSchema).max(1_000),
