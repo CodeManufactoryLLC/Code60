@@ -80,6 +80,8 @@ beforeEach(async () => {
   host.attachCampaigns({ campaigns: () => plugins.campaigns, databaseEpoch: () => 1 });
   attachRelayMailbox(host, env);
   await host.sync("claude", config);
+  // Relay opens its own session after this returns. It is the first one, before any assistant's.
+  await vi.waitFor(() => expect(agents.sessions).toHaveLength(1), wait);
 });
 afterEach(async () => {
   await host.shutdown(true);

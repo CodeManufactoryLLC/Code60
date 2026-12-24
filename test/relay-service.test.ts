@@ -2376,7 +2376,10 @@ it("keeps tasks a live worker, queued update, pending feedback or running tool c
   state.pruneTasks();
   expect(new Set(state.tasks.keys())).toEqual(new Set([String(worker.taskId), current]));
   // The live worker's task still authorizes follow-ups from a later request.
+  const told = agents.sessions[0]?.prompts.length ?? 0;
   agents.sessions[1]?.endTurn("end_turn");
+  // Its result starts a Relay turn, which makes any scope read before it stale.
+  await vi.waitFor(() => expect(agents.sessions[0]?.prompts.length).toBeGreaterThan(told));
   await relayIdle();
   await vi.waitFor(() => expect(queuedUpdates(relay)).toHaveLength(0));
   const later = await tool("code60_get_context");
