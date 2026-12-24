@@ -683,8 +683,10 @@ $activity-bar-width: 3rem;
         inset-block-start: calc(50% - 0.21875rem);
         inline-size: 0.4375rem;
         block-size: 0.4375rem;
-        background-color: var(--cds-interactive);
-        animation: agent-working-diamond 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+        background-color: var(--code60-pastel-red);
+        animation:
+          agent-working-diamond 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite,
+          agent-working-rainbow 6.3s linear infinite;
         will-change: transform;
         @media (prefers-reduced-motion: reduce) {
           animation: none;
@@ -692,11 +694,10 @@ $activity-bar-width: 3rem;
         }
         @media (forced-colors: active) {
           forced-color-adjust: none;
+          animation-name: agent-working-diamond;
           background-color: Highlight;
         }
       }
-      // Waiting on agents it dispatched: the same diamond, flipping at half speed.
-      &[data-activity='monitoring']::part(name)::after { animation-duration: 2.8s; }
       &::part(date) { padding-inline-start: 2.25rem; }
       // Same per-provider contrast treatment as `.agent-logo-*` in settings.css.
       &[data-agent='droid'] { --icon-base-filter: invert(1); }
@@ -716,8 +717,10 @@ $activity-bar-width: 3rem;
         inset-block-start: 0.15625rem;
         inline-size: 0.4375rem;
         block-size: 0.4375rem;
-        background-color: var(--cds-interactive);
-        animation: agent-working-diamond 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+        background-color: var(--code60-pastel-red);
+        animation:
+          agent-working-diamond 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite,
+          agent-working-rainbow 6.3s linear infinite;
         will-change: transform;
         @media (prefers-reduced-motion: reduce) {
           animation: none;
@@ -725,11 +728,11 @@ $activity-bar-width: 3rem;
         }
         @media (forced-colors: active) {
           forced-color-adjust: none;
+          animation-name: agent-working-diamond;
           background-color: Highlight;
         }
       }
     }
-    .agent-working-slot[data-activity='monitoring']::before { animation-duration: 2.8s; }
     .agent-working-slot[tabindex]:focus-visible {
       outline: 2px solid var(--cds-focus);
       outline-offset: 1px;
@@ -744,6 +747,17 @@ $activity-bar-width: 3rem;
       100% {
         transform: perspective(140px) rotateX(180deg) rotateY(180deg) rotate(45deg);
       }
+    }
+    @keyframes agent-working-rainbow {
+      0%, 100% { background-color: var(--code60-pastel-red); }
+      11.111% { background-color: var(--code60-pastel-orange); }
+      22.222% { background-color: var(--code60-pastel-yellow); }
+      33.333% { background-color: var(--code60-pastel-green); }
+      44.444% { background-color: var(--code60-pastel-blue); }
+      55.556% { background-color: var(--code60-pastel-purple); }
+      66.667% { background-color: var(--code60-pastel-pink); }
+      77.778% { background-color: var(--code60-pastel-brown); }
+      88.889% { background-color: var(--code60-pastel-gray); }
     }
     &[data-color-scheme='dark'] .carbon-chat-history-shell {
       [data-agent='codex'], [data-agent='copilot'], [data-agent='opencode'], [data-agent='terminal'] {

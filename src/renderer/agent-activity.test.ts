@@ -5,7 +5,11 @@ import {
   activityLabel,
   activityTooltip,
   agentActivity,
+  alignWorkingDiamonds,
   monitoredAgents,
+  WORKING_ANIMATION,
+  WORKING_RAINBOW_ANIMATION,
+  watchWorkingDiamonds,
 } from "./agent-activity.js";
 
 const run = (id: string, status: string, relay?: string) =>
@@ -54,5 +58,63 @@ describe("agent activity", () => {
     expect(activityTooltip(agentActivity(true, 0), "calm-fox")).toBe("Working · calm-fox");
     expect(activityTooltip(agentActivity(false, 0), "calm-fox")).toBe("calm-fox");
     expect(activityTooltip(agentActivity(false, 0), undefined)).toBeUndefined();
+  });
+
+  it("synchronizes every active working diamond animation to the page timeline's zero", () => {
+    const makeAnimation = (name: string | undefined, startTime: number, delay = 0) => ({
+      ...(name ? { animationName: name } : {}),
+      startTime,
+      effect: { getTiming: () => ({ delay }) },
+    });
+    const late = makeAnimation(WORKING_ANIMATION, 12_345, 0);
+    const rainbow = makeAnimation(WORKING_RAINBOW_ANIMATION, 8_765, 0);
+    const delayed = makeAnimation(WORKING_ANIMATION, 9_999, -400);
+    const aligned = makeAnimation(WORKING_ANIMATION, 0, 0);
+    const other = makeAnimation("other-animation", 5_000, 0);
+    const plain = makeAnimation(undefined, 7_000, 0);
+    const shadowAnim = makeAnimation(WORKING_ANIMATION, 6_543, 0);
+    const shadowHost = {
+      shadowRoot: { getAnimations: () => [shadowAnim] as unknown as Animation[] },
+    };
+    alignWorkingDiamonds({
+      getAnimations: () =>
+        [late, rainbow, delayed, aligned, other, plain] as unknown as Animation[],
+      querySelectorAll: () => [shadowHost] as unknown as NodeListOf<Element>,
+    });
+    expect(late.startTime).toBe(0);
+    expect(rainbow.startTime).toBe(0);
+    expect(delayed.startTime).toBe(400);
+    expect(aligned.startTime).toBe(0);
+    expect(shadowAnim.startTime).toBe(0);
+    expect(other.startTime).toBe(5_000);
+    expect(plain.startTime).toBe(7_000);
+  });
+
+  it("re-aligns working diamonds on animationstart and cleans up the listener", () => {
+    const target = new EventTarget();
+    const anim = {
+      animationName: WORKING_ANIMATION,
+      startTime: 4_200,
+      effect: { getTiming: () => ({ delay: 0 }) },
+    };
+    const stop = watchWorkingDiamonds({
+      addEventListener: target.addEventListener.bind(target),
+      removeEventListener: target.removeEventListener.bind(target),
+      getAnimations: () => [anim] as unknown as Animation[],
+    });
+    expect(anim.startTime).toBe(0);
+    anim.startTime = 8_500;
+    const otherEvent = Object.assign(new Event("animationstart"), { animationName: "other" });
+    target.dispatchEvent(otherEvent);
+    expect(anim.startTime).toBe(8_500);
+    const matchEvent = Object.assign(new Event("animationstart"), {
+      animationName: WORKING_ANIMATION,
+    });
+    target.dispatchEvent(matchEvent);
+    expect(anim.startTime).toBe(0);
+    stop();
+    anim.startTime = 9_100;
+    target.dispatchEvent(matchEvent);
+    expect(anim.startTime).toBe(9_100);
   });
 });
