@@ -1,10 +1,10 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { ApplicationClient, KnowledgeOwner, ReviewSummary } from "../bridge/index.js";
-import { Button as AppButton } from "./carbon/button.js";
 import { ChangedFilesStore } from "./changed-files.js";
 import { ChangedFiles } from "./changed-files-view.js";
-import { type FileTabAction, type FileTabs, fileTabViews } from "./file-tabs.js";
+import { chatViewLabel, type FileTabAction, type FileTabs, fileTabViews } from "./file-tabs.js";
 import { type FileBrowser, FileInspector, FilesPage } from "./files.js";
+import { FilesView } from "./files-view.js";
 import { useKnowledgePanel } from "./knowledge-report.js";
 import { MemoryRecall, type RecallSource } from "./memory-recall.js";
 import type { PreviewViewState } from "./monaco-preview.js";
@@ -30,7 +30,6 @@ export function FilePanel({
   project = "",
   panelId = "chat-file-panel",
   targetLabel,
-  emptyContent,
   changesContent,
   knowledgeOwner,
   recallSource,
@@ -51,7 +50,6 @@ export function FilePanel({
   project?: string;
   panelId?: string;
   targetLabel?: string | undefined;
-  emptyContent?: ReactNode;
   changesContent?: ReactNode;
   knowledgeOwner?: KnowledgeOwner | undefined;
   recallSource?: RecallSource | undefined;
@@ -59,9 +57,12 @@ export function FilePanel({
   /** The session's Changes store, shared with the chat's changes tag; otherwise the panel owns one. */
   changedFiles?: ChangedFilesStore | undefined;
 }) {
+  const view = tabs.view;
+  // `open` lets the chat's views show at all; the chat's own view leaves its area to the chat.
+  const shown = open && view !== "chat";
   useKnowledgePanel(api, knowledgeOwner, {
     tabs,
-    open,
+    open: shown,
     active,
     fileSubscription: browser.subscriptionId,
   });
@@ -96,183 +97,140 @@ export function FilePanel({
       if (!tabs.entries.some((tab) => tab.id === id)) views.current.delete(id);
     }
   }, [tabs.entries]);
-  const panelTabs = useMemo(() => fileTabViews(tabs.entries), [tabs.entries]);
+  // The area is named for its view, and for the file the Files view shows: "Files: main.ts".
+  const viewLabel = chatViewLabel(view);
+  const fileTitle =
+    view === "files" && selected
+      ? fileTabViews(tabs.entries).find((tab) => tab.id === selected.id)?.title
+      : undefined;
+  const panelTabs = useMemo(() => (fileTitle ? [{ id: 0, title: fileTitle }] : []), [fileTitle]);
   const act = onAction;
-  const terminalTabs = tabs.entries.filter(
-    (tab): tab is Extract<FileTabs["entries"][number], { kind: "terminal" }> =>
-      tab.kind === "terminal",
-  );
+  const reading = active && shown && visible;
+  const terminal = tabs.terminal;
   return (
     <PanelShell
       id={panelId}
-      name="Document"
-      emptyLabel="Open a document"
+      name={viewLabel}
+      emptyLabel={viewLabel}
       tabs={panelTabs}
-      selectedId={tabs.active}
-      open={open}
+      selectedId={fileTitle ? 0 : null}
+      open={shown}
       active={active}
     >
-      {(focusActiveTab) => (
+      {(focusContent) => (
         <PreviewEditorContext value={previewEditor}>
           {changesContent && (
-            <div className="file-panel-changes" hidden={selected?.kind !== "changes"}>
+            <div className="file-panel-changes" hidden={view !== "changes"}>
               {changesContent}
             </div>
           )}
-          {api &&
-            terminalTabs.map((tab) => (
-              <div
-                key={`terminal-${tab.id}`}
-                className="file-panel-terminal-slot"
-                hidden={selected?.id !== tab.id}
-              >
-                <TerminalPanel
-                  api={api}
-                  target={tab.target}
-                  label={tab.label}
-                  visible={active && open && visible && selected?.id === tab.id}
-                />
-              </div>
-            ))}
-          {targetLabel && (selected?.kind === "explorer" || selected?.kind === "file") && (
+          {api && terminal && (
+            <div className="file-panel-terminal-slot" hidden={view !== "terminal"}>
+              <TerminalPanel
+                api={api}
+                target={terminal.target}
+                label={terminal.label}
+                visible={reading && view === "terminal"}
+              />
+            </div>
+          )}
+          {targetLabel && view === "files" && (
             <p className="file-target-label" role="note" aria-label="File target">
               Project files: {targetLabel}
             </p>
           )}
-          {disabled ? (
+          {disabled && view !== "chat" ? (
             <p className="file-panel-empty">Connect a database to use files.</p>
-          ) : !selected || selected.kind === "blank" ? (
-            <div className="file-panel-empty">
-              <div className="file-panel-empty-actions">
-                {emptyContent ?? (
-                  <AppButton
-                    type="button"
-                    className="file-open-link"
-                    onClick={() => {
-                      focusActiveTab();
-                      act({ type: "changes" });
-                    }}
-                  >
-                    Open Changes
-                  </AppButton>
-                )}
-                <AppButton
-                  type="button"
-                  className="file-open-link"
-                  onClick={() => {
-                    focusActiveTab();
-                    act({ type: "explorer" });
-                  }}
-                >
-                  Open Files
-                </AppButton>
-                <AppButton
-                  type="button"
-                  className="file-open-link"
-                  onClick={() => {
-                    focusActiveTab();
-                    act({ type: "recall" });
-                  }}
-                >
-                  Open Memory Recall
-                </AppButton>
-                {terminalSource && (
-                  <AppButton
-                    type="button"
-                    className="file-open-link"
-                    disabled={!terminalSource.target}
-                    title={terminalSource.unavailable}
-                    onClick={() => {
-                      if (!terminalSource.target) return;
-                      focusActiveTab();
-                      act({
-                        type: "terminal",
-                        target: terminalSource.target,
-                        label: terminalSource.label,
-                      });
-                    }}
-                  >
-                    Open Terminal
-                  </AppButton>
-                )}
-              </div>
-            </div>
-          ) : selected.kind === "terminal" ? null : selected.kind === "recall" ? (
-            active && open && visible && api ? (
+          ) : view === "terminal" ? (
+            terminal ? null : (
+              <p className="file-panel-empty" role="status">
+                {terminalSource?.unavailable ?? "No terminal is available for this chat."}
+              </p>
+            )
+          ) : view === "recall" ? (
+            reading && api ? (
               recallSource ? (
                 <MemoryRecall key={recallSource.owner} api={api} source={recallSource} />
               ) : (
                 <p role="status">Recall source history is unavailable.</p>
               )
             ) : null
-          ) : selected.kind === "changes" ? (
+          ) : view === "changes" ? (
             changesContent ? null : api && changedFiles ? (
               <ChangedFiles
                 api={api}
                 store={changedFiles}
                 reviews={changeReviews}
                 project={project}
-                active={active && open && visible}
+                active={reading}
               />
             ) : changeReviews.length ? null : (
               <p className="file-panel-empty">No changes yet.</p>
             )
-          ) : selected.kind === "application" ? (
-            api && active && open && visible ? (
-              <ReviewPreviewPanel api={api} preview={selected.preview} />
-            ) : null
-          ) : selected.kind === "revision" ? (
-            selected.scope ? (
-              api && active && open && visible ? (
-                <ReviewPreviewPanel
-                  api={api}
-                  preview={{
-                    scope: selected.scope,
-                    revisionId: selected.revisionId,
-                    title: selected.title,
-                    ...(selected.related ? { related: selected.related } : {}),
+          ) : view === "files" ? (
+            <FilesView
+              tabs={tabs}
+              onAction={(action) => {
+                focusContent();
+                act(action);
+              }}
+            >
+              {!selected ? (
+                <FilesPage
+                  browser={browser}
+                  onOpenProject={onOpenProject}
+                  active={active && shown}
+                  hidden={hiddenFiles}
+                  onHidden={setHiddenFiles}
+                  onOpenFile={(path) => {
+                    browser.selectFile(path);
+                    act({ type: "file", path });
                   }}
                 />
-              ) : null
-            ) : api && active && open && selectedReview ? (
-              <ReviewPanelLoader
-                key={`${selected.reviewId}:${selected.revisionId}`}
-                api={api}
-                project={project}
-                review={selectedReview}
-                revisionId={selected.revisionId}
-              />
-            ) : selectedReview ? null : (
-              <p role="status">Revision unavailable.</p>
-            )
-          ) : selected.kind === "explorer" ? (
-            <FilesPage
-              key={selected.id}
-              browser={browser}
-              onOpenProject={onOpenProject}
-              active={active && open}
-              hidden={hiddenFiles}
-              onHidden={setHiddenFiles}
-              onOpenFile={(path) => {
-                focusActiveTab();
-                browser.selectFile(path);
-                act({ type: "file", path });
-              }}
-            />
-          ) : active && open && selected.kind === "file" && selected.source && api ? (
-            <ReviewFilePreview
-              key={selected.id}
-              api={api}
-              project={project}
-              address={selected.source}
-              viewState={views.current.get(selected.id)}
-            />
-          ) : active && open ? (
-            <FileInspector
-              key={selected.id}
-              browser={browser}
-              viewState={views.current.get(selected.id)}
-            />
+              ) : selected.kind === "application" ? (
+                api && reading ? (
+                  <ReviewPreviewPanel api={api} preview={selected.preview} />
+                ) : null
+              ) : selected.kind === "revision" ? (
+                selected.scope ? (
+                  api && reading ? (
+                    <ReviewPreviewPanel
+                      api={api}
+                      preview={{
+                        scope: selected.scope,
+                        revisionId: selected.revisionId,
+                        title: selected.title,
+                        ...(selected.related ? { related: selected.related } : {}),
+                      }}
+                    />
+                  ) : null
+                ) : api && active && shown && selectedReview ? (
+                  <ReviewPanelLoader
+                    key={`${selected.reviewId}:${selected.revisionId}`}
+                    api={api}
+                    project={project}
+                    review={selectedReview}
+                    revisionId={selected.revisionId}
+                  />
+                ) : selectedReview ? null : (
+                  <p role="status">Revision unavailable.</p>
+                )
+              ) : active && shown && selected.source && api ? (
+                <ReviewFilePreview
+                  key={selected.id}
+                  api={api}
+                  project={project}
+                  address={selected.source}
+                  viewState={views.current.get(selected.id)}
+                />
+              ) : active && shown ? (
+                <FileInspector
+                  key={selected.id}
+                  browser={browser}
+                  viewState={views.current.get(selected.id)}
+                />
+              ) : null}
+            </FilesView>
           ) : null}
         </PreviewEditorContext>
       )}

@@ -70,18 +70,16 @@ it("opens the Changes tab on click", () => {
   expect(onOpen).toHaveBeenCalledTimes(1);
 });
 
-it("selects or adds the Changes tab and opens the sidebar", () => {
-  let tabs = updateFileTabs(emptyFileTabs(), { type: "explorer" });
-  const setOpen = vi.fn();
+it("shows the chat's Changes view from any view, opening no tab", () => {
+  let tabs = updateFileTabs(emptyFileTabs(), { type: "file", path: "a.ts" });
   const act = (action: FileTabAction) => {
     tabs = updateFileTabs(tabs, action);
   };
-  openChanges(act, setOpen);
-  expect(tabs.entries.find((tab) => tab.id === tabs.active)?.kind).toBe("changes");
-  expect(setOpen).toHaveBeenCalledWith(true);
-  // A second click reselects the same tab rather than adding another.
-  act({ type: "explorer" });
-  openChanges(act, setOpen);
-  expect(tabs.entries.filter((tab) => tab.kind === "changes")).toHaveLength(1);
-  expect(tabs.entries.find((tab) => tab.id === tabs.active)?.kind).toBe("changes");
+  openChanges(act);
+  expect(tabs.view).toBe("changes");
+  expect(tabs.entries).toHaveLength(1);
+  // A second click leaves it as it is.
+  const shown = tabs;
+  openChanges(act);
+  expect(tabs).toBe(shown);
 });

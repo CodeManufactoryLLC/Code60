@@ -21,8 +21,6 @@ export interface AppPagesProps {
   project: ReturnType<typeof useProjectScope> & {
     filePanel: SessionPanel;
     fileTabs: FileTabs;
-    explorerOpen: boolean;
-    setExplorerOpen: Dispatch<SetStateAction<boolean>>;
     /** Worker chats kept rendered, oldest shown first; see `worker-chat-retention.ts`. */
     keptWorkers?: readonly KeptChat[];
     /** A kept chat, by its key, started or settled a request. */

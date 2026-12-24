@@ -28,7 +28,6 @@ type CommandContext = Pick<
   run: DesktopRun | undefined;
   sessionCommands(run: DesktopRun): Command[];
   setSetup(value: boolean): void;
-  setExplorerOpen(value: boolean): void;
   terminalSource?: TerminalSource | undefined;
 };
 export function appCommands({
@@ -47,7 +46,6 @@ export function appCommands({
   run,
   sessionCommands,
   setSetup,
-  setExplorerOpen,
   terminalSource,
 }: CommandContext): Command[] {
   const { theme, setTheme, signals, setSignals, charts, setCharts } = preferences;
@@ -77,7 +75,6 @@ export function appCommands({
       if (id === "settings") setSettingsSection(null);
       if (id === "files") {
         fileAction({ type: "browse" });
-        setExplorerOpen(true);
       }
       setTabs((current) => updateTabs(current, { type: "open", id }));
     }),
@@ -104,7 +101,6 @@ export function appCommands({
           target: terminalSource.target,
           label: terminalSource.label,
         });
-        setExplorerOpen(true);
         setTabs((current) => updateTabs(current, { type: "open", id: "chat" }));
       },
     },

@@ -14,18 +14,17 @@ it("isolates tabs, selection, ordering and file reads between sessions in one pr
   a.files.selectFile("a.ts");
   a.files.setExpanded(["src"]);
   const savedA = a.snapshot();
-  b.act({ type: "recall" });
   b.act({ type: "file", path: "b.ts" });
-  b.act({ type: "move", id: 2, to: 0 });
-  b.act({ type: "select", id: 1 });
-  b.act({ type: "close", id: 2 });
+  b.act({ type: "file", path: "c.ts" });
+  b.act({ type: "move", id: 6, to: 0 });
+  b.act({ type: "select", id: 5 });
+  b.act({ type: "close", id: 6 });
+  b.act({ type: "recall" });
   expect(project.panel(sessionPanelId(undefined, "reconnected-a", "/session/a"))).toBe(a);
   expect(a.snapshot()).toBe(savedA);
-  expect(a.snapshot()).toMatchObject({
-    active: 2,
-    entries: [{ kind: "explorer" }, { path: "a.ts" }],
-  });
-  expect(b.snapshot()).toMatchObject({ active: 1, entries: [{ kind: "recall" }] });
+  expect(a.snapshot()).toMatchObject({ view: "files", active: 5, entries: [{ path: "a.ts" }] });
+  expect(b.snapshot()).toMatchObject({ view: "recall", active: 5, entries: [{ path: "b.ts" }] });
+  expect(worker.snapshot().view).toBe("chat");
   expect(worker.snapshot().entries).toEqual([]);
   expect(b.files.snapshot()).toMatchObject({ selected: null, expanded: [] });
   expect(a.files.snapshot()).toMatchObject({ selected: "a.ts", expanded: ["src"] });
@@ -35,7 +34,7 @@ it("isolates tabs, selection, ordering and file reads between sessions in one pr
   expect(changed).toHaveBeenCalledTimes(2);
   const current = a.capture();
   project.dispose();
-  a.act({ type: "blank" });
+  a.act({ type: "view", view: "terminal" });
   a.files.selectFile("late.ts");
   expect(current()).toBe(false);
   expect(a.snapshot()).toBe(savedA);
@@ -52,5 +51,5 @@ it("reactivates retained panels after effect replay without reviving stale opera
   project.activate();
   expect(oldRead()).toBe(false);
   panel.act({ type: "file", path: "README.md" });
-  expect(panel.snapshot().entries).toEqual([{ id: 1, kind: "file", path: "README.md" }]);
+  expect(panel.snapshot().entries).toEqual([{ id: 5, kind: "file", path: "README.md" }]);
 });

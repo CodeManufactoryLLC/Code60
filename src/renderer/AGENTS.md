@@ -95,24 +95,24 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   guards, never polling. Human edits, pinning, conflict resolution, promotion and
   forgetting must use revision-checked bridge actions; global sharing and
   forgetting remain confirmed in the browser. Memory used notes belong to their turn.
-- Memory Recall is a read-only document tab for the displayed Relay,
+- Memory Recall is a read-only view of the displayed Relay,
   project or worker chat, including Relay workers without a database. Validate
   IDs from turn-associated Memory used notes only; never retrieve or browse.
   Page all available recall turns, retain current/zero-hit turn indicators, and
   label edited/unavailable records and malformed notes. Omit introductory and
-  source-history gap copy from the tab. Show turns as collapsed Carbon accordion
+  source-history gap copy from the view. Show turns as collapsed Carbon accordion
   rows with their memory count; inside, quote each memory in an italic bubble
   followed by its plain (type), and open full details in a Modal. Read only while
   selected and visible, with bounded caches/concurrency, pushed notices and full
   owner/generation stale-result rejection. No automatic opening or focus changes.
-  Awareness receives only tab metadata, never recalled memory or evidence text.
+  Awareness receives only view metadata, never recalled memory or evidence text.
 
 - Relay is application-owned, database-independent and singleton. Its history,
   draft and selected identity must not inherit a database/project view lifetime.
   Relay never offers New global chat, rename or archive. Connection Retry does
   not resume tasks. Show the live conversation without a separate historical
   transcript panel, history paging buttons or historical message Copy controls.
-  Its document tabs must not silently follow any project; they list a
+  Its views must not silently follow any project; they show a
   project's files only after an explicit Relay workspace/target view is selected.
 - Show unavailable Relay history saving as a nonblocking status warning:
   “History isn’t being saved. Recent messages may be unavailable after restart.”
@@ -121,9 +121,9 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
 - Relay file roots use the workspace/opaque-target choices supplied by main.
   Bind each visible file context to its detail subscription and increasing
   sequence; never synthesize a project FileContext or send an absolute root.
-  Keep Relay tabs and file state outside database/project lifetimes.
-- Retained inactive document panels keep their content and stay hidden. Only the
-  shown chat's documents are listed in the tab strip, including Relay without a database.
+  Keep Relay views and file state outside database/project lifetimes.
+- Retained inactive view panels keep their content and stay hidden. Only the
+  shown chat's views are offered in its switcher, including Relay without a database.
 - Relay Changes groups bounded review pages by target and labels direct edits
   separately. Send only opaque review/revision/file IDs with its captured Relay
   generation. Keep historical evidence read-only, without historical execution
@@ -446,13 +446,13 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
 - Group prompt templates beneath a collapsible System disclosure. Keep saved edits in this group, preserve drafts on collapse, omit per-prompt Built-in labels, and use borderless items with blue hover and neutral gray selection.
 - Settings lists Commands and System Prompts, which remain disabled without a database; System lists Data Viewer, which stays enabled and lists its tables. Reuse the prompt-editor layout for a command list and labelled Name/Title/Description/Prompt fields, inline validation, Save/Discard and confirmed in the browser Delete. Preserve drafts across page and command switches, scoped to the database. The orchestrator composer alone offers a leading-dollar ARIA combobox filtered by name/title: Up/Down selects, Enter/Tab inserts and Escape dismisses without sending. Send only the recognized command name with the original text; main expands it. Mark recognized leading commands in user bubbles without changing Copy, and explain unknown dollar words as plain text. Slash-prefixed text is always plain text. Never expand commands in worker chats.
 - Mission Control is a workbench of tabbed panel groups. Keep the layout tree, presets, geometry, resize, dock and menu rules pure (`mission-control-layout.ts`, `mission-control-geometry.ts`, `mission-control-workbench-actions.ts`). Render every panel once in a flat keyed list placed by computed rectangles, so moving, splitting or maximizing never remounts a panel (the relay terminal keeps its session). Keep Terminal and Heartbeat single-instance. Load Monaco's internal Sash only through `monaco-sash.ts` and on demand, and keep sash bookkeeping in `mission-control-sashes.ts`; give each sash the window-splitter role and keys, and keep a keyboard path for every drag. Fetch each time window in use once through `MissionControlData`.
-- Files uses the shared Carbon tree (`carbon/tree.tsx`, `CarbonTree`) and the shared read-only Monaco inspector. `CarbonTree` wraps Carbon `TreeView` in controllable mode for both the File Explorer (`xs`, double-click or Enter opens a file) and the host folder picker (`sm`); keep IDE behaviors (chevron or double-click toggles, Alt-click recursive, type-ahead, `*`) in its pure `TreeController` and its colors on the project selector's tokens in `carbon/tree.scss`. Keep filesystem access scoped through `setFileContext` and refreshed by the main-process Files poll source. Bundle Monaco workers and languages locally; its generated style elements use the build nonce, with `style-src-attr` allowing its per-token positioning. Never permit inline scripts or remote assets. Keep renderer-only blank, Explorer and file tabs separate from page navigation; clear them on project/database changes and reloads. Hide the panel outside Chat while preserving tabs, order, drafts and editor scroll/selection state in memory. Request filesystem context and polling visibility only for the selected Explorer/file tab while the panel is visible; discard stale reads.
+- Files uses the shared Carbon tree (`carbon/tree.tsx`, `CarbonTree`) and the shared read-only Monaco inspector. `CarbonTree` wraps Carbon `TreeView` in controllable mode for both the File Explorer (`xs`, double-click or Enter opens a file) and the host folder picker (`sm`); keep IDE behaviors (chevron or double-click toggles, Alt-click recursive, type-ahead, `*`) in its pure `TreeController` and its colors on the project selector's tokens in `carbon/tree.scss`. Keep filesystem access scoped through `setFileContext` and refreshed by the main-process Files poll source. Bundle Monaco workers and languages locally; its generated style elements use the build nonce, with `style-src-attr` allowing its per-token positioning. Never permit inline scripts or remote assets. Keep each chat's renderer-only view and Files-view tabs (`file-tabs.ts`: `view`, `entries`, `active`, `terminal`) separate from page navigation; clear them on project/database changes and reloads. Hide the views outside Chat while preserving each chat's view, tabs, order, drafts and editor scroll/selection state in memory. Request filesystem context and polling visibility only while the Files view shows its Explorer or a project file, terminal reads only while the Terminal view shows, and Changes and Memory Recall reads only while their view shows; discard stale reads.
 
-- Files uses borderless page and inspector surfaces with `--chat-neutral` fill, neutral selection and blue hover. The strip's New tab button creates blank tabs with a single centered, compact, left-aligned list of blank-tab choices, including Open Files, Open Changes, Open Memory Recall and any Open Terminal action. A choice replaces the blank tab with its view; multiple Explorers are allowed and share expansions and hidden-file preferences. Deduplicate file tabs by relative path. Every document tab has a Close button in the strip, and Delete closes the focused tab. Use keyboard-only Alt+Left/Right reordering among tabs of the same kind; arrow/Home/End move focus for explicit Enter/Space selection. Closing the last document brings the chat back. Keep file names and code case-preserving; resolve Monaco preview colors from the app theme tokens, including System appearance.
+- Files uses borderless page and inspector surfaces with `--chat-neutral` fill, neutral selection and blue hover. The Files view (`files-view.tsx`) has its own tab row, styled as the chat strip: a pinned, unclosable Explorer tab first, then one tab per open file, revision or proposal. Deduplicate file tabs by relative path. Every file tab has a Close button, and Delete closes the focused tab. Use keyboard-only Alt+Left/Right reordering among file tabs (the Explorer stays first); arrow/Home/End move focus for explicit Enter/Space selection. Closing the last file shows the Explorer. Keep file names and code case-preserving; resolve Monaco preview colors from the app theme tokens, including System appearance.
 
 - Without a database, offer Open database… and New database… (each opens the host chooser directly; there is no Select database dialog) and preserve database warnings. Relay remains available under the exceptions above. The Projects heading has a circular Add Project icon action immediately left of its circular chevron, disabled without a database and otherwise opening the host folder tree directly. Keep the list free of a duplicate Add Project row. Every Open or Add Project control opens the same tree; there is no Open Project dialog. Stored projects are listed in the command palette (Open project, Forget project, Forget all projects). Report project and database action errors as toasts and show a success toast after project opening. Retained projects may be opened or selected while other projects are active.
 
-- Chat File Explorer always opens the chat's own project root. Route legacy Files, palette and Browse project files through Chat to an existing or newly created Explorer tab; Search file sources open or select file tabs directly. Never select a worktree/private orchestration root; offer Open project when absent. Clear stale selections on project changes and discard stale reads. Put Show hidden files only in the native modal opened by the settings icon beside the Explorer title; changes apply immediately, Escape/Done closes and restores trigger focus, and workspace/page/tab changes and hiding the panel dismiss it. Do not show a Reveal in Files preview button.
+- Chat File Explorer always opens the chat's own project root. Route legacy Files, palette and Browse project files through Chat to the chat's Files view at its Explorer (`{ type: "browse" }`); Search file sources and review revisions open or select a file tab in that view; the changes tag and Open terminal show the Changes and Terminal views. Nothing routes to a strip tab. Never select a worktree/private orchestration root; offer Open project when absent. Clear stale selections on project changes and discard stale reads. Put Show hidden files only in the native modal opened by the settings icon beside the Explorer title; changes apply immediately, Escape/Done closes and restores trigger focus, and workspace/page/tab changes and hiding the panel dismiss it. Do not show a Reveal in Files preview button.
 - Show current-project worker sessions, including history, in the normal Chat hierarchy. Nest only known owned workers beneath their controlling orchestrator; unknown/manual sessions stay directly beneath Chat, except finished ones, which are hidden unless a current orchestrator owns them or the user opened them. Name workers, in rows and their chat heading, by the role label the orchestrator assigned at dispatch, falling back to provider / short run ID. Keep sidebar names as text beside their decorative icons, with role and status in accessible descriptions and tooltips, plus independent approval counts. Show unread reply counts only for orchestrators, never worker badges, tooltips or accessible descriptions. Separate worker disclosures expand on new children without changing selection; otherwise retain manual collapse. External navigation reveals ancestors. Preserve visible-row keyboard navigation, drafts, scroll, permissions, recovery, Copy, timing and document tabs. No popup, dock, fullscreen, close/minimize or reorder controls. Worker selection must not change backend orchestrator selection. Load history on demand through the shared cache, never merely to populate rows.
 - Use per-conversation current-project owned worker IDs for aggregate activity, not the global worker list or process existence. Keep sendability and Stop tied to the orchestrator alone.
 - Both chat interfaces use shared turn timing and icon-only Carbon Copy controls with accessible labels. Show dispatch-to-completion timing with outcomes; persisted history gaps stay recorded in the snapshot without a Chat warning; current history-saving failures keep their warning. During an active turn, the live status row shows the activity and its timer instead of a duplicate Working for line; retain completed Worked for summaries on the step summary. Use the local ticker only in small displays, without per-tick announcements or scroll/focus changes. Copy exact message source at invocation, await clipboard success, then show “Copied.” through the shared application success toast, never a local success tooltip. Keep actionable inline failure feedback with Retry Copy. Keep the full runtime Code60 version at the bottom right of the application footer.
@@ -460,14 +460,14 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
 
 - Search follows a web search page. One query box (Enter or the search button) searches conversations, memories, files, help (the capability catalog) and projects. Underlined result-type toggle buttons below it (All, Conversations, Memories, Files, Help, Projects, Thinking; plain buttons with `aria-pressed`, because Carbon Tabs observe their own size and re-render the hidden page during navigation) show counts; the tabs and query stay fixed while everything below scrolls as one 48rem column with no nested scroll areas. All leaves out Thinking. The column holds the result count with Sort beside it, the AI overview (long text clamped behind Show more, never scrolled), then the results. Each result shows its breadcrumb (type › project › label), a link-styled title that opens it, and a snippet with matched words in bold. A conversation is one result whose matches sit under it like site links, each opening that match; Show more expands any result's full text in place. Changing tab or sort rereads the submitted search without rescanning and collapses results. Help opens its page or Settings section and memories open Memories; opening an archived conversation explains it is read-only. Overview citations are inline links that expand and scroll to their result, or open evidence outside the list; overview failures stay separate from usable results. Never render generated markup or links. Start an overview even without literal matches and use relevant saved context for natural-language questions. Cancel stale requests and preserve page-switch state.
 
-- ChatTabStrip presents the open chats and the shown chat's documents; `work-area-tabs.ts` decides what each choice does. PanelShell owns only the document area and its focus; FilePanel retains file identities, reads and preview state. Keep tab descriptors stable across unrelated streamed updates. Changes lists changed files, not revisions: one collapsed Carbon accordion row per path from each review's latest revision, showing the path with green +added and red −removed line counts. Opening a row mounts the full read-only inline diff for each worker version of that path; closed rows mount nothing. ChangedFilesStore reads revisions with line counts at most 4 at a time, only while Changes or a project chat showing its changes tag is visible, and keeps expanded rows across tab switches. Revision tabs opened from chat stay deduplicated by review/revision identity. ReviewPanel/useReviewFile own pinned revision diffs and cancellable saved-file reads with local loading/errors and read Retry. Revision tabs show only the file list and read-only inline diff, without selectors, titles, counts, diff toolbar, review/worker/compare controls, capture, apply/undo or feedback actions. Show all captured files, including reviewed files, and leave empty revisions blank. Preserve pinned revisions and distinct same-path worker versions.
+- ChatTabStrip presents the open chats, any campaign documents and the New tab; `work-area-tabs.ts` decides what each choice does. ChatViewSwitcher picks the shown chat's view; PanelShell owns only the view area and its focus; FilePanel retains file identities, reads and preview state. Keep tab descriptors stable across unrelated streamed updates. Changes lists changed files, not revisions: one collapsed Carbon accordion row per path from each review's latest revision, showing the path with green +added and red −removed line counts. Opening a row mounts the full read-only inline diff for each worker version of that path; closed rows mount nothing. ChangedFilesStore reads revisions with line counts at most 4 at a time, only while the Changes view or a project chat showing its changes tag is visible, and keeps expanded rows across view switches. Revision tabs opened from chat stay deduplicated by review/revision identity. ReviewPanel/useReviewFile own pinned revision diffs and cancellable saved-file reads with local loading/errors and read Retry. Revision tabs show only the file list and read-only inline diff, without selectors, titles, counts, diff toolbar, review/worker/compare controls, capture, apply/undo or feedback actions. Show all captured files, including reviewed files, and leave empty revisions blank. Preserve pinned revisions and distinct same-path worker versions.
 
 - Chat owns guided Git setup with selectable files and bounded previews. Preserve conversation/drafts, require explicit initial-commit confirmation and explicit task continuation. Show failures and partial completion honestly; never replay dispatch or suggest Refresh can recover a non-isolated run baseline.
 
-- Changes is a document tab of the orchestrator Chat. Preserve revision selection and
+- Changes is a view of the orchestrator Chat. Preserve revision selection and
   view state on incoming captures. Keep worker sources distinct, including same-path files.
   The tab never changes files, review decisions or feedback. Source-aware
-  review file tabs show saved content rather than silently opening project files.
+  review file tabs in the Files view show saved content rather than silently opening project files.
 
 - Worker headers place status as a subtitle beneath the agent name. Scale worker heading icons to 1em of the associated text; composer harness logos retain their dedicated size.
 
@@ -880,9 +880,12 @@ Retain existing fills, shadows, focus indicators, padding and borderless retaine
 wrappers. This presentation change adds no capability or availability rule.
 
 The Chat work area has no panel toggle. Its first row is the tab strip
-(`chat-tab-strip.tsx`), 2.5rem high: the window's open chat tabs, a divider, the
-shown chat's document tabs, then New tab. Keep the native window strip and
-breadcrumb Card free of tab or panel controls.
+(`chat-tab-strip.tsx`), 2.5rem high: the window's open chat tabs, a divider and
+any campaign documents, the New tab when open, then the New tab button. Its
+second row is the shown chat's header (`.chat-view-header`): a campaign or
+assistant heading with its Actions where there is one, and the view switcher
+(`chat-view-switcher.tsx`) right-aligned at its end. Keep the native window strip
+and breadcrumb Card free of tab or panel controls.
 
 Icon contrast in Appearance → Icons is a 0–200% slider, enabled with Monochrome,
 applying and saving immediately alongside its color. Default/missing/invalid
@@ -901,23 +904,35 @@ popup list trades 2px of vertical padding (6px to 4px) for 2px vertical margins;
 horizontal padding remains 6px. Preserve popup anchoring, viewport bounds,
 parent-only choices, focus, keyboard/typeahead and open/close animation.
 
-Documents open as tabs in the strip, never in a side panel or a dropdown. A chat
-tab is a preview tab (italic label) until it is kept: a plain choice in the
+A chat's Changes, Files, Memory Recall and Terminal are views, never strip tabs,
+side panels or dropdowns. Every chat tied to a project or to Relay (Relay, Work
+Owners, assistants, workers) has the switcher: a Carbon ContentSwitcher of
+icon-only IconSwitch segments (Chat, Changes, Files, Memory Recall, Terminal),
+each with its accessible name and a tooltip, styled as the campaign card tabs
+(shared rules in `campaigns.scss`, frame in `chat-tabs.scss`, forced colors
+included). Chats without either show no switcher (`chatViewsHost`). Carbon's
+arrow keys move between segments and keep focus on the chosen one, which never
+unmounts as the area changes. Picking a segment replaces the chat's whole area
+under the header (`data-chat-view`); Chat brings the conversation back, with its
+draft, scroll and editor state as left. Each chat remembers its view in memory
+while the app runs, in its session panel (Relay: its relay panel). The Terminal
+view opens the chat's one terminal on first pick and keeps it mounted while
+hidden; without a target it says why.
+A chat tab is a preview tab (italic label) until it is kept: a plain choice in the
 history reuses the one preview tab, a double-click on the history item or the tab
 keeps it, and a Ctrl, Command or middle click opens the chat in a new kept tab.
-The last chat tab has no Close. A document tab fills the work area under the
-strip in the chat's place; the chat stays mounted. The chat's tab, or any choice
-of a chat in the history, brings the chat back. While a document is on show, mark
-its chat's tab as the owner of the listed documents. New tab creates and selects a
-blank tab; File Explorer, Changes, Memory Recall and a terminal are offered there
-without eager reads. Every document tab can be closed; closing selects the next
-neighbor, otherwise previous, and closing the last one shows the chat.
-Arrow/Home/End move focus along the strip, Delete closes the focused tab, and
+The last chat tab has no Close. A campaign document or the New tab fills the work
+area under the strip in the chat's place (`data-document-view`); the chat stays
+mounted and keeps its view. The chat's tab, or any choice of a chat in the
+history, leaves them. While one is on show, mark its chat's tab as the owner. New
+tab opens (or shows) the window's one New tab (`chat-blank-tab.tsx`), which lists
+only chats not already in a tab, without eager reads; choosing one opens it in a
+kept tab. Arrow/Home/End move focus along the strip, Delete closes the focused tab, and
 Alt+Left/Right reorders it among its own kind, prevents browser navigation and
 announces the new position. Tabs cannot be dragged. Long labels ellipsize, with
-full titles in tooltips. The document area is a named region rather than a
-tabpanel per tab. Keep all IDs, state, cached previews, reader and
-conversation ownership unchanged.
+full titles in tooltips. The view area is a named region (`Files: main.ts`,
+`Changes`) rather than a tabpanel per tab. Keep all IDs, state, cached previews,
+reader and conversation ownership unchanged.
 The shared combobox accepts optional trigger ref/keyboard handler, list label
 and empty placeholder; existing breadcrumb defaults stay intact. Tab labels preserve filename case independently of saved Button Text case. Scroll the popup to its highlight only on opening or a highlight change; unrelated streamed updates preserve manual scrolling. Highlight reveal scrolls only the popup list, accounting for entrance scaling and oversized rows; never scroll the owning page or trigger its anchor-movement dismissal. The Files
 catalog describes this UI without granting any new execution or read authority.

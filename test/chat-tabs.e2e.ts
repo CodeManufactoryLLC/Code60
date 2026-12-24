@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { showDocument } from "./fixtures/browser-actions.js";
+import { filesRow, showExplorer, showView } from "./fixtures/browser-actions.js";
 import {
   browserApp,
   createDatabase,
@@ -12,13 +12,14 @@ import {
 } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 
-test("browser: chats and documents open as tabs over the work area", async ({ browser }) => {
+test("browser: chats open as tabs and each chat switches its own views", async ({ browser }) => {
   const fixture = await browserApp(browser);
   try {
     const repo = join(fixture.directory, "alpha");
     await mkdir(repo, { recursive: true });
     execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
     await writeFile(join(repo, "one.txt"), "one text\n");
+    await writeFile(join(repo, "two.txt"), "two text\n");
     execFileSync("git", ["add", "."], { cwd: repo });
     commitFixture(repo);
     const { page } = await fixture.open();
@@ -88,12 +89,12 @@ test("browser: chats and documents open as tabs over the work area", async ({ br
     await tabs.nth(1).click();
     await expect(chats.nth(0)).toHaveAttribute("selected", "");
     await expect.poll(() => transcript.evaluate((element) => element.scrollTop)).toBe(40);
-    await showDocument(page, "File Explorer");
-    await expect(card).toHaveAttribute("data-document-view", "true");
-    await tabs.nth(1).click();
-    await expect(card).not.toHaveAttribute("data-document-view", "true");
+    // A view replaces the chat's area; Chat brings the conversation back where it was.
+    await showView(page, "Files");
+    await expect(card).toHaveAttribute("data-chat-view", "files");
+    await showView(page, "Chat");
+    await expect(card).not.toHaveAttribute("data-chat-view");
     await expect.poll(() => transcript.evaluate((element) => element.scrollTop)).toBe(40);
-    await strip.getByRole("button", { name: "Close File Explorer", exact: true }).click();
     await transcript.evaluate((element) => {
       element.style.maxHeight = "";
     });
@@ -137,27 +138,61 @@ test("browser: chats and documents open as tabs over the work area", async ({ br
     await tabs.nth(0).press("ArrowRight");
     await expect(tabs.nth(1)).toBeFocused();
 
-    // The File Explorer opens as a document that fills the work area in the chat's place.
-    await showDocument(page, "File Explorer");
-    await expect(card).toHaveAttribute("data-document-view", "true");
+    // The switcher sits at the end of the chat's header row, one icon per view, each named.
+    const switcher = page.locator(".chat-view-switcher");
+    const segments = switcher.getByRole("tab");
+    await expect(segments).toHaveCount(5);
+    for (const [index, name] of ["Chat", "Changes", "Files", "Memory Recall", "Terminal"].entries())
+      await expect(segments.nth(index)).toHaveAccessibleName(name);
+    await expect(segments.nth(0)).toHaveAttribute("aria-selected", "true");
+    const header = await page.locator(".chat-view-header").boundingBox();
+    const switcherBox = await switcher.boundingBox();
+    expect(
+      (header?.x ?? 0) + (header?.width ?? 0) - (switcherBox?.x ?? 0) - (switcherBox?.width ?? 0),
+    ).toBeLessThanOrEqual(24);
+    // The strip lists chats only: no document tabs, and New tab offers no views.
+    await expect(strip.locator("[data-document-tab]")).toHaveCount(0);
+
+    // Arrow keys move between segments, and focus stays on the chosen one as the area changes.
+    await segments.nth(0).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(segments.nth(1)).toBeFocused();
+    await expect(segments.nth(1)).toHaveAttribute("aria-selected", "true");
+    await expect(card).toHaveAttribute("data-chat-view", "changes");
+    await expect(page.getByRole("region", { name: "Changes", exact: true })).toBeVisible();
     await expect(composer).toHaveCount(0);
+    await page.keyboard.press("ArrowLeft");
+    await expect(segments.nth(0)).toBeFocused();
+    await expect(card).not.toHaveAttribute("data-chat-view");
+
+    // The Files view: the Explorer first in its own row of tabs, then each file opened from it.
+    await showExplorer(page);
+    await expect(card).toHaveAttribute("data-chat-view", "files");
+    const row = filesRow(page);
     const tree = page.getByRole("region", { name: "File Explorer", exact: true }).getByRole("tree");
     await tree.getByRole("treeitem", { name: "one.txt", exact: true }).press("Enter");
     const preview = page.getByRole("complementary", { name: "File preview" });
     await expect(preview).toContainText("one text");
-    const document = strip.getByRole("tab", { name: "one.txt", exact: true });
-    await expect(document).toHaveAttribute("aria-selected", "true");
-    // The document takes the whole work area under the strip, beside the history.
-    const panel = await page.getByRole("region", { name: "Document: one.txt" }).boundingBox();
+    const one = row.getByRole("tab", { name: "one.txt", exact: true });
+    await expect(one).toHaveAttribute("aria-selected", "true");
+    await row.getByRole("tab", { name: "Explorer", exact: true }).click();
+    await tree.getByRole("treeitem", { name: "two.txt", exact: true }).press("Enter");
+    const two = row.getByRole("tab", { name: "two.txt", exact: true });
+    await expect(two).toHaveAttribute("aria-selected", "true");
+    await expect(preview).toContainText("two text");
+    // The view takes the whole area under the chat's header, beside the history.
+    const panel = await page.getByRole("region", { name: "Files: two.txt" }).boundingBox();
     const area = await card.boundingBox();
-    const bar = await strip.boundingBox();
+    const viewHeader = await page.locator(".chat-view-header").boundingBox();
     const history = await page.getByRole("complementary", { name: "Chat history" }).boundingBox();
     // The chat history is the left sidebar, whose 1px divider runs past the history to its foot
     // (backend marks and version), so the work area starts at the sidebar's edge.
     const sidebar = await page.locator("#navigation-sidebar").boundingBox();
     expect(panel?.x).toBeCloseTo(area?.x ?? 0, 0);
     expect(panel?.width).toBeCloseTo(area?.width ?? 0, 0);
-    expect(Math.abs((panel?.y ?? 0) - (bar?.y ?? 0) - (bar?.height ?? 0))).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs((panel?.y ?? 0) - (viewHeader?.y ?? 0) - (viewHeader?.height ?? 0)),
+    ).toBeLessThanOrEqual(1);
     expect(panel?.x).toBeCloseTo((sidebar?.x ?? 0) + (sidebar?.width ?? 0), 0);
     expect((sidebar?.x ?? 0) + (sidebar?.width ?? 0)).toBeCloseTo(
       (history?.x ?? 0) + (history?.width ?? 0) + 1,
@@ -167,26 +202,49 @@ test("browser: chats and documents open as tabs over the work area", async ({ br
     // Nothing is left of the side panel: no toggle, no dropdown of views, no resize grip.
     await expect(page.getByRole("button", { name: "Toggle files panel" })).toHaveCount(0);
     await expect(page.getByRole("combobox", { name: "Files view" })).toHaveCount(0);
-    await page.screenshot({ path: test.info().outputPath("document-view.png") });
+    await page.screenshot({ path: test.info().outputPath("files-view.png") });
 
-    // The chat's tab brings the chat back; its documents stay in the strip.
+    // Alt+Left moves a file tab among the files; the Explorer stays first. Delete closes one.
+    await two.press("Alt+ArrowLeft");
+    await expect(row.locator("[data-file-tab]").nth(1)).toHaveText("two.txt");
+    await expect(row.locator("[data-file-tab]").nth(0)).toHaveText("Explorer");
+    await row.getByRole("button", { name: "Close two.txt", exact: true }).click();
+    await expect(two).toHaveCount(0);
+    await expect(one).toHaveAttribute("aria-selected", "true");
+
+    // Each chat keeps its own view: the other chat shows its conversation, this one its file.
+    await tabs.nth(1).click();
+    await expect(chats.nth(0)).toHaveAttribute("selected", "");
+    await expect(card).not.toHaveAttribute("data-chat-view");
+    await expect(composer).toHaveCount(1);
     await tabs.nth(0).click();
-    await expect(card).not.toHaveAttribute("data-document-view", "true");
+    await expect(chats.nth(1)).toHaveAttribute("selected", "");
+    await expect(card).toHaveAttribute("data-chat-view", "files");
+    await expect(one).toHaveAttribute("aria-selected", "true");
+    await expect(preview).toContainText("one text");
+    await showView(page, "Chat");
     await expect(composer).toHaveCount(1);
-    await expect(document).toHaveAttribute("aria-selected", "false");
 
-    // Closing a document tab and a chat tab.
-    await document.click();
+    // New tab lists only chats; choosing one opens it in a kept tab of its own.
+    await page
+      .locator(".chat-tab-strip")
+      .getByRole("button", { name: "New tab", exact: true })
+      .click();
+    const blank = page.getByRole("region", { name: "New tab", exact: true });
+    await expect(blank).toBeVisible();
     await expect(card).toHaveAttribute("data-document-view", "true");
-    // Alt+Left moves the focused document tab before the File Explorer.
-    await document.press("Alt+ArrowLeft");
-    await expect(strip.locator("[data-document-tab]").first()).toHaveText("one.txt");
-    // Choosing a chat in the history shows that chat, not the document that was over it.
-    await chats.nth(1).click();
-    await expect(composer).toHaveCount(1);
-    await document.click();
-    await strip.getByRole("button", { name: "Close one.txt", exact: true }).click();
-    await expect(document).toHaveCount(0);
+    for (const name of ["Open Files", "Open Changes", "Open Memory Recall", "Open Terminal"])
+      await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+    // Only chats without a tab are offered.
+    await expect(blank.getByRole("button", { name: "Chat 2", exact: true })).toHaveCount(0);
+    await blank.getByRole("button", { name: "Chat 3", exact: true }).click();
+    await expect(blank).toHaveCount(0);
+    await expect(chats.nth(2)).toHaveAttribute("selected", "");
+    await expect(tabs).toHaveCount(3);
+    await strip.getByRole("button", { name: "Close Chat 3", exact: true }).click();
+    await expect(tabs).toHaveCount(2);
+
+    // Closing a chat tab.
     await tabs.nth(0).click();
     await strip
       .getByRole("button", { name: /^Close / })

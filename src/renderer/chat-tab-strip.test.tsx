@@ -19,7 +19,9 @@ const handlers = () => ({
   onDocument: vi.fn(),
   onCloseDocument: vi.fn(),
   onMoveDocument: vi.fn(),
-  onNewDocument: vi.fn(),
+  onBlank: vi.fn(),
+  onCloseBlank: vi.fn(),
+  onNewTab: vi.fn(),
 });
 const props = (change: Partial<StripProps> = {}): StripProps => ({
   chats: [
@@ -27,7 +29,7 @@ const props = (change: Partial<StripProps> = {}): StripProps => ({
     { id: "b", label: "Build", kept: false },
   ],
   documents: [
-    { id: 1, label: "File Explorer", title: "File Explorer", icon: "folder" },
+    { id: 1, label: "Write the export", title: "Write the export", icon: "task--tools" },
     { id: 2, label: "one.txt", title: "src/one.txt", icon: "document" },
   ],
   selected: { kind: "chat", id: "b" },
@@ -46,16 +48,34 @@ const find = (value: StripProps, match: (props: AnyProps) => boolean) => {
   return found.props as Record<string, (...values: unknown[]) => void>;
 };
 
-it("lists open chats, then the shown chat's documents, and marks what fills the work area", () => {
+it("lists open chats, then campaign documents, and marks what fills the work area", () => {
   const html = renderToStaticMarkup(<ChatTabStrip {...props()} />);
-  expect(html.indexOf("Plan")).toBeLessThan(html.indexOf("File Explorer"));
+  expect(html.indexOf("Plan")).toBeLessThan(html.indexOf("Write the export"));
   expect(html).toMatch(/data-selected="true" data-preview="true"><button[^>]*data-chat-tab="b"/);
   expect(html).toMatch(/aria-selected="true" tabindex="0" data-chat-tab="b"/);
   expect(html).toMatch(/aria-selected="false" tabindex="-1" data-chat-tab="a"/);
   expect(html).toContain("Build (preview; double-click to keep this tab)");
   expect(html).toContain('aria-label="Close one.txt"');
-  expect(html).toContain('aria-label="Close File Explorer"');
+  expect(html).toContain('aria-label="Close Write the export"');
   expect(html).toContain('aria-label="New tab"');
+  expect(html).toContain('title="New tab: open a chat"');
+  // The New tab is listed only once open.
+  expect(html).not.toContain("data-blank-tab");
+});
+
+it("lists the open New tab last among the tabs, selected when it fills the work area", () => {
+  const html = renderToStaticMarkup(
+    <ChatTabStrip {...props({ blank: true, selected: { kind: "blank" }, owner: "b" })} />,
+  );
+  expect(html.indexOf("one.txt")).toBeLessThan(html.indexOf("data-blank-tab"));
+  expect(html).toMatch(/aria-selected="true" tabindex="0" data-blank-tab=""/);
+  expect(html).toContain('aria-label="Close New tab"');
+  expect(html).toMatch(/data-owner="true" data-preview="true"><button[^>]*data-chat-tab="b"/);
+  const value = props({ blank: true });
+  find(value, (p) => p["data-blank-tab"] === "").onClick?.();
+  find(value, (p) => p["aria-label"] === "Close New tab").onClick?.();
+  expect(value.onBlank).toHaveBeenCalledOnce();
+  expect(value.onCloseBlank).toHaveBeenCalledOnce();
 });
 
 it("reserves a leading working slot before the icon and name on every chat tab", () => {
@@ -84,7 +104,7 @@ it("selects a document, leaves out what has nothing to offer, and never closes t
         chats: [{ id: "a", label: "Plan", kept: true }],
         documents: [],
         selected: undefined,
-        onNewDocument: undefined,
+        onNewTab: undefined,
       })}
     />,
   );
@@ -112,7 +132,7 @@ it("reports each choice to its owner", () => {
   expect(value.onCloseChat).toHaveBeenCalledWith("a");
   expect(value.onDocument).toHaveBeenCalledWith(2);
   expect(value.onCloseDocument).toHaveBeenCalledWith(2);
-  expect(value.onNewDocument).toHaveBeenCalledOnce();
+  expect(value.onNewTab).toHaveBeenCalledOnce();
 });
 
 it("moves focus with the arrow keys and closes the focused tab with Delete", () => {
@@ -132,6 +152,7 @@ it("moves focus with the arrow keys and closes the focused tab with Delete", () 
     tab({ role: "tab", "data-chat-tab": "a" }),
     tab({ role: "tab", "data-document-tab": "1" }),
     tab({ role: "tab", "data-document-tab": "2" }),
+    tab({ role: "tab", "data-blank-tab": "" }),
   ];
   const press = (key: string, target: unknown, altKey = false) => {
     const event = {
@@ -152,6 +173,8 @@ it("moves focus with the arrow keys and closes the focused tab with Delete", () 
   press("Delete", tabs[0]);
   press("Delete", tabs[1]);
   press("Delete", tabs[2]);
+  press("Delete", tabs[3]);
+  expect(value.onCloseBlank).toHaveBeenCalledOnce();
   expect(value.onCloseChat).toHaveBeenCalledWith("a");
   expect(vi.mocked(value.onCloseDocument).mock.calls).toEqual([[1], [2]]);
   // Alt+Left/Right reorders a tab among its own kind, and stops at either end.

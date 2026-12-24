@@ -559,7 +559,6 @@ describe("MissionControlPage", () => {
       } as unknown as MissionControlChatContext["state"],
       project: {
         scope: { database: null, project: undefined, workspace: undefined, viewKey: "relay" },
-        setExplorerOpen: () => {},
         chatRequest: undefined,
       } as unknown as MissionControlChatContext["project"],
       navigation: {
@@ -672,7 +671,6 @@ describe("MissionControlPage", () => {
       },
       project: {
         scope: { database: null, viewKey: "relay" },
-        setExplorerOpen: () => {},
         chatRequest: undefined,
       },
       navigation: { projectPending: false, conversationPending: false },

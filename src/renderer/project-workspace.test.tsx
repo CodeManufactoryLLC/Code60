@@ -55,7 +55,7 @@ beforeEach(() => {
 });
 
 function Probe({ active, pending, splash }: { active: PageId; pending: boolean; splash: boolean }) {
-  const workspace = useProjectWorkspace({
+  useProjectWorkspace({
     api,
     state: { snapshot, events: {}, projectGeneration: 1 } as unknown as ShownState,
     tabs: { ...initialTabs, active },
@@ -67,7 +67,6 @@ function Probe({ active, pending, splash }: { active: PageId; pending: boolean; 
     setBusy: vi.fn(),
     onWorkerSelection: vi.fn(),
   });
-  if (!workspace.project.explorerOpen) workspace.project.setExplorerOpen(true);
   return null;
 }
 
@@ -96,7 +95,7 @@ it.each<[PageId, boolean, boolean, boolean, boolean]>([
     );
     expect(vi.mocked(useTranscripts).mock.calls.at(-3)?.[6]).toBe(scope.transcripts(api));
     expect(scope.snapshot().workerSelection?.id).toBe("worker");
-    expect(scope.panel(sessionPanelId("worker", undefined)).snapshot().entries).toHaveLength(1);
+    expect(scope.panel(sessionPanelId("worker", undefined)).snapshot().view).toBe("files");
   },
 );
 
@@ -168,7 +167,8 @@ it("opens a review in its owning chat without changing the selected worker's tab
   );
   workspace?.openReview("review");
   expect(destination.snapshot()).toMatchObject({
-    active: 1,
+    view: "files",
+    active: 5,
     entries: [{ kind: "revision", reviewId: "review", revisionId: "revision" }],
   });
   expect(worker.snapshot()).toBe(before);

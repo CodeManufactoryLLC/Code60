@@ -7,7 +7,6 @@ export class SessionPanel extends ScopeLifetime {
   private tabs;
   private listeners = new Set<() => void>();
   readonly files: FileBrowserState;
-  ensuredChangesReview: string | undefined;
   projectFiles = false;
   constructor(key: string) {
     super(key);

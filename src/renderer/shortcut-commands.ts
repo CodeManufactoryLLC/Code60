@@ -90,7 +90,7 @@ export function shortcutCommands(context: ShortcutCommandContext): Command[] {
     },
     {
       id: "files.toggle",
-      label: "Switch between chat and documents",
+      label: "Switch between chat and files",
       group: "Project",
       icon: "side-panel--open",
       disabled: context.filePanelReason !== undefined,

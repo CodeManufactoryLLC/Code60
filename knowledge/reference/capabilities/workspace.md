@@ -54,12 +54,12 @@ Schema version: 1
 
 - ID: `files`
 - Status: shipped
-- Purpose: Browse files and bounded read-only previews in tabs owned by the individual chat or worker session. A tab strip over the conversation lists the chats open in the window, then the shown chat's documents. A document tab fills the work area in the chat's place; the chat's tab, or choosing a chat in the history, brings the chat back. A plain choice in the history reuses the one preview chat tab; a double-click keeps the tab, and a Ctrl, Command or middle click opens the chat in a new tab. Select a tree row with one click. Double-click or press Enter to open a file or toggle a folder; the chevron also toggles it. New tab offers File Explorer, Changes and Memory Recall, and a terminal where the chat has one.
-- Access: Chat → tab strip over the conversation → a document tab, or New tab
+- Purpose: Browse files and bounded read-only previews in views owned by the individual chat or worker session. A tab strip over the conversation lists the chats open in the window. Each chat tied to a project or to Relay has an icon-only view switcher at the end of its header row: Chat, Changes, Files, Memory Recall and Terminal. A view fills the chat's area in its place and Chat brings the conversation back; each chat remembers its view while the app runs. The Files view has its own row of tabs: the File Explorer first, then each open file. A plain choice in the history reuses the one preview chat tab; a double-click keeps the tab, and a Ctrl, Command or middle click opens the chat in a new tab. New tab lists chats to open. Select a tree row with one click. Double-click or press Enter to open a file or toggle a folder; the chevron also toggles it.
+- Access: Chat → view switcher on the chat's header row → Files, Changes, Memory Recall or Terminal
 - Prerequisite: runtime
 - Agent access: read
 - Confirmation: Existing permissions apply.
-- Limits: Tab sets, order and selection are independent per session for documents, retained during navigation until project close or renderer reload. Chat tabs belong to the window and are not kept across a reload. One thing fills the work area at a time: a chat and a document are not shown side by side. Documents that are not on show release file subscriptions. Archived reviews remain read-only in a reachable tab. Arrow keys/Home/End move between tabs; Enter/Space chooses. Delete closes the focused tab and Alt+Left/Right reorders it among its own kind. Tabs cannot be dragged. Every document tab can be closed; the last chat tab cannot. Closing the final document brings the chat back. A new tab loads nothing until a choice is made in it. Awareness can read only authorized open cached previews from the exact active file subscription, not arbitrary paths.
+- Limits: Views, file tabs, order and selection are independent per session, retained during navigation until project close or renderer reload. Chat tabs belong to the window and are not kept across a reload. One thing fills the work area at a time: a chat and a view are not shown side by side. Views that are not on show release file subscriptions and terminal reads. Chats without a project or Relay show no switcher. Archived reviews remain read-only in a reachable file tab. Arrow keys move between switcher segments and between tabs; Enter/Space chooses a tab. Delete closes the focused tab and Alt+Left/Right reorders it among its own kind; the Explorer stays first. Tabs cannot be dragged. Every file tab can be closed; the last chat tab cannot. Awareness can read only authorized open cached previews from the exact active file subscription, not arbitrary paths.
 - Pages: `files`
 - Settings sections: none
 - Tools: none
@@ -68,12 +68,12 @@ Schema version: 1
 
 - ID: `terminal`
 - Status: shipped
-- Purpose: Open an interactive shell as a document tab of the chat, rooted in the selected agent's worktree or workspace directory.
-- Access: Relay, project or worker chat → tab strip over the conversation → New tab → Open Terminal (or Command Palette → Open terminal)
+- Purpose: Open an interactive shell as the chat's Terminal view, rooted in the selected agent's worktree or workspace directory.
+- Access: Relay, project or worker chat → view switcher on the chat's header row → Terminal (or Command Palette → Open terminal)
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Human-only; agents cannot open, read, or write interactive terminals.
-- Limits: Up to 16 concurrent PTY sessions. Each tab is pinned to the opaque target it was opened for (worker worktree, open project root, or Relay/custom assistant workspace) and keeps its shell and scrollback alive across tab, panel, and page switches. Closing a tab, closing its project, discarding its worktree, or shutting down the backend terminates owned sessions. Awareness exposes tab metadata only, never terminal I/O.
+- Limits: Up to 16 concurrent PTY sessions; one terminal per chat. Each is pinned to the opaque target it was opened for (worker worktree, open project root, or Relay/custom assistant workspace) and keeps its shell and scrollback alive across view, chat and page switches. Closing its project, discarding its worktree, or shutting down the backend terminates owned sessions. Awareness exposes view metadata only, never terminal I/O.
 - Pages: none
 - Settings sections: none
 - Tools: none
@@ -83,11 +83,11 @@ Schema version: 1
 - ID: `memory-recall`
 - Status: shipped
 - Purpose: Inspect memories recorded as used by the displayed chat in a collapsed list of dispatched turns, each showing its memory count; select a memory to open its full details.
-- Access: Relay, project or worker chat → tab strip over the conversation → New tab → Open Memory Recall
+- Access: Relay, project or worker chat → view switcher on the chat's header row → Memory Recall
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Read-only; no retrieval or provider dispatch.
-- Limits: Database-independent in Relay and its workers. Reads only recorded IDs while visible; current saved records, not historical snapshots. Unavailable records and malformed recall notes are labelled. Editing and forgetting remain in Memories. Awareness exposes tab metadata only, never memory contents.
+- Limits: Database-independent in Relay and its workers. Reads only recorded IDs while visible; current saved records, not historical snapshots. Unavailable records and malformed recall notes are labelled. Editing and forgetting remain in Memories. Awareness exposes view metadata only, never memory contents.
 - Pages: none
 - Settings sections: none
 - Tools: none
@@ -111,7 +111,7 @@ Schema version: 1
 - ID: `apply-undo`
 - Status: shipped
 - Purpose: Automatically checkpoint requests and merge each settled worker turn straight into the project folder; Undo restores covered files and rewinds conversation context without resending. Merges from concurrent chats take turns and are three-way, so none overwrites another; a conflict writes nothing and goes back to the orchestrator. A changes tag above the composer opens the Changes tab.
-- Access: Chat → latest user message → Undo; project chat → changes tag above the composer → Changes tab
+- Access: Chat → latest user message → Undo; project chat → changes tag above the composer → Changes view
 - Prerequisite: runtime
 - Agent access: human-only
 - Confirmation: Browser confirmation names request and targets, warns about replacing an unsent draft and direct-folder manual edits. Isolated conflicts block rather than overwrite newer edits.

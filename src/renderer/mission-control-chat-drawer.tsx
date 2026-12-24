@@ -160,7 +160,6 @@ export function MissionControlChatDrawer({
           }}
           onRevisionPreview={(preview) => {
             if (preview.scope.kind !== "relay") {
-              fileAction({ type: "ensure-changes" });
               fileAction(
                 preview.application
                   ? { type: "application", preview }
@@ -173,7 +172,6 @@ export function MissionControlChatDrawer({
                       ...(preview.related ? { related: preview.related } : {}),
                     },
               );
-              project.setExplorerOpen(true);
             }
             onOpenFullChat();
           }}
