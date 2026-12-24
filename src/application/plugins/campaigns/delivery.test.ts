@@ -347,6 +347,25 @@ describe("an independent review", () => {
     expect((await work.summary()).pullRequests[0]?.review).toBe("earlier");
   });
 
+  it("shows the Work Owner each finding's severity, and an approval with concerns still approves", async () => {
+    const work = await started("merge");
+    await work.open();
+    work.remote.delivery.review = async () => ({
+      decision: "approve",
+      summary: "Good.",
+      findings: [
+        { file: "src/app.ts", severity: "medium", problem: "Reads the count twice." },
+        { file: "", severity: "low", problem: "A test name is vague." },
+      ],
+    });
+    await work.tool("code60_review", { branch: BRANCH, title: "Refunds", brief: "Refunds work." });
+    await vi.waitFor(() => expect(work.notify).toHaveBeenCalledOnce());
+    expect(work.notify.mock.calls[0]?.[3]).toContain(
+      "approve\nGood.\n- [medium] src/app.ts: Reads the count twice.\n- [low] A test name is vague.",
+    );
+    expect((await work.summary()).pullRequests[0]?.review).toBe("approved");
+  });
+
   it("uses the workspace's review and update prompts, as they are when it starts", async () => {
     const work = await started();
     const ask = { branch: BRANCH, title: "Refunds", brief: "Refunds work." };
