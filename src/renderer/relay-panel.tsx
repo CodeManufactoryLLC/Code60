@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ApplicationClient } from "../bridge/index.js";
-import { Button as AppButton } from "./carbon/button.js";
 import { FilePanel } from "./file-panel.js";
 import { type FileTabAction, type FileTabs, updateFileTabs } from "./file-tabs.js";
 import type { RecallSource } from "./memory-recall.js";
@@ -69,29 +68,21 @@ export function RelayPanel({
   }, [revisionPreview, conversationId, generation]);
   const act = (action: FileTabAction) => setTabs((tabs) => updateFileTabs(tabs, action));
   const selected = tabs.entries.find((tab) => tab.id === tabs.active);
+  // The Explorer and its file tabs read only while the Files view shows one of them.
+  const filesShown = tabs.view === "files" && (!selected || selected.kind === "file");
   const browser = useRelayFiles(
     api,
     snapshot,
     root,
-    tabs.entries.some((tab) => tab.kind === "explorer" || tab.kind === "file"),
-    active && open && (selected?.kind === "explorer" || selected?.kind === "file"),
+    tabs.view === "files" || tabs.entries.some((tab) => tab.kind === "file"),
+    active && open && filesShown,
     selected?.kind === "file" ? selected.path : null,
     (root) => {
       setRoot(root);
+      // Another root's files are not this one's: their tabs close and the Explorer shows.
       setTabs((tabs) =>
         updateFileTabs(
-          {
-            ...tabs,
-            entries: tabs.entries.filter(
-              (tab) =>
-                tab.kind === "changes" ||
-                tab.kind === "recall" ||
-                tab.kind === "revision" ||
-                tab.kind === "application" ||
-                tab.kind === "terminal",
-            ),
-            active: null,
-          },
+          { ...tabs, entries: tabs.entries.filter((tab) => tab.kind !== "file"), active: null },
           { type: "browse" },
         ),
       );
@@ -125,17 +116,8 @@ export function RelayPanel({
           <RelayChanges
             api={api}
             snapshot={snapshot}
-            active={active && open && selected?.kind === "changes"}
+            active={active && open && tabs.view === "changes"}
           />
-        }
-        emptyContent={
-          <AppButton
-            type="button"
-            className="file-open-link"
-            onClick={() => act({ type: "changes" })}
-          >
-            Open Changes
-          </AppButton>
         }
       />
     </section>

@@ -259,16 +259,7 @@ export function App({
   // a project dialog is showing, which display the error themselves.
   const appDialogOpen = Boolean(project.setup);
   useErrorToast(error, setError, splash || appDialogOpen, notify);
-  const {
-    scope,
-    selected,
-    setSelected,
-    setSetup,
-    setWorktreeMenu,
-    setPollMenu,
-    setMenu,
-    setExplorerOpen,
-  } = project;
+  const { scope, selected, setSelected, setSetup, setWorktreeMenu, setPollMenu, setMenu } = project;
   const databaseLoaded = snapshot !== undefined;
   useEffect(() => {
     if (!databaseLoaded || database) return;
@@ -430,7 +421,6 @@ export function App({
     run,
     sessionCommands,
     setSetup,
-    setExplorerOpen,
     terminalSource: selectedTerminalSource(state, workerId),
   });
   const closeMenus = () => {
@@ -462,12 +452,13 @@ export function App({
         toggleNavigation: toggleNavigationPanel,
         filePanelReason:
           tabs.active !== "chat" || !directory ? "Open a project chat first" : undefined,
-        toggleFilePanel: () => {
-          // With no document open there is none to switch to, so a new tab offers the choices.
-          if (!project.explorerOpen && project.fileTabs.active === null)
-            fileAction({ type: "blank" });
-          setExplorerOpen(!project.explorerOpen);
-        },
+        // Switches the shown chat between its conversation and its Files view.
+        toggleFilePanel: () =>
+          fileAction(
+            project.fileTabs.view === "chat"
+              ? { type: "view", view: "files" }
+              : { type: "view", view: "chat" },
+          ),
         stepConversation: (direction) => itemCommands.step("conversation", direction),
         openChat: () => selectPage("chat"),
         focusComposer,

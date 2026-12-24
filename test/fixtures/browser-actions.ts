@@ -212,30 +212,33 @@ export async function newProjectSession(page: Page, name: string) {
   await row.getByRole("button", { name: "New Session", exact: true }).click();
 }
 
-const documentChoices = {
-  "File Explorer": "Open Files",
-  Changes: "Open Changes",
-  "Memory Recall": "Open Memory Recall",
-  Terminal: "Open Terminal",
-} as const;
-
-/** Shows a document of the chat on show: its open tab, or else a new tab opened to it. */
-export async function showDocument(page: Page, name: string) {
-  const strip = page.locator(".chat-tab-strip");
-  await expect(strip).toBeVisible();
-  const tab = strip.getByRole("tab", { name, exact: true });
-  if ((await tab.count()) > 0) {
-    await tab.click();
-    return;
-  }
-  await strip.getByRole("button", { name: "New tab", exact: true }).click();
-  const choice = documentChoices[name as keyof typeof documentChoices];
-  await page.getByRole("button", { name: choice, exact: true }).click();
+/** Picks a view in the shown chat's switcher: Chat, Changes, Files, Memory Recall or Terminal. */
+export async function showView(
+  page: Page,
+  name: "Chat" | "Changes" | "Files" | "Memory Recall" | "Terminal",
+) {
+  const switcher = page.locator(".chat-view-switcher");
+  await expect(switcher).toBeVisible();
+  const segment = switcher.getByRole("tab", { name, exact: true });
+  await segment.click();
+  await expect(segment).toHaveAttribute("aria-selected", "true");
 }
 
-/** Brings back the chat whose document fills the work area. */
+/** The Files view's own row of tabs: its Explorer, then each open file. */
+export const filesRow = (page: Page) =>
+  page.getByRole("tablist", { name: "Open files", exact: true });
+
+/** Shows the shown chat's Files view at its Explorer. */
+export async function showExplorer(page: Page) {
+  await showView(page, "Files");
+  await filesRow(page).getByRole("tab", { name: "Explorer", exact: true }).click();
+}
+
+/** Brings back the shown chat's conversation: its tab over any document, then its Chat view. */
 export async function showChat(page: Page) {
   await page
     .locator(".chat-tab-strip .chat-tab:is([data-owner], [data-selected]) [data-chat-tab]")
     .click();
+  const chat = page.locator(".chat-view-switcher").getByRole("tab", { name: "Chat", exact: true });
+  if ((await chat.count()) > 0) await chat.click();
 }

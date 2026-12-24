@@ -11,13 +11,9 @@ import {
 } from "./changed-files.js";
 import type { FileTabAction } from "./file-tabs.js";
 
-/** Selecting the tag selects (or adds) the Changes tab and opens the right sidebar. */
-export function openChanges(
-  fileAction: (action: FileTabAction) => void,
-  setPanelOpen: (open: boolean) => void,
-): void {
+/** Selecting the tag shows the chat's Changes view, from whatever view was on show. */
+export function openChanges(fileAction: (action: FileTabAction) => void): void {
   fileAction({ type: "changes" });
-  setPanelOpen(true);
 }
 
 /** Presentation only: the conversation's file and line totals; nothing when no file changed. */

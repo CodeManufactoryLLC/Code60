@@ -18,7 +18,7 @@ import {
   openSystemPage,
   pickerLabel,
   showChat,
-  showDocument,
+  showExplorer,
 } from "./fixtures/browser-actions.js";
 import {
   browserApp,
@@ -1247,7 +1247,7 @@ test("browser: chats and workers of different projects open without moving the b
     // The File Explorer lists the shown chat's own project.
     const tree = page.getByRole("region", { name: "File Explorer", exact: true }).getByRole("tree");
     const files = async (shown: string, hidden: string) => {
-      await showDocument(page, "File Explorer");
+      await showExplorer(page);
       await expect(tree.getByRole("treeitem", { name: `${shown}-notes.txt` })).toBeVisible();
       await expect(tree.getByRole("treeitem", { name: `${hidden}-notes.txt` })).toHaveCount(0);
       // Back to the chat, whose composer the rest of the journey types into.
@@ -1846,9 +1846,11 @@ test("browser: Carbon project commands retain arguments after a rejected send an
               const body = document.querySelector<HTMLElement>(".chat-workspace-body");
               const gutter = body ? body.offsetWidth - body.clientWidth : 0;
               const left = beside && beside.width > 0 ? beside.right : column.left;
-              // The tab strip is the work area's first row; the chat starts right under it.
+              // The tab strip is the work area's first row and the chat's header with its view
+              // switcher the second; the chat starts right under them.
               const strip = document.querySelector(".chat-tab-strip")?.getBoundingClientRect();
-              const top = header.bottom + (strip?.height ?? 0);
+              const views = document.querySelector(".chat-view-header")?.getBoundingClientRect();
+              const top = header.bottom + (strip?.height ?? 0) + (views?.height ?? 0);
               const right = window.innerWidth - gutter;
               return [
                 box.left - left,

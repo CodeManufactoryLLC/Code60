@@ -65,7 +65,6 @@ import { WorktreesPage, worktreesView } from "./worktrees.js";
 
 export function AppPages(props: AppPagesProps) {
   const { updates } = props;
-  const { setExplorerOpen } = props.project;
   const {
     api,
     state,
@@ -161,7 +160,6 @@ export function AppPages(props: AppPagesProps) {
     if (source.kind === "file" && source.path) {
       fileAction({ type: "file", path: source.path });
       fileBrowser.selectFile(source.path);
-      setExplorerOpen(true);
       setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
     } else if (source.kind === "project") {
       const projectChat = snapshot.chats.find(
@@ -187,7 +185,6 @@ export function AppPages(props: AppPagesProps) {
     setError,
     fileAction,
     fileBrowser,
-    setExplorerOpen,
     setTabs,
     navigation,
     setSelected,

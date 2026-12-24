@@ -271,10 +271,11 @@ describe("browser capability catalog", () => {
       "Double-click or press Enter",
     );
   });
-  it("locates documents in the tab strip over the conversation", () => {
+  it("locates a chat's views in the switcher on its header row", () => {
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "files")).toMatchObject({
-      access: "Chat → tab strip over the conversation → a document tab, or New tab",
-      purpose: expect.stringContaining("File Explorer, Changes and Memory Recall"),
+      access:
+        "Chat → view switcher on the chat's header row → Files, Changes, Memory Recall or Terminal",
+      purpose: expect.stringContaining("Chat, Changes, Files, Memory Recall and Terminal"),
       limitations: expect.stringContaining("Alt+Left/Right reorders"),
       prerequisite: "runtime",
       agentAccess: "read",
@@ -489,21 +490,19 @@ describe("browser capability catalog", () => {
     expect(actualFiles.filter((name) => !expectedFiles.has(name))).toEqual([]);
   });
 
-  it("describes session-owned file tabs without changing their runtime prerequisite", () => {
+  it("describes session-owned views and file tabs without changing their runtime prerequisite", () => {
     expect(APPLICATION_CAPABILITIES.find((capability) => capability.id === "files")).toMatchObject({
       prerequisite: "runtime",
       purpose: expect.stringContaining("individual chat or worker session"),
       limitations: expect.stringContaining(
-        "Tab sets, order and selection are independent per session",
+        "Views, file tabs, order and selection are independent per session",
       ),
     });
   });
 
   it("describes bounded active file subscriptions and reachable archived review evidence", () => {
     const files = APPLICATION_CAPABILITIES.find((capability) => capability.id === "files");
-    expect(files?.limitations).toContain(
-      "Documents that are not on show release file subscriptions",
-    );
+    expect(files?.limitations).toContain("Views that are not on show release file subscriptions");
     expect(files?.limitations).toContain("exact active file subscription");
     expect(files?.limitations).toContain("Archived reviews remain read-only");
   });

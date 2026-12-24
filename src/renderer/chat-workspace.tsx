@@ -7,12 +7,14 @@ import { useCampaignViews } from "./campaigns/use-campaign-views.js";
 import { Surface as Card } from "./carbon/surfaces.js";
 import { ChangedFilesStores, conversationReviews } from "./changed-files.js";
 import { openChanges } from "./changes-tag.js";
+import { blankTabChoices, ChatBlankTab } from "./chat-blank-tab.js";
 import { ChatDraftHold, chatDraftKey } from "./chat-draft.js";
 import { focusNewAssistant } from "./chat-history-assistants.js";
 import { ChatHistoryPanel } from "./chat-history-panel.js";
 import { ChatPage } from "./chat-page.js";
 import { ChatTabStrip } from "./chat-tab-strip.js";
 import type { TabIntent } from "./chat-tabs.js";
+import { ChatViewSwitcher } from "./chat-view-switcher.js";
 import {
   chatEventKey,
   conversationId,
@@ -25,7 +27,13 @@ import { useAssistantManager } from "./custom-agents.js";
 import { errorMessage } from "./error-message.js";
 import { showsProjectFiles } from "./file-navigation.js";
 import { FilePanel } from "./file-panel.js";
-import { emptyFileTabs, type FileTabs, fileTabViews, updateFileTabs } from "./file-tabs.js";
+import {
+  type ChatView,
+  emptyFileTabs,
+  type FileTabAction,
+  type FileTabs,
+  updateFileTabs,
+} from "./file-tabs.js";
 import { GitReadinessNotice, GitSetupDialog } from "./git-setup.js";
 import { selectedRecallSource } from "./memory-recall-source.js";
 import { RelayPanel } from "./relay-panel.js";
@@ -33,10 +41,11 @@ import { RetainedProjectPanels } from "./retained-project-panels.js";
 import type { ReviewPreview } from "./review-actions.js";
 import { projectChatIdentity } from "./session-panel.js";
 import { shownPage } from "./tabs.js";
-import { selectedTerminalSource } from "./terminal-source.js";
+import { selectedTerminalSource, type TerminalSource } from "./terminal-source.js";
 import {
   chatMode,
-  type DocumentHost,
+  chatViewAction,
+  chatViewsHost,
   knownChats,
   stripChats,
   stripSelection,
@@ -49,6 +58,7 @@ import { WorkerChat } from "./worker-chat.js";
 
 const message = errorMessage;
 const noFileTabs = emptyFileTabs();
+const noDocuments: readonly never[] = [];
 type ChatWorkspaceProps = Pick<
   AppPagesProps,
   | "api"
@@ -110,11 +120,6 @@ export function ChatWorkspace({
   // Campaign Home takes the conversation's place, so no chat or file panel is active under it.
   const home = campaigns.home !== null;
   const conversationActive = tabs.active === "chat" && !selectionPending && !home;
-  const [panelOpen, setPanelOpen] = useState<Record<string, boolean>>({});
-  const panelKey =
-    snapshot?.runs.find((run) => run.record.id === workerId)?.relay?.conversationId ??
-    snapshot?.chat.conversationId ??
-    "";
   const [revisionPreview, setRevisionPreview] = useState<{ id: number; preview: ReviewPreview }>();
   const {
     scope,
@@ -123,8 +128,6 @@ export function ChatWorkspace({
     chatRequest,
     fileTabs: currentFileTabs,
     filePanel,
-    explorerOpen,
-    setExplorerOpen,
   } = project;
   const database = scope.database;
   const directory = scope.project;
@@ -308,9 +311,15 @@ export function ChatWorkspace({
           tabs: relayTabs[key] ?? noFileTabs,
           setTabs: (update: (tabs: FileTabs) => FileTabs) =>
             setRelayTabs((all) => ({ ...all, [key]: update(all[key] ?? noFileTabs) })),
-          open: panelOpen[owner.conversationId ?? ""] ?? false,
-          setOpen: (open: boolean) =>
-            setPanelOpen((all) => ({ ...all, [owner.conversationId ?? ""]: open })),
+          terminalSource: (id
+            ? selectedTerminalSource(state, id)
+            : {
+                target: {
+                  kind: "relay",
+                  ...(owner.conversationId ? { conversationId: owner.conversationId } : {}),
+                },
+                label: owner.title?.trim() || "Relay",
+              }) satisfies TerminalSource | undefined,
           active:
             !splash &&
             conversationActive &&
@@ -321,21 +330,32 @@ export function ChatWorkspace({
       }),
     );
   const relayPanel = relayPanels.find((panel) => panel.active);
-  const host: DocumentHost | undefined = filesAvailable
-    ? { files: currentFileTabs, open: explorerOpen, act: fileAction, setOpen: setExplorerOpen }
-    : relayPanel && {
-        files: relayPanel.tabs,
-        open: relayPanel.open,
-        act: (action) => relayPanel.setTabs((current) => updateFileTabs(current, action)),
-        setOpen: relayPanel.setOpen,
-      };
-  // Open with nothing selected, there is no document to show, so the chat stays.
-  const documentOpen = host?.open === true && host.files.active !== null;
-  // A campaign's document on show takes the work area from the chat and the session's documents.
+  // The shown chat's views: a project's panel, or Relay's own. Chats without one show only Chat.
+  const host = chatViewsHost<
+    | { files: FileTabs; act(action: FileTabAction): void; terminal: TerminalSource | undefined }
+    | undefined
+  >(
+    filesAvailable,
+    { files: currentFileTabs, act: fileAction, terminal: terminalSource },
+    relayPanel && {
+      files: relayPanel.tabs,
+      act: (action) => relayPanel.setTabs((current) => updateFileTabs(current, action)),
+      terminal: relayPanel.terminalSource,
+    },
+  );
+  const chatShown = tabs.active === "chat" && !splash && !home;
+  // The window's one New tab, listing chats to open.
+  const [blankState, setBlankState] = useState({ open: false, shown: false });
+  const blank = { ...blankState, set: setBlankState };
+  const blankShown = chatShown && blank.shown;
+  // A campaign's document on show takes the work area from the chat and its views.
   const extra = home ? undefined : campaigns.documents;
   const campaignDocument = extra !== undefined && extra.active !== null;
-  const documentView =
-    tabs.active === "chat" && !splash && !home && (documentOpen || campaignDocument);
+  const documentView = chatShown && (campaignDocument || blankShown);
+  const chatView: ChatView = host?.files.view ?? "chat";
+  // A view other than Chat replaces the chat's whole area, under its header and switcher.
+  const viewShown = chatShown && !documentView && host !== undefined && chatView !== "chat";
+  const pickView = (view: ChatView) => host?.act(chatViewAction(host.files, host.terminal, view));
   const tabChats = useMemo(
     () =>
       stripChats(
@@ -345,16 +365,11 @@ export function ChatWorkspace({
       ),
     [workArea.tabs, allChats, navigationRuns, selectedHistoryId],
   );
-  const hostEntries = host?.files.entries;
-  const extraTabs = extra?.tabs;
-  const tabDocuments = useMemo(
-    () => [...fileTabViews(hostEntries ?? []), ...(extraTabs ?? [])],
-    [hostEntries, extraTabs],
-  );
+  const tabDocuments = extra?.tabs ?? noDocuments;
   const tabActions = workAreaActions({
     tabs: workArea.tabs,
     shown: selectedHistoryId,
-    host,
+    blank,
     extra,
     dispatch: workArea.dispatch,
     open: (id) => navigation.open({ kind: "conversation", id }),
@@ -397,15 +412,19 @@ export function ChatWorkspace({
       )}
       {assistantEditor}
       {campaigns.dialog}
-      <Card className="chat-conversations" data-document-view={documentView || undefined}>
-        {tabs.active === "chat" && !splash && !home && tabChats.length > 0 && (
+      <Card
+        className="chat-conversations"
+        data-document-view={documentView || undefined}
+        data-chat-view={viewShown ? chatView : undefined}
+      >
+        {chatShown && tabChats.length > 0 && (
           <ChatTabStrip
             chats={tabChats}
             documents={tabDocuments}
             selected={stripSelection(
               selectedHistoryId,
-              documentView ? host : undefined,
               documentView ? extra : undefined,
+              chatShown ? blank : undefined,
             )}
             owner={selectedHistoryId}
             onChat={tabActions.openChat}
@@ -415,10 +434,24 @@ export function ChatWorkspace({
             onDocument={tabActions.openDocument}
             onCloseDocument={tabActions.closeDocument}
             onMoveDocument={tabActions.moveDocument}
-            onNewDocument={host ? tabActions.newDocument : undefined}
+            blank={blank.open}
+            onBlank={tabActions.showBlank}
+            onCloseBlank={tabActions.closeBlank}
+            onNewTab={tabActions.newTab}
           />
         )}
-        {campaigns.header}
+        {chatShown && host ? (
+          <div className="chat-view-header">
+            {campaigns.header}
+            <ChatViewSwitcher
+              view={chatView}
+              label={tabChats.find((chat) => chat.id === selectedHistoryId)?.label ?? "Chat"}
+              onView={pickView}
+            />
+          </div>
+        ) : (
+          campaigns.header
+        )}
         {gitSetupProject === directory && gitSetupProject && (
           <GitSetupDialog
             key={`${snapshot?.projectId}:${snapshot?.databaseEpoch}`}
@@ -491,9 +524,7 @@ export function ChatWorkspace({
                   onRevisionPreview={(preview) => {
                     if (preview.scope.kind === "relay") {
                       setRevisionPreview((current) => ({ id: (current?.id ?? 0) + 1, preview }));
-                      setPanelOpen((s) => ({ ...s, [panelKey]: true }));
                     } else {
-                      fileAction({ type: "ensure-changes" });
                       fileAction(
                         preview.application
                           ? { type: "application", preview }
@@ -506,7 +537,6 @@ export function ChatWorkspace({
                               ...(preview.related ? { related: preview.related } : {}),
                             },
                       );
-                      setExplorerOpen(true);
                     }
                   }}
                   active={
@@ -524,7 +554,7 @@ export function ChatWorkspace({
                           store: changedFiles,
                           reviews: changeReviews,
                           project: directory ?? "",
-                          onOpen: () => openChanges(fileAction, setExplorerOpen),
+                          onOpen: () => openChanges(fileAction),
                         }
                       : undefined
                   }
@@ -576,7 +606,20 @@ export function ChatWorkspace({
           );
         })}
         {tabs.active === "chat" && campaigns.home}
-        {documentView && extra?.view}
+        {documentView && campaignDocument && extra?.view}
+        {blankShown && !campaignDocument && (
+          <ChatBlankTab
+            choices={blankTabChoices(
+              conversations(allChats ?? [], navigationRuns, selectedHistoryId),
+              openChats,
+            )}
+            onOpen={(id) => {
+              blank.set({ open: false, shown: false });
+              workArea.intend("new", id);
+              void navigation.open({ kind: "conversation", id });
+            }}
+          />
+        )}
         <section className="project-file-panel-scope" hidden={!projectFiles || home}>
           <RetainedProjectPanels id={filePanel.identity} liveIds={retainedPanelIds}>
             <FilePanel
@@ -606,7 +649,7 @@ export function ChatWorkspace({
               tabs={currentFileTabs}
               onAction={fileAction}
               browser={fileBrowser}
-              open={filesAvailable && documentOpen && !campaignDocument}
+              open={filesAvailable && !documentView}
               active={!splash && conversationActive && projectFiles}
               onOpenProject={openProjectFolder}
             />
@@ -621,22 +664,10 @@ export function ChatWorkspace({
             generation={panel.owner.generation}
             active={panel.active}
             recallSource={recallSource}
-            terminalSource={
-              panel.id
-                ? selectedTerminalSource(state, panel.id)
-                : {
-                    target: {
-                      kind: "relay",
-                      ...(panel.owner.conversationId
-                        ? { conversationId: panel.owner.conversationId }
-                        : {}),
-                    },
-                    label: panel.owner.title?.trim() || "Relay",
-                  }
-            }
+            terminalSource={panel.terminalSource}
             tabs={panel.tabs}
             setTabs={panel.setTabs}
-            open={panel === relayPanel && !filesAvailable && documentOpen && !campaignDocument}
+            open={panel === relayPanel && !filesAvailable && !documentView}
             revisionPreview={panel.id ? undefined : revisionPreview}
           />
         ))}

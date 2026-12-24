@@ -15,8 +15,9 @@ export interface StripDocument {
   icon: IconName;
 }
 
-/** Which tab fills the work area: a chat, or one of the shown chat's documents. */
-export type StripSelection = { kind: "chat"; id: string } | { kind: "document"; id: number };
+/** Which tab fills the work area: a chat, a campaign's document, or the New tab. */
+export type StripSelection =
+  { kind: "chat"; id: string } | { kind: "document"; id: number } | { kind: "blank" };
 
 /** The tab an arrow, Home or End key moves focus to, or undefined for any other key. */
 export function stripFocusTarget(key: string, index: number, count: number): number | undefined {
@@ -29,8 +30,9 @@ export function stripFocusTarget(key: string, index: number, count: number): num
 }
 
 /**
- * One row of tabs over the work area: the chats open in this window, then the shown chat's
- * documents. Presentation only; the owner holds every tab and decides what a choice does.
+ * One row of tabs over the work area: the chats open in this window, then any campaign documents,
+ * then the New tab when open. A chat's views are chosen in its own switcher, never here.
+ * Presentation only; the owner holds every tab and decides what a choice does.
  */
 export function ChatTabStrip({
   chats,
@@ -44,7 +46,10 @@ export function ChatTabStrip({
   onDocument,
   onCloseDocument,
   onMoveDocument,
-  onNewDocument,
+  blank = false,
+  onBlank,
+  onCloseBlank,
+  onNewTab,
 }: {
   chats: readonly StripChat[];
   documents: readonly StripDocument[];
@@ -58,10 +63,14 @@ export function ChatTabStrip({
   onDocument(id: number): void;
   onCloseDocument(id: number): void;
   onMoveDocument(id: number, to: number): void;
-  /** Opens a new tab that lists what the shown chat can open; absent when it has no documents. */
-  onNewDocument?: (() => void) | undefined;
+  /** The New tab is open. */
+  blank?: boolean;
+  onBlank?: (() => void) | undefined;
+  onCloseBlank?: (() => void) | undefined;
+  /** Opens the New tab, which lists chats to open. */
+  onNewTab?: (() => void) | undefined;
 }) {
-  const isSelected = (kind: StripSelection["kind"], id: string | number) =>
+  const isSelected = (kind: "chat" | "document", id: string | number) =>
     selected?.kind === kind && selected.id === id;
   const focusedTab = (element: Element) => {
     const chat = element.getAttribute("data-chat-tab");
@@ -88,7 +97,8 @@ export function ChatTabStrip({
     const tab = focusedTab(focused);
     if (event.key === "Delete") {
       event.preventDefault();
-      if (tab?.kind === "chat" && chats.length > 1) onCloseChat(tab.id);
+      if (focused.getAttribute("data-blank-tab") !== null) onCloseBlank?.();
+      else if (tab?.kind === "chat" && chats.length > 1) onCloseChat(tab.id);
       else if (tab?.kind === "document") onCloseDocument(tab.id);
       return;
     }
@@ -192,14 +202,40 @@ export function ChatTabStrip({
             </div>
           );
         })}
+        {blank && (
+          <div className="chat-tab" data-selected={selected?.kind === "blank" || undefined}>
+            <button
+              type="button"
+              role="tab"
+              className="chat-tab-button"
+              aria-selected={selected?.kind === "blank"}
+              tabIndex={selected?.kind === "blank" ? 0 : -1}
+              data-blank-tab=""
+              title="New tab (Delete to close)"
+              onClick={onBlank}
+            >
+              <Icon name="add" />
+              <span className="chat-tab-label">New tab</span>
+            </button>
+            <button
+              type="button"
+              className="chat-tab-close"
+              aria-label="Close New tab"
+              tabIndex={-1}
+              onClick={onCloseBlank}
+            >
+              <Icon name="close" />
+            </button>
+          </div>
+        )}
       </div>
-      {onNewDocument && (
+      {onNewTab && (
         <button
           type="button"
           className="chat-tab-add"
           aria-label="New tab"
-          title="New tab: files, changes, memory recall or a terminal"
-          onClick={onNewDocument}
+          title="New tab: open a chat"
+          onClick={onNewTab}
         >
           <Icon name="add" />
         </button>

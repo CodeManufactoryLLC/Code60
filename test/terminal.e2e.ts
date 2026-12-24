@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { openSystemPage, showDocument } from "./fixtures/browser-actions.js";
+import { openSystemPage, showView } from "./fixtures/browser-actions.js";
 import {
   browserApp,
   createDatabase,
@@ -24,8 +24,8 @@ test("browser: right sidebar terminal opens in project folder and appears in Ser
     await openProject(page, fixture.directory, projectName);
     await newProjectSession(page, projectName);
 
-    // Open a terminal as a document of the open project's chat.
-    await showDocument(page, "Terminal");
+    // Open the open project's chat's terminal from its view switcher.
+    await showView(page, "Terminal");
 
     const terminalRegion = page.locator(".terminal-panel").first();
     await expect(terminalRegion).toBeVisible();

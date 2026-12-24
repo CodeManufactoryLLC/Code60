@@ -3,7 +3,7 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Locator, test } from "@playwright/test";
 import { loadedProjects } from "../src/bridge/index.js";
-import { openChat, showDocument } from "./fixtures/browser-actions.js";
+import { filesRow, openChat, showExplorer } from "./fixtures/browser-actions.js";
 import {
   browserApp,
   createDatabase,
@@ -184,13 +184,12 @@ test("browser: project Explorer selects, expands and reuses an owned preview", a
     await createDatabase(page, fixture.directory);
     await expect(page.getByRole("banner", { name: "Code60" })).toBeVisible();
     const explorer = page.getByRole("region", { name: "File Explorer", exact: true });
-    const strip = page.locator(".chat-tab-strip");
+    const tabsRow = filesRow(page);
     const tree = explorer.getByRole("tree");
     const folder = tree.getByRole("treeitem", { name: "src", exact: true });
     const entry = tree.getByRole("treeitem", { name: file, exact: true });
     const preview = page.getByRole("complementary", { name: "File preview" });
     const row = (item: Locator) => item.locator(".cds--tree-node__label").first();
-    const showExplorer = () => showDocument(page, "File Explorer");
     for (const name of ["alpha", "beta"]) {
       await openProject(page, fixture.directory, name);
       await newProjectSession(page, name);
@@ -201,8 +200,8 @@ test("browser: project Explorer selects, expands and reuses an owned preview", a
         .first();
       await chat.click();
       await expect(chat).toHaveAttribute("selected", "");
-      await showExplorer();
-      // The explorer is a document: it fills the work area under the strip, in the chat's place.
+      await showExplorer(page);
+      // The Files view fills the chat's area under its header, in the chat's place.
       const card = await page.locator(".chat-conversations").boundingBox();
       const panel = await page.locator(".file-panel:visible").boundingBox();
       expect(panel?.width).toBeCloseTo(card?.width ?? 0, 0);
@@ -243,11 +242,11 @@ test("browser: project Explorer selects, expands and reuses an owned preview", a
       }
       await entry.press("Enter");
       await expect(preview).toContainText(`${name} project contents`);
-      await showExplorer();
+      await showExplorer(page);
       await expect(folder).toHaveAttribute("aria-expanded", "true");
       await entry.dblclick();
       await expect(preview).toContainText(`${name} project contents`);
-      await expect(strip.getByRole("tab", { name: file, exact: true })).toHaveCount(1);
+      await expect(tabsRow.getByRole("tab", { name: file, exact: true })).toHaveCount(1);
     }
     // Expanded folders and the selected file survive switching back to the first project.
     const first = page
@@ -257,7 +256,7 @@ test("browser: project Explorer selects, expands and reuses an owned preview", a
       .first();
     await first.click();
     await expect(first).toHaveAttribute("selected", "");
-    await showExplorer();
+    await showExplorer(page);
     await expect(folder).toHaveAttribute("aria-expanded", "true");
     await expect(entry).toHaveAttribute("aria-selected", "true");
   } finally {
@@ -279,7 +278,10 @@ test("browser: file tabs of one chat share a single preview editor", async ({ br
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "alpha");
     await newProjectSession(page, "alpha");
-    const show = (name: string) => showDocument(page, name);
+    const show = (name: string) =>
+      name === "File Explorer"
+        ? showExplorer(page)
+        : filesRow(page).getByRole("tab", { name, exact: true }).click();
     const tree = page.getByRole("region", { name: "File Explorer", exact: true }).getByRole("tree");
     const preview = page.getByRole("complementary", { name: "File preview" });
     const editor = page.locator(".file-preview-editor-host");
@@ -466,7 +468,7 @@ test("browser: File Explorer stays responsive with a 2,000-entry folder", async 
       )
       .first();
     await chat.click();
-    await showDocument(page, "File Explorer");
+    await showExplorer(page);
     const tree = page.getByRole("region", { name: "File Explorer", exact: true }).getByRole("tree");
     const folder = tree.getByRole("treeitem", { name: "big", exact: true });
     const chevron = folder.locator(".cds--tree-parent-node__toggle").first();

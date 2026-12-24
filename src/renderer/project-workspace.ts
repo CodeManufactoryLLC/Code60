@@ -54,8 +54,6 @@ export function useProjectWorkspace({
   const snapshot = state?.snapshot;
   const database = snapshot?.database ?? null;
   const directory = snapshot?.directory;
-  // Panel geometry/visibility is application layout, not project file state.
-  const [explorerOpen, setExplorerOpen] = useState(false);
   const [relayWorkerSelection, setRelayWorkerSelection] = useState<string>();
   // Worker chats kept rendered, oldest shown first, across every open project and Relay.
   const [keptWorkers, setKeptWorkers] = useState<KeptChat[]>([]);
@@ -85,8 +83,6 @@ export function useProjectWorkspace({
           }
         : undefined,
     ),
-    explorerOpen,
-    setExplorerOpen,
     keptWorkers,
     onWorkerBusyChange,
   };
@@ -264,7 +260,7 @@ export function useProjectWorkspace({
     filePanel.snapshot,
   );
   const fileAction = (action: FileTabAction) => {
-    if (directory && ["browse", "file", "explorer", "revision", "changes"].includes(action.type))
+    if (directory && ["browse", "file", "revision", "changes"].includes(action.type))
       filePanel.showProjectFiles(true);
     filePanel.act(action);
   };
@@ -285,9 +281,8 @@ export function useProjectWorkspace({
     (showsProjectFiles(snapshot, workerId) || explicitProjectFiles) &&
     readsActive &&
     tabs.active === "chat" &&
-    explorerOpen &&
-    activeFileTab !== undefined &&
-    (activeFileTab.kind === "explorer" || (activeFileTab.kind === "file" && !activeFileTab.source));
+    currentFileTabs.view === "files" &&
+    (activeFileTab === undefined || (activeFileTab.kind === "file" && !activeFileTab.source));
   const fileBrowser = useFiles(
     api,
     snapshot,
@@ -377,7 +372,6 @@ export function useProjectWorkspace({
       )
         return;
       fileAction({ type: "browse" });
-      setExplorerOpen(true);
       setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
     } catch (cause) {
       if (current() && navigation.current.version === navigationVersion)
@@ -392,15 +386,6 @@ export function useProjectWorkspace({
     setSelected(id);
     openChat(id, true);
   };
-  const reviewSummaries = snapshot?.reviews ?? [];
-  useEffect(() => {
-    const latest = reviewSummaries
-      .filter((review) => review.chatId === snapshot?.chat.run?.id)
-      .at(-1);
-    if (workerId || !latest || filePanel.ensuredChangesReview === latest.id) return;
-    filePanel.ensuredChangesReview = latest.id;
-    filePanel.act({ type: "ensure-changes" });
-  }, [reviewSummaries, filePanel, snapshot?.chat.run?.id, workerId]);
   const openReview = (id: string) => {
     const review = snapshot?.reviews?.find((review) => review.id === id);
     const chatId = review?.chatId;
@@ -430,7 +415,6 @@ export function useProjectWorkspace({
         : { type: "changes" },
     );
     destination.showProjectFiles(true);
-    setExplorerOpen(true);
     setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
     const current = scope.capture();
     // The chat opens in this window; the backend's selection stays put.

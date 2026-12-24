@@ -4,16 +4,21 @@ import type { ReviewPreview, ReviewScope } from "./review-actions.js";
 import type { ReviewAddress } from "./review-content.js";
 import { reviewScopeKey } from "./review-session.js";
 
-const fileMainViews = {
-  explorer: { label: "File Explorer", icon: "folder" },
-  changes: { label: "Changes", icon: "task--tools" },
-  recall: { label: "Memory Recall", icon: "document" },
-} as const;
+/** What fills a chat's area: the conversation, or one of its views. Picked in the chat's switcher. */
+export type ChatView = "chat" | "changes" | "files" | "recall" | "terminal";
 
+/** The switcher's segments, in order. */
+export const chatViews: readonly { id: ChatView; label: string }[] = [
+  { id: "chat", label: "Chat" },
+  { id: "changes", label: "Changes" },
+  { id: "files", label: "Files" },
+  { id: "recall", label: "Memory Recall" },
+  { id: "terminal", label: "Terminal" },
+];
+
+/** A tab in the Files view's own row, after its Explorer: a file, a revision or a proposal. */
 export type FileTab =
-  | { id: number; kind: "blank" | "explorer" | "recall" }
   | { id: number; kind: "file"; path: string; source?: ReviewAddress }
-  | { id: number; kind: "changes" }
   | {
       id: number;
       kind: "revision";
@@ -23,25 +28,36 @@ export type FileTab =
       scope?: ReviewScope;
       related?: ReviewPreview["related"];
     }
-  | { id: number; kind: "application"; preview: ReviewPreview }
-  | { id: number; kind: "terminal"; target: TerminalTarget; label: string };
+  | { id: number; kind: "application"; preview: ReviewPreview };
 
+/**
+ * One chat's views: which one is on show, the Files view's open tabs (`active` null shows its
+ * Explorer), and the terminal once one has been opened, which then stays until the chat goes.
+ */
 export interface FileTabs {
+  view: ChatView;
   entries: FileTab[];
   active: number | null;
   nextId: number;
+  terminal?: { target: TerminalTarget; label: string };
 }
 
+/** Ids 1 to 4 name the views when reported; file tabs count on from 5. */
+export const viewTabIds = { changes: 1, explorer: 2, recall: 3, terminal: 4 } as const;
+
 export const emptyFileTabs = (): FileTabs => ({
+  view: "chat",
   entries: [],
   active: null,
-  nextId: 1,
+  nextId: 5,
 });
 
 export type FileTabAction =
-  | { type: "blank" | "explorer" | "browse" | "recall" }
+  | { type: "view"; view: ChatView }
+  /** Shows the Files view at its Explorer. */
+  | { type: "browse" }
+  | { type: "changes" | "recall" }
   | { type: "file"; path: string; source?: ReviewAddress }
-  | { type: "changes" | "ensure-changes" }
   | {
       type: "revision";
       reviewId: string;
@@ -55,159 +71,113 @@ export type FileTabAction =
   | { type: "select" | "close"; id: number }
   | { type: "move"; id: number; to: number };
 
-export function updateFileTabs(state: FileTabs, action: FileTabAction): FileTabs {
-  if (action.type === "ensure-changes") {
-    if (state.entries.some((tab) => tab.kind === "changes")) return state;
-    const tab: FileTab = {
-      id: state.nextId,
-      kind: "changes",
-    };
-    return {
-      ...state,
-      entries: [...state.entries, tab],
-      active: state.active ?? tab.id,
-      nextId: state.nextId + 1,
-    };
-  }
-  if (action.type === "select")
-    return state.entries.some((tab) => tab.id === action.id)
-      ? { ...state, active: action.id }
-      : state;
-  if (action.type === "close") {
-    const index = state.entries.findIndex((tab) => tab.id === action.id);
-    if (index === -1) return state;
-    return {
-      ...state,
-      entries: state.entries.filter((tab) => tab.id !== action.id),
-      active:
-        state.active === action.id
-          ? (state.entries[index + 1]?.id ?? state.entries[index - 1]?.id ?? null)
-          : state.active,
-    };
-  }
-  if (action.type === "move") {
-    const index = state.entries.findIndex((tab) => tab.id === action.id);
-    if (index === -1) return state;
-    const entries = [...state.entries];
-    const [tab] = entries.splice(index, 1);
-    if (!tab) return state;
-    entries.splice(Math.max(0, Math.min(entries.length, action.to)), 0, tab);
-    return { ...state, entries };
-  }
-  if (
-    action.type === "application" ||
-    action.type === "file" ||
-    action.type === "browse" ||
-    action.type === "recall" ||
-    action.type === "changes" ||
-    action.type === "revision"
-  ) {
-    const existing = state.entries.find((tab) =>
-      action.type === "application"
-        ? tab.kind === "application" &&
-          JSON.stringify(tab.preview) === JSON.stringify(action.preview)
-        : action.type === "changes"
-          ? tab.kind === "changes"
-          : action.type === "recall"
-            ? tab.kind === "recall"
-            : action.type === "revision"
-              ? tab.kind === "revision" &&
-                tab.reviewId === action.reviewId &&
-                tab.revisionId === action.revisionId &&
-                JSON.stringify(tab.related) === JSON.stringify(action.related) &&
-                (!tab.scope ||
-                  !action.scope ||
-                  reviewScopeKey(tab.scope) === reviewScopeKey(action.scope))
-              : action.type === "file"
-                ? tab.kind === "file" &&
-                  tab.path === action.path &&
-                  tab.source?.reviewId === action.source?.reviewId &&
-                  tab.source?.revisionId === action.source?.revisionId &&
-                  tab.source?.fileKey === action.source?.fileKey
-                : tab.kind === "explorer",
+function sameTab(tab: FileTab, action: FileTabAction): boolean {
+  if (action.type === "application")
+    return (
+      tab.kind === "application" && JSON.stringify(tab.preview) === JSON.stringify(action.preview)
     );
-    if (existing)
+  if (action.type === "revision")
+    return (
+      tab.kind === "revision" &&
+      tab.reviewId === action.reviewId &&
+      tab.revisionId === action.revisionId &&
+      JSON.stringify(tab.related) === JSON.stringify(action.related) &&
+      (!tab.scope || !action.scope || reviewScopeKey(tab.scope) === reviewScopeKey(action.scope))
+    );
+  if (action.type === "file")
+    return (
+      tab.kind === "file" &&
+      tab.path === action.path &&
+      tab.source?.reviewId === action.source?.reviewId &&
+      tab.source?.revisionId === action.source?.revisionId &&
+      tab.source?.fileKey === action.source?.fileKey
+    );
+  return false;
+}
+
+function newTab(id: number, action: FileTabAction): FileTab | undefined {
+  if (action.type === "application") return { id, kind: "application", preview: action.preview };
+  if (action.type === "revision")
+    return {
+      id,
+      kind: "revision",
+      reviewId: action.reviewId,
+      revisionId: action.revisionId,
+      title: action.title,
+      ...(action.scope ? { scope: action.scope } : {}),
+      ...(action.related ? { related: action.related } : {}),
+    };
+  if (action.type === "file")
+    return {
+      id,
+      kind: "file",
+      path: action.path,
+      ...(action.source ? { source: action.source } : {}),
+    };
+  return undefined;
+}
+
+export function updateFileTabs(state: FileTabs, action: FileTabAction): FileTabs {
+  const show = (view: ChatView, next: FileTabs = state) =>
+    next.view === view ? next : { ...next, view };
+  switch (action.type) {
+    case "view":
+      return show(action.view);
+    case "browse":
+      return state.view === "files" && state.active === null
+        ? state
+        : { ...state, view: "files", active: null };
+    case "changes":
+    case "recall":
+      return show(action.type);
+    case "terminal":
+      return state.terminal
+        ? show("terminal")
+        : { ...state, view: "terminal", terminal: { target: action.target, label: action.label } };
+    case "select":
+      if (!state.entries.some((tab) => tab.id === action.id)) return state;
+      return state.view === "files" && state.active === action.id
+        ? state
+        : { ...state, view: "files", active: action.id };
+    case "close": {
+      const index = state.entries.findIndex((tab) => tab.id === action.id);
+      if (index === -1) return state;
       return {
         ...state,
-        active: existing.id,
+        entries: state.entries.filter((tab) => tab.id !== action.id),
+        // Closing the shown tab shows its next neighbour, else the previous, else the Explorer.
+        active:
+          state.active === action.id
+            ? (state.entries[index + 1]?.id ?? state.entries[index - 1]?.id ?? null)
+            : state.active,
       };
+    }
+    case "move": {
+      const index = state.entries.findIndex((tab) => tab.id === action.id);
+      if (index === -1) return state;
+      const entries = [...state.entries];
+      const [tab] = entries.splice(index, 1);
+      if (!tab) return state;
+      entries.splice(Math.max(0, Math.min(entries.length, action.to)), 0, tab);
+      return { ...state, entries };
+    }
   }
-  const kind = action.type === "browse" ? "explorer" : action.type;
-  const active = state.entries.find((tab) => tab.id === state.active);
-  if (action.type === "terminal" && active?.kind === "blank") {
-    return {
-      ...state,
-      entries: state.entries.map((tab) =>
-        tab.id === active.id
-          ? { id: tab.id, kind: "terminal", target: action.target, label: action.label }
-          : tab,
-      ),
-    };
-  }
-  if (
-    (kind === "explorer" || kind === "recall" || kind === "changes") &&
-    active?.kind === "blank"
-  ) {
-    return {
-      ...state,
-      entries: state.entries.map((tab) => (tab.id === active.id ? { id: tab.id, kind } : tab)),
-    };
-  }
-  const tab: FileTab =
-    action.type === "terminal"
-      ? { id: state.nextId, kind: "terminal", target: action.target, label: action.label }
-      : action.type === "application"
-        ? { id: state.nextId, kind: "application", preview: action.preview }
-        : action.type === "changes"
-          ? {
-              id: state.nextId,
-              kind: "changes",
-            }
-          : action.type === "revision"
-            ? {
-                id: state.nextId,
-                kind: "revision",
-                reviewId: action.reviewId,
-                revisionId: action.revisionId,
-                title: action.title,
-                ...(action.scope ? { scope: action.scope } : {}),
-                ...(action.related ? { related: action.related } : {}),
-              }
-            : action.type === "file"
-              ? {
-                  id: state.nextId,
-                  kind: "file",
-                  path: action.path,
-                  ...(action.source ? { source: action.source } : {}),
-                }
-              : {
-                  id: state.nextId,
-                  kind: kind === "recall" ? "recall" : kind === "blank" ? "blank" : "explorer",
-                };
+  const existing = state.entries.find((tab) => sameTab(tab, action));
+  if (existing) return { ...state, view: "files", active: existing.id };
+  const tab = newTab(state.nextId, action);
+  if (!tab) return state;
   return {
     ...state,
+    view: "files",
     entries: [...state.entries, tab],
     active: tab.id,
     nextId: state.nextId + 1,
   };
 }
 
-export function fileTabLabel(tab: FileTab, entries: FileTab[]): string {
-  if (tab.kind === "terminal") {
-    const sameLabel = entries.filter(
-      (entry): entry is Extract<FileTab, { kind: "terminal" }> =>
-        entry.kind === "terminal" && entry.label === tab.label,
-    );
-    const base = tab.label ? `Terminal: ${tab.label}` : "Terminal";
-    if (sameLabel.length <= 1) return base;
-    const index = sameLabel.findIndex((entry) => entry.id === tab.id);
-    return `${base} (${index + 1})`;
-  }
+export function fileTabLabel(tab: FileTab, entries: readonly FileTab[]): string {
   if (tab.kind === "application") return `Application: ${tab.preview.title}`;
-  if (tab.kind === "changes" || tab.kind === "recall" || tab.kind === "explorer")
-    return fileMainViews[tab.kind].label;
   if (tab.kind === "revision") return tab.title;
-  if (tab.kind !== "file") return "New tab";
   if (tab.source) return `${tab.path.split("/").at(-1)} (${tab.source.label})`;
   const name = tab.path.split("/").at(-1) ?? tab.path;
   return entries.some(
@@ -218,8 +188,8 @@ export function fileTabLabel(tab: FileTab, entries: FileTab[]): string {
     : name;
 }
 
-/** How each open tab is listed wherever tabs are chosen: the panel's selector and the tab strip. */
-export function fileTabViews(entries: FileTab[]): {
+/** How each open tab is listed in the Files view's row. */
+export function fileTabViews(entries: readonly FileTab[]): {
   id: number;
   label: string;
   title: string;
@@ -229,13 +199,11 @@ export function fileTabViews(entries: FileTab[]): {
     id: tab.id,
     label: fileTabLabel(tab, entries),
     title: tab.kind === "file" ? tab.path : fileTabLabel(tab, entries),
-    icon:
-      tab.kind === "changes" || tab.kind === "explorer" || tab.kind === "recall"
-        ? fileMainViews[tab.kind].icon
-        : tab.kind === "terminal"
-          ? "terminal"
-          : tab.kind === "revision"
-            ? "file--diff"
-            : "document",
+    icon: tab.kind === "revision" ? "file--diff" : "document",
   }));
+}
+
+/** The label a view's segment and its area carry. */
+export function chatViewLabel(view: ChatView): string {
+  return chatViews.find((entry) => entry.id === view)?.label ?? "Chat";
 }

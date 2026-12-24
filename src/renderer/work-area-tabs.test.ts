@@ -1,10 +1,10 @@
 import { expect, it, vi } from "vitest";
 import type { DesktopRun, OrchestrationChat } from "../bridge/index.js";
 import { type ChatTabs, updateChatTabs } from "./chat-tabs.js";
-import { emptyFileTabs, type FileTabs, updateFileTabs } from "./file-tabs.js";
 import {
   chatMode,
-  type DocumentHost,
+  chatViewAction,
+  chatViewsHost,
   knownChats,
   stripChats,
   stripSelection,
@@ -20,28 +20,37 @@ const tabs: ChatTabs = {
   ],
 };
 type Context = Parameters<typeof workAreaActions>[0];
-const files = (...paths: string[]): FileTabs =>
-  paths.reduce((state, path) => updateFileTabs(state, { type: "file", path }), emptyFileTabs());
-const hostOf = (change: Partial<DocumentHost> = {}) => ({
-  files: files("one.txt", "two.txt"),
+const blankOf = (change: { open?: boolean; shown?: boolean } = {}) => ({
   open: false,
-  act: vi.fn(),
-  setOpen: vi.fn(),
+  shown: false,
+  set: vi.fn(),
   ...change,
+});
+const extraOf = (active: number | null = null) => ({
+  tabs: [{ id: -1 }, { id: -2 }],
+  active,
+  act: vi.fn(),
 });
 
 function setup(
-  change: { tabs?: ChatTabs; open?: Context["open"]; host?: Partial<DocumentHost> | null } = {},
+  change: {
+    tabs?: ChatTabs;
+    open?: Context["open"];
+    blank?: ReturnType<typeof blankOf>;
+    extra?: ReturnType<typeof extraOf>;
+  } = {},
 ) {
-  const host = change.host === null ? undefined : hostOf(change.host);
+  const blank = change.blank ?? blankOf();
+  const extra = change.extra ?? extraOf();
   const context = {
     tabs: change.tabs ?? tabs,
     shown: "a" as string | undefined,
-    host,
+    blank,
+    extra,
     dispatch: vi.fn(),
     open: vi.fn(change.open ?? (async () => true)),
   };
-  return { context, host: host ?? hostOf(), actions: workAreaActions(context) };
+  return { context, blank, extra, actions: workAreaActions(context) };
 }
 
 it("names each open chat tab, and a chat it cannot name is just Chat", () => {
@@ -82,30 +91,25 @@ it("knows every chat a tab may point at: unarchived conversations and all runs",
   expect([...knownChats(chats, runs)]).toEqual(["chat-1", "relay-1", "worker-1"]);
 });
 
-it("marks the chat as selected unless a document fills the work area", () => {
-  const open = files("one.txt");
-  expect(stripSelection("a", hostOf({ files: open }))).toEqual({ kind: "chat", id: "a" });
-  expect(stripSelection("a", hostOf({ files: open, open: true }))).toEqual({
-    kind: "document",
-    id: open.active,
-  });
-  expect(stripSelection("a", hostOf({ files: emptyFileTabs(), open: true }))).toEqual({
-    kind: "chat",
-    id: "a",
-  });
-  expect(stripSelection("a", undefined)).toEqual({ kind: "chat", id: "a" });
-  expect(stripSelection(undefined, undefined)).toBeUndefined();
+it("marks the chat as selected unless a campaign document or the New tab fills the work area", () => {
+  expect(stripSelection("a")).toEqual({ kind: "chat", id: "a" });
+  expect(stripSelection("a", extraOf(-1))).toEqual({ kind: "document", id: -1 });
+  expect(stripSelection("a", extraOf(), { shown: true })).toEqual({ kind: "blank" });
+  expect(stripSelection("a", extraOf(-2), { shown: true })).toEqual({ kind: "document", id: -2 });
+  expect(stripSelection("a", undefined, { shown: false })).toEqual({ kind: "chat", id: "a" });
+  expect(stripSelection(undefined)).toBeUndefined();
 });
 
-it("opens another chat's tab, and only leaves a document for the chat already on show", () => {
-  const { context, host, actions } = setup();
+it("opens another chat's tab, and only leaves what is over the chat already on show", () => {
+  const { context, blank, actions } = setup();
   actions.openChat("b");
   expect(context.open).toHaveBeenCalledWith("b");
-  expect(host.setOpen).not.toHaveBeenCalled();
-  const document = setup({ host: { open: true } });
-  document.actions.openChat("a");
-  expect(document.context.open).not.toHaveBeenCalled();
-  expect(document.host.setOpen).toHaveBeenCalledWith(false);
+  expect(blank.set).not.toHaveBeenCalled();
+  const over = setup({ blank: blankOf({ open: true, shown: true }), extra: extraOf(-1) });
+  over.actions.openChat("a");
+  expect(over.context.open).not.toHaveBeenCalled();
+  expect(over.blank.set).toHaveBeenCalledWith({ open: true, shown: false });
+  expect(over.extra.act).toHaveBeenCalledWith({ type: "leave" });
 });
 
 it("keeps a tab and closes one that is not on show at once", () => {
@@ -133,43 +137,32 @@ it("closes the shown chat's tab only once the tab taking its place is on show", 
   expect(last.context.open).not.toHaveBeenCalled();
 });
 
-it("moves a chat tab and a document tab among their own kind", () => {
-  const { context, host, actions } = setup();
+it("moves a chat tab and a campaign document among their own kind", () => {
+  const { context, extra, actions } = setup();
   actions.moveChat("b", 0);
-  actions.moveDocument(2, 0);
+  actions.moveDocument(-2, 0);
   expect(context.dispatch).toHaveBeenCalledWith({ type: "move", id: "b", to: 0 });
-  expect(host.act).toHaveBeenCalledWith({ type: "move", id: 2, to: 0 });
+  expect(extra.act).toHaveBeenCalledWith({ type: "move", id: -2, to: 0 });
+  actions.closeDocument(-1);
+  expect(extra.act).toHaveBeenLastCalledWith({ type: "close", id: -1 });
 });
 
-it("fills the work area with the chosen document, or with a new tab", () => {
-  const { host, actions } = setup();
-  actions.openDocument(2);
-  expect(host.act).toHaveBeenCalledWith({ type: "select", id: 2 });
-  expect(host.setOpen).toHaveBeenCalledWith(true);
-  const fresh = setup();
-  fresh.actions.newDocument();
-  expect(fresh.host.act).toHaveBeenCalledWith({ type: "blank" });
-  expect(fresh.host.setOpen).toHaveBeenCalledWith(true);
+it("opens one New tab, shows it again, and closes it", () => {
+  const { blank, extra, actions } = setup({ extra: extraOf(-1) });
+  actions.newTab();
+  expect(extra.act).toHaveBeenCalledWith({ type: "leave" });
+  expect(blank.set).toHaveBeenLastCalledWith({ open: true, shown: true });
+  actions.showBlank();
+  expect(blank.set).toHaveBeenLastCalledWith({ open: true, shown: true });
+  actions.closeBlank();
+  expect(blank.set).toHaveBeenLastCalledWith({ open: false, shown: false });
 });
 
-it("returns to the chat when the last document closes", () => {
-  const many = setup({ host: { open: true } });
-  many.actions.closeDocument(1);
-  expect(many.host.act).toHaveBeenCalledWith({ type: "close", id: 1 });
-  expect(many.host.setOpen).not.toHaveBeenCalled();
-  const one = setup({ host: { open: true, files: files("one.txt") } });
-  one.actions.closeDocument(1);
-  expect(one.host.setOpen).toHaveBeenCalledWith(false);
-});
-
-it("does nothing with documents for a chat that has none to open", () => {
-  const { context, actions } = setup({ host: null });
-  actions.openDocument(1);
-  actions.closeDocument(1);
-  actions.newDocument();
-  actions.leaveDocument();
-  actions.openChat("a");
-  expect(context.open).not.toHaveBeenCalled();
+it("leaves the New tab for a campaign document", () => {
+  const { blank, extra, actions } = setup({ blank: blankOf({ open: true, shown: true }) });
+  actions.openDocument(-2);
+  expect(blank.set).toHaveBeenCalledWith({ open: true, shown: false });
+  expect(extra.act).toHaveBeenCalledWith({ type: "select", id: -2 });
 });
 
 it("runs the shown chat, pauses other open tabs and drops the rest", () => {
@@ -191,43 +184,25 @@ it("changes a set of chats only when membership changes", () => {
   expect([...withMember(set, "a", false)]).toEqual([]);
 });
 
-it("shows a Workspace file over the chat and the session's documents alike", () => {
-  const act = vi.fn();
-  const setOpen = vi.fn();
-  const hostAct = vi.fn();
-  const host: DocumentHost = {
-    files: updateFileTabs(emptyFileTabs(), { type: "explorer" }),
-    open: true,
-    act: hostAct,
-    setOpen,
-  };
-  const extra = { tabs: [{ id: -1 }, { id: -2 }], active: -1, act };
-  const actions = workAreaActions({
-    tabs: { entries: [] },
-    shown: "a",
-    host,
-    extra,
-    dispatch: vi.fn(),
-    open: vi.fn(),
+it("gives a chat views only with a project or Relay, and opens the terminal on first pick", () => {
+  expect(chatViewsHost(true, "project", "relay")).toBe("project");
+  expect(chatViewsHost(false, "project", "relay")).toBe("relay");
+  // A chat without a project has no views, so no switcher is shown for it.
+  expect(chatViewsHost(false, "project", undefined)).toBeUndefined();
+  const target = { kind: "relay" } as const;
+  const source = { target, label: "Relay" };
+  expect(chatViewAction({}, source, "terminal")).toEqual({
+    type: "terminal",
+    target,
+    label: "Relay",
   });
-  expect(stripSelection("a", host, extra)).toEqual({ kind: "document", id: -1 });
-  // Choosing one closes the session's document under it, so leaving it shows the chat.
-  actions.openDocument(-2);
-  expect(setOpen).toHaveBeenLastCalledWith(false);
-  expect(act).toHaveBeenLastCalledWith({ type: "select", id: -2 });
-  // A session document, a new tab and a chat each take the work area back from it.
-  actions.openDocument(1);
-  expect(act).toHaveBeenLastCalledWith({ type: "leave" });
-  expect(hostAct).toHaveBeenLastCalledWith({ type: "select", id: 1 });
-  act.mockClear();
-  actions.newDocument();
-  actions.leaveDocument();
-  expect(act.mock.calls).toEqual([[{ type: "leave" }], [{ type: "leave" }]]);
-  // Each kind is reordered among its own: the strip counts along all the documents.
-  actions.moveDocument(-2, 1);
-  expect(act).toHaveBeenLastCalledWith({ type: "move", id: -2, to: 0 });
-  actions.moveDocument(1, 2);
-  expect(hostAct).toHaveBeenLastCalledWith({ type: "move", id: 1, to: 0 });
-  actions.closeDocument(-1);
-  expect(act).toHaveBeenLastCalledWith({ type: "close", id: -1 });
+  expect(chatViewAction({ terminal: source }, source, "terminal")).toEqual({
+    type: "view",
+    view: "terminal",
+  });
+  expect(chatViewAction({}, { target: null, label: "x" }, "terminal")).toEqual({
+    type: "view",
+    view: "terminal",
+  });
+  expect(chatViewAction({}, source, "files")).toEqual({ type: "view", view: "files" });
 });
