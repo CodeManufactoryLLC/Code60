@@ -2637,13 +2637,12 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     });
     if (!workingMetrics) throw new Error("Expected working metrics on history row");
     expect(workingMetrics.afterLeft + workingMetrics.width).toBeLessThan(workingMetrics.beforeLeft);
-    const chatRowId = await workingRow.getAttribute("id");
     await writeFile(replyGate, "release");
     await expect(chatMain.getByRole("article", { name: "Assistant" })).toHaveText(
       /Hello from assistant/,
     );
     await expect(workingRow).toHaveCount(0);
-    const idleMetrics = await page.locator(`#${chatRowId}`).evaluate((item) => {
+    const idleMetrics = await searchResult.evaluate((item) => {
       const name = item.shadowRoot?.querySelector('[part="name"]');
       if (!name) return null;
       return {
