@@ -501,17 +501,11 @@ export function CampaignCard({
                       className="agent-working-slot"
                       {...activityAttributes(activity)}
                       aria-hidden="true"
-                    >
-                      {icon && (
-                        <img
-                          className="campaign-row-icon"
-                          src={icon}
-                          alt=""
-                          width={16}
-                          height={16}
-                        />
-                      )}
-                    </span>
+                    />
+                    {/* Beside the working slot, not in it: the slot is narrower than the icon. */}
+                    {icon && (
+                      <img className="campaign-row-icon" src={icon} alt="" width={16} height={16} />
+                    )}
                     <span className="campaign-row-name" title={agent.name}>
                       {agent.name}
                     </span>

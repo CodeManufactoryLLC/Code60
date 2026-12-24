@@ -1326,6 +1326,8 @@ $product-navigation-width: 12rem;
     .sidebar-history {position:static; translate:none; display:flex; justify-content:start; gap:0;}
     .sidebar-history button, .product-utilities button {color:var(--cds-text-primary);background:transparent;}
     :is(.sidebar-history, .product-utilities) button:disabled {opacity:.4;}
+    // Hover takes Carbon's ghost button fill, as the campaign card's tabs do; selected wins over it.
+    .product-utilities button:hover:not(:disabled):not([aria-current]) {background:var(--cds-background-hover);}
     .product-utilities button[aria-current] {background:var(--cds-layer-selected-01);}
     .header-counts {
       display:flex;

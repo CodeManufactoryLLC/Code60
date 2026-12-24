@@ -8,6 +8,7 @@ import type {
   DesktopRun,
   OrchestrationChat,
 } from "../../bridge/index.js";
+import { generateAssistantHandle } from "../../bridge/index.js";
 import { workOwnerIconUrl } from "../handle-icon.js";
 import { CampaignCard, type CardTab } from "./campaign-card.js";
 import { fileItems } from "./campaign-files.js";
@@ -255,6 +256,23 @@ describe("a campaign's card", () => {
     expect(tab).toContain("Archived (1)");
     expect(cardTab(first as CampaignView, "chats")).toContain('aria-label="Tracker, Needs you"');
     expect(matchingViews(views, "else").map((view) => view.summary.id)).toEqual(["two"]);
+  });
+
+  it("sets an assistant's origami icon beside its working slot, not inside it", () => {
+    const tracker = {
+      id: "Tracker",
+      name: "Tracker",
+      revision: 1,
+      archived: false,
+      campaign: "one",
+      handle: generateAssistantHandle([], () => 0),
+    } as const;
+    const [view] = campaignViews([summary("one")], [], [], [tracker]);
+    const tab = cardTab(view as CampaignView, "assistants");
+    // The slot is narrower than the icon, so an icon inside it spills over the name.
+    expect(tab).toMatch(
+      /<span class="agent-working-slot"[^>]*><\/span><img class="campaign-row-icon"[^>]*\/><span class="campaign-row-name"/,
+    );
   });
 
   it("lists subagents whose work is over under Archived, and none that may need a look", () => {
