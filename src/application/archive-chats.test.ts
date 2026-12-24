@@ -66,6 +66,8 @@ function ports(over: Partial<ArchiveChatPorts> = {}) {
     disposeChat: vi.fn(async () => {}),
     stopWorkers: vi.fn(async () => {}),
     endSchedules: vi.fn(async () => {}),
+    forgetMail: vi.fn(async () => 0),
+    forgetMemory: vi.fn(async () => 0),
     workers,
     folderExists: async () => true,
     indexChanged: vi.fn(),
@@ -119,8 +121,25 @@ describe("archived chats of a project that is not loaded", () => {
     expect(await readdir(root)).toContain(kept.directoryId);
     expect(workers).toHaveBeenCalledWith(project, expect.any(Function));
     expect(p.endSchedules).toHaveBeenCalledWith(chat.directoryId);
+    // Its mailbox and the memories only it kept go; the memory key is its own folder.
+    expect(p.forgetMail).toHaveBeenCalledWith(`chat:${chat.runId}`);
+    expect(p.forgetMemory).toHaveBeenCalledWith(join(root, chat.directoryId));
     // The project folder is never touched.
     expect(await readdir(project)).toEqual([]);
+  });
+
+  it("still deletes the chat when its mailbox or memories cannot be removed, and says so", async () => {
+    const chat = saved({ title: "Gone" });
+    const { root } = await onDisk(project, chat);
+    const { ports: p } = ports({
+      forgetMail: async () => Promise.reject(new Error("mailbox closed")),
+      forgetMemory: async () => Promise.reject(new Error("memory off")),
+    });
+    expect(await new ArchiveChats(p).delete(project, chat.directoryId)).toEqual([
+      "The chat's mailbox could not be removed.",
+      "The memories only this chat kept could not be removed.",
+    ]);
+    expect(await readdir(join(root, "chats"))).toEqual([]);
   });
 
   it("refuses to delete a chat that is not archived", async () => {
@@ -227,6 +246,7 @@ describe("archived chats of a loaded project", () => {
     expect(p.stopWorkers).toHaveBeenCalledWith(archived);
     expect(p.disposeChat).toHaveBeenCalledWith(archived);
     expect(forget).toHaveBeenCalledWith(archived);
+    expect(p.forgetMail).toHaveBeenCalledWith("chat:chat-a");
     // Nothing saves a deleted chat again.
     expect(archived.chatDirectory).toBeNull();
   });

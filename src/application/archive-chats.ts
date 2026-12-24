@@ -1,5 +1,5 @@
 import { lstat } from "node:fs/promises";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 import type { SavedChat } from "../bridge/index.js";
 import type { RunRecord } from "../core/index.js";
 import type { WorkerCleanup } from "./archive-workers.js";
@@ -31,6 +31,10 @@ export interface ArchiveChatPorts {
   stopWorkers(session: ChatSession): Promise<void>;
   /** The chat's schedules end with it. */
   endSchedules(directoryId: string): Promise<unknown>;
+  /** Its mailbox (`chat:<runId>`) goes: waiting mail is passed on first, then its rows go. */
+  forgetMail(address: `chat:${string}`): Promise<unknown>;
+  /** The memories only this chat kept go; project-scoped and shared ones stay. */
+  forgetMemory(directory: string): Promise<unknown>;
   workers: WorkerCleanup;
   folderExists(path: string): Promise<boolean>;
   /** A project that is not loaded had its saved chats changed on disk. */
@@ -63,6 +67,7 @@ export function chatWorkers(saved: Pick<SavedChat, "runId" | "tasks" | "retiredW
   ]);
   const owner = `chat:${saved.runId}`;
   return {
+    runId: saved.runId,
     listed,
     // A record that names another owner is never this chat's, whatever the chat saved.
     owned: (record: RunRecord) =>
@@ -285,7 +290,16 @@ export class ArchiveChats {
         `The worktrees of its workers in ${basename(project)} were left: the project folder is missing.`,
       );
     await this.ports.endSchedules(directoryId);
-    notRemoved.push(...(await this.store(project).remove(directoryId)));
+    const store = this.store(project);
+    await this.ports.forgetMail(`chat:${workers.runId}`).catch(() => {
+      notRemoved.push("The chat's mailbox could not be removed.");
+    });
+    await this.ports.forgetMemory(join(store.root, directoryId)).catch(() => {
+      notRemoved.push("The memories only this chat kept could not be removed.");
+    });
+    // Usage records stay: they are aggregate accounting history of what was spent, not the
+    // chat's own data, and totals for past days must not change when a chat is deleted.
+    notRemoved.push(...(await store.remove(directoryId)));
     if (!owner) this.ports.indexChanged(project);
     this.ports.changed();
     return notRemoved;

@@ -265,6 +265,16 @@ export class Mailbox {
     await this.settled(address);
   }
 
+  /**
+   * A deleted conversation's mailbox goes for good. Its waiting mail is passed on first, as
+   * `closed` does, so only what it already had is removed. Returns how many rows went.
+   */
+  async forget(address: MailAddress): Promise<number> {
+    if (this.refused) return 0;
+    await this.closed(address);
+    return this.store.forget(address);
+  }
+
   /** Resolves when no delivery is running or about to run, for one address or for all. */
   async settled(address?: MailAddress): Promise<void> {
     for (;;) {

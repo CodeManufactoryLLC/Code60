@@ -323,6 +323,49 @@ export class MemoryStore {
       return ids;
     });
   }
+  /**
+   * A project chat was deleted (Settings, Archive). Removes what it alone kept: memories scoped
+   * to its own conversations, and the sources and checkpoints of those conversations that no
+   * remaining memory cites. Project-scoped and shared memories stay, with their evidence.
+   * `directory` is the chat's folder; every branch of the chat is keyed `<directory>:branch:<n>`.
+   * Returns how many memories went.
+   */
+  forgetChat(directory: string): number {
+    const prefix = `${directory}:branch:`;
+    return this.transaction(() => {
+      const cids = this.db
+        .prepare("SELECT id FROM conversations WHERE substr(json_extract(key,'$[0]'),1,?)=?")
+        .all(prefix.length, prefix)
+        .map((row) => String(row.id));
+      let removed = 0;
+      for (const cid of cids) {
+        const own = this.db
+          .prepare("SELECT id FROM memories WHERE cid=? AND scope='conversation'")
+          .all(cid)
+          .map((row) => String(row.id));
+        for (const id of own) {
+          this.db.prepare("DELETE FROM memories WHERE id=?").run(id);
+          this.db.prepare("DELETE FROM state_effects WHERE cause=? OR memory=?").run(id, id);
+          this.db.prepare("DELETE FROM revisions WHERE id=?").run(id);
+          this.db.prepare("DELETE FROM vectors WHERE id=?").run(id);
+          this.db.prepare("DELETE FROM memory_fts WHERE id=?").run(id);
+        }
+        removed += own.length;
+        this.db
+          .prepare(
+            `DELETE FROM sources WHERE cid=? AND NOT EXISTS (
+              SELECT 1 FROM memories m, json_each(m.value,'$.citations') c
+              WHERE json_extract(c.value,'$.sourceId')=sources.id)`,
+          )
+          .run(cid);
+        this.db.prepare("DELETE FROM checkpoints WHERE cid=?").run(cid);
+        // A conversation that remaining memories still name stays, so they keep their origin.
+        if (!this.db.prepare("SELECT 1 FROM memories WHERE cid=? LIMIT 1").get(cid))
+          this.db.prepare("DELETE FROM conversations WHERE id=?").run(cid);
+      }
+      return removed;
+    });
+  }
   append(cid: string, turn: string | number, sources: MemorySource[], complete: boolean) {
     this.conversation(cid);
     if (!this.settings().enabled) return;

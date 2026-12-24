@@ -1144,6 +1144,8 @@ export class ApplicationHost {
       disposeChat: (session) => this.chats.disposeChat(session),
       stopWorkers: (session) => this.chatTools.stopWorkers(session),
       endSchedules: (id) => this.schedules.endAll({ kind: "chat", id }),
+      forgetMail: (address) => this.mailbox.forget(address),
+      forgetMemory: (directory) => this.memory.forgetChat(directory),
       ...{ workers, folderExists },
       indexChanged: (path) => {
         if (this.database) void this.chatIndex.refresh(this.database.path, [path]);

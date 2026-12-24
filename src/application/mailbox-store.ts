@@ -114,6 +114,11 @@ export interface MailboxStore {
   /** The recorded failed tries of one message, oldest first. */
   tries(id: string): MailTry[];
   /**
+   * Removes one mailbox for good, as a deleted chat's: every row addressed to it and their tries.
+   * Rows it sent to others stay in theirs. Returns how many rows went.
+   */
+  forget(to: MailAddress): number;
+  /**
    * Moves the next due messages of one mailbox into a turn, in acceptance order. It stops at the
    * first message that is not due yet or is spent, so order holds, and gives nothing while an
    * earlier batch of that mailbox is still in its turn. With `ids`, the receiver chose the batch:
@@ -294,6 +299,7 @@ function refusedStore(): MailboxStore {
     recover: refuse,
     nextTryAt: refuse,
     prune: refuse,
+    forget: refuse,
     close: () => {},
   };
 }
@@ -659,6 +665,13 @@ function liveStore(db: DatabaseSync, options: MailboxStoreOptions): MailboxStore
           run(`DELETE FROM mail WHERE id = ? AND state IN (${FINISHED})`, id);
         }
         return doomed.length;
+      }),
+    forget: (to) =>
+      transaction(() => {
+        const ids = all("SELECT id FROM mail WHERE to_addr = ?", to).map((row) => String(row.id));
+        for (const id of ids) run("DELETE FROM mail_tries WHERE mail_id = ?", id);
+        run("DELETE FROM mail WHERE to_addr = ?", to);
+        return ids.length;
       }),
     close: () => {
       if (db.isOpen) db.close();
