@@ -41,4 +41,5 @@ export type { CampaignDelivery } from "./plugins/index.js";
 export { filePreferences } from "./preferences.js";
 export { openProjectDatabase } from "./projects.js";
 export type { downloadProviderArtifact as ProviderDownload } from "./provider-archive.js";
+export { providerDisplayName } from "./provider-catalog.js";
 export { providerAgents } from "./provider-runtime.js";

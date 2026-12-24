@@ -35,7 +35,7 @@ import {
   type RecordStore,
   runsDir,
 } from "./records.js";
-import type { SessionSelection } from "./run.js";
+import type { ProviderFallback, SessionSelection } from "./run.js";
 import type { SessionResourceFactory } from "./session-resources.js";
 import {
   ACTIVE_STATUSES,
@@ -100,7 +100,7 @@ export type { Orchestrator } from "./orchestrator.js";
 export { recordedAgentAlive } from "./processes.js";
 export { buildHandoffPrompt, HANDOFF_PROMPT_LIMIT, keepEnd } from "./recovery.js";
 export * from "./recurrence.js";
-export type { SessionSelection } from "./run.js";
+export type { ProviderFallback, SessionSelection } from "./run.js";
 export {
   agentMessageSender,
   briefSender,
@@ -179,6 +179,8 @@ export async function prepareOrchestrationChat(
     initialSettings?: readonly SessionSelection[];
     /** Internal usage attribution for turns in this chat. */
     usageAttribution?: UsageAttribution;
+    /** Where a fresh session goes when the chat's provider cannot connect. */
+    providerFallback?: ProviderFallback;
   } = {},
 ): Promise<Orchestrator> {
   const agent = Object.hasOwn(config.agents, name) ? config.agents[name] : undefined;
@@ -208,6 +210,7 @@ export async function prepareOrchestrationChat(
         ? { initialSettings: () => options.initialSettings }
         : {}),
       ...(options.usageAttribution ? { usageAttribution: options.usageAttribution } : {}),
+      ...(options.providerFallback ? { providerFallback: options.providerFallback } : {}),
     },
   );
 }
@@ -330,6 +333,8 @@ export interface RunRequest extends DispatchOrigin {
   assignHandle?: () => AgentHandle;
   /** Internal desktop-only saved session-option defaults per provider. */
   initialSettings?: (agent: string) => readonly SessionSelection[] | undefined;
+  /** Desktop only: where a new run goes when its provider cannot start. */
+  providerFallback?: ProviderFallback;
 }
 
 /** Runs a kernel workspace step, reporting its refusals as this module's own errors. */
@@ -459,6 +464,7 @@ export async function prepareRuns(
       ...(request.sessionResources ? { sessionResources: request.sessionResources } : {}),
       ...(request.allowPermission ? { allowPermission: request.allowPermission } : {}),
       ...(request.usageAttribution ? { usageAttribution: request.usageAttribution } : {}),
+      ...(request.providerFallback ? { providerFallback: request.providerFallback } : {}),
     },
   );
   return {
@@ -524,7 +530,7 @@ export async function prepareRecovery(
   return { orchestrator, config };
 }
 
-export { reviewChange } from "./change-review.js";
+export { reviewChange, reviewChangeInOrder } from "./change-review.js";
 export { chatTitleFromAgent, generateChatTitle } from "./chat-title.js";
 export { createHelperLedger } from "./helper-ledger.js";
 // Read-only desktop consumers enumerate and validate records without lifecycle reconciliation.

@@ -49,6 +49,17 @@ export {
   SessionStartCancelledError,
   SessionStartTimeoutError,
 } from "./sessions.js";
+export {
+  AllProvidersFailedError,
+  FALLBACK_START_TIMEOUT_MS,
+  type FallbackAttempt,
+  fallbackNotice,
+  nextProvider,
+  startDeadlineAgents,
+  startFailure,
+  startFailureReason,
+  startWithFallback,
+} from "./start-fallback.js";
 export { createFanout } from "./subscribers.js";
 export {
   bindBaseline,

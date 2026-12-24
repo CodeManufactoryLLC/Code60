@@ -33,6 +33,7 @@ import {
   openRouterKeyStore,
   prepareCodexEnvironment,
   providerAgents,
+  providerDisplayName,
   runOwnerResolver,
   type SchedulerExecutionEntry,
   type SchedulerExecutionNotice,
@@ -495,8 +496,9 @@ export async function startGateway(options: GatewayOptions = {}) {
   const changeReviewer = createChangeReviewer(
     reviewAgents,
     (provider, cwd) => application.resolveProvider(provider, cwd),
-    () => application.defaultProvider(),
+    () => application.providerOrder(),
     expose,
+    providerDisplayName,
   );
   application.plugins.campaigns.attachDelivery(
     campaignDelivery({

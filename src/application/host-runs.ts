@@ -66,6 +66,7 @@ import { MAX_QUEUE_FILE_BYTES, QueueFile, restoreQueue } from "./message-queue.j
 import type { ModelDefaults } from "./model-defaults.js";
 import type { ProjectDatabase } from "./projects.js";
 import { effectivePrompts } from "./prompt-templates.js";
+import { type ProviderFallbackSource, providerFallback } from "./provider-fallback.js";
 import type { ScopedPoller } from "./scoped-poller.js";
 import type { ApplicationTerminals } from "./terminals.js";
 import { type WorkerMailHooks, WorkerMessages } from "./worker-messages.js";
@@ -79,6 +80,8 @@ export interface HostRunsPorts {
   relay: RelayRuntime;
   memory: MemoryService;
   modelDefaults: ModelDefaults;
+  /** The saved provider order a dispatched worker falls back through when it cannot start. */
+  fallback: ProviderFallbackSource;
   diffReads: DiffReadsType;
   terminals: Pick<ApplicationTerminals, "closeByRun">;
   poller: Pick<ScopedPoller, "poll" | "context">;
@@ -626,7 +629,18 @@ export class HostRuns {
           this.ports.codebaseSessionResources(workspace.dir),
         )!,
         ...(registerWorkers
-          ? { orchestrationAutoApproval: this.ports.orchestrationAutoApproval }
+          ? {
+              orchestrationAutoApproval: this.ports.orchestrationAutoApproval,
+              // A dispatched worker that cannot start goes to the next provider; once it runs it
+              // never changes provider. A person's own batch keeps the providers they chose.
+              providerFallback: providerFallback(
+                this.ports.fallback,
+                "worker",
+                this.ports.projects.bind((_from: string, to: string, runId: string) =>
+                  this.ports.projects.current.state.conversations.providerChanged(runId, to),
+                ),
+              ),
+            }
           : {}),
         initialSettings: (provider) => this.ports.modelDefaults.selections(provider, "worker"),
         assignHandle: () => this.ports.assignHandle(),

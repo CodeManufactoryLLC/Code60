@@ -14,9 +14,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ExecutionHost, type ExecutionOwner } from "../src/application/execution-host.js";
+import { providerFallback } from "../src/application/provider-fallback.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { FakeAgents, FakeGit, FakeProcesses, flush } from "./fakes.js";
 import { commitFixture } from "./fixtures/git-repository.js";
+import { ProviderAgents, signInError } from "./support/provider-agents.js";
 
 let root: string;
 let agents: FakeAgents;
@@ -519,4 +521,51 @@ it("keeps a worker that a stop could not end, with its request ID and target", a
   expect(host.list()).toEqual([stuck, later]);
   expect(await host.dispatch(owner, request(join(root, "a")), DEFAULT_CONFIG)).toBe(stuck);
   expect((await host.target(join(root, "a"))).id).toBe(stuck.target.id);
+});
+
+it("starts a new worker on the next provider when its own cannot start, and records it", async () => {
+  const failing = new ProviderAgents().plan("claude", signInError());
+  const changed = vi.fn();
+  // The shared default config is only read, never changed.
+  const order = {
+    enabled: () => ["claude", "codex"],
+    config: () => DEFAULT_CONFIG,
+    selections: () => [],
+  };
+  host = new ExecutionHost(
+    { ...defaultDeps(), agents: failing, git, processes: new FakeProcesses() },
+    { XDG_STATE_HOME: join(root, "state") },
+    {
+      authorize: () => {},
+      event: () => {},
+      changed,
+      warning: vi.fn(),
+      providerFallback: (moved) =>
+        providerFallback(order, "worker", (_from, to, runId) => moved(runId, to)),
+    },
+  );
+  const worker = await host.dispatch(owner, request(join(root, "a")), DEFAULT_CONFIG);
+  await vi.waitFor(() => expect(worker.orchestrator.runs()[0]?.status).toBe("idle"));
+  expect(failing.attempts).toEqual(["claude", "codex"]);
+  expect(worker.provider).toBe("codex");
+  expect(host.list().find((item) => item.id === worker.id)?.provider).toBe("codex");
+  expect(changed).toHaveBeenCalledWith(worker.target.id);
+});
+it("starts workers as before when the host has no provider order", async () => {
+  const failing = new ProviderAgents().plan("claude", signInError());
+  host = new ExecutionHost(
+    { ...defaultDeps(), agents: failing, git, processes: new FakeProcesses() },
+    { XDG_STATE_HOME: join(root, "state") },
+    {
+      authorize: () => {},
+      event: () => {},
+      changed: () => {},
+      warning: () => {},
+      providerFallback: () => undefined,
+    },
+  );
+  const worker = await host.dispatch(owner, request(join(root, "a")), DEFAULT_CONFIG);
+  await vi.waitFor(() => expect(worker.orchestrator.runs()[0]?.status).toBe("failed"));
+  expect(failing.attempts).toEqual(["claude"]);
+  expect(worker.provider).toBe("claude");
 });

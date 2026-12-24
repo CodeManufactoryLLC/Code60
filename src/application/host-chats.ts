@@ -74,6 +74,7 @@ import type { HostCampaigns } from "./plugins/index.js";
 import { projectChatRoot } from "./project-search-reader.js";
 import type { ProjectDatabase } from "./projects.js";
 import { commandIdentity } from "./provider-catalog.js";
+import { type ProviderFallbackSource, providerFallback } from "./provider-fallback.js";
 import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
 import { taskDelivery } from "./task-context.js";
 
@@ -99,6 +100,8 @@ export interface HostChatsPorts {
   memory: MemoryService;
   agentSetup: AgentSetup;
   modelDefaults: ModelDefaults;
+  /** The saved provider order a chat falls back through when its provider cannot connect. */
+  fallback: ProviderFallbackSource;
   diffReads: DiffReadsType;
   reviewing: HostReviews;
   knowledgeModel: HostKnowledge;
@@ -242,6 +245,31 @@ export class HostChats {
     const saved = buildSavedChat(session, run.id, provider, override?.commandHash, command);
     await this.ports.projects.current.state.chatStore.save(saved);
     session.saved = saved;
+  }
+
+  /** What every session of a project chat starts with, beside its provider and recovery. */
+  private chatRunOptions(session: ChatSession, directory: string) {
+    const dir = this.ports.projects.current.state.workspace?.dir;
+    return {
+      sessionResources: this.ports.connectorResources("project-chat", dir),
+      promptContext: () => this.chatPromptContext(session),
+      // A chat whose provider cannot connect moves to the next one in the saved order and stays
+      // there (saved); only the person switches it back.
+      providerFallback: providerFallback(this.ports.fallback, "orchestrator", async (_from, to) => {
+        session.fallbackProvider = to;
+        const command = this.ports.config?.agents[to]?.command;
+        if (command)
+          await this.saveChat(session, { provider: to, commandHash: commandIdentity(command) });
+        this.ports.changed();
+      }),
+      identity: agentActor("chat"),
+      trace: () => ({ traceId: basename(directory), chatId: basename(directory) }),
+      usageAttribution: {
+        surface: "project-chat" as const,
+        conversationId: basename(directory),
+        ...(dir ? { projectId: logProjectId(dir) } : {}),
+      },
+    };
   }
 
   persistChatSoon(session: ChatSession): void {
@@ -670,22 +698,9 @@ export class HostChats {
         config,
         {
           mcpServers,
-          sessionResources: this.ports.connectorResources(
-            "project-chat",
-            this.ports.projects.current.state.workspace?.dir,
-          ),
           orchestrationAutoApproval: this.ports.orchestrationAutoApproval,
           initialSettings: this.ports.modelDefaults.selections(provider, "orchestrator"),
-          promptContext: () => this.chatPromptContext(session),
-          identity: agentActor("chat"),
-          trace: () => ({ traceId: basename(directory), chatId: basename(directory) }),
-          usageAttribution: {
-            surface: "project-chat",
-            conversationId: basename(directory),
-            ...(this.ports.projects.current.state.workspace?.dir
-              ? { projectId: logProjectId(this.ports.projects.current.state.workspace.dir) }
-              : {}),
-          },
+          ...this.chatRunOptions(session, directory),
         },
       );
       this.attachChat(session, chat);
@@ -876,20 +891,7 @@ export class HostChats {
           orchestrationAutoApproval: this.ports.orchestrationAutoApproval,
           initialSettings: this.ports.modelDefaults.selections(saved.provider, "orchestrator"),
           mcpServers: await this.mcpAgentServer(session),
-          sessionResources: this.ports.connectorResources(
-            "project-chat",
-            this.ports.projects.current.state.workspace?.dir,
-          ),
-          promptContext: () => this.chatPromptContext(session),
-          identity: agentActor("chat"),
-          trace: () => ({ traceId: basename(directory), chatId: basename(directory) }),
-          usageAttribution: {
-            surface: "project-chat",
-            conversationId: basename(directory),
-            ...(this.ports.projects.current.state.workspace?.dir
-              ? { projectId: logProjectId(this.ports.projects.current.state.workspace.dir) }
-              : {}),
-          },
+          ...this.chatRunOptions(session, directory),
         },
       );
       this.attachChat(session, chat);
@@ -1036,6 +1038,8 @@ export class HostChats {
         ...(handoffSummary ? { noteDetail: handoffSummary } : {}),
       });
       session.chatError = null;
+      // A person's switch replaces any fallback: dispatched workers follow the primary again.
+      session.fallbackProvider = undefined;
       await this.saveChat(session, {
         provider: targetProvider,
         commandHash: commandIdentity(targetAgent.command),
@@ -1078,20 +1082,7 @@ export class HostChats {
           orchestrationAutoApproval: this.ports.orchestrationAutoApproval,
           initialSettings,
           mcpServers,
-          sessionResources: this.ports.connectorResources(
-            "project-chat",
-            this.ports.projects.current.state.workspace?.dir,
-          ),
-          promptContext: () => this.chatPromptContext(session),
-          identity: agentActor("chat"),
-          trace: () => ({ traceId: basename(directory), chatId: basename(directory) }),
-          usageAttribution: {
-            surface: "project-chat",
-            conversationId: basename(directory),
-            ...(this.ports.projects.current.state.workspace?.dir
-              ? { projectId: logProjectId(this.ports.projects.current.state.workspace.dir) }
-              : {}),
-          },
+          ...this.chatRunOptions(session, directory),
         },
       );
       stopBuffering = nextChat.onEvent((event) => buffered.push(event));
@@ -1126,6 +1117,7 @@ export class HostChats {
     session.historyRun = undefined;
     session.chatError = null;
     session.updatesPaused = false;
+    session.fallbackProvider = undefined;
     await this.saveChat(session, {
       provider: targetProvider,
       commandHash: commandIdentity(targetAgent.command),

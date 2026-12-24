@@ -44,6 +44,7 @@ import type { MemoryFactory, MemoryPreparation, RunMemory } from "./agent-memory
 import {
   ActiveClock,
   type ActiveDeadline,
+  AllProvidersFailedError,
   activeDeadline,
   authoredPart,
   bindBaseline,
@@ -56,6 +57,7 @@ import {
   createWorktree,
   type EventDelivery,
   type EventStream,
+  fallbackNotice,
   formatDuration,
   MessageDraft,
   onSessionClose,
@@ -69,6 +71,7 @@ import {
   type SessionResourceControls,
   SessionStartCancelledError,
   SessionStartTimeoutError,
+  startWithFallback,
   suspendSession,
 } from "./kernel/index.js";
 import { type Processes, recordedAgentAlive } from "./processes.js";
@@ -153,6 +156,34 @@ export interface RunSettings {
   initialSettings?: readonly SessionSelection[];
   /** Internal usage attribution for turns started by this run. */
   usageAttribution?: UsageAttribution;
+  /**
+   * Where a fresh session goes when this run's provider cannot connect at the start of a turn.
+   * Absent (the CLI, scheduled jobs): a start failure ends the turn as it always did.
+   */
+  providerFallback?: ProviderFallback;
+}
+
+/**
+ * The saved provider order a run falls back through. Only a start falls back: a session that
+ * started and then failed is never replayed elsewhere.
+ */
+export interface ProviderFallback {
+  /** The verified providers in the person's saved order; position 1 is the primary. */
+  order(): readonly string[];
+  /** How to start `provider`, with its own saved session defaults; undefined when it cannot start. */
+  target(
+    provider: string,
+  ): { command: RunSettings["command"]; initialSettings?: readonly SessionSelection[] } | undefined;
+  /** The name a person knows `provider` by. */
+  displayName(provider: string): string;
+  /** Told after run `runId` moved from `from` to `to`, so its owner saves the new provider. */
+  adopted?(from: string, to: string, runId: string): void | Promise<void>;
+  /**
+   * Set for workers: only the run's first session start falls back. A worker's later fresh
+   * session (a handoff after a failed restore) stays on its provider, so a worker that has run
+   * never changes provider.
+   */
+  firstStartOnly?: boolean;
 }
 
 /** One advertised session option value, identified by the harness's own option ID. */
@@ -386,11 +417,16 @@ export class Run {
   }
 
   /** Opens a physical session through the kernel (K1), with this run's session resources. */
-  private open(spec: AgentSpec, signal: AbortSignal, restoreId?: string): Promise<AgentSession> {
+  private open(
+    spec: AgentSpec,
+    signal: AbortSignal,
+    restoreId?: string,
+    startTimeoutMs?: number,
+  ): Promise<AgentSession> {
     const { settings } = this;
     return openSession(this.deps.agents, spec, {
       clock: this.deps.clock,
-      startTimeoutMs: settings.turnTimeoutMs,
+      startTimeoutMs: startTimeoutMs ?? settings.turnTimeoutMs,
       signal,
       ...(restoreId === undefined ? {} : { restoreId }),
       ...(settings.sessionResources
@@ -576,9 +612,14 @@ export class Run {
       this.log("recovery.start", "started");
       let session: AgentSession;
       try {
-        session = await this.openRecovery(this.spec());
+        session = await this.openFresh(
+          (spec, timeout) => this.openRecovery(spec, undefined, undefined, timeout),
+          this.startAbort.signal,
+          false,
+        );
       } catch (error) {
         this.log("recovery.end", "failed");
+        if (error instanceof AllProvidersFailedError) throw error;
         throw new Error(`could not start a fresh agent session: ${message(error)}`);
       }
       await this.installSession(session);
@@ -1216,7 +1257,10 @@ export class Run {
 
     let session: AgentSession;
     try {
-      session = await this.open(this.spec(), this.startAbort.signal);
+      session = await this.openFresh(
+        (spec, timeout) => this.open(spec, this.startAbort.signal, undefined, timeout),
+        this.startAbort.signal,
+      );
     } catch (error) {
       const timedOut = error instanceof SessionStartTimeoutError;
       const cause = timedOut ? error.cause : error;
@@ -1415,13 +1459,68 @@ export class Run {
     spec: AgentSpec,
     restoreId?: string,
     cancel: AbortSignal = this.startAbort.signal,
+    startTimeoutMs?: number,
   ): Promise<AgentSession> {
     try {
-      return await this.open(spec, cancel, restoreId);
+      return await this.open(spec, cancel, restoreId, startTimeoutMs);
     } catch (error) {
       if (error instanceof SessionStartCancelledError) throw new Error("cancelled during shutdown");
       throw error;
     }
+  }
+
+  /**
+   * Opens a fresh session at the start of a turn. When the run's provider cannot connect, falls
+   * back once through the saved provider order (see `startWithFallback`) and moves the run to the
+   * provider that started, as a manual switch would: its command, its own saved session defaults
+   * and, through the session name, its Code Mode choice. Autonomy and approvals are the run's and
+   * do not change. A person-only notice says why; the reason is provider text, so it is never
+   * sent to an agent.
+   */
+  private async openFresh(
+    opener: (spec: AgentSpec, startTimeoutMs?: number) => Promise<AgentSession>,
+    signal: AbortSignal,
+    /** True for the run's first session start; false for a handoff's fresh session. */
+    firstStart = true,
+  ): Promise<AgentSession> {
+    const fallback = this.settings.providerFallback;
+    if (!fallback || (fallback.firstStartOnly && !firstStart)) return opener(this.spec());
+    const from = this.record.agent;
+    const started = await startWithFallback({
+      first: from,
+      order: () => fallback.order().filter((id) => id === from || fallback.target(id)),
+      aborted: () => signal.aborted || this.shutdownRequested,
+      displayName: (id) => fallback.displayName(id),
+      attempt: ({ provider, deadlineMs }) => {
+        const command =
+          provider === from ? this.settings.command : fallback.target(provider)?.command;
+        if (!command) throw new AgentStartError(`${provider} is not connected`, "");
+        return opener(this.spec({ name: provider, command }), deadlineMs);
+      },
+    });
+    const to = started.provider;
+    if (to === from) return started.value;
+    const target = fallback.target(to);
+    this.record.agent = to;
+    if (target) {
+      this.settings.command = target.command;
+      if (target.initialSettings?.length) this.settings.initialSettings = target.initialSettings;
+      else delete this.settings.initialSettings;
+    }
+    this.chosen.clear();
+    this.chosenModel = false;
+    const reason = started.failures[0]?.reason ?? "the agent did not start";
+    this.emit({
+      type: "note",
+      tone: "warning",
+      text: fallbackNotice(fallback.displayName(from), fallback.displayName(to), reason),
+    });
+    try {
+      await fallback.adopted?.(from, to, this.id);
+    } catch (error) {
+      this.deps.warn(`could not save the fallback provider: ${message(error)}`);
+    }
+    return started.value;
   }
 
   /** Ends a turn whose request was never dispatched, keeping its text visible. */
