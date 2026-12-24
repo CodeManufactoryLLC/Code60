@@ -10,7 +10,12 @@ import {
 } from "@carbon/icons-react";
 import { Checkbox, ContentSwitcher, IconSwitch } from "@carbon/react";
 import { type ReactNode, useId } from "react";
-import type { AgentHandle, CampaignPull, CampaignTaskFile } from "../../bridge/index.js";
+import type {
+  AgentHandle,
+  AssistantHandle,
+  CampaignPull,
+  CampaignTaskFile,
+} from "../../bridge/index.js";
 import { Button } from "../carbon/button.js";
 import { conversationId } from "../chats.js";
 import { ErrorNotice } from "../error-notice.js";
@@ -97,8 +102,8 @@ function ChatRow({
   label: string;
   detail: string | undefined;
   working?: boolean | undefined;
-  /** A subagent's handle: its icon before the name, and its own name on hover. */
-  handle?: AgentHandle | undefined;
+  /** A subagent's or assistant's handle: its icon before the name, and its own name on hover. */
+  handle?: AgentHandle | AssistantHandle | undefined;
   /** An icon before the name for a row without a handle. */
   iconUrl?: string | undefined;
   selected: boolean;
@@ -405,6 +410,7 @@ export function CampaignCard({
                 label={agent.name}
                 detail={STATE[state]}
                 working={state === "working"}
+                handle={agent.handle}
                 selected={is({ kind: "assistant", campaignId, assistantId: agent.id })}
                 disabled={disabled}
                 onOpen={() => onAssistant(agent.id)}
@@ -469,39 +475,52 @@ export function CampaignCard({
               disabled={disabled}
               onAdd={() => onNewAssistant(campaignId)}
             />
-            {active.map(({ agent, state }) => (
-              <li key={agent.id} className="campaign-assistant">
-                {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields. */}
-                <div role="group" aria-label={agent.name}>
-                  <span
-                    className="agent-working-slot"
-                    data-working={state === "working" ? "" : undefined}
-                    aria-hidden="true"
-                  />
-                  <span className="campaign-row-name" title={agent.name}>
-                    {agent.name}
-                  </span>
-                  {STATE[state] && <span className="campaign-row-detail">{STATE[state]}</span>}
-                  {(
-                    [
-                      ["Chat", <Chat key="chat" />, onAssistant],
-                      ["Edit", <Edit key="edit" />, onEditAssistant],
-                      ["Archive", <TrashCan key="archive" />, onArchiveAssistant],
-                    ] as const
-                  ).map(([label, icon, run]) => (
-                    <Button
-                      key={label}
-                      className="icon-button"
-                      aria-label={label}
-                      disabled={disabled}
-                      onClick={() => run(agent.id)}
+            {active.map(({ agent, state }) => {
+              const icon = agent.handle ? handleIconUrl(agent.handle) : undefined;
+              return (
+                <li key={agent.id} className="campaign-assistant">
+                  {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields. */}
+                  <div role="group" aria-label={agent.name} data-tooltip={agent.handle?.name}>
+                    <span
+                      className="agent-working-slot"
+                      data-working={state === "working" ? "" : undefined}
+                      aria-hidden="true"
                     >
-                      {icon}
-                    </Button>
-                  ))}
-                </div>
-              </li>
-            ))}
+                      {icon && (
+                        <img
+                          className="campaign-row-icon"
+                          src={icon}
+                          alt=""
+                          width={16}
+                          height={16}
+                        />
+                      )}
+                    </span>
+                    <span className="campaign-row-name" title={agent.name}>
+                      {agent.name}
+                    </span>
+                    {STATE[state] && <span className="campaign-row-detail">{STATE[state]}</span>}
+                    {(
+                      [
+                        ["Chat", <Chat key="chat" />, onAssistant],
+                        ["Edit", <Edit key="edit" />, onEditAssistant],
+                        ["Archive", <TrashCan key="archive" />, onArchiveAssistant],
+                      ] as const
+                    ).map(([label, iconNode, run]) => (
+                      <Button
+                        key={label}
+                        className="icon-button"
+                        aria-label={label}
+                        disabled={disabled}
+                        onClick={() => run(agent.id)}
+                      >
+                        {iconNode}
+                      </Button>
+                    ))}
+                  </div>
+                </li>
+              );
+            })}
           </Boxes>
           {retired.length > 0 && (
             <Group label="Archived" count={retired.length}>

@@ -2,7 +2,13 @@ import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { type CustomAgent, customAgentSchema, withCampaignKey } from "../bridge/index.js";
+import {
+  type AssistantHandle,
+  type CustomAgent,
+  customAgentSchema,
+  generateAssistantHandle,
+  withCampaignKey,
+} from "../bridge/index.js";
 import { privateDirectory } from "../platform/index.js";
 import {
   lockRelay,
@@ -56,7 +62,9 @@ export class CustomAgentStore {
       }
       if (newerSchema.safeParse(state, { jitless: true }).success)
         throw new Error("A newer version of Code60 wrote the assistants. Update Code60.");
-      return new CustomAgentStore(root, schema.parse(state), state, release);
+      const store = new CustomAgentStore(root, schema.parse(state), state, release);
+      await store.backfillHandles();
+      return store;
     } catch (error) {
       await release();
       throw error;
@@ -91,6 +99,7 @@ export class CustomAgentStore {
     const previous = id ? this.entry(id, revision) : undefined;
     // An assistant stays in the campaign it was made in.
     const campaign = previous ? previous.campaign : value.campaign;
+    const handle = previous?.handle ?? generateAssistantHandle(this.usedHandles());
     const agent = customAgentSchema.parse({
       name: value.name,
       instructions: value.instructions,
@@ -98,6 +107,7 @@ export class CustomAgentStore {
       revision: (previous?.revision ?? 0) + 1,
       archived: previous?.archived ?? false,
       ...(campaign ? { campaign } : {}),
+      handle,
     });
     const { instructions, ...summary } = agent;
     const definition = randomUUID();
@@ -118,6 +128,21 @@ export class CustomAgentStore {
   async archive(id: string, revision: number, archived: boolean) {
     const previous = this.entry(id, revision);
     await this.commit(this.next({ ...previous, archived, revision: previous.revision + 1 }));
+  }
+  private usedHandles(): AssistantHandle[] {
+    return this.state.agents.flatMap((agent) => (agent.handle ? [agent.handle] : []));
+  }
+  private async backfillHandles() {
+    if (!this.state.agents.some((agent) => !agent.handle)) return;
+    const used = this.usedHandles();
+    const agents = this.state.agents.map((agent) => {
+      if (agent.handle) return agent;
+      const handle = generateAssistantHandle(used);
+      used.push(handle);
+      return { ...agent, handle };
+    });
+    const next = schema.parse({ format: this.state.format, agents });
+    await this.commit(next);
   }
   private next(agent: z.infer<typeof entrySchema>) {
     const agents = this.state.agents.some((a) => a.id === agent.id)

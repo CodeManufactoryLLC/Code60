@@ -5,8 +5,14 @@ import {
   AGENT_HANDLE_COLORS,
   AGENT_HANDLE_COMBO_COUNT,
   type AgentHandle,
+  ASSISTANT_HANDLE_ADJECTIVES,
+  ASSISTANT_HANDLE_COMBO_COUNT,
+  ASSISTANT_HANDLE_SHAPES,
+  type AssistantHandle,
   agentHandleSchema,
+  assistantHandleSchema,
   generateAgentHandle,
+  generateAssistantHandle,
 } from "./agent-handle.js";
 
 describe("agent-handle", () => {
@@ -99,6 +105,63 @@ describe("agent-handle", () => {
     expect(third).toEqual({
       name: `${AGENT_HANDLE_ADJECTIVES[0]}-${AGENT_HANDLE_ANIMALS[0]}-3`,
       animal: AGENT_HANDLE_ANIMALS[0],
+      color: AGENT_HANDLE_COLORS[0],
+    });
+  });
+
+  it("defines a distinct assistant adjective set and 8 non-animal shapes", () => {
+    expect(new Set(ASSISTANT_HANDLE_ADJECTIVES).size).toBe(64);
+    expect(new Set(ASSISTANT_HANDLE_SHAPES).size).toBe(8);
+    expect(ASSISTANT_HANDLE_COMBO_COUNT).toBe(64 * 8 * 9);
+    const agentSet = new Set<string>(AGENT_HANDLE_ADJECTIVES);
+    for (const adjective of ASSISTANT_HANDLE_ADJECTIVES) {
+      expect(agentSet.has(adjective), `overlapping adjective: ${adjective}`).toBe(false);
+    }
+  });
+
+  it("validates and generates unique assistant handles with suffix rollover", () => {
+    expect(
+      assistantHandleSchema.safeParse({
+        name: "nimble-paper-plane",
+        shape: "paper-plane",
+        color: "blue",
+      }).success,
+    ).toBe(true);
+    expect(
+      assistantHandleSchema.safeParse({
+        name: "nimble-paper-plane-2",
+        shape: "paper-plane",
+        color: "blue",
+      }).success,
+    ).toBe(true);
+    expect(
+      assistantHandleSchema.safeParse({
+        name: "nimble-fox",
+        shape: "fox",
+        color: "blue",
+      }).success,
+    ).toBe(false);
+
+    const used: AssistantHandle[] = [];
+    for (const adjective of ASSISTANT_HANDLE_ADJECTIVES) {
+      for (const shape of ASSISTANT_HANDLE_SHAPES) {
+        for (const color of AGENT_HANDLE_COLORS) {
+          if (adjective === "nimble" && shape === "paper-plane" && color === "blue") continue;
+          used.push({ name: `${adjective}-${shape}`, shape, color });
+        }
+      }
+    }
+    const lastUnused = generateAssistantHandle(used, () => 0);
+    expect(lastUnused).toEqual({
+      name: "nimble-paper-plane",
+      shape: "paper-plane",
+      color: "blue",
+    });
+
+    const rollover = generateAssistantHandle([...used, lastUnused], () => 0);
+    expect(rollover).toEqual({
+      name: `${ASSISTANT_HANDLE_ADJECTIVES[0]}-${ASSISTANT_HANDLE_SHAPES[0]}-2`,
+      shape: ASSISTANT_HANDLE_SHAPES[0],
       color: AGENT_HANDLE_COLORS[0],
     });
   });

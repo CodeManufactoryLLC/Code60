@@ -1,5 +1,7 @@
 import type { CSSProperties } from "react";
-import type { AgentHandle } from "../bridge/index.js";
+import type { AgentHandle, AssistantHandle } from "../bridge/index.js";
+
+export type OrigamiHandle = AgentHandle | AssistantHandle;
 
 const handleIcons = import.meta.glob<string>("./handle-icons/*.svg", {
   eager: true,
@@ -7,9 +9,12 @@ const handleIcons = import.meta.glob<string>("./handle-icons/*.svg", {
   import: "default",
 });
 
-/** Resolves the bundled origami SVG URL for a handle's animal and color. */
-export function handleIconUrl(handle: Pick<AgentHandle, "animal" | "color">): string | undefined {
-  return handleIcons[`./handle-icons/${handle.animal}-${handle.color}.svg`];
+/** Resolves the bundled origami SVG URL for an agent or custom assistant handle. */
+export function handleIconUrl(
+  handle: Pick<AgentHandle, "animal" | "color"> | Pick<AssistantHandle, "shape" | "color">,
+): string | undefined {
+  const noun = "animal" in handle ? handle.animal : handle.shape;
+  return handleIcons[`./handle-icons/${noun}-${handle.color}.svg`];
 }
 
 /** The flag a campaign's Work Owner shows where its subagents show their origami handles. */
@@ -20,7 +25,7 @@ export const workOwnerIconUrl: string | undefined = handleIcons["./handle-icons/
  * part (see `.carbon-chat-history-shell [data-handle-icon]::part(name)::before` in
  * application.scss) and expose the handle name exclusively as a hover/focus tooltip.
  */
-export function handleIconPartProps(handle: AgentHandle | undefined): {
+export function handleIconPartProps(handle: OrigamiHandle | undefined): {
   "data-handle-icon"?: string;
   "data-tooltip"?: string;
   style?: CSSProperties;

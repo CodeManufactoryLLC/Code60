@@ -49,7 +49,10 @@ it("shares one lock release across concurrent and repeated closes", async () => 
 it("persists revision-checked definitions without instruction bodies in summaries", async () => {
   let store = await open();
   const a = await store.save({ name: "Reviewer", instructions: "Inspect changes" });
-  expect(store.list()).toEqual([{ id: a.id, revision: 1, name: a.name, archived: false }]);
+  expect(a.handle).toBeDefined();
+  expect(store.list()).toEqual([
+    { id: a.id, revision: 1, name: a.name, archived: false, handle: a.handle },
+  ]);
   await expect(store.save({ name: "stale", instructions: "x" }, a.id, 2)).rejects.toThrow(
     "changed",
   );
@@ -130,11 +133,11 @@ it("keeps format 1 until an assistant has a campaign, then writes format 3", asy
   const own = await store.save({ name: "Tracker", instructions: "Track", campaign });
   expect(await format()).toBe(3);
   const edited = await store.save({ name: "Bugs", instructions: "Track" }, own.id, 1);
-  expect(edited).toMatchObject({ name: "Bugs", campaign });
+  expect(edited).toMatchObject({ name: "Bugs", campaign, handle: own.handle });
   await store.close();
   store = await open();
   expect(store.list()).toContainEqual({
-    ...{ id: own.id, revision: 2, name: "Bugs", archived: false },
+    ...{ id: own.id, revision: 2, name: "Bugs", archived: false, handle: own.handle },
     campaign,
   });
   await store.close();
