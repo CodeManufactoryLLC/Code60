@@ -726,20 +726,14 @@ describe("campaigns on the Chats page", () => {
     expect(viewed(await show()).type).toBe(TaskView);
   });
 
-  it("renames, archives and reopens, and says why opening failed", async () => {
-    const { show, calls, navigation, notify, chatAction } = page([summary()]);
+  it("renames and archives, and offers no Reopen: Settings, Archive restores", async () => {
+    const { show, calls } = page([summary()]);
     const header = part(await show(), CampaignHeader);
     await call(header, "onRename", "Export");
     await call(header, "onArchive");
-    navigation.open.mockResolvedValue(false);
-    chatAction.mockRejectedValueOnce(new Error("Not ready"));
-    call(cardList(await show()), "onReopen", "w");
-    await vi.waitFor(() => expect(notify).toHaveBeenCalledWith("Not ready.", "error"));
+    expect(cardList(await show()).props).not.toHaveProperty("onReopen");
     expect(calls("rename")).toEqual([expect.objectContaining({ title: "Export" })]);
-    expect(calls("archive")).toEqual([
-      expect.objectContaining({ archived: true }),
-      expect.objectContaining({ archived: false }),
-    ]);
+    expect(calls("archive")).toEqual([expect.objectContaining({ archived: true })]);
   });
 
   it("keeps showing the last list, with the reason, when reading it fails", async () => {
@@ -1007,13 +1001,13 @@ describe("a campaign's assistants", () => {
     expect(campaign).toBe("w");
     created({ id: "new" });
     expect(navigation.open).toHaveBeenLastCalledWith({ kind: "custom-agent", id: "new" });
-    for (const name of ["onEditAssistant", "onArchiveAssistant", "onRestoreAssistant"])
+    for (const name of ["onEditAssistant", "onArchiveAssistant"])
       call(cardList(await show()), name, "bugs");
     expect(assistants.run.mock.calls).toEqual([
       ["Edit", agent],
       ["Archive", agent],
-      ["Restore", agent],
     ]);
+    expect(cardList(await show()).props).not.toHaveProperty("onRestoreAssistant");
   });
 
   it("names the shown assistant above its chat, with Edit and Archive", async () => {
@@ -1146,14 +1140,12 @@ describe("the cards", () => {
     files: vi.fn(async () => []),
     onCreate: vi.fn(),
     onOpen: vi.fn(),
-    onReopen: vi.fn(),
     onOwner: vi.fn(),
     onAgent: vi.fn(),
     onAssistant: vi.fn(),
     onNewAssistant: vi.fn(),
     onEditAssistant: vi.fn(),
     onArchiveAssistant: vi.fn(),
-    onRestoreAssistant: vi.fn(),
     onItem: vi.fn(),
   });
   const view = (change: Partial<CampaignSummary> = {}) => ({
@@ -1229,9 +1221,10 @@ describe("the cards", () => {
     expect((await card("other")).props.open).toBe(true);
     expect(acts.onOpen).toHaveBeenCalledWith("other");
     press(await show(), "Create Campaign");
-    press(await show(), "Past work");
     expect(acts.onCreate).toHaveBeenCalledOnce();
-    expect(acts.onReopen).toHaveBeenCalledWith("old");
+    // An archived campaign is not listed (REQ-016).
+    const listed = await show();
+    expect(() => press(listed, "Past work")).toThrow("No button Past work");
   });
 
   it("sends each row, box and icon to its place", () => {
@@ -1264,7 +1257,8 @@ describe("the cards", () => {
     call(task as Node, "onClick");
     press(output, "New Assistant");
     for (const label of ["Chat", "Edit", "Archive"]) press(output, label);
-    press(output, "Old watcher");
+    // An archived assistant is not listed, so it offers no Restore (REQ-015, REQ-016).
+    expect(() => press(output, "Old watcher")).toThrow("No button Old watcher");
     press(output, "#7 Change");
     expect(card.onOpen).toHaveBeenCalledOnce();
     expect(card.onToggle).toHaveBeenCalledWith(false);
@@ -1274,7 +1268,6 @@ describe("the cards", () => {
     expect(acts.onNewAssistant).toHaveBeenCalledWith("w");
     expect(acts.onEditAssistant).toHaveBeenCalledWith("bugs");
     expect(acts.onArchiveAssistant).toHaveBeenCalledWith("bugs");
-    expect(acts.onRestoreAssistant).toHaveBeenCalledWith("old");
     expect(acts.onItem.mock.calls).toEqual([
       [{ kind: "new-task", campaignId: "w" }],
       [{ kind: "task", campaignId: "w", taskId: "t" }],
