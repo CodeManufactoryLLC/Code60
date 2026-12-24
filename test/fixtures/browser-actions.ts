@@ -92,11 +92,17 @@ export async function openMcpServers(page: Page) {
   await openSettingsPage(page, "MCP Servers");
 }
 
-/** Opens Chats: the wordmark leads there once a database is connected, else the sidebar shows. */
+/**
+ * Opens Chats on Relay, as the retired Chats row did: Relay's row in the chat history sidebar,
+ * or, where there is no Relay yet, Chats through the wordmark.
+ */
 export async function openChat(page: Page) {
   await openNavigation(page);
-  if (await page.locator("#panel-chat").isHidden()) await openHome(page);
   await expect(page.locator("cds-aichat-history-shell")).toBeVisible();
+  const relay = page.locator('cds-aichat-history-panel-item[name="Relay"]');
+  if (await relay.count()) await relay.first().click();
+  else if (await page.locator("#panel-chat").isHidden()) await openHome(page);
+  await expect(page.locator("#panel-chat")).toBeVisible();
 }
 
 export async function openNewChatModal(page: Page) {

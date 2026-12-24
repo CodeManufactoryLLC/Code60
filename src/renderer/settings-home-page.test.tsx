@@ -3,31 +3,42 @@ import { describe, expect, it, vi } from "vitest";
 import { isSettingsSection, settingsIcons } from "./navigation.js";
 import { SettingsHomePage } from "./settings-home-page.js";
 
+// Settings' own sections, its pages, and the pages the retired System page listed, in one
+// alphanumeric list.
 const labels = [
   "About",
   "Appearance",
   "Auto-Approve",
   "Auto-Refresh",
+  "Codebase Index",
   "Commands",
   "Container Preview",
+  "Data Viewer",
+  "Debugger",
   "GitHub",
+  "Health Check",
   "Keyboard Shortcuts",
+  "Maintenance",
   "MCP Servers",
+  "Memory",
   "Mission Control",
   "Notifications",
   "Providers",
   "Remote Access (Beta)",
   "Rules",
+  "Schedules",
+  "Services",
   "System Prompts",
   "Table Defaults",
   "Text",
   "TokenVision",
   "Updates",
+  "Usage",
 ];
 
 describe("Settings home", () => {
   it.each([null, "/database.sqlite"])(
-    "lists its sections with Integrations, Prompts, Contributor Tools and Experiments (%s)",
+    "lists its sections, its pages and the pages System listed, in one list (%s)",
     (database) => {
       const html = renderToStaticMarkup(<SettingsHomePage database={database} onOpen={() => {}} />);
       expect(html).toContain('aria-labelledby="settings-home-title"');
@@ -39,7 +50,7 @@ describe("Settings home", () => {
       expect(html).not.toContain("home-card-description");
       expect(html).not.toContain("task-index-label");
       // The former hubs are not listed: their pages are.
-      for (const hub of ["advanced", "experiments", "contributor-tools", "memory"])
+      for (const hub of ["advanced", "experiments", "contributor-tools", "system"])
         expect(html).not.toContain(`data-feature="${hub}"`);
       for (const id of Object.keys(settingsIcons).filter(isSettingsSection))
         expect(html).not.toContain(`data-icon="${settingsIcons[id]}"`);
