@@ -131,13 +131,14 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await expect(home).toHaveCount(0);
     await expect(message).toBeVisible();
 
-    // An open from outside the Chats page ends Home too, also of the chat Home stands over.
-    const chats = page.locator("#tab-chat");
-    await chats.click();
-    await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toHaveCount(0);
+    // An open from outside the Chats page ends Home too: the sidebar stays beside Projects.
     await section.getByText("Orders export", { exact: true }).first().click();
     await expect(home).toBeVisible();
-    await chats.click();
+    await page.locator("#tab-projects").click();
+    await expect(page.locator("#panel-projects")).toBeVisible();
+    await expect(section).toBeVisible();
+    await page.locator('cds-aichat-history-panel-item[name="Relay"]').click();
+    await expect(page.locator("#panel-chat")).toBeVisible();
     await expect(home).toHaveCount(0);
     await expect(message).toBeVisible();
     await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toHaveCount(0);

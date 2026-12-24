@@ -50,16 +50,16 @@ Code60 does not bill for tokens, and actual usage depends on the active **Agent 
 - Automatic **Debugger** reports start off. **Ask Relay** sends one report using Relay's provider. Reports have a daily limit of 12 turns.
 - **Retries of failed jobs:** With **Retry failed work** on, **Relay** runs a failed scheduled job again, once for each failure. That run uses the job's provider. The switch starts off.
 - **Campaign time:** A campaign's **Limits** can cap the agent time it uses in a day. The cap counts time, not tokens.
-- **Cost control and visibility:** The composer footer displays live context fill whenever the provider sends it. **System → Usage** and `code60 usage` display per-provider totals, heavy sessions, and turn details. The **Model** picker sets separate defaults for orchestrators and workers.
+- **Cost control and visibility:** The composer footer displays live context fill whenever the provider sends it. **Settings → Usage** and `code60 usage` display per-provider totals, heavy sessions, and turn details. The **Model** picker sets separate defaults for orchestrators and workers.
 
 ### How does Code60 monitor token usage?
 
-Code60 Gateway logs quantitative metrics for every ACP turn across **Relay**, **Custom Assistants**, project chats, workers, **Scheduled Jobs**, and background helpers. A user can inspect totals under **System → Usage** or run `code60 usage` in a terminal.
+Code60 Gateway logs quantitative metrics for every ACP turn across **Relay**, **Custom Assistants**, project chats, workers, **Scheduled Jobs**, and background helpers. A user can inspect totals under **Settings → Usage** or run `code60 usage` in a terminal.
 
 - **Three measurement tiers:** Each turn carries a confidence label. Labels cover exact ACP usage, context-model math from `usage_update` waves, or lower-bound counts from visible ACP text.
 - **Burn rate and context growth:** Reports separate cumulative turn totals from net context growth, tool waves, and context compactions. Those signals help identify heavy chats and loops.
 - **ACP visibility limits:** When a provider omits ACP usage metadata, Code60 cannot inspect internal harness system prompts or local tool output outside ACP.
-- **Reports and exports:** Both **System → Usage** and `code60 usage` support JSON, CSV, and Markdown output with turn-level inputs and formulas.
+- **Reports and exports:** Both **Settings → Usage** and `code60 usage` support JSON, CSV, and Markdown output with turn-level inputs and formulas.
 
 ### Does Code60 enforce token budgets or calculate dollar bills?
 
@@ -71,4 +71,4 @@ When an Agent Provider emits an ACP `cost` field inside `usage_update`, Code60 s
 
 Code60 stores local usage data in `$XDG_STATE_HOME/code60/usage/usage.sqlite` with private file permissions (`0600`). Rows contain timestamps, provider IDs, model IDs, surface roles, opaque IDs, and numeric counts only.
 
-Usage records and exports omit prompts, assistant replies, source code, file paths, and secrets. Open **System → Usage** and choose **Clear usage history** to remove all usage rows after confirmation. Clearing usage history keeps transcripts, databases, and Git worktrees intact.
+Usage records and exports omit prompts, assistant replies, source code, file paths, and secrets. Open **Settings → Usage** and choose **Clear usage history** to remove all usage rows after confirmation. Clearing usage history keeps transcripts, databases, and Git worktrees intact.

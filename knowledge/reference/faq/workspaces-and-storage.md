@@ -45,8 +45,8 @@ No. Code60 requires no special configuration files, scripts, or dependencies ins
 Only empty `code60/*` worktrees or worktrees with a discard mark past the **Heartbeat** age limit, while **Heartbeat** clean-worktree pruning stays on. Code60 never deletes a worktree with edits automatically.
 
 - **Normal lifecycle events:** Finishing, cancelling, or stopping a run leaves existing worktrees intact. Closing the browser, stopping or restarting **Code60 Gateway**, or updating Code60 also keeps them on disk.
-- **Heartbeat clean-worktree pruning:** Every five minutes by default, Heartbeat removes clean `code60/*` worktrees whose runs ended at least one minute ago. Adjust both timings under **System → Maintenance**. It skips active runs, live processes, checkpoints, and every worktree with edits, while keeping `run.json` and `events.jsonl`.
-- **Manual removal:** For an inactive run, open its actions menu (for example, in **System → Data Viewer**) and choose **Delete worktree**. Code60 blocks removal while the run or its agent process remains active.
+- **Heartbeat clean-worktree pruning:** Every five minutes by default, Heartbeat removes clean `code60/*` worktrees whose runs ended at least one minute ago. Adjust both timings under **Settings → Maintenance**. It skips active runs, live processes, checkpoints, and every worktree with edits, while keeping `run.json` and `events.jsonl`.
+- **Manual removal:** For an inactive run, open its actions menu (for example, in **Settings → Data Viewer**) and choose **Delete worktree**. Code60 blocks removal while the run or its agent process remains active.
 - **Confirmation and history:** Before removing a worktree and its run branch manually, Code60 shows a confirmation dialog. That dialog lists the worktree path, branch, and every file with edits that removal erases. After removal, the session record stays visible as inactive.
 
 ### Where do a campaign's tasks and files live?

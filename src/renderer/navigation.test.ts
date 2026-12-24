@@ -51,12 +51,15 @@ describe("navigation registry", () => {
               "episodic-memory",
               "decision-model",
               "openspec",
+              "system",
               ...retired,
             ].includes(page.id),
         )
         .map((page) => page.id),
     );
     expect(resolvePage("files")).toBe("chat");
+    // The System page's destinations are on Settings now.
+    expect(resolvePage("system")).toBe("settings");
     // Custom Assistants are managed in the Chats history.
     expect(resolvePage("custom-agents")).toBe("chat");
     expect(resolvePage("automations")).toBe("schedules");

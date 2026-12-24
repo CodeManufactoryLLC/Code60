@@ -709,6 +709,10 @@ export function AppPages(props: AppPagesProps) {
     ),
   } satisfies Record<RenderedPageId, ReactNode>;
   const panelScope = JSON.stringify([databaseKey, scope.viewKey]);
+  const historyScope = JSON.stringify([
+    panelScope,
+    useChangeCount([snapshot?.chats, snapshot?.customAgents, navigationRuns, busy]),
+  ]);
   return (
     <PageTitleNavigationContext.Provider value={titleNavigation}>
       <Grid
@@ -744,10 +748,10 @@ export function AppPages(props: AppPagesProps) {
               hidden={tabs.active !== id}
             >
               <PagePanelContent
-                // Chats owns the chat history in the sidebar, so it keeps rendering while the
-                // sidebar shows another page beside it.
-                hidden={tabs.active !== id && !(id === "chat" && props.sidebarShown)}
-                scope={panelScope}
+                hidden={tabs.active !== id}
+                // Chats owns the chat history in the sidebar, so beside another page it renders
+                // again whenever the snapshot it shows changes, not on each page change.
+                scope={id === "chat" && props.sidebarShown ? historyScope : panelScope}
               >
                 {hasPageHeader(id) && (
                   <ContentHeaderSlot
@@ -766,4 +770,13 @@ export function AppPages(props: AppPagesProps) {
       </Grid>
     </PageTitleNavigationContext.Provider>
   );
+}
+
+/** Counts how often any of `values` changed identity, so a memo can compare one number. */
+function useChangeCount(values: readonly unknown[]): number {
+  const seen = useRef<{ values: readonly unknown[]; count: number }>({ values, count: 0 });
+  const previous = seen.current;
+  if (values.some((value, index) => !Object.is(value, previous.values[index])))
+    seen.current = { values, count: previous.count + 1 };
+  return seen.current.count;
 }

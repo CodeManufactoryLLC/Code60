@@ -133,7 +133,7 @@ test("browser: header Alerts bell shows unread count dot, links to destinations,
     await expect(reloadedBell.locator(".alert-bell-badge")).toHaveText("1", { timeout: 15_000 });
 
     // Click an alert link: marks read, closes popover, and navigates to the Scheduled Jobs page,
-    // which is retired and opens System → Schedules.
+    // which is retired and opens Settings → Schedules.
     await reloadedBell.click();
     const reloadedPopover = local.page.getByRole("dialog", { name: "Alerts" });
     await expect(reloadedPopover).toBeVisible();

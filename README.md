@@ -139,7 +139,7 @@ Choose **Create Campaign** under **Chats**. Each campaign is a card with tabs fo
 <details>
 <summary><b>Schedules</b></summary>
 
-**System → Schedules** lists every timed thing in one place: the schedules Relay, assistants and chats set for their conversations, and the background jobs that run a prompt alone. Run, pause, resume or end a schedule; run, pause or end a background job. Schedules run only while Code60 is running on an awake computer.
+**Settings → Schedules** lists every timed thing in one place: the schedules Relay, assistants and chats set for their conversations, and the background jobs that run a prompt alone. Run, pause, resume or end a schedule; run, pause or end a background job. Schedules run only while Code60 is running on an awake computer.
 
 </details>
 

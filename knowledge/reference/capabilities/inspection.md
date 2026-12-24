@@ -27,7 +27,7 @@ Schema version: 1
 - ID: `data`
 - Status: shipped
 - Purpose: Inspect saved application data.
-- Access: System → Data Viewer
+- Access: Settings → Data Viewer
 - Prerequisite: database
 - Agent access: read
 - Confirmation: Existing permissions apply.
@@ -54,11 +54,11 @@ Schema version: 1
 
 - ID: `codebase-search`
 - Status: shipped
-- Purpose: Automatically index the committed files of each Git project folder (its checked-out commit, the same files workers start from) with Code60's bundled offline ONNX embedding engine, report how far the folder is behind its remote default branch and how many uncommitted files it has, inspect indexed repositories and storage sizes under System → Codebase Index, and run hybrid semantic and lexical code search.
-- Access: System → Codebase Index; Relay, Custom Assistants, project chats, subagents, and Scheduled Agents → code60_search_codebase and code60_codebase_index_status
+- Purpose: Automatically index the committed files of each Git project folder (its checked-out commit, the same files workers start from) with Code60's bundled offline ONNX embedding engine, report how far the folder is behind its remote default branch and how many uncommitted files it has, inspect indexed repositories and storage sizes under Settings → Codebase Index, and run hybrid semantic and lexical code search.
+- Access: Settings → Codebase Index; Relay, Custom Assistants, project chats, subagents, and Scheduled Agents → code60_search_codebase and code60_codebase_index_status
 - Prerequisite: git
 - Agent access: read
-- Confirmation: Read-only for agents; Index repository opens the host folder tree, which accepts only Git repository roots. Removing a repository index from System → Codebase Index requires browser confirmation and deletes only derived index rows while preserving source files and Git history.
+- Confirmation: Read-only for agents; Index repository opens the host folder tree, which accepts only Git repository roots. Removing a repository index from Settings → Codebase Index requires browser confirmation and deletes only derived index rows while preserving source files and Git history.
 - Limits: No database is required for the Codebase Index page. Indexes tracked text files at the folder's checked-out commit without modifying the working tree, Git index or branches. Never searches the remote: a non-mutating origin fetch only measures how many commits the folder is behind. Uncommitted files are counted, not searched. Linked worktrees share one index via git-common-dir, which follows the folder searched most recently. Private SQLite + FTS5 index under application state; runs ONNX inference in a dedicated lazy Node sidecar. Relay and Custom Assistants require an explicit cwd; project chats, subagents, and Scheduled Agents are strictly bound to their target repository. Retrieved code is untrusted data.
 - Pages: `vector-search`
 - Settings sections: none
@@ -69,7 +69,7 @@ Schema version: 1
 - ID: `logs`
 - Status: shipped
 - Purpose: Inspect private, typed application diagnostics.
-- Access: System → Data Viewer → Logs; title actions → Pause/Resume viewing, Refresh logs or Clear logs
+- Access: Settings → Data Viewer → Logs; title actions → Pause/Resume viewing, Refresh logs or Clear logs
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Choose Clear logs to remove retained diagnostics. Cancel keeps them.

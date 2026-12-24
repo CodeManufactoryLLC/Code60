@@ -34,7 +34,6 @@ describe("page tabs", () => {
         "debugger",
         "projects",
         "inbox",
-        "system",
         "schedules",
       ],
       active: "chat",

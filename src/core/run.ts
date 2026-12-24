@@ -1723,7 +1723,7 @@ export class Run {
               statusSaved,
               stopped()
                 ? "Cancelled before this message was sent. Unsent request:"
-                : `Memory preparation failed (${message(error).replace(/\.$/, "")}). This message was not sent. Open System → Memory, resolve the warning and try again. Unsent request:`,
+                : `Memory preparation failed (${message(error).replace(/\.$/, "")}). This message was not sent. Open Settings → Memory, resolve the warning and try again. Unsent request:`,
               text,
             );
           }

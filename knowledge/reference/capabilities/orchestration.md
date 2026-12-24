@@ -59,7 +59,7 @@ Schema version: 1
 - Prerequisite: database
 - Agent access: read
 - Confirmation: Open database… and New database… open the host chooser directly, at the default Code60 databases directory when contained in configured roots. The authenticated host folder chooser is a standard Carbon tree view. It opens at the remembered parent folder of the last opened project (or the sole healthy workspace root) with that location expanded; workspace roots are its top-level entries, folders load when opened, and a long folder offers Show more. Select a folder and choose it (or select a database file to open it), and use New folder to create a folder inside the selected one; dotfolders are hidden for folder selection. Codebase Index's repository chooser uses the same tree but chooses only Git repository roots; any other folder shows Not a Git repository. Directory symlinks within configured roots traverse safely with TOCTOU checks; out-of-root symlinks and unavailable roots appear disabled with the reason as a tooltip. Code60 internal state/data directories and .git folders are hard-blocked; choosing $HOME, /, or sensitive credential/system folders asks for explicit confirmation before opening. OS EPERM/EACCES errors surface the actionable macOS Privacy & Security or POSIX guidance. Opening a closed project from Search shows a confirmation with the exact path, Git worktree readiness, non-sandbox execution notice, .mcp.json presence, and an option to turn off auto-approve before opening. Stop project work requires the Stop project work confirmation; cancelling leaves work running. Forget asks for its own Forget project confirmation naming the folder; cancelling keeps the project open and listed.
-- Limits: Opening a project is a human action; opening never initializes Git. Manually opening a project with no existing chats starts its first project session (startup restore does not auto-start chats). Archiving the last displayed project chat returns to Relay without creating a replacement. New Session explicitly creates an additional chat. Project chat auto-names are limited to 19 characters. Manual names and existing titles are unchanged. Stop project work stops project work and Relay workers in that folder, pauses replacement for that task/target and keeps the project open. Other folders continue. Forget stops the project's project-owned work, closes its terminals and removes the project from Code60; its folder, saved chats and runs are kept, and Add Project brings it back. Every Open or Add Project control opens the host folder tree directly, including during active runs. Stored projects appear in Commands, most recently opened first, as Open project and Forget project, with Forget all projects behind a confirmation. Relay, Custom Assistant chats, project chats, and workers are listed in Carbon's Chat History panel beside the navigation sidebar, alongside a Projects header with Add Project.
+- Limits: Opening a project is a human action; opening never initializes Git. Manually opening a project with no existing chats starts its first project session (startup restore does not auto-start chats). Archiving the last displayed project chat returns to Relay without creating a replacement. New Session explicitly creates an additional chat. Project chat auto-names are limited to 19 characters. Manual names and existing titles are unchanged. Stop project work stops project work and Relay workers in that folder, pauses replacement for that task/target and keeps the project open. Other folders continue. Forget stops the project's project-owned work, closes its terminals and removes the project from Code60; its folder, saved chats and runs are kept, and Add Project brings it back. Every Open or Add Project control opens the host folder tree directly, including during active runs. Stored projects appear in Commands, most recently opened first, as Open project and Forget project, with Forget all projects behind a confirmation. Relay, Custom Assistant chats, project chats, and workers are listed in Carbon's Chat History panel, the left sidebar, alongside a Projects header with Add Project.
 - Pages: `chat`
 - Settings sections: none
 - Tools: none
@@ -69,7 +69,7 @@ Schema version: 1
 - ID: `workers`
 - Status: shipped
 - Purpose: Delegate and follow up with owned coding agents; replies typed during a turn queue or send now.
-- Access: Chat, existing worker tools, and System → Data Viewer → Sessions
+- Access: Chat, existing worker tools, and Settings → Data Viewer → Sessions
 - Prerequisite: capacity
 - Agent access: existing-tools
 - Confirmation: Existing permissions apply.
@@ -83,7 +83,7 @@ Schema version: 1
 - ID: `activity`
 - Status: shipped
 - Purpose: Show the orchestrator's current step beside the transcript and spotlight working conversation and worker names, including custom assistants and Relay.
-- Access: Chat transcript activity line and left navigation names
+- Access: Chat transcript activity line and chat history sidebar names
 - Prerequisite: runtime
 - Agent access: existing-tools
 - Confirmation: Existing permissions apply.

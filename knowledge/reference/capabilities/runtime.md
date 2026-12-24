@@ -57,7 +57,7 @@ Schema version: 1
 - ID: `system-manager`
 - Status: shipped
 - Purpose: Inspect Backend Service scheduling health on the Services tab and active right-sidebar terminal sessions with their associated project on the Terminals tab.
-- Access: System → Services (Services and Terminals tabs)
+- Access: Settings → Services (Services and Terminals tabs)
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Scheduled jobs and terminal sessions retain their own explicit controls.
@@ -71,7 +71,7 @@ Schema version: 1
 - ID: `health-check`
 - Status: shipped
 - Purpose: Inspect read-only system health across the Code60 backend, scheduler, providers, workspace stores, memory, MCP connectors, disk space and local machine context with granular per-check, category or full rechecks.
-- Access: System → Health Check
+- Access: Settings → Health Check
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Read-only diagnostics; active probes run only on the user's request.
@@ -85,7 +85,7 @@ Schema version: 1
 - ID: `usage`
 - Status: shipped
 - Purpose: Monitor estimated token burn rates by provider, model and surface, inspect heavy chats, audit individual turns, and export JSON, CSV or Markdown reports.
-- Access: System → Usage and local terminal → code60 usage
+- Access: Settings → Usage and local terminal → code60 usage
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Choose Clear usage history to remove retained usage rows while keeping transcripts, databases and worktrees. Cancel keeps history.
@@ -113,10 +113,10 @@ Schema version: 1
 - ID: `heartbeat`
 - Status: shipped
 - Purpose: Inspect recurring and manual Core Heartbeat sweeps, view all eight maintenance actions with initiation, termination and duration timestamps, initiate manual or dry-run sweeps, browse recent sweep history, and configure autonomous hygiene policies.
-- Access: System → Maintenance and local terminal → code60 heartbeat
+- Access: Settings → Maintenance and local terminal → code60 heartbeat
 - Prerequisite: none
 - Agent access: read
-- Confirmation: Manual Run heartbeat, Dry run, Cancel, and Policy changes are human-only in System → Maintenance or local code60 heartbeat CLI.
+- Confirmation: Manual Run heartbeat, Dry run, Cancel, and Policy changes are human-only in Settings → Maintenance or local code60 heartbeat CLI.
 - Limits: No database is required. Stores bounded policy and the last 50 sweeps in $XDG_STATE_HOME/code60/heartbeat/state.json (up to 512 KiB) without consuming the 5,000-entry Scheduled Jobs execution budget. Autonomously runs passive health sweeps, reconciles dead-owner runs, stops verified orphan processes, clears verified leftover-agent blocks, restarts capped stateless sidecars, applies 2 GiB/4 GiB low-disk pause/resume hysteresis, prunes stale temp/Git metadata, and removes terminal zero-diff or already-discarded code60/* worktrees past the configured age limit (one minute by default, checked every five minutes) while preserving worktrees with edits, locks, and history. Never replays uncertain work, commits, merges, or pushes. Agents can read redacted aggregate status via code60_get_heartbeat_status without paths, hostnames, IPs, raw logs, or policy/trigger authority.
 - Pages: `heartbeat`
 - Settings sections: none

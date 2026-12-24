@@ -29,7 +29,7 @@ describe("conversation schedules", () => {
     await expect(chat.call("code60_list_schedules", {}, { now: clock() })).rejects.toThrow(
       "Schedules are unavailable until the Scheduling Service starts.",
     );
-    hub.fail("Schedules are unavailable. Check the Scheduling Service in System → Services.");
+    hub.fail("Schedules are unavailable. Check the Scheduling Service in Settings → Services.");
     await expect(chat.call("code60_list_schedules", {}, { now: clock() })).rejects.toThrow(
       "Check the Scheduling Service",
     );

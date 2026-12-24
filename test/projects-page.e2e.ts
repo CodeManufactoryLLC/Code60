@@ -27,8 +27,7 @@ test("browser: Projects shows one project at a time in tabs and opens its chats"
     await onboard(page);
     await createDatabase(page, fixture.directory);
     const openProjects = async () => {
-      const nav = await openNavigation(page);
-      await nav.getByRole("tab", { name: "Projects", exact: true }).click();
+      await page.locator("#tab-projects").click();
       return page.getByRole("main", { name: "Projects", exact: true });
     };
     let projects = await openProjects();

@@ -533,7 +533,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   } catch {
     schedulerError = "Scheduled jobs are unavailable. Check scheduler storage and ownership.";
     application.schedules.fail(
-      "Schedules are unavailable. Check the Scheduling Service in System → Services.",
+      "Schedules are unavailable. Check the Scheduling Service in Settings → Services.",
     );
   }
   const automationRequest = async (

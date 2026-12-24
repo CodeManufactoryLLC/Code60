@@ -1038,14 +1038,14 @@
 }
 
 /*
- * The product navigation responds at once: rows, hover fills, chevrons, group disclosures and
+ * The sidebar responds at once: rows, hover fills, chevrons, group disclosures and
  * icons change without fades, slides or hover delays. !important in this earlier layer also
  * overrides Carbon's own side-nav transitions.
  */
-.product-navigation,
-.product-navigation *,
-.product-navigation *::before,
-.product-navigation *::after {
+.app-sidebar,
+.app-sidebar *,
+.app-sidebar *::before,
+.app-sidebar *::after {
   transition: none !important;
   animation: none !important;
 }

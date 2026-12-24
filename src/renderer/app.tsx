@@ -387,7 +387,11 @@ export function App({
     setError,
     orchestratorConfigured,
     enterApp,
-    showChat,
+    // The sidebar opens projects from any page, so an opened project's chat shows on Chats.
+    showChat: (key) => {
+      showChat(key);
+      selectPage("chat");
+    },
   });
   const { connectDatabase, openProjectFolder } = connection;
   const sessionCommands = (target: DesktopRun) =>
@@ -440,6 +444,13 @@ export function App({
   };
   const toggleNavigationPanel = () =>
     toggleDockedNavigation(sidebarHidden, setSidebarHidden, document);
+  // Custom Assistants live in the chat history, so asking for them shows a hidden sidebar.
+  const assistantsAsked =
+    !splash && (["custom-agents", "assistants"] as const).some((id) => shownPage(tabs) === id);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new ask shows it again.
+  useEffect(() => {
+    if (assistantsAsked && sidebarHidden) setSidebarHidden(false);
+  }, [assistantsAsked]);
   // Mission Control keeps its own chat history column, so the sidebar steps aside there.
   const sidebarShown = !splash && !sidebarHidden && tabs.active !== "mission-control";
   const commands: Command[] = withShortcutLabels(

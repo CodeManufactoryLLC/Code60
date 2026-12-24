@@ -55,15 +55,16 @@ type Baseline = Record<string, StepMetrics & { commits: number }>;
 
 /**
  * Destinations in journey order. `again` re-clicks the page that is already open; `hub` opens a
- * page from the System page that lists it; `header` opens one from its icon in the header.
+ * page from the Settings page that lists it; `header` opens one from its icon in the header, and
+ * `wordmark` opens Chats from the Code60 wordmark.
  */
 const journey = [
-  { step: "projects", tab: "Projects", panel: "panel-projects" },
+  { step: "projects", tab: "Projects", panel: "panel-projects", header: true },
   { step: "search", tab: "Search", panel: "panel-search", header: true },
   { step: "search-again", tab: "Search", panel: "panel-search", header: true },
   { step: "usage", tab: "Usage", panel: "panel-usage", hub: true },
-  { step: "chat", tab: "Chats", panel: "panel-chat" },
-  { step: "projects-return", tab: "Projects", panel: "panel-projects" },
+  { step: "chat", tab: "Code60", panel: "panel-chat", wordmark: true },
+  { step: "projects-return", tab: "Projects", panel: "panel-projects", header: true },
 ] as const;
 
 /**
@@ -295,7 +296,12 @@ async function seedHistory(repository: string) {
 
 function metrics(report: ReturnType<Probe["end"]>, after: string): StepMetrics {
   const hidden = Object.entries(report.renders)
-    .filter(([panel]) => panel !== "shell" && panel !== report.before && panel !== after)
+    // A page's own sections (Settings' `panel-settings-*`) belong to that page.
+    .filter(
+      ([panel]) =>
+        panel !== "shell" &&
+        ![report.before, after].some((page) => panel === page || panel.startsWith(`${page}-`)),
+    )
     .reduce((total, [, renders]) => total + renders, 0);
   return {
     transcriptReads: report.operations.filter((item) => item.action === "events").length,
@@ -371,22 +377,21 @@ test("browser: sidebar navigation stays within its performance baseline", async 
     const quiet = () => settled(page);
     await expect.poll(quiet, { timeout: NAVIGATION_SETTLE_BUDGET_MS }).toBe(true);
 
-    const navigation = page.getByRole("navigation", { name: "Product navigation" });
     const reports: StepReport[] = [];
     for (const destination of journey) {
-      // The overlay navigation closes after each destination, so reopen it outside the timed span.
+      // A page Settings lists opens from its list, reached outside the timed span.
       if ("hub" in destination) await openSystem(page);
       else await openNavigation(page);
       await expect.poll(quiet, { timeout: NAVIGATION_SETTLE_BUDGET_MS }).toBe(true);
       const tab =
         "hub" in destination
           ? page
-              .locator("#panel-system")
+              .locator("#panel-settings")
               .getByRole("button", { name: `Open ${destination.tab}`, exact: true })
           : "header" in destination
-            ? page.locator("#tab-search")
-            : navigation.getByRole("tab", { name: destination.tab, exact: true });
-      await begin(page, (await tab.getAttribute("id")) ?? "");
+            ? page.locator(destination.tab === "Search" ? "#tab-search" : "#tab-projects")
+            : page.getByRole("link", { name: destination.tab, exact: true });
+      await begin(page, (await tab.getAttribute("id")) ?? destination.step);
       await tab.click();
       await expect(page.locator(`#${destination.panel}`)).toBeVisible();
       await expect.poll(quiet, { timeout: NAVIGATION_SETTLE_BUDGET_MS }).toBe(true);

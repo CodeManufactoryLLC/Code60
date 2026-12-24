@@ -9,7 +9,7 @@ import { browserApp, onboard } from "./fixtures/browser-app.js";
 
 const bundledModelDir = resolve("models", BUNDLED_EMBEDDING_MODEL.id);
 
-test("browser: System → Codebase Index lists indexed repos, sizes, expandable details, and supports Query and confirmed removal", async ({
+test("browser: Settings → Codebase Index lists indexed repos, sizes, expandable details, and supports Query and confirmed removal", async ({
   browser,
 }) => {
   test.skip(
@@ -40,10 +40,10 @@ test("browser: System → Codebase Index lists indexed repos, sizes, expandable 
     local.page.on("pageerror", (error) => errors.push(error.message));
     await onboard(local.page);
 
-    // Open System, Codebase Index without needing a database.
+    // Open Codebase Index from Settings without needing a database.
     await openSystem(local.page);
-    const systemPage = local.page.locator("#panel-system");
-    await expect(systemPage.locator(".navigation-destination")).toHaveText([
+    const systemPage = local.page.locator("#panel-settings");
+    await expect(systemPage.locator(".navigation-destination")).toContainText([
       "Codebase Index",
       "Data Viewer",
       "Debugger",

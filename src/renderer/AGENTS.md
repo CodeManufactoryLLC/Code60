@@ -25,12 +25,7 @@ No comparison destination, preference or feature flag is introduced.
   storage scoped to the active database or the database-independent workspace.
   Preserve navigation handlers, availability checks and view ownership. Resume
   must never dispatch a prompt, start a job or accept pending work.
-- Keep exactly three top-level sidebar rows, in this order: Projects, Chats and System (`primaryItems`). Search and Settings open from their icons in the header, and the Inbox from View all in its Alerts. The sidebar has no groups, disclosures or child rows. System and Settings open hub pages that list their destinations alphanumerically (`hubPages`); a destination a hub lists selects System's row or marks the Settings icon. Custom Assistants live in the Chats history. Keep enabled
-  projects and conversations directly reachable. Home is the start page only before a database is connected; it has no sidebar row.
-  Retired page ids (Files, Custom Assistants, Assistants, Apps, Advanced, Experiments, Contributor Tools) and the retired Scheduled Jobs page keep resolving through `navigation.ts`; a saved page that no longer exists (Specs, Factory, Workflows) falls back to Chats; `page-redirects.test.ts` proves every id opens a rendered page.
-  Use one descriptive heading per destination. Keep install, login, verification,
-  retry and cancel controls at the relevant provider step. Preserve saved decorative
-  appearance values and honor the shared interface text size and system color theme.
+- There is no navigation column (`primaryItems` is Projects then Chats, for palette order). Projects, Search and Settings open from their icons in the header, and the Inbox from View all in its Alerts. The chat history is the left sidebar beside every page (`app-sidebar.tsx`; Chats still owns it and portals it there), open by default and closed only by the header panel button; below 42rem it lies over the page. Settings is the one hub (`hubPages`), listing its sections and the pages the retired System page listed, alphanumerically; a destination it lists marks the Settings icon, and the `system` id opens Settings. Custom Assistants live in the chat history. Home is the start page only before a database is connected.
 - Use upstream Carbon controls through the small native-prop adapters in `carbon/`.
   Keep specialist tree, Monaco, telemetry SVG and native transcript/scroll logic.
   Color inputs use the browser's accessible native chooser.
@@ -76,7 +71,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   recovery and cancel controls, refresh after actions, and preserve hidden-read,
   coalescing and stale-response guards. Browser close preserves approved work.
 
-- System → Memory is application-wide and database-independent. Persist its
+- Settings → Memory is application-wide and database-independent. Persist its
   controls through main, not local storage. Expose only the application-wide
   Memory On/Off switch, immediate-save retention selector and Manage memories
   navigation to the shared Data Viewer. No daily learning allowance, pipeline,
@@ -85,7 +80,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   switch’s accessible description; retain scope and retention descriptions for assistive technology.
   Show search repair only on an actual indexing failure.
 - The Memories browser pages main-owned records, filters by project/type/state
-  and is also available as a database-independent shared table under System →
+  and is also available as a database-independent shared table under Settings →
   Data Viewer → Memories, with the grid-nine icon. Keep its cursor pages bounded;
   keep store-wide selectors beside the title, apart from page-local table controls.
   Preserve filters and paging across navigation, defer hidden reads and reuse
@@ -437,7 +432,7 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
 
 - Display automatic worker prompts as labelled activity, never as user messages. Do not show a paused-updates banner or Resume updates control in Chat; sending a message resumes delivery. Label orchestrator-owned worker chats by ownership and show the current shared approval policy. MCP contract descriptions must distinguish read-only tools from tools that change worker state.
 
-- Group Events, Logs, Memories, Messages, Polling, Sessions and Worktrees beneath System → Data Viewer. Give each child the Phosphor grid-nine icon, retaining the database icon on Data Viewer. Keep table children alphabetized and Settings last in normal navigation, without a bottom spacer. Nest Appearance, Table defaults, Text, Polling, Updates and About as individual pages beneath Settings. Build Settings pages from `SettingsHeader` (the specific page name as the sole main title at the standard upper-left inset, optional tip, page-wide actions; no extra Settings heading) and bordered `SettingsCard` rows or `settings-group` field cards, so no row or field sits outside a card; use the shared `segmented` control for short exclusive choices. Settings pages have no explanatory paragraphs: keep explanations in non-interactive accessible descriptions beside the setting or heading, keep them as the control's accessible description, and drop text that only restates the controls. Under Settings → Advanced, put Experiments → Episodic Memory and the sibling Contributor Tools placeholder page. Remember disclosures, reveal external destinations, and support arrow-key navigation without changing the active page on collapse.
+- Group Events, Logs, Memories, Messages, Polling, Sessions and Worktrees beneath Settings → Data Viewer. Give each child the Phosphor grid-nine icon, retaining the database icon on Data Viewer. Keep table children alphabetized and Settings last in normal navigation, without a bottom spacer. Nest Appearance, Table defaults, Text, Polling, Updates and About as individual pages beneath Settings. Build Settings pages from `SettingsHeader` (the specific page name as the sole main title at the standard upper-left inset, optional tip, page-wide actions; no extra Settings heading) and bordered `SettingsCard` rows or `settings-group` field cards, so no row or field sits outside a card; use the shared `segmented` control for short exclusive choices. Settings pages have no explanatory paragraphs: keep explanations in non-interactive accessible descriptions beside the setting or heading, keep them as the control's accessible description, and drop text that only restates the controls. Under Settings → Advanced, put Experiments → Episodic Memory and the sibling Contributor Tools placeholder page. Remember disclosures, reveal external destinations, and support arrow-key navigation without changing the active page on collapse.
 - Logs is app-wide and available without a database. Reuse DataTable settings and
   saved filters, applying search/conditions to retained history through validated
   requests, not only the visible page. Use bounded cursors and stale-response
