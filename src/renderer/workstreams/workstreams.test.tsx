@@ -8,6 +8,7 @@ import type {
   WorkstreamSummary,
   WorkstreamTask,
 } from "../../bridge/index.js";
+import { workOwnerIconUrl } from "../handle-icon.js";
 import { CreateWorkstreamDialog } from "./create-workstream.js";
 import { type CardTab, WorkstreamCard } from "./workstream-card.js";
 import { fileItems } from "./workstream-files.js";
@@ -148,7 +149,7 @@ describe("the workstream list", () => {
     expect(names(cardTab(views[0] as WorkstreamView, "chats"))).toEqual(["Work Owner"]);
   });
 
-  it("displays origami handle icons and hover tooltips on workstream subagents only", () => {
+  it("displays origami handle icons on subagents and a flag on the Work Owner", () => {
     const owner = {
       id: "chat-1",
       state: "idle",
@@ -188,9 +189,12 @@ describe("the workstream list", () => {
     expect(row("Docs writer")).toContain('class="workstream-row-icon"');
     expect(html).not.toContain(">humble-dragonfly<");
 
-    // The Work Owner has neither.
+    // The Work Owner shows its flag in the same place, and no handle name on hover.
     expect(row("Work Owner")).not.toContain("data-tooltip");
-    expect(row("Work Owner")).not.toContain("<img");
+    expect(workOwnerIconUrl).toBeTruthy();
+    expect(row("Work Owner")).toContain('<img class="workstream-row-icon"');
+    // The flag's own drawing, not one of the handles.
+    expect(row("Work Owner")).toContain("4335");
   });
 
   it("finds a workstream by its name or by a task", () => {

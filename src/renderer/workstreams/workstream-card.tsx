@@ -14,7 +14,7 @@ import type { AgentHandle, WorkstreamPull, WorkstreamTaskFile } from "../../brid
 import { Button } from "../carbon/button.js";
 import { conversationId } from "../chats.js";
 import { ErrorNotice } from "../error-notice.js";
-import { handleIconUrl } from "../handle-icon.js";
+import { handleIconUrl, workOwnerIconUrl } from "../handle-icon.js";
 import { WorkspaceFiles } from "./workstream-files.js";
 import { Group } from "./workstream-group.js";
 import type { WorkstreamHandlers } from "./workstream-list.js";
@@ -88,6 +88,7 @@ function ChatRow({
   label,
   detail,
   handle,
+  iconUrl,
   selected,
   disabled,
   onOpen,
@@ -96,11 +97,13 @@ function ChatRow({
   detail: string | undefined;
   /** A subagent's handle: its icon before the name, and its own name on hover. */
   handle?: AgentHandle | undefined;
+  /** An icon before the name for a row without a handle. */
+  iconUrl?: string | undefined;
   selected: boolean;
   disabled?: boolean;
   onOpen(): void;
 }) {
-  const icon = handle && handleIconUrl(handle);
+  const icon = (handle && handleIconUrl(handle)) || iconUrl;
   return (
     <li>
       <button
@@ -381,6 +384,7 @@ export function WorkstreamCard({
           <Rows>
             <ChatRow
               label="Work Owner"
+              iconUrl={workOwnerIconUrl}
               detail={ownerView && STATE[ownerView.state]}
               selected={!!ownerView && isAgent(ownerView)}
               disabled={disabled}
