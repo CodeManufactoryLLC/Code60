@@ -10,9 +10,28 @@ const { css } = compile(
   },
 );
 
+/** The CSS without its forced-colors blocks, which keep the outlines high contrast needs. */
+const forced = (() => {
+  const blocks: string[] = [];
+  let rest = css;
+  for (;;) {
+    const start = rest.indexOf("@media (forced-colors: active)");
+    if (start < 0) break;
+    let depth = 0;
+    let end = rest.indexOf("{", start);
+    for (; end < rest.length; end++) {
+      if (rest[end] === "{") depth++;
+      if (rest[end] === "}" && --depth === 0) break;
+    }
+    blocks.push(rest.slice(start, end + 1));
+    rest = rest.slice(0, start) + rest.slice(end + 1);
+  }
+  return { blocks: blocks.join("\n"), rest };
+})();
+
 /** The declarations of every rule with a selector that ends with the given text. */
-const rule = (selectorEnd: string) => {
-  const found = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+const rule = (selectorEnd: string, source = css) => {
+  const found = [...source.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter(([, selector]) =>
       selector
         ?.trim()
@@ -45,4 +64,29 @@ it("fills the card's tabs as the header fills its icon buttons", () => {
   expect(css).toMatch(
     /forced-colors: active[\s\S]*cds--content-switcher--selected::after\s*\{\s*background: Highlight/,
   );
+});
+
+it("draws no borders inside a campaign card, except in high contrast", () => {
+  for (const inside of [
+    ".campaign-box",
+    ".campaign-add",
+    ".campaign-bar",
+    ".campaign-step",
+    ".campaign-assistant > div",
+    ".campaign-card-footer",
+  ])
+    expect(rule(inside, forced.rest), inside).not.toMatch(/border[\w-]*:\s*1px/);
+  // The bar keeps a track, so the steps still to do read against the card.
+  expect(rule(".campaign-bar", forced.rest)).toContain("background: var(--cds-layer-accent-01)");
+  expect(forced.blocks).toMatch(
+    /\.campaign-box, [^{]*\.campaign-assistant > div\)\s*\{\s*border: 1px solid CanvasText/,
+  );
+  expect(forced.blocks).toMatch(/\.campaign-add\s*\{\s*border: 1px dashed CanvasText/);
+  expect(forced.blocks).toMatch(/\.campaign-bar\s*\{\s*border-block-start: 1px solid CanvasText/);
+});
+
+it("centers an assistant's icon with its name on one row", () => {
+  const row = rule(".campaign-assistant > div", forced.rest);
+  expect(row).toContain("align-items: center");
+  expect(row).toMatch(/gap: /);
 });
