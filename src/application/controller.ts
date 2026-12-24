@@ -257,7 +257,7 @@ export class ApplicationHost {
       this.relay.attachBriefs(briefs),
     brief: async (...a: BriefArguments) => !this.closing && this.relay.briefRelay(...a),
   };
-  /** First-party plugins, such as workstreams, and their saved data. */
+  /** First-party plugins, such as campaigns, and their saved data. */
   readonly plugins: HostPlugins;
   /** Repeated external reads and file contexts. */
   readonly polling: HostPolling;
@@ -405,7 +405,7 @@ export class ApplicationHost {
   private createConversations(): ConversationCoordinator {
     const conversations: ConversationCoordinator = new ConversationCoordinator({
       openReview: (session, runId) => reviewNeedsWorker(this.reviews, session, runId),
-      heldUntil: ({ workstream }) => this.plugins.workstreams.heldUntil(workstream?.id),
+      heldUntil: ({ campaign }) => this.plugins.campaigns.heldUntil(campaign?.id),
       directory: () => this.workspace?.dir,
       view: (id) => this.runs.liveView(id),
       closing: () => this.closing,
@@ -735,8 +735,8 @@ export class ApplicationHost {
       now: () => this.deps.clock.now().toISOString(),
       changed: () => this.changed(),
     });
-    this.relay.attachWorkstreams({
-      workstreams: () => this.plugins.workstreams,
+    this.relay.attachCampaigns({
+      campaigns: () => this.plugins.campaigns,
       databaseEpoch: () => this.projectHost.databaseEpoch,
     });
     this.heartbeat = new HostHeartbeat({
@@ -954,7 +954,7 @@ export class ApplicationHost {
       liveView: (id) => this.runs.liveView(id),
       liveBatch: (id) => this.runs.liveBatch(id),
       agentMessages: () => this.chats.agentMessages,
-      workstreams: () => this.plugins.workstreams,
+      campaigns: () => this.plugins.campaigns,
       taskLoop: (store) => this.changes.taskLoop(store),
       mergedEvents: (workspace, runId, live) => this.runs.mergedEvents(workspace, runId, live),
       startBatch: (...a) => this.runs.startBatch(...a),
@@ -977,9 +977,9 @@ export class ApplicationHost {
         if (name === "code60_reply") return messages.reply(caller, parseCommsToolArgs(name, args));
         if (name === "code60_send")
           return messages.send(caller, "", parseCommsToolArgs(name, args));
-        if (caller.type !== "relay") throw new Error("Only Relay lists workstreams.");
+        if (caller.type !== "relay") throw new Error("Only Relay lists campaigns.");
         parseCommsToolArgs(name, args);
-        return messages.listWorkstreams();
+        return messages.listCampaigns();
       },
       call: async (name, args, { project, chat, owner: caller, signal }) => {
         const known = await knownAt(project);
@@ -1052,7 +1052,7 @@ export class ApplicationHost {
       reviewing: this.reviewing,
       knowledgeModel: this.knowledgeModel,
       chatTools: this.chatTools,
-      workstreams: () => this.plugins.workstreams,
+      campaigns: () => this.plugins.campaigns,
       schedules: this.schedules,
       changes: this.changes,
       closing: () => this.closing,
@@ -2068,9 +2068,9 @@ export class ApplicationHost {
   }
 
   /** Looks for new inbox files and pull request events that wake Work Owners (REQ-7.1). */
-  async checkWorkstreams(): Promise<void> {
+  async checkCampaigns(): Promise<void> {
     if (this.closing || !this.database) return;
-    await this.plugins.workstreams.check(this.projectHost.databaseEpoch);
+    await this.plugins.campaigns.check(this.projectHost.databaseEpoch);
   }
 
   async shutdown(force = false): Promise<void> {

@@ -30,7 +30,7 @@ tags:
 
 No. Code60 is a local orchestration application for coding agents. External Agent Providers supply the underlying models and coding agents.
 
-Code60 connects to those providers through Agent Client Protocol (ACP) and coordinates them using its Two-Layer Architecture. Code60 provides the browser interface, Code60 Gateway, separate Git worktrees, **Workstreams**, reviews, schedules, and Model Context Protocol (MCP) management.
+Code60 connects to those providers through Agent Client Protocol (ACP) and coordinates them using its Two-Layer Architecture. Code60 provides the browser interface, Code60 Gateway, separate Git worktrees, **Campaigns**, reviews, schedules, and Model Context Protocol (MCP) management.
 
 ## Requirements and Setup
 
@@ -94,7 +94,7 @@ Each GitHub pre-release attaches the app for macOS Apple Silicon, Windows (`x64`
 
 - **Unsigned:** The operating system warns before opening a package.
 - **Updates:** The app does not update itself yet. To update, install a newer package over the old one. Your data is kept.
-- **Background work:** Closing or refreshing the browser keeps active agents, **Workstreams**, and **Scheduled Jobs** running in the background.
+- **Background work:** Closing or refreshing the browser keeps active agents, **Campaigns**, and **Scheduled Jobs** running in the background.
 - **Notifications:** While the window is in the background or not open, the app shows system notifications for items that need a person. It also shows a Dock badge and tray entry. **Settings → Notifications** chooses the events and the detail they show.
 
 Desktop apps for macOS, Windows, and Linux are the planned way to install Code60. See [desktop packages](../../operations/distribution/desktop.md).

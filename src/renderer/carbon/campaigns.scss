@@ -1,0 +1,690 @@
+// Campaigns on the Chats page: the cards above the chat history, what the Work Owner asks, and
+// the task, file or pull request open over the chat.
+@use '@carbon/react/scss/motion' as motion;
+@use '@carbon/react/scss/spacing' as space;
+@use '@carbon/react/scss/type' as type;
+
+$card-radius: 5px;
+
+// A chevron turns with the content it opens.
+@mixin turn {
+  transition: transform motion.$duration-moderate-01 motion.motion(standard, productive);
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+@layer carbon-app {
+  .campaign-list {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-03;
+    padding: 0 space.$spacing-03 space.$spacing-05;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+
+    > .cds--btn {
+      align-self: flex-start;
+    }
+  }
+
+  .campaign-card {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    border-radius: $card-radius;
+    background: var(--cds-layer-01);
+    box-shadow: 0 0 2px 2px var(--cds-shadow);
+  }
+
+  // A highlight follows the card's corners. The card itself does not clip, as a tab's tooltip can
+  // reach past its edge.
+  .campaign-card-header {
+    display: flex;
+    align-items: center;
+    border-radius: $card-radius;
+    overflow: clip;
+
+    // The name and the chevron light up as one.
+    &:has(> .campaign-card-title:is(:hover, :focus-visible, :active):not(:disabled)) {
+      background: var(--cds-layer-hover-01);
+    }
+
+    &:has(> .campaign-card-title[aria-current='true']) {
+      background: var(--cds-layer-selected-01);
+    }
+  }
+
+  .carbon-app .campaign-card-header > .cds--btn svg {
+    @include turn;
+  }
+
+  .carbon-app .campaign-card-header > .cds--btn[aria-expanded='true'] svg {
+    transform: rotate(180deg);
+  }
+
+  // Every row, box and heading of a card is one plain button.
+  .carbon-app
+    :is(
+      .campaign-card-title,
+      .campaign-row,
+      .campaign-box,
+      .campaign-add,
+      .campaign-group-toggle
+    ) {
+    @include type.type-style('body-compact-01');
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-03;
+    inline-size: 100%;
+    min-inline-size: 0;
+    min-block-size: 2rem;
+    padding: space.$spacing-02 space.$spacing-04;
+    border: 0;
+    border-radius: 0;
+    margin: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--cds-text-primary);
+    text-align: start;
+
+    &:is(button):is(:hover, :focus-visible, :active):not(:disabled) {
+      background: var(--cds-layer-hover-01);
+      color: var(--cds-text-primary);
+    }
+
+    &:is(button)[aria-current='true'] {
+      background: var(--cds-layer-selected-01);
+    }
+
+    &:disabled {
+      color: var(--cds-text-disabled);
+      cursor: not-allowed;
+    }
+
+    > svg {
+      flex: none;
+    }
+  }
+
+  // A card's or a group's content slides open and closed. While it moves it is clipped; open, it is
+  // not, so that a tab's tooltip can reach over the edge.
+  .campaign-reveal {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows motion.$duration-moderate-01 motion.motion(standard, productive);
+
+    > div {
+      min-inline-size: 0;
+      min-block-size: 0;
+      overflow: hidden;
+      visibility: hidden;
+      transition: visibility motion.$duration-moderate-01;
+    }
+
+    &[data-open] {
+      grid-template-rows: 1fr;
+
+      > div {
+        overflow: visible;
+        visibility: visible;
+        transition:
+          visibility motion.$duration-moderate-01,
+          overflow 0s motion.$duration-moderate-01 allow-discrete;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      &,
+      > div,
+      &[data-open] > div {
+        transition: none;
+      }
+    }
+  }
+
+  .carbon-app .campaign-card-title {
+    @include type.type-style('heading-compact-01');
+    // Light, the thinnest weight of the interface font that Code60 ships.
+    font-weight: 300;
+    flex: 1;
+    min-block-size: 2.5rem;
+  }
+
+  // A long name is cut off with an ellipsis; its count or state never is.
+  .campaign-row-name {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .campaign-row-icon {
+    flex: none;
+  }
+
+  .campaign-row-detail {
+    @include type.type-style('helper-text-01');
+    flex: none;
+    color: var(--cds-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  // Five icons share the card's width.
+  .carbon-app .campaign-card {
+    .campaign-card-tabs.cds--content-switcher {
+      inline-size: auto;
+      margin: space.$spacing-01 space.$spacing-04 0;
+      border: 0;
+      border-radius: 0;
+      // Lets an icon's tooltip show below it.
+      overflow: visible;
+
+      > .cds--popover-container {
+        flex: 1;
+        min-inline-size: 0;
+        block-size: 100%;
+      }
+
+      .cds--tooltip-trigger__wrapper {
+        inline-size: 100%;
+        block-size: 100%;
+      }
+
+      .cds--content-switcher-btn {
+        justify-content: center;
+        inline-size: 100%;
+        min-inline-size: 0;
+        block-size: 100%;
+        min-block-size: 0;
+        // Only its fill marks a tab: no outline, no line between two, and square also while it has
+        // focus, when Carbon would round it.
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+
+        &::before {
+          display: none;
+        }
+
+        &::after,
+        &:focus::after,
+        &:focus:hover::after {
+          border: 0;
+          border-radius: 0;
+        }
+      }
+    }
+  }
+
+  // Workspace files by name, as code. The app's other file trees keep the interface font.
+  .carbon-app .campaign-card-panel .code60-tree .cds--tree-node__label__text {
+    @include type.type-style('code-01');
+    font-family: var(--mono);
+  }
+
+  .campaign-card-panel {
+    border-end-start-radius: $card-radius;
+    border-end-end-radius: $card-radius;
+    overflow: clip;
+    padding-block-start: space.$spacing-03;
+  }
+
+  .campaign-rows,
+  .campaign-boxes {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+
+  .campaign-boxes {
+    gap: space.$spacing-03;
+    padding: 0 space.$spacing-04 space.$spacing-04;
+  }
+
+  .carbon-app .campaign-box {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 0;
+    border: 1px solid var(--cds-border-strong-01);
+  }
+
+  .campaign-box-heading {
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-03;
+    min-inline-size: 0;
+    padding: space.$spacing-02 space.$spacing-03;
+
+    > svg {
+      flex: none;
+    }
+  }
+
+  .campaign-bar {
+    display: flex;
+    block-size: space.$spacing-03;
+    border-block-start: 1px solid var(--cds-border-strong-01);
+  }
+
+  .campaign-bar-fill {
+    background: var(--cds-support-success);
+  }
+
+  .campaign-step {
+    flex: 1;
+
+    & + & {
+      border-inline-start: 1px solid var(--cds-border-strong-01);
+    }
+
+    &[data-done] {
+      background: var(--cds-support-success);
+    }
+  }
+
+  // Hover names each segment; keyboard focus shows the words of the next step instead.
+  .campaign-step-next {
+    display: none;
+  }
+
+  .campaign-box:focus-visible .campaign-step-next {
+    @include type.type-style('helper-text-01');
+    display: block;
+    padding: 0 space.$spacing-03 space.$spacing-02;
+    overflow: hidden;
+    color: var(--cds-text-secondary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .carbon-app .campaign-add {
+    justify-content: center;
+    border: 1px dashed var(--cds-border-strong-01);
+  }
+
+  .campaign-assistant > div {
+    display: flex;
+    align-items: center;
+    padding-inline-start: space.$spacing-03;
+    border: 1px solid var(--cds-border-strong-01);
+  }
+
+  .carbon-app .campaign-group-toggle {
+    justify-content: space-between;
+    color: var(--cds-text-secondary);
+
+    > svg {
+      @include turn;
+    }
+
+    &[aria-expanded='true'] > svg {
+      transform: rotate(180deg);
+    }
+  }
+
+  // Quiet holds whole cards.
+  .campaign-list > .campaign-group > .campaign-reveal > div {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-03;
+
+    > .campaign-card:first-child {
+      margin-block-start: space.$spacing-03;
+    }
+  }
+
+  .campaign-card-footer {
+    display: flex;
+    justify-content: center;
+    padding: space.$spacing-02 space.$spacing-04;
+    border-block-start: 1px solid var(--cds-border-subtle-01);
+    margin-block-start: space.$spacing-03;
+
+    > .cds--form-item {
+      flex: none;
+    }
+  }
+
+  .campaign-card-empty {
+    @include type.type-style('body-compact-01');
+    padding: space.$spacing-02 space.$spacing-04 space.$spacing-04;
+    margin: 0;
+    color: var(--cds-text-secondary);
+  }
+
+  @media (forced-colors: active) {
+    // Shadows are not drawn here, so the card needs an edge.
+    .campaign-card {
+      border: 1px solid CanvasText;
+    }
+
+    .campaign-card-tabs .cds--content-switcher--selected::after {
+      background: Highlight;
+      forced-color-adjust: none;
+    }
+
+    .campaign-bar-fill,
+    .campaign-step[data-done] {
+      background: Highlight;
+      forced-color-adjust: none;
+    }
+  }
+
+  // One line above the Work Owner's chat, beside the button that opens the files panel.
+  .carbon-app .campaign-heading .content-page-heading {
+    min-block-size: 3rem;
+    padding: space.$spacing-03 3.5rem space.$spacing-03 space.$spacing-05;
+    margin: 0;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+
+    .content-page-title {
+      @include type.type-style('heading-02');
+    }
+  }
+
+  // Reads as part of the heading, above the chat that scrolls.
+  .campaign-brief {
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+
+    .cds--accordion__item {
+      border: 0;
+    }
+
+    .cds--accordion__content {
+      max-inline-size: 48rem;
+      padding-inline-end: space.$spacing-05;
+    }
+  }
+
+  .campaign-brief-writing {
+    @include type.type-style('body-compact-01');
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-03;
+    padding: space.$spacing-03 space.$spacing-05;
+    margin: 0;
+    color: var(--cds-text-secondary);
+  }
+
+  .campaign-create,
+  .campaign-task {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-06;
+  }
+
+  .campaign-question {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: space.$spacing-04;
+    padding: space.$spacing-05;
+    background: var(--cds-layer-01);
+    border-inline-start: 3px solid var(--cds-border-interactive);
+
+    & + & {
+      margin-block-start: space.$spacing-05;
+    }
+
+    > .cds--form-item {
+      inline-size: 100%;
+    }
+  }
+
+  .campaign-question-text {
+    @include type.type-style('body-01');
+    margin: 0;
+    white-space: pre-wrap;
+  }
+
+  .campaign-commit,
+  .campaign-facts dt {
+    @include type.type-style('label-01');
+    margin: 0;
+    color: var(--cds-text-secondary);
+  }
+
+  .campaign-facts {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-04;
+    margin: 0;
+
+    dd {
+      @include type.type-style('body-compact-01');
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .campaign-question-file {
+    inline-size: 100%;
+    padding: space.$spacing-05;
+    background: var(--cds-background);
+  }
+
+  .campaign-question-actions,
+  .campaign-document-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: space.$spacing-03;
+  }
+
+  .campaign-task-steps {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: space.$spacing-03;
+    padding: 0;
+    border: 0;
+
+    legend {
+      @include type.type-style('label-01');
+      margin-block-end: space.$spacing-03;
+      color: var(--cds-text-secondary);
+    }
+  }
+
+  .campaign-task-step {
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-02;
+    inline-size: 100%;
+
+    > .cds--checkbox-wrapper {
+      flex: none;
+      margin: space.$spacing-03 0 0;
+    }
+
+    > .cds--text-input-wrapper {
+      flex: 1;
+    }
+  }
+
+  .campaign-task-links {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+
+    h3 {
+      @include type.type-style('label-01');
+      color: var(--cds-text-secondary);
+    }
+  }
+
+  // A task, Workspace file or pull request fills the work area under the tab strip, at a reading width.
+  .campaign-document {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: space.$spacing-05;
+    min-block-size: 0;
+    padding: space.$spacing-05;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+
+    > * {
+      inline-size: 100%;
+      max-inline-size: 56rem;
+      margin-inline: auto;
+    }
+
+    > h2 {
+      @include type.type-style('heading-03');
+      margin-block: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .campaign-file-text {
+    @include type.type-style('code-01');
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+// Campaign Home: what a campaign holds, in the chat's place when its row is chosen.
+@layer carbon-app {
+  // The repository reads as the second line of the heading, so the rule moves below it.
+  .carbon-app .campaign-heading:has(+ .campaign-home-repository) .content-page-heading {
+    border-block-end: 0;
+  }
+
+  .campaign-home-repository {
+    @include type.type-style('body-compact-01');
+    padding: 0 space.$spacing-05 space.$spacing-04;
+    margin: 0;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+    color: var(--cds-text-secondary);
+    overflow-wrap: anywhere;
+  }
+
+  .campaign-home {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: space.$spacing-07;
+    min-block-size: 0;
+    padding: space.$spacing-06 space.$spacing-05 space.$spacing-07;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+
+  // Two columns while both fit, one below that; no column grows past a readable width.
+  .campaign-home-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    gap: space.$spacing-07 space.$spacing-09;
+    max-inline-size: 64rem;
+  }
+
+  .campaign-home-column {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-07;
+    min-inline-size: 0;
+  }
+
+  .campaign-home-section {
+    min-inline-size: 0;
+    max-inline-size: 64rem;
+
+    > h3 {
+      @include type.type-style('heading-compact-02');
+      padding-block-end: space.$spacing-03;
+      margin: 0 0 space.$spacing-03;
+      border-block-end: 1px solid var(--cds-border-strong-01);
+    }
+
+    .cds--accordion__item:first-child {
+      border-block-start: 0;
+    }
+
+    .cds--accordion__content {
+      padding-inline: space.$spacing-05 0;
+    }
+  }
+
+  .campaign-home-rows {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+
+  .campaign-home-row {
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-04;
+    min-inline-size: 0;
+  }
+
+  // A long name is cut off with an ellipsis; its button's title holds all of it.
+  .campaign-home-row > .cds--btn,
+  .campaign-home-task > .cds--btn {
+    display: block;
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .campaign-home-detail {
+    @include type.type-style('helper-text-01');
+    flex: none;
+    color: var(--cds-text-secondary);
+  }
+
+  .campaign-home-task {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-inline-size: 0;
+    padding-block-end: space.$spacing-04;
+
+    .cds--progress-bar {
+      inline-size: 100%;
+    }
+
+    .cds--progress-bar__bar {
+      background-color: var(--cds-support-success);
+    }
+  }
+
+  .campaign-home-empty {
+    @include type.type-style('body-compact-01');
+    padding-block: space.$spacing-03;
+    margin: 0;
+    color: var(--cds-text-secondary);
+  }
+
+  .campaign-home-stats {
+    display: grid;
+    grid-template-columns: max-content max-content;
+    gap: space.$spacing-03 space.$spacing-06;
+    margin: 0;
+
+    > div {
+      display: contents;
+    }
+
+    dt,
+    dd {
+      @include type.type-style('body-compact-01');
+      margin: 0;
+    }
+
+    dd {
+      font-variant-numeric: tabular-nums;
+    }
+  }
+}

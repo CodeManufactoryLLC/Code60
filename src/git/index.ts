@@ -99,7 +99,7 @@ export interface Git {
    */
   commitWorktree?(worktree: string, branch: string, message: string): Promise<string>;
   /**
-   * A workstream's push: sends `commit`, which must be the tip of the local branch `branch`, to the
+   * A campaign's push: sends `commit`, which must be the tip of the local branch `branch`, to the
    * branch `target` of the GitHub repository `to`. Both are `code60/*` branches Code60 made; never
    * a deletion or a tag. `force` replaces the target's history. Git signs in with the GitHub App
    * sign-in's token and never prompts.
@@ -114,7 +114,7 @@ export interface Git {
     force?: boolean,
   ): Promise<void>;
   /**
-   * A workstream's fetch: reads the tip of the branch `base` of the GitHub repository
+   * A campaign's fetch: reads the tip of the branch `base` of the GitHub repository
    * `to` into the project's own objects and returns that commit. It signs in as the push does,
    * from an empty repository of its own, and changes no branch and no working tree.
    */
@@ -167,7 +167,7 @@ interface BaseMerge {
   conflicts: string[];
 }
 
-/** A branch a workstream may fetch: a plain branch name, never an option or another kind of ref. */
+/** A branch a campaign may fetch: a plain branch name, never an option or another kind of ref. */
 const BASE_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
 /** The first line of a base merge that was committed with conflicts; its body lists the files. */
 const CONFLICT_SUBJECT = "Merge the base branch, with conflicts left to resolve";
@@ -296,9 +296,9 @@ async function ownIdentity(worktree: string): Promise<Record<string, string>> {
   if ((await configured("user.name")) && (await configured("user.email"))) return {};
   return {
     GIT_AUTHOR_NAME: "Code60",
-    GIT_AUTHOR_EMAIL: "workstream@code60.invalid",
+    GIT_AUTHOR_EMAIL: "campaign@code60.invalid",
     GIT_COMMITTER_NAME: "Code60",
-    GIT_COMMITTER_EMAIL: "workstream@code60.invalid",
+    GIT_COMMITTER_EMAIL: "campaign@code60.invalid",
   };
 }
 

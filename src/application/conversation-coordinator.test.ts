@@ -540,7 +540,7 @@ describe.skipIf(!sqliteAvailable())("project chat mail", () => {
 
   it("posts a Work Owner's worker results to its own chat", () => {
     const h = harness();
-    h.session.workstream = { id: randomUUID() };
+    h.session.campaign = { id: randomUUID() };
     h.end();
     expect(posts(h.mail, h.session).map((post) => post.to)).toEqual(["chat:chat"]);
     h.coordinator.stop();

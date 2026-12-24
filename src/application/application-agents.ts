@@ -14,7 +14,7 @@ import {
 } from "../bridge/index.js";
 import type { SessionResourceFactory } from "../core/index.js";
 import { code60Paths, diagnosticMessage } from "../platform/index.js";
-import { AssistantWorkstream, type AssistantWorkstreamPorts } from "./assistant-workstream.js";
+import { AssistantCampaign, type AssistantCampaignPorts } from "./assistant-campaign.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
 import type { ScheduleHub } from "./conversation-schedules.js";
 import { CustomAgentStore } from "./custom-agent-store.js";
@@ -22,7 +22,7 @@ import { relayMail } from "./mail/relay-mail.js";
 import type { MailRecord } from "./mailbox-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import type { ModelDefaults } from "./model-defaults.js";
-import type { WorkstreamAssistants } from "./plugins/index.js";
+import type { CampaignAssistants } from "./plugins/index.js";
 import {
   type RelayBriefPort,
   RelayBriefs,
@@ -64,8 +64,8 @@ export class ApplicationAgents {
   private incidents: Parameters<RelayService["attachIncidents"]>[0] | undefined;
   private projectTools: Parameters<RelayService["attachProjectTools"]>[0] | undefined;
   private mailHooks: AgentMailHooks | undefined;
-  private workstreams: AssistantWorkstreamPorts | undefined;
-  /** The conversation ids of workstream assistants that are not open, for their agent time. */
+  private campaigns: AssistantCampaignPorts | undefined;
+  /** The conversation ids of campaign assistants that are not open, for their agent time. */
   private readonly saved = new Map<string, string>();
   private closing = false;
   private providerTransition = false;
@@ -98,7 +98,7 @@ export class ApplicationAgents {
         if (owner.kind === "assistant") void this.wake(owner.id);
       };
       scheduleHub.news = async (owner, scheduleId) =>
-        owner.kind === "assistant" ? this.workstreamOf(owner.id)?.news(scheduleId) : undefined;
+        owner.kind === "assistant" ? this.campaignOf(owner.id)?.news(scheduleId) : undefined;
     }
     this.relay = new RelayService(
       deps,
@@ -120,34 +120,34 @@ export class ApplicationAgents {
     this.selected = this.relay;
     this.wireMail(this.relay, "relay");
   }
-  /** The workstream an assistant belongs to, for Code60's own calls about it. */
-  private workstreamOf(id: string): AssistantWorkstream | undefined {
-    const workstream = this.store?.list().find((agent) => agent.id === id)?.workstream;
-    return workstream && this.workstreams
-      ? new AssistantWorkstream(this.workstreams, workstream, id)
+  /** The campaign an assistant belongs to, for Code60's own calls about it. */
+  private campaignOf(id: string): AssistantCampaign | undefined {
+    const campaign = this.store?.list().find((agent) => agent.id === id)?.campaign;
+    return campaign && this.campaigns
+      ? new AssistantCampaign(this.campaigns, campaign, id)
       : undefined;
   }
 
-  /** The person closed it, or its workstream is archived or in a database not connected now. */
-  private usable(agent: Pick<CustomAgent, "id" | "archived" | "workstream">): boolean {
-    return !agent.archived && (!agent.workstream || !!this.workstreamOf(agent.id)?.current());
+  /** The person closed it, or its campaign is archived or in a database not connected now. */
+  private usable(agent: Pick<CustomAgent, "id" | "archived" | "campaign">): boolean {
+    return !agent.archived && (!agent.campaign || !!this.campaignOf(agent.id)?.current());
   }
 
-  /** Connects the assistants that belong to workstreams with them. */
-  attachWorkstreams(ports: AssistantWorkstreamPorts): void {
-    this.workstreams = ports;
-    ports.workstreams().attachAssistants(this.assistants);
+  /** Connects the assistants that belong to campaigns with them. */
+  attachCampaigns(ports: AssistantCampaignPorts): void {
+    this.campaigns = ports;
+    ports.campaigns().attachAssistants(this.assistants);
   }
 
-  /** What a workstream asks of its assistants. */
-  private readonly assistants: WorkstreamAssistants = {
-    list: (workstream) =>
-      this.members(workstream)
+  /** What a campaign asks of its assistants. */
+  private readonly assistants: CampaignAssistants = {
+    list: (campaign) =>
+      this.members(campaign)
         .filter((agent) => !agent.archived)
         .map(({ id, name }) => ({ id, name })),
-    turns: (workstream) => {
+    turns: (campaign) => {
       // Archived ones count too: their turns were part of the day.
-      const members = this.members(workstream);
+      const members = this.members(campaign);
       return {
         conversationIds: members.flatMap(
           ({ id }) => this.agents.get(id)?.conversationId ?? this.saved.get(id) ?? [],
@@ -155,25 +155,25 @@ export class ApplicationAgents {
         running: members.flatMap(({ id }) => this.agents.get(id)?.runningTurns() ?? []),
       };
     },
-    limitsChanged: (workstream) => {
-      for (const { id } of this.members(workstream)) this.agents.get(id)?.limitsChanged();
+    limitsChanged: (campaign) => {
+      for (const { id } of this.members(campaign)) this.agents.get(id)?.limitsChanged();
     },
-    archived: (workstream) => {
+    archived: (campaign) => {
       const closed = this.tail.then(async () => {
         const stopped = await Promise.allSettled(
-          this.members(workstream).map(({ id }) => this.retire(id)),
+          this.members(campaign).map(({ id }) => this.retire(id)),
         );
         this.notify();
         if (stopped.some((result) => result.status === "rejected"))
-          throw new Error("The workstream is archived, but an assistant could not be stopped.");
+          throw new Error("The campaign is archived, but an assistant could not be stopped.");
       });
       this.tail = closed.catch(() => {});
       return closed;
     },
   };
 
-  private members(workstream: string) {
-    return this.summaries().filter((agent) => agent.workstream === workstream);
+  private members(campaign: string) {
+    return this.summaries().filter((agent) => agent.campaign === campaign);
   }
 
   /** Closes an assistant's conversation with its workers; its history and schedules stay. */
@@ -206,7 +206,7 @@ export class ApplicationAgents {
       this.codebaseSessionResources,
       this.scheduleHub,
       this.briefs,
-      this.workstreamOf(definition.id),
+      this.campaignOf(definition.id),
       this.assignHandle,
     );
     if (this.knowledge) runtime.attachKnowledge(this.knowledge);
@@ -273,8 +273,7 @@ export class ApplicationAgents {
       await this.load();
       const agent = await this.store?.get(id);
       if (agent?.archived !== false) return "gone";
-      if (!this.usable(agent))
-        return { unreachable: "Its workstream is archived or not available" };
+      if (!this.usable(agent)) return { unreachable: "Its campaign is archived or not available" };
     } catch {
       return this.store ? "gone" : { unreachable: "Custom Assistants could not be read" };
     }
@@ -338,8 +337,8 @@ export class ApplicationAgents {
   private load() {
     this.opening ??= CustomAgentStore.open(code60Paths(this.env).customAgents)
       .then(async (store) => {
-        for (const { id, workstream } of store.list())
-          if (workstream) {
+        for (const { id, campaign } of store.list())
+          if (campaign) {
             const saved = await savedConversationId(join(store.root, id));
             if (saved) this.saved.set(id, saved);
           }
@@ -473,8 +472,8 @@ export class ApplicationAgents {
         agent = await store.get(request.id);
         break;
       case "create":
-        if (request.workstream && !this.workstreamOpen(request.workstream))
-          throw new Error("This workstream is archived or not available.");
+        if (request.campaign && !this.campaignOpen(request.campaign))
+          throw new Error("This campaign is archived or not available.");
         // Asked first, so that no assistant is left without the goal it was made for.
         if (request.goal) await this.scheduleHub?.list();
         agent = await store.save(request);
@@ -520,7 +519,7 @@ export class ApplicationAgents {
         if (epoch !== this.epoch) throw new Error("Agent opening was cancelled");
         if (definition.archived) throw new Error("Restore this agent before opening it.");
         if (!this.usable(definition))
-          throw new Error("Reopen this assistant's workstream before opening it.");
+          throw new Error("Reopen this assistant's campaign before opening it.");
         let runtime = this.agents.get(request.id);
         if (!runtime) {
           runtime = this.assistantRuntime(definition, store.root);
@@ -553,8 +552,8 @@ export class ApplicationAgents {
     };
   }
 
-  private workstreamOpen(id: string): boolean {
-    return !!this.workstreams && !!new AssistantWorkstream(this.workstreams, id, "").current();
+  private campaignOpen(id: string): boolean {
+    return !!this.campaigns && !!new AssistantCampaign(this.campaigns, id, "").current();
   }
 
   /** The goal and check-ins the person gave a new assistant. Gives back what went wrong. */

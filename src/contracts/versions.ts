@@ -216,10 +216,10 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     public: true,
     sources: [
       source("src/application/plugins/store.ts", ":schema`"),
-      source("src/application/plugins/workstreams/store.ts", "WORKSTREAMS_MIGRATIONS"),
+      source("src/application/plugins/campaigns/store.ts", "CAMPAIGNS_MIGRATIONS"),
     ],
     mismatch:
-      "Newer plugin data is refused; older data is migrated by the plugin's ordered scripts. The tables of the removed specs, tasks and Factory plugins stay in the database, unread.",
+      "Newer plugin data is refused; older data is migrated by the plugin's ordered scripts. The tables of the removed specs, tasks and Factory plugins stay in the database, unread. Those of workstreams, the unreleased name of campaigns, are renamed together with their folders.",
   },
   {
     id: "run-records",
@@ -343,9 +343,9 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     kind: "store",
     scheme: "format",
     public: false,
-    sources: [source("src/application/custom-agent-store.ts", "FORMATS = [1, 2]")],
+    sources: [source("src/application/custom-agent-store.ts", "FORMATS = [1, 2, 3]")],
     mismatch:
-      "Format 1 is read as it is; format 2, written once an assistant belongs to a workstream, adds it. A newer format is refused and left unchanged.",
+      "Format 1 is read as it is; format 3, written once an assistant belongs to a campaign, adds it. Format 2, never released, called a campaign a workstream and is read as format 3. A newer format is refused and left unchanged.",
   },
   {
     id: "mcp-configuration",
@@ -623,14 +623,14 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     gap: "Layout is unversioned (VER-7.1.1).",
   },
   {
-    id: "workstream-folders",
-    label: "Workstream folders and task files (.code60_workspace/Workstreams)",
+    id: "campaign-folders",
+    label: "Campaign folders and task files (.code60_workspace/Campaigns)",
     kind: "footprint",
     scheme: "format",
     public: true,
     sources: [
-      source("src/contracts/plugins/workstreams.ts", "WORKSTREAM_TASK_FORMAT"),
-      source("src/application/plugins/workstreams/files.ts", '"Workstreams"'),
+      source("src/contracts/plugins/campaigns.ts", "CAMPAIGN_TASK_FORMAT"),
+      source("src/application/plugins/campaigns/files.ts", '"Campaigns"'),
     ],
     mismatch:
       "A task written in a newer format is listed as unreadable and left unchanged. Unknown fields in a task are kept.",

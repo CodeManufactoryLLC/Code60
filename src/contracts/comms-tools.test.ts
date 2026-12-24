@@ -13,19 +13,19 @@ import { isProjectTool, MCP_TOOL_DEFINITIONS, mcpToolsForRole } from "./mcp-tool
 import { findPromptCatalogEntry } from "./prompt-catalog.js";
 import { TOOL_KIND_PROMPTS } from "./tool-text.js";
 
-const workstreamId = "3f2b8c1e-5a4d-4e6f-8a9b-0c1d2e3f4a5b";
+const campaignId = "3f2b8c1e-5a4d-4e6f-8a9b-0c1d2e3f4a5b";
 const messageId = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
-const send = { address: `workstream:${workstreamId}`, kind: "request", text: "Revise the design." };
+const send = { address: `campaign:${campaignId}`, kind: "request", text: "Revise the design." };
 const roles = ["relay", "assistant", "project"] as const;
 
 describe("the messaging tools (REQ-1.1, REQ-1.2)", () => {
-  it("are code60_send, code60_reply and the read-only code60_list_workstreams, of kind comms", () => {
+  it("are code60_send, code60_reply and the read-only code60_list_campaigns, of kind comms", () => {
     expect(MCP_COMMS_TOOL_DEFINITIONS.map((tool) => tool.name)).toEqual([...COMMS_TOOLS]);
-    expect(COMMS_TOOLS).toEqual(["code60_send", "code60_reply", "code60_list_workstreams"]);
+    expect(COMMS_TOOLS).toEqual(["code60_send", "code60_reply", "code60_list_campaigns"]);
     for (const tool of MCP_COMMS_TOOL_DEFINITIONS) {
       expect(tool).toMatchObject({
         kind: "comms",
-        readOnly: tool.name === "code60_list_workstreams",
+        readOnly: tool.name === "code60_list_campaigns",
         destructive: false,
       });
       expect(tool.inputSchema.additionalProperties).toBe(false);
@@ -50,8 +50,8 @@ describe("the messaging tools (REQ-1.1, REQ-1.2)", () => {
     expect(replyTool?.inputSchema.properties.text?.maxLength).toBe(COMMS_LIMITS.message);
     expect(listTool?.inputSchema.properties).toEqual({});
     expect(listTool?.inputSchema.required).toEqual([]);
-    expect(parseCommsToolArgs("code60_list_workstreams", {})).toEqual({});
-    expect(() => parseCommsToolArgs("code60_list_workstreams", { archived: true })).toThrow(
+    expect(parseCommsToolArgs("code60_list_campaigns", {})).toEqual({});
+    expect(() => parseCommsToolArgs("code60_list_campaigns", { archived: true })).toThrow(
       "Unrecognized key",
     );
   });
@@ -80,24 +80,22 @@ describe("who is offered the messaging tools (REQ-1.1, REQ-1.2, REQ-3.6)", () =>
     for (const name of COMMS_TOOLS) expect(isProjectTool(name)).toBe(false);
   });
 
-  it("leaves Relay alone the list of workstreams, which points to code60_send (REQ-6.2)", () => {
+  it("leaves Relay alone the list of campaigns, which points to code60_send (REQ-6.2)", () => {
     expect(MCP_TOOL_DEFINITIONS.map((tool) => tool.name).filter(isRelayOnlyTool)).toEqual([
-      "code60_list_workstreams",
+      "code60_list_campaigns",
     ]);
-    const list = mcpToolsForRole("relay").find((tool) => tool.name === "code60_list_workstreams");
+    const list = mcpToolsForRole("relay").find((tool) => tool.name === "code60_list_campaigns");
     expect(list?.description).toContain("each one's address for code60_send");
     expect(list?.description).toContain("that have no reply yet");
     for (const role of ["assistant", "project"] as const)
-      expect(mcpToolsForRole(role).map((tool) => tool.name)).not.toContain(
-        "code60_list_workstreams",
-      );
+      expect(mcpToolsForRole(role).map((tool) => tool.name)).not.toContain("code60_list_campaigns");
   });
 });
 
 describe("arguments (REQ-1.4)", () => {
   it("accepts a send, parsing its address and trimming its text", () => {
     expect(parseCommsToolArgs("code60_send", { ...send, text: "  Revise the design.\n" })).toEqual({
-      address: { type: "workstream", id: workstreamId },
+      address: { type: "campaign", id: campaignId },
       kind: "request",
       text: "Revise the design.",
     });
@@ -135,8 +133,8 @@ describe("arguments (REQ-1.4)", () => {
       'at address: Unknown address "chat:1"',
     ],
     [
-      "a workstream address without a workstream id",
-      { ...send, address: "workstream:7" },
+      "a campaign address without a campaign id",
+      { ...send, address: "campaign:7" },
       "at address: Unknown address",
     ],
     [
@@ -158,7 +156,7 @@ describe("arguments (REQ-1.4)", () => {
     ["an empty text", { ...send, text: "" }, "at text: The text is empty"],
     ["a text of spaces only", { ...send, text: " \n\t " }, "at text: The text is empty"],
     ["a text that is not text", { ...send, text: 5 }, "at text: Give the text as text"],
-    ["an argument the tool does not take", { ...send, workstreamId }, "Unrecognized key"],
+    ["an argument the tool does not take", { ...send, campaignId }, "Unrecognized key"],
     ["no arguments", undefined, "at address"],
   ])("refuses a send with %s", (_what, args, message) => {
     expect(() => parseCommsToolArgs("code60_send", args)).toThrow(message);
@@ -217,7 +215,7 @@ describe("the catalog text", () => {
   it("tells the model the address forms, the kinds and that a reply names its message", () => {
     const text = renderCommsToolText();
     expect(text).toContain("relay");
-    expect(text).toContain("workstream:<id>");
+    expect(text).toContain("campaign:<id>");
     expect(text).toContain("message id");
     expect(text).not.toMatch(/—|--/);
   });

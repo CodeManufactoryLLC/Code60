@@ -64,9 +64,9 @@ export const savedChatSchema = z
     integration: chatIntegrationSchema.optional(),
     spec: legacy,
     workflow: legacy,
-    /** The Work Owner of the workstream `id`. */
-    workstream: z.strictObject({ id: z.string().uuid() }).optional(),
-    /** Randomly generated origami handle for project chats; absent in older records or workstreams. */
+    /** The Work Owner of the campaign `id`. */
+    campaign: z.strictObject({ id: z.string().uuid() }).optional(),
+    /** Randomly generated origami handle for project chats; absent in older records or campaigns. */
     handle: agentHandleSchema.optional(),
     /** Direct messages to subagents that the Work Owner has not heard of yet. */
     directNotes: z
@@ -87,3 +87,14 @@ export const savedChatSchema = z
     "Unexpected saved chat format",
   );
 export type SavedChat = z.infer<typeof savedChatSchema>;
+
+/**
+ * A saved record with its campaign under today's key. Before their first release campaigns were
+ * called workstreams. Their ids stay the same, so the chat or assistant belongs to the campaign its
+ * workstream became.
+ */
+export function withCampaignKey(saved: unknown): unknown {
+  if (typeof saved !== "object" || saved === null || !("workstream" in saved)) return saved;
+  const { workstream, ...rest } = saved;
+  return { campaign: workstream, ...rest };
+}

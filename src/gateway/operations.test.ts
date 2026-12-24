@@ -90,7 +90,7 @@ describe("application operation handlers", () => {
     await all["memory-detail"]?.({ id: "m1" }, context);
     await all["command-delete"]?.({ request: { id: "c1" }, databaseEpoch: 4 }, context);
     const project = { projectId: randomUUID(), databaseEpoch: 4 };
-    const call = { plugin: "workstreams", method: "list", input: project } as const;
+    const call = { plugin: "campaigns", method: "list", input: project } as const;
     await all["plugin-call"]?.(call, context);
     expect(calls).toEqual(
       expect.arrayContaining([

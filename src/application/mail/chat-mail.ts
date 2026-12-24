@@ -20,7 +20,7 @@ import { type ActiveTemplate, mailSender } from "./senders.js";
  * (REQ-2.1 to REQ-3.2). Mail other conversations sent goes as the mailbox's own batch.
  *
  * Order after the person's queued messages: a brief they asked for, review feedback, messages from
- * other agents and workstream events, mail from other conversations, worker results (together, by
+ * other agents and campaign events, mail from other conversations, worker results (together, by
  * originating task), then schedule runs.
  */
 
@@ -44,8 +44,8 @@ const OTHER_MAIL_RANK = 55;
 const PREFIXES: readonly [string, MailRouteId][] = [
   ["schedule:", "schedule.run"],
   ["feedback:", "review.feedback"],
-  ["workstream:", "workstream.event"],
-  [BRIEF_MAIL, "workstream.brief"],
+  ["campaign:", "campaign.event"],
+  [BRIEF_MAIL, "campaign.brief"],
 ];
 
 /**
@@ -76,8 +76,8 @@ const rankOf = (mail: ChatMail | undefined, to: OwnerAddress): number =>
     ? (mailReceiver(mail.route, parseOwner(to).kind)?.rank ?? Number.MAX_SAFE_INTEGER)
     : OTHER_MAIL_RANK;
 
-/** Mail that tells what happened and asks for nothing: worker results, workstream events, others' mail. */
-const REPORTS: readonly MailRouteId[] = ["worker.updates", "worker.stall", "workstream.event"];
+/** Mail that tells what happened and asks for nothing: worker results, campaign events, others' mail. */
+const REPORTS: readonly MailRouteId[] = ["worker.updates", "worker.stall", "campaign.event"];
 const reports = (mail: ChatMail | undefined): boolean => !mail || REPORTS.includes(mail.route);
 
 /**
@@ -150,7 +150,7 @@ export function chatTurn(
   if (!head || mails.some((mail) => !mail)) return undefined;
   // Mail a turn may already have carried before a restart goes as the mailbox's batch, which
   // marks it as a possible repeat. A brief only reads, so it is simply written again.
-  if (head.route !== "workstream.brief" && rows.some((row) => row.repeat)) return undefined;
+  if (head.route !== "campaign.brief" && rows.some((row) => row.repeat)) return undefined;
   const group: MailGroup = MAIL_ROUTES[head.route].group;
   if (group.mode === "alone" && rows.length !== 1) return undefined;
   if (

@@ -32,7 +32,7 @@ tags:
 Ask for a plan, or start the message with `$plan`. The agent reads what it needs, replies with the plan, and waits until you agree. Until then it changes nothing and starts no work that changes files.
 
 - **Agree or change it:** Answer in the chat. There is no button to press, and Code60 keeps no separate plan document.
-- **Larger work:** For work that lasts days or needs several pull requests, create a workstream. See [What is a workstream?](workstreams.md#what-is-a-workstream)
+- **Larger work:** For work that lasts days or needs several pull requests, create a campaign. See [What is a campaign?](campaigns.md#what-is-a-campaign)
 
 ### Does `$plan` use my Agent Provider's planning feature?
 

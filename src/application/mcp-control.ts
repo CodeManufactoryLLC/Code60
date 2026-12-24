@@ -92,7 +92,7 @@ const controlSchemas = {
       .optional(),
     turnTimeout: z.string().min(1).max(64).optional(),
     exploratory: z.boolean().optional(),
-    workstreamTask: name.optional(),
+    campaignTask: name.optional(),
   }),
   code60_list_agents: z.strictObject({}),
   code60_read_agent: z.strictObject({
@@ -119,7 +119,7 @@ const controlSchemas = {
 export type ControlArgs<T extends McpControlTool> = z.output<(typeof controlSchemas)[T]>;
 
 const relayDispatchSchema = controlSchemas.code60_dispatch_agent
-  .omit({ reviewId: true, workstreamTask: true })
+  .omit({ reviewId: true, campaignTask: true })
   .extend({
     cwd: z.string().min(1).max(32_768),
     workspaceMode: z.enum(["direct", "worktree"]),
@@ -134,14 +134,14 @@ export function parseRelayDispatch(args: unknown) {
 
 const assistantDispatchSchema = controlSchemas.code60_dispatch_agent
   .omit({ reviewId: true, exploratory: true })
-  .required({ workstreamTask: true });
-/** A workstream's assistant starts subagents only for a task, and only in its own project. */
+  .required({ campaignTask: true });
+/** A campaign's assistant starts subagents only for a task, and only in its own project. */
 export function parseAssistantDispatch(args: unknown) {
   const result = assistantDispatchSchema.safeParse(args, { jitless: true });
   if (result.success) return result.data;
-  if (result.error.issues.some((issue) => issue.path[0] === "workstreamTask"))
+  if (result.error.issues.some((issue) => issue.path[0] === "campaignTask"))
     throw new Error(
-      "Add a task with code60_tasks first, then pass its id as workstreamTask. Nothing was started.",
+      "Add a task with code60_tasks first, then pass its id as campaignTask. Nothing was started.",
     );
   throw new Error("Invalid dispatch arguments");
 }

@@ -1629,7 +1629,7 @@ it("drops a brief whose cases closed when Relay comes to it, and counts a delive
   expect(prompts).toContain("Incident brief current");
 });
 it("holds a reply for Relay's next free turn, through a running turn and a person's Cancel", async () => {
-  const from = { type: "workstream", id: randomUUID() } as const;
+  const from = { type: "campaign", id: randomUUID() } as const;
   const sender = agentMessageSender(from, "reply");
   const mailbox = required(mailboxes.get(relay));
   // AgentMessages posts a reply to Relay's mailbox by its route, keyed by its record.
@@ -1729,7 +1729,7 @@ it("gives a Custom Assistant the incident tools but never an incident turn", asy
   await vi.waitFor(() => expect(assistant.snapshot().run?.status).toBe("idle"));
   expect(assistant.systemReady()).toBe(false);
   expect(await assistant.systemBrief("Incident brief")).toBe(false);
-  // Only a workstream's assistant has an address; which one a message goes to, the host checks.
+  // Only a campaign's assistant has an address; which one a message goes to, the host checks.
   expect(mailReceiver("agent.message", "assistant")).toBeDefined();
   const env = agents.specs
     .at(-1)
@@ -1805,13 +1805,13 @@ it("refuses everything but incident work in a turn an incident brief started", a
   await relayIdle();
 
   const github = { project: "/work/app", number: 7 };
-  const send = { address: `workstream:${randomUUID()}`, kind: "notice", text: "Go on." };
+  const send = { address: `campaign:${randomUUID()}`, kind: "notice", text: "Go on." };
   // The incident tools and reads of Relay's own context.
   expect(await tool("code60_incident_list")).toEqual({ outcome: "ok" });
   expect(await tool("code60_get_context")).toMatchObject({ projects: ["/work/app"] });
   const refused: [string, unknown][] = [
     ["code60_github_pull_requests", github],
-    ["code60_list_workstreams", {}],
+    ["code60_list_campaigns", {}],
     ["code60_send", send],
     ["code60_reply", { messageId: randomUUID(), text: "Yes." }],
     ["code60_dispatch_agent", { prompt: "Fix", cwd: "/work/app", workspaceMode: "worktree" }],
@@ -1850,19 +1850,19 @@ it("runs project tools in the project folder a call names, and lists the known p
   );
   expect(tools.call).toHaveBeenCalledTimes(1);
 });
-it("sends Relay's messages through the project tools, and offers it the workstream list", async () => {
+it("sends Relay's messages through the project tools, and offers it the campaign list", async () => {
   await connect();
   expect(offeredTools()).toEqual(
-    expect.arrayContaining(["code60_list_workstreams", "code60_send", "code60_reply"]),
+    expect.arrayContaining(["code60_list_campaigns", "code60_send", "code60_reply"]),
   );
-  await expect(tool("code60_list_workstreams")).rejects.toThrow("Messages are unavailable");
+  await expect(tool("code60_list_campaigns")).rejects.toThrow("Messages are unavailable");
   const tools = projectTools();
   relay.attachProjectTools(tools);
   const calls: [string, unknown][] = [
-    ["code60_list_workstreams", {}],
+    ["code60_list_campaigns", {}],
     [
       "code60_send",
-      { address: `workstream:${randomUUID()}`, kind: "question", text: "How far is it?" },
+      { address: `campaign:${randomUUID()}`, kind: "question", text: "How far is it?" },
     ],
     ["code60_reply", { messageId: randomUUID(), text: "Merged." }],
   ];
@@ -1875,25 +1875,25 @@ it("sends Relay's messages through the project tools, and offers it the workstre
   // They name no project, so they are never project calls.
   expect(tools.call).not.toHaveBeenCalled();
 });
-it("offers a Custom Assistant messages but not the workstream list, and names it as the caller", async () => {
+it("offers a Custom Assistant messages but not the campaign list, and names it as the caller", async () => {
   const assistant = await connectAssistant();
   const tools = projectTools();
   assistant.attachProjectTools(tools);
   const offered = offeredTools();
   expect(offered).toEqual(expect.arrayContaining(["code60_send", "code60_reply"]));
-  expect(offered).not.toContain("code60_list_workstreams");
+  expect(offered).not.toContain("code60_list_campaigns");
   // A project chat is not offered it either.
   const project = mcpToolsForRole("project").map((entry) => entry.name);
   expect(project).toEqual(expect.arrayContaining(["code60_send", "code60_reply"]));
-  expect(project).not.toContain("code60_list_workstreams");
-  const caller = expect.objectContaining({ type: "assistant", workstreamId: undefined });
+  expect(project).not.toContain("code60_list_campaigns");
+  const caller = expect.objectContaining({ type: "assistant", campaignId: undefined });
   const send = { address: "relay", kind: "notice", text: "The report is ready." };
   await tool("code60_send", send);
   expect(tools.message).toHaveBeenLastCalledWith("code60_send", send, caller);
   // An agent that calls it anyway is named as an assistant, which the port refuses.
-  tools.message.mockRejectedValueOnce(new Error("Only Relay lists workstreams."));
-  await expect(tool("code60_list_workstreams")).rejects.toThrow("Only Relay lists workstreams.");
-  expect(tools.message).toHaveBeenLastCalledWith("code60_list_workstreams", {}, caller);
+  tools.message.mockRejectedValueOnce(new Error("Only Relay lists campaigns."));
+  await expect(tool("code60_list_campaigns")).rejects.toThrow("Only Relay lists campaigns.");
+  expect(tools.message).toHaveBeenLastCalledWith("code60_list_campaigns", {}, caller);
   // Its project tools work as Relay's do.
   await tool("code60_github_issues", { project: "/work/app" });
   expect(tools.call).toHaveBeenCalledExactlyOnceWith(

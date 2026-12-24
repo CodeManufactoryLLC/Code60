@@ -32,7 +32,7 @@ export class ScheduleHub implements ScheduleSignals {
   private readonly waiting: (() => void)[] = [];
   /** Opens an owner that is not open, such as a Custom Assistant, when a run waits for it. */
   onWake: ((owner: ScheduleOwner) => void) | undefined;
-  /** What a workstream's assistant watches that changed; undefined for any other owner. */
+  /** What a campaign's assistant watches that changed; undefined for any other owner. */
   news: ((owner: ScheduleOwner, scheduleId: string) => Promise<string[] | undefined>) | undefined;
   /** Supply the scheduler with the occurrence the mailbox is actually carrying. */
   inFlight(owner: ScheduleOwner, id: string) {

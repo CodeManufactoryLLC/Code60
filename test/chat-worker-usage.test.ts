@@ -120,8 +120,8 @@ describe("the owner a chat's worker is dispatched with (REQ-1.4)", () => {
     ).toBe("chat:run-1");
     const saved = { chatDirectory: null, saved: { runId: "run-2" } } as unknown as ChatSession;
     expect(dispatchOrigin(saved).ownerAddress).toBe("chat:run-2");
-    const workstream = { id: "00000000-0000-4000-8000-000000000001" };
-    const owner = { chatDirectory: null, chat, workstream } as unknown as ChatSession;
+    const campaign = { id: "00000000-0000-4000-8000-000000000001" };
+    const owner = { chatDirectory: null, chat, campaign } as unknown as ChatSession;
     const origin = dispatchOrigin(owner);
     expect(origin.ownerAddress).toBe("chat:run-1");
     // A chat that has not run yet names no owner.

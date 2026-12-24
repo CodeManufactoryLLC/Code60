@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PROMPT_TEMPLATES, MAILBOX_LIMITS, renderPrompt } from "../../bridge/index.js";
-import { workerUpdatesSender, workstreamEventSender } from "../../core/index.js";
+import { campaignEventSender, workerUpdatesSender } from "../../core/index.js";
 import type { MailRecord } from "../mailbox-store.js";
 import { chatMail, chatTurn, pickChatMail } from "./chat-mail.js";
 
-const WORKSTREAM = "0b6f7f5e-2c1a-4c1e-9b7a-3f1d2e4c5a6b";
+const CAMPAIGN = "0b6f7f5e-2c1a-4c1e-9b7a-3f1d2e4c5a6b";
 const CHAT = "chat:run-1" as const;
 
 let seq = 0;
@@ -32,15 +32,15 @@ describe("chat mail routes", () => {
       route: "agent.message",
       from: { type: "relay" },
     });
-    expect(chatMail(row(`agent-reply:m-2:workstream:${WORKSTREAM}`))).toEqual({
+    expect(chatMail(row(`agent-reply:m-2:campaign:${CAMPAIGN}`))).toEqual({
       route: "agent.reply",
-      from: { type: "workstream", id: WORKSTREAM },
+      from: { type: "campaign", id: CAMPAIGN },
     });
     // An agent key without a stamped sender, or with an address no route knows, is no route's.
     expect(chatMail(row("agent-message:m-1"))).toBeUndefined();
     expect(chatMail(row("agent-message:m-1:chat:run-1"))).toBeUndefined();
-    expect(chatMail(row(`agent-message:m-1:spec:${WORKSTREAM}`))).toBeUndefined();
-    expect(chatMail(row("workstream:review:1"))).toEqual({ route: "workstream.event" });
+    expect(chatMail(row(`agent-message:m-1:spec:${CAMPAIGN}`))).toBeUndefined();
+    expect(chatMail(row("campaign:review:1"))).toEqual({ route: "campaign.event" });
     expect(chatMail(row(`schedule:${"a".repeat(64)}`))).toEqual({ route: "schedule.run" });
     expect(chatMail(row("feedback:f"))).toEqual({ route: "review.feedback" });
     expect(chatMail(row("migrated:review.feedback:f"))).toEqual({ route: "review.feedback" });
@@ -69,7 +69,7 @@ describe("chat mail routes", () => {
   });
 
   it("picks one item a turn, by rank, whatever order they came in", () => {
-    const event = row("workstream:review:1");
+    const event = row("campaign:review:1");
     const message = row("agent-message:m-1:relay");
     const schedule = row(`schedule:${"a".repeat(64)}`);
     const mail = row("r-1", "relay");
@@ -118,7 +118,7 @@ describe("chat mail routes", () => {
       pickChatMail(due, CHAT, (runId) => tasks[runId], true);
     const a = row("worker:a:1:idle");
     const b = row("worker:b:1:stall-permission");
-    const event = row("workstream:review:1");
+    const event = row("campaign:review:1");
     const relay = row("r-1", "relay");
     const reports = [event.id, relay.id, a.id, b.id];
     const schedule = row(`schedule:${"c".repeat(64)}`);
@@ -135,10 +135,10 @@ describe("chat mail routes", () => {
   });
 
   it("renders a route's turn with its own text and sender, and leaves other batches alone", () => {
-    const event = row("workstream:review:1", "code60", "--- Review ---");
+    const event = row("campaign:review:1", "code60", "--- Review ---");
     expect(chatTurn([event], CHAT)).toEqual({
       text: "--- Review ---",
-      sender: workstreamEventSender(),
+      sender: campaignEventSender(),
     });
     const template = (id: string) =>
       id === "worker.updates.project" ? DEFAULT_PROMPT_TEMPLATES[id] : undefined;
@@ -168,8 +168,8 @@ describe("chat mail routes", () => {
     // as the mailbox's own batch.
     expect(chatTurn([row("x", "relay")], CHAT)).toBeUndefined();
     expect(chatTurn([row("question:q", "workflow:w")], CHAT)).toBeUndefined();
-    expect(chatTurn([row("workstream:1"), row("workstream:2")], CHAT)).toBeUndefined();
-    expect(chatTurn([row("worker:a:1:idle"), row("workstream:2")], CHAT)).toBeUndefined();
+    expect(chatTurn([row("campaign:1"), row("campaign:2")], CHAT)).toBeUndefined();
+    expect(chatTurn([row("worker:a:1:idle"), row("campaign:2")], CHAT)).toBeUndefined();
     expect(chatTurn([], CHAT)).toBeUndefined();
     // A possible repeat after a restart keeps the mailbox's repeat mark, and a worker result an
     // older Code60 posted already framed is not framed again.

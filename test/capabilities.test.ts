@@ -532,7 +532,7 @@ it("describes LAN beta as human-only and separate from local pairing policy", ()
   });
 });
 
-describe("the tools of a workstream's agents", () => {
+describe("the tools of a campaign's agents", () => {
   const dispatchFor = (role: Parameters<typeof mcpToolsForRole>[0]) => {
     const tool = mcpToolsForRole(role).find(({ name }) => name === "code60_dispatch_agent");
     const schema = tool?.inputSchema as { properties: object; required?: readonly string[] };
@@ -540,26 +540,26 @@ describe("the tools of a workstream's agents", () => {
   };
 
   it("tell a Work Owner and an assistant of the task, and that nothing is merged", () => {
-    for (const role of ["work-owner", "workstream-assistant"] as const) {
+    for (const role of ["work-owner", "campaign-assistant"] as const) {
       const { description, schema } = dispatchFor(role);
       expect(description).toContain("never merges that branch into the project folder");
-      expect(description).toContain("as workstreamTask");
-      expect(schema.properties).toHaveProperty("workstreamTask");
+      expect(description).toContain("as campaignTask");
+      expect(schema.properties).toHaveProperty("campaignTask");
       expect(schema.properties).not.toHaveProperty("exploratory");
     }
     // Only an assistant is held to it.
-    expect(dispatchFor("work-owner").schema.required).not.toContain("workstreamTask");
-    expect(dispatchFor("workstream-assistant").schema.required).toContain("workstreamTask");
-    expect(dispatchFor("assistant").schema.properties).not.toHaveProperty("workstreamTask");
+    expect(dispatchFor("work-owner").schema.required).not.toContain("campaignTask");
+    expect(dispatchFor("campaign-assistant").schema.required).toContain("campaignTask");
+    expect(dispatchFor("assistant").schema.properties).not.toHaveProperty("campaignTask");
   });
 
-  it("give an assistant the workstream's tools, but not the Work Owner's questions and reviews", () => {
+  it("give an assistant the campaign's tools, but not the Work Owner's questions and reviews", () => {
     const names = (role: Parameters<typeof mcpToolsForRole>[0]) =>
       mcpToolsForRole(role).map(({ name }) => name as string);
-    const assistant = names("workstream-assistant");
+    const assistant = names("campaign-assistant");
     for (const name of ["code60_tasks", "code60_workspace", "code60_deliver"])
       expect(assistant).toContain(name);
-    for (const name of ["code60_ask_person", "code60_review", "code60_list_workstreams"])
+    for (const name of ["code60_ask_person", "code60_review", "code60_list_campaigns"])
       expect(assistant).not.toContain(name);
     expect(names("work-owner")).toEqual(names("project"));
     expect(names("assistant")).not.toContain("code60_tasks");

@@ -83,7 +83,7 @@ export class ChatMailReceivers<Project extends ChatMailProject = ChatMailProject
           due,
           `chat:${parsed.runId}`,
           (runId) => conversations.worker(runId)?.taskId ?? undefined,
-          !!session.workstream,
+          !!session.campaign,
         ),
       deliver: (text) =>
         conversations.deliverMail(session, () =>

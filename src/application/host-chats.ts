@@ -52,6 +52,7 @@ import type { ScheduleHub } from "./conversation-schedules.js";
 import type { DiffReads as DiffReadsType } from "./diff-reads.js";
 import type { HelperDirectory } from "./helper-directory.js";
 import { hostAgentMessages } from "./host-agent-messages.js";
+import { campaignChats, reopenOwner, takeDirectNotes, withdrawBrief } from "./host-campaigns.js";
 import type { HostChatChanges } from "./host-chat-changes.js";
 import { sendChatMail } from "./host-chat-mail.js";
 import type { HostChatTools } from "./host-chat-tools.js";
@@ -60,12 +61,6 @@ import type { HostMailbox } from "./host-mailbox.js";
 import { chatContextOf } from "./host-messages.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
 import type { HostReviews } from "./host-reviews.js";
-import {
-  reopenOwner,
-  takeDirectNotes,
-  withdrawBrief,
-  workstreamChats,
-} from "./host-workstreams.js";
 import { logProjectId } from "./log-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import { createMcpGateway, recordGatewayCall } from "./mcp-gateway.js";
@@ -75,7 +70,7 @@ import { MemoryToolHost } from "./memory-tool-host.js";
 import { completeChatAction } from "./message-queue.js";
 import type { ModelDefaults } from "./model-defaults.js";
 import { answerOptionCard } from "./option-card-actions.js";
-import type { HostWorkstreams } from "./plugins/index.js";
+import type { HostCampaigns } from "./plugins/index.js";
 import { projectChatRoot } from "./project-search-reader.js";
 import type { ProjectDatabase } from "./projects.js";
 import { commandIdentity } from "./provider-catalog.js";
@@ -108,7 +103,7 @@ export interface HostChatsPorts {
   reviewing: HostReviews;
   knowledgeModel: HostKnowledge;
   chatTools: HostChatTools;
-  workstreams(): HostWorkstreams;
+  campaigns(): HostCampaigns;
   /** Lands chat changes saved apart by earlier builds into the project folder. */
   changes: Pick<HostChatChanges, "landLegacy">;
   closing(): boolean;
@@ -144,7 +139,7 @@ export interface HostChatsPorts {
 /** Project chat sessions: persistence, start, continuation, provider switch, undo and human actions. */
 export class HostChats {
   constructor(private readonly ports: HostChatsPorts) {
-    ports.workstreams().attachChats(workstreamChats(ports, this));
+    ports.campaigns().attachChats(campaignChats(ports, this));
   }
 
   readonly messages = new ChatMessages({
@@ -191,7 +186,7 @@ export class HostChats {
     saveChat: (session) => this.saveChat(session),
     persistChatSoon: (session) => this.persistChatSoon(session),
     continueChat: (...args) => this.continueChat(...args),
-    imageReplied: (id, text, at) => this.ports.workstreams().replied(id, text, at),
+    imageReplied: (id, text, at) => this.ports.campaigns().replied(id, text, at),
     closing: () => this.ports.closing(),
     changed: () => this.ports.changed(),
   });
@@ -221,13 +216,13 @@ export class HostChats {
     const turn = (session.run?.turns ?? 0) + 1;
     return chatContextOf(
       {
-        workstream: session.workstream,
+        campaign: session.campaign,
         workingState: session.workingState,
         directNotes: takeDirectNotes(session, turn),
-        changes: this.ports.workstreams().changes(session.workstream?.id, turn),
-        assistants: this.ports.workstreams().assistants(session.workstream?.id),
-        rules: this.ports.workstreams().ownPromptText(session.workstream?.id, "owner"),
-        ownContract: this.ports.workstreams().ownPromptText(session.workstream?.id, "contract"),
+        changes: this.ports.campaigns().changes(session.campaign?.id, turn),
+        assistants: this.ports.campaigns().assistants(session.campaign?.id),
+        rules: this.ports.campaigns().ownPromptText(session.campaign?.id, "owner"),
+        ownContract: this.ports.campaigns().ownPromptText(session.campaign?.id, "contract"),
       },
       contract,
       this.ports.knowledgeModel.knowledgeContext(session),
@@ -405,7 +400,7 @@ export class HostChats {
         env: [
           { name: "CODE60_MCP_GATEWAY_URL", value: session.mcpGateway.url },
           { name: "CODE60_MCP_GATEWAY_TOKEN", value: session.mcpGateway.token },
-          ...(session.workstream ? [{ name: "CODE60_MCP_ROLE", value: "work-owner" }] : []),
+          ...(session.campaign ? [{ name: "CODE60_MCP_ROLE", value: "work-owner" }] : []),
         ],
       },
     ];
@@ -474,11 +469,11 @@ export class HostChats {
     let unset = false;
     if (restart) {
       const previous = this.ports.projects.current.state.conversations.current;
-      // A Work Owner whose first turn failed never answered the request the workstream began with.
-      unset = !!previous.workstream && previous.run?.status === "failed" && previous.run.turns <= 1;
+      // A Work Owner whose first turn failed never answered the request the campaign began with.
+      unset = !!previous.campaign && previous.run?.status === "failed" && previous.run.turns <= 1;
       await this.disposeChat(previous);
-      // A workstream has one Work Owner, so the saved one closes when a new one takes its place.
-      if (previous.workstream) {
+      // A campaign has one Work Owner, so the saved one closes when a new one takes its place.
+      if (previous.campaign) {
         previous.archived = true;
         await this.saveChat(previous);
       }
@@ -586,8 +581,8 @@ export class HostChats {
     if (!restart) return;
     const current = this.ports.projects.current.state.conversations.current;
     await this.startChat(current);
-    if (unset && current.workstream)
-      this.ports.workstreams().resumeSetup(workspace.dir, current.workstream.id);
+    if (unset && current.campaign)
+      this.ports.campaigns().resumeSetup(workspace.dir, current.campaign.id);
   }
 
   /** Frees transcripts nobody is reading from chats with no live session (#677). */
@@ -782,16 +777,16 @@ export class HostChats {
     ];
   }
 
-  /** Keeps the brief a Work Owner wrote, to show at the top of its workstream (REQ-6.1). */
+  /** Keeps the brief a Work Owner wrote, to show at the top of its campaign (REQ-6.1). */
   private keepBrief(session: ChatSession, event: RunEvent): void {
     const brief = session.brief.event(event);
-    if (!brief || !session.workstream) return;
+    if (!brief || !session.campaign) return;
     void this.ports
-      .workstreams()
-      .briefed(session.workstream.id, this.ports.projects.current.epoch, brief)
+      .campaigns()
+      .briefed(session.campaign.id, this.ports.projects.current.epoch, brief)
       .catch((cause) => {
         // It is still in the chat, and Catch Me Up asks for another one.
-        process.emitWarning(`Could not keep a workstream brief: ${diagnosticMessage(cause)}`);
+        process.emitWarning(`Could not keep a campaign brief: ${diagnosticMessage(cause)}`);
       });
   }
 
@@ -1358,18 +1353,18 @@ export class HostChats {
         const provider = this.ports.orchestration.provider;
         if (!provider || !Object.hasOwn(this.ports.config?.agents ?? {}, provider))
           throw new Error("Select an available orchestration provider");
-        const { workstream } = request;
-        if (workstream) {
+        const { campaign } = request;
+        if (campaign) {
           const project = this.ports.requireWorkspace().dir;
-          if (!this.ports.workstreams().owns(project, workstream.id))
-            throw new Error("This workstream is archived or belongs to another project.");
+          if (!this.ports.campaigns().owns(project, campaign.id))
+            throw new Error("This campaign is archived or belongs to another project.");
           const { conversations } = this.ports.projects.current.state;
-          const owner = await reopenOwner(conversations, workstream.id, (s) => this.saveChat(s));
+          const owner = await reopenOwner(conversations, campaign.id, (s) => this.saveChat(s));
           this.ports.changed();
           if (owner) return owner.opened(target.id);
         }
         const session = this.ports.projects.current.state.conversations.create();
-        if (workstream) session.workstream = { ...workstream };
+        if (campaign) session.campaign = { ...campaign };
         await this.startChat(session);
         // A chat that could not start is reported here: it has no run, so no list shows it.
         if (!session.run && session.chatError) throw new Error(session.chatError);
@@ -1443,8 +1438,8 @@ export class HostChats {
       } else if (request.type === "send") {
         const at = new Date().toISOString();
         const delivery = await this.messages.send(session, request);
-        if (session.workstream && !request.images?.length)
-          this.ports.workstreams().replied(session.workstream.id, request.text ?? "", at);
+        if (session.campaign && !request.images?.length)
+          this.ports.campaigns().replied(session.campaign.id, request.text ?? "", at);
         if (delivery) return delivery;
       } else if (!session.chat || !run) throw new Error("No orchestration session is available");
       else if (request.type === "cancel") {

@@ -1,5 +1,6 @@
 import type { ActivityTool } from "./activity.js";
 import { BROWSER_TOOL } from "./browser.js";
+import { isCampaignTool, MCP_CAMPAIGN_TOOL_DEFINITIONS } from "./campaign-tools.js";
 import { MCP_CHAT_STATE_TOOL_DEFINITIONS } from "./chat-state-tools.js";
 import {
   CODEBASE_SEARCH_TOOL_DEFINITIONS,
@@ -13,7 +14,6 @@ import { MCP_KNOWLEDGE_TOOL_DEFINITIONS } from "./knowledge.js";
 import { MCP_MEMORY_TOOL_DEFINITIONS } from "./memory-tools.js";
 import { MCP_OPTION_CARD_TOOL_DEFINITIONS } from "./option-cards.js";
 import { MCP_SCHEDULE_TOOL_DEFINITIONS } from "./schedule-tools.js";
-import { isWorkstreamTool, MCP_WORKSTREAM_TOOL_DEFINITIONS } from "./workstream-tools.js";
 
 /**
  * Tool kinds that act on one project. A project chat's calls act on its own project; Relay and
@@ -58,14 +58,14 @@ export function splitProjectArgument(args: unknown): {
 export const MCP_ROLES = [
   "relay",
   "assistant",
-  "workstream-assistant",
+  "campaign-assistant",
   "work-owner",
   "project",
 ] as const;
 /** What a conversation is to Code60's tool server: it decides which tools it is offered. */
 export type McpRole = (typeof MCP_ROLES)[number];
 
-/** What a workstream's agents are told of `workstreamTask`. */
+/** What a campaign's agents are told of `campaignTask`. */
 const TASK_ID =
   "The id code60_tasks returned for the task this subagent is for. Code60 refuses an id it does not know.";
 
@@ -74,13 +74,13 @@ const OWNER_ONLY = new Set<string>(["code60_ask_person", "code60_review"]);
 
 /**
  * The tools each kind of orchestrator is offered. Every orchestrator gets every tool, so the
- * person never has to find the assistant that can do something, except `code60_list_workstreams`,
+ * person never has to find the assistant that can do something, except `code60_list_campaigns`,
  * which only the built-in Relay gets. The other messaging tools (`comms`) go to every role: who may
  * message whom is decided only by the route table in `agent-routes.ts`. The roles differ only in
  * how a call names its target: a project chat's project tools act on its own project, while Relay
  * and Custom Assistants name a project folder and dispatch workers to an explicit `cwd`. An
- * assistant in a workstream also gets its tasks, workspace and delivery, and starts its subagents
- * for one of its tasks, always in the workstream's own project. A Work Owner gets a project chat's
+ * assistant in a campaign also gets its tasks, workspace and delivery, and starts its subagents
+ * for one of its tasks, always in the campaign's own project. A Work Owner gets a project chat's
  * tools, and is told of the task where it starts a subagent.
  */
 export function mcpToolsForRole(role: McpRole) {
@@ -96,12 +96,12 @@ export function mcpToolsForRole(role: McpRole) {
           return {
             ...tool,
             description:
-              "Starts one subagent for a task of this workstream with a self-contained prompt. First create the task with code60_tasks, then pass its id as workstreamTask, so the person sees who works on what. The subagent works on its own code60/ branch in its own worktree of the project, and Code60 never merges that branch into the project folder. Returns its run ID as soon as it is accepted, not when the work completes; Code60 sends an automatic update when its turn ends. Fails when Git is not ready or the parallel limit is reached; use code60_setup_git first when Git is not ready. Reusing requestId with the same arguments returns the earlier result instead of starting another subagent.",
+              "Starts one subagent for a task of this campaign with a self-contained prompt. First create the task with code60_tasks, then pass its id as campaignTask, so the person sees who works on what. The subagent works on its own code60/ branch in its own worktree of the project, and Code60 never merges that branch into the project folder. Returns its run ID as soon as it is accepted, not when the work completes; Code60 sends an automatic update when its turn ends. Fails when Git is not ready or the parallel limit is reached; use code60_setup_git first when Git is not ready. Reusing requestId with the same arguments returns the earlier result instead of starting another subagent.",
             inputSchema: {
               ...schema,
               properties: {
                 ...properties,
-                workstreamTask: { ...properties.workstreamTask, description: TASK_ID },
+                campaignTask: { ...properties.campaignTask, description: TASK_ID },
               },
             },
           };
@@ -123,7 +123,7 @@ export function mcpToolsForRole(role: McpRole) {
     MCP_TOOL_DEFINITIONS.map((tool) => tool.name).filter(
       (name) =>
         !projectChatControl.has(name) &&
-        (!isWorkstreamTool(name) || (role === "workstream-assistant" && !OWNER_ONLY.has(name))) &&
+        (!isCampaignTool(name) || (role === "campaign-assistant" && !OWNER_ONLY.has(name))) &&
         (role === "relay" || !isRelayOnlyTool(name)),
     ),
   );
@@ -144,7 +144,7 @@ export function mcpToolsForRole(role: McpRole) {
         },
       } as unknown as typeof tool;
     }
-    if (role === "workstream-assistant" && tool.name === "code60_set_schedule") {
+    if (role === "campaign-assistant" && tool.name === "code60_set_schedule") {
       const { properties, ...schema } = tool.inputSchema as McpInputSchema;
       return {
         ...tool,
@@ -155,7 +155,7 @@ export function mcpToolsForRole(role: McpRole) {
             onlyIfChanged: {
               type: "boolean",
               description:
-                "Before each run Code60 looks, in code, at whether anything changed since the last one: the workstream's files, tasks and pull requests, the project's branches, and your subagents' turns. When nothing did, the run is skipped without waking you. Leave it out when you watch something else.",
+                "Before each run Code60 looks, in code, at whether anything changed since the last one: the campaign's files, tasks and pull requests, the project's branches, and your subagents' turns. When nothing did, the run is skipped without waking you. Leave it out when you watch something else.",
             },
           },
         },
@@ -169,23 +169,23 @@ export function mcpToolsForRole(role: McpRole) {
           "across Relay's execution targets",
         ),
       };
-    const { reviewId: _review, workstreamTask, ...properties } = tool.inputSchema.properties;
-    if (role === "workstream-assistant") {
+    const { reviewId: _review, campaignTask, ...properties } = tool.inputSchema.properties;
+    if (role === "campaign-assistant") {
       const { exploratory: _exploratory, ...own } = properties;
       return {
         ...tool,
         description:
-          "Start one subagent for a task of your workstream. It works on its own code60/ branch in its own worktree of the workstream's project, and Code60 never merges that branch into the project folder. Add the task with code60_tasks first and pass its id as workstreamTask, so the person and the Work Owner see the work.",
+          "Start one subagent for a task of your campaign. It works on its own code60/ branch in its own worktree of the campaign's project, and Code60 never merges that branch into the project folder. Add the task with code60_tasks first and pass its id as campaignTask, so the person and the Work Owner see the work.",
         inputSchema: {
           ...tool.inputSchema,
           properties: {
             ...own,
-            workstreamTask: {
-              ...workstreamTask,
+            campaignTask: {
+              ...campaignTask,
               description: TASK_ID,
             },
           },
-          required: [...(tool.inputSchema.required ?? []), "workstreamTask"],
+          required: [...(tool.inputSchema.required ?? []), "campaignTask"],
         },
       };
     }
@@ -304,7 +304,7 @@ export type McpToolDefinition =
   | (typeof MCP_COMMS_TOOL_DEFINITIONS)[number]
   | (typeof MCP_CHAT_STATE_TOOL_DEFINITIONS)[number]
   | (typeof MCP_OPTION_CARD_TOOL_DEFINITIONS)[number]
-  | (typeof MCP_WORKSTREAM_TOOL_DEFINITIONS)[number]
+  | (typeof MCP_CAMPAIGN_TOOL_DEFINITIONS)[number]
   | McpTableToolDefinition
   | McpControlToolDefinition
   | McpActivityToolDefinition;
@@ -543,11 +543,11 @@ export const MCP_CONTROL_TOOL_DEFINITIONS: readonly McpControlToolDefinition[] =
           description:
             "true keeps this worker's changes in its own worktree and a review of its own: Code60 never merges them into the project. Use it when the user asks not to change the project, and for attempts you read but do not keep.",
         },
-        workstreamTask: {
+        campaignTask: {
           type: "string",
           maxLength: 128,
           description:
-            "Only for a workstream's Work Owner: the id code60_tasks returned for the task this worker is for. Code60 links the two and refuses an id it does not know.",
+            "Only for a campaign's Work Owner: the id code60_tasks returned for the task this worker is for. Code60 links the two and refuses an id it does not know.",
         },
       },
       ["scope", "requestId", "prompt"],
@@ -746,7 +746,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   ...MCP_COMMS_TOOL_DEFINITIONS,
   ...MCP_CHAT_STATE_TOOL_DEFINITIONS,
   ...MCP_OPTION_CARD_TOOL_DEFINITIONS,
-  ...MCP_WORKSTREAM_TOOL_DEFINITIONS,
+  ...MCP_CAMPAIGN_TOOL_DEFINITIONS,
   ...MCP_TABLE_TOOL_DEFINITIONS,
   ...MCP_CONTROL_TOOL_DEFINITIONS,
 ];

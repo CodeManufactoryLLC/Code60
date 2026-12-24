@@ -58,11 +58,11 @@ A reader that does not know an envelope version drops the envelope and keeps the
 
 `src/core/senders.ts` names the sender of each automatic lane, so no lane is only "automatic":
 
-- Worker updates carry workers' words and are data only. So does a workstream event, such as a finished review, for the Work Owner.
+- Worker updates carry workers' words and are data only. So does a campaign event, such as a finished review, for the Work Owner.
 - A schedule run carries the agent's own earlier brief. Review feedback carries the person's words. An incident brief comes from the supervisor.
-- A message or reply one agent sends another (`agentMessageSender`, from `AgentMessages` in `src/application/agent-messages.ts`) is sent as the address Code60 stamped for the calling conversation, `relay` or `workstream:<id>`. The agent's words are data only, inside the catalogued `agent.message` or `agent.reply` wrapper.
+- A message or reply one agent sends another (`agentMessageSender`, from `AgentMessages` in `src/application/agent-messages.ts`) is sent as the address Code60 stamped for the calling conversation, `relay` or `campaign:<id>`. The agent's words are data only, inside the catalogued `agent.message` or `agent.reply` wrapper.
 
-That message is posted to the receiver's lasting mailbox (KB-ARCH-009): Relay's own, or the `chat:<runId>` of the workstream's Work Owner. Its sender key, `agent-message:<recordId>:<from>` (or `agent-reply:`), holds the stamped sender and keeps one row for each record. The record counts as delivered once its mail is. `AgentMessages.requeue` posts again a record whose mail was withdrawn or spent.
+That message is posted to the receiver's lasting mailbox (KB-ARCH-009): Relay's own, or the `chat:<runId>` of the campaign's Work Owner. Its sender key, `agent-message:<recordId>:<from>` (or `agent-reply:`), holds the stamped sender and keeps one row for each record. The record counts as delivered once its mail is. `AgentMessages.requeue` posts again a record whose mail was withdrawn or spent.
 
 A worker's first prompt is stored on its run as `firstPromptSender`, so a dispatched prompt reads as the orchestrator's, for the person.
 

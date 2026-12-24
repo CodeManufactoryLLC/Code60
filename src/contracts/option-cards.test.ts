@@ -10,7 +10,7 @@ const card = { title: "Export", questions: [format, columns, name] };
 
 describe("code60_ask_options", () => {
   it("is offered to every orchestrator", () => {
-    for (const role of ["relay", "assistant", "workstream-assistant", "work-owner", "project"])
+    for (const role of ["relay", "assistant", "campaign-assistant", "work-owner", "project"])
       expect(mcpToolsForRole(role as never).map((tool) => tool.name)).toContain(
         "code60_ask_options",
       );

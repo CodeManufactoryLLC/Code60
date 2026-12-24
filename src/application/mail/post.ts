@@ -89,7 +89,7 @@ export function withdrawnWhenSpent(row: Pick<MailRecord, "from" | "to" | "key">)
 export const BRIEF_MAIL = "brief:";
 
 /**
- * A brief the person asked a Work Owner for. They asked, so it goes past the workstream's daily
+ * A brief the person asked a Work Owner for. They asked, so it goes past the campaign's daily
  * limit and a chat they stopped earlier.
  */
 export const isBriefMail = (row: Pick<MailRecord, "from" | "key">): boolean =>

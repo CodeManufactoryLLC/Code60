@@ -2,6 +2,7 @@ import { Activity, Fragment, useCallback, useEffect, useMemo, useState } from "r
 import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { connectedProviders } from "./ask-drawer-model.js";
+import { useCampaignViews } from "./campaigns/use-campaign-views.js";
 import { Surface as Card } from "./carbon/surfaces.js";
 import { ChangedFilesStores, conversationReviews } from "./changed-files.js";
 import { openChanges } from "./changes-tag.js";
@@ -42,7 +43,6 @@ import {
   workAreaActions,
 } from "./work-area-tabs.js";
 import { WorkerChat } from "./worker-chat.js";
-import { useWorkstreamViews } from "./workstreams/use-workstream-views.js";
 
 const message = errorMessage;
 const noFileTabs = emptyFileTabs();
@@ -92,7 +92,7 @@ export function ChatWorkspace({
   const { manager: assistants, editor: assistantEditor } = useAssistantManager(api, (text) =>
     notify(text, "error"),
   );
-  const workstreams = useWorkstreamViews({
+  const campaigns = useCampaignViews({
     api,
     snapshot,
     runs: navigationRuns,
@@ -104,8 +104,8 @@ export function ChatWorkspace({
     onOpenProject: openProjectFolder,
     notify,
   });
-  // Workstream Home takes the conversation's place, so no chat or file panel is active under it.
-  const home = workstreams.home !== null;
+  // Campaign Home takes the conversation's place, so no chat or file panel is active under it.
+  const home = campaigns.home !== null;
   const conversationActive = tabs.active === "chat" && !selectionPending && !home;
   const [panelOpen, setPanelOpen] = useState<Record<string, boolean>>({});
   const panelKey =
@@ -328,11 +328,11 @@ export function ChatWorkspace({
       };
   // Open with nothing selected, there is no document to show, so the chat stays.
   const documentOpen = host?.open === true && host.files.active !== null;
-  // A workstream's document on show takes the work area from the chat and the session's documents.
-  const extra = home ? undefined : workstreams.documents;
-  const workstreamDocument = extra !== undefined && extra.active !== null;
+  // A campaign's document on show takes the work area from the chat and the session's documents.
+  const extra = home ? undefined : campaigns.documents;
+  const campaignDocument = extra !== undefined && extra.active !== null;
   const documentView =
-    tabs.active === "chat" && !splash && !home && (documentOpen || workstreamDocument);
+    tabs.active === "chat" && !splash && !home && (documentOpen || campaignDocument);
   const tabChats = useMemo(
     () =>
       stripChats(workArea.tabs, conversations(allChats ?? [], navigationRuns, selectedHistoryId)),
@@ -369,7 +369,7 @@ export function ChatWorkspace({
         onOpenProject={openProjectFolder}
         onConnectDatabase={connectDatabase}
         assistants={assistants}
-        workstreams={workstreams.list}
+        campaigns={campaigns.list}
         onTabIntent={(how, id) => {
           // Any choice of a chat shows the chat, not the document that was over it.
           tabActions.leaveDocument();
@@ -377,7 +377,7 @@ export function ChatWorkspace({
         }}
       />
       {assistantEditor}
-      {workstreams.dialog}
+      {campaigns.dialog}
       <Card className="chat-conversations" data-document-view={documentView || undefined}>
         {tabs.active === "chat" && !splash && !home && tabChats.length > 0 && (
           <ChatTabStrip
@@ -399,7 +399,7 @@ export function ChatWorkspace({
             onNewDocument={host ? tabActions.newDocument : undefined}
           />
         )}
-        {workstreams.header}
+        {campaigns.header}
         {gitSetupProject === directory && gitSetupProject && (
           <GitSetupDialog
             key={`${snapshot?.projectId}:${snapshot?.databaseEpoch}`}
@@ -443,7 +443,7 @@ export function ChatWorkspace({
                   notice={chat?.kind === "relay" ? null : projectNotice}
                   questions={
                     !home && !workerId && isSelectedConversation(chat, snapshot?.chat)
-                      ? workstreams.questions
+                      ? campaigns.questions
                       : undefined
                   }
                   chat={
@@ -452,9 +452,7 @@ export function ChatWorkspace({
                       : undefined
                   }
                   timerTarget={
-                    isSelectedConversation(chat, snapshot?.chat)
-                      ? workstreams.timerTarget
-                      : undefined
+                    isSelectedConversation(chat, snapshot?.chat) ? campaigns.timerTarget : undefined
                   }
                   hidden={
                     tabs.active !== "chat" ||
@@ -558,7 +556,7 @@ export function ChatWorkspace({
             </Fragment>
           );
         })}
-        {tabs.active === "chat" && workstreams.home}
+        {tabs.active === "chat" && campaigns.home}
         {documentView && extra?.view}
         <section className="project-file-panel-scope" hidden={!projectFiles || home}>
           <RetainedProjectPanels id={filePanel.identity} liveIds={retainedPanelIds}>
@@ -589,7 +587,7 @@ export function ChatWorkspace({
               tabs={currentFileTabs}
               onAction={fileAction}
               browser={fileBrowser}
-              open={filesAvailable && documentOpen && !workstreamDocument}
+              open={filesAvailable && documentOpen && !campaignDocument}
               active={!splash && conversationActive && projectFiles}
               onOpenProject={openProjectFolder}
             />
@@ -619,7 +617,7 @@ export function ChatWorkspace({
             }
             tabs={panel.tabs}
             setTabs={panel.setTabs}
-            open={panel === relayPanel && !filesAvailable && documentOpen && !workstreamDocument}
+            open={panel === relayPanel && !filesAvailable && documentOpen && !campaignDocument}
             revisionPreview={panel.id ? undefined : revisionPreview}
           />
         ))}

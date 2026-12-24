@@ -6,7 +6,7 @@ gatewayTransport = component "Gateway Transport" "HTTP/SSE, auth, LAN, MCP broke
     }
 }
 
-applicationHost = component "Application Host" "Projects, Relay, MCP, workstreams, terminals." "src/application" {
+applicationHost = component "Application Host" "Projects, Relay, MCP, campaigns, terminals." "src/application" {
     properties {
         src_module "application"
         code_path "src/application"
@@ -135,6 +135,6 @@ bridgeContract -> searchIndexing "Source types"
 
 # Automatic messages (KB-ARCH-009): every route source posts to the mailbox, and only the mailbox's
 # deliverer turns mail into a conversation turn. No route source sends to a conversation itself.
-applicationHost -> conversationMailbox "Posts worker results, stall notices, schedule runs, review feedback, workstream events, agent messages, Debugger briefs"
+applicationHost -> conversationMailbox "Posts worker results, stall notices, schedule runs, review feedback, campaign events, agent messages, Debugger briefs"
 conversationMailbox -> sharedContracts "Reads MAIL_ROUTES"
 conversationMailbox -> coreDomain "Delivers each batch as one automatic turn"

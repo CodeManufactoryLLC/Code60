@@ -10,12 +10,12 @@ import {
 import {
   agentMessageSender,
   briefSender,
+  campaignEventSender,
   type PromptSender,
   personActionSender,
   reviewSender,
   scheduleRunSender,
   workerUpdatesSender,
-  workstreamEventSender,
 } from "../../core/index.js";
 
 /** The active template of a prompt, as the call sites read it today. */
@@ -72,10 +72,10 @@ function buildSender(
       );
     case "scheduleRunSender":
       return scheduleRunSender();
-    case "workstreamEventSender":
-      return workstreamEventSender();
-    case "workstreamBriefSender":
-      return personActionSender("context.workstream-brief");
+    case "campaignEventSender":
+      return campaignEventSender();
+    case "campaignBriefSender":
+      return personActionSender("context.campaign-brief");
     case "reviewSender":
       return reviewSender(spec.promptId);
     case "briefSender":

@@ -7,7 +7,7 @@ import { agent, methods, PROTOCOL_VERSION, RequestError } from "@agentclientprot
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** @param {{ restoreSupported?: boolean, imageSupported?: boolean, authRequired?: boolean, sessionInfo?: boolean, reviewWorkflow?: boolean, workstream?: boolean, relayWorkflow?: boolean, browserWorkflow?: boolean, onSessionNew?: (params: unknown) => Promise<void>, onPrompt?: () => void }} [options] */
+/** @param {{ restoreSupported?: boolean, imageSupported?: boolean, authRequired?: boolean, sessionInfo?: boolean, reviewWorkflow?: boolean, campaign?: boolean, relayWorkflow?: boolean, browserWorkflow?: boolean, onSessionNew?: (params: unknown) => Promise<void>, onPrompt?: () => void }} [options] */
 export function createFakeAgent(options = {}) {
   let cwd = process.cwd();
   let gateway = {};
@@ -442,9 +442,9 @@ export function createFakeAgent(options = {}) {
         }
       }
       if (
-        options.workstream &&
+        options.campaign &&
         gateway.CODE60_MCP_GATEWAY_URL &&
-        text.includes("You are the Work Owner of one workstream")
+        text.includes("You are the Work Owner of one campaign")
       ) {
         const request = text.split(/--- (?:User request|New human request) ---\n/).at(-1);
         if (request.startsWith("Work until I stop you")) {
@@ -471,10 +471,10 @@ export function createFakeAgent(options = {}) {
           const { handled } = await tool("code60_workspace", { action: "handled", paths });
           steps = [{ message: `Taken in: ${handled.join(", ")}` }];
         } else if (request.startsWith("Export orders")) {
-          const home = await tool("code60_workspace", { action: "read", path: "workstream.md" });
+          const home = await tool("code60_workspace", { action: "read", path: "campaign.md" });
           await tool("code60_workspace", {
             action: "write",
-            path: "workstream.md",
+            path: "campaign.md",
             text: "# Orders export\n\nOwners download their orders.\n",
             expected: home.digest,
           });
@@ -504,7 +504,7 @@ export function createFakeAgent(options = {}) {
             scope,
             requestId: "export-worker",
             label: "Export writer",
-            workstreamTask: task.id,
+            campaignTask: task.id,
             prompt: JSON.stringify([
               { write: { path: "export.txt", content: "id,total" } },
               { message: "The export is written." },
@@ -518,7 +518,7 @@ export function createFakeAgent(options = {}) {
           steps = [{ message: "The export is merged." }];
         }
       }
-      if (options.workstream && gateway.CODE60_MCP_ROLE === "workstream-assistant") {
+      if (options.campaign && gateway.CODE60_MCP_ROLE === "campaign-assistant") {
         const request = text.split(/--- (?:User request|New human request) ---\n/).at(-1);
         if (request.startsWith("Look in ten seconds")) {
           await tool("code60_set_schedule", {
@@ -528,7 +528,7 @@ export function createFakeAgent(options = {}) {
           });
           steps = [{ message: "I will look soon." }];
         } else if (request.includes("Look at the bugs")) {
-          const [, address] = /code60_send to (workstream:[0-9a-f-]+)/.exec(text);
+          const [, address] = /code60_send to (campaign:[0-9a-f-]+)/.exec(text);
           await tool("code60_send", {
             address,
             kind: "request",
