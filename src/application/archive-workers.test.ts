@@ -3,8 +3,7 @@ import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { defaultDeps, type RunRecord } from "../core/index.js";
-import { createRecordStore, privateRecordFs, runsDir } from "../core/records.js";
+import { createRecordStore, defaultDeps, privateRecordFs, type RunRecord } from "../core/index.js";
 import { workerCleanup } from "./archive-workers.js";
 
 let home: string;
@@ -23,6 +22,8 @@ beforeEach(async () => {
   git("commit", "-q", "-m", "start");
 });
 afterEach(() => rm(home, { recursive: true, force: true }));
+/** Where core keeps a Git project's run records: `code60/runs` in its common Git folder. */
+const runsDir = (common: string) => join(common, "code60", "runs");
 /** A private state home, so a folder outside Git never reads the person's own. */
 const env = () => ({ XDG_STATE_HOME: join(home, "state"), HOME: home });
 
