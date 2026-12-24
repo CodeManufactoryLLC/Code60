@@ -2608,7 +2608,7 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
       };
     });
     expect(workingMetrics).toMatchObject({
-      animation: "agent-working-diamond",
+      animation: "agent-working-diamond, agent-working-rainbow",
       width: 7,
       height: 7,
       radius: "0px",
