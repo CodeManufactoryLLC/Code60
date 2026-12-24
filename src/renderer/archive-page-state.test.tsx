@@ -111,7 +111,7 @@ describe("the archive page's state", () => {
     render();
     for (const effect of hooks.effects) effect();
     await vi.waitFor(() => expect(render().props.error).toBe("Gone."));
-    render().props.onRestore?.({ ...chat, campaign: undefined } as ArchivedItem, false);
+    render().props.onRestore?.({ ...chat, campaign: { id: "c1", name: "Orders export", archived: false } }, false);
     await vi.waitFor(() =>
       expect(notify).toHaveBeenCalledWith("The project folder is missing.", "error"),
     );
