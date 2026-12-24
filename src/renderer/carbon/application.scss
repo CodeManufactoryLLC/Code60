@@ -624,19 +624,19 @@ $product-navigation-width: 12rem;
       flex-direction: column;
       gap: space.$spacing-04;
     }
-    // Provider mark before each chat label. Carbon's history items render their label in
-    // shadow DOM with no icon slot, so the mark paints on the `name` part from a custom
-    // property set per item (agentLogoPartProps). Every label keeps the gutter so rows
-    // without a provider yet (New Session, unstarted assistants) stay aligned.
+    // Provider mark and working diamond before each chat label. Carbon's history items render
+    // their label in shadow DOM with no icon slot, so the mark paints on `::before` and the
+    // working diamond paints on `::after` in a fixed leading gutter. Reserving both gutters
+    // keeps icons and labels from shifting when a run starts or finishes work.
     .carbon-chat-history-shell :is(cds-aichat-history-panel-item, cds-aichat-history-search-item) {
       &::part(name) {
         position: relative;
-        padding-inline-start: space.$spacing-06;
+        padding-inline-start: 2.25rem;
       }
       &:is([data-agent], [data-handle-icon])::part(name)::before {
         content: '';
         position: absolute;
-        inset-inline-start: 0.125rem;
+        inset-inline-start: 0.875rem;
         inset-block-start: 50%;
         inline-size: 1rem;
         block-size: 1rem;
@@ -644,33 +644,68 @@ $product-navigation-width: 12rem;
         background: var(--chat-history-agent-logo) center / contain no-repeat;
         filter: var(--icon-base-filter, none);
       }
-      // A chat whose run is starting or taking a turn spins a ring around its mark.
+      // A chat whose run is starting or taking a turn flips a diamond to the left of its mark.
       &[data-working]::part(name)::after {
         content: '';
         position: absolute;
-        inset-inline-start: 0;
-        inset-block-start: calc(50% - 0.625rem);
-        inline-size: 1.25rem;
-        block-size: 1.25rem;
-        box-sizing: border-box;
-        border: 2px solid transparent;
-        border-block-start-color: var(--cds-interactive);
-        border-inline-end-color: var(--cds-interactive);
-        border-radius: 50%;
-        animation: chat-history-working 800ms linear infinite;
-        @media (prefers-reduced-motion: reduce) { animation: none; }
+        inset-inline-start: 0.15625rem;
+        inset-block-start: calc(50% - 0.21875rem);
+        inline-size: 0.4375rem;
+        block-size: 0.4375rem;
+        background-color: var(--cds-interactive);
+        animation: agent-working-diamond 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+        will-change: transform;
+        @media (prefers-reduced-motion: reduce) {
+          animation: none;
+          transform: rotate(45deg);
+        }
         @media (forced-colors: active) {
           forced-color-adjust: none;
-          border-block-start-color: Highlight;
-          border-inline-end-color: Highlight;
+          background-color: Highlight;
         }
       }
-      &::part(date) { padding-inline-start: space.$spacing-06; }
+      &::part(date) { padding-inline-start: 2.25rem; }
       // Same per-provider contrast treatment as `.agent-logo-*` in settings.css.
       &[data-agent='droid'] { --icon-base-filter: invert(1); }
     }
-    @keyframes chat-history-working {
-      to { transform: rotate(360deg); }
+    // Fixed-width leading slot for an agent's working diamond outside shadow DOM; reserving
+    // the space keeps names and icons from shifting when an agent starts or finishes work.
+    .agent-working-slot {
+      position: relative;
+      display: inline-block;
+      flex: 0 0 auto;
+      inline-size: 0.75rem;
+      block-size: 0.75rem;
+      &[data-working]::before {
+        content: '';
+        position: absolute;
+        inset-inline-start: 0.15625rem;
+        inset-block-start: 0.15625rem;
+        inline-size: 0.4375rem;
+        block-size: 0.4375rem;
+        background-color: var(--cds-interactive);
+        animation: agent-working-diamond 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+        will-change: transform;
+        @media (prefers-reduced-motion: reduce) {
+          animation: none;
+          transform: rotate(45deg);
+        }
+        @media (forced-colors: active) {
+          forced-color-adjust: none;
+          background-color: Highlight;
+        }
+      }
+    }
+    @keyframes agent-working-diamond {
+      0% {
+        transform: perspective(140px) rotateX(0deg) rotateY(0deg) rotate(45deg);
+      }
+      50% {
+        transform: perspective(140px) rotateX(0deg) rotateY(180deg) rotate(45deg);
+      }
+      100% {
+        transform: perspective(140px) rotateX(180deg) rotateY(180deg) rotate(45deg);
+      }
     }
     &[data-color-scheme='dark'] .carbon-chat-history-shell {
       [data-agent='codex'], [data-agent='copilot'], [data-agent='opencode'], [data-agent='terminal'] {

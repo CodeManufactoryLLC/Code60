@@ -489,6 +489,7 @@ export function useCampaignViews({
           }
           ownerKey={`campaign-${summary.id}`}
           title={summary.title}
+          heading={homeView ? summary.title : "Work Owner"}
           limits={summary.limits}
           onLimits={async (limits, asDefault) => {
             await api.setLimits({ ...identity(summary), limits, asDefault });

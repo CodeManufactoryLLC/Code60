@@ -61,14 +61,23 @@ function More({
 function Row({
   label,
   detail,
+  working,
   onOpen,
 }: {
   label: string;
   detail?: string | undefined;
+  working?: boolean | undefined;
   onOpen(): void;
 }) {
   return (
     <li className="campaign-home-row">
+      {working !== undefined && (
+        <span
+          className="agent-working-slot"
+          data-working={working ? "" : undefined}
+          aria-hidden="true"
+        />
+      )}
       <Button className="small" title={label} onClick={onOpen}>
         {label}
       </Button>
@@ -228,11 +237,12 @@ export function CampaignHome({
         <div className="campaign-home-column">
           <Section title="Agents">
             <ul className="campaign-home-rows">
-              {!owned && <Row label="Work Owner" onOpen={onOwner} />}
+              {!owned && <Row label="Work Owner" working={false} onOpen={onOwner} />}
               {agents.rows.map((agent) => (
                 <Row
                   key={agent.id}
                   label={agent.label}
+                  working={agent.state === "working"}
                   detail={STATE[agent.state]}
                   onOpen={() => onAgent(agent.id)}
                 />

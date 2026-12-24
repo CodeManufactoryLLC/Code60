@@ -10,6 +10,7 @@ import {
   stripSelection,
   withMember,
   workAreaActions,
+  workingChatIds,
 } from "./work-area-tabs.js";
 
 const tabs: ChatTabs = {
@@ -48,6 +49,26 @@ it("names each open chat tab, and a chat it cannot name is just Chat", () => {
     { id: "a", kept: true, label: "Plan" },
     { id: "b", kept: false, label: "Chat" },
   ]);
+  expect(
+    stripChats(tabs, [{ id: "a", label: "Plan", role: "orchestrator" }], new Set(["a"])),
+  ).toEqual([
+    { id: "a", kept: true, label: "Plan", working: true },
+    { id: "b", kept: false, label: "Chat", working: false },
+  ]);
+});
+
+it("marks chats and runs whose status is running or queued as working", () => {
+  const chats = [
+    { kind: "project", run: { id: "chat-1", status: "running" } },
+    { kind: "project", run: { id: "chat-2", status: "waiting" } },
+    { kind: "relay", conversationId: "relay-1", run: { id: "relay-run", status: "queued" } },
+  ] as unknown as OrchestrationChat[];
+  const runs = [
+    { record: { id: "worker-1", status: "running" } },
+    { record: { id: "worker-2", status: "completed" }, view: { status: "running" } },
+    { record: { id: "worker-3", status: "idle" } },
+  ] as unknown as DesktopRun[];
+  expect([...workingChatIds(chats, runs)]).toEqual(["chat-1", "relay-run", "worker-1", "worker-2"]);
 });
 
 it("knows every chat a tab may point at: unarchived conversations and all runs", () => {

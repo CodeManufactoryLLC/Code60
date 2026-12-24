@@ -41,6 +41,7 @@ import {
   useWorkAreaTabs,
   withMember,
   workAreaActions,
+  workingChatIds,
 } from "./work-area-tabs.js";
 import { WorkerChat } from "./worker-chat.js";
 
@@ -335,7 +336,11 @@ export function ChatWorkspace({
     tabs.active === "chat" && !splash && !home && (documentOpen || campaignDocument);
   const tabChats = useMemo(
     () =>
-      stripChats(workArea.tabs, conversations(allChats ?? [], navigationRuns, selectedHistoryId)),
+      stripChats(
+        workArea.tabs,
+        conversations(allChats ?? [], navigationRuns, selectedHistoryId),
+        workingChatIds(allChats ?? [], navigationRuns),
+      ),
     [workArea.tabs, allChats, navigationRuns, selectedHistoryId],
   );
   const hostEntries = host?.files.entries;

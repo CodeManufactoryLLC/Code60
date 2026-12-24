@@ -58,6 +58,25 @@ it("lists open chats, then the shown chat's documents, and marks what fills the 
   expect(html).toContain('aria-label="New tab"');
 });
 
+it("reserves a leading working slot before the icon and name on every chat tab", () => {
+  const html = renderToStaticMarkup(
+    <ChatTabStrip
+      {...props({
+        chats: [
+          { id: "a", label: "Plan", kept: true, working: true },
+          { id: "b", label: "Build", kept: false, working: false },
+        ],
+      })}
+    />,
+  );
+  expect(html).toMatch(
+    /data-chat-tab="a"[^>]*><span class="agent-working-slot" data-working="" aria-hidden="true"><\/span><svg[^>]*>.*<span class="chat-tab-label">Plan<\/span>/,
+  );
+  expect(html).toMatch(
+    /data-chat-tab="b"[^>]*><span class="agent-working-slot" aria-hidden="true"><\/span><svg[^>]*>.*<span class="chat-tab-label">Build<\/span>/,
+  );
+});
+
 it("selects a document, leaves out what has nothing to offer, and never closes the last chat", () => {
   const html = renderToStaticMarkup(
     <ChatTabStrip

@@ -12,6 +12,9 @@ export function handleIconUrl(handle: Pick<AgentHandle, "animal" | "color">): st
   return handleIcons[`./handle-icons/${handle.animal}-${handle.color}.svg`];
 }
 
+/** The flag a campaign's Work Owner shows where its subagents show their origami handles. */
+export const workOwnerIconUrl: string | undefined = handleIcons["./handle-icons/location.svg"];
+
 /**
  * Attributes that paint an origami handle icon before a Carbon history item's `name`
  * part (see `.carbon-chat-history-shell [data-handle-icon]::part(name)::before` in

@@ -625,6 +625,10 @@ $card-radius: 5px;
     min-inline-size: 0;
   }
 
+  .campaign-home-row > .agent-working-slot {
+    margin-inline-end: calc(space.$spacing-02 - space.$spacing-04);
+  }
+
   // A long name is cut off with an ellipsis; its button's title holds all of it.
   .campaign-home-row > .cds--btn,
   .campaign-home-task > .cds--btn {

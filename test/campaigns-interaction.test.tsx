@@ -35,6 +35,7 @@ import { Reveal } from "../src/renderer/campaigns/campaign-reveal.js";
 import { CreateCampaignDialog } from "../src/renderer/campaigns/create-campaign.js";
 import { useCampaignViews } from "../src/renderer/campaigns/use-campaign-views.js";
 import type { AssistantManager } from "../src/renderer/chat-history-assistants.js";
+import { ContentPageHeader } from "../src/renderer/content-page-header.js";
 import { AgentEditor } from "../src/renderer/custom-agents.js";
 import type { NavigationActions } from "../src/renderer/navigation-actions.js";
 import type { ShownSnapshot } from "../src/renderer/shown-view.js";
@@ -161,6 +162,11 @@ describe("creating a campaign", () => {
 });
 
 describe("the campaign's name", () => {
+  const heading = (node: unknown) => {
+    const found = all(node).find((each) => each.type === ContentPageHeader);
+    if (!found) throw new Error("No heading");
+    return found;
+  };
   const view =
     (onRename: Fn, onArchive: Fn, onLimits: Fn = vi.fn()) =>
     () =>
@@ -186,6 +192,62 @@ describe("the campaign's name", () => {
     expect(notices(failed)).toEqual(["Offline."]);
     call(field(failed, "Name"), "onKeyDown", { key: "Enter" });
     expect(rename).toHaveBeenLastCalledWith("Export");
+  });
+
+  it("says Work Owner above the chat, and keeps the campaign's name for Archive", async () => {
+    const header = () =>
+      shown(() =>
+        CampaignHeader({
+          ownerKey: "w",
+          title: "Orders",
+          heading: "Work Owner",
+          limits: LIMITS,
+          briefing: false,
+          onCatchUp: vi.fn(),
+          onRename: vi.fn() as never,
+          onLimits: vi.fn() as never,
+          onArchive: vi.fn() as never,
+        }),
+      );
+    expect(heading(await header()).props.title).toBe("Work Owner");
+    action(await header(), "archive");
+    expect(all(await header()).some((each) => each.props.title === "Archive Orders?")).toBe(true);
+  });
+
+  it("asks for a brief from the Actions menu, not a button of its own", async () => {
+    const onCatchUp = vi.fn();
+    const render = (briefing: boolean) =>
+      shown(() =>
+        CampaignHeader({
+          ownerKey: "w",
+          title: "Orders",
+          limits: LIMITS,
+          briefing,
+          onCatchUp,
+          onRename: vi.fn() as never,
+          onLimits: vi.fn() as never,
+          onArchive: vi.fn() as never,
+        }),
+      );
+    const ready = await render(false);
+    expect(() => button(ready, "Catch Me Up")).toThrow("No button Catch Me Up");
+    const actions = heading(ready).props.actions as {
+      id: string;
+      label: string;
+      disabled?: boolean;
+    }[];
+    expect(actions.map(({ label }) => label)).toEqual([
+      "Catch Me Up",
+      "Rename",
+      "Limits",
+      "Archive",
+    ]);
+    expect(actions[0]?.disabled).toBe(false);
+    action(ready, "catch-up");
+    expect(onCatchUp).toHaveBeenCalledOnce();
+    // While a brief is being written it cannot be asked for again.
+    const busy = heading(await render(true)).props.actions as { disabled?: boolean }[];
+    expect(busy[0]?.disabled).toBe(true);
   });
 
   it("archives only after the person confirms", async () => {
@@ -712,6 +774,7 @@ describe("Campaign Home", () => {
     expect(chatAction).not.toHaveBeenCalled();
     // Its name, what a person may do with it and the repository stand above it.
     expect(part(parts, CampaignHeader).props.title).toBe("Orders");
+    expect(part(parts, CampaignHeader).props.heading).toBe("Orders");
     expect(githubProjects).toHaveBeenCalledWith({ projectIds: ["stored"], databaseEpoch: 3 });
     expect(part(parts, HomeRepository).props.repository).toBe("acme/shop");
     // No chat shows its timers there.
@@ -739,7 +802,9 @@ describe("Campaign Home", () => {
     const parts = await show();
     expect(parts.home).toBeNull();
     expect(rowOf(parts)).toEqual({ kind: "agent", campaignId: "w", runId: "owner" });
+    // Above the chat the heading says whose chat it is; Rename and Archive still name the campaign.
     expect(part(parts, CampaignHeader).props.title).toBe("Orders");
+    expect(part(parts, CampaignHeader).props.heading).toBe("Work Owner");
     // The card's own Work Owner row does the same.
     call(cardList(parts), "onOpen", "w");
     call(cardList(await show()), "onOwner", "w");
@@ -847,6 +912,7 @@ describe("Campaign Home", () => {
     const back = await show();
     expect(back.home).toBeNull();
     expect(part(back, CampaignHeader).props.title).toBe("Orders");
+    expect(part(back, CampaignHeader).props.heading).toBe("Work Owner");
   });
 
   it("gives way to its chat when a file is opened, which shows as a tab there", async () => {

@@ -8,10 +8,14 @@ import { ErrorNotice } from "../error-notice.js";
 import { Modal } from "../modal.js";
 import { LimitsDialog } from "./campaign-limits.js";
 
-/** The name of the shown campaign, above its Work Owner's chat, with what a person may do. */
+/**
+ * The heading above a campaign's Work Owner chat or its Home, with what a person may do.
+ * Above the chat it says "Work Owner"; above Home it names the campaign.
+ */
 export function CampaignHeader({
   ownerKey,
   title,
+  heading = title,
   limits,
   briefing,
   timers,
@@ -21,7 +25,10 @@ export function CampaignHeader({
   onArchive,
 }: {
   ownerKey: string;
+  /** The campaign's name, which Rename changes and Archive names. */
   title: string;
+  /** What the heading says; the campaign's name when left out. */
+  heading?: string;
   limits: CampaignLimits;
   /** A brief is being written already. */
   briefing: boolean;
@@ -61,17 +68,11 @@ export function CampaignHeader({
       <ContentPageHeader
         portal={undefined}
         ownerKey={ownerKey}
-        title={title}
-        actionBarItems={
-          <>
-            <span ref={timers} />
-            <Button variant="quiet" disabled={briefing} onClick={onCatchUp}>
-              Catch Me Up
-            </Button>
-          </>
-        }
+        title={heading}
+        actionBarItems={<span ref={timers} />}
         actionsBesideTitle
         actions={[
+          { id: "catch-up", label: "Catch Me Up", disabled: briefing, run: onCatchUp },
           { id: "rename", label: "Rename", run: () => show("rename") },
           { id: "limits", label: "Limits", run: () => show("limits") },
           { id: "archive", label: "Archive", danger: true, run: () => show("archive") },

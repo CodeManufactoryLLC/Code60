@@ -8,6 +8,7 @@ import type {
   DesktopRun,
   OrchestrationChat,
 } from "../../bridge/index.js";
+import { workOwnerIconUrl } from "../handle-icon.js";
 import { CampaignCard, type CardTab } from "./campaign-card.js";
 import { fileItems } from "./campaign-files.js";
 import { CampaignHome, HomeRepository } from "./campaign-home.js";
@@ -148,7 +149,7 @@ describe("the campaign list", () => {
     expect(names(cardTab(views[0] as CampaignView, "chats"))).toEqual(["Work Owner"]);
   });
 
-  it("displays origami handle icons and hover tooltips on campaign subagents only", () => {
+  it("displays origami handle icons on subagents and a flag on the Work Owner", () => {
     const owner = {
       id: "chat-1",
       state: "idle",
@@ -188,9 +189,12 @@ describe("the campaign list", () => {
     expect(row("Docs writer")).toContain('class="campaign-row-icon"');
     expect(html).not.toContain(">humble-dragonfly<");
 
-    // The Work Owner has neither.
+    // The Work Owner shows its flag in the same place, and no handle name on hover.
     expect(row("Work Owner")).not.toContain("data-tooltip");
-    expect(row("Work Owner")).not.toContain("<img");
+    expect(workOwnerIconUrl).toBeTruthy();
+    expect(row("Work Owner")).toContain('<img class="campaign-row-icon"');
+    // The flag's own drawing, not one of the handles.
+    expect(row("Work Owner")).toContain("4335");
   });
 
   it("finds a campaign by its name or by a task", () => {

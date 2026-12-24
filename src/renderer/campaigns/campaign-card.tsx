@@ -14,7 +14,7 @@ import type { AgentHandle, CampaignPull, CampaignTaskFile } from "../../bridge/i
 import { Button } from "../carbon/button.js";
 import { conversationId } from "../chats.js";
 import { ErrorNotice } from "../error-notice.js";
-import { handleIconUrl } from "../handle-icon.js";
+import { handleIconUrl, workOwnerIconUrl } from "../handle-icon.js";
 import { WorkspaceFiles } from "./campaign-files.js";
 import { Group } from "./campaign-group.js";
 import type { CampaignHandlers } from "./campaign-list.js";
@@ -87,20 +87,25 @@ const named = (...parts: (string | undefined)[]) => parts.filter(Boolean).join("
 function ChatRow({
   label,
   detail,
+  working = false,
   handle,
+  iconUrl,
   selected,
   disabled,
   onOpen,
 }: {
   label: string;
   detail: string | undefined;
+  working?: boolean | undefined;
   /** A subagent's handle: its icon before the name, and its own name on hover. */
   handle?: AgentHandle | undefined;
+  /** An icon before the name for a row without a handle. */
+  iconUrl?: string | undefined;
   selected: boolean;
   disabled?: boolean;
   onOpen(): void;
 }) {
-  const icon = handle && handleIconUrl(handle);
+  const icon = (handle && handleIconUrl(handle)) || iconUrl;
   return (
     <li>
       <button
@@ -112,6 +117,11 @@ function ChatRow({
         disabled={disabled}
         onClick={onOpen}
       >
+        <span
+          className="agent-working-slot"
+          data-working={working ? "" : undefined}
+          aria-hidden="true"
+        />
         {icon && <img className="campaign-row-icon" src={icon} alt="" width={16} height={16} />}
         <span className="campaign-row-name">{label}</span>
         {detail && <span className="campaign-row-detail">{detail}</span>}
@@ -294,6 +304,7 @@ export function CampaignCard({
       key={agent.id}
       label={agent.label}
       detail={STATE[agent.state]}
+      working={agent.state === "working"}
       handle={agent.handle}
       selected={isAgent(agent)}
       onOpen={() => onAgent(agent.id)}
@@ -381,7 +392,9 @@ export function CampaignCard({
           <Rows>
             <ChatRow
               label="Work Owner"
+              iconUrl={workOwnerIconUrl}
               detail={ownerView && STATE[ownerView.state]}
+              working={ownerView?.state === "working"}
               selected={!!ownerView && isAgent(ownerView)}
               disabled={disabled}
               onOpen={() => onOwner(campaignId)}
@@ -391,6 +404,7 @@ export function CampaignCard({
                 key={agent.id}
                 label={agent.name}
                 detail={STATE[state]}
+                working={state === "working"}
                 selected={is({ kind: "assistant", campaignId, assistantId: agent.id })}
                 disabled={disabled}
                 onOpen={() => onAssistant(agent.id)}
@@ -459,6 +473,11 @@ export function CampaignCard({
               <li key={agent.id} className="campaign-assistant">
                 {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields. */}
                 <div role="group" aria-label={agent.name}>
+                  <span
+                    className="agent-working-slot"
+                    data-working={state === "working" ? "" : undefined}
+                    aria-hidden="true"
+                  />
                   <span className="campaign-row-name" title={agent.name}>
                     {agent.name}
                   </span>
