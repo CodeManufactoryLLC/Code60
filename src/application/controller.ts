@@ -1473,12 +1473,13 @@ export class ApplicationHost {
     });
   }
 
-  /** The first ready provider in the person's saved order, which starts with the primary. */
+  /**
+   * The first ready provider in the person's saved order, which starts with the primary. Only
+   * verified providers count: one whose command changed since it was verified cannot be launched.
+   */
   defaultProvider(): string | null {
     const known = new Set(PROVIDERS.map(({ id }) => id));
-    return (
-      this.agentSetup.record?.enabled.find((id) => known.has(id) && this.config?.agents[id]) ?? null
-    );
+    return this.agentSetup.enabled.find((id) => known.has(id) && this.config?.agents[id]) ?? null;
   }
 
   /** How to start a connected provider in `cwd`. */

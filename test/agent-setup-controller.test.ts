@@ -589,7 +589,7 @@ it("moves providers in the saved order, makes position 1 the primary and picks t
 });
 
 it("falls back to the next ready provider in the saved order, not the catalog order", async () => {
-  const { controller, identity, attempt } = await fixture();
+  const { dir, controller, identity, attempt } = await fixture();
   await controller.providers.beginAgentSetup({ mode: "primary" });
   await attempt("droid");
   await attempt("codex");
@@ -598,9 +598,15 @@ it("falls back to the next ready provider in the saved order, not the catalog or
   await relayIdle(controller);
   expect(controller.snapshot().agentSetup?.enabled).toEqual(["droid", "codex", "claude"]);
   expect(controller.defaultProvider()).toBe("droid");
-  // With Droid's command gone the catalog order would pick Claude; the saved order picks Codex.
-  const host = controller as unknown as { config: { agents: Record<string, unknown> } };
-  const { droid: _droid, ...rest } = host.config.agents;
-  host.config.agents = rest;
+  // Once Droid's command changes it is no longer verified. The catalog order would then pick
+  // Claude; the saved order picks Codex. The change is this test's own config.json, so the shared
+  // default configuration is never touched.
+  await fs.mkdir(join(dir, "config", "code60"), { recursive: true });
+  await fs.writeFile(
+    join(dir, "config", "code60", "config.json"),
+    JSON.stringify({ agents: { droid: { command: ["changed-droid"] } } }),
+  );
+  await controller.polling.poll(["config"]);
+  expect(controller.snapshot().agentSetup?.enabled).toEqual(["codex", "claude"]);
   expect(controller.defaultProvider()).toBe("codex");
 });
