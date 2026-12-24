@@ -2465,20 +2465,23 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     expect(composerLayout?.centerBalanced).toBe(true);
     expect(composerLayout?.logoLeftOfModel).toBe(true);
 
-    // The sidebar starts at the window's left edge, with the conversation to its right.
+    // The activity bar starts at the window's left edge, followed by the sidebar and conversation.
     await expect(sidebar).toBeVisible();
     const layout = await page.evaluate(() => {
+      const activityBar = document.getElementById("activity-bar")?.getBoundingClientRect();
       const history = document.querySelector("cds-aichat-history-shell")?.getBoundingClientRect();
       const conv = document.querySelector(".chat-conversations")?.getBoundingClientRect();
-      return history && conv
+      return activityBar && history && conv
         ? {
-            historyAtWindowStart: history.left <= 2,
+            activityBarAtWindowStart: activityBar.left <= 2,
+            historyBesideActivityBar: Math.abs(history.left - activityBar.right) <= 2,
             convRightOfHistory: conv.left >= history.right - 2,
             historyWidth: history.width,
           }
         : null;
     });
-    expect(layout?.historyAtWindowStart).toBe(true);
+    expect(layout?.activityBarAtWindowStart).toBe(true);
+    expect(layout?.historyBesideActivityBar).toBe(true);
     expect(layout?.convRightOfHistory).toBe(true);
     expect(layout?.historyWidth).toBeGreaterThan(200);
 
