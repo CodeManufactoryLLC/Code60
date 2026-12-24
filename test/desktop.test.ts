@@ -6450,7 +6450,10 @@ describe("orchestrated workers over ACP", {
       text: "Finding: repeated failure needs correction; missing test evidence.",
     });
     session(owner)?.endTurn("end_turn");
-    await vi.waitFor(() => expect(chatPrompts()).toHaveLength(3));
+    // Each worker update reaches the chat only after the worker's turn is saved and its result
+    // is posted through the mailbox; under load that takes longer than Vitest's 1 s default.
+    const delivered = { timeout: UNIT_CONDITION_WAIT_MS };
+    await vi.waitFor(() => expect(chatPrompts()).toHaveLength(3), delivered);
     expect(chatPrompts()[2]).not.toContain("New code map");
     expect(shownChat().taskId).toBe(taskId);
     for (const round of [1, 2]) {
@@ -6466,14 +6469,15 @@ describe("orchestrated workers over ACP", {
         text: "Same problem persists. Evidence incomplete; report a blocker.",
       });
       session(owner)?.endTurn("end_turn");
-      await vi.waitFor(() => expect(chatPrompts()).toHaveLength(3 + round));
+      await vi.waitFor(() => expect(chatPrompts()).toHaveLength(3 + round), delivered);
       expect(chatPrompts().at(-1)).toContain("Same problem persists");
     }
     await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
     await call("code60_send_agent", { scope, runId: owner, prompt: "HANG verify blocker" });
     await vi.waitFor(() => expect(session(owner)?.turnActive).toBe(true));
     session(owner)?.failTurn(new Error("Verifier unavailable; findings preserved"));
-    await vi.waitFor(() => expect(chatPrompts()).toHaveLength(6));
+    // A failed turn also ends the worker's run before its report is posted.
+    await vi.waitFor(() => expect(chatPrompts()).toHaveLength(6), delivered);
     expect(chatPrompts().at(-1)).toContain("Verifier unavailable");
     // Delivery precedes queued metadata writes; drain them before reading another store.
     await controller.shutdown(true);
