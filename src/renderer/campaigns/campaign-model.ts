@@ -192,6 +192,55 @@ export function checkCounts({ checks }: Pick<CampaignPull, "checks">) {
     : undefined;
 }
 
+/** The runs of a campaign's agents that are at work now. */
+export const workingRuns = (agents: readonly Pick<AgentView, "id" | "state">[]) =>
+  new Set(agents.filter(({ state }) => state === "working").map(({ id }) => id));
+
+/** Whether an agent linked to the task, or to one of its steps, is at work. */
+const agentAtWork = (
+  task: Pick<CampaignTaskFile, "agents" | "steps">,
+  working: ReadonlySet<string>,
+) =>
+  (task.agents ?? []).some(({ id }) => working.has(id)) ||
+  (task.steps ?? []).some(({ agent }) => agent !== undefined && working.has(agent));
+
+/**
+ * Whether a task is still being worked on: it is in progress, or an agent linked to it is at
+ * work. A finished or blocked task is not, whatever its agents do.
+ */
+export function taskWorking(
+  task: Pick<CampaignTaskFile, "status" | "agents" | "steps">,
+  working: ReadonlySet<string>,
+): boolean {
+  if (task.status === "blocked" || isFinishedTask(task.status)) return false;
+  return task.status === "in_progress" || agentAtWork(task, working);
+}
+
+/**
+ * Whether a pull request is still being worked on: it is open or in the merge queue, and its
+ * checks run, the queue holds it, or an agent of its task is at work.
+ */
+export function pullWorking(
+  pull: Pick<CampaignPull, "state" | "checks" | "taskId">,
+  tasks: readonly Pick<CampaignTaskFile, "id" | "status" | "agents" | "steps">[],
+  working: ReadonlySet<string>,
+): boolean {
+  if (pull.state !== "open" && pull.state !== "queued") return false;
+  if (pull.state === "queued" || pull.checks?.state === "pending") return true;
+  const task = pull.taskId === undefined ? undefined : tasks.find(({ id }) => id === pull.taskId);
+  return task !== undefined && !isFinishedTask(task.status) && agentAtWork(task, working);
+}
+
+/** How long one pulse of a working bar lasts; `$pulse` in campaigns.scss is the same. */
+export const PULSE_MS = 2_000;
+
+/**
+ * The animation delay that puts a pulse starting at `now` (the page's clock, which CSS
+ * animations also count on) in step with one that started when the page opened. Every working
+ * bar takes this when it starts to pulse, so all of them rise and fall together.
+ */
+export const pulseDelay = (now: number) => `${-Math.round(now % PULSE_MS)}ms`;
+
 /** A task's steps as its box shows them: a segment each while they fit, else one bar. */
 export function stepMarks(task: Pick<CampaignTaskFile, "steps">) {
   const steps = task.steps ?? [];

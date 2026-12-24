@@ -35,11 +35,15 @@ import {
   type CampaignView,
   checkCounts,
   pullStatus,
+  pullWorking,
   rowKey,
   splitPulls,
   splitTasks,
   stepMarks,
+  taskWorking,
+  workingRuns,
 } from "./campaign-model.js";
+import { usePulse } from "./campaign-pulse.js";
 import { Reveal } from "./campaign-reveal.js";
 
 const STATE = { waiting: "Needs you", working: "Working", idle: undefined } as const;
@@ -147,14 +151,18 @@ function ChatRow({
 /** A task as a box: its name, steps done of all, and a segment for each step. */
 function TaskBox({
   task,
+  working,
   selected,
   onOpen,
 }: {
   task: CampaignTaskFile;
+  /** It is being worked on, so its bar pulses. */
+  working: boolean;
   selected: boolean;
   onOpen(): void;
 }) {
   const { boxes, count, share, next, spoken } = stepMarks(task);
+  const pulse = usePulse(working, share === 0);
   const detail =
     task.status === "blocked" ? "Blocked" : task.status === "cancelled" ? "Cancelled" : undefined;
   return (
@@ -173,7 +181,7 @@ function TaskBox({
         {/* Focus shows the words of the next step; hover names each segment. */}
         {next && <span className="campaign-step-next">{next}</span>}
         {count && (
-          <span className="campaign-bar">
+          <span className="campaign-bar" {...pulse}>
             {boxes.length ? (
               boxes.map((step, index) => (
                 <span
@@ -197,14 +205,18 @@ function TaskBox({
 /** A pull request as a box: its number and title, and checks passed of all. */
 function PullBox({
   pull,
+  working,
   selected,
   onOpen,
 }: {
   pull: CampaignPull;
+  /** It is being worked on, so its bar pulses. */
+  working: boolean;
   selected: boolean;
   onOpen(): void;
 }) {
   const checks = checkCounts(pull);
+  const pulse = usePulse(working, !checks?.passed);
   const status = pullStatus(pull);
   // The bar says that checks run; anything else is said in words.
   const shown = status === "Open" || (checks && status === "Checks running") ? undefined : status;
@@ -230,7 +242,7 @@ function PullBox({
           </span>
         </span>
         {checks && (
-          <span className="campaign-bar">
+          <span className="campaign-bar" {...pulse}>
             <span
               className="campaign-bar-fill"
               style={{ inlineSize: `${(checks.passed / checks.total) * 100}%` }}
@@ -328,10 +340,13 @@ export function CampaignCard({
   const active = assistants.filter(({ agent }) => !agent.archived);
   const retired = assistants.filter(({ agent }) => agent.archived);
   const tasks = splitTasks(summary);
+  const atWork = workingRuns(agents);
+  const taskFiles = summary.tasks.map(({ task }) => task);
   const taskBox = (task: CampaignTaskFile) => (
     <TaskBox
       key={task.id}
       task={task}
+      working={taskWorking(task, atWork)}
       selected={is({ kind: "task", campaignId, taskId: task.id })}
       onOpen={() => onItem({ kind: "task", campaignId, taskId: task.id })}
     />
@@ -341,6 +356,7 @@ export function CampaignCard({
     <PullBox
       key={`${pull.repository}#${pull.number}`}
       pull={pull}
+      working={pullWorking(pull, taskFiles, atWork)}
       selected={is({ kind: "pull", campaignId, number: pull.number })}
       onOpen={() => onItem({ kind: "pull", campaignId, number: pull.number })}
     />

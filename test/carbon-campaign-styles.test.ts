@@ -107,3 +107,38 @@ it("gives the header's icon buttons the card tabs' hover, and keeps their restin
     "background-color: var(--cds-background-hover)",
   );
 });
+
+/** The rules inside every media block that opens with `query`. */
+const media = (query: string) =>
+  [...css.matchAll(/@media ([^{]+)\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)]
+    .filter(([, condition]) => condition?.includes(query))
+    .map(([, , body]) => body ?? "")
+    .join("\n");
+
+it("pulses working bars with one shared animation of a registered property", () => {
+  expect(css).toMatch(/@property --campaign-pulse \{[^}]*syntax: "<number>";[^}]*inherits: true;/);
+  expect(css).toMatch(/@keyframes campaign-pulse \{\s*50% \{\s*--campaign-pulse: 0\.45;/);
+  for (const bar of [".campaign-bar[data-pulse]", ".campaign-home-task[data-pulse]"]) {
+    // Its length matches PULSE_MS, and its delay is the one pulseDelay sets.
+    expect(rule(bar, forced.rest)).toContain(
+      "animation: campaign-pulse 2s ease-in-out var(--campaign-pulse-delay, 0ms) infinite",
+    );
+  }
+  // The filled part, or the track while nothing is filled, follows the pulse.
+  for (const part of [
+    // The rule's selector list splits at the comma inside :is().
+    ".campaign-step[data-done])",
+    ".campaign-bar[data-pulse=track]",
+    ".campaign-home-task[data-pulse=fill] .cds--progress-bar__bar",
+    ".campaign-home-task[data-pulse=track] .cds--progress-bar__track",
+  ])
+    expect(rule(part)).toContain("opacity: var(--campaign-pulse)");
+});
+
+it("stills pulsing bars for reduced motion and in high contrast", () => {
+  for (const query of ["(prefers-reduced-motion: reduce)", "(forced-colors: active)"]) {
+    const still = media(query);
+    expect(rule(".campaign-bar[data-pulse]", still)).toContain("animation: none");
+    expect(rule(".campaign-home-task[data-pulse]", still)).toContain("animation: none");
+  }
+});
