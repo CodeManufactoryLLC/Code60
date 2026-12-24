@@ -6,7 +6,7 @@
     padding-block-start: 0;
 
     .product-header,
-    .product-navigation {
+    .app-sidebar {
       display: none;
     }
 
@@ -14,10 +14,6 @@
       z-index: 8100;
     }
 
-    // Full screen covers the docked navigation too. The attribute matches the docking rule's weight.
-    > .app-workspace[data-navigation-docked] {
-      padding-inline-start: 0;
-    }
   }
 
   .mission-control-page {

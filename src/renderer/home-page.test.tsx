@@ -23,7 +23,7 @@ vi.mock("./navigation-home-page.js", async (importOriginal) => {
 });
 
 describe("Home destinations", () => {
-  it.each(["system", "settings"] as const)(
+  it.each(["settings"] as const)(
     "does not add Home's welcome to the %s navigation home",
     (page) => {
       const html = renderToStaticMarkup(

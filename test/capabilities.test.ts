@@ -25,7 +25,7 @@ describe("browser capability catalog", () => {
     expect(usage).toMatchObject({
       prerequisite: "none",
       agentAccess: "human-only",
-      access: expect.stringContaining("System → Usage"),
+      access: expect.stringContaining("Settings → Usage"),
     });
     expect(PAGE_CAPABILITIES.usage).toBe("usage");
     expect(pages.find((page) => page.id === "usage")?.database).toBe(false);
@@ -47,7 +47,7 @@ describe("browser capability catalog", () => {
     expect(health).toMatchObject({
       prerequisite: "none",
       agentAccess: "human-only",
-      access: expect.stringContaining("System → Health Check"),
+      access: expect.stringContaining("Settings → Health Check"),
     });
     expect(PAGE_CAPABILITIES["health-check"]).toBe("health-check");
     expect(pages.find((page) => page.id === "health-check")?.database).toBe(false);
@@ -60,7 +60,7 @@ describe("browser capability catalog", () => {
     expect(hb).toMatchObject({
       prerequisite: "none",
       agentAccess: "read",
-      access: expect.stringContaining("System → Maintenance"),
+      access: expect.stringContaining("Settings → Maintenance"),
     });
     expect(PAGE_CAPABILITIES.heartbeat).toBe("heartbeat");
     expect(TOOL_CAPABILITIES.code60_get_heartbeat_status).toBe("heartbeat");
@@ -104,24 +104,21 @@ describe("browser capability catalog", () => {
     expect(updates?.limitations).toContain("no automatic checks or downloads");
     expect(updates?.limitations).toContain("recreating the container");
   });
-  it("describes human-only sidebar/card navigation without a current-page menu", () => {
-    expect(APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")).toMatchObject({
+  it("describes human-only header and sidebar navigation without a navigation column", () => {
+    const navigation = APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation");
+    expect(navigation).toMatchObject({
       prerequisite: "none",
       agentAccess: "human-only",
-      access: expect.stringContaining("Navigation sidebar, docked in a desktop-sized window"),
+      access: expect.stringContaining("Header → Projects, Search and Settings icons"),
       limitations: expect.stringMatching(
-        /Projects, Chats and System are top-level buttons\. Chats opens Relay and Chat History, with Custom Assistants\..*System and Settings list their pages\..*Skip to main content.*Chats as the fallback/,
+        /There is no navigation column\..*chat history.*is the left sidebar beside every page.*only Hide sidebar beside Back and Forward.*closes it\..*Skip to main content.*Chats as the fallback/,
       ),
     });
-    expect(
-      APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")?.limitations,
-    ).toContain("Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P), Workspace and Settings");
-    expect(
-      APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")?.limitations,
-    ).toContain("In a narrower window it opens from the header menu button as an overlay");
-    expect(
-      APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation")?.limitations,
-    ).toContain("Hide sidebar, beside Back and Forward, hides and shows it");
+    expect(navigation?.limitations).toContain(
+      "Projects, Search, Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P), Workspace and Settings",
+    );
+    expect(navigation?.limitations).toContain("the old System link opens Settings");
+    expect(navigation?.limitations).toContain("Below 42rem it lies over the page");
   });
   it("describes content-title commands while keeping navigation and availability human-only", () => {
     const navigation = APPLICATION_CAPABILITIES.find((cap) => cap.id === "page-navigation");
@@ -206,7 +203,7 @@ describe("browser capability catalog", () => {
     const jobs = APPLICATION_CAPABILITIES.find((capability) => capability.id === "automations");
     expect(jobs).toMatchObject({
       label: "Background Jobs",
-      access: expect.stringContaining("System → Schedules → Background Jobs"),
+      access: expect.stringContaining("Settings → Schedules → Background Jobs"),
       prerequisite: "none",
       agentAccess: "human-only",
     });
@@ -253,7 +250,7 @@ describe("browser capability catalog", () => {
       agentAccess: "human-only",
     });
     expect(APPLICATION_CAPABILITIES.find((cap) => cap.id === "memory")?.access).toContain(
-      "System → Memory",
+      "Settings → Memory",
     );
   });
   it("exposes theme and reading controls with local storage compatibility", () => {
@@ -436,7 +433,7 @@ describe("browser capability catalog", () => {
     expect(projects?.limitations).toContain("keeps the project open");
     expect(projects?.confirmation).toContain("Stop project work confirmation");
     expect(projects?.limitations).toContain(
-      "listed in Carbon's Chat History panel beside the navigation sidebar",
+      "listed in Carbon's Chat History panel, the left sidebar",
     );
     expect(projects?.limitations).toContain("Project chat auto-names are limited to 19 characters");
     const commands = APPLICATION_CAPABILITIES.find((capability) => capability.id === "commands");
@@ -516,7 +513,7 @@ describe("browser capability catalog", () => {
       APPLICATION_CAPABILITIES.find((capability) => capability.id === "activity"),
     ).toMatchObject({
       prerequisite: "runtime",
-      access: expect.stringContaining("left navigation names"),
+      access: expect.stringContaining("chat history sidebar names"),
       purpose: expect.stringContaining("custom assistants and Relay"),
       limitations: expect.stringContaining("reduced motion and forced colors"),
     });

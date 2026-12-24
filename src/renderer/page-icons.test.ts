@@ -17,7 +17,7 @@ describe("page icons", () => {
         if (!isSettingsSection(id)) expect([id, pageIcon(id)]).toEqual([id, topLevelIcons[hub]]);
       }
     }
-    expect(pageIcon("system")).toBe("chip");
+    expect(pageIcon("usage")).toBe("settings");
     expect(pageIcon("github")).toBe("settings");
     expect(hubOf("projects")).toBeUndefined();
   });

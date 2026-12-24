@@ -49,7 +49,7 @@ export const DEV_TELEMETRY_NAMES: Readonly<Record<string, string>> = {
   "process.exit": "The process is exiting; attrs.code is the exit code.",
   "gateway.swallowed":
     "A background failure the gateway deliberately ignores; attrs.task names it.",
-  "log.*": "A copy of a diagnostic log record (System → Data Viewer → Logs).",
+  "log.*": "A copy of a diagnostic log record (Settings → Data Viewer → Logs).",
   "run.event": "A run event as persisted to events.jsonl: prompts, messages, thoughts, tool calls.",
   "run.turn": "One agent turn, from prompt to turn end.",
   "run.tool_call": "One tool call, from first report to a terminal status.",

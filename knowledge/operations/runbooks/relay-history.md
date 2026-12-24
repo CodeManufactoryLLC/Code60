@@ -23,12 +23,12 @@ tags:
 
 ## 1. Symptoms
 
-Relay cannot connect or reconnect because private storage fails validation, **System → Health Check** reports Relay history issues, or the live conversation warns that history saving failed. A recorded history gap is distinct from malformed frames or changed journal identity. A change to the journal's ctime alone (for example a permission or extended-attribute touch) is accepted once Code60 re-reads its own last frames byte for byte; any other identity change stops saving. Health Check labels a gap recorded earlier as "not a new failure", apart from saving that stopped in the current session.
+Relay cannot connect or reconnect because private storage fails validation, **Settings → Health Check** reports Relay history issues, or the live conversation warns that history saving failed. A recorded history gap is distinct from malformed frames or changed journal identity. A change to the journal's ctime alone (for example a permission or extended-attribute touch) is accepted once Code60 re-reads its own last frames byte for byte; any other identity change stops saving. Health Check labels a gap recorded earlier as "not a new failure", apart from saving that stopped in the current session.
 
 ## 2. Read-only diagnosis
 
 1. Record Code60 version, platform, and fixed error category.
-2. Check [low-disk.md](low-disk.md) and **System → Data Viewer → Logs** ([diagnostics.md](diagnostics.md)).
+2. Check [low-disk.md](low-disk.md) and **Settings → Data Viewer → Logs** ([diagnostics.md](diagnostics.md)).
 3. Relay private state lives under `$XDG_STATE_HOME/code60/relay` (default `~/.local/state/code60/relay`), with state metadata outside its `workspace/` directory.
 4. Inspect storage metadata and whether a backend is running (`code60 status`) only. Never copy prompts, transcripts, tokens, or journal contents into diagnostics.
 

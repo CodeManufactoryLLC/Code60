@@ -44,9 +44,9 @@ Code60 still forwards any provider **Harness mode**, including a provider's own 
 
 ### Can I still create or run Scheduled Jobs?
 
-You can run, pause, resume and end a job, but no page creates or edits one. **System → Schedules** lists each job under **Background Jobs**, with **Run Now**, **Pause**, **Resume** and **End**. The old **Scheduled Jobs** link opens that page.
+You can run, pause, resume and end a job, but no page creates or edits one. **Settings → Schedules** lists each job under **Background Jobs**, with **Run Now**, **Pause**, **Resume** and **End**. The old **Scheduled Jobs** link opens that page.
 
-- **Jobs from an earlier release:** Such a job keeps its schedule and still runs in Code60 Gateway. **System → Schedules** shows its next run and status, but not its history.
+- **Jobs from an earlier release:** Such a job keeps its schedule and still runs in Code60 Gateway. **Settings → Schedules** shows its next run and status, but not its history.
 - **Location of a run:** Each run works on the host computer in a separate Git worktree from the job's repository and base branch. There is no cloud runner.
 - **Job limits:** At most 1 job runs at a time. Each job keeps its deny-by-default tool allowlist.
 - **Changes:** Code60 never automatically applies, merges, commits, or pushes a job's changes.
@@ -59,7 +59,7 @@ Future occurrences resume when Code60 Gateway runs again. Incomplete prompt runs
 
 - **Startup after a restart:** Code60 does not start itself at login. Start it again yourself, or give its Docker container a restart policy. Future occurrences then continue on their normal cadence.
 - **No catch-up or prompt replay:** Code60 never catches up on downtime occurrences and never replays a single-prompt run that stops during a reboot.
-- **Uncertain leftover processes:** If a reboot leaves uncertain process ownership behind, Code60 pauses new launches. A user must confirm the old process no longer runs and clear the block in **System → Services**.
+- **Uncertain leftover processes:** If a reboot leaves uncertain process ownership behind, Code60 pauses new launches. A user must confirm the old process no longer runs and clear the block in **Settings → Services**.
 
 ### Do Scheduled Jobs re-try automatically?
 
@@ -79,7 +79,7 @@ Yes. **Relay**, a **Custom Assistant** or a project chat can set a schedule with
 - **When a run comes due:** Code60 sends the schedule's name and brief to the chat at its next free turn, and starts no agent. A later run merges into one that still waits. A **Custom Assistant** that is not open opens in the background.
 - **Limits:** Each chat holds up to 10 schedules, 3 of them with a goal. A single run falls between 10 seconds and 7 days ahead. A repeating one runs every 1 minute to 7 days (15 minutes or more with a goal), or daily or weekly at a local time.
 - **Quiet runs:** A schedule can skip a run when no worker finished since the last run and one still works.
-- **Managing schedules:** The header **Timers** dialog lists this chat's schedules, and **System → Schedules** lists all of them. Both offer **Run Now**, **Pause**, **Resume** and **End**.
+- **Managing schedules:** The header **Timers** dialog lists this chat's schedules, and **Settings → Schedules** lists all of them. Both offer **Run Now**, **Pause**, **Resume** and **End**.
 - **Run Now:** An extra run starts at the chat's next free turn, even for a paused schedule.
 - **Restarts and stops:** Schedules last through a restart, and a waiting run goes out afterwards. Code60 does not catch up repeating runs that fell while it was off. After a person stops a chat, its runs wait for that person's next message or **Run Now**.
 

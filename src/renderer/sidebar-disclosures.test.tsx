@@ -129,64 +129,24 @@ function shellProps(
     tabs: { ...initialTabs, active: "settings" },
     settingsSection: null,
     onSelect: vi.fn(),
-    onOpenChat: vi.fn(),
     onSettingsSectionSelect: vi.fn(),
-    navigation: { busy: false },
     ...overrides,
   };
 }
 
-function tabList(overrides: Partial<ComponentProps<typeof PageTabBar>> = {}) {
-  const props = shellProps(overrides);
-  const shell = mount(PageTabBar, props);
-  const list = find(
-    shell.tree(),
-    (element) => typeof element.type === "function" && element.type.name === "PageTabList",
-  );
-  return mount(list.type as (value: typeof props) => ReactNode, list.props as typeof props);
-}
-
-it("activates Chat through the top-level Chat button", () => {
-  const onOpenChat = vi.fn();
-  const view = tabList({ onOpenChat });
-  click(view.tree(), "tab-chat");
-  expect(onOpenChat).toHaveBeenCalledExactlyOnceWith();
-});
-
-it("selects Projects for itself, and Chats for Custom Assistants", () => {
-  const view = tabList({ tabs: { ...initialTabs, active: "projects" } });
-  const selected = (id: string) => byId(view.tree(), id).props["aria-selected"];
-  expect(selected("tab-projects")).toBe(true);
-  // No row expands as a group.
-  expect(() =>
-    find(
-      view.tree(),
-      (element) => typeof element.type === "function" && element.type.name === "NavigationSection",
-    ),
-  ).toThrow("Missing navigation element");
-
-  view.render({ tabs: { ...initialTabs, active: "chat", requested: "custom-agents" } });
-  expect(() => byId(view.tree(), "tab-custom-agents")).toThrow("Missing navigation element");
-  expect(selected("tab-chat")).toBe(true);
-
-  // A page the System page lists selects its row.
-  view.render({ tabs: { ...initialTabs, active: "vector-search" } });
-  expect(selected("tab-system")).toBe(true);
-
-  // Settings marks its header icon instead.
-  view.render({ tabs: { ...initialTabs, active: "prompts" } });
-  expect(selected("tab-system")).toBe(false);
-
-  view.render({ tabs: { ...initialTabs, active: "tables" } });
-  expect(selected("tab-system")).toBe(true);
-  expect(byId(view.tree(), "tab-system").props["aria-controls"]).toBe("panel-system");
-});
-
-it("opens the System page from its row", () => {
-  const onSelect = vi.fn();
-  const view = tabList({ onSelect });
-  click(view.tree(), "tab-system");
-  expect(onSelect).toHaveBeenCalledExactlyOnceWith("system");
+it("marks Projects in the header for itself, and Settings for a page System used to list", () => {
+  const view = mount(PageTabBar, shellProps({ tabs: { ...initialTabs, active: "projects" } }));
+  const mark = (id: string) => byId(view.tree(), id).props["aria-current"];
+  expect(mark("tab-projects")).toBe("page");
+  expect(mark("tab-settings")).toBeUndefined();
+  for (const active of ["vector-search", "tables", "usage", "prompts"] as const) {
+    view.render(shellProps({ tabs: { ...initialTabs, active } }));
+    expect(mark("tab-projects")).toBeUndefined();
+    expect(mark("tab-settings")).toBe("true");
+  }
+  // There is no row for Chats, System or Custom Assistants.
+  for (const id of ["tab-chat", "tab-system", "tab-custom-agents"])
+    expect(() => byId(view.tree(), id)).toThrow("Missing navigation element");
 });
 
 it("opens the Settings page on its list from its icon in the header", () => {
@@ -202,10 +162,22 @@ it("opens the Settings page on its list from its icon in the header", () => {
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("settings");
 });
 
-it("opens Projects from its row", () => {
+it("opens Projects from its icon in the header", () => {
   const onSelect = vi.fn();
-  click(tabList({ onSelect }).tree(), "tab-projects");
+  click(mount(PageTabBar, shellProps({ onSelect })).tree(), "tab-projects");
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("projects");
+});
+
+it("hides and shows the sidebar only from its panel button", () => {
+  const onToggle = vi.fn();
+  const view = mount(PageTabBar, shellProps({ sidebar: { hidden: false, onToggle } }));
+  expect(byId(view.tree(), "navigation-dock-button").props["aria-label"]).toBe("Hide sidebar");
+  click(view.tree(), "navigation-dock-button");
+  expect(onToggle).toHaveBeenCalledOnce();
+  // Choosing a page leaves it as it is.
+  click(view.tree(), "tab-settings");
+  click(view.tree(), "tab-projects");
+  expect(onToggle).toHaveBeenCalledOnce();
 });
 
 it("opens Search from its icon in the header", () => {
@@ -214,52 +186,8 @@ it("opens Search from its icon in the header", () => {
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("search");
 });
 
-it("marks the Settings icon for Providers, which has no row of its own", () => {
+it("marks the Settings icon for Providers, which has no icon of its own", () => {
   const tabs = { ...initialTabs, active: "providers" } as const;
-  expect(() => byId(tabList({ tabs }).tree(), "tab-providers")).toThrow(
-    "Missing navigation element",
-  );
   const shell = mount(PageTabBar, shellProps({ tabs }));
   expect(byId(shell.tree(), "tab-settings").props["aria-current"]).toBe("true");
-});
-
-it("leaves Left Arrow alone on every row, none of which has a parent", () => {
-  const view = tabList();
-  const press = (id: string) => {
-    const event = { key: "ArrowLeft", preventDefault: vi.fn() };
-    (byId(view.tree(), id).props.onKeyDown as (value: typeof event) => void)(event);
-    return event.preventDefault;
-  };
-  // The rows have no parent, so the key keeps its default.
-  expect(press("tab-projects")).not.toHaveBeenCalled();
-  expect(press("tab-chat")).not.toHaveBeenCalled();
-  expect(press("tab-system")).not.toHaveBeenCalled();
-});
-
-it("moves between rows with the arrow, Home and End keys", () => {
-  const rows = new Map<string, { focus(): void; click(): void; getAttribute(): string | null }>();
-  vi.stubGlobal("document", {
-    getElementById: (id: string) => {
-      if (!rows.has(id))
-        rows.set(id, { focus: vi.fn(), click: vi.fn(), getAttribute: () => "false" });
-      return rows.get(id);
-    },
-    querySelector: () => null,
-  });
-  const view = tabList({ database: "/db" });
-  const press = (id: string, key: string) =>
-    (byId(view.tree(), id).props.onKeyDown as (value: object) => void)({
-      key,
-      preventDefault: vi.fn(),
-    });
-  press("tab-system", "ArrowDown");
-  expect(rows.get("tab-projects")?.focus).toHaveBeenCalledOnce();
-  press("tab-projects", "ArrowUp");
-  expect(rows.get("tab-system")?.focus).toHaveBeenCalledOnce();
-  press("tab-projects", "End");
-  expect(rows.get("tab-system")?.click).toHaveBeenCalledTimes(2);
-  press("tab-system", "Home");
-  expect(rows.get("tab-projects")?.click).toHaveBeenCalledTimes(2);
-  press("tab-projects", "Tab");
-  expect(rows.get("tab-projects")?.focus).toHaveBeenCalledTimes(2);
 });

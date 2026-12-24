@@ -152,10 +152,17 @@ test("browser: chats and documents open as tabs over the work area", async ({ br
     const area = await card.boundingBox();
     const bar = await strip.boundingBox();
     const history = await page.getByRole("complementary", { name: "Chat history" }).boundingBox();
+    // The chat history is the left sidebar, whose 1px divider runs past the history to its foot
+    // (backend marks and version), so the work area starts at the sidebar's edge.
+    const sidebar = await page.locator("#navigation-sidebar").boundingBox();
     expect(panel?.x).toBeCloseTo(area?.x ?? 0, 0);
     expect(panel?.width).toBeCloseTo(area?.width ?? 0, 0);
     expect(Math.abs((panel?.y ?? 0) - (bar?.y ?? 0) - (bar?.height ?? 0))).toBeLessThanOrEqual(1);
-    expect(panel?.x).toBeCloseTo((history?.x ?? 0) + (history?.width ?? 0), 0);
+    expect(panel?.x).toBeCloseTo((sidebar?.x ?? 0) + (sidebar?.width ?? 0), 0);
+    expect((sidebar?.x ?? 0) + (sidebar?.width ?? 0)).toBeCloseTo(
+      (history?.x ?? 0) + (history?.width ?? 0) + 1,
+      0,
+    );
     expect((panel?.x ?? 0) + (panel?.width ?? 0)).toBeCloseTo(1440, 0);
     // Nothing is left of the side panel: no toggle, no dropdown of views, no resize grip.
     await expect(page.getByRole("button", { name: "Toggle files panel" })).toHaveCount(0);

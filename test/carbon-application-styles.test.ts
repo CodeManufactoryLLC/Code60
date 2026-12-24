@@ -70,8 +70,10 @@ it("builds Carbon themes and control foundations without global reset/fonts or e
   }
   // Buttons are nowrap app-wide; an alert's long detail must still wrap within the Alerts panel.
   expect(css).toMatch(/\.carbon-app \.alert-item-link\s*\{[^}]*white-space:\s*normal;/);
+  // The sidebar is the chat history; a very narrow window lays it over the page.
+  expect(css).toMatch(/\.carbon-app \.app-sidebar:not\(\[hidden\]\)\s*\{[^}]*flex:\s*0 0 auto;/);
   expect(css).toMatch(
-    /\.carbon-app \.product-navigation #navigation-sidebar-content\s*\{[^}]*scrollbar-width:\s*none;[^}]*padding-inline-end:\s*0;/,
+    /max-width: 42rem\) \{\s*\.carbon-app \.app-sidebar:not\(\[hidden\]\)\s*\{[^}]*position:\s*fixed;/,
   );
   // Carbon MenuButton styles and right-aligned PageHeader action layout (UX-1.3.1, UX-1.3.2).
   expect(css).toContain(".carbon-app .cds--menu-button__container");

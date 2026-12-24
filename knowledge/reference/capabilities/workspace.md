@@ -26,12 +26,12 @@ Schema version: 1
 
 - ID: `page-navigation`
 - Status: shipped
-- Purpose: Open pages through the sidebar, Carbon destination lists or Back and Forward.
-- Access: Navigation sidebar, docked in a desktop-sized window (Hide sidebar beside Back / Forward) or opened from the header menu button in a narrow one, or System / Settings lists (Home before a database is connected); workspace header → Back / Forward
+- Purpose: Open pages through the header icons, the chat history sidebar, the Settings list or Back and Forward.
+- Access: Header → Projects, Search and Settings icons; chat history sidebar (Hide sidebar / Show sidebar beside Back / Forward); Settings list (Home before a database is connected); workspace header → Back / Forward
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: No confirmation; navigation only.
-- Limits: Projects, Chats and System are top-level buttons. Chats opens Relay and Chat History, with Custom Assistants. Chat History stays open on the Chats page, with search and New chat at the top. System and Settings list their pages. In a desktop-sized window (66rem and wider) the navigation is docked beside the page and stays open; Hide sidebar, beside Back and Forward, hides and shows it, and the browser remembers the choice. In a narrower window it opens from the header menu button as an overlay and closes when a destination is chosen, the page behind it is clicked, or Escape is pressed. Skip to main content moves focus past the navigation. Conversations keep their own actions in Chat History. Search, Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P), Workspace and Settings are in the header. Returning browsers restore a validated view of the active database, with Chats as the fallback. Restoring a view never sends a request or grants approval.
+- Limits: There is no navigation column. Chats is the start page once a database is connected. The chat history (search, New chat, campaigns, Relay, Custom Assistants and projects) is the left sidebar beside every page except Mission Control, which has its own; it is open by default, including after an upgrade, and only Hide sidebar beside Back and Forward (or its shortcut) closes it. The browser remembers the choice. Below 42rem it lies over the page. Projects opens from its header icon. Settings lists its sections and the pages the retired System page listed (Codebase Index, Data Viewer, Debugger, Health Check, Maintenance, Memory, Schedules, Services, Usage); the old System link opens Settings. Skip to main content moves focus past the header. Conversations keep their own actions in Chat History. Projects, Search, Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P), Workspace and Settings are in the header. Returning browsers restore a validated view of the active database, with Chats as the fallback. Restoring a view never sends a request or grants approval.
 - Pages: none
 - Settings sections: none
 - Tools: none

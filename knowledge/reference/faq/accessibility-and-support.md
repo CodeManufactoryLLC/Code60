@@ -53,7 +53,7 @@ Code60 uses **TypeScript** for both Code60 Gateway (its local Node.js 24 backend
 
 ### What should I do when something in Code60 stops working?
 
-Open **System → Debugger** first. Its **Problems** table lists every case, including cases that ended. Each row shows the problem, the check that found it, and the current owner of the case.
+Open **Settings → Debugger** first. Its **Problems** table lists every case, including cases that ended. Each row shows the problem, the check that found it, and the current owner of the case.
 
 - Code60 tries local repairs first. Choose **Ask Relay** to send one report for an eligible case.
 - **Repairs by Code60:** Each repair runs one Maintenance action. Code60 tries at most three times per case per hour and waits 2 minutes, then 10 minutes, between tries.

@@ -27,18 +27,15 @@ async function chooseRootDirectory(chooser: Locator, directory: string) {
 }
 
 /**
- * Shows the product navigation. In a narrow window it is a hamburger overlay that starts closed
- * and closes again after a destination is chosen, so open it before each sidebar interaction; in
- * a desktop-sized window it is docked and stays open unless the person hid it.
+ * Shows the left sidebar, which is the chat history beside every page. It is open unless the
+ * person hid it with the header's panel button, which is the only thing that hides it.
  */
 export async function openNavigation(page: Page) {
-  // A desktop-sized window docks the navigation and shows Hide sidebar; a narrow one opens it
-  // over the page from the menu button. Either button says whether the navigation shows.
-  const toggle = page.locator("#navigation-dock-button, #navigation-menu-button").first();
+  const toggle = page.locator("#navigation-dock-button");
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-  const nav = page.getByRole("navigation", { name: "Product navigation" });
-  await expect(nav).toBeVisible();
-  return nav;
+  const sidebar = page.locator("#navigation-sidebar");
+  await expect(sidebar).toBeVisible();
+  return sidebar;
 }
 
 /**
@@ -50,48 +47,44 @@ export async function openHome(page: Page) {
 }
 
 /**
- * Closes the navigation where it covers the page: the overlay of a narrow window. A docked
- * navigation sits beside the page and stays.
+ * Hides the sidebar where it covers the page: a very narrow window lays it over the page. Beside
+ * the page it stays.
  */
 export async function closeNavigationOverlay(page: Page) {
-  const toggle = page.locator("#navigation-dock-button, #navigation-menu-button").first();
-  if ((await toggle.getAttribute("id")) !== "navigation-menu-button") return;
-  if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.click();
-  await expect(page.getByRole("navigation", { name: "Product navigation" })).toBeHidden();
+  const sidebar = page.locator("#navigation-sidebar");
+  if (!(await sidebar.isVisible())) return;
+  if ((await sidebar.evaluate((element) => getComputedStyle(element).position)) !== "fixed") return;
+  await page.locator("#navigation-dock-button").click();
+  await expect(sidebar).toBeHidden();
 }
 
-/** Opens System from its sidebar row, or Settings from its header icon, on its destinations. */
-async function openHub(page: Page, hub: "System" | "Settings") {
-  if (hub === "Settings") await page.locator("#tab-settings").click();
-  else
-    await (await openNavigation(page))
-      .getByRole("tablist", { name: "Primary", exact: true })
-      .getByRole("tab", { name: hub, exact: true })
-      .click();
-  const list = page.locator(hub === "System" ? "#panel-system" : "#panel-settings");
+/** Opens the Settings page on its list of destinations from its header icon. */
+async function openHub(page: Page) {
+  await page.locator("#tab-settings").click();
+  const list = page.locator("#panel-settings");
   await expect(list.locator(".navigation-list")).toBeVisible();
   return list;
 }
 
-/** Opens the System page from its sidebar row. */
+/** Opens Settings, which lists what the retired System page did. */
 export async function openSystem(page: Page) {
-  await openHub(page, "System");
+  await openHub(page);
 }
 
-/** Opens a destination the System page lists, such as Usage. */
+/** Opens a destination the System page used to list, such as Usage, from Settings. */
 export async function openSystemPage(page: Page, label: string) {
-  const list = await openHub(page, "System");
+  const list = await openHub(page);
   await list.getByRole("button", { name: `Open ${label}`, exact: true }).click();
 }
 
 /** Opens the Settings page on its list of destinations from its header icon. */
 export async function openSettings(page: Page) {
-  await openHub(page, "Settings");
+  await openHub(page);
 }
 
 /** Opens a destination the Settings page lists, such as GitHub or Appearance. */
 export async function openSettingsPage(page: Page, label: string) {
-  const list = await openHub(page, "Settings");
+  const list = await openHub(page);
   await list.getByRole("button", { name: `Open ${label}`, exact: true }).click();
 }
 
@@ -99,10 +92,17 @@ export async function openMcpServers(page: Page) {
   await openSettingsPage(page, "MCP Servers");
 }
 
+/**
+ * Opens Chats on Relay, as the retired Chats row did: Relay's row in the chat history sidebar,
+ * or, where there is no Relay yet, Chats through the wordmark.
+ */
 export async function openChat(page: Page) {
-  const nav = await openNavigation(page);
-  await nav.getByRole("tab", { name: "Chats", exact: true }).click();
+  await openNavigation(page);
   await expect(page.locator("cds-aichat-history-shell")).toBeVisible();
+  const relay = page.locator('cds-aichat-history-panel-item[name="Relay"]');
+  if (await relay.count()) await relay.first().click();
+  else if (await page.locator("#panel-chat").isHidden()) await openHome(page);
+  await expect(page.locator("#panel-chat")).toBeVisible();
 }
 
 export async function openNewChatModal(page: Page) {

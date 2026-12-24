@@ -358,7 +358,7 @@ export class DesktopKnowledge {
     } else if (cap.id === "system-manager") {
       reason =
         "The browser shows scheduler health on Services and active interactive terminal sessions with their associated project on Terminals. The backend owns the scheduler, so there is no service to install or control; awareness never probes or controls services or terminals.";
-      action = "System → Services.";
+      action = "Settings → Services.";
     } else if (cap.id === "updates") {
       reason =
         "Code60 does not update itself. Pull a newer Docker image and recreate the container, keeping its data volume; awareness never checks, downloads or replaces code.";

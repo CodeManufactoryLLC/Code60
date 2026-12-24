@@ -50,7 +50,7 @@ Code60 sends context only during explicit user actions, active orchestration upd
 - **Scheduled Jobs:** **Code60 Gateway** sends a job's prompt for one headless turn when an active schedule reaches its next run time. Only jobs from an earlier release still have a schedule.
 - **Schedules:** A due schedule sends its brief at the chat's next free turn, unless it skips a quiet run.
 - **Campaigns:** A finished change review and a message from another agent go to the Work Owner at its next free turn. At the daily time limit they wait. A review sends the change to a new agent.
-- **Debugger** reports stay local by default. Choose **Ask Relay** for one case or enable **Automatically send Debugger reports to Relay** in **System → Debugger**. Reports reach **Relay** only when it is idle.
+- **Debugger** reports stay local by default. Choose **Ask Relay** for one case or enable **Automatically send Debugger reports to Relay** in **Settings → Debugger**. Reports reach **Relay** only when it is idle.
 - **Optional Memory extraction:** Only while **Memory** stays on, a no-tool helper periodically summarizes recent turns into long-term memories. Turning **Memory** off stops this capture.
 
 ### How does Code60 handle long conversation history?
@@ -96,4 +96,4 @@ Vector Codebase Search indexes the committed files of each project folder locall
 - **Folder state:** Every search result reports how many commits the folder is behind its remote default branch, such as `origin/main`. It also reports the number of uncommitted files. Code60 fetches the remote to measure this and never changes local files, branches, or the Git index.
 - **Available surfaces:** **Relay**, **Custom Assistants**, project orchestrators, workers, and **Scheduled Jobs** receive `code60_search_codebase` and `code60_codebase_index_status`. **Relay** and **Custom Assistants** pass an explicit repository path, while other surfaces search their active repository automatically.
 - **Local privacy and sharing:** Code60 runs CPU embeddings offline in a separate Node.js worker process and saves vectors in `$XDG_STATE_HOME/code60/codebase-index/index.sqlite`. Worktrees of the same repository share one index, which follows the folder searched most recently.
-- **Inspection and management:** Open **System → Codebase Index** to view every repository index, file and chunk counts, storage size, and last run time. That page also supports re-indexing, removal after confirmation, and live query tests.
+- **Inspection and management:** Open **Settings → Codebase Index** to view every repository index, file and chunk counts, storage size, and last run time. That page also supports re-indexing, removal after confirmation, and live query tests.

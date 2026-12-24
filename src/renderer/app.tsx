@@ -28,6 +28,7 @@ import { AppMenus } from "./app-menus.js";
 import { useBackgroundFailure, useErrorToast, withNotification } from "./app-notifications.js";
 import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
+import { AppSidebar, SidebarHistoryContext, showOnChats, useAppSidebar } from "./app-sidebar.js";
 import { AskDrawer, openInChats } from "./ask-drawer.js";
 import { askRelayChat } from "./ask-drawer-model.js";
 import { AskStore, AskStoreContext, useAskState } from "./ask-store.js";
@@ -51,12 +52,6 @@ import {
 import { useKnowledgeNavigation } from "./knowledge-report.js";
 import { pageAvailable, type RenderedPageId } from "./navigation.js";
 import { useNavigationActions } from "./navigation-actions.js";
-import {
-  DOCKED_NAVIGATION_QUERY,
-  toggleDockedNavigation,
-  useMediaQuery,
-  useNavigationHidden,
-} from "./navigation-dock.js";
 import { focusNavigation } from "./navigation-focus.js";
 import { isNavigationHome, sidebarPageElementId } from "./navigation-tree.js";
 import { OpenChatContext, OpenPageContext } from "./open-page.js";
@@ -87,7 +82,6 @@ import {
   paletteCommandList,
   savedCommandsKey,
   shortcutScopes,
-  toggleNavigation,
   watchKeymap,
 } from "./shortcut-runner.js";
 import { ShowChatContext, type ShownChat, useShownView } from "./shown-view.js";
@@ -170,15 +164,6 @@ export function App({
   /** The item that had focus when the palette opened; its actions come first (plan 4.3). */
   const [paletteItem, setPaletteItem] = useState<{ kind: string; id: string }>();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [navigationOpen, setNavigationOpen] = useState(false);
-  // A desktop-sized window keeps the navigation docked beside the page, unless the person hid it.
-  const navigationDocked = useMediaQuery(DOCKED_NAVIGATION_QUERY);
-  const [navigationHidden, setNavigationHidden] = useNavigationHidden();
-  // The overlay belongs to a narrow window: it does not open again when the window narrows later.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: it closes when the window crosses over.
-  useEffect(() => {
-    setNavigationOpen(false);
-  }, [navigationDocked]);
   const [userKeymap, setUserKeymap] = useState<UserKeymap>(emptyUserKeymap);
   const [keymapRead, setKeymapRead] = useState<{ loaded: boolean; error: string | null }>({
     loaded: false,
@@ -398,9 +383,23 @@ export function App({
     setError,
     orchestratorConfigured,
     enterApp,
-    showChat,
+    showChat: showOnChats(showChat, selectPage),
   });
   const { connectDatabase, openProjectFolder } = connection;
+  // The chat history is the left sidebar beside every page, open until the person hides it.
+  const sidebar = useAppSidebar({
+    splash,
+    tabs,
+    snapshot,
+    database,
+    busy,
+    navigation,
+    connection,
+    page: document,
+    runs: navigationRuns,
+    events: transcripts.events,
+    chatEvents: state?.chatEventsByRun,
+  });
   const sessionCommands = (target: DesktopRun) =>
     createSessionCommands(target, {
       busy,
@@ -449,10 +448,7 @@ export function App({
       requestAnimationFrame(() => requestAnimationFrame(focus));
     }
   };
-  const toggleNavigationPanel = () =>
-    navigationDocked
-      ? toggleDockedNavigation(navigationHidden, setNavigationHidden, document)
-      : toggleNavigation(navigationOpen, setNavigationOpen, document, requestAnimationFrame);
+  const toggleNavigationPanel = sidebar.toggle;
   const commands: Command[] = withShortcutLabels(
     [
       ...baseCommands,
@@ -648,11 +644,10 @@ export function App({
         inert={splash}
         data-chat={!splash && tabs.active === "chat"}
         data-ask-open={(!splash && askState.open) || undefined}
-        data-navigation-docked={(!splash && navigationDocked && !navigationHidden) || undefined}
+        data-sidebar-open={sidebar.shown || undefined}
       >
         {!splash && (
           <PageTabBar
-            appVersion={snapshot?.versions.code60}
             readMetrics={connected === false ? undefined : transport.headerMetrics}
             projectCount={snapshot && storedProjects(snapshot).length}
             worktreeCount={snapshot?.openWorktreeCount}
@@ -669,42 +664,36 @@ export function App({
             }}
             commands={() => openPalette(null)}
             ask={{ open: askState.open, onToggle: () => ask.toggle() }}
-            navigationOpen={navigationOpen}
-            onNavigationOpenChange={setNavigationOpen}
-            docked={
-              navigationDocked
-                ? {
-                    hidden: navigationHidden,
-                    onToggle: () =>
-                      toggleDockedNavigation(navigationHidden, setNavigationHidden, document),
-                  }
-                : undefined
-            }
+            sidebar={{ hidden: sidebar.hidden, onToggle: sidebar.toggle }}
             workspace={(close) => (
               <>
                 {footer(close)}
                 {backendControls}
               </>
             )}
-            connected={connected}
-            services={services}
             theme={theme}
             onThemeChange={setTheme}
             tabs={tabs}
             settingsSection={settingsSection}
-            navigation={navigation}
             database={database}
             onSettingsSectionSelect={setSettingsSection}
             onSelect={selectPage}
-            onOpenChat={() => {
-              const id = builtinRelayId(snapshot?.chats ?? []);
-              if (id) void navigation.open({ kind: "conversation", id });
-              else selectPage("chat");
-            }}
             canGoBack={history.canGoBack}
             canGoForward={history.canGoForward}
             onBack={history.back}
             onForward={history.forward}
+          />
+        )}
+        {!splash && (
+          <AppSidebar
+            hidden={!sidebar.shown}
+            history={sidebar.history}
+            connected={connected}
+            services={services}
+            appVersion={snapshot?.versions.code60}
+            database={database}
+            onSelect={selectPage}
+            onSettingsSectionSelect={setSettingsSection}
           />
         )}
         <AppPages
@@ -788,7 +777,11 @@ export function App({
           <ItemCommandsContext.Provider value={itemCommands}>
             <OpenPageContext.Provider value={openPage}>
               <OpenChatContext.Provider value={openChatContext}>
-                <ShowChatContext.Provider value={showChat}>{content}</ShowChatContext.Provider>
+                <ShowChatContext.Provider value={showChat}>
+                  <SidebarHistoryContext.Provider value={splash ? null : sidebar.store}>
+                    {content}
+                  </SidebarHistoryContext.Provider>
+                </ShowChatContext.Provider>
               </OpenChatContext.Provider>
             </OpenPageContext.Provider>
           </ItemCommandsContext.Provider>

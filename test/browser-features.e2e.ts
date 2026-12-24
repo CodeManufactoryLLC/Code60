@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { loadedProjects, recentProjects } from "../src/bridge/index.js";
 import {
+  closeNavigationOverlay,
   openChat,
   openHome,
   openNavigation,
@@ -569,34 +570,35 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await start(page, fixture.directory);
     await openSystem(page);
     await expect(page.locator(".page-panel:not([hidden])")).toHaveCount(1);
-    await expect(page.locator("#panel-system .navigation-list-row").first()).toBeVisible();
-    await expect(page.locator("#panel-system [data-slot='card']")).toHaveCount(0);
-    // A desktop-sized window docks the product navigation beside the page: no menu button, and
-    // Hide sidebar beside Back and Forward hides it and shows it again.
-    const navigation = page.getByRole("navigation", { name: "Product navigation" });
-    const dock = page.locator("#navigation-dock-button");
-    await expect(navigation).toBeVisible();
-    await expect(navigation).toHaveCSS("width", "192px");
-    await expect(navigation.getByRole("tab", { name: "System", exact: true })).toHaveCSS(
-      "padding-inline-start",
-      "48px",
-    );
+    await expect(page.locator("#panel-settings .navigation-list-row").first()).toBeVisible();
+    await expect(page.locator("#panel-settings [data-slot='card']")).toHaveCount(0);
+    // There is no navigation column: the chat history is the left sidebar beside every page, and
+    // only the panel button beside Back and Forward hides it and shows it again.
+    await expect(page.getByRole("navigation", { name: "Product navigation" })).toHaveCount(0);
+    await expect(page.getByRole("tablist", { name: "Primary", exact: true })).toHaveCount(0);
     await expect(page.locator("#navigation-menu-button")).toHaveCount(0);
+    const sidebar = page.locator("#navigation-sidebar");
+    const history = sidebar.getByRole("complementary", { name: "Chat history", exact: true });
+    const dock = page.locator("#navigation-dock-button");
+    await expect(history).toBeVisible();
     await expect(dock).toHaveAccessibleName("Hide sidebar");
     await dock.click();
-    await expect(navigation).toBeHidden();
+    await expect(sidebar).toBeHidden();
     await expect(dock).toHaveAccessibleName("Show sidebar");
     await expect(dock).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator("#panel-settings")).toBeVisible();
     await dock.click();
-    await expect(navigation).toBeVisible();
-    // Choosing a destination leaves the docked navigation open.
-    await navigation.getByRole("tab", { name: "System", exact: true }).click();
-    await expect(navigation).toBeVisible();
+    await expect(history).toBeVisible();
+    // Choosing a destination leaves the sidebar open.
+    await page.locator("#tab-projects").click();
+    await expect(page.locator("#panel-projects")).toBeVisible();
+    await expect(history).toBeVisible();
+    await openSettings(page);
     await page.screenshot({
       path: test.info().outputPath("carbon-system-light.png"),
       animations: "disabled",
     });
-    // Measure visible content from the workspace edge across both shell layouts.
+    // Measure visible content from the start of the page grid, beside the sidebar.
     async function expectPageAlignment(heading: string, content: string) {
       for (const [width, inset] of [
         [390, 16],
@@ -606,22 +608,17 @@ test("browser: Carbon application navigation, appearance controls and retained d
         [1600, 96],
       ] as const) {
         await page.setViewportSize({ width, height: 1000 });
-        const workspace = page.locator(".app-workspace");
-        // A docked navigation takes the start of the workspace: insets count from its edge.
-        if (width >= 1056)
-          await expect(workspace).toHaveAttribute("data-navigation-docked", "true");
-        else await expect(workspace).not.toHaveAttribute("data-navigation-docked");
+        const grid = page.locator(".product-page-grid");
         const title = page.locator(heading).filter({ visible: true }).first();
         const body = page.locator(content).filter({ visible: true }).first();
         await expect
           .poll(async () => {
             const left = (element: Element) => element.getBoundingClientRect().left;
-            const bounds = await workspace.evaluate((el) => {
+            const bounds = await grid.evaluate((el) => {
               const box = el.getBoundingClientRect();
-              const start = Number.parseFloat(getComputedStyle(el).paddingInlineStart);
-              return { left: box.left + start, right: box.right };
+              return { left: box.left, right: box.right };
             });
-            const panelRight = await workspace
+            const panelRight = await grid
               .locator(".page-panel:not([hidden])")
               .evaluate((el) => el.getBoundingClientRect().right);
             return [
@@ -633,33 +630,25 @@ test("browser: Carbon application navigation, appearance controls and retained d
           .toEqual([inset, inset, inset]);
       }
     }
+    // The sidebar lies over the page in a very narrow window, so measure with it hidden there.
+    await dock.click();
+    await expect(sidebar).toBeHidden();
     await expectPageAlignment(
-      "#panel-system .content-page-title",
-      "#panel-system .navigation-list",
+      "#panel-settings .content-page-title",
+      "#panel-settings .navigation-list",
     );
-    // A narrow window opens the navigation over the page from its menu button instead.
-    await page.setViewportSize({ width: 900, height: 1000 });
-    await expect(page.locator("#navigation-menu-button")).toBeVisible();
-    await expect(page.locator("#navigation-dock-button")).toHaveCount(0);
-    const nav = page.getByRole("navigation", { name: "Product navigation" });
-    await expect(nav).toBeHidden();
-    await openNavigation(page);
-    // System is a row that opens its page; nothing in the sidebar is a group.
-    await expect(nav.locator("[id^=nav-group-]")).toHaveCount(0);
-    await expect(nav.getByRole("tab", { name: "MCP Servers" })).toHaveCount(0);
-    const systemRow = nav.getByRole("tab", { name: "System", exact: true });
+    await page.setViewportSize({ width: 390, height: 900 });
+    await dock.click();
+    await expect(history).toBeVisible();
+    await expect(sidebar).toHaveCSS("position", "fixed");
+    await dock.click();
+    await expect(sidebar).toBeHidden();
+    await expect(dock).toBeFocused();
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await dock.click();
+    await expect(history).toBeVisible();
+    await expect(sidebar).not.toHaveCSS("position", "fixed");
     const settingsIcon = page.locator("#tab-settings");
-    // Responsive layout can settle before the sidebar's input fence is released.
-    await expect(nav).toHaveJSProperty("inert", false);
-    await systemRow.press("Escape");
-    await expect(nav).toBeHidden();
-    await expect(page.locator("#navigation-menu-button")).toBeFocused();
-    await expect(page.locator("#panel-system")).toBeVisible();
-    await openNavigation(page);
-    await systemRow.click();
-    // Choosing a destination closes the overlay navigation and returns focus to its menu button.
-    await expect(nav).toBeHidden();
-    await expect(page.locator("#navigation-menu-button")).toBeFocused();
     await settingsIcon.click();
     await expect(settingsIcon).toHaveAttribute("aria-current", "page");
     await page
@@ -667,72 +656,47 @@ test("browser: Carbon application navigation, appearance controls and retained d
       .getByRole("button", { name: "Open MCP Servers", exact: true })
       .click();
     await expect(page.locator("#panel-mcp-servers")).toBeVisible();
-    // A page the Settings page lists marks the Settings icon, and selects no row.
+    // A page the Settings page lists marks the Settings icon.
     await expect(settingsIcon).toHaveAttribute("aria-current", "true");
-    await openNavigation(page);
-    await expect(nav.locator('[aria-selected="true"]')).toHaveCount(0);
-    // Scheduled Jobs is retired, and Factory and Workflows are gone: no row opens them.
-    await expect(nav.getByRole("tab", { name: "Scheduled Jobs" })).toHaveCount(0);
-    await expect(nav.getByRole("tab", { name: "Workflows" })).toHaveCount(0);
-    await expect(nav.getByRole("tab", { name: "Factory" })).toHaveCount(0);
-    const primary = nav.getByRole("tablist", { name: "Primary", exact: true });
-    await expect(primary.getByRole("tab")).toHaveText(["Projects", "Chats", "System"]);
-    await primary.getByRole("tab", { name: "System", exact: true }).click();
-    const systemPage = page.locator("#panel-system");
-    await expect(
-      page.getByRole("heading", { name: "System", level: 1, exact: true }),
-    ).toBeVisible();
-    await expectPageAlignment(
-      "#panel-system .content-page-title",
-      "#panel-system .navigation-list",
-    );
-    await expect(systemPage.locator(".navigation-destination")).toHaveText([
-      "Codebase Index",
-      "Data Viewer",
-      "Debugger",
-      "Health Check",
-      "Maintenance",
-      "Memory",
-      "Schedules",
-      "Services",
-      "Usage",
-    ]);
-    // At desktop width the two navigation lists share the same content limit.
-    const systemWidth = await systemPage
-      .locator(".navigation-list")
-      .evaluate((list) => list.getBoundingClientRect().width);
+    // The retired System page opens Settings, which lists its pages now.
     await openSettings(page);
     const settingsPage = page.locator("#panel-settings");
     await expect(
       page.getByRole("heading", { name: "Settings", level: 1, exact: true }),
     ).toBeVisible();
-    await expect
-      .poll(() =>
-        settingsPage
-          .locator(".navigation-list")
-          .evaluate((list) => list.getBoundingClientRect().width),
-      )
-      .toBe(systemWidth);
+    await expectPageAlignment(
+      "#panel-settings .content-page-title",
+      "#panel-settings .navigation-list",
+    );
     await expect(settingsPage.locator(".navigation-destination")).toHaveText([
       "About",
       "Appearance",
       "Auto-Approve",
       "Auto-Refresh",
+      "Codebase Index",
       "Commands",
       "Container Preview",
+      "Data Viewer",
+      "Debugger",
       "GitHub",
+      "Health Check",
       "Keyboard Shortcuts",
+      "Maintenance",
       "MCP Servers",
+      "Memory",
       "Mission Control",
       "Notifications",
       "Providers",
       "Remote Access (Beta)",
       "Rules",
+      "Schedules",
+      "Services",
       "System Prompts",
       "Table Defaults",
       "Text",
       "TokenVision",
       "Updates",
+      "Usage",
     ]);
     await settingsPage.getByRole("button", { name: "Open System Prompts", exact: true }).click();
     await expect(
@@ -1845,8 +1809,8 @@ test("browser: Carbon project commands retain arguments after a rejected send an
         "background-color",
         "rgba(0, 0, 0, 0)",
       );
-      const closeNavigation = page.getByRole("button", { name: "Close product navigation" });
-      if (await closeNavigation.isVisible()) await closeNavigation.click();
+      // A very narrow window lays the sidebar over the chat; put it away to reach the chat.
+      await closeNavigationOverlay(page);
       await expect(input).toBeInViewport();
       await input.click({ trial: true });
       const frame = (await promptFrame.boundingBox())!;
@@ -1871,24 +1835,20 @@ test("browser: Carbon project commands retain arguments after a rejected send an
               const box = element.getBoundingClientRect();
               const column = document.querySelector(".app-workspace")!.getBoundingClientRect();
               const header = document.querySelector(".product-header")!.getBoundingClientRect();
-              const historyRail = document
-                .querySelector(".chat-history-rail")
-                ?.getBoundingClientRect();
-              // Stacked in a narrow window, the chat body scrolls and keeps its scrollbar's
-              // space free, so its contents end where that space starts.
+              // The sidebar sits beside the chat; a very narrow window lays it over the page.
+              const sidebar = document.getElementById("navigation-sidebar");
+              const beside =
+                sidebar && !sidebar.hidden && getComputedStyle(sidebar).position !== "fixed"
+                  ? sidebar.getBoundingClientRect()
+                  : undefined;
+              // The chat body may scroll and keep its scrollbar's space free, so its contents
+              // end where that space starts.
               const body = document.querySelector<HTMLElement>(".chat-workspace-body");
               const gutter = body ? body.offsetWidth - body.clientWidth : 0;
-              const contentWidth = column.width - gutter;
-              const left =
-                historyRail && historyRail.width > 0 && historyRail.width < contentWidth - 2
-                  ? historyRail.right
-                  : column.left;
+              const left = beside && beside.width > 0 ? beside.right : column.left;
               // The tab strip is the work area's first row; the chat starts right under it.
               const strip = document.querySelector(".chat-tab-strip")?.getBoundingClientRect();
-              const top =
-                (historyRail && historyRail.width >= contentWidth - 2
-                  ? historyRail.bottom
-                  : header.bottom) + (strip?.height ?? 0);
+              const top = header.bottom + (strip?.height ?? 0);
               const right = window.innerWidth - gutter;
               return [
                 box.left - left,
@@ -2135,15 +2095,11 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
     };
 
     const verifySurface = async (scheme: "light" | "dark") => {
-      const systemRow = (await openNavigation(page)).getByRole("tab", {
-        name: "System",
-        exact: true,
-      });
-      await systemRow.click();
-      await expectNoFocusBorder(`${scheme} sidebar System row (click)`);
-      await openNavigation(page);
-      await systemRow.focus();
-      await expectNoFocusBorder(`${scheme} sidebar System row (focus)`);
+      const projectsIcon = page.locator("#tab-projects");
+      await projectsIcon.click();
+      await expectNoFocusBorder(`${scheme} header Projects icon (click)`);
+      await projectsIcon.focus();
+      await expectNoFocusBorder(`${scheme} header Projects icon (focus)`);
       await openSettingsPage(page, "Appearance");
 
       const appearancePanel = page.locator("#panel-settings-appearance");
@@ -2403,15 +2359,14 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
 
     const sidebar = page.locator("#navigation-sidebar");
     await openNavigation(page);
-    // Left nav has top-level Projects, Chats and System rows, no groups, and no projects tree node.
-    await expect(sidebar.locator(".product-nav-primary [role=tab]")).toHaveText([
-      "Projects",
-      "Chats",
-      "System",
-    ]);
+    // There is no navigation column: the chat history is the left sidebar, with the backend and
+    // service marks and the version at its foot. Projects opens from its icon in the header.
+    await expect(sidebar.locator("[role=tab]")).toHaveCount(0);
     await expect(sidebar.locator("[id^=nav-group-]")).toHaveCount(0);
-    await expect(sidebar.locator("#tab-chat")).toBeVisible();
-    await expect(sidebar.locator("#tab-chat")).toHaveText("Chats");
+    await expect(page.locator("#tab-chat, #tab-system")).toHaveCount(0);
+    const projectsIcon = page.locator(".product-utilities #tab-projects");
+    await expect(projectsIcon).toHaveAccessibleName("Projects");
+    await expect(projectsIcon).toHaveAttribute("title", "Projects");
     const pkg = JSON.parse(await readFile(resolve("package.json"), "utf8")) as { version: string };
     const navVersion = sidebar.locator(".product-navigation-version");
     await expect(navVersion).toBeVisible();
@@ -2429,13 +2384,6 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
         : null;
     });
     expect(versionPlacement).toEqual({ centered: true, atBottom: true });
-    await expect(sidebar.locator("#nav-group-Develop")).toHaveCount(0);
-    await expect(sidebar.locator("#nav-group-Chat")).toHaveCount(0);
-    // The only projects row is the top-level Projects page.
-    await expect(sidebar.locator('[data-sidebar-item="projects"]')).toHaveCount(1);
-    await expect(
-      sidebar.locator('.product-nav-primary [data-sidebar-item="projects"]'),
-    ).toHaveCount(1);
 
     // The removed Workflows and Factory pages have no row.
     await expect(sidebar.locator("#tab-workflows")).toHaveCount(0);
@@ -2451,7 +2399,7 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     await expect(sidebar.locator("#nav-group-Customize")).toHaveCount(0);
     await expect(sidebar.locator("#tab-custom-agents")).toHaveCount(0);
     await expect(sidebar.locator("#custom-agent-pages")).toHaveCount(0);
-    // Hide sidebar puts the docked navigation away.
+    // Hide sidebar puts the sidebar away.
     await page.locator("#navigation-dock-button").click();
     await expect(sidebar).toBeHidden();
     const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
@@ -2479,14 +2427,14 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
 
     // Navigate away to Projects, then click Chats to open Relay + Carbon Chat History.
     await openNavigation(page);
-    await sidebar.locator("#tab-projects").click();
+    await projectsIcon.click();
     await expect(page.locator("#panel-projects")).toBeVisible();
 
     await openChat(page);
     await expect(page.locator("#panel-chat")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
 
-    // The navigation centers the backend status glyph above the version (auto-approve lives in
+    // The sidebar centers the backend status glyph above the version (auto-approve lives in
     // Settings now), and the provider logo sits to the left of Model inside the chat box.
     await openNavigation(page);
     await expect(page.locator(".product-navigation-status .backend-status")).toBeVisible();
@@ -2511,22 +2459,20 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     expect(composerLayout?.centerBalanced).toBe(true);
     expect(composerLayout?.logoLeftOfModel).toBe(true);
 
-    // The docked navigation stays beside the page, so Carbon's chat history shell starts at the
-    // page's left edge, right after the navigation, with the conversation to its right.
+    // The sidebar starts at the window's left edge, with the conversation to its right.
     await expect(sidebar).toBeVisible();
     const layout = await page.evaluate(() => {
       const history = document.querySelector("cds-aichat-history-shell")?.getBoundingClientRect();
       const conv = document.querySelector(".chat-conversations")?.getBoundingClientRect();
-      const nav = document.getElementById("navigation-sidebar")?.getBoundingClientRect();
-      return history && conv && nav
+      return history && conv
         ? {
-            historyAtPageStart: Math.abs(history.left - nav.right) <= 2,
+            historyAtWindowStart: history.left <= 2,
             convRightOfHistory: conv.left >= history.right - 2,
             historyWidth: history.width,
           }
         : null;
     });
-    expect(layout?.historyAtPageStart).toBe(true);
+    expect(layout?.historyAtWindowStart).toBe(true);
     expect(layout?.convRightOfHistory).toBe(true);
     expect(layout?.historyWidth).toBeGreaterThan(200);
 
@@ -2726,7 +2672,7 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
       .toBe(0);
     await searchInput.fill("");
     await openSystem(page);
-    await expect(page.locator("#panel-system")).toBeVisible();
+    await expect(page.locator("#panel-settings")).toBeVisible();
     await openChat(page);
     await expect(historyRail).toBeVisible();
     const desktopSize = page.viewportSize();

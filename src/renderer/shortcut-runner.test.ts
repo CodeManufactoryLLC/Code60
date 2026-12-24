@@ -11,7 +11,6 @@ import {
   paletteCommandList,
   savedCommandsKey,
   shortcutScopes,
-  toggleNavigation,
   watchKeymap,
 } from "./shortcut-runner.js";
 
@@ -233,41 +232,5 @@ describe("createKeymapStore", () => {
     apply.mockClear();
     await expect(store.save(emptyUserKeymap)).rejects.toThrow("disk full");
     expect(apply).not.toHaveBeenCalled();
-  });
-});
-
-describe("toggleNavigation", () => {
-  function page(focusInside: boolean) {
-    const tab = { focus: vi.fn() };
-    const button = { focus: vi.fn() };
-    const sidebar = { contains: () => focusInside, querySelector: () => tab };
-    return {
-      tab,
-      button,
-      document: {
-        activeElement: null,
-        getElementById: (id: string) =>
-          (id === "navigation-sidebar" ? sidebar : button) as unknown as HTMLElement,
-      },
-    };
-  }
-
-  it("opens and moves focus into the navigation", () => {
-    const { tab, document } = page(false);
-    const setOpen = vi.fn();
-    toggleNavigation(false, setOpen, document, (callback) => callback());
-    expect(setOpen).toHaveBeenCalledWith(true);
-    expect(tab.focus).toHaveBeenCalled();
-  });
-
-  it("closes and returns focus to the menu button when it was inside", () => {
-    const inside = page(true);
-    const setOpen = vi.fn();
-    toggleNavigation(true, setOpen, inside.document, () => {});
-    expect(setOpen).toHaveBeenCalledWith(false);
-    expect(inside.button.focus).toHaveBeenCalled();
-    const outside = page(false);
-    toggleNavigation(true, setOpen, outside.document, () => {});
-    expect(outside.button.focus).not.toHaveBeenCalled();
   });
 });

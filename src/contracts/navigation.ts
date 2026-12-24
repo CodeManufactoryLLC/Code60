@@ -13,7 +13,7 @@ export interface PageDefinition {
   parent?: ParentPageId;
   /**
    * No command of its own: Chat has its own commands, and a retired page (Apps, Advanced,
-   * Experiments, Contributor Tools, Assistants, Scheduled Jobs) only opens the page that
+   * Experiments, Contributor Tools, Assistants, Scheduled Jobs, System) only opens the page that
    * took it over.
    */
   internal?: boolean;
@@ -214,10 +214,11 @@ export const pages = [
     id: "system",
     initialOrder: 41,
     label: "System",
-    group: "primary",
+    group: "legacy",
     order: 4,
     database: false,
     icon: "app-system-manager",
+    internal: true,
   },
   {
     id: "chat",

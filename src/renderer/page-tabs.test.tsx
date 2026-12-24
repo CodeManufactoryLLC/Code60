@@ -6,7 +6,6 @@ import { buildKeymap, KeymapContext } from "./keymap.js";
 import { hubPages } from "./page-icons.js";
 import {
   BackendStatus,
-  escapeClosesNavigation,
   HeaderCounts,
   PageTabBar,
   pollHeaderMetrics,
@@ -31,16 +30,13 @@ function headerWithKeymap(
       <PageTabBar
         ask={ask}
         worktreeCount={worktreeCount}
-        connected
         theme="system"
         onThemeChange={() => {}}
         tabs={initialTabs}
         settingsSection={null}
         database={null}
         onSelect={() => {}}
-        onOpenChat={() => {}}
         onSettingsSectionSelect={() => {}}
-        navigation={{ busy: false }}
       />
     </KeymapContext.Provider>,
   );
@@ -55,16 +51,11 @@ function navigation(
   sidebarOpen = true,
   busy = false,
   history = { canGoBack: false, canGoForward: false },
-  appVersion?: string,
 ) {
-  vi.stubGlobal("localStorage", {
-    getItem: (key: string) =>
-      key === "code60.sidebarOpen" ? String(sidebarOpen) : String(expanded),
-    setItem: () => {},
-  });
+  void expanded;
+  void busy;
   return renderToStaticMarkup(
     <PageTabBar
-      appVersion={appVersion}
       theme="system"
       onThemeChange={() => {}}
       {...history}
@@ -72,69 +63,62 @@ function navigation(
       settingsSection={settingsSection}
       database={database}
       onSelect={() => {}}
-      onOpenChat={() => {}}
       onSettingsSectionSelect={() => {}}
-      navigation={{ busy }}
+      sidebar={{ hidden: !sidebarOpen, onToggle: () => {} }}
     />,
   );
 }
 
 describe("database connection navigation", () => {
-  it("shows three rows: Projects, Chats and System", () => {
+  it("has no navigation column: Projects, Search and Settings open from header icons", () => {
     const html = navigation(null);
-    const items = [...html.matchAll(/data-sidebar-item="([^"]+)"/g)].map((match) => match[1]);
-    expect(items).toEqual(["projects", "chat", "system"]);
-    expect(html).not.toContain("data-sidebar-child");
-    for (const id of items) expect(html).toContain(`id="tab-${id}"`);
-    // Home, Scheduled Jobs, Custom Assistants (managed in the Chats history) and the
-    // pages System and Settings list have no rows of their own, and nothing expands as a group.
-    for (const id of [
-      "home",
-      "inbox",
-      "automations",
-      "custom-agents",
-      ...hubPages.system,
-      ...hubPages.settings,
-    ])
+    expect(html).not.toContain("data-sidebar-item");
+    expect(html).not.toContain('role="tablist"');
+    expect(html).not.toContain("<nav");
+    expect(html).not.toContain("product navigation");
+    expect(html).not.toContain('id="tab-chat"');
+    expect(html).not.toContain('id="tab-system"');
+    // Home, Scheduled Jobs, Custom Assistants (managed in the Chats history) and the pages
+    // Settings lists have no header icons of their own.
+    for (const id of ["home", "inbox", "automations", "custom-agents", ...hubPages.settings])
       expect(html).not.toContain(`id="tab-${id}"`);
-    expect(html).not.toContain("tab-settings-");
-    expect(html).not.toContain('id="nav-group-');
-    expect(html).not.toContain('aria-expanded="true"');
-    const labels = [...html.matchAll(/class="page-tab-label">([^<]+)</g)].map((match) => match[1]);
-    expect(labels).toEqual(["Projects", "Chats", "System"]);
+    const utilities = html.split('class="product-utilities"')[1] ?? "";
+    const labels = [...utilities.matchAll(/<button[^>]*aria-label="([^"]+)"/g)].map(
+      (match) => match[1],
+    );
+    expect(labels).toEqual(["Projects", "Search", "Commands", "Workspace", "Settings"]);
     const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+  it("opens Projects from its header icon, which marks it while its page shows", () => {
+    const button = (html: string) => html.match(/<button[^>]*id="tab-projects"[^>]*>/)?.[0];
+    const shown = navigation("/db", undefined, null, "projects");
+    expect(button(shown)).toContain('aria-label="Projects"');
+    expect(button(shown)).toContain('title="Projects"');
+    expect(button(shown)).toContain("cds--btn--ghost");
+    expect(button(shown)).toContain('aria-current="page"');
+    expect(button(navigation("/db"))).not.toContain("aria-current");
+    expect(button(navigation(null))).toContain("disabled");
   });
   it("opens Search from the header, which marks it while its page shows", () => {
     const button = (html: string) => html.match(/<button[^>]*id="tab-search"[^>]*>/)?.[0];
     const shown = navigation("/db", undefined, null, "search");
-    expect(shown.indexOf('id="tab-search"')).toBeLessThan(shown.indexOf('id="navigation-sidebar"'));
+    expect(shown.indexOf('id="tab-projects"')).toBeLessThan(shown.indexOf('id="tab-search"'));
     expect(button(shown)).toContain('aria-label="Search"');
     expect(button(shown)).toContain('aria-current="page"');
     expect(shown).not.toContain('aria-selected="true"');
     expect(button(navigation("/db"))).not.toContain("aria-current");
   });
   it.each([
-    ["system", null],
     ["usage", null],
     ["tables", null],
     ["sessions", null],
+    ["debugger", null],
     ["settings", "memory"],
-  ] as const)("selects the System row while %s (%s) shows", (active, section) => {
+  ] as const)("marks the Settings icon while %s (%s), once on System, shows", (active, section) => {
     const html = navigation("/db", undefined, section, active);
-    const selected = [...html.matchAll(/<button[^>]*aria-selected="true"[^>]*>/g)].map(
-      (match) => match[0].match(/id="([^"]+)"/)?.[1],
-    );
-    expect(selected).toEqual(["tab-system"]);
+    expect(html.match(/<button[^>]*id="tab-settings"[^>]*>/)?.[0]).toContain('aria-current="true"');
   });
-  it.each([true, false])(
-    "marks the sidebar busy only while navigation is in flight (%s)",
-    (busy) => {
-      const html = navigation(null, undefined, null, "home", true, true, busy);
-      const sidebar = html.match(/<nav[^>]*id="navigation-sidebar"[^>]*>/)?.[0];
-      expect(sidebar?.includes('aria-busy="true"')).toBe(busy);
-    },
-  );
   it.each([
     [null, "…"],
     [0, "0"],
@@ -198,33 +182,15 @@ describe("database connection navigation", () => {
     expect(html).toContain('title="Number of projects"');
   });
 
-  it("keeps responsive navigation, Commands and Workspace in the header, without auto-approve", () => {
+  it("keeps Commands and Workspace in the header, without auto-approve", () => {
     const html = navigation(null);
-    expect(html).toContain('aria-label="Open product navigation"');
-    expect(html).toContain('aria-controls="navigation-sidebar"');
     expect(html.split("</header>")[0]).not.toContain("auto-approve");
     expect(html).not.toContain("token-vision-toggle");
     expect(html).toContain('aria-label="Commands"');
     expect(html).toContain('aria-label="Workspace"');
   });
-  it("docks the navigation in a desktop-sized window, with Hide sidebar and no menu button", () => {
-    const docked = (hidden: boolean) =>
-      renderToStaticMarkup(
-        <PageTabBar
-          theme="system"
-          onThemeChange={() => {}}
-          tabs={initialTabs}
-          settingsSection={null}
-          database={null}
-          onSelect={() => {}}
-          onOpenChat={() => {}}
-          onSettingsSectionSelect={() => {}}
-          navigation={{ busy: false }}
-          docked={{ hidden, onToggle: () => {} }}
-        />,
-      );
-    const shown = docked(false);
-    expect(shown).not.toContain("product navigation");
+  it("hides and shows the sidebar from the panel button after Back and Forward", () => {
+    const shown = navigation(null);
     const history = shown.match(/<div class="sidebar-history"[\s\S]*?<\/div>/)?.[0] ?? "";
     // The button comes right after Back and Forward, in their group.
     expect(history.indexOf('aria-label="Forward"')).toBeLessThan(
@@ -233,34 +199,8 @@ describe("database connection navigation", () => {
     const button = shown.match(/<button[^>]*aria-label="Hide sidebar"[^>]*>/)?.[0];
     expect(button).toContain('aria-expanded="true"');
     expect(button).toContain('aria-controls="navigation-sidebar"');
-    const sidebar = shown.match(/<nav[^>]*id="navigation-sidebar"[^>]*>/)?.[0];
-    expect(sidebar).toContain("cds--side-nav--expanded");
-    // Docked, it has no scrim to click away.
-    expect(shown).not.toContain("cds--side-nav__overlay");
-    const hidden = docked(true);
+    const hidden = navigation(null, undefined, "appearance", initialTabs.active, true, false);
     expect(hidden).toMatch(/<button[^>]*aria-label="Show sidebar"[^>]*aria-expanded="false"/);
-    expect(hidden.match(/<nav[^>]*id="navigation-sidebar"[^>]*>/)?.[0]).not.toContain(
-      "cds--side-nav--expanded",
-    );
-  });
-  it("uses the hamburger overlay navigation in a narrow window, starting closed", () => {
-    const html = navigation(null);
-    const button = html.match(/<button[^>]*aria-label="Open product navigation"[^>]*>/)?.[0];
-    expect(button).toContain('aria-expanded="false"');
-    expect(button).not.toContain("cds--header__menu-toggle__hidden");
-    const sidebar = html.match(/<nav[^>]*id="navigation-sidebar"[^>]*>/)?.[0];
-    expect(sidebar).toContain("cds--side-nav--hidden");
-    expect(sidebar).not.toContain("cds--side-nav--expanded");
-  });
-  it("closes the navigation on an unhandled Escape, leaving blur and opening to their own handlers", () => {
-    const escapeKey = (defaultPrevented: boolean) => ({ type: "keydown", defaultPrevented });
-    expect(escapeClosesNavigation(escapeKey(false), false)).toBe(true);
-    expect(escapeClosesNavigation(escapeKey(true), false)).toBe(false);
-    expect(escapeClosesNavigation(escapeKey(false), true)).toBe(false);
-    expect(escapeClosesNavigation(escapeKey(false), undefined)).toBe(false);
-    expect(escapeClosesNavigation({ type: "blur", defaultPrevented: false }, false)).toBe(false);
-    expect(escapeClosesNavigation(false, false)).toBe(false);
-    expect(escapeClosesNavigation(null, false)).toBe(false);
   });
   it("shows the backend connection as a quiet dot, and a glyph only while reconnecting", () => {
     for (const [connected, label] of [
@@ -276,13 +216,6 @@ describe("database connection navigation", () => {
       expect(html.includes('class="backend-status-dot"')).toBe(connected);
     }
     const header = headerWithKeymap("other");
-    // In the navigation the dot is a button that leads to Services; the words stay a live region.
-    expect(header).toMatch(
-      /class="product-navigation-status"><button type="button" class="backend-status" data-tooltip="Backend connected\. Open Services\." data-connected="true">/,
-    );
-    expect(header).toContain(
-      '<span role="status" class="sr-only">Backend connected</span><span class="sr-only">. Open Services</span></button>',
-    );
     const reconnecting = renderToStaticMarkup(
       <BackendStatus connected={false} onOpen={() => {}} />,
     );
@@ -306,34 +239,6 @@ describe("database connection navigation", () => {
       expect(html.includes("<svg")).toBe(state === "down");
       expect(html.includes('class="service-status-dot"')).toBe(state !== "down");
     }
-    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-    const header = renderToStaticMarkup(
-      <PageTabBar
-        connected
-        services={[
-          { id: "scheduler", label: "Scheduler", state: "up", summary: "Running." },
-          { id: "heartbeat", label: "Heartbeat", state: "idle", summary: "Off." },
-        ]}
-        theme="system"
-        onThemeChange={() => {}}
-        tabs={initialTabs}
-        settingsSection={null}
-        database={null}
-        onSelect={() => {}}
-        onOpenChat={() => {}}
-        onSettingsSectionSelect={() => {}}
-        navigation={{ busy: false }}
-      />,
-    );
-    // The backend dot stays first and alone in its class, so existing selectors still find one.
-    expect(header.match(/class="backend-status"/g)).toHaveLength(1);
-    expect(header).toMatch(
-      /class="backend-status".*data-service="scheduler" data-state="up".*data-service="heartbeat" data-state="idle"/,
-    );
-    expect(header).toContain(
-      '<button type="button" class="service-status" data-tooltip="Scheduler: Running. Open Services."',
-    );
-    expect(header).toContain('data-tooltip="Heartbeat: Off. Open Maintenance."');
     const memory = renderToStaticMarkup(
       <ServiceStatus
         dot={{ id: "memory", label: "Memory", state: "up", summary: "Memory is On" }}
@@ -391,13 +296,6 @@ describe("database connection navigation", () => {
     const open = headerWithKeymap("mac", emptyUserKeymap, { open: true, onToggle: () => {} });
     expect(open).toContain('aria-expanded="true" aria-controls="ask-drawer"');
   });
-  it("shows each primary page as its label alone, with no icon", () => {
-    const html = navigation(null);
-    expect(html).not.toContain("page-tab-icon");
-    expect(html.match(/<button[^>]*role="tab"[^>]*><span class="page-tab-label">/g)).toHaveLength(
-      3,
-    );
-  });
   it("renders the header Alerts bell with its unread count dot when alerts are supplied", () => {
     const html = renderToStaticMarkup(
       <PageTabBar
@@ -407,9 +305,7 @@ describe("database connection navigation", () => {
         settingsSection={null}
         database={null}
         onSelect={() => {}}
-        onOpenChat={() => {}}
         onSettingsSectionSelect={() => {}}
-        navigation={{ busy: false }}
         alerts={{
           items: [],
           unreadCount: 4,
@@ -433,15 +329,15 @@ describe("database connection navigation", () => {
     }
   });
 
-  it("keeps Chat enabled and disables database-dependent destinations without a database", () => {
+  it("disables database-dependent destinations without a database", () => {
     const html = navigation(null, "/old-project");
     expect(html).not.toContain("project-sidebar-open");
     expect(html).not.toContain('aria-label="Add Project"');
     expect(html).not.toContain("old-project");
     for (const id of ["projects", "search"])
       expect(html.match(new RegExp(`<button[^>]*id="tab-${id}"[^>]*>`))?.[0]).toContain("disabled");
-    // System and Settings stay open without a database; their lists gate their own pages.
-    for (const id of ["chat", "system", "settings"]) {
+    // Settings stays open without a database; its list gates its own pages.
+    for (const id of ["settings"]) {
       const tab = html.match(new RegExp(`<button[^>]*id="tab-${id}"[^>]*>`))?.[0];
       expect(tab).toBeDefined();
       expect(tab).not.toContain("disabled");
@@ -485,38 +381,6 @@ describe("database connection navigation", () => {
       );
     },
   );
-  it("renders the app version at the bottom of the left navigation sidebar when provided", () => {
-    const withoutVersion = navigation(null);
-    expect(withoutVersion).not.toContain("product-navigation-version");
-
-    const withVersion = navigation(
-      null,
-      undefined,
-      "appearance",
-      initialTabs.active,
-      true,
-      true,
-      false,
-      { canGoBack: false, canGoForward: false },
-      "1.0.0-alpha.1",
-    );
-    expect(withVersion).toContain(
-      '<div class="product-navigation-version" role="note" aria-label="Code60 version">v1.0.0-alpha.1</div></nav>',
-    );
-
-    const prefixed = navigation(
-      null,
-      undefined,
-      "appearance",
-      initialTabs.active,
-      true,
-      true,
-      false,
-      { canGoBack: false, canGoForward: false },
-      "v1.0.0-alpha.1",
-    );
-    expect(prefixed).toContain(">v1.0.0-alpha.1</div></nav>");
-  });
 });
 describe("header history", () => {
   it.each([

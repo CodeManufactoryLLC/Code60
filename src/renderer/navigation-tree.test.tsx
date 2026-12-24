@@ -92,13 +92,12 @@ describe("navigation tree", () => {
       "home",
       "apps",
       "settings",
-      "system",
     ] as const)
       expect(isNavigationHome(id)).toBe(true);
     expect(isNavigationHome("chat")).toBe(false);
   });
-  it("lists System's destinations alphabetically, all open without a database", () => {
-    const labels = [
+  it("lists the pages the System page listed on Settings, all open without a database", () => {
+    const former = [
       "Codebase Index",
       "Data Viewer",
       "Debugger",
@@ -109,10 +108,13 @@ describe("navigation tree", () => {
       "Services",
       "Usage",
     ];
-    expect(hubChildren("system", "/db").map(({ label }) => label)).toEqual(labels);
-    expect(hubChildren("system", "/db").every(({ available }) => available)).toBe(true);
-    const offline = hubChildren("system", null);
-    expect(offline.every(({ available }) => available)).toBe(true);
+    const labels = hubChildren("settings", "/db").map(({ label }) => label);
+    for (const label of former) expect(labels).toContain(label);
+    expect(labels).toEqual([...labels].sort((a, b) => a.localeCompare(b)));
+    const offline = hubChildren("settings", null);
+    expect(
+      offline.filter(({ label }) => former.includes(label)).every(({ available }) => available),
+    ).toBe(true);
     expect(offline.find(({ id }) => id === "memory")?.target).toEqual({
       kind: "settings",
       id: "memory",
@@ -120,10 +122,10 @@ describe("navigation tree", () => {
     expect(offline.find(({ id }) => id === "usage")?.target).toEqual({ kind: "page", id: "usage" });
   });
   it("selects the row of the hub that lists a page, its parent, or the page itself", () => {
-    expect(sidebarRowOf("system")).toBe("system");
-    expect(sidebarRowOf("usage")).toBe("system");
-    expect(sidebarRowOf("memory")).toBe("system");
-    expect(sidebarRowOf("sessions")).toBe("system");
+    expect(sidebarRowOf("usage")).toBe("settings");
+    expect(sidebarRowOf("memory")).toBe("settings");
+    expect(sidebarRowOf("sessions")).toBe("settings");
+    expect(sidebarRowOf("debugger")).toBe("settings");
     expect(sidebarRowOf("appearance")).toBe("settings");
     expect(sidebarRowOf("github")).toBe("settings");
     expect(sidebarRowOf("settings")).toBe("settings");
@@ -132,7 +134,7 @@ describe("navigation tree", () => {
   });
   it("locates sidebar destinations", () => {
     expect(sidebarPageElementId("chat")).toBe("tab-chat");
-    expect(sidebarPageElementId("system")).toBe("tab-system");
+    expect(sidebarPageElementId("projects")).toBe("tab-projects");
     expect(sidebarPageElementId("logs")).toBe("tab-logs");
   });
   it("retains direct project conversations and owned workers", () => {

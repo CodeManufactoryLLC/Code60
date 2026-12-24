@@ -1,12 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import {
-  closeNavigationOverlay,
-  openNavigation,
-  openSystemPage,
-  showDocument,
-} from "./fixtures/browser-actions.js";
+import { openSystemPage, showDocument } from "./fixtures/browser-actions.js";
 import {
   browserApp,
   createDatabase,
@@ -50,13 +45,8 @@ test("browser: right sidebar terminal opens in project folder and appears in Ser
 
     // Navigate to Services -> Terminals and verify the active session and associated project.
     await openSystemPage(page, "Services");
-    // A page the System page lists selects the System row; reopen the navigation to check it.
-    const systemRow = page
-      .getByRole("navigation", { name: "Product navigation" })
-      .getByRole("tab", { name: "System", exact: true });
-    await openNavigation(page);
-    await expect(systemRow).toHaveAttribute("aria-selected", "true");
-    await closeNavigationOverlay(page);
+    // A page Settings lists marks the Settings icon.
+    await expect(page.locator("#tab-settings")).toHaveAttribute("aria-current", "true");
     const terminalsTab = page.getByRole("tab", { name: "Terminals", exact: true });
     await expect(terminalsTab).toBeVisible({ timeout: 10_000 });
     await terminalsTab.click();

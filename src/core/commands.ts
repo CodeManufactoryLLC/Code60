@@ -146,7 +146,7 @@ export async function discardRun(
   }
   if (await recordedAgentAlive(deps.processes, deps.store, record)) {
     throw new RefusedError(
-      `the agent for run ${id} may still be running (process group ${record.agentPid}); stop it from its owning desktop session or System → Services first`,
+      `the agent for run ${id} may still be running (process group ${record.agentPid}); stop it from its owning desktop session or Settings → Services first`,
     );
   }
   const files = await deps.git.changedFiles(record.worktree, base).catch(() => []);
