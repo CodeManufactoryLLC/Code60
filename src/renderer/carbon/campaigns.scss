@@ -662,7 +662,9 @@ $pulse: 2s;
     }
   }
 
-  // Two columns while both fit, one below that.
+  // Two columns while both fit, one below that. Each column takes two of the grid's rows as a
+  // subgrid, so the sections side by side start on the same row and their titles line up; the
+  // columns stay in the page in reading order (left column, then right) and stack when narrow.
   .campaign-home-columns {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
@@ -670,9 +672,9 @@ $pulse: 2s;
   }
 
   .campaign-home-column {
-    display: flex;
-    flex-direction: column;
-    gap: space.$spacing-07;
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
     min-inline-size: 0;
   }
 

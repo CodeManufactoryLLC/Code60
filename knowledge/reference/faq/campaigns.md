@@ -24,7 +24,7 @@ tags:
 
 # FAQ: Campaigns and Agent Messages
 
-> **Applies to:** Code60 `v1.0.0-alpha.24` · **Last update:** `2026-12-23`
+> **Applies to:** Code60 `v1.0.0-alpha.25` · **Last update:** `2026-12-23`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Campaigns

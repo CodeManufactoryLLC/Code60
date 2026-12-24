@@ -13,14 +13,21 @@ export const CHANGE_REVIEW_LIMITS = { summary: 1_000, finding: 1_000, findings: 
 export const CHANGE_REVIEW_SEVERITIES = ["blocking", "medium", "low"] as const;
 export type ChangeReviewSeverity = (typeof CHANGE_REVIEW_SEVERITIES)[number];
 
+/**
+ * Text cut to `limit` characters, the last one an ellipsis. A reviewer that writes more than asked
+ * still gave its decision, so the text is shortened, never the reply refused for it.
+ */
+const clipped = (limit: number) => (text: string) =>
+  text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+
 const changeReviewSchema = z.object({
   decision: z.enum(["approve", "changes", "blocked"]),
-  summary: z.string().max(CHANGE_REVIEW_LIMITS.summary),
+  summary: z.string().transform(clipped(CHANGE_REVIEW_LIMITS.summary)),
   findings: z
     .array(
       z.object({
         file: z.string().max(300).default(""),
-        problem: z.string().trim().min(1).max(CHANGE_REVIEW_LIMITS.finding),
+        problem: z.string().trim().min(1).transform(clipped(CHANGE_REVIEW_LIMITS.finding)),
         // A reply from before severities, or one that leaves it out, means blocking.
         severity: z.enum(CHANGE_REVIEW_SEVERITIES).default("blocking"),
       }),

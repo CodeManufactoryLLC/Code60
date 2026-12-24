@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60's standard Agent Provider catalog, local model harnesses, and repository or user-level skills.
-updated: 2026-12-22
+updated: 2026-12-24
 code_refs:
   - src/application/provider-catalog.ts
   - src/application/code60-provider.ts
@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Provider Support, Local Models, and Skills
 
-> **Applies to:** Code60 `v1.0.0-alpha.24` · **Last update:** `2026-12-22`
+> **Applies to:** Code60 `v1.0.0-alpha.25` · **Last update:** `2026-12-24`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Provider Support
@@ -66,3 +66,9 @@ Yes, in **Relay**, **Custom Assistants**, and project chats when two or more pro
 
 - **How to switch:** Click the provider logo in the chat composer between turns and pick another active provider from the menu.
 - **Continuity and safety:** Code60 starts and checks the new provider first, transfers active workers, and posts an inline handoff notice in the transcript. On the next turn, Code60 sends a summary of up to 12,000 characters that keeps the newest turns. The global primary provider stays the same.
+
+### What happens when a provider cannot start a session?
+
+**Settings → Providers** keeps an active provider list in priority order, with the primary provider first. Users can reorder that list at any time.
+
+When a session cannot start, Code60 tries the next active provider in that order and posts a switch notice in the chat. Code60 never switches mid-session and never switches back on its own.
