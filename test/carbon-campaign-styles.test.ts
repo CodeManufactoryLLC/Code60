@@ -45,10 +45,12 @@ const rule = (selectorEnd: string, source = css) => {
   return found.join("\n");
 };
 
-it("draws a campaign card with an edge and no shadow", () => {
+it("draws a campaign card with top and bottom edges and no shadow", () => {
   const card = rule(".campaign-card");
   expect(card).not.toContain("box-shadow");
-  expect(card).toContain("border: 1px solid var(--cds-border-subtle-01)");
+  expect(card).toContain("border: 0");
+  expect(card).toContain("border-block-end: 1px solid var(--cds-border-subtle-01)");
+  expect(rule(".campaign-card::before")).toContain("background: var(--cds-border-interactive)");
   expect(css).not.toMatch(/\.campaign-card\s*\{[^}]*box-shadow/);
 });
 
