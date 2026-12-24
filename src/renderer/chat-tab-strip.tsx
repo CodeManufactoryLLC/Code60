@@ -5,6 +5,7 @@ export interface StripChat {
   id: string;
   label: string;
   kept: boolean;
+  working?: boolean | undefined;
 }
 
 export interface StripDocument {
@@ -135,6 +136,11 @@ export function ChatTabStrip({
                 onClick={() => onChat(chat.id)}
                 onDoubleClick={() => onKeepChat(chat.id)}
               >
+                <span
+                  className="agent-working-slot"
+                  data-working={chat.working ? "" : undefined}
+                  aria-hidden="true"
+                />
                 <Icon name="chat" />
                 <span className="chat-tab-label">{chat.label}</span>
               </button>

@@ -2609,21 +2609,52 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
       JSON.stringify([{ waitForFile: replyGate }, { message: "Hello from assistant" }]),
     );
     await promptInput.press("Enter");
-    // While Chat 1 takes its turn, its history row spins a ring around the provider mark.
+    // While Chat 1 takes its turn, its history row flips a theme-colored diamond to the
+    // left of its mark without shifting the mark or name when it appears or disappears.
     const workingRow = page.locator("cds-aichat-history-shell [data-working]");
     await expect(workingRow).toHaveCount(1);
-    const ring = await workingRow.evaluate((item) => {
+    const workingMetrics = await workingRow.evaluate((item) => {
       const name = item.shadowRoot?.querySelector('[part="name"]');
       if (!name) return null;
+      const nameStyle = getComputedStyle(name);
+      const before = getComputedStyle(name, "::before");
       const after = getComputedStyle(name, "::after");
-      return { animation: after.animationName, width: Number.parseFloat(after.width) };
+      return {
+        animation: after.animationName,
+        width: Number.parseFloat(after.width),
+        height: Number.parseFloat(after.height),
+        radius: after.borderTopLeftRadius,
+        afterLeft: Number.parseFloat(after.left),
+        beforeLeft: Number.parseFloat(before.left),
+        paddingLeft: Number.parseFloat(nameStyle.paddingLeft),
+      };
     });
-    expect(ring).toEqual({ animation: "chat-history-working", width: 20 });
+    expect(workingMetrics).toMatchObject({
+      animation: "agent-working-diamond",
+      width: 7,
+      height: 7,
+      radius: "0px",
+    });
+    if (!workingMetrics) throw new Error("Expected working metrics on history row");
+    expect(workingMetrics.afterLeft + workingMetrics.width).toBeLessThan(workingMetrics.beforeLeft);
+    const chatRowId = await workingRow.getAttribute("id");
     await writeFile(replyGate, "release");
     await expect(chatMain.getByRole("article", { name: "Assistant" })).toHaveText(
       /Hello from assistant/,
     );
     await expect(workingRow).toHaveCount(0);
+    const idleMetrics = await page.locator(`#${chatRowId}`).evaluate((item) => {
+      const name = item.shadowRoot?.querySelector('[part="name"]');
+      if (!name) return null;
+      return {
+        beforeLeft: Number.parseFloat(getComputedStyle(name, "::before").left),
+        paddingLeft: Number.parseFloat(getComputedStyle(name).paddingLeft),
+      };
+    });
+    expect(idleMetrics).toEqual({
+      beforeLeft: workingMetrics.beforeLeft,
+      paddingLeft: workingMetrics.paddingLeft,
+    });
     // Messages carry no repeated speaker heading: the user's bubble sits at the trailing
     // edge and the reply starts at the leading edge of the same reading column.
     await expect(chatMain.locator(".chat-row").first()).toHaveAttribute("data-kind", "prompt");
