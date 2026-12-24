@@ -115,6 +115,7 @@ import { ProjectSessionStore } from "./project-session.js";
 import type { OpenProjectDatabase, ProjectDatabase } from "./projects.js";
 import { effectivePrompts } from "./prompt-templates.js";
 import { detectProvider, PROVIDERS } from "./provider-catalog.js";
+import type { ProviderFallbackSource } from "./provider-fallback.js";
 import { createProviderRuntime, providerAgents } from "./provider-runtime.js";
 import { RelayFiles } from "./relay-files.js";
 import { ReviewStore } from "./reviews.js";
@@ -649,6 +650,7 @@ export class ApplicationHost {
       undefined,
       () => assignAgentHandle(this.projectHost, this.relay),
     );
+    this.relay.attachProviderOrder(this.fallbackSource);
     this.mailbox = new HostMailbox(env, this.projectHost, this.relay, {}, () => {
       // Feedback follows its messages: taken into a turn, delivered or passed on.
       this.reviewing.mailChanged();
@@ -1006,6 +1008,7 @@ export class ApplicationHost {
       relay: this.relay,
       memory: this.memory,
       modelDefaults: this.modelDefaults,
+      fallback: this.fallbackSource,
       diffReads: this.diffReads,
       terminals: this.terminals,
       poller: {
@@ -1048,6 +1051,7 @@ export class ApplicationHost {
       memory: this.memory,
       agentSetup: this.agentSetup,
       modelDefaults: this.modelDefaults,
+      fallback: this.fallbackSource,
       diffReads: this.diffReads,
       reviewing: this.reviewing,
       knowledgeModel: this.knowledgeModel,
@@ -1478,9 +1482,21 @@ export class ApplicationHost {
    * verified providers count: one whose command changed since it was verified cannot be launched.
    */
   defaultProvider(): string | null {
-    const known = new Set(PROVIDERS.map(({ id }) => id));
-    return this.agentSetup.enabled.find((id) => known.has(id) && this.config?.agents[id]) ?? null;
+    return this.providerOrder()[0] ?? null;
   }
+
+  /** The ready providers in the person's saved order, as every fallback walks them. */
+  providerOrder(): string[] {
+    const known = new Set(PROVIDERS.map(({ id }) => id));
+    return this.agentSetup.enabled.filter((id) => known.has(id) && this.config?.agents[id]);
+  }
+
+  /** The saved provider order, as every fallback reads it at the moment a start fails. */
+  readonly fallbackSource: ProviderFallbackSource = {
+    enabled: () => this.agentSetup.enabled,
+    config: () => this.config,
+    selections: (provider, role) => this.modelDefaults.selections(provider, role),
+  };
 
   /** How to start a connected provider in `cwd`. */
   resolveProvider(provider: string, cwd: string): import("../core/index.js").AgentSpec {

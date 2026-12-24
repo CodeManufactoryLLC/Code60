@@ -32,9 +32,10 @@ $card-radius: 5px;
     display: flex;
     flex-direction: column;
     min-inline-size: 0;
+    // Without a shadow, a hairline keeps the card's edge where its fill matches the page.
+    border: 1px solid var(--cds-border-subtle-01);
     border-radius: $card-radius;
     background: var(--cds-layer-01);
-    box-shadow: 0 0 2px 2px var(--cds-shadow);
   }
 
   // A highlight follows the card's corners. The card itself does not clip, as a tab's tooltip can
@@ -214,6 +215,36 @@ $card-radius: 5px;
           border: 0;
           border-radius: 0;
         }
+
+        // The fills match the header's icon buttons (.product-utilities): Carbon's ghost button
+        // hover, and the header's selected fill. Carbon's own fills (layer-hover, and the inverse
+        // fill under the selected tab) are cleared so only these show.
+        background-color: transparent;
+
+        &::after,
+        &:focus::after,
+        &:focus:hover::after {
+          background-color: transparent;
+        }
+
+        .cds--content-switcher__icon,
+        svg {
+          fill: var(--cds-icon-primary);
+        }
+
+        @media (any-hover: hover) {
+          &:hover,
+          &:focus:hover {
+            background-color: var(--cds-background-hover);
+          }
+        }
+
+        &.cds--content-switcher--selected,
+        &.cds--content-switcher--selected:hover,
+        &.cds--content-switcher--selected:focus:hover {
+          background-color: var(--cds-layer-selected-01);
+          color: var(--cds-text-primary);
+        }
       }
     }
   }
@@ -250,7 +281,6 @@ $card-radius: 5px;
     align-items: stretch;
     gap: 0;
     padding: 0;
-    border: 1px solid var(--cds-border-strong-01);
   }
 
   .campaign-box-heading {
@@ -267,8 +297,10 @@ $card-radius: 5px;
 
   .campaign-bar {
     display: flex;
+    // A track in place of an outline: the steps still to do read against the card.
+    gap: 1px;
     block-size: space.$spacing-03;
-    border-block-start: 1px solid var(--cds-border-strong-01);
+    background: var(--cds-layer-accent-01);
   }
 
   .campaign-bar-fill {
@@ -277,10 +309,6 @@ $card-radius: 5px;
 
   .campaign-step {
     flex: 1;
-
-    & + & {
-      border-inline-start: 1px solid var(--cds-border-strong-01);
-    }
 
     &[data-done] {
       background: var(--cds-support-success);
@@ -304,14 +332,14 @@ $card-radius: 5px;
 
   .carbon-app .campaign-add {
     justify-content: center;
-    border: 1px dashed var(--cds-border-strong-01);
   }
 
+  // The working slot, icon, name and actions share one centered row.
   .campaign-assistant > div {
     display: flex;
     align-items: center;
-    padding-inline-start: space.$spacing-03;
-    border: 1px solid var(--cds-border-strong-01);
+    gap: space.$spacing-03;
+    padding-inline-start: space.$spacing-04;
   }
 
   .carbon-app .campaign-group-toggle {
@@ -342,7 +370,6 @@ $card-radius: 5px;
     display: flex;
     justify-content: center;
     padding: space.$spacing-02 space.$spacing-04;
-    border-block-start: 1px solid var(--cds-border-subtle-01);
     margin-block-start: space.$spacing-03;
 
     > .cds--form-item {
@@ -358,12 +385,26 @@ $card-radius: 5px;
   }
 
   @media (forced-colors: active) {
-    // Shadows are not drawn here, so the card needs an edge.
+    // The card's fill is not drawn here, so its edge takes the system's text color.
     .campaign-card {
       border: 1px solid CanvasText;
     }
 
-    .campaign-card-tabs .cds--content-switcher--selected::after {
+    // Fills are not drawn here, so the boxes inside a card keep their outlines.
+    .carbon-app .campaign-card :is(.campaign-box, .campaign-assistant > div) {
+      border: 1px solid CanvasText;
+    }
+
+    .carbon-app .campaign-card .campaign-add {
+      border: 1px dashed CanvasText;
+    }
+
+    .campaign-bar {
+      border-block-start: 1px solid CanvasText;
+    }
+
+    // As specific as the rule that clears Carbon's fill under the selected tab.
+    .carbon-app .campaign-card .campaign-card-tabs.cds--content-switcher .cds--content-switcher--selected::after {
       background: Highlight;
       forced-color-adjust: none;
     }
