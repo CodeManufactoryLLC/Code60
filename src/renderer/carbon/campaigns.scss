@@ -62,8 +62,7 @@ $pulse: 2s;
     display: flex;
     flex-direction: column;
     min-inline-size: 0;
-    // Without a shadow, a hairline keeps the card's edge where its fill matches the page.
-    border: 1px solid var(--cds-border-subtle-01);
+    border: 0;
     border-radius: $card-radius;
     background: var(--cds-layer-01);
   }

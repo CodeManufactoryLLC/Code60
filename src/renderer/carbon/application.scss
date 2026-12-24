@@ -17,7 +17,8 @@
 
 @include theme.add-component-tokens(carbon-icon-indicator-tokens.$status-tokens);
 
-// The product navigation's width, docked or opened over the page.
+// The left activity bar (~0.5in = 48px = 3rem).
+$activity-bar-width: 3rem;
 
 @layer carbon-app {
   @include meta.load-css('@carbon/react/scss/grid/css-grid');
@@ -748,7 +749,6 @@
     .chat-history-projects-bar {
       margin-block-start: space.$spacing-03;
       padding: space.$spacing-03 space.$spacing-04;
-      border-block-start: 1px solid var(--cds-border-subtle-01);
       display: flex;
       flex-direction: column;
       gap: space.$spacing-02;
@@ -1257,6 +1257,9 @@
         inline-size: 6px;
         cursor: col-resize;
         touch-action: none;
+        &:hover {
+          box-shadow: inset -2px 0 0 var(--cds-border-strong-01);
+        }
         &:focus-visible {
           background: var(--cds-border-interactive);
           outline: 0;
@@ -1589,6 +1592,73 @@
       margin-inline: 0;
     }
   }
+  // Fixed-width 0.5in (3rem) activity bar along the far left edge, below the header.
+  .carbon-app .product-activity-bar {
+    flex: 0 0 $activity-bar-width;
+    inline-size: $activity-bar-width;
+    block-size: 100%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    background: var(--cds-layer-01);
+    border-inline-end: 1px solid var(--cds-border-subtle-01);
+    padding-block: space.$spacing-02;
+    z-index: 6001;
+
+    .product-activity-bar-top,
+    .product-activity-bar-bottom {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      inline-size: 100%;
+    }
+
+    .activity-bar-button.cds--btn {
+      inline-size: $activity-bar-width;
+      min-inline-size: $activity-bar-width;
+      max-inline-size: $activity-bar-width;
+      block-size: $activity-bar-width;
+      min-block-size: $activity-bar-width;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--cds-text-secondary);
+      background: transparent;
+      border: 0;
+      box-shadow: none;
+
+      &:hover:not(:disabled) {
+        background: var(--cds-layer-hover-01);
+        color: var(--cds-text-primary);
+      }
+
+      &:disabled {
+        opacity: 0.4;
+      }
+
+      &:is([aria-current], [aria-expanded='true']) {
+        background: var(--cds-layer-selected-01);
+        color: var(--cds-text-primary);
+        box-shadow: inset 3px 0 0 var(--cds-border-interactive);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--cds-focus);
+        outline-offset: -2px;
+      }
+    }
+
+    // Scale activity bar icons proportionately so they fill the 3rem (0.5in) bar cleanly.
+    .activity-bar-icon {
+      display: block;
+      inline-size: 1.75rem;
+      block-size: 1.75rem;
+      --icon-size: 1.75rem;
+    }
+  }
   .carbon-app .app-sidebar:not([hidden]) {
     position: relative;
     z-index: 2;
@@ -1597,7 +1667,7 @@
     flex-direction: column;
     block-size: 100%;
     min-block-size: 0;
-    max-inline-size: calc(100vw - 22.5rem);
+    max-inline-size: calc(100vw - #{$activity-bar-width} - 22.5rem);
     background: var(--cds-layer-01);
     border-inline-end: 1px solid var(--cds-border-subtle-01);
     .app-sidebar-history {
@@ -1744,9 +1814,9 @@
     .carbon-app .app-sidebar:not([hidden]) {
       position: fixed;
       inset-block: 3rem 0;
-      inset-inline-start: 0;
+      inset-inline-start: $activity-bar-width;
       z-index: 6000;
-      inline-size: min(20rem, 100vw - 3rem);
+      inline-size: min(20rem, 100vw - #{$activity-bar-width});
       max-inline-size: none;
       block-size: auto;
       box-shadow: 0 2px 6px var(--cds-shadow);

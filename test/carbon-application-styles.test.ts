@@ -75,6 +75,13 @@ it("builds Carbon themes and control foundations without global reset/fonts or e
   expect(css).toMatch(
     /max-width: 42rem\) \{\s*\.carbon-app \.app-sidebar:not\(\[hidden\]\)\s*\{[^}]*position:\s*fixed;/,
   );
+  // 0.5in (3rem) left activity bar with proportionally enlarged icons.
+  expect(css).toMatch(/\.carbon-app \.product-activity-bar\s*\{[^}]*inline-size:\s*3rem;/);
+  expect(css).toMatch(
+    /\.carbon-app \.product-activity-bar \.activity-bar-icon\s*\{[^}]*inline-size:\s*1\.75rem;[^}]*block-size:\s*1\.75rem;/,
+  );
+  // No divider line above the projects bar / status dots in the left sidebar.
+  expect(css).not.toMatch(/\.chat-history-projects-bar\s*\{[^}]*border-block-start:/);
   // Carbon MenuButton styles and right-aligned PageHeader action layout (UX-1.3.1, UX-1.3.2).
   expect(css).toContain(".carbon-app .cds--menu-button__container");
   expect(css).toMatch(
