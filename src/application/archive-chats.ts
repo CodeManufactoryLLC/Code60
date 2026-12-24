@@ -42,8 +42,9 @@ const directoryOf = (session: ChatSession): string | undefined =>
   session.saved?.directoryId ??
   (session.chatDirectory ? basename(session.chatDirectory) : undefined);
 
+/** A campaign's chat is its Work Owner wherever Code60 lists it, whatever its own title. */
 const nameOf = (title: string | undefined, campaign: unknown) =>
-  title || (campaign ? "Work Owner" : "Untitled chat");
+  campaign ? "Work Owner" : title || "Untitled chat";
 
 const NOT_FOUND = "This chat is no longer in the archive.";
 

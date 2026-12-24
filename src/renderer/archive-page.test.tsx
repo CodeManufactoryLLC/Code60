@@ -223,7 +223,7 @@ describe("the archive page", () => {
       target: { value: "x" },
     });
     (search?.props.onClear as () => void)();
-    expect(props.onQuery.mock.calls).toEqual([["x"], [""]]);
+    expect(vi.mocked(props.onQuery).mock.calls).toEqual([["x"], [""]]);
     const refresh = elements(tree).find((element) => typeof element.props.onRefresh === "function");
     (refresh?.props.onRefresh as () => void)();
     expect(props.onRefresh).toHaveBeenCalled();
