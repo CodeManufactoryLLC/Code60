@@ -93,9 +93,7 @@ it("centers an assistant's icon with its name on one row", () => {
   expect(row).toMatch(/gap: /);
 });
 
-it("gives the header's icon buttons the card tabs' hover, and keeps their resting and selected fills", {
-  timeout: 30_000,
-}, () => {
+it("gives the header's icon buttons the card tabs' hover, and keeps their resting and selected fills", () => {
   const header = (selectorEnd: string) => rule(selectorEnd, app);
   expect(header(".product-utilities button:hover:not(:disabled):not([aria-current])")).toContain(
     "background: var(--cds-background-hover)",
