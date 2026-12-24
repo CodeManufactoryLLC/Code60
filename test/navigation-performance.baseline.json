@@ -3,36 +3,42 @@
     "transcriptReads": 0,
     "responseKiB": 0,
     "hiddenRenders": 0,
+    "sidebarRenders": 53,
     "commits": 6
   },
   "search": {
     "transcriptReads": 0,
-    "responseKiB": 14,
+    "responseKiB": 0,
     "hiddenRenders": 0,
+    "sidebarRenders": 0,
     "commits": 6
   },
   "search-again": {
     "transcriptReads": 0,
     "responseKiB": 0,
     "hiddenRenders": 0,
+    "sidebarRenders": 0,
     "commits": 2
   },
   "usage": {
     "transcriptReads": 0,
     "responseKiB": 1,
     "hiddenRenders": 0,
+    "sidebarRenders": 44,
     "commits": 7
   },
   "chat": {
     "transcriptReads": 0,
     "responseKiB": 4,
     "hiddenRenders": 0,
+    "sidebarRenders": 159,
     "commits": 13
   },
   "projects-return": {
     "transcriptReads": 0,
     "responseKiB": 0,
     "hiddenRenders": 0,
+    "sidebarRenders": 53,
     "commits": 4
   }
 }

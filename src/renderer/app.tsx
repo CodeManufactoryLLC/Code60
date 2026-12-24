@@ -399,6 +399,8 @@ export function App({
     runs: navigationRuns,
     events: transcripts.events,
     chatEvents: state?.chatEventsByRun,
+    onSelect: selectPage,
+    onSettingsSectionSelect: setSettingsSection,
   });
   const sessionCommands = (target: DesktopRun) =>
     createSessionCommands(target, {
@@ -692,8 +694,8 @@ export function App({
             services={services}
             appVersion={snapshot?.versions.code60}
             database={database}
-            onSelect={selectPage}
-            onSettingsSectionSelect={setSettingsSection}
+            onSelect={sidebar.onSelect}
+            onSettingsSectionSelect={sidebar.onSettingsSectionSelect}
           />
         )}
         <AppPages

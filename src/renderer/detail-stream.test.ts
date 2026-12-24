@@ -400,7 +400,59 @@ describe("owner-scoped detail stream", () => {
     s.push(encodeDetailUpdate(replaced, project(4, 3, runs)));
     expect(shown(s)?.runs).toEqual(runs);
     expect(s.read).toHaveBeenCalledTimes(2);
+
+    // A live frame of the revision already read changes no run but moves the patch position.
+    const held = s.published.length;
+    s.push(encodeDetailUpdate(replaced, project(4, 3, runs)));
+    expect(s.published).toHaveLength(held);
+    runs = runs.with(0, run("a", 2));
+    s.push(encodeDetailUpdate(replaced, project(5, 4, runs)));
+    expect(shown(s)?.runs).toEqual(runs);
+    expect(s.read).toHaveBeenCalledTimes(2);
     expect(s.fail).not.toHaveBeenCalled();
+    s.stop();
+  });
+
+  it("rereads after a skipped frame of the same revision that changed a run", async () => {
+    const projectId = "4975473d-74a9-48d7-902e-fc79d975cbd3";
+    const projectRequest: DetailRequest = {
+      subscriptionId: "7c1b2f04-5d3e-4f8a-9b6c-2e1d0a9f8b73",
+      scope: { kind: "project", projectId, databaseEpoch: 1 },
+    };
+    const run = (id: string, turns = 0) =>
+      ({ agentAlive: false, record: { id, turns, firstPrompt: "p" } }) as unknown as DesktopRun;
+    const project = (revision: number, previous: number | null, runs: DesktopRun[]) =>
+      ({
+        ...projectRequest,
+        revision,
+        previousRevision: previous,
+        closed: false,
+        payload: {
+          kind: "project",
+          projectId,
+          databaseEpoch: 1,
+          directory: "/a",
+          runs,
+          events: [],
+          files: null,
+          worktrees: null,
+          reviews: [],
+          liveIds: [],
+        },
+      }) as DetailFrame;
+    const encoder = new RunDeltaEncoder("gateway", 1_000_000);
+    const s = source(false, projectRequest);
+    await s.ready(encodeDetailRead(encoder, project(1, null, [run("a")])));
+    // The held frame cannot take this run's change, so the base must not move past it.
+    s.push(encodeDetailUpdate(encoder, project(1, null, [run("a", 1)])));
+    const reread = [run("a", 2)];
+    s.read.mockImplementationOnce(async () => encodeDetailRead(encoder, project(2, null, reread)));
+    s.push(encodeDetailUpdate(encoder, project(2, 1, reread)));
+    await vi.waitFor(() => expect(s.read).toHaveBeenCalledTimes(2));
+    const last = s.published.at(-1);
+    expect(last && !last.closed && last.payload.kind === "project" && last.payload.runs).toEqual(
+      reread,
+    );
     s.stop();
   });
 

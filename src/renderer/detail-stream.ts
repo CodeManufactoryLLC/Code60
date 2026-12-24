@@ -37,11 +37,30 @@ export function mergeDetailFrame(
   previous: DetailFrame | undefined,
   wire: DetailFrame,
 ): DetailFrame {
-  if (previous && wire.revision <= previous.revision) return previous;
+  if (previous && wire.revision <= previous.revision) return withSkippedPosition(previous, wire);
   const expanded = expandDetail(runBase(previous), wire);
   // The stream rereads on a gap before merging, so only a superseded frame reaches this.
   if (typeof expanded === "string") return previous ?? wire;
   return withRunBase(liveEventsOnly(mergeExpandedFrame(previous, expanded.frame)), expanded.base);
+}
+/**
+ * A live frame no newer than the frame held is not shown, but the server's run patches have moved
+ * past it: the next patch starts from its position. A read and the live frame of the same revision
+ * often arrive together, so when that frame changes no run list the held frame stays and only its
+ * base moves. Otherwise the next patch would look like a gap and reread every run.
+ */
+function withSkippedPosition(previous: DetailFrame, wire: DetailFrame): DetailFrame {
+  const base = runBase(previous);
+  const expanded = base && expandDetail(base, wire);
+  const next = typeof expanded === "object" ? expanded.base : undefined;
+  if (
+    base &&
+    next &&
+    next !== base &&
+    Object.entries(base.lists).every(([name, runs]) => next.lists[name] === runs)
+  )
+    runBases.set(previous, next);
+  return previous;
 }
 /**
  * A project frame keeps only the events of its live runs. A finished run's transcript is read
