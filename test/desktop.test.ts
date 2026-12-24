@@ -437,7 +437,8 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await controller.shutdown(true);
-  await fs.rm(directory, { recursive: true, force: true });
+  // A helper turn is logged in the background, so its last write can land during the removal.
+  await fs.rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 it("saves main-owned confirmed model defaults by role, applies only to new sessions, and clears independently", async () => {

@@ -2103,11 +2103,10 @@ it("holds the Relay queue after Stop, sends queued requests before an incident b
   await relayIdle();
   // The brief waits in the mailbox behind the person's request, then gets its own turn.
   expect(await relay.systemBrief("Incident brief")).toBe(true);
-  await vi.waitFor(() => expect(relayAgent().prompts).toHaveLength(3));
+  // The request's turn ends by itself, so the brief can follow before a wait sees only three.
+  await vi.waitFor(() => expect(relayAgent().prompts).toHaveLength(4));
   expect(relayAgent().prompts[2]).toContain("next request");
   expect(relayAgent().prompts[2]).not.toContain("Incident brief");
-  relayAgent().endTurn("end_turn");
-  await vi.waitFor(() => expect(relayAgent().prompts).toHaveLength(4));
   expect(relayAgent().prompts[3]).toContain("Incident brief");
 });
 
