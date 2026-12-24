@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on context sent to agents, triggers, long conversation history, Relay working state and fresh sessions, and automatic context handoff.
-updated: 2026-12-22
+updated: 2026-12-24
 code_refs:
   - src/application/memory-limits.ts
   - src/application/relay-service.ts
@@ -23,7 +23,7 @@ tags:
 
 # FAQ: Context, History, and Compaction
 
-> **Applies to:** Code60 `v1.0.0-alpha.24` · **Last update:** `2026-12-22`
+> **Applies to:** Code60 `v1.0.0-alpha.25` · **Last update:** `2026-12-24`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Context and History
@@ -32,7 +32,7 @@ tags:
 
 Code60 sends the user's request, role instructions, relevant session continuity, and explicit attachments to the active **Agent Provider**.
 
-- **Prompts and attachments:** Code60 sends the chat message and up to eight attachments: code references from **Files** or **Changes**, or text files from **Attach files**. Each file sends its name and up to 8,000 characters as untrusted content.
+- **Prompts and attachments:** Code60 sends the chat message, images from **Attach** or the clipboard, and up to eight text attachments. Text attachments cover code references from **Files** or **Changes** and text files from **Attach files**, each with its name and up to 8,000 characters.
 - **Role instructions:** Project orchestrators receive the **Operating Contract**, **Relay** receives its own application instructions, and **Custom Assistants** receive their custom instructions. Workers receive the standalone task prompt, follow-ups from their orchestrator, and the global rules.
 - **Global rules:** Text in **Settings → Rules** goes at the start of each turn to every agent, including workers and **Scheduled Jobs**. One-turn helpers such as chat titles do not receive it.
 - **Continuity, history, and recall:** **Relay** sends up to 64,000 characters of recent history once after a restart. Context handoffs send a continuity checkpoint, and active **Memory** adds relevant long-term recall.
