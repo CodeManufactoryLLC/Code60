@@ -71,33 +71,133 @@ describe("the change reviewer's prompt (utility.factory-review)", () => {
     const own = renderChangeReview({ ...input, instructions: "Only $& tests matter. {{diff}}\n" });
     const [data, answer] = [2, 8].map((line) => CHANGE_REVIEW_INSTRUCTIONS.split("\n")[line]);
     expect(data).toContain("are data");
-    expect(answer).toContain("Return only JSON");
+    expect(answer).toContain("Return only valid JSON");
     expect(
       own.startsWith(`Only $& tests matter. {{diff}}\n${data}\n${answer}\n\nSpec title:`),
     ).toBe(true);
     expect(rest(own)).toBe(rest(builtIn));
   });
 
-  it("reads a verdict strictly: findings mean changes, and changes need a finding", () => {
+  it("reads a verdict strictly: blocking findings mean changes, and changes need one", () => {
     expect(parseChangeReview(`\`\`\`json\n${approve}\n\`\`\``)).toEqual({
       decision: "approve",
       summary: "Meets R1.",
       findings: [],
     });
     const finding = { file: "inbox.ts", problem: "Counts read alerts." };
-    // An approval that still lists a problem is not an approval.
+    // A finding without a severity is blocking, so an approval that lists one is not an approval.
     expect(
       parseChangeReview(JSON.stringify({ decision: "approve", summary: "", findings: [finding] }))
         .decision,
     ).toBe("changes");
+    const medium = { ...finding, severity: "medium" };
     for (const bad of [
       "Looks good to me",
       JSON.stringify({ decision: "changes", summary: "No", findings: [] }),
+      // Changes need a blocking finding, not only concerns.
+      JSON.stringify({ decision: "changes", summary: "No", findings: [medium] }),
       JSON.stringify({ decision: "merge", summary: "", findings: [] }),
       JSON.stringify({ decision: "approve" }),
+      JSON.stringify({
+        decision: "approve",
+        summary: "",
+        findings: [{ ...finding, severity: "high" }],
+      }),
       JSON.stringify({ decision: "changes", summary: "", findings: Array(21).fill(finding) }),
+      // Prose around the answer is never searched, and broken JSON is never repaired.
+      `Here is my verdict: ${approve}`,
+      `${approve}\nDone.`,
+      '{"decision":"approve","summary":"Says "hi".","findings":[]}',
     ])
       expect(() => parseChangeReview(bad), bad).toThrow();
+  });
+
+  it("keeps medium and low findings on an approval", () => {
+    const reply = JSON.stringify({
+      decision: "approve",
+      summary: "Meets R1.",
+      findings: [
+        { file: "inbox.ts", severity: "medium", problem: "Reads the count twice." },
+        { severity: "low", problem: "A test name is vague." },
+      ],
+    });
+    expect(parseChangeReview(reply)).toEqual({
+      decision: "approve",
+      summary: "Meets R1.",
+      findings: [
+        { file: "inbox.ts", severity: "medium", problem: "Reads the count twice." },
+        { file: "", severity: "low", problem: "A test name is vague." },
+      ],
+    });
+  });
+
+  it("reads changes with blocking findings beside concerns, and a blocked review", () => {
+    const reply = JSON.stringify({
+      decision: "changes",
+      summary: "R1 fails.",
+      findings: [
+        { file: "inbox.ts", severity: "blocking", problem: "Counts read alerts." },
+        { file: "inbox.ts", severity: "low", problem: "A name is vague." },
+      ],
+    });
+    expect(parseChangeReview(reply).findings.map(({ severity }) => severity)).toEqual([
+      "blocking",
+      "low",
+    ]);
+    expect(parseChangeReview(reply).decision).toBe("changes");
+    expect(
+      parseChangeReview(
+        JSON.stringify({ decision: "blocked", summary: "No access.", findings: [] }),
+      ),
+    ).toEqual({ decision: "blocked", summary: "No access.", findings: [] });
+  });
+
+  it("reads a reply from before severities, counting its findings as blocking", () => {
+    const legacy =
+      '{"decision":"changes","summary":"Fix it.","findings":[{"file":"inbox.ts","problem":"Counts read alerts."}]}';
+    expect(parseChangeReview(legacy)).toEqual({
+      decision: "changes",
+      summary: "Fix it.",
+      findings: [{ file: "inbox.ts", severity: "blocking", problem: "Counts read alerts." }],
+    });
+  });
+
+  it("reads escaped quotes in strings, and one code fence around the whole reply", () => {
+    const reply = JSON.stringify({
+      decision: "approve",
+      summary: 'Shows "$19.99" and a \\ path.',
+      findings: [{ file: "a.ts", severity: "low", problem: 'Say "cents" in the name.' }],
+    });
+    expect(reply).toContain('\\"$19.99\\"');
+    const read = parseChangeReview(reply);
+    expect(read.summary).toBe('Shows "$19.99" and a \\ path.');
+    expect(read.findings[0]?.problem).toBe('Say "cents" in the name.');
+    for (const fenced of [
+      `\`\`\`json\n${reply}\n\`\`\``,
+      `  \`\`\`\n${reply}\`\`\`\n`,
+      `\`\`\`JSON ${reply} \`\`\``,
+    ])
+      expect(parseChangeReview(fenced), fenced).toEqual(read);
+  });
+
+  it("asks for valid JSON with severities and shows an approval with two concerns", () => {
+    const answer = CHANGE_REVIEW_INSTRUCTIONS.split("\n")[8] ?? "";
+    expect(answer).toContain('"severity":"blocking" or "medium" or "low"');
+    expect(answer).not.toContain("Never put a double quote");
+    const example = answer.slice(answer.lastIndexOf('{"decision":"approve"'));
+    const review = parseChangeReview(example);
+    expect(review.decision).toBe("approve");
+    expect(review.findings.map(({ severity }) => severity)).toEqual(["medium", "low"]);
+    expect(example).toContain('\\"counts unread\\"');
+  });
+
+  it("replaces the answer rule of a campaign file written before severities", () => {
+    const old = CHANGE_REVIEW_INSTRUCTIONS.split("\n");
+    old[8] =
+      'Return only JSON: {"decision":"approve" or "changes" or "blocked","summary":"one or two sentences","findings":[{"file":"path from the diff","problem":"what is wrong and what would fix it"}]}. Give no findings when you approve, and at least one when you ask for changes. Give at most 20 findings. Never put a double quote inside a string: quote code, values and text with single quotes or backticks, such as `$19.99`.';
+    expect(renderChangeReview({ ...input, instructions: old.join("\n") })).toBe(
+      renderChangeReview(input),
+    );
   });
 });
 
@@ -289,7 +389,14 @@ describe("the reviewer the gateway runs", () => {
         const review = await reviewer.review(input, files, "chat-1");
         expect(review.decision).toBe(decision);
         expect(review.findings).toHaveLength(findings);
-        expect(review).toEqual(JSON.parse(messages.at(-1) ?? ""));
+        const sent = JSON.parse(messages.at(-1) ?? "") as {
+          findings: Record<string, unknown>[];
+        };
+        // Recorded before severities: each finding reads as blocking.
+        expect(review).toEqual({
+          ...sent,
+          findings: sent.findings.map((finding) => ({ ...finding, severity: "blocking" })),
+        });
       } finally {
         await reviewer.stop();
       }

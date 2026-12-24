@@ -175,10 +175,13 @@ const aboutOf = (request: DeliveryRequest): string | undefined => {
   return request.kind === "merge" ? request.title : undefined;
 };
 
+/** The review as the Work Owner reads it and its record keeps: each finding with its severity. */
 function reviewText(review: ChangeReview): string {
   return [
     review.summary,
-    ...review.findings.map(({ file, problem }) => `- ${file ? `${file}: ` : ""}${problem}`),
+    ...review.findings.map(
+      ({ file, problem, severity }) => `- [${severity}] ${file ? `${file}: ` : ""}${problem}`,
+    ),
   ].join("\n");
 }
 
