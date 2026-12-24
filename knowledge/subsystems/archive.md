@@ -14,6 +14,7 @@ code_refs:
   - src/renderer/archive-page.tsx
   - src/renderer/archive-model.ts
   - src/renderer/archive-open.ts
+  - src/application/project-search-reader.ts
 related:
   - KB-SUB-005
   - KB-SUB-007
@@ -35,7 +36,7 @@ Settings, Archive is the one place that lists, restores and deletes archived ite
 - Each row names the item, its kind, its project (None for an assistant of no campaign), when it was archived, and the campaign it belongs to.
 - Newest archived first. Items archived before archive times were kept come last. Chats keep `archivedAt` (saved chat format 3), assistants keep `archivedAt` (`agents.json` format 4), and campaigns keep `archived_at`.
 - The project filter shows that project's items and items of no project. The search keeps names that contain the text, ignoring letter case, with the filter.
-- Other lists hide archived items: Chat History has no Archived Assistants group, and campaign cards and the campaign list have no Archived group for assistants or campaigns.
+- Other lists hide archived items: Chat History has no Archived Assistants group, and campaign cards and the campaign list have no Archived group for assistants or campaigns. Search leaves out archived chats and their workers, and refuses to open a result whose chat was archived after the search.
 
 ## 2. Restore
 
@@ -48,6 +49,8 @@ Settings, Archive is the one place that lists, restores and deletes archived ite
 
 - Delete asks first, names the item and says it cannot be undone. Cancel changes nothing.
 - A chat: its saved record and folder (transcript and run data), and its workers: each worktree, its local `code60/` branch and its run record. A worker belongs to the chat when its record names the chat as owner, or names no owner and the chat saved it.
+- A chat's mailbox (`chat:<runId>`) goes too, after its waiting mail is passed on. So do the memories scoped to the chat's own conversations, and the evidence only they cite. Project-scoped and shared memories stay.
+- Usage records stay: they are aggregate accounting history.
 - An assistant: its catalog entry, its current definition and its conversation folder, and the workers whose record names it as owner, in every known project.
 - A campaign: its own chats and assistants as above, its workspace folder (tasks, specs, notes, inbox) and its rows. Only a folder inside the Campaigns folder is removed, never the project.
 - Live workers are stopped first. A worker that is running or whose agent may be alive is refused and reported, never forced. One failure does not stop the rest; the page lists what could not be removed.
