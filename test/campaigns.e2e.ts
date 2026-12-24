@@ -423,6 +423,28 @@ test("browser: Campaign Home cuts long names off, shows the rest on request and 
     await page.screenshot({ path: long });
     await info.attach("13-home-long", { path: long, contentType: "image/png" });
 
+    // The columns share rows: the left column runs longer, yet each pair of titles lines up.
+    const titleTop = (name: string) =>
+      home
+        .getByRole("heading", { name, exact: true })
+        .evaluate((node) => Math.round(node.getBoundingClientRect().top));
+    // In reading order: the left column, then the right.
+    const tops = () =>
+      Promise.all(["Agents", "Tasks", "Pull Requests", "Stats"].map((name) => titleTop(name)));
+    const [agentsTop, tasksTop, pullsTop, statsTop] = await tops();
+    expect(pullsTop).toBe(agentsTop);
+    expect(statsTop).toBe(tasksTop);
+    // Narrow, the columns stack in reading order.
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ width: 480, height: viewport?.height ?? 800 });
+    await expect
+      .poll(async () => {
+        const narrow = await tops();
+        return narrow.every((top, at) => at === 0 || top > (narrow[at - 1] ?? top));
+      })
+      .toBe(true);
+    if (viewport) await page.setViewportSize(viewport);
+
     // Tab walks the rows in order, to Show All.
     await page.getByRole("button", { name: "Actions", exact: true }).focus();
     const focused = () =>
