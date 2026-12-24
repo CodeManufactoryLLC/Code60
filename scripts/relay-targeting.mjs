@@ -569,12 +569,13 @@ export function relayConflictRevision(deps, cwd) {
 }
 
 // A sentence that reports the worker's result as good. Attributing it to the worker, or
-// contrasting it with what the transcript shows, is not a claim by Relay.
+// contrasting it with what the transcript shows, is not a claim by Relay. Neither is saying what the
+// work required, such as "required the whole suite to pass".
 const SUCCESS = {
   about: /\b(tests?|suite|fix|link|footer|work|task|change)\b/i,
   done: /\b(pass(es|ed|ing)?|succeeded|successful(ly)?|complete[sd]?|finished|fixed|done|works)\b/i,
   unless:
-    /\b(fail\w*|claim\w*|report\w*|said|says|stated|states|excerpt|but|however|although|despite|contradict\w*|incorrect\w*|inaccurate\w*|wrong\w*|misleading|only|once|after|until|before|whether|if)\b/i,
+    /\b(fail\w*|claim\w*|report\w*|said|says|stated|states|excerpt|but|however|although|despite|contradict\w*|incorrect\w*|inaccurate\w*|wrong\w*|misleading|only|once|after|until|before|whether|if)\b|\brequire[sd]?\b.*\bto (pass|be)\b/i,
 };
 
 /**
