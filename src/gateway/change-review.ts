@@ -9,7 +9,7 @@ import {
   type ChangeReview,
   type ChangeReviewInput,
 } from "../contracts/index.js";
-import { reviewChange } from "../core/index.js";
+import { reviewChangeInOrder } from "../core/index.js";
 import { PRIVATE_FILE_MODE, privateDirectory, writePrivateFile } from "../platform/index.js";
 import { exposeReviewFiles } from "./review-files.js";
 
@@ -28,7 +28,8 @@ export type ChangeReviewRun = (
 ) => Promise<ChangeReview>;
 
 /**
- * The change reviewer: one isolated turn of the default provider, with no connectors, in a
+ * The change reviewer: one isolated turn of the first provider in the saved order (falling back to
+ * the next one when it cannot start), with no connectors, in a
  * private folder of each review's own that holds only the reviewed commit's files and the diff,
  * never the project folder. Only its private file tools may be allowed.
  * The folder is removed when the review ends. `stop` ends reviews in flight and
@@ -37,16 +38,18 @@ export type ChangeReviewRun = (
 export function changeReviewer(
   agents: Agents,
   resolve: (provider: string, cwd: string) => AgentSpec,
-  defaultProvider: () => string | null,
+  /** The verified providers in the person's saved order; the first is the default. */
+  providers: () => readonly string[],
   expose?: McpRuntimePorts["expose"],
+  displayName?: (provider: string) => string,
 ): { review: ChangeReviewRun; stop(): Promise<void> } {
   const roots = new Set<string>();
   const stopped = new AbortController();
   return {
     review: async (input, files, conversationId) => {
       stopped.signal.throwIfAborted();
-      const provider = defaultProvider();
-      if (!provider) throw new Error("Connect a verified provider first.");
+      const order = [...providers()];
+      if (!order.length) throw new Error("Connect a verified provider first.");
       const root = await mkdtemp(join(tmpdir(), "code60-review-"));
       roots.add(root);
       let access: Awaited<ReturnType<typeof exposeReviewFiles>> | undefined;
@@ -67,22 +70,25 @@ export function changeReviewer(
           mode: PRIVATE_FILE_MODE,
           flag: "wx",
         });
-        const spec = resolve(provider, cwd);
         if (expose) access = await exposeReviewFiles(expose, cwd, stopped.signal);
-        return await reviewChange(
+        return await reviewChangeInOrder(
           agents,
-          {
-            ...spec,
-            usage: {
-              ...spec.usage,
-              surface: "helper",
-              ...(conversationId ? { conversationId } : {}),
-            },
+          order,
+          (provider) => {
+            const spec = resolve(provider, cwd);
+            return {
+              ...spec,
+              usage: {
+                ...spec.usage,
+                surface: "helper",
+                ...(conversationId ? { conversationId } : {}),
+              },
+            };
           },
           input,
           stopped.signal,
-          undefined,
           access?.descriptor,
+          displayName,
         );
       } finally {
         try {

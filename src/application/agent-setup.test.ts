@@ -583,3 +583,21 @@ it("counts moves among verified providers and leaves an unverified one in its pl
     moveProvider(previous, ["claude", "droid"], { type: "move", provider: "codex", index: 0 }),
   ).toThrow("verify");
 });
+
+it("makes the provider moved to row 1 the primary when the saved primary is not verified", () => {
+  const identity = commandIdentity(["claude"]);
+  const previous = parseAgentSetupRecord({
+    version: 1,
+    primary: "codex",
+    enabled: ["codex", "claude", "droid"],
+    commands: { claude: identity, codex: identity, droid: identity },
+  });
+  // Codex's command changed, so the page's row 1 is Claude and row 2 is Droid.
+  expect(
+    moveProvider(previous, ["claude", "droid"], { type: "move", provider: "droid", index: 0 }),
+  ).toMatchObject({ primary: "droid", enabled: ["droid", "codex", "claude"] });
+  // A move between rows below row 1 leaves the unverified primary where it is.
+  expect(
+    moveProvider(previous, ["claude", "droid"], { type: "move", provider: "claude", index: 1 }),
+  ).toMatchObject({ primary: "codex", enabled: ["codex", "droid", "claude"] });
+});

@@ -36,7 +36,12 @@ import {
 import { basePolicy, type PolicyOverrides } from "./policy.js";
 import type { Processes } from "./processes.js";
 import type { RecordStore } from "./records.js";
-import { Run, type SessionSelection, type SwitchProviderOptions } from "./run.js";
+import {
+  type ProviderFallback,
+  Run,
+  type SessionSelection,
+  type SwitchProviderOptions,
+} from "./run.js";
 import type { SessionResourceFactory } from "./session-resources.js";
 import type {
   AgentConfig,
@@ -124,6 +129,8 @@ export interface OrchestratorOptions {
   initialSettings?: (agent: string) => readonly SessionSelection[] | undefined;
   /** Internal usage attribution for runs started by this orchestrator. */
   usageAttribution?: UsageAttribution;
+  /** Where a run's fresh session goes when its provider cannot connect; see `ProviderFallback`. */
+  providerFallback?: ProviderFallback;
 }
 
 /** Drives a set of runs. The CLI renders it; nothing here needs a terminal. */
@@ -292,6 +299,7 @@ export async function createOrchestrator(
     ...(options.usageAttribution === undefined
       ? {}
       : { usageAttribution: options.usageAttribution }),
+    ...(options.providerFallback ? { providerFallback: options.providerFallback } : {}),
   });
   const startedAt = deps.clock.now().toISOString();
   // A recovered run keeps its ID, so its sequence numbers continue after the saved events.

@@ -6,6 +6,7 @@ import type {
   Config,
   CoreDeps,
   Orchestrator,
+  ProviderFallback,
   RunEvent,
   RunRecord,
   SessionResourceFactory,
@@ -103,6 +104,16 @@ export class ExecutionHost {
   private closing = false;
   private readonly baselines: ExecutionBaselines;
 
+  /** The fallback a new worker starts with, which keeps its record's provider current. */
+  private fallbackOption(): { providerFallback?: ProviderFallback } {
+    const fallback = this.hooks.providerFallback?.((runId, provider) => {
+      const worker = this.workers.get(runId);
+      if (worker) worker.provider = provider;
+      this.changed(worker?.target.id);
+    });
+    return fallback ? { providerFallback: fallback } : {};
+  }
+
   constructor(
     private readonly deps: CoreDeps,
     private readonly env: Readonly<Record<string, string | undefined>>,
@@ -117,6 +128,13 @@ export class ExecutionHost {
       changed(targetId?: string): void;
       warning(message: string): void;
       initialSettings?(provider: string): readonly SessionSelection[];
+      /**
+       * Where a new worker goes when its provider cannot start. It is told the provider the
+       * worker moved to; a running worker never changes provider.
+       */
+      providerFallback?(
+        moved: (runId: string, provider: string) => void,
+      ): ProviderFallback | undefined;
       /** The orchestrating agent whose prompts these workers receive. */
       sender?(): { from: Actor; onBehalfOf?: Actor };
       /** The conversation the workers' turns belong to. */
@@ -353,6 +371,7 @@ export class ExecutionHost {
         ...(this.hooks.trace ? { trace: this.hooks.trace } : {}),
         usageAttribution: { surface: "worker", conversationId: owner.id },
         initialSettings: (provider) => this.hooks.initialSettings?.(provider),
+        ...this.fallbackOption(),
         ...(this.hooks.assignHandle ? { assignHandle: this.hooks.assignHandle } : {}),
         ...(base === undefined ? {} : { base }),
         ...(request.turnTimeout === undefined ? {} : { turnTimeout: request.turnTimeout }),

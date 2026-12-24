@@ -6,7 +6,7 @@ import {
   parseChangeReview,
   renderChangeReview,
 } from "../contracts/index.js";
-import { oneShot } from "./kernel/index.js";
+import { oneShot, startDeadlineAgents, startWithFallback, systemClock } from "./kernel/index.js";
 
 /** A review reads the change and the files it needs; it gets longer than other helpers. */
 const REVIEW_TIMEOUT_MS = 900_000;
@@ -90,4 +90,38 @@ export async function reviewChange(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * A review on the first provider of `providers`, the saved order. When that provider cannot start
+ * (see `startWithFallback`), the review starts on the next one, with the fallback start deadline.
+ * A review that started and then failed is never run again elsewhere.
+ */
+export async function reviewChangeInOrder(
+  agents: Agents,
+  providers: readonly string[],
+  spec: (provider: string) => AgentSpec,
+  input: ChangeReviewInput,
+  signal: AbortSignal,
+  files?: AgentMcpServer,
+  displayName?: (provider: string) => string,
+): Promise<ChangeReview> {
+  const [first] = providers;
+  if (!first) throw new Error("Connect a verified provider first.");
+  const started = await startWithFallback({
+    first,
+    order: () => providers,
+    aborted: () => signal.aborted,
+    ...(displayName ? { displayName } : {}),
+    attempt: ({ provider, deadlineMs }) =>
+      reviewChange(
+        deadlineMs === undefined ? agents : startDeadlineAgents(agents, systemClock, deadlineMs),
+        spec(provider),
+        input,
+        signal,
+        undefined,
+        files,
+      ),
+  });
+  return started.value;
 }
