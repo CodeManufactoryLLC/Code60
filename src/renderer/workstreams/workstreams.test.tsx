@@ -8,19 +8,20 @@ import type {
   WorkstreamSummary,
   WorkstreamTask,
 } from "../../bridge/index.js";
-import { CarbonTree, type TreeItem } from "../carbon/tree.js";
 import { CreateWorkstreamDialog } from "./create-workstream.js";
+import { type CardTab, WorkstreamCard } from "./workstream-card.js";
+import { fileItems } from "./workstream-files.js";
 import { HomeRepository, WorkstreamHome } from "./workstream-home.js";
+import { WorkstreamList } from "./workstream-list.js";
 import {
+  checkCounts,
   HOME_ROWS,
   homeRows,
   homeWaiting,
   isQuiet,
   matchingViews,
-  parseRow,
   provisionalTitle,
   pullStats,
-  rowKey,
   splitPulls,
   statText,
   stepMarks,
@@ -31,7 +32,6 @@ import {
 } from "./workstream-model.js";
 import { TaskView, taskChanges } from "./workstream-panel.js";
 import { WorkstreamQuestions } from "./workstream-questions.js";
-import { WorkstreamTree, workstreamItems } from "./workstream-tree.js";
 
 const task = (id: string, change: Partial<WorkstreamTask["task"]> = {}): WorkstreamTask => ({
   digest: `${id}-1`,
@@ -54,6 +54,61 @@ const summary = (id: string, change: Partial<WorkstreamSummary> = {}) =>
   }) as unknown as WorkstreamSummary;
 const asked = { id: "q", question: "Right?", path: "specs/a.md", digest: "d", askedAt: "" };
 const noop = () => {};
+const handlers = {
+  files: async () => [],
+  onOwner: noop,
+  onAgent: noop,
+  onAssistant: noop,
+  onNewAssistant: noop,
+  onEditAssistant: noop,
+  onArchiveAssistant: noop,
+  onRestoreAssistant: noop,
+  onItem: noop,
+};
+/** One tab of a workstream's card, as the person sees it. */
+const cardTab = (
+  view: WorkstreamView,
+  tab: CardTab,
+  props: Partial<Parameters<typeof WorkstreamCard>[0]> = {},
+) => {
+  const html = renderToStaticMarkup(
+    <WorkstreamCard
+      {...handlers}
+      view={view}
+      version={1}
+      selected={undefined}
+      disabled={false}
+      open
+      onToggle={noop}
+      onOpen={noop}
+      tab={tab}
+      onTab={noop}
+      subagents={false}
+      onSubagents={noop}
+      {...props}
+    />,
+  );
+  const [, ...panels] = html.split("<div aria-labelledby=");
+  return panels.find((panel) => !/^[^>]* hidden=""/.test(panel)) ?? "";
+};
+const list = (views: readonly WorkstreamView[], query = "") =>
+  renderToStaticMarkup(
+    <WorkstreamList
+      {...handlers}
+      views={views}
+      error=""
+      version={0}
+      query={query}
+      selected={undefined}
+      disabled={false}
+      onCreate={noop}
+      onOpen={noop}
+      onReopen={noop}
+    />,
+  );
+/** The names of what a piece of a card lists, in order. */
+const names = (html: string) =>
+  [...html.matchAll(/workstream-row-name"[^>]*>([^<]*)</g)].map(([, name]) => name);
 
 describe("the workstream list", () => {
   it("puts what needs the person first and keeps each agent with its workstream", () => {
@@ -79,12 +134,18 @@ describe("the workstream list", () => {
     ]);
     expect(views[0]?.agents).toEqual([]);
     expect(views[1]?.agents).toHaveLength(2);
-    // The Work Owner sits right under Agents, and the agents it started have a group there.
-    const agents = workstreamItems(views, new Map())
-      .find((item) => item.label === "one")
-      ?.children?.find((item) => item.label === "Agents")?.children;
-    expect(agents?.map((item) => item.label)).toEqual(["Work Owner", "Subagents"]);
-    expect(agents?.[1]?.children?.map((item) => JSON.parse(item.id).runId)).toEqual(["run-1"]);
+    const [, one] = views;
+    if (!one) throw new Error("no view");
+    // The Work Owner always has a row; the agents it started show on request.
+    expect(names(cardTab(one, "chats"))).toEqual(["Work Owner"]);
+    expect(names(cardTab(one, "chats", { subagents: true }))).toHaveLength(2);
+    // One that is shown, or needs the person, is never left out.
+    const selected = { kind: "agent", workstreamId: "one", runId: "run-1" } as const;
+    expect(cardTab(one, "chats", { selected })).toContain('aria-current="true"');
+    const asking = one.agents.map((agent) => ({ ...agent, state: "waiting" as const }));
+    expect(names(cardTab({ ...one, agents: asking }, "chats"))).toHaveLength(2);
+    // A workstream without a chat yet still offers its Work Owner.
+    expect(names(cardTab(views[0] as WorkstreamView, "chats"))).toEqual(["Work Owner"]);
   });
 
   it("displays origami handle icons and hover tooltips on workstream subagents only", () => {
@@ -112,48 +173,24 @@ describe("the workstream list", () => {
       },
     } as unknown as DesktopRun;
     const views = workstreamViews([summary("one")], [owner], [activeRun, archivedRun]);
-    const items = workstreamItems(views, new Map());
-    const agentsGroup = items
-      .find((item) => item.label === "one")
-      ?.children?.find((item) => item.label === "Agents")?.children;
-
-    // Work Owner has no origami icon or handle tooltip.
-    const workOwner = agentsGroup?.find((item) => item.label === "Work Owner");
-    expect(workOwner?.iconUrl).toBeUndefined();
-    expect(workOwner?.tooltip).toBeUndefined();
+    const [view] = views;
+    if (!view) throw new Error("no view");
+    // The archived one is chosen, which opens its group.
+    const selected = { kind: "agent", workstreamId: "one", runId: "run-done" } as const;
+    const html = cardTab(view, "chats", { subagents: true, selected });
+    const row = (name: string) =>
+      html.split("<button").find((each) => each.includes(`>${name}<`)) ?? "";
 
     // Active and archived subagents both carry their origami icon and hover tooltip.
-    const subagents = agentsGroup?.find((item) => item.label === "Subagents")?.children;
-    const activeItem = subagents?.find((item) => item.label === "Test runner");
-    expect(activeItem?.iconUrl).toBeTruthy();
-    expect(activeItem?.tooltip).toBe("humble-dragonfly");
-
-    const archivedItem = subagents
-      ?.find((item) => item.label === "Archived")
-      ?.children?.find((item) => item.label === "Docs writer");
-    expect(archivedItem?.iconUrl).toBeTruthy();
-    expect(archivedItem?.tooltip).toBe("calm-fox");
-
-    // CarbonTree renders the leading img icon and data-tooltip without showing the handle inline.
-    const expanded = new Set([
-      rowKey({ kind: "workstream", workstreamId: "one" }),
-      rowKey({ kind: "group", workstreamId: "one", group: "agents" }),
-      rowKey({ kind: "group", workstreamId: "one", group: "subagents" }),
-    ]);
-    const html = renderToStaticMarkup(
-      <CarbonTree
-        label="Workstreams"
-        items={items}
-        size="sm"
-        chevrons="end"
-        expanded={expanded}
-        onExpandedChange={noop}
-        onSelect={noop}
-      />,
-    );
-    expect(html).toContain('data-tooltip="humble-dragonfly"');
-    expect(html).toContain('class="cds--tree-node__icon code60-tree__icon"');
+    expect(row("Test runner")).toContain('data-tooltip="humble-dragonfly"');
+    expect(row("Test runner")).toContain('class="workstream-row-icon"');
+    expect(row("Docs writer")).toContain('data-tooltip="calm-fox"');
+    expect(row("Docs writer")).toContain('class="workstream-row-icon"');
     expect(html).not.toContain(">humble-dragonfly<");
+
+    // The Work Owner has neither.
+    expect(row("Work Owner")).not.toContain("data-tooltip");
+    expect(row("Work Owner")).not.toContain("<img");
   });
 
   it("finds a workstream by its name or by a task", () => {
@@ -168,23 +205,13 @@ describe("the workstream list", () => {
     expect(names("nothing")).toEqual([]);
   });
 
-  it("reads every row back from its key, also with separators in a path", () => {
-    for (const row of [
-      { kind: "file", workstreamId: "w", path: "a:b/c d.md" },
-      { kind: "task", workstreamId: "w", taskId: "t" },
-      { kind: "group", workstreamId: "w", group: "agents" },
-      { kind: "archive" },
-    ] as const)
-      expect(parseRow(rowKey(row))).toEqual(row);
-  });
-
   it("names a workstream from the first line until the Work Owner does", () => {
     expect(provisionalTitle("  Export orders \nas CSV")).toBe("Export orders");
     expect(provisionalTitle("x".repeat(500)).length).toBeLessThan(200);
   });
 });
 
-describe("the workstream tree", () => {
+describe("a workstream's card", () => {
   it("lists a workstream's assistants with their state, and archived ones apart", () => {
     const agent = (id: string, change: Partial<CustomAgentSummary> = {}) =>
       ({ id, name: id, revision: 1, archived: false, workstream: "one", ...change }) as const;
@@ -215,14 +242,13 @@ describe("the workstream tree", () => {
       [agent("Tracker")],
     );
     expect(homeWaiting(open as WorkstreamView)).toMatchObject([{ label: "Tracker" }]);
-    const group = workstreamItems(views, new Map())[0]?.children?.[0];
-    expect(group?.label).toBe("Assistants");
-    expect(group?.children?.map(({ label }) => label)).toEqual([
-      "Tracker",
-      "Add assistant",
-      "Archived",
-    ]);
-    expect(group?.children?.[2]?.children?.map(({ label }) => label)).toEqual(["Old"]);
+    const tab = cardTab(first as WorkstreamView, "assistants");
+    expect(tab.indexOf("New Assistant")).toBeLessThan(tab.indexOf("Tracker"));
+    expect(names(tab)).toEqual(["Tracker"]);
+    for (const action of ["Chat", "Edit", "Archive"])
+      expect(tab).toContain(`aria-label="${action}"`);
+    expect(tab).toContain("Archived (1)");
+    expect(cardTab(first as WorkstreamView, "chats")).toContain('aria-label="Tracker, Needs you"');
     expect(matchingViews(views, "else").map((view) => view.summary.id)).toEqual(["two"]);
   });
 
@@ -246,20 +272,16 @@ describe("the workstream tree", () => {
       const linked = tasks.map((state, index) =>
         task(`t${index}`, { status: state, agents: [{ id: "run-1", label: "Writer" }] }),
       );
-      const items = workstreamItems(
-        workstreamViews([summary("one", { tasks: linked })], [owner], [run]),
-        new Map(),
-      );
-      const agents = items[0]?.children?.find(({ label }) => label === "Agents")?.children ?? [];
+      const [view] = workstreamViews([summary("one", { tasks: linked })], [owner], [run]);
       // The Work Owner is never archived, and the subagent has one row in either place.
-      expect(agents.map(({ label }) => label)).toEqual(["Work Owner", "Subagents"]);
-      const rows = agents[1]?.children ?? [];
-      const group = rows.find(({ label }) => label === "Archived");
-      expect([...rows.filter((row) => !row.branch), ...(group?.children ?? [])]).toEqual([
-        expect.objectContaining({ id: expect.stringContaining("run-1") }),
+      expect(view?.agents.map(({ archived: over }) => over)).toEqual([
+        undefined,
+        expect.any(Boolean),
       ]);
-      if (group) expect(group.detail).toBe("1");
-      return !!group;
+      const tab = cardTab(view as WorkstreamView, "chats", { subagents: true });
+      const over = tab.includes("Archived (1)");
+      expect(names(tab)).toHaveLength(over ? 1 : 2);
+      return over;
     };
     expect(archived("failed", ["open"], {}, "2026-12-23T00:00:00.000Z")).toBe(true);
     // A restart ends an idle subagent as finished or cancelled, so its tasks decide.
@@ -278,30 +300,86 @@ describe("the workstream tree", () => {
     expect(archived("finished", ["done"], { queued })).toBe(false);
   });
 
-  it("shows one box per step, and Archived apart", () => {
+  it("shows a segment per step with the count, and one bar when there are many", () => {
     const steps = [{ text: "Read", done: true }, { text: "Write" }];
-    expect(stepMarks({ steps })).toMatchObject({ next: "Write" });
-    const items = workstreamItems(
-      workstreamViews(
-        [summary("one", { tasks: [task("t", { steps })] }), summary("old", { archived: true })],
-        [],
-        [],
-      ),
-      new Map(),
+    expect(stepMarks({ steps })).toMatchObject({ next: "Write", count: "1/2" });
+    const many = Array.from({ length: 20 }, (_, at) => ({ text: `${at}`, done: at < 5 }));
+    expect(stepMarks({ steps: many })).toMatchObject({ boxes: [], count: "5/20", share: 0.25 });
+    const [view] = workstreamViews(
+      [
+        summary("one", {
+          tasks: [
+            task("t", { steps }),
+            task("long", { steps: many }),
+            task("stuck", { status: "blocked" }),
+            task("over", { status: "done" }),
+          ],
+          unreadable: [{ id: "x", problem: "bad" }],
+        }),
+      ],
+      [],
+      [],
     );
-    expect(items.map((item) => item.label)).toEqual(["one", "Archived"]);
-    const tasks = items[0]?.children?.find((item) => item.label === "Tasks");
-    expect(tasks?.children?.map((item) => item.label)).toEqual(["t", "Add task"]);
-    expect(tasks?.children?.[0]?.spoken).toBe("1 of 2 steps done, next: Write");
+    const tab = cardTab(view as WorkstreamView, "tasks");
+    expect(names(tab)).toEqual(["stuck", "t", "long", "x"]);
+    expect(tab).toContain('aria-label="t, 1 of 2 steps done, next: Write"');
+    expect(tab.match(/class="workstream-step"/g)).toHaveLength(2);
+    expect(tab.match(/data-done/g)).toHaveLength(1);
+    expect(tab).toContain("inline-size:25%");
+    expect(tab).toContain('aria-label="stuck, Blocked"');
+    expect(tab).toContain("Finished (1)");
+  });
+
+  it("shows checks passed of all, and says in words what a bar cannot", () => {
+    const pull = (number: number, change: object) => ({
+      repository: "acme/shop",
+      number,
+      title: "Change",
+      state: "open",
+      ...change,
+    });
+    const checks = { state: "failure", total: 15, failed: 2, pending: 8 };
+    expect(checkCounts({ checks } as WorkstreamPull)).toEqual({ passed: 5, total: 15 });
+    expect(checkCounts({})).toBeUndefined();
+    const [view] = workstreamViews(
+      [
+        summary("one", {
+          pullRequests: [
+            pull(7, { checks }),
+            pull(8, { checks: { state: "pending", total: 4, failed: 0, pending: 1 } }),
+            pull(9, { state: "merged" }),
+          ],
+        } as unknown as Partial<WorkstreamSummary>),
+      ],
+      [],
+      [],
+    );
+    const tab = cardTab(view as WorkstreamView, "pulls");
+    expect(names(tab)).toEqual(["#7 Change", "#8 Change"]);
+    expect(tab).toContain('aria-label="#7 Change, Checks failed, 5 of 15 checks passed"');
+    expect(tab).toContain(">Checks failed 5/15<");
+    expect(tab).toContain(">3/4<");
+    expect(tab).toContain("Closed (1)");
+    const [none] = workstreamViews([summary("one")], [], []);
+    expect(cardTab(none as WorkstreamView, "pulls")).toContain("No pull requests yet");
+  });
+
+  it("shows only its name, and what needs the person, while it is collapsed", () => {
+    const [view] = workstreamViews([summary("one", { questions: [asked] })], [], []);
+    const html = list([view as WorkstreamView]);
+    expect(html).toContain('aria-label="one, Needs you"');
+    expect(html).toContain('aria-label="Expand"');
+    expect(html).not.toContain('role="tablist"');
   });
 
   it("puts a workstream with nothing going on in Quiet, and none that needs a look", () => {
     const done = task("t", { status: "done" });
     const views = (change: Partial<WorkstreamSummary>) =>
       workstreamViews([summary("one", { tasks: [done], ...change })], [], []);
-    const labels = (change: Partial<WorkstreamSummary>) =>
-      workstreamItems(views(change), new Map(), isQuiet).map((item) => item.label);
-    expect(labels({})).toEqual(["Quiet"]);
+    const resting = (change: Partial<WorkstreamSummary>) =>
+      list(views(change)).includes("Quiet (1)");
+    expect(resting({})).toBe(true);
+    expect(list(views({}))).not.toContain("workstream-card");
     for (const busy of [
       { tasks: [done, task("u")] },
       { questions: [asked] },
@@ -310,76 +388,37 @@ describe("the workstream tree", () => {
       { briefing: "waiting" as const },
       { reviewing: true },
     ])
-      expect(labels(busy)).toEqual(["one"]);
+      expect(resting(busy)).toBe(false);
     const [view] = views({});
     if (!view) throw new Error("no view");
     const agents = [{ id: "a", label: "Work Owner", state: "working" as const }];
     expect(isQuiet({ ...view, agents })).toBe(false);
     // A search shows what it found, not a closed group.
-    expect(workstreamItems([view], new Map()).map((item) => item.label)).toEqual(["one"]);
+    expect(list([view], "one")).toContain('aria-label="one"');
+    // One the person archived is offered apart.
+    expect(list(views({ archived: true }))).toContain("Archived (1)");
   });
 
-  it("gives icons only to the files and folders of the workspace", () => {
-    const agent = (id: string, change: Partial<CustomAgentSummary> = {}) =>
-      ({ id, name: id, revision: 1, archived: false, workstream: "one", ...change }) as const;
-    const [view] = workstreamViews(
-      [
-        summary("one", {
-          tasks: [
-            task("open"),
-            task("stuck", { status: "blocked" }),
-            task("t", { status: "done" }),
-          ],
-          unreadable: [{ id: "x", problem: "bad" }],
-          pullRequests: [{ number: 7, title: "Change" }],
-        } as unknown as Partial<WorkstreamSummary>),
-      ],
-      [],
-      [],
-      [agent("Tracker"), agent("Old", { archived: true })],
-    );
-    if (!view) throw new Error("no view");
-    const agents = [{ id: "a", label: "Work Owner", state: "working" as const }];
+  it("lists files and folders, with Loading for a folder not read yet", () => {
     const folders = new Map([
       [
-        "one:",
+        "",
         [
           { path: "docs", directory: true, modified: "" },
           { path: "notes.md", directory: false, modified: "" },
         ],
       ],
-      [
-        "one:docs",
-        [
-          { path: "docs/deep", directory: true, modified: "" },
-          { path: "docs/a.md", directory: false, modified: "" },
-        ],
-      ],
+      ["docs", [{ path: "docs/deep", directory: true, modified: "" }]],
     ]);
-    const items = workstreamItems([{ ...view, agents }], folders);
-    const rows = (list: readonly TreeItem[]): TreeItem[] =>
-      list.flatMap((item) => [item, ...rows(item.children ?? [])]);
-    const all = rows(items);
-    const branches = all.filter((item) => item.branch);
-    expect(branches.map((item) => item.label)).toEqual(
-      expect.arrayContaining([
-        "Assistants",
-        "Archived",
-        "Workspace",
-        "docs",
-        "deep",
-        "Agents",
-        "Tasks",
-        "Finished",
-        "Pull requests",
-      ]),
-    );
-    expect(all.filter((item) => item.icon).map((item) => item.label)).toEqual([
-      "docs",
-      "deep",
-      "a.md",
-      "notes.md",
+    const items = fileItems(folders);
+    expect(items?.map(({ id, label, branch }) => [id, label, branch])).toEqual([
+      ["docs", "docs", true],
+      ["notes.md", "notes.md", false],
     ]);
+    expect(items?.[0]?.children?.[0]).toMatchObject({ label: "deep", children: undefined });
+    expect(fileItems(new Map())).toBeUndefined();
+    const [view] = workstreamViews([summary("one", { problem: "The folder is gone." })], [], []);
+    expect(cardTab(view as WorkstreamView, "workspace")).toContain("The folder is gone.");
   });
 
   it("leaves the tasks folder out of the workspace", () => {
@@ -391,26 +430,8 @@ describe("the workstream tree", () => {
   });
 
   it("offers Create Workstream before there is one, and hides on a search without a match", () => {
-    const props = {
-      views: [],
-      error: "",
-      version: 0,
-      selected: undefined,
-      disabled: false,
-      files: vi.fn(),
-      onCreate: noop,
-      onOpen: noop,
-      onReopen: noop,
-      onAgent: noop,
-      onAssistant: noop,
-      onNewAssistant: noop,
-      onRestoreAssistant: noop,
-      onItem: noop,
-    };
-    expect(renderToStaticMarkup(<WorkstreamTree {...props} query="" />)).toContain(
-      "Create Workstream",
-    );
-    expect(renderToStaticMarkup(<WorkstreamTree {...props} query="x" />)).toBe("");
+    expect(list([])).toContain("Create Workstream");
+    expect(list([], "x")).toBe("");
   });
 });
 

@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import {
   type ApplicationClient,
   type DesktopRun,
@@ -7,10 +7,8 @@ import {
   type WorkstreamLimits,
   type WorkstreamQuestion,
   type WorkstreamSummary,
-  type WorkstreamTask,
-  type WorkstreamTaskChanges,
 } from "../../bridge/index.js";
-import type { AssistantManager } from "../chat-history-assistants.js";
+import type { AssistantAction, AssistantManager } from "../chat-history-assistants.js";
 import type { StripDocument } from "../chat-tab-strip.js";
 import { conversationId } from "../chats.js";
 import { errorMessage } from "../error-message.js";
@@ -23,6 +21,7 @@ import { WorkstreamBrief } from "./workstream-brief.js";
 import { WorkstreamConfirmations } from "./workstream-confirmations.js";
 import { WorkstreamHeader } from "./workstream-header.js";
 import { HomeRepository, WorkstreamHome } from "./workstream-home.js";
+import { WorkstreamList } from "./workstream-list.js";
 import {
   noWorkstreamTabs,
   provisionalTitle,
@@ -36,7 +35,6 @@ import {
 } from "./workstream-model.js";
 import { PullView, TaskView, WorkspaceFileView } from "./workstream-panel.js";
 import { WorkstreamQuestions } from "./workstream-questions.js";
-import { WorkstreamTree } from "./workstream-tree.js";
 import {
   usePullRefresh,
   useRepository,
@@ -63,7 +61,8 @@ interface Context {
 
 /** The parts of the Chats page that belong to workstreams. */
 export interface WorkstreamParts {
-  tree(query: string): ReactNode;
+  /** Every workstream as a card, for the history's search text. */
+  list(query: string): ReactNode;
   header: ReactNode;
   /** Where the shown chat puts its timers; undefined when no header is shown for it. */
   timerTarget: HTMLElement | null | undefined;
@@ -265,6 +264,11 @@ export function useWorkstreamViews({
     void navigation.open({ kind: "conversation", id });
   };
 
+  const manage = (action: AssistantAction, id: string) => {
+    const agent = customAgents?.find((entry) => entry.id === id);
+    if (agent) assistants?.run(action, agent);
+  };
+
   const drafts = useRef(new Map<string, unknown>());
   // The tabs of the chat on show; under Home there is no tab strip to list them. A task or pull
   // request that cannot be read just now is left out until it can.
@@ -410,9 +414,9 @@ export function useWorkstreamViews({
   // A project that is not loaded is loaded when its Work Owner starts.
   const projects = (snapshot?.knownProjects ?? []).filter((project) => !project.unsaved);
   return {
-    tree: (query) =>
+    list: (query) =>
       connected ? (
-        <WorkstreamTree
+        <WorkstreamList
           views={views}
           error={error}
           version={version}
@@ -422,12 +426,12 @@ export function useWorkstreamViews({
             (summary && assistant
               ? { kind: "assistant", workstreamId: summary.id, assistantId: assistant.id }
               : summary && shownId
-                ? ownerShown || homeView
+                ? homeView
                   ? { kind: "workstream", workstreamId: summary.id }
                   : { kind: "agent", workstreamId: summary.id, runId: shownId }
                 : undefined)
           }
-          disabled={navigation.pending}
+          disabled={navigation.pending || !!assistants?.pending}
           files={(id, path) => {
             const target = find(id);
             return target
@@ -449,6 +453,10 @@ export function useWorkstreamViews({
               await show(target);
             });
           }}
+          onOwner={(id) => {
+            const target = find(id);
+            if (target) attempt(() => show(target));
+          }}
           onAgent={openAgent}
           onAssistant={(id) => void navigation.open({ kind: "custom-agent", id })}
           onNewAssistant={(id) =>
@@ -456,10 +464,9 @@ export function useWorkstreamViews({
               void navigation.open({ kind: "custom-agent", id: agent.id });
             })
           }
-          onRestoreAssistant={(id) => {
-            const agent = customAgents?.find((entry) => entry.id === id);
-            if (agent) assistants?.run("Restore", agent);
-          }}
+          onEditAssistant={(id) => manage("Edit", id)}
+          onArchiveAssistant={(id) => manage("Archive", id)}
+          onRestoreAssistant={(id) => manage("Restore", id)}
           onItem={open}
         />
       ) : null,

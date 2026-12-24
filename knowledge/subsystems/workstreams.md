@@ -21,6 +21,7 @@ related:
   - KB-SUB-004
   - KB-SUB-006
   - KB-SUB-007
+  - KB-SUB-008
   - KB-ARCH-009
   - KB-REF-026
 tags:
@@ -30,7 +31,7 @@ tags:
 
 # Workstreams
 
-A workstream is a lasting body of work in one project. One agent, its Work Owner, leads it. Code60 gives the Work Owner tools, keeps the record and enforces the person's two limits. It fixes no order of steps. The approved spec is [docs/specs/workstreams.md](../../docs/specs/workstreams.md).
+A workstream is a lasting body of work in one project. One agent, its Work Owner, leads it. Code60 gives the Work Owner tools, keeps the record and enforces the person's two limits. It fixes no order of steps. The approved spec is [docs/specs/workstreams.md](../../docs/specs/workstreams.md). How the Chats page shows it is in [Workstream Cards](workstream-cards.md).
 
 ## 1. Create, rename and archive
 
@@ -92,12 +93,7 @@ A person can also add assistants, each of which looks after one thing and report
 - Work Owners can message Relay, each other and their own assistants. Custom Assistants outside workstreams and other chats cannot send. A message is information and grants no authority.
 - A message to a Work Owner that has not started is refused. The person starts it by writing in the workstream.
 
-## 8. Quiet
-
-- Chat History lists a workstream under Quiet when it has no unfinished task, no agent at work, no review or brief under way, and nothing that waits on the person. Nobody sets this. One whose folder or tasks cannot be read is never quiet.
-- The group is closed at first. A quiet workstream the person opens keeps its place until they leave it. Any message or new work brings it back.
-
-## 9. Coming back
+## 8. Coming back
 
 - Code60 records when the person last used a workstream: when they open it, and at most once a minute while they use the page. A page left open does not count.
 - After four hours or more away, Code60 looks for changes since the last visit or the last brief, whichever is later: tasks, workspace files, pull requests, deliveries and agent time. What the person saved themself is not a change.
@@ -108,11 +104,6 @@ A person can also add assistants, each of which looks after one thing and report
 - A brief is written past the daily limit and after an earlier Stop, because the person asked for it by coming back. Stop takes back one that is being written.
 - If the Work Owner's chat is not open, nothing is asked and the visit is not recorded, so the next visit asks again.
 
-## 10. Home
-
-- Choosing a workstream's own row shows its Home in the chat's place: its agents, tasks with a bar for their finished steps, pull requests, and merges of the last 24 hours. Only that row does; creating or reopening one opens the Work Owner's chat.
-- **Work Owner** under Agents opens the chat. Home ends when any conversation is opened.
-
-## 11. Verification
+## 9. Verification
 
 `src/application/plugins/workstreams/host.test.ts`, `src/application/plugins/workstreams/delivery.test.ts`, `src/application/host-workstreams.test.ts`, `src/application/brief-reader.test.ts`, `src/renderer/workstreams/workstreams.test.tsx`, `test/workstreams.e2e.ts` and `test/workstream-delivery.test.ts` cover this behaviour.

@@ -1184,6 +1184,10 @@ $product-navigation-width: 12rem;
         inline-size: 100%;
         block-size: 100%;
       }
+      // The column scrolls here. Its scrollbar's space is kept, so rows never move when it shows.
+      .carbon-chat-history-shell > cds-aichat-history-content {
+        scrollbar-gutter: stable;
+      }
       .chat-history-loading {
         flex: 1;
         background: var(--cds-layer-01);

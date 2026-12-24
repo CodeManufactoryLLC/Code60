@@ -1,12 +1,378 @@
-// Workstreams on the Chats page: the tree above the chat history, what the Work Owner asks, and
+// Workstreams on the Chats page: the cards above the chat history, what the Work Owner asks, and
 // the task, file or pull request open over the chat.
+@use '@carbon/react/scss/motion' as motion;
 @use '@carbon/react/scss/spacing' as space;
 @use '@carbon/react/scss/type' as type;
 
+$card-radius: 5px;
+
+// A chevron turns with the content it opens.
+@mixin turn {
+  transition: transform motion.$duration-moderate-01 motion.motion(standard, productive);
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
 @layer carbon-app {
   .workstream-list {
-    padding-block-end: space.$spacing-05;
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-03;
+    padding: 0 space.$spacing-03 space.$spacing-05;
     border-block-end: 1px solid var(--cds-border-subtle-01);
+
+    > .cds--btn {
+      align-self: flex-start;
+    }
+  }
+
+  .workstream-card {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    border-radius: $card-radius;
+    background: var(--cds-layer-01);
+    box-shadow: 0 0 2px 2px var(--cds-shadow);
+  }
+
+  // A highlight follows the card's corners. The card itself does not clip, as a tab's tooltip can
+  // reach past its edge.
+  .workstream-card-header {
+    display: flex;
+    align-items: center;
+    border-radius: $card-radius;
+    overflow: clip;
+
+    // The name and the chevron light up as one.
+    &:has(> .workstream-card-title:is(:hover, :focus-visible, :active):not(:disabled)) {
+      background: var(--cds-layer-hover-01);
+    }
+
+    &:has(> .workstream-card-title[aria-current='true']) {
+      background: var(--cds-layer-selected-01);
+    }
+  }
+
+  .carbon-app .workstream-card-header > .cds--btn svg {
+    @include turn;
+  }
+
+  .carbon-app .workstream-card-header > .cds--btn[aria-expanded='true'] svg {
+    transform: rotate(180deg);
+  }
+
+  // Every row, box and heading of a card is one plain button.
+  .carbon-app
+    :is(
+      .workstream-card-title,
+      .workstream-row,
+      .workstream-box,
+      .workstream-add,
+      .workstream-group-toggle
+    ) {
+    @include type.type-style('body-compact-01');
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-03;
+    inline-size: 100%;
+    min-inline-size: 0;
+    min-block-size: 2rem;
+    padding: space.$spacing-02 space.$spacing-04;
+    border: 0;
+    border-radius: 0;
+    margin: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--cds-text-primary);
+    text-align: start;
+
+    &:is(button):is(:hover, :focus-visible, :active):not(:disabled) {
+      background: var(--cds-layer-hover-01);
+      color: var(--cds-text-primary);
+    }
+
+    &:is(button)[aria-current='true'] {
+      background: var(--cds-layer-selected-01);
+    }
+
+    &:disabled {
+      color: var(--cds-text-disabled);
+      cursor: not-allowed;
+    }
+
+    > svg {
+      flex: none;
+    }
+  }
+
+  // A card's or a group's content slides open and closed. While it moves it is clipped; open, it is
+  // not, so that a tab's tooltip can reach over the edge.
+  .workstream-reveal {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows motion.$duration-moderate-01 motion.motion(standard, productive);
+
+    > div {
+      min-inline-size: 0;
+      min-block-size: 0;
+      overflow: hidden;
+      visibility: hidden;
+      transition: visibility motion.$duration-moderate-01;
+    }
+
+    &[data-open] {
+      grid-template-rows: 1fr;
+
+      > div {
+        overflow: visible;
+        visibility: visible;
+        transition:
+          visibility motion.$duration-moderate-01,
+          overflow 0s motion.$duration-moderate-01 allow-discrete;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      &,
+      > div,
+      &[data-open] > div {
+        transition: none;
+      }
+    }
+  }
+
+  .carbon-app .workstream-card-title {
+    @include type.type-style('heading-compact-01');
+    // Light, the thinnest weight of the interface font that Code60 ships.
+    font-weight: 300;
+    flex: 1;
+    min-block-size: 2.5rem;
+  }
+
+  // A long name is cut off with an ellipsis; its count or state never is.
+  .workstream-row-name {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .workstream-row-icon {
+    flex: none;
+  }
+
+  .workstream-row-detail {
+    @include type.type-style('helper-text-01');
+    flex: none;
+    color: var(--cds-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  // Five icons share the card's width.
+  .carbon-app .workstream-card {
+    .workstream-card-tabs.cds--content-switcher {
+      inline-size: auto;
+      margin: space.$spacing-01 space.$spacing-04 0;
+      border: 0;
+      border-radius: 0;
+      // Lets an icon's tooltip show below it.
+      overflow: visible;
+
+      > .cds--popover-container {
+        flex: 1;
+        min-inline-size: 0;
+        block-size: 100%;
+      }
+
+      .cds--tooltip-trigger__wrapper {
+        inline-size: 100%;
+        block-size: 100%;
+      }
+
+      .cds--content-switcher-btn {
+        justify-content: center;
+        inline-size: 100%;
+        min-inline-size: 0;
+        block-size: 100%;
+        min-block-size: 0;
+        // Only its fill marks a tab: no outline, no line between two, and square also while it has
+        // focus, when Carbon would round it.
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+
+        &::before {
+          display: none;
+        }
+
+        &::after,
+        &:focus::after,
+        &:focus:hover::after {
+          border: 0;
+          border-radius: 0;
+        }
+      }
+    }
+  }
+
+  // Workspace files by name, as code. The app's other file trees keep the interface font.
+  .carbon-app .workstream-card-panel .code60-tree .cds--tree-node__label__text {
+    @include type.type-style('code-01');
+    font-family: var(--mono);
+  }
+
+  .workstream-card-panel {
+    border-end-start-radius: $card-radius;
+    border-end-end-radius: $card-radius;
+    overflow: clip;
+    padding-block-start: space.$spacing-03;
+  }
+
+  .workstream-rows,
+  .workstream-boxes {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+
+  .workstream-boxes {
+    gap: space.$spacing-03;
+    padding: 0 space.$spacing-04 space.$spacing-04;
+  }
+
+  .carbon-app .workstream-box {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 0;
+    border: 1px solid var(--cds-border-strong-01);
+  }
+
+  .workstream-box-heading {
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-03;
+    min-inline-size: 0;
+    padding: space.$spacing-02 space.$spacing-03;
+
+    > svg {
+      flex: none;
+    }
+  }
+
+  .workstream-bar {
+    display: flex;
+    block-size: space.$spacing-03;
+    border-block-start: 1px solid var(--cds-border-strong-01);
+  }
+
+  .workstream-bar-fill {
+    background: var(--cds-support-success);
+  }
+
+  .workstream-step {
+    flex: 1;
+
+    & + & {
+      border-inline-start: 1px solid var(--cds-border-strong-01);
+    }
+
+    &[data-done] {
+      background: var(--cds-support-success);
+    }
+  }
+
+  // Hover names each segment; keyboard focus shows the words of the next step instead.
+  .workstream-step-next {
+    display: none;
+  }
+
+  .workstream-box:focus-visible .workstream-step-next {
+    @include type.type-style('helper-text-01');
+    display: block;
+    padding: 0 space.$spacing-03 space.$spacing-02;
+    overflow: hidden;
+    color: var(--cds-text-secondary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .carbon-app .workstream-add {
+    justify-content: center;
+    border: 1px dashed var(--cds-border-strong-01);
+  }
+
+  .workstream-assistant > div {
+    display: flex;
+    align-items: center;
+    padding-inline-start: space.$spacing-03;
+    border: 1px solid var(--cds-border-strong-01);
+  }
+
+  .carbon-app .workstream-group-toggle {
+    justify-content: space-between;
+    color: var(--cds-text-secondary);
+
+    > svg {
+      @include turn;
+    }
+
+    &[aria-expanded='true'] > svg {
+      transform: rotate(180deg);
+    }
+  }
+
+  // Quiet holds whole cards.
+  .workstream-list > .workstream-group > .workstream-reveal > div {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-03;
+
+    > .workstream-card:first-child {
+      margin-block-start: space.$spacing-03;
+    }
+  }
+
+  .workstream-card-footer {
+    display: flex;
+    justify-content: center;
+    padding: space.$spacing-02 space.$spacing-04;
+    border-block-start: 1px solid var(--cds-border-subtle-01);
+    margin-block-start: space.$spacing-03;
+
+    > .cds--form-item {
+      flex: none;
+    }
+  }
+
+  .workstream-card-empty {
+    @include type.type-style('body-compact-01');
+    padding: space.$spacing-02 space.$spacing-04 space.$spacing-04;
+    margin: 0;
+    color: var(--cds-text-secondary);
+  }
+
+  @media (forced-colors: active) {
+    // Shadows are not drawn here, so the card needs an edge.
+    .workstream-card {
+      border: 1px solid CanvasText;
+    }
+
+    .workstream-card-tabs .cds--content-switcher--selected::after {
+      background: Highlight;
+      forced-color-adjust: none;
+    }
+
+    .workstream-bar-fill,
+    .workstream-step[data-done] {
+      background: Highlight;
+      forced-color-adjust: none;
+    }
   }
 
   // One line above the Work Owner's chat, beside the button that opens the files panel.
@@ -43,52 +409,6 @@
     padding: space.$spacing-03 space.$spacing-05;
     margin: 0;
     color: var(--cds-text-secondary);
-  }
-
-  .code60-tree__marked {
-    display: flex;
-    align-items: center;
-    gap: space.$spacing-03;
-    min-inline-size: 0;
-
-    .code60-tree__name {
-      flex: 0 1 auto;
-      min-inline-size: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-  }
-
-  .workstream-steps {
-    @include type.type-style('helper-text-01');
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: space.$spacing-01;
-    color: var(--cds-text-secondary);
-  }
-
-  .workstream-step {
-    inline-size: space.$spacing-03;
-    block-size: space.$spacing-03;
-    border: 1px solid var(--cds-icon-secondary);
-
-    &[data-done] {
-      background: var(--cds-icon-secondary);
-    }
-  }
-
-  // Hover names each box; keyboard focus on the row shows the words of the next step instead.
-  .workstream-step-next {
-    display: none;
-  }
-
-  .cds--tree-node:focus-visible > .cds--tree-node__label .workstream-step-next {
-    display: inline;
-    max-inline-size: 10rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .workstream-create,

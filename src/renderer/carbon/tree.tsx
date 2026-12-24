@@ -11,18 +11,11 @@ export interface TreeItem {
   label: string;
   branch: boolean;
   icon?: CarbonIconType | undefined;
-  /** Bundled image URL painted before the row label, such as an origami handle icon. */
-  iconUrl?: string | undefined;
   disabled?: boolean | undefined;
   /** Hover text: a disabled reason or a full path. */
   title?: string | undefined;
-  /** Custom app tooltip (`data-tooltip`, 400 ms delay), such as an agent handle name. */
-  tooltip?: string | undefined;
   /** A muted suffix after the label, such as "Symbolic link". */
   detail?: string | undefined;
-  /** Drawn after the label and never cut off, such as progress boxes; `spoken` says it. */
-  mark?: ReactNode;
-  spoken?: string | undefined;
   children?: readonly TreeItem[] | undefined;
   more?: { label: string; onMore(): void } | undefined;
 }
@@ -300,23 +293,13 @@ export class TreeController {
 
 function rowLabel(item: TreeItem): ReactNode {
   const detail = item.detail && <span className="code60-tree__detail">{item.detail}</span>;
-  if (!item.mark)
-    return detail ? (
-      <>
-        {item.label}
-        {detail}
-      </>
-    ) : (
-      item.label
-    );
-  return (
-    <span className="code60-tree__marked">
-      <span className="code60-tree__name">
-        {item.label}
-        {detail}
-      </span>
-      {item.mark}
-    </span>
+  return detail ? (
+    <>
+      {item.label}
+      {detail}
+    </>
+  ) : (
+    item.label
   );
 }
 
@@ -372,36 +355,24 @@ export function CarbonTree({
     rows.set(id, { item });
     const children = branchChildren(item);
     const Icon = item.icon;
-    const leadingIcon = item.iconUrl ? (
-      <img
-        className="cds--tree-node__icon code60-tree__icon"
-        src={item.iconUrl}
-        alt=""
-        width={16}
-        height={16}
-      />
-    ) : inlineIcon && Icon ? (
-      <Icon className="cds--tree-node__icon code60-tree__icon" />
-    ) : null;
     return (
       <TreeNode
         key={item.id}
         id={id}
         label={
-          leadingIcon ? (
+          inlineIcon && Icon ? (
             <>
-              {leadingIcon}
+              <Icon className="cds--tree-node__icon code60-tree__icon" />
               {rowLabel(item)}
             </>
           ) : (
             rowLabel(item)
           )
         }
-        aria-label={[item.label, item.detail, item.spoken].filter(Boolean).join(", ")}
+        aria-label={[item.label, item.detail].filter(Boolean).join(", ")}
         disabled={item.disabled === true}
         {...(item.title ? { title: item.title } : {})}
-        {...(item.tooltip ? { "data-tooltip": item.tooltip } : {})}
-        {...(Icon && !inlineIcon && !item.iconUrl ? { renderIcon: Icon } : {})}
+        {...(Icon && !inlineIcon ? { renderIcon: Icon } : {})}
         isExpanded={children !== undefined && expanded.has(item.id)}
         onToggle={(open?: boolean) => onExpandedChange(toggled(expanded, item.id, open === true))}
       >

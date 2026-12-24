@@ -62,13 +62,13 @@ Workstreams
 
 **REQ-1.7 Ordinary chats.** Code60 shall keep ordinary project chats separate from workstreams, with no conversion between them in this version.
 
-### Tree and page
+### Cards and page
 
-**REQ-2.1 Tree.** Code60 shall list workstreams in the Chats page as a tree with Assistants, Workspace, Agents and Tasks beneath each. An empty group shall offer only a way to add to it, or be left out.
+**REQ-2.1 Cards.** Code60 shall list workstreams in the Chats page as cards that collapse, each with a tab for its chats (Work Owner, assistants and, on request, subagents), tasks, workspace files, assistants and pull requests.
 
 **REQ-2.2 Open.** When a person selects a workstream, Code60 shall show its Workstream Home in the chat's place: its name, repository and brief, what waits on the person, its agents, its tasks with their progress, its pull requests and how many were merged in the last 24 hours. Selecting an agent or assistant shall open its conversation; the Work Owner is listed first among the agents. Selecting a file or task shall open it beside the chat or Home. Creating or reopening a workstream shall open its Work Owner's chat.
 
-**REQ-2.3 Needs you.** When anything in a workstream waits on the person, Code60 shall show that on the workstream's row, also while it is collapsed, and list those workstreams first.
+**REQ-2.3 Needs you.** When anything in a workstream waits on the person, Code60 shall show that on the workstream's card, also while it is collapsed, and list those workstreams first.
 
 **REQ-2.4 Talk to a subagent.** Code60 shall let a person message a subagent directly, and shall tell the Work Owner about it at its next turn.
 
@@ -102,13 +102,13 @@ Workstreams
 
 **REQ-5.3 Flexible steps.** The Work Owner shall write the steps and may add, remove, reword or reorder them at any time. Code60 shall set no fixed stages and need no approval for a change.
 
-**REQ-5.4 Progress.** Code60 shall show one box for each step, filled when the step is done, and show the step's words on hover, on focus and in the open task.
+**REQ-5.4 Progress.** Code60 shall show one segment for each step, filled when the step is done, or one bar when there are many, and show the step's words on hover, on focus and in the open task.
 
 **REQ-5.5 Links.** When a subagent is started for a task, or a pull request is opened for one, Code60 shall add the link itself.
 
 **REQ-5.6 Direct edits.** The person shall be able to add a task and change its title, status, notes and steps without an agent turn.
 
-**REQ-5.7 Files from anywhere.** When a task file is changed by any program, Code60 shall show the change within 5 seconds while the tree is visible, and in the next agent read. An unreadable file shall not hide the others.
+**REQ-5.7 Files from anywhere.** When a task file is changed by any program, Code60 shall show the change within 5 seconds while the cards are visible, and in the next agent read. An unreadable file shall not hide the others.
 
 **REQ-5.8 No lost edits.** If a task changed since the writer read it, then Code60 shall refuse the write and return the current version.
 
@@ -174,7 +174,7 @@ Workstreams
 
 | Need | Today | Change |
 |---|---|---|
-| Tree | `src/renderer/carbon/tree.tsx`; the chat list already nests workers | Add the four groups and progress boxes |
+| Cards | `src/renderer/carbon/tree.tsx` for workspace files | Add a card per workstream with five tabs and progress bars |
 | Conversations | `chat-workspace.tsx` shows orchestrator and worker chats | Add the brief above the Work Owner's chat |
 | Files beside the chat | `file-panel.tsx`, project files only | Add the workspace as a second root |
 | Workspace | `src/platform/capability-files.ts` and `specs/files.ts`: safe paths, conflict checks, history | Key them by workstream |
@@ -312,7 +312,7 @@ Requirements: 1.1 to 1.4, 1.6, 1.7, 2.1 to 2.4, 3.1, 3.3, 3.4, 4.1 to 4.4, 5.1 t
 
 1. Workstream store, workspace and task files.
 2. Work Owner chat, its instructions and tools, and subagents on their own branches.
-3. Create Workstream, the tree, and files and tasks beside the chat.
+3. Create Workstream, the cards, and files and tasks beside the chat.
 
 Usable when a person can create a workstream, agree on a file, watch subagents work through tasks, and restart Code60 without losing anything. Changes stay on local branches. The old features remain until stage 2.
 

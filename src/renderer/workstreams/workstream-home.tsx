@@ -57,7 +57,7 @@ function More({
   );
 }
 
-/** A row that opens what the matching row of the tree opens. */
+/** A row that opens what the matching row of its card opens. */
 function Row({
   label,
   detail,
@@ -175,7 +175,7 @@ export interface WorkstreamHomeProps {
 }
 
 /**
- * What a workstream holds, shown in the chat's place when its row in the tree is chosen: its
+ * What a workstream holds, shown in the chat's place when its name on its card is chosen: its
  * agents, tasks with their progress, pull requests and how fast they merge.
  */
 export function WorkstreamHome({
