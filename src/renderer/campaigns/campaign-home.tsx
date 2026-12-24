@@ -1,6 +1,7 @@
 import { Accordion, AccordionItem, ProgressBar } from "@carbon/react";
 import { type ReactNode, useId, useState } from "react";
 import type { CampaignPull, CampaignTaskFile } from "../../bridge/index.js";
+import { activityAttributes, activityLabel, agentActivity } from "../agent-activity.js";
 import { Button } from "../carbon/button.js";
 import { conversationId } from "../chats.js";
 import { useTicker } from "../ticker.js";
@@ -62,22 +63,39 @@ function Row({
   label,
   detail,
   working,
+  monitoring = 0,
   onOpen,
 }: {
   label: string;
   detail?: string | undefined;
   working?: boolean | undefined;
+  /** Agents it dispatched that are at work: the diamond shows while it waits on them. */
+  monitoring?: number | undefined;
   onOpen(): void;
 }) {
+  const activity = agentActivity(working ?? false, monitoring);
+  // The detail already says Working; only an activity the row does not show gets a tooltip.
+  const unsaid = activityLabel(activity) === detail ? undefined : activityLabel(activity);
   return (
     <li className="campaign-home-row">
-      {working !== undefined && (
-        <span
-          className="agent-working-slot"
-          data-working={working ? "" : undefined}
-          aria-hidden="true"
-        />
-      )}
+      {working !== undefined &&
+        (unsaid ? (
+          <span
+            className="agent-working-slot"
+            {...activityAttributes(activity)}
+            role="img"
+            aria-label={unsaid}
+            data-tooltip={unsaid}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard access exposes the activity tooltip.
+            tabIndex={0}
+          />
+        ) : (
+          <span
+            className="agent-working-slot"
+            {...activityAttributes(activity)}
+            aria-hidden="true"
+          />
+        ))}
       <Button className="small" title={label} onClick={onOpen}>
         {label}
       </Button>
@@ -243,6 +261,7 @@ export function CampaignHome({
                   key={agent.id}
                   label={agent.label}
                   working={agent.state === "working"}
+                  monitoring={agent.monitoring}
                   detail={STATE[agent.state]}
                   onOpen={() => onAgent(agent.id)}
                 />

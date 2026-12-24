@@ -6,7 +6,10 @@ import type {
   OpenProject,
   OrchestrationChat,
 } from "../bridge/index.js";
-import CarbonChatHistory, { type CarbonChatHistoryProps } from "./carbon-chat-history.js";
+import CarbonChatHistory, {
+  type CarbonChatHistoryProps,
+  historyRowProps,
+} from "./carbon-chat-history.js";
 import { buildChatHistorySections, filterChatHistoryItems } from "./chat-history-model.js";
 import type { NavigationActions } from "./navigation-actions.js";
 
@@ -448,7 +451,8 @@ describe("Carbon chat history", () => {
     // Relay keeps its provider logo and no handle tooltip; Custom Assistants without a handle also keep provider logos.
     expect(items.get("relay-1")?.["data-agent"]).toBe("claude");
     expect(items.get("relay-1")).not.toHaveProperty("data-handle-icon");
-    expect(items.get("relay-1")).not.toHaveProperty("data-tooltip");
+    // Its tooltip names only what it does: it waits on its running worker.
+    expect(items.get("relay-1")?.["data-tooltip"]).toBe("Monitoring 1 agent");
     expect(items.get("custom-run-1")?.["data-agent"]).toBe("claude");
     expect(items.get("custom-run-1")).not.toHaveProperty("data-handle-icon");
 
@@ -482,21 +486,22 @@ describe("Carbon chat history", () => {
     expect(assistantItems.get("custom-run-1")?.["data-tooltip"]).toBe("nimble-paper-plane");
     expect(String(assistantItems.get("custom-run-1")?.name)).not.toContain("nimble-paper-plane");
 
-    // Project chat replaces provider logo with handle icon and exposes handle only via tooltip.
+    // Project chat replaces provider logo with handle icon and exposes handle only via tooltip,
+    // after its activity: it waits on its running worker.
     expect(items.get("chat-1")).not.toHaveProperty("data-agent");
     expect(items.get("chat-1")?.["data-handle-icon"]).toBe("");
-    expect(items.get("chat-1")?.["data-tooltip"]).toBe("humble-dragonfly");
+    expect(items.get("chat-1")?.["data-tooltip"]).toBe("Monitoring 1 agent · humble-dragonfly");
     expect(items.get("chat-1")?.style).toHaveProperty("--chat-history-agent-logo");
     expect(String(items.get("chat-1")?.name)).not.toContain("humble-dragonfly");
 
-    // Project worker and Relay worker render handle icon and hover tooltip.
+    // Project worker and Relay worker render handle icon and hover tooltip; both are at work.
     expect(items.get("worker-1")?.["data-handle-icon"]).toBe("");
-    expect(items.get("worker-1")?.["data-tooltip"]).toBe("calm-fox");
+    expect(items.get("worker-1")?.["data-tooltip"]).toBe("Working · calm-fox");
     expect(items.get("worker-1")?.style).toHaveProperty("--chat-history-agent-logo");
     expect(String(items.get("worker-1")?.name)).not.toContain("calm-fox");
 
     expect(items.get("relay-worker")?.["data-handle-icon"]).toBe("");
-    expect(items.get("relay-worker")?.["data-tooltip"]).toBe("wise-swan");
+    expect(items.get("relay-worker")?.["data-tooltip"]).toBe("Working · wise-swan");
     expect(items.get("relay-worker")?.style).toHaveProperty("--chat-history-agent-logo");
     expect(String(items.get("relay-worker")?.name)).not.toContain("wise-swan");
   });
@@ -577,5 +582,63 @@ describe("Carbon chat history assistants", () => {
     expect(
       elements(tree).some((element) => element.props["data-history-assistants-group"] === ""),
     ).toBe(false);
+  });
+});
+
+describe("chat history activity diamond", () => {
+  // Each case builds its own chats and runs, so the cases do not depend on their order.
+  const rows = (chatStatus: string, workerStatuses: Record<string, string>) => {
+    const ownChats = chats.map((chat) =>
+      chat.run?.id === "chat-1" ? { ...chat, run: { ...chat.run, status: chatStatus } } : chat,
+    ) as OrchestrationChat[];
+    const ownRuns = runs.map((run) => ({
+      ...run,
+      record: { ...run.record, status: workerStatuses[run.record.id] ?? run.record.status },
+    })) as DesktopRun[];
+    const items = buildChatHistorySections({
+      chats: ownChats,
+      runs: ownRuns,
+      loadedProjects: [projectA],
+      customAgents,
+      selectedId: "worker-1",
+      chatOpen: false,
+      database: "/db.sqlite",
+      pending: false,
+    }).flatMap((section) => section.items);
+    return new Map(items.map((item) => [item.id, historyRowProps(item)]));
+  };
+
+  it("shows the diamond on an idle chat while a worker it dispatched runs", () => {
+    const chat = rows("idle", { "worker-1": "running" }).get("chat-1");
+    expect(chat?.["data-working"]).toBe("");
+    expect(chat?.["data-activity"]).toBe("monitoring");
+    expect(chat?.["data-tooltip"]).toBe("Monitoring 1 agent");
+  });
+
+  it("shows the diamond on Relay while its own worker runs", () => {
+    const relay = rows("idle", { "relay-worker": "queued" }).get("relay-1");
+    expect(relay?.["data-activity"]).toBe("monitoring");
+    expect(relay?.["data-tooltip"]).toBe("Monitoring 1 agent");
+  });
+
+  it("hides the diamond once the workers end", () => {
+    const ended = rows("idle", { "worker-1": "finished", "relay-worker": "idle" });
+    for (const id of ["chat-1", "relay-1"]) {
+      expect(ended.get(id)).not.toHaveProperty("data-working");
+      expect(ended.get(id)).not.toHaveProperty("data-activity");
+      expect(ended.get(id)).not.toHaveProperty("data-tooltip");
+    }
+  });
+
+  it("says Working while the chat's own turn runs, though its workers run too", () => {
+    const chat = rows("running", { "worker-1": "running" }).get("chat-1");
+    expect(chat?.["data-working"]).toBe("");
+    expect(chat?.["data-activity"]).toBe("working");
+    expect(chat?.["data-tooltip"]).toBe("Working");
+  });
+
+  it("does not count a worker that waits on an approval", () => {
+    const chat = rows("idle", { "worker-1": "waiting" }).get("chat-1");
+    expect(chat).not.toHaveProperty("data-working");
   });
 });

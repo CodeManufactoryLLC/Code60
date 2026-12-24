@@ -795,7 +795,10 @@ describe("Campaign Home", () => {
     const { show, navigation } = page([summary()]);
     call(cardList(await show()), "onOpen", "w");
     const shownHome = await show();
-    expect(viewOf(shownHome).agents).toEqual([{ id: "owner", label: "Work Owner", state: "idle" }]);
+    // No subagent of its own is at work, so it monitors none.
+    expect(viewOf(shownHome).agents).toEqual([
+      { id: "owner", label: "Work Owner", state: "idle", monitoring: 0 },
+    ]);
     call(homeOf(shownHome) as Node, "onAgent", "owner");
     await settle();
     expect(navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "owner" });

@@ -190,8 +190,9 @@ describe("the campaign list", () => {
     expect(row("Docs writer")).toContain('class="campaign-row-icon"');
     expect(html).not.toContain(">humble-dragonfly<");
 
-    // The Work Owner shows its flag in the same place, and no handle name on hover.
-    expect(row("Work Owner")).not.toContain("data-tooltip");
+    // The Work Owner shows its flag in the same place and has no handle name; its tooltip says
+    // it waits on the subagent at work.
+    expect(row("Work Owner")).toContain('data-tooltip="Monitoring 1 agent"');
     expect(workOwnerIconUrl).toBeTruthy();
     expect(row("Work Owner")).toContain('<img class="campaign-row-icon"');
     // The flag's own drawing, not one of the handles.
@@ -686,5 +687,106 @@ describe("Campaign Home", () => {
     expect(html).toContain("Daily limit reached");
     expect(html).toContain("Needs you");
     expect(html).toContain("Working");
+  });
+});
+
+describe("the Work Owner's activity diamond", () => {
+  // Each case builds its own owner and runs, so the cases do not depend on their order.
+  const owner = (status: string) =>
+    ({
+      id: "chat-1",
+      run: { id: "owner-1", status, pending: [] },
+      campaign: { id: "one" },
+      workers: ["run-a", "run-b"],
+    }) as unknown as OrchestrationChat;
+  const worker = (id: string, status: string) =>
+    ({ record: { id, status }, view: { id, status, pending: [] } }) as unknown as DesktopRun;
+  const view = (ownerStatus: string, a: string, b: string) => {
+    const [made] = campaignViews(
+      [summary("one")],
+      [owner(ownerStatus)],
+      [worker("run-a", a), worker("run-b", b)],
+    );
+    if (!made) throw new Error("no view");
+    return made;
+  };
+  const ownerRow = (made: CampaignView) =>
+    cardTab(made, "chats")
+      .split("<button")
+      .find((each) => each.includes(">Work Owner<")) ?? "";
+  const homeRow = (made: CampaignView) =>
+    renderToStaticMarkup(
+      <CampaignHome
+        view={made}
+        now={Date.parse("2026-12-23T12:00:00Z")}
+        onOwner={noop}
+        onAgent={noop}
+        onAssistant={noop}
+        onItem={noop}
+      />,
+    )
+      .split('<li class="campaign-home-row">')
+      .find((each) => each.includes(">Work Owner<")) ?? "";
+
+  it("shows while idle with agents at work, and names how many", () => {
+    const row = ownerRow(view("idle", "running", "queued"));
+    expect(row).toContain('data-working=""');
+    expect(row).toContain('data-activity="monitoring"');
+    expect(row).toContain('data-tooltip="Monitoring 2 agents"');
+    expect(row).toContain('aria-label="Work Owner, Monitoring 2 agents"');
+  });
+
+  it("is hidden once its agents end", () => {
+    const row = ownerRow(view("idle", "finished", "cancelled"));
+    expect(row).not.toContain("data-working");
+    expect(row).not.toContain("data-tooltip");
+    expect(row).toContain('aria-label="Work Owner"');
+  });
+
+  it("says Working in its detail while its own turn runs, so the tooltip does not repeat it", () => {
+    const row = ownerRow(view("running", "running", "finished"));
+    expect(row).toContain('data-activity="working"');
+    expect(row).toContain(">Working<");
+    expect(row).not.toContain("data-tooltip");
+  });
+
+  it("on Home, is a focusable icon whose tooltip names the activity", () => {
+    const row = homeRow(view("idle", "running", "finished"));
+    expect(row).toContain('data-activity="monitoring"');
+    expect(row).toContain('role="img"');
+    expect(row).toContain('aria-label="Monitoring 1 agent"');
+    expect(row).toContain('data-tooltip="Monitoring 1 agent"');
+    expect(row).toContain('tabindex="0"');
+    const idle = homeRow(view("idle", "finished", "finished"));
+    expect(idle).not.toContain("data-working");
+    expect(idle).not.toContain("tabindex");
+  });
+
+  it("shows on an assistant that waits on the agents it dispatched", () => {
+    const assistant = {
+      id: "agent-1",
+      name: "Reviewer",
+      revision: 1,
+      archived: false,
+      campaign: "one",
+    } as CustomAgentSummary;
+    const chat = {
+      kind: "relay",
+      customAgentId: "agent-1",
+      conversationId: "conv-1",
+      run: { id: "assistant-run", status: "idle", pending: [] },
+    } as unknown as OrchestrationChat;
+    const helper = {
+      record: { id: "helper", status: "running" },
+      relay: { conversationId: "conv-1" },
+    } as unknown as DesktopRun;
+    const [made] = campaignViews([summary("one")], [chat], [helper], [assistant]);
+    if (!made) throw new Error("no view");
+    const row =
+      cardTab(made, "chats")
+        .split("<button")
+        .find((each) => each.includes(">Reviewer<")) ?? "";
+    expect(row).toContain('data-activity="monitoring"');
+    expect(row).toContain('data-tooltip="Monitoring 1 agent"');
   });
 });

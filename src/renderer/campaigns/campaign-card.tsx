@@ -16,6 +16,12 @@ import type {
   CampaignPull,
   CampaignTaskFile,
 } from "../../bridge/index.js";
+import {
+  activityAttributes,
+  activityLabel,
+  activityTooltip,
+  agentActivity,
+} from "../agent-activity.js";
 import { Button } from "../carbon/button.js";
 import { conversationId } from "../chats.js";
 import { ErrorNotice } from "../error-notice.js";
@@ -93,6 +99,7 @@ function ChatRow({
   label,
   detail,
   working = false,
+  monitoring = 0,
   handle,
   iconUrl,
   selected,
@@ -102,6 +109,8 @@ function ChatRow({
   label: string;
   detail: string | undefined;
   working?: boolean | undefined;
+  /** Agents it dispatched that are at work: the diamond shows while it waits on them. */
+  monitoring?: number | undefined;
   /** A subagent's or assistant's handle: its icon before the name, and its own name on hover. */
   handle?: AgentHandle | AssistantHandle | undefined;
   /** An icon before the name for a row without a handle. */
@@ -111,22 +120,22 @@ function ChatRow({
   onOpen(): void;
 }) {
   const icon = (handle && handleIconUrl(handle)) || iconUrl;
+  const activity = agentActivity(working, monitoring);
+  // The detail already says Working; the tooltip names only what the row does not show.
+  const unsaid = activityLabel(activity) === detail ? agentActivity(false, 0) : activity;
+  const tooltip = activityTooltip(unsaid, handle?.name);
   return (
     <li>
       <button
         type="button"
         className="campaign-row"
-        data-tooltip={handle?.name}
-        aria-label={named(label, detail)}
+        data-tooltip={tooltip}
+        aria-label={named(label, detail, activityLabel(unsaid))}
         aria-current={selected || undefined}
         disabled={disabled}
         onClick={onOpen}
       >
-        <span
-          className="agent-working-slot"
-          data-working={working ? "" : undefined}
-          aria-hidden="true"
-        />
+        <span className="agent-working-slot" {...activityAttributes(activity)} aria-hidden="true" />
         {icon && <img className="campaign-row-icon" src={icon} alt="" width={16} height={16} />}
         <span className="campaign-row-name">{label}</span>
         {detail && <span className="campaign-row-detail">{detail}</span>}
@@ -400,16 +409,18 @@ export function CampaignCard({
               iconUrl={workOwnerIconUrl}
               detail={ownerView && STATE[ownerView.state]}
               working={ownerView?.state === "working"}
+              monitoring={ownerView?.monitoring}
               selected={!!ownerView && isAgent(ownerView)}
               disabled={disabled}
               onOpen={() => onOwner(campaignId)}
             />
-            {active.map(({ agent, state }) => (
+            {active.map(({ agent, state, monitoring }) => (
               <ChatRow
                 key={agent.id}
                 label={agent.name}
                 detail={STATE[state]}
                 working={state === "working"}
+                monitoring={monitoring}
                 handle={agent.handle}
                 selected={is({ kind: "assistant", campaignId, assistantId: agent.id })}
                 disabled={disabled}
@@ -475,15 +486,20 @@ export function CampaignCard({
               disabled={disabled}
               onAdd={() => onNewAssistant(campaignId)}
             />
-            {active.map(({ agent, state }) => {
+            {active.map(({ agent, state, monitoring = 0 }) => {
               const icon = agent.handle ? handleIconUrl(agent.handle) : undefined;
+              const activity = agentActivity(state === "working", monitoring);
               return (
                 <li key={agent.id} className="campaign-assistant">
                   {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields. */}
-                  <div role="group" aria-label={agent.name} data-tooltip={agent.handle?.name}>
+                  <div
+                    role="group"
+                    aria-label={agent.name}
+                    data-tooltip={activityTooltip(activity, agent.handle?.name)}
+                  >
                     <span
                       className="agent-working-slot"
-                      data-working={state === "working" ? "" : undefined}
+                      {...activityAttributes(activity)}
                       aria-hidden="true"
                     />
                     {/* Beside the working slot, not in it: the slot is narrower than the icon. */}

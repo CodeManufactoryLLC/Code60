@@ -6,6 +6,7 @@ import type {
   OpenProject,
   OrchestrationChat,
 } from "../bridge/index.js";
+import { type AgentActivity, agentActivity, isAtWork, monitoredAgents } from "./agent-activity.js";
 import { type Conversation, conversationId, conversations } from "./chats.js";
 import type { ItemSource } from "./item-commands.js";
 import type { NavigationTarget } from "./navigation-tree.js";
@@ -34,6 +35,8 @@ export interface ChatHistoryItem {
   handle?: AgentHandle | AssistantHandle | undefined;
   /** The run is starting or taking a turn; a run waiting on an approval is not working. */
   working: boolean;
+  /** What its activity diamond names: its own turn, else agents it dispatched still at work. */
+  activity: AgentActivity;
   unread: number;
   approvals: number;
 }
@@ -136,7 +139,11 @@ export function buildChatHistorySections({
       projectPath: project?.path,
       agent: chat?.run?.agent ?? worker?.record.agent ?? worker?.view?.agent,
       ...(handle ? { handle } : {}),
-      working: status === "running" || status === "queued",
+      working: isAtWork(status),
+      activity: agentActivity(
+        isAtWork(status),
+        entry.role === "worker" ? 0 : monitoredAgents(chat, runs),
+      ),
       unread,
       approvals,
     };
@@ -180,6 +187,7 @@ export function buildChatHistorySections({
     assistant: ref(agent),
     ...(agent.handle ? { handle: agent.handle } : {}),
     working: false,
+    activity: { kind: "idle" },
     unread: 0,
     approvals: 0,
   });
@@ -249,6 +257,7 @@ export function buildChatHistorySections({
           projectId: project.id,
           projectPath: project.path,
           working: false,
+          activity: { kind: "idle" },
           unread: 0,
           approvals: 0,
         });
