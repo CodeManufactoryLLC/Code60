@@ -33,6 +33,32 @@ $activity-bar-width: 3rem;
     @include accent.theme(themes.$white);
     @include carbon-layout.emit-layout-tokens();
     @include carbon-layer.emit-layer-tokens(1);
+    --code60-white: #ffffff;
+    --code60-carbon-blue-100: #001141;
+    --code60-charcoal: #161616;
+    --code60-gray-10: #f4f4f4;
+    --code60-gray-30: #c6c6c6;
+    --code60-pastel-red: #f69c95;
+    --code60-pastel-orange: #fccc9b;
+    --code60-pastel-yellow: #fdedb1;
+    --code60-pastel-green: #bceaa7;
+    --code60-pastel-blue: #9bcff7;
+    --code60-pastel-purple: #c2a8ee;
+    --code60-pastel-pink: #faa4cf;
+    --code60-pastel-brown: #d3a082;
+    --code60-pastel-gray: #c6cbce;
+    --code60-pastel-strip: linear-gradient(
+      90deg,
+      #f69c95 0% 11.111%,
+      #fccc9b 11.111% 22.222%,
+      #fdedb1 22.222% 33.333%,
+      #bceaa7 33.333% 44.444%,
+      #9bcff7 44.444% 55.556%,
+      #c2a8ee 55.556% 66.667%,
+      #faa4cf 66.667% 77.778%,
+      #d3a082 77.778% 88.889%,
+      #c6cbce 88.889% 100%
+    );
     --font: 'IBM Plex Sans', sans-serif;
     --bg: var(--cds-background);
     --workspace-background: var(--cds-background);
@@ -893,17 +919,19 @@ $activity-bar-width: 3rem;
     background: var(--cds-background); color: var(--cds-text-primary);
   }
   // The full name is set as a single word, independent of the user's accent.
+  // Carbon Blue 100 on light, white on dark (Code60 Brand Guide, Edition 02).
   .carbon-app .wordmark {
     font-family: 'IBM Plex Sans', sans-serif;
     font-weight: 600;
     letter-spacing: .00714em;
     text-transform: none;
     white-space: nowrap;
-    color: #000;
+    color: var(--code60-carbon-blue-100);
   }
-  .carbon-app[data-color-scheme='dark'] .wordmark { color: #fff; }
+  .carbon-app[data-color-scheme='dark'] .wordmark { color: var(--code60-white); }
   // Use the Carbon bot for the built-in agent wherever the product name is
-  // already displayed. The native title bar has no wordmark.
+  // already displayed. The native title bar has no wordmark, so the cutout disc leads
+  // and holds on dark without a holding panel.
   .carbon-app:has(.wordmark) {
     .agent-logo-code60 { content: url('../icons/carbon/bot.svg'); }
     .carbon-chat-history-shell [data-agent='code60']::part(name)::before {
@@ -913,12 +941,14 @@ $activity-bar-width: 3rem;
       --icon-base-filter: invert(1);
     }
   }
-  .carbon-app[data-color-scheme='dark']:has(.product-header--title-bar) {
-    .agent-logo-code60,
-    .carbon-chat-history-shell [data-agent='code60']::part(name)::before {
-      background-color: #f4f4f4;
-      box-shadow: 0 0 0 1px #f4f4f4;
-    }
+  .carbon-app .splash-brand::before {
+    content: '';
+    position: fixed;
+    inset: 0 0 auto;
+    block-size: 4px;
+    background: var(--code60-pastel-strip);
+    pointer-events: none;
+    z-index: 3;
   }
   .carbon-app .splash-title { margin: 0; }
   .carbon-app .splash-brand { background: var(--cds-background); }
@@ -1651,12 +1681,12 @@ $activity-bar-width: 3rem;
       }
     }
 
-    // Scale activity bar icons proportionately so they fill the 3rem (0.5in) bar cleanly.
+    // Activity bar icons (35% smaller than 1.75rem -> 1.125rem / 18px).
     .activity-bar-icon {
       display: block;
-      inline-size: 1.75rem;
-      block-size: 1.75rem;
-      --icon-size: 1.75rem;
+      inline-size: 1.125rem;
+      block-size: 1.125rem;
+      --icon-size: 1.125rem;
     }
   }
   .carbon-app .app-sidebar:not([hidden]) {

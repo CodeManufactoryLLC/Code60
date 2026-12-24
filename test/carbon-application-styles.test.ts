@@ -75,11 +75,16 @@ it("builds Carbon themes and control foundations without global reset/fonts or e
   expect(css).toMatch(
     /max-width: 42rem\) \{\s*\.carbon-app \.app-sidebar:not\(\[hidden\]\)\s*\{[^}]*position:\s*fixed;/,
   );
-  // 0.5in (3rem) left activity bar with proportionally enlarged icons.
+  // 0.5in (3rem) left activity bar with 1.125rem (18px) icons.
   expect(css).toMatch(/\.carbon-app \.product-activity-bar\s*\{[^}]*inline-size:\s*3rem;/);
   expect(css).toMatch(
-    /\.carbon-app \.product-activity-bar \.activity-bar-icon\s*\{[^}]*inline-size:\s*1\.75rem;[^}]*block-size:\s*1\.75rem;/,
+    /\.carbon-app \.product-activity-bar \.activity-bar-icon\s*\{[^}]*inline-size:\s*1\.125rem;[^}]*block-size:\s*1\.125rem;/,
   );
+  // Code60 Brand Guide Edition 02: Carbon Blue 100 ink token, wordmark, and 9-band pastel strip.
+  expect(css).toContain("--code60-carbon-blue-100: #001141;");
+  expect(css).toContain("--code60-pastel-red: #f69c95;");
+  expect(css).toContain("--code60-pastel-gray: #c6cbce;");
+  expect(css).toMatch(/\.carbon-app \.wordmark\s*\{[^}]*color:\s*var\(--code60-carbon-blue-100\);/);
   // No divider line above the projects bar / status dots in the left sidebar.
   expect(css).not.toMatch(/\.chat-history-projects-bar\s*\{[^}]*border-block-start:/);
   // Carbon MenuButton styles and right-aligned PageHeader action layout (UX-1.3.1, UX-1.3.2).

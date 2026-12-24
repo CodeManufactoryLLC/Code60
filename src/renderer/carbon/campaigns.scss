@@ -456,6 +456,16 @@ $pulse: 2s;
   }
 
   // One line above the Work Owner's chat, beside the button that opens the files panel.
+  // The 9-band pastel strip marks campaign headers (Code60 Brand Guide, Edition 02).
+  .carbon-app .campaign-heading {
+    position: relative;
+    &::before {
+      content: '';
+      display: block;
+      block-size: 3px;
+      background: var(--code60-pastel-strip);
+    }
+  }
   .carbon-app .campaign-heading .content-page-heading {
     min-block-size: 3rem;
     padding: space.$spacing-03 3.5rem space.$spacing-03 space.$spacing-05;
