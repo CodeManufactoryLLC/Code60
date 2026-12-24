@@ -28,7 +28,14 @@ import { AppMenus } from "./app-menus.js";
 import { useBackgroundFailure, useErrorToast, withNotification } from "./app-notifications.js";
 import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
-import { AppSidebar, SidebarSlotContext } from "./app-sidebar.js";
+import {
+  AppSidebar,
+  SidebarHistoryContext,
+  SidebarHistoryStore,
+  sameJson,
+  sameRecord,
+  useStable,
+} from "./app-sidebar.js";
 import { AskDrawer, openInChats } from "./ask-drawer.js";
 import { askRelayChat } from "./ask-drawer-model.js";
 import { AskStore, AskStoreContext, useAskState } from "./ask-store.js";
@@ -93,6 +100,9 @@ import { initialTabs, openedTabs, type SettingsSectionId, shownPage, updateTabs 
 import { selectedTerminalSource } from "./terminal-source.js";
 import { everyProjectHistory } from "./transcripts.js";
 import { useUpdateNotice, useUpdates } from "./updates.js";
+
+const noChats: never[] = [];
+const noAgents: never[] = [];
 
 export function App({
   api: transport,
@@ -167,7 +177,7 @@ export function App({
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // The chat history is the left sidebar beside every page, open until the person hides it.
   const [sidebarHidden, setSidebarHidden] = useNavigationHidden();
-  const [sidebarSlot, setSidebarSlot] = useState<HTMLElement | null>(null);
+  const sidebarHistory = useMemo(() => new SidebarHistoryStore(), []);
   const [userKeymap, setUserKeymap] = useState<UserKeymap>(emptyUserKeymap);
   const [keymapRead, setKeymapRead] = useState<{ loaded: boolean; error: string | null }>({
     loaded: false,
@@ -394,6 +404,24 @@ export function App({
     },
   });
   const { connectDatabase, openProjectFolder } = connection;
+  // The sidebar's history renders again only when its inputs change, so its callbacks stay put.
+  const latestConnection = useRef(connection);
+  latestConnection.current = connection;
+  const sidebarActions = useMemo(
+    () => ({
+      onOpenProject: () => latestConnection.current.openProjectFolder(),
+      onConnectDatabase: (mode: Parameters<typeof connectDatabase>[0]) =>
+        latestConnection.current.connectDatabase(mode),
+    }),
+    [],
+  );
+  // A snapshot or transcript read that repeats what the history shows keeps its inputs as they
+  // were, so the history renders again only for a real change.
+  const sidebarEvents = useStable({ ...transcripts.events, ...state?.chatEventsByRun }, sameRecord);
+  const sidebarProjects = useStable(loadedProjects(snapshot ?? {}), sameJson);
+  const sidebarChats = useStable(snapshot?.chats ?? noChats, sameJson);
+  const sidebarRuns = useStable(navigationRuns, sameJson);
+  const sidebarAgents = useStable(snapshot?.customAgents ?? noAgents, sameJson);
   const sessionCommands = (target: DesktopRun) =>
     createSessionCommands(target, {
       busy,
@@ -692,7 +720,21 @@ export function App({
           {!splash && (
             <AppSidebar
               hidden={!sidebarShown}
-              slot={setSidebarSlot}
+              history={{
+                store: sidebarHistory,
+                shared: {
+                  chatOpen: tabs.active === "chat",
+                  chats: sidebarChats,
+                  runs: sidebarRuns,
+                  loadedProjects: sidebarProjects,
+                  customAgents: sidebarAgents,
+                  database,
+                  eventsByRun: sidebarEvents,
+                  busy,
+                  navigation,
+                  ...sidebarActions,
+                },
+              }}
               connected={connected}
               services={services}
               appVersion={snapshot?.versions.code60}
@@ -701,9 +743,8 @@ export function App({
               onSettingsSectionSelect={setSettingsSection}
             />
           )}
-          <SidebarSlotContext.Provider value={splash ? null : sidebarSlot}>
+          <SidebarHistoryContext.Provider value={splash ? null : sidebarHistory}>
             <AppPages
-              sidebarShown={sidebarShown}
               providerManagement={providerManagement}
               updates={updates}
               api={api}
@@ -739,7 +780,7 @@ export function App({
               alerts={alerts}
               openAlert={openAlert}
             />
-          </SidebarSlotContext.Provider>
+          </SidebarHistoryContext.Provider>
         </div>
         {!splash && askState.open && (
           <AskDrawer

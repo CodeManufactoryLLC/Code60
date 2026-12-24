@@ -1,23 +1,132 @@
-import { createContext, type ReactNode, useContext } from "react";
-import { createPortal } from "react-dom";
+import {
+  createContext,
+  memo,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
+import { ChatHistoryPanel, type ChatHistoryPanelProps } from "./chat-history-panel.js";
 import { SIDEBAR_ID } from "./navigation-dock.js";
 import { BackendStatus, ServiceStatus, statusDestinations, statusOpener } from "./page-tabs.js";
 import type { ServiceDot } from "./service-status.js";
 import type { PageId, SettingsSectionId } from "./tabs.js";
 
 /**
- * The element the chat history renders into: the left sidebar beside every page. Null where
- * there is no sidebar, such as a unit test, and the history then renders in place.
+ * What only Chats knows about its chat history: the chat it shows, whether Campaign Home stands
+ * over it, the assistant and campaign views it owns, and what a choice of a chat asks of its tabs.
+ * Chats publishes these as it renders; the sidebar takes the rest from the app, so a hidden Chats
+ * page never renders again just to keep the sidebar current.
  */
-export const SidebarSlotContext = createContext<HTMLElement | null>(null);
+export interface SidebarHistoryOwned {
+  selectedId: string | undefined;
+  home: boolean;
+  assistants: ChatHistoryPanelProps["assistants"];
+  campaigns: ChatHistoryPanelProps["campaigns"];
+  onTabIntent: ChatHistoryPanelProps["onTabIntent"];
+}
+
+/** Holds the latest `SidebarHistoryOwned` for the sidebar, which subscribes to it. */
+export class SidebarHistoryStore {
+  private owned: SidebarHistoryOwned | undefined;
+  private readonly listeners = new Set<() => void>();
+  readonly subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  };
+  readonly read = () => this.owned;
+  publish(owned: SidebarHistoryOwned) {
+    this.owned = owned;
+    for (const listener of this.listeners) listener();
+  }
+}
+
+/** The sidebar's store; null where there is no sidebar (a unit test), so Chats shows it inline. */
+export const SidebarHistoryContext = createContext<SidebarHistoryStore | null>(null);
 
 /**
- * Puts the chat history in the left sidebar. Chats still owns it, so its state, its dialogs and
- * its choices stay with the chat workspace; only where it shows moves.
+ * Hands Chats' part of the chat history to the sidebar after each render. Returns whether a
+ * sidebar takes it; without one, Chats renders the history itself.
  */
-export function InSidebar({ children }: { children: ReactNode }) {
-  const slot = useContext(SidebarSlotContext);
-  return slot ? createPortal(children, slot) : children;
+export function usePublishSidebarHistory(owned: SidebarHistoryOwned): boolean {
+  const store = useContext(SidebarHistoryContext);
+  const latest = useRef(owned);
+  latest.current = owned;
+  useLayoutEffect(() => {
+    store?.publish(latest.current);
+  });
+  return store !== null;
+}
+
+type SharedHistoryProps = Omit<
+  ChatHistoryPanelProps,
+  "selectedId" | "assistants" | "campaigns" | "onTabIntent" | "conversationVisible"
+>;
+
+const sameEntries = (a: object, b: object) => {
+  const left = Object.entries(a);
+  return (
+    left.length === Object.keys(b).length &&
+    left.every(([key, value]) => Object.is(value, (b as Record<string, unknown>)[key]))
+  );
+};
+
+/**
+ * Renders again only when an input changed. `navigation` is a new object on each app render, but
+ * its fields (stable actions and pending flags) say whether anything changed.
+ */
+export function sameHistoryProps(previous: ChatHistoryPanelProps, next: ChatHistoryPanelProps) {
+  return Object.keys({ ...previous, ...next }).every((key) => {
+    const a = previous[key as keyof ChatHistoryPanelProps];
+    const b = next[key as keyof ChatHistoryPanelProps];
+    return key === "navigation" && typeof a === "object" && a && typeof b === "object" && b
+      ? sameEntries(a, b)
+      : Object.is(a, b);
+  });
+}
+
+const MemoHistory = memo(ChatHistoryPanel, sameHistoryProps);
+
+/** True when two records hold the same values under the same keys. */
+export function sameRecord(a: object, b: object) {
+  return sameEntries(a, b);
+}
+
+/** True when two values serialize alike: a fresh snapshot often repeats the same chats and runs. */
+export function sameJson(a: unknown, b: unknown) {
+  return Object.is(a, b) || JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * Keeps the previous value while `equal` says nothing changed, so the sidebar's history does not
+ * render again for a snapshot that repeats what it shows.
+ */
+export function useStable<T>(value: T, equal: (a: T, b: T) => boolean): T {
+  const kept = useRef(value);
+  if (!Object.is(kept.current, value) && !equal(kept.current, value)) kept.current = value;
+  return kept.current;
+}
+
+/** The chat history in the sidebar: the app's data, with Chats' part once it has published it. */
+function SidebarHistory({
+  store,
+  shared,
+}: {
+  store: SidebarHistoryStore;
+  shared: SharedHistoryProps;
+}) {
+  const owned = useSyncExternalStore(store.subscribe, store.read, store.read);
+  if (!owned) return null;
+  return (
+    <MemoHistory
+      {...shared}
+      selectedId={owned.home ? undefined : owned.selectedId}
+      conversationVisible={shared.chatOpen && !shared.navigation.projectPending && !owned.home}
+      assistants={owned.assistants}
+      campaigns={owned.campaigns}
+      onTabIntent={owned.onTabIntent}
+    />
+  );
 }
 
 /**
@@ -27,7 +136,7 @@ export function InSidebar({ children }: { children: ReactNode }) {
  */
 export function AppSidebar({
   hidden,
-  slot,
+  history,
   connected,
   services,
   appVersion,
@@ -36,7 +145,8 @@ export function AppSidebar({
   onSettingsSectionSelect,
 }: {
   hidden: boolean;
-  slot(element: HTMLElement | null): void;
+  /** The chat history's store and the app's part of its data. */
+  history?: { store: SidebarHistoryStore; shared: SharedHistoryProps } | undefined;
   connected: boolean | undefined;
   services: readonly ServiceDot[];
   appVersion: string | undefined;
@@ -48,7 +158,9 @@ export function AppSidebar({
     statusOpener(to, database, { close: () => {}, onSelect, onSettingsSectionSelect });
   return (
     <div id={SIDEBAR_ID} className="app-sidebar" hidden={hidden}>
-      <div ref={slot} className="app-sidebar-history" />
+      <div className="app-sidebar-history">
+        {history && <SidebarHistory store={history.store} shared={history.shared} />}
+      </div>
       {connected !== undefined && (
         <div className="product-navigation-status">
           <BackendStatus connected={connected} onOpen={opens(statusDestinations.backend)} />

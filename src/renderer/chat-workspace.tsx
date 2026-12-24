@@ -1,7 +1,7 @@
 import { Activity, Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
-import { InSidebar } from "./app-sidebar.js";
+import { usePublishSidebarHistory } from "./app-sidebar.js";
 import { connectedProviders } from "./ask-drawer-model.js";
 import { useCampaignViews } from "./campaigns/use-campaign-views.js";
 import { Surface as Card } from "./carbon/surfaces.js";
@@ -12,6 +12,7 @@ import { focusNewAssistant } from "./chat-history-assistants.js";
 import { ChatHistoryPanel } from "./chat-history-panel.js";
 import { ChatPage } from "./chat-page.js";
 import { ChatTabStrip } from "./chat-tab-strip.js";
+import type { TabIntent } from "./chat-tabs.js";
 import {
   chatEventKey,
   conversationId,
@@ -359,9 +360,25 @@ export function ChatWorkspace({
     dispatch: workArea.dispatch,
     open: (id) => navigation.open({ kind: "conversation", id }),
   });
+  // Chats' own part of the chat history. The sidebar beside every page shows it; only where
+  // there is no sidebar does Chats render the history itself.
+  const historyOwned = {
+    assistants,
+    campaigns: campaigns.list,
+    onTabIntent: (how: TabIntent | undefined, id: string) => {
+      // Any choice of a chat shows the chat, not the document that was over it.
+      tabActions.leaveDocument();
+      workArea.intend(how, id);
+    },
+  };
+  const inSidebar = usePublishSidebarHistory({
+    ...historyOwned,
+    selectedId: selectedHistoryId,
+    home,
+  });
   return (
     <div className="chat-workspace-body">
-      <InSidebar>
+      {!inSidebar && (
         <ChatHistoryPanel
           chatOpen={tabs.active === "chat"}
           conversationVisible={tabs.active === "chat" && !navigation.projectPending && !home}
@@ -376,15 +393,9 @@ export function ChatWorkspace({
           navigation={navigation}
           onOpenProject={openProjectFolder}
           onConnectDatabase={connectDatabase}
-          assistants={assistants}
-          campaigns={campaigns.list}
-          onTabIntent={(how, id) => {
-            // Any choice of a chat shows the chat, not the document that was over it.
-            tabActions.leaveDocument();
-            workArea.intend(how, id);
-          }}
+          {...historyOwned}
         />
-      </InSidebar>
+      )}
       {assistantEditor}
       {campaigns.dialog}
       {/* The history above keeps rendering beside other pages; the conversations need not. */}

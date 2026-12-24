@@ -1,12 +1,19 @@
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { AppSidebar, InSidebar, SidebarSlotContext } from "./app-sidebar.js";
+import {
+  AppSidebar,
+  SidebarHistoryContext,
+  SidebarHistoryStore,
+  sameHistoryProps,
+  usePublishSidebarHistory,
+} from "./app-sidebar.js";
+import type { ChatHistoryPanelProps } from "./chat-history-panel.js";
 
 const sidebar = (props: Partial<Parameters<typeof AppSidebar>[0]> = {}) =>
   renderToStaticMarkup(
     <AppSidebar
       hidden={false}
-      slot={() => {}}
       connected={undefined}
       services={[]}
       appVersion={undefined}
@@ -18,11 +25,19 @@ const sidebar = (props: Partial<Parameters<typeof AppSidebar>[0]> = {}) =>
   );
 
 describe("the left sidebar", () => {
-  it("holds the chat history slot, shown until the panel button hides it", () => {
+  it("holds the chat history, shown until the panel button hides it", () => {
     const shown = sidebar();
     expect(shown).toMatch(/^<div id="navigation-sidebar" class="app-sidebar">/);
     expect(shown).toContain('<div class="app-sidebar-history"></div>');
     expect(sidebar({ hidden: true })).toMatch(/^<div id="navigation-sidebar"[^>]*hidden=""/);
+  });
+
+  it("shows no history until Chats has published its part", () => {
+    const store = new SidebarHistoryStore();
+    const html = sidebar({
+      history: { store, shared: {} as never },
+    });
+    expect(html).toContain('<div class="app-sidebar-history"></div>');
   });
 
   it("shows the backend and service marks at its foot, each leading to its page", () => {
@@ -54,39 +69,72 @@ describe("the left sidebar", () => {
   });
 });
 
-describe("InSidebar", () => {
-  it("renders in place where there is no sidebar", () => {
-    expect(
-      renderToStaticMarkup(
-        <InSidebar>
-          <span>history</span>
-        </InSidebar>,
-      ),
-    ).toBe("<span>history</span>");
+let taken: boolean | undefined;
+/** Records whether a sidebar takes Chats' part of the history. */
+function Probe() {
+  taken = usePublishSidebarHistory({
+    selectedId: undefined,
+    home: false,
+    assistants: undefined,
+    campaigns: undefined,
+    onTabIntent: undefined,
+  });
+  return null;
+}
+
+describe("the sidebar's chat history store", () => {
+  it("hands each published part to its listeners until they stop", () => {
+    const store = new SidebarHistoryStore();
+    const listener = vi.fn();
+    const stop = store.subscribe(listener);
+    expect(store.read()).toBeUndefined();
+    const owned = {
+      selectedId: "a",
+      home: false,
+      assistants: undefined,
+      campaigns: undefined,
+      onTabIntent: undefined,
+    };
+    store.publish(owned);
+    expect(store.read()).toBe(owned);
+    expect(listener).toHaveBeenCalledOnce();
+    stop();
+    store.publish({ ...owned, selectedId: "b" });
+    expect(listener).toHaveBeenCalledOnce();
   });
 
-  it("moves its content into the sidebar's slot", async () => {
-    const portal = vi.fn(() => null);
-    vi.doMock("react-dom", async (original) => ({
-      ...(await original<typeof import("react-dom")>()),
-      createPortal: portal,
-    }));
-    vi.resetModules();
-    try {
-      const fresh = await import("./app-sidebar.js");
-      const slot = {} as HTMLElement;
-      renderToStaticMarkup(
-        <fresh.SidebarSlotContext.Provider value={slot}>
-          <fresh.InSidebar>
-            <span>history</span>
-          </fresh.InSidebar>
-        </fresh.SidebarSlotContext.Provider>,
-      );
-      expect(portal).toHaveBeenCalledWith(expect.anything(), slot);
-    } finally {
-      vi.doUnmock("react-dom");
-      vi.resetModules();
-    }
-    void SidebarSlotContext;
+  it("tells Chats whether a sidebar takes its history", () => {
+    renderToStaticMarkup(createElement(Probe));
+    expect(taken).toBe(false);
+    renderToStaticMarkup(
+      createElement(
+        SidebarHistoryContext.Provider,
+        { value: new SidebarHistoryStore() },
+        createElement(Probe),
+      ),
+    );
+    expect(taken).toBe(true);
+  });
+
+  it("renders the history again only when an input changed, reading navigation by its fields", () => {
+    const open = () => {};
+    const base = {
+      chats: [],
+      busy: false,
+      navigation: { open, pending: false },
+    } as unknown as ChatHistoryPanelProps;
+    const fresh = {
+      ...base,
+      navigation: { open, pending: false },
+    } as unknown as ChatHistoryPanelProps;
+    expect(sameHistoryProps(base, fresh)).toBe(true);
+    expect(
+      sameHistoryProps(base, {
+        ...base,
+        navigation: { open, pending: true },
+      } as unknown as ChatHistoryPanelProps),
+    ).toBe(false);
+    expect(sameHistoryProps(base, { ...base, chats: [] })).toBe(false);
+    expect(sameHistoryProps(base, { ...base, busy: true })).toBe(false);
   });
 });
