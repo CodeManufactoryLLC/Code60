@@ -8,7 +8,7 @@ z.config({ jitless: true });
  * through one source per kind (`HostArchive`); a new archivable kind adds an entry here and a
  * source there, and the page needs nothing else.
  */
-export const ARCHIVE_KINDS = ["chat", "campaign", "assistant"] as const;
+const ARCHIVE_KINDS = ["chat", "campaign", "assistant"] as const;
 export type ArchiveKind = (typeof ARCHIVE_KINDS)[number];
 
 /** How the Archive page names each kind. */

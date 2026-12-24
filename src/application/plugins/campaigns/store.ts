@@ -64,7 +64,7 @@ export const CAMPAIGNS_MIGRATIONS: PluginMigrations = {
 };
 
 /** The tables whose rows belong to one campaign, by their `campaign_id`. */
-export const CAMPAIGN_ROW_TABLES = [
+const CAMPAIGN_ROW_TABLES = [
   "code60_campaign_questions",
   "code60_campaign_actions",
   "code60_campaign_pulls",

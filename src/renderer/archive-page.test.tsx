@@ -124,6 +124,16 @@ function view(over: Partial<ArchiveViewProps> = {}) {
     html: renderToStaticMarkup(<ArchiveView {...props} />),
   };
 }
+/** Calls one of an element's handlers, failing when the element or handler is missing. */
+function fire(
+  element: ReactElement<Record<string, unknown>> | undefined,
+  name: string,
+  ...args: unknown[]
+) {
+  const handler = element?.props[name];
+  if (typeof handler !== "function") throw new Error(`No ${name}`);
+  return (handler as (...values: unknown[]) => unknown)(...args);
+}
 const byText = (tree: ReactNode, text: string) =>
   elements(tree).filter((element) => element.props.itemText === text);
 
@@ -149,9 +159,9 @@ describe("the archive page", () => {
     const restore = byText(tree, "Restore");
     expect(restore.map((element) => element.props.disabled)).toEqual([false, true]);
     expect(byText(tree, "Delete")).toHaveLength(2);
-    (restore[0]?.props.onClick as () => void)();
+    fire(restore[0], "onClick");
     expect(props.onRestore).toHaveBeenCalledWith(items[0], false);
-    (byText(tree, "Delete")[1]?.props.onClick as () => void)();
+    fire(byText(tree, "Delete")[1], "onClick");
     expect(props.onAskDelete).toHaveBeenCalledWith(missing);
   });
 
@@ -177,10 +187,10 @@ describe("the archive page", () => {
       (element) => typeof element.props.onClick === "function",
     );
     const [cancel, remove] = buttons;
-    (cancel?.props.onClick as () => void)();
+    fire(cancel, "onClick");
     expect(props.onCancel).toHaveBeenCalled();
     expect(props.onDelete).not.toHaveBeenCalled();
-    (remove?.props.onClick as () => void)();
+    fire(remove, "onClick");
     expect(props.onDelete).toHaveBeenCalledWith(target);
   });
 
@@ -194,9 +204,9 @@ describe("the archive page", () => {
     const [cancel, both] = elements(modal?.props.footer as ReactNode).filter(
       (element) => typeof element.props.onClick === "function",
     );
-    (cancel?.props.onClick as () => void)();
+    fire(cancel, "onClick");
     expect(props.onRestore).not.toHaveBeenCalled();
-    (both?.props.onClick as () => void)();
+    fire(both, "onClick");
     expect(props.onRestore).toHaveBeenCalledWith(target, true);
   });
 
@@ -214,18 +224,14 @@ describe("the archive page", () => {
   it("passes the filter, search and refresh to the page", () => {
     const { tree, props } = view();
     const select = elements(tree).find((element) => element.props.labelText === "Project");
-    (select?.props.onChange as (event: { target: { value: string } }) => void)({
-      target: { value: web.id },
-    });
+    fire(select, "onChange", { target: { value: web.id } });
     expect(props.onProject).toHaveBeenCalledWith(web.id);
     const search = elements(tree).find((element) => element.props.placeholder === "Search by name");
-    (search?.props.onChange as (event: { target: { value: string } }) => void)({
-      target: { value: "x" },
-    });
-    (search?.props.onClear as () => void)();
+    fire(search, "onChange", { target: { value: "x" } });
+    fire(search, "onClear");
     expect(vi.mocked(props.onQuery).mock.calls).toEqual([["x"], [""]]);
     const refresh = elements(tree).find((element) => typeof element.props.onRefresh === "function");
-    (refresh?.props.onRefresh as () => void)();
+    fire(refresh, "onRefresh");
     expect(props.onRefresh).toHaveBeenCalled();
   });
 });
