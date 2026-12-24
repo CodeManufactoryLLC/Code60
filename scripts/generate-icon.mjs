@@ -49,20 +49,47 @@ function replaceOnce(text, pattern, replacement) {
   return text.replace(pattern, replacement);
 }
 
-// Let the original SVG center its outlines at their native aspect ratio. Extend
-// the background to every edge of the square for desktop and browser icons.
-// The brand mark stays flat; only the app icon gets the restrained depth of a
-// macOS icon: a background that lightens toward the top, a soft highlight
-// along the top edge, digits shaded from white to light gray, and a soft
-// shadow under the digits.
+/** The macOS app icon grid (Big Sur and later), in pixels of the 1024 canvas. */
+const CANVAS = 1024;
+const TILE = 824;
+const MARGIN = (CANVAS - TILE) / 2;
+
+/**
+ * The tile outline: a superellipse with exponent 5, the usual stand-in for the continuous
+ * corners of a macOS icon. Its corners cut in about as far as a 185 px corner radius would
+ * (53 px against 54 px along the diagonal), but the curve eases into the straight edges.
+ */
+function squirclePath(left, top, size, exponent = 5, steps = 256) {
+  const half = size / 2;
+  const points = Array.from({ length: steps }, (_, index) => {
+    const angle = (2 * Math.PI * index) / steps;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const x = left + half + half * Math.sign(cos) * Math.abs(cos) ** (2 / exponent);
+    const y = top + half + half * Math.sign(sin) * Math.abs(sin) ** (2 / exponent);
+    return `${x.toFixed(2)} ${y.toFixed(2)}`;
+  });
+  return `M${points.join("L")}Z`;
+}
+
+// Put the mark on the standard macOS tile, transparent outside it, with the margin
+// left for the tile's shadow. The original SVG centers its outlines in the tile at
+// their native aspect ratio, so the digits keep the proportion to the tile they had
+// to the old full-bleed square. The brand mark stays flat; only the app icon gets
+// the restrained depth of a macOS icon: a background that lightens toward the top,
+// a soft highlight along the top edge, digits shaded from white to light gray, a
+// soft shadow under the digits and another under the tile.
 const drawing = await readFile(new URL("../media/brand/code60.svg", import.meta.url), "utf8");
-const raisedDrawing = replaceOnce(
-  replaceOnce(drawing, /<rect [^>]*fill="#000000"[^>]*\/>/, ""),
-  /<g fill="#FFFFFF"/,
-  '<g fill="url(#digits)"',
-);
-const appIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="Code60">
+const raisedDrawing = [
+  [/<rect [^>]*fill="#000000"[^>]*\/>/, ""],
+  [/<svg /, `<svg x="${MARGIN}" y="${MARGIN}" width="${TILE}" height="${TILE}" `],
+  [/<g fill="#FFFFFF"/, '<g fill="url(#digits)"'],
+].reduce((text, [pattern, replacement]) => replaceOnce(text, pattern, replacement), drawing);
+const tile = squirclePath(MARGIN, MARGIN, TILE);
+const appIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CANVAS} ${CANVAS}" role="img" aria-label="Code60">
   <defs>
+    <path id="tile-shape" d="${tile}"/>
+    <clipPath id="tile"><use href="#tile-shape"/></clipPath>
     <linearGradient id="background" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#2b2b30"/>
       <stop offset="0.55" stop-color="#111113"/>
@@ -72,20 +99,29 @@ const appIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" r
       <stop offset="0" stop-color="#ffffff" stop-opacity="0.1"/>
       <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="0.2" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
     <!-- The digit outlines are drawn with a flipped Y axis, so this runs bottom to top. -->
     <linearGradient id="digits" x1="0" y1="1" x2="0" y2="0">
       <stop offset="0" stop-color="#ffffff"/>
       <stop offset="1" stop-color="#dcdde2"/>
     </linearGradient>
-    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%" color-interpolation-filters="sRGB">
-      <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#000000" flood-opacity="0.7"/>
+    <filter id="tile-shadow" x="-10%" y="-10%" width="120%" height="125%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000000" flood-opacity="0.3"/>
+    </filter>
+    <filter id="digit-shadow" x="-10%" y="-10%" width="120%" height="130%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.7"/>
     </filter>
   </defs>
-  <rect width="100%" height="100%" fill="url(#background)"/>
-  <rect width="100%" height="56" fill="url(#highlight)"/>
-  <rect width="100%" height="1.5" fill="#ffffff" fill-opacity="0.14"/>
-  <g filter="url(#shadow)">
-    ${raisedDrawing}
+  <use href="#tile-shape" fill="url(#background)" filter="url(#tile-shadow)"/>
+  <g clip-path="url(#tile)">
+    <rect x="${MARGIN}" y="${MARGIN}" width="${TILE}" height="115" fill="url(#highlight)"/>
+    <use href="#tile-shape" fill="none" stroke="url(#rim)" stroke-width="5"/>
+    <g filter="url(#digit-shadow)">
+      ${raisedDrawing}
+    </g>
   </g>
 </svg>
 `;
