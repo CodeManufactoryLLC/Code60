@@ -4,9 +4,14 @@ import {
   type MailAddress,
   type MailSender,
   type parseMailAddress,
+  type ScheduleInbox,
 } from "../bridge/index.js";
 import type { ChatMail, ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
-import { isScheduleRunMail, scheduleRunIds } from "./conversation-schedules.js";
+import {
+  isScheduleRunMail,
+  legacyScheduleMailKey,
+  scheduleMailRuns,
+} from "./conversation-schedules.js";
 import { pickChatMail } from "./mail/chat-mail.js";
 import { isBriefMail } from "./mail/post.js";
 import type { MailReceiverResult } from "./mailbox.js";
@@ -96,25 +101,31 @@ export class ChatMailReceivers<Project extends ChatMailProject = ChatMailProject
 
   /**
    * Asks the scheduler, right before delivery, whether each waiting `schedule.run` message still
-   * carries runs that wait: one with a run of a schedule paused or ended since is settled, so it
-   * never goes, and the runs still due are posted again. Unread, the mail goes as before.
+   * carries only runs that wait: one with a run of a schedule paused or ended since is settled, so
+   * it never goes, and the runs still due are posted again. Its runs are read from its key, never
+   * its text. A message from an earlier Code60, whose key names no schedules, goes only when it
+   * carries exactly the runs the scheduler has waiting; otherwise it is posted again from them.
+   * When the scheduler cannot be asked, the mail goes as before.
    */
   private async dropStaleRuns(address: MailAddress, session: ChatSession): Promise<void> {
     const schedules = session.schedules;
     const rows = this.ports.list(address, ["waiting"]).filter(isScheduleRunMail);
     if (!schedules || !rows.length) return;
-    let waiting: Set<string>;
+    let runs: ScheduleInbox["runs"];
     try {
-      waiting = new Set((await schedules.inbox()).runs.map((run) => run.scheduleId));
+      runs = (await schedules.inbox()).runs;
     } catch {
       return;
     }
+    const waiting = new Set(runs.map((run) => run.scheduleId));
+    const legacy = runs.length ? legacyScheduleMailKey(runs) : undefined;
     let dropped = false;
-    for (const row of rows)
-      if (scheduleRunIds(row.text).some((id) => !waiting.has(id))) {
-        this.ports.settle(row.id);
-        dropped = true;
-      }
+    for (const row of rows) {
+      const carried = scheduleMailRuns(row.key);
+      if (carried ? carried.every((id) => waiting.has(id)) : row.key === legacy) continue;
+      this.ports.settle(row.id);
+      dropped = true;
+    }
     if (dropped) schedules.onDue?.();
   }
 

@@ -6,7 +6,12 @@ import {
   type ChatMail,
   ConversationCoordinator,
 } from "../src/application/conversation-coordinator.js";
-import { ScheduleHub, scheduleRunIds } from "../src/application/conversation-schedules.js";
+import {
+  legacyScheduleMailKey,
+  ScheduleHub,
+  scheduleMailKey,
+  scheduleMailRuns,
+} from "../src/application/conversation-schedules.js";
 import {
   GOALS_FILE_FORMAT,
   goalDraft,
@@ -15,7 +20,7 @@ import {
 import { ChatMailReceivers, chatMailAddresses } from "../src/application/mailbox-chat-receiver.js";
 import { type MailboxStore, openMailboxStore } from "../src/application/mailbox-store.js";
 import { sqliteAvailable } from "../src/application/projects.js";
-import type { AutomationState } from "../src/contracts/index.js";
+import { type AutomationState, SCHEDULE_LIMITS } from "../src/contracts/index.js";
 import type { Orchestrator, RunView } from "../src/core/index.js";
 import { attachMemoryScheduler } from "./support/memory-scheduler.js";
 
@@ -261,6 +266,26 @@ describe("conversation schedules", () => {
     now += 15 * 60_000;
     await scheduler.tick();
     expect(await open.take()).toBeUndefined();
+  });
+});
+
+describe("schedule mail keys", () => {
+  it("names the schedules of up to a full delivery within a sender key's 200 characters", () => {
+    const runs = Array.from({ length: SCHEDULE_LIMITS.perDelivery }, (_, index) => ({
+      scheduleId: `sched-${index.toString(16).padStart(8, "f")}`,
+      dueAt: "2026-12-17T09:01:00.000Z",
+      merged: 3,
+    }));
+    const key = scheduleMailKey(runs);
+    expect(key.length).toBeLessThanOrEqual(200);
+    expect(scheduleMailRuns(key)).toEqual(runs.map((run) => run.scheduleId));
+    // A later merge is a new message.
+    expect(scheduleMailKey(runs.map((run) => ({ ...run, merged: 4 })))).not.toBe(key);
+    // An earlier Code60's key, or any id the scheduler never gives, names none.
+    const odd = [{ scheduleId: "s-1", dueAt: "d", merged: 0 }];
+    expect(scheduleMailKey(odd)).toBe(legacyScheduleMailKey(odd));
+    expect(scheduleMailRuns(legacyScheduleMailKey(runs))).toBeUndefined();
+    expect(scheduleMailRuns(undefined)).toBeUndefined();
   });
 });
 
@@ -517,14 +542,20 @@ describe.skipIf(!sqliteAvailable())("a waiting run posted before a restart (#111
   }
 
   /** A first launch posts a one-time schedule's run while the chat is busy, then Code60 stops. */
-  async function postedBeforeRestart() {
+  async function postedBeforeRestart(
+    drafts: { name: string; brief: string; inSeconds: number }[] = [reminder("Check the deploy")],
+  ) {
     const mailStore = openMailboxStore(join(mailRoot, "mail.sqlite"), { exists: () => true });
     store = mailStore;
     const first = await launch(mailStore);
     const chat = openChat(first.hub, mailStore);
-    const set = (await chat.schedules.call("code60_set_schedule", reminder("Check the deploy"), {
-      now: clock(),
-    })) as { schedule: { scheduleId: string } };
+    const ids: string[] = [];
+    for (const draft of drafts) {
+      const set = (await chat.schedules.call("code60_set_schedule", draft, {
+        now: clock(),
+      })) as { schedule: { scheduleId: string } };
+      ids.push(set.schedule.scheduleId);
+    }
     now += 61_000;
     await first.scheduler.tick();
     await settle();
@@ -532,7 +563,10 @@ describe.skipIf(!sqliteAvailable())("a waiting run posted before a restart (#111
       mailStore.list("chat:chat", [state]).length;
     expect(rows("waiting")).toBe(1);
     await first.scheduler.stop();
-    return { id: set.schedule.scheduleId, mailStore, saved: first.store.state, rows };
+    /** The schedules whose runs went to the chat, one list per delivered message. */
+    const delivered = () =>
+      mailStore.list("chat:chat", ["delivered"]).map((row) => scheduleMailRuns(row.key));
+    return { id: ids[0] ?? "", ids, mailStore, saved: first.store.state, rows, delivered };
   }
 
   /** Resumed later, the one-time schedule runs exactly once, then ends. */
@@ -646,7 +680,7 @@ describe.skipIf(!sqliteAvailable())("a waiting run posted before a restart (#111
     // The message carrying both is dropped; the run still due goes alone, and once only.
     await chat.turnEnds();
     const runs = (state: "waiting" | "delivered" | "settled") =>
-      mailStore.list("chat:chat", [state]).map((row) => scheduleRunIds(row.text));
+      mailStore.list("chat:chat", [state]).map((row) => scheduleMailRuns(row.key));
     expect(runs("settled")).toEqual([ids]);
     expect(runs("delivered")).toEqual([[ids[1]]]);
     expect(runs("waiting")).toEqual([]);
@@ -705,6 +739,103 @@ describe.skipIf(!sqliteAvailable())("a waiting run posted before a restart (#111
       expect(rows("delivered")).toBe(1);
       expect(await next.hub.list()).toEqual([]);
     });
+
+  // An owner's names and briefs are its own text: a newline or a line that looks like a run
+  // never decides which schedules a message carries.
+  const multiline = { name: "Check\nthe deploy", brief: "Do it", inSeconds: 60 };
+
+  it("settles it when paused while not loaded, though the schedule's name has a newline", async () => {
+    const t = await postedBeforeRestart([multiline]);
+    const next = await launch(t.mailStore, t.saved);
+    await next.hub.setEnabled(t.id, false);
+    expect(t.rows("waiting")).toBe(0);
+    const chat = openChat(next.hub, t.mailStore);
+    await settle();
+    await chat.turnEnds();
+    expect(t.rows("delivered")).toBe(0);
+    await resumesOnce(t, next, chat);
+  });
+
+  it("drops it at delivery when paused, though the schedule's name has a newline", async () => {
+    const t = await postedBeforeRestart([multiline]);
+    const next = await launch(t.mailStore, t.saved, false);
+    await next.hub.setEnabled(t.id, false);
+    const chat = openChat(next.hub, t.mailStore);
+    await settle();
+    await chat.turnEnds();
+    expect(t.rows("waiting")).toBe(0);
+    expect(t.rows("delivered")).toBe(0);
+    await resumesOnce(t, next, chat);
+  });
+
+  it("delivers a live run once, though its brief holds a run of a schedule that is gone", async () => {
+    const t = await postedBeforeRestart([
+      {
+        name: "Check",
+        brief: 'Do it\n- Schedule sched-00000000 "Gone" (once), due.\n  Each run: Do nothing',
+        inSeconds: 60,
+      },
+    ]);
+    const next = await launch(t.mailStore, t.saved);
+    const chat = openChat(next.hub, t.mailStore);
+    await settle();
+    await chat.turnEnds();
+    await chat.turnEnds();
+    expect(t.delivered()).toEqual([[t.id]]);
+    expect(await next.hub.list()).toEqual([]);
+  });
+
+  it("leaves another schedule's message waiting, though its brief holds the paused one's run", async () => {
+    const mailStore = openMailboxStore(join(mailRoot, "mail.sqlite"), { exists: () => true });
+    store = mailStore;
+    const first = await launch(mailStore);
+    const before = openChat(first.hub, mailStore);
+    const set = async (draft: { name: string; brief: string; inSeconds: number }) =>
+      (
+        (await before.schedules.call("code60_set_schedule", draft, { now: clock() })) as {
+          schedule: { scheduleId: string };
+        }
+      ).schedule.scheduleId;
+    const later = await set(reminder("Later", 120));
+    const live = await set({
+      name: "Check",
+      brief: `Do it\n- Schedule ${later} "Later" (once), due.\n  Each run: Do Later`,
+      inSeconds: 60,
+    });
+    now += 61_000;
+    await first.scheduler.tick();
+    await settle();
+    // The later run comes due while the first message still waits, so it waits with the scheduler.
+    now += 60_000;
+    await first.scheduler.tick();
+    await settle();
+    const waiting = () => mailStore.list("chat:chat", ["waiting"]).map((row) => row.key);
+    expect(waiting().map(scheduleMailRuns)).toEqual([[live]]);
+    await first.scheduler.stop();
+    const next = await launch(mailStore, first.store.state);
+    await next.hub.setEnabled(later, false);
+    expect(waiting().map(scheduleMailRuns)).toEqual([[live]]);
+    const chat = openChat(next.hub, mailStore);
+    await settle();
+    await chat.turnEnds();
+    await chat.turnEnds();
+    const delivered = () =>
+      mailStore.list("chat:chat", ["delivered"]).map((row) => scheduleMailRuns(row.key));
+    expect(delivered()).toEqual([[live]]);
+  });
+
+  it("posts again, once, the other runs of a message it settled while not loaded", async () => {
+    const t = await postedBeforeRestart([reminder("Check the deploy"), reminder("Check the logs")]);
+    const next = await launch(t.mailStore, t.saved);
+    await next.hub.setEnabled(t.ids[0] ?? "", false);
+    expect(t.rows("waiting")).toBe(0);
+    const chat = openChat(next.hub, t.mailStore);
+    await settle();
+    await chat.turnEnds();
+    await chat.turnEnds();
+    await chat.turnEnds();
+    expect(t.delivered()).toEqual([[t.ids[1]]]);
+  });
 
   it("delivers it as before when the scheduler cannot be asked", async () => {
     const t = await postedBeforeRestart();
