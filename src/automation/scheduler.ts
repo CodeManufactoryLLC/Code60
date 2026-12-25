@@ -140,6 +140,18 @@ export class Scheduler {
     }
   }
 
+  /**
+   * Tells the owner that a schedule it had a run waiting for was paused or ended, before that is
+   * saved, so a message still carrying the run is withdrawn before it can be delivered.
+   */
+  private withdraw(owner: ScheduleOwner, id: string) {
+    try {
+      this.signals?.withdrawn?.(owner, id);
+    } catch {
+      /* An owner's failure cannot affect the scheduler. */
+    }
+  }
+
   /** Tells each owner its schedules changed. A signal never affects the scheduler. */
   private signal(owners: readonly ScheduleOwner[], due: boolean, released = false) {
     const told: ScheduleOwner[] = [];
@@ -266,7 +278,8 @@ export class Scheduler {
               ).nextRunAt.toISOString()
             : null;
       for (const schedule of state.schedules) book.reconcileOnStart(schedule, this.now());
-      // An older version could leave a finite schedule enabled with nothing left to run.
+      // An older version could leave a finite schedule enabled with nothing left to run, or a
+      // quiet one-time check that was spent but never ended.
       book.retireExhausted(state);
       await this.save(state);
     });
@@ -605,6 +618,8 @@ export class Scheduler {
         schedule.owner,
       );
     }
+    // A quiet one-time check is spent and never runs: it ends, like one delivered.
+    book.retireExhausted(state);
     await this.save(state); // A run is saved as pending before its owner is told.
     this.signal(quiet, false);
     this.signal(waiting, true);
@@ -768,12 +783,19 @@ export class Scheduler {
         }
         case "scheduleEnd": {
           const schedule = book.end(state, request.id, request.owner, this.now());
+          if (schedule.pending) this.withdraw(schedule.owner, schedule.id);
           await this.save(state);
           this.signal([schedule.owner], false);
           return { ended: schedule.id, name: schedule.name };
         }
         case "scheduleSetEnabled": {
-          const schedule = book.setEnabled(state, request.id, request.enabled, this.now());
+          const saved = state.schedules.find((entry) => entry.id === request.id);
+          const inTurn =
+            !!saved && book.runInTurn(saved, this.signals?.inFlight?.(saved.owner, saved.id));
+          // Read before the change, which drops the waiting run.
+          const waited = !!saved?.pending;
+          const schedule = book.setEnabled(state, request.id, request.enabled, this.now(), inTurn);
+          if (!request.enabled && !inTurn && waited) this.withdraw(schedule.owner, schedule.id);
           await this.save(state);
           this.signal([schedule.owner], false);
           return book.list(state).find((entry) => entry.scheduleId === schedule.id);

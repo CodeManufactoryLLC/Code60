@@ -95,6 +95,11 @@ export class ScheduleHub implements ScheduleSignals {
     return schedules;
   }
 
+  /** A schedule was paused or ended while its run waited: a message carrying it is withdrawn. */
+  withdrawn(owner: ScheduleOwner, scheduleId: string): void {
+    this.owners.get(ownerKey(owner))?.onWithdraw?.(scheduleId);
+  }
+
   /** The scheduler says an owner's schedules changed; `due` when a run waits for it. */
   changed(owner: ScheduleOwner, due: boolean, released = false): void {
     const schedules = this.owners.get(ownerKey(owner));
@@ -151,6 +156,12 @@ export class ConversationSchedules {
   onDue: (() => void) | undefined;
   /** Called when the person runs a schedule, which ends the hold their Stop left. */
   onRelease: (() => void) | undefined;
+  /**
+   * Called when the person paused or ended a schedule whose run waited, so a message carrying it
+   * is withdrawn before it is delivered. An owner that reads its runs when its turn starts needs
+   * none.
+   */
+  onWithdraw: ((scheduleId: string) => void) | undefined;
   /** Called when the list changes, so the chat redraws. */
   onChange: (() => void) | undefined;
 

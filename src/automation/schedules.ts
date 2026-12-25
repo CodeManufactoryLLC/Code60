@@ -36,6 +36,12 @@ export interface ScheduleSignals {
    */
   changes?(owner: ScheduleOwner, scheduleId: string): Promise<readonly string[] | undefined>;
   /**
+   * The person paused or ended a schedule while a run of it waited for the owner and was not in a
+   * turn yet. A message already carrying that run must be withdrawn, not delivered; the runs still
+   * due are offered again.
+   */
+  withdrawn?(owner: ScheduleOwner, scheduleId: string): void;
+  /**
    * The owner's schedules changed; `due` is true when a run now waits for its next free turn, and
    * `released` when the person asked for that run, which ends the hold their Stop left.
    */
@@ -174,6 +180,7 @@ export function runDue(
   if (schedule.onlyIfChanged) {
     const changes = changesSeen(schedule, watched);
     if (!changes.length && (workersBusy || watched)) {
+      // A one-time check is spent by this: the caller retires it (`retireExhausted`).
       schedule.quietSkips += 1;
       schedule.nextRunAt = nextScheduleRun(schedule, after);
       return false;
@@ -412,10 +419,13 @@ export function end(
 }
 
 /**
- * A schedule with a set number of runs that has spent them all and has none waiting: it can never
- * run again, whether enabled or paused.
+ * A schedule that can never run again, whether enabled or paused, and has no run waiting: one with
+ * a set number of runs that has spent them all, or a one-time schedule whose one check was spent,
+ * such as a quiet check that found nothing changed.
  */
-const exhausted = (schedule: ConversationSchedule) => schedule.runsLeft === 0 && !schedule.pending;
+const exhausted = (schedule: ConversationSchedule) =>
+  !schedule.pending &&
+  (schedule.runsLeft === 0 || (schedule.when.type === "once" && spentOnce(schedule)));
 
 /**
  * Whether a waiting run was counted against the runs left. A run the person asked for is extra
@@ -427,7 +437,10 @@ const countedRun = (schedule: ConversationSchedule, pending: PendingRun) =>
     nextOccurrence(schedule.when, new Date(Date.parse(pending.dueAt) - 1)).toISOString() ===
       pending.dueAt);
 
-/** Ends every exhausted schedule, so none is ever shown that cannot run. Returns how many. */
+/**
+ * Ends every exhausted schedule, so none is ever shown that cannot run or counts against the
+ * limits. Returns how many.
+ */
 export function retireExhausted(state: AutomationState): number {
   const before = state.schedules.length;
   state.schedules = state.schedules.filter((schedule) => !exhausted(schedule));
@@ -435,20 +448,30 @@ export function retireExhausted(state: AutomationState): number {
 }
 
 /**
+ * Whether the owner's turn already carries the schedule's waiting run, given what the mailbox is
+ * carrying. Such a run can no longer be taken back.
+ */
+export const runInTurn = (schedule: ConversationSchedule, carried: ScheduleRun | undefined) =>
+  !!schedule.pending && !!carried && carried.dueAt === schedule.pending.dueAt;
+
+/**
  * The person pauses or resumes a schedule; a paused schedule keeps no run waiting. A waiting run
  * was already counted against the runs left, so pausing gives that run back and resuming delivers
- * it at the next due time. A schedule resumed with no runs left ends, and its owner is told.
+ * it at the next due time. A run already in the owner's turn (`inTurn`) is being delivered: it
+ * stays, counted, and a one-time schedule is spent by it. A schedule resumed with no runs left
+ * ends, and its owner is told.
  */
 export function setEnabled(
   state: AutomationState,
   id: string,
   enabled: boolean,
   now: Date,
+  inTurn = false,
 ): ConversationSchedule {
   const schedule = find(state, id);
   if (schedule.enabled === enabled) return schedule;
   schedule.enabled = enabled;
-  if (!enabled && schedule.pending) {
+  if (!enabled && schedule.pending && !inTurn) {
     if (schedule.runsLeft !== undefined && countedRun(schedule, schedule.pending))
       schedule.runsLeft = Math.min(SCHEDULE_LIMITS.maxRuns, schedule.runsLeft + 1);
     schedule.pending = null;
