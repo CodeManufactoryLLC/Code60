@@ -225,6 +225,25 @@ export class HostPolling {
     throw new Error("This file root is not in the open project.");
   }
 
+  /**
+   * The root a chat File Explorer request names, once it is checked to be the open project's
+   * folder or one of its worktrees, in the project and database the request names.
+   */
+  async fileRoot(target: {
+    projectId: string;
+    databaseEpoch: number;
+    root: string;
+  }): Promise<string> {
+    const owner = this.ports.projects.byId(target.projectId);
+    if (target.databaseEpoch !== owner.epoch) throw new Error("The file context database changed");
+    return this.ports.projects.run(owner, async () => {
+      this.ports.projects.assertCurrent(owner);
+      const project = this.ports.requireWorkspace().dir;
+      await this.validateFileRoot({ project, root: target.root } as FileContext);
+      return target.root;
+    });
+  }
+
   async setFileContext(value: FileContext | null): Promise<void> {
     const context = parseFileContext(value);
     if (context && context.projectId === undefined)

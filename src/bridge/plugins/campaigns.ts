@@ -11,6 +11,12 @@ import {
   campaignTaskSchema,
   parseValue,
 } from "../../contracts/index.js";
+import {
+  openWithAppsSchema,
+  openWithChoiceSchema,
+  openWithOutcomeSchema,
+  openWithPathsSchema,
+} from "../open-with.js";
 import { type PluginMethod, pluginMethod } from "./method.js";
 import { pluginProjectFields } from "./project.js";
 
@@ -70,6 +76,12 @@ const saveTaskSchema = z
     (value) => value.taskId !== undefined || value.changes.title !== undefined,
     "Give the task a title",
   );
+const openWithAppsRequestSchema = z.strictObject({ ...one, paths: openWithPathsSchema });
+const openWithRequestSchema = z.strictObject({
+  ...one,
+  paths: openWithPathsSchema,
+  choice: openWithChoiceSchema,
+});
 const answerSchema = z.strictObject({
   ...one,
   questionId: id,
@@ -91,6 +103,8 @@ export type ReadCampaignFile = z.infer<typeof readFileSchema>;
 export type WriteCampaignFile = z.infer<typeof writeFileSchema>;
 export type SaveCampaignTask = z.infer<typeof saveTaskSchema>;
 export type AnswerCampaign = z.infer<typeof answerSchema>;
+export type CampaignOpenWithAppsRequest = z.infer<typeof openWithAppsRequestSchema>;
+export type CampaignOpenWithRequest = z.infer<typeof openWithRequestSchema>;
 
 const method = <S extends z.ZodType, R extends z.ZodType>(
   request: S,
@@ -107,6 +121,10 @@ export const CAMPAIGNS_METHODS = {
   archive: method(archiveSchema, campaignSummarySchema),
   files: method(filesSchema, z.array(campaignFileEntrySchema)),
   readFile: method(readFileSchema, campaignFileSchema),
+  /** The apps that can open every named workspace item. */
+  openWithApps: method(openWithAppsRequestSchema, openWithAppsSchema),
+  /** Opens workspace items in an app, or each in its default app. */
+  openWith: method(openWithRequestSchema, openWithOutcomeSchema),
   writeFile: method(writeFileSchema, campaignFileSchema),
   saveTask: method(saveTaskSchema, campaignTaskSchema),
   /** Records the answer, and gives the message the browser sends to the Work Owner. */

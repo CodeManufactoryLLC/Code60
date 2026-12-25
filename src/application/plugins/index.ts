@@ -58,6 +58,8 @@ function campaignsHandlers(host: HostCampaigns): Handlers<"campaigns"> {
     archive: (input) => host.archive(input),
     files: (input) => host.files(input),
     readFile: (input) => host.readFile(input),
+    openWithApps: (input) => host.openWithApps(input),
+    openWith: (input) => host.openWithItems(input),
     writeFile: (input) => host.writeFile(input),
     saveTask: (input) => host.saveTask(input),
     answer: (input) => host.answer(input),

@@ -117,6 +117,7 @@ import {
 } from "./mcp-runtime.js";
 import { MemoryService } from "./memory-service.js";
 import { ModelDefaults } from "./model-defaults.js";
+import { OpenWithService } from "./open-with.js";
 import { ownerDirectory } from "./owner-migration.js";
 import { HostPlugins, type PluginProjectIdentity } from "./plugins/index.js";
 import type { DesktopPreferences } from "./preferences.js";
@@ -297,6 +298,8 @@ export class ApplicationHost {
   readonly plugins: HostPlugins;
   /** Repeated external reads and file contexts. */
   readonly polling: HostPolling;
+  /** Open and Open with for the items of file trees. */
+  readonly openWith = new OpenWithService();
   /** Project worker runs, batches, diffs and human run actions. */
   readonly runs: HostRuns;
   /** Project chat sessions and their human actions. */
@@ -777,6 +780,7 @@ export class ApplicationHost {
       confirm: (id, message) => this.dialogs.confirm(id, message),
       now: () => this.deps.clock.now().toISOString(),
       changed: () => this.changed(),
+      openWith: this.openWith,
     });
     this.relay.attachCampaigns({
       campaigns: () => this.plugins.campaigns,

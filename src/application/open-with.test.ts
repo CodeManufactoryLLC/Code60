@@ -1,0 +1,202 @@
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createFakeHost, type FakeHostOptions } from "../platform/index.js";
+import { commonApps, OpenWithService, treeRoot } from "./open-with.js";
+
+const app = (id: string, name = id) => ({ id, name });
+const zed = app("/Zed.app", "Zed");
+const edit = app("/TextEdit.app", "TextEdit");
+const finder = app("/Finder.app", "Finder");
+
+let root: string;
+let outside: string;
+beforeEach(async () => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "code60-open-with-")));
+  root = join(base, "project");
+  outside = join(base, "outside");
+  await mkdir(join(root, "notes"), { recursive: true });
+  await mkdir(outside);
+  await writeFile(join(root, "a.txt"), "a");
+  await writeFile(join(root, "notes", "b.md"), "b");
+  await writeFile(join(outside, "secret.txt"), "s");
+});
+afterEach(async () => {
+  await rm(join(root, ".."), { recursive: true, force: true });
+});
+
+function service(options: FakeHostOptions = {}) {
+  const host = createFakeHost({ os: "darwin", ...options });
+  return { host, open: new OpenWithService(() => host) };
+}
+
+describe("commonApps", () => {
+  it("lists only the apps every item shares, in the first item's order", () => {
+    expect(
+      commonApps([
+        { apps: [edit, zed, finder], defaultApp: edit.id },
+        { apps: [finder, zed], defaultApp: zed.id },
+      ]),
+    ).toEqual({ apps: [zed, finder], defaultApp: null });
+  });
+
+  it("puts a default all items share first", () => {
+    expect(
+      commonApps([
+        { apps: [edit, zed], defaultApp: zed.id },
+        { apps: [zed, edit], defaultApp: zed.id },
+      ]),
+    ).toEqual({ apps: [zed, edit], defaultApp: zed.id });
+    expect(commonApps([])).toEqual({ apps: [], defaultApp: null });
+    // A default no item lists is never offered.
+    expect(commonApps([{ apps: [edit], defaultApp: zed.id }])).toEqual({
+      apps: [edit],
+      defaultApp: null,
+    });
+  });
+});
+
+describe("OpenWithService", () => {
+  it("lists the apps for items inside the root", async () => {
+    const a = join(root, "a.txt");
+    const b = join(root, "notes", "b.md");
+    const { open } = service({
+      apps: {
+        [a]: { apps: [edit, zed], defaultApp: edit.id },
+        [b]: { apps: [zed, edit], defaultApp: edit.id },
+      },
+    });
+    expect(await open.apps(root, ["a.txt", "notes/b.md"])).toEqual({
+      apps: [edit, zed],
+      defaultApp: edit.id,
+    });
+    await expect(open.apps(root, ["gone.txt"])).rejects.toThrow("“gone.txt” was moved or deleted.");
+  });
+
+  it("never reaches outside the root, through a link or a parent", async () => {
+    await symlink(outside, join(root, "escape"));
+    await symlink(join(outside, "secret.txt"), join(root, "secret.txt"));
+    const { host, open } = service();
+    await expect(open.apps(root, ["escape/secret.txt"])).rejects.toThrow("Symbolic links");
+    await expect(open.open(root, ["secret.txt"], { kind: "default" })).rejects.toThrow(
+      "Symbolic links",
+    );
+    await expect(open.open(root, ["../outside/secret.txt"], { kind: "default" })).rejects.toThrow();
+    await expect(open.open(root, ["/etc/passwd"], { kind: "default" })).rejects.toThrow();
+    expect(host.opened).toEqual([]);
+  });
+
+  it("refuses a root that is a link", async () => {
+    const link = join(root, "..", "linked");
+    await symlink(root, link);
+    await expect(treeRoot(link)).rejects.toThrow("symbolic link");
+    expect(await treeRoot(root)).toBe(root);
+  });
+
+  it("opens each item in its default app and reports each failure once", async () => {
+    const a = join(root, "a.txt");
+    const { host, open } = service({ openFailures: { [join(root, "notes")]: "no app" } });
+    expect(await open.open(root, ["gone", "a.txt", "notes"], { kind: "default" })).toEqual({
+      cancelled: false,
+      app: null,
+      failures: [
+        { path: "gone", reason: "missing" },
+        { path: "notes", reason: "failed" },
+      ],
+    });
+    expect(host.opened).toEqual([{ path: a, app: null }]);
+  });
+
+  it("opens in an offered app, never one the system did not offer", async () => {
+    const a = join(root, "a.txt");
+    const b = join(root, "notes", "b.md");
+    const { host, open } = service({
+      apps: {
+        [a]: { apps: [edit, zed], defaultApp: edit.id },
+        [b]: { apps: [zed], defaultApp: zed.id },
+      },
+      openFailures: { [b]: "Zed crashed" },
+    });
+    expect(await open.open(root, ["a.txt", "notes/b.md"], { kind: "app", id: zed.id })).toEqual({
+      cancelled: false,
+      app: "Zed",
+      failures: [{ path: "notes/b.md", reason: "failed" }],
+    });
+    expect(host.opened).toEqual([{ path: a, app: zed.id }]);
+    await expect(
+      open.open(root, ["a.txt", "notes/b.md"], { kind: "app", id: edit.id }),
+    ).rejects.toThrow("can no longer open");
+    await expect(open.open(root, ["a.txt"], { kind: "app", id: "/bin/sh" })).rejects.toThrow(
+      "can no longer open",
+    );
+    expect(await open.open(root, ["gone"], { kind: "app", id: zed.id })).toEqual({
+      cancelled: false,
+      app: null,
+      failures: [{ path: "gone", reason: "missing" }],
+    });
+  });
+
+  it("opens every item in the app the person picked, or nothing when they cancel", async () => {
+    const a = join(root, "a.txt");
+    const picked = service({ otherApp: { kind: "app", app: zed } });
+    expect(await picked.open.open(root, ["a.txt", "notes"], { kind: "other" })).toEqual({
+      cancelled: false,
+      app: "Zed",
+      failures: [],
+    });
+    expect(picked.host.opened).toEqual([
+      { path: a, app: zed.id },
+      { path: join(root, "notes"), app: zed.id },
+    ]);
+    const cancelled = service();
+    expect(await cancelled.open.open(root, ["a.txt"], { kind: "other" })).toEqual({
+      cancelled: true,
+      app: null,
+      failures: [],
+    });
+    expect(cancelled.host.opened).toEqual([]);
+  });
+
+  it("asks again for each item where the system's dialog opens it (Windows)", async () => {
+    const host = createFakeHost({ os: "win32" });
+    const asked: string[] = [];
+    const openWith = host.openWith;
+    if (!openWith) throw new Error("expected Open with");
+    const open = new OpenWithService(() => ({
+      ...host,
+      openWith: {
+        ...openWith,
+        other: async (path) => {
+          asked.push(path);
+          if (asked.length === 2) throw new Error("failed");
+          return { kind: "opened" };
+        },
+      },
+    }));
+    expect(await open.open(root, ["a.txt", "notes/b.md", "notes"], { kind: "other" })).toEqual({
+      cancelled: false,
+      app: null,
+      failures: [{ path: "notes/b.md", reason: "failed" }],
+    });
+    expect(asked).toHaveLength(3);
+    const failing = new OpenWithService(() => ({
+      ...host,
+      openWith: { ...openWith, other: () => Promise.reject(new Error("no")) },
+    }));
+    expect(await failing.open(root, ["a.txt"], { kind: "other" })).toEqual({
+      cancelled: false,
+      app: null,
+      failures: [{ path: "a.txt", reason: "failed" }],
+    });
+  });
+
+  it("offers only Open on Linux", async () => {
+    const host = createFakeHost({ os: "linux" });
+    const open = new OpenWithService(() => host);
+    await expect(open.apps(root, ["a.txt"])).rejects.toThrow("not available");
+    await expect(open.open(root, ["a.txt"], { kind: "other" })).rejects.toThrow("not available");
+    expect(await open.open(root, ["a.txt"], { kind: "default" })).toMatchObject({ failures: [] });
+    expect(host.opened).toEqual([{ path: join(root, "a.txt"), app: null }]);
+  });
+});

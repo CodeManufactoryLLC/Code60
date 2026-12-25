@@ -285,6 +285,10 @@ export function applicationOperations(
       controller.removeProject(path, databaseEpoch),
     "project-clear": ({ databaseEpoch }) => controller.clearProjects(databaseEpoch),
     files: (context) => controller.polling.setFileContext(context),
+    "open-with-apps": async ({ paths, ...target }) =>
+      controller.openWith.apps(await controller.polling.fileRoot(target), paths),
+    "open-with": async ({ paths, choice, ...target }) =>
+      controller.openWith.open(await controller.polling.fileRoot(target), paths, choice),
     poll: ({ keys, ...identity }) => controller.polling.poll(keys, identity),
     "poll-settings": (settings) => controller.polling.setPollSettings(settings),
     "poll-paused": (paused) => controller.polling.setPollingPaused(paused),

@@ -453,6 +453,8 @@ export function createBrowserClient(
     removeProject: (request, databaseEpoch) => call("project-remove", { request, databaseEpoch }),
     clearProjects: (databaseEpoch) => call("project-clear", { request: undefined, databaseEpoch }),
     setFileContext: (context) => call("files", context),
+    openWithApps: (request) => call("open-with-apps", request),
+    openWith: (request) => call("open-with", request),
     poll: (keys, identity) =>
       call("poll", {
         keys,

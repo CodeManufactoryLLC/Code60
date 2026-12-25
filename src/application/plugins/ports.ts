@@ -1,4 +1,10 @@
-import type { ConfirmationId, ProjectRequestIdentity } from "../../bridge/index.js";
+import type {
+  ConfirmationId,
+  OpenWithApps,
+  OpenWithChoice,
+  OpenWithOutcome,
+  ProjectRequestIdentity,
+} from "../../bridge/index.js";
 import type { PluginStore } from "./store.js";
 
 /** How a plugin request names a project: by its stored ID or its loaded runtime's ID. */
@@ -23,4 +29,12 @@ export interface PluginHostPorts {
   now(): string;
   /** Bumps this plugin's revision and publishes a new snapshot. */
   changed(): void;
+  /**
+   * Open and Open with for items a plugin names by their paths inside `root`, a folder the
+   * plugin owns. The application checks each path is inside it. Absent where nothing can open.
+   */
+  openWith?: {
+    apps(root: string, paths: readonly string[]): Promise<OpenWithApps>;
+    open(root: string, paths: readonly string[], choice: OpenWithChoice): Promise<OpenWithOutcome>;
+  };
 }

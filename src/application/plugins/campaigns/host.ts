@@ -18,6 +18,8 @@ import {
   type CampaignFileEntry,
   type CampaignFilesRequest,
   type CampaignLimits,
+  type CampaignOpenWithAppsRequest,
+  type CampaignOpenWithRequest,
   type CampaignPull,
   type CampaignSummary,
   type CampaignTask,
@@ -29,6 +31,8 @@ import {
   formatAddress,
   type GithubWrite,
   type LimitCampaign,
+  type OpenWithApps,
+  type OpenWithOutcome,
   parseCampaignToolArgs,
   parseValue,
   type ReadCampaignFile,
@@ -602,6 +606,22 @@ export class HostCampaigns {
 
   files(request: CampaignFilesRequest): CampaignFileEntry[] {
     return this.entries(this.root(this.read(request)), request.path);
+  }
+
+  private opener() {
+    const opener = this.ports.openWith;
+    if (!opener) throw new Error("Open with is not available on this computer.");
+    return opener;
+  }
+
+  /** The apps that can open every named item of the campaign's workspace. */
+  openWithApps(request: CampaignOpenWithAppsRequest): Promise<OpenWithApps> {
+    return this.opener().apps(this.root(this.read(request)), request.paths);
+  }
+
+  /** Opens items of the campaign's workspace in an app, or each in its default app. */
+  openWithItems(request: CampaignOpenWithRequest): Promise<OpenWithOutcome> {
+    return this.opener().open(this.root(this.read(request)), request.paths, request.choice);
   }
 
   readFile(request: ReadCampaignFile): CampaignFile {
