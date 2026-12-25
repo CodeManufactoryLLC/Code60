@@ -290,9 +290,9 @@ commands in Command Builder. Workers and CLI runs do not receive this capability
 
 ## Campaign tools
 
-The Work Owner of a campaign has five more tools. Relay, Custom Assistants, workers and
-other chats are refused. The campaign comes from the session Code60 keeps, never from the
-call.
+The Work Owner of a campaign has five more tools. Other project chats are not offered them,
+and Relay, Custom Assistants, workers and other chats are refused. The campaign comes from
+the session Code60 keeps, never from the call.
 
 | Tool | What it does |
 | --- | --- |
