@@ -82,7 +82,12 @@ describe("worktrees of every loaded project", () => {
       ["/repos/beta/wt"],
     ]);
     expect(worktreesView(state, "stored-e").filter).toBe(ALL_PROJECTS);
-    expect(worktreesView(undefined, ALL_PROJECTS)).toMatchObject({ loaded: 0, rows: [] });
+    expect(worktreesView(undefined, ALL_PROJECTS)).toMatchObject({
+      loaded: 0,
+      rows: [],
+      waiting: true,
+    });
+    expect(worktreesView(state, ALL_PROJECTS).waiting).toBeUndefined();
   });
 
   it("names the project of the reported poll's error, while that project is in view", () => {
