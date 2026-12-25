@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   defaultTextStyles,
   fontFamily,
   parseTextStyles,
   resolveText,
+  STARTUP_FONT_LIMIT_MS,
+  startupFontsLoaded,
   textStyleProperties,
 } from "./typography.js";
 
@@ -75,4 +77,30 @@ describe("readable body defaults", () => {
       expect(parseTextStyles(JSON.stringify(styles))).toEqual(styles);
     },
   );
+});
+
+describe("startup fonts", () => {
+  afterEach(() => vi.useRealTimers());
+  it("waits for the first screen's Plex faces, even when one fails", async () => {
+    const load = vi.fn((face: string) =>
+      face.startsWith("600") ? Promise.reject(new Error("missing")) : Promise.resolve([]),
+    );
+    await startupFontsLoaded({ load });
+    expect(load.mock.calls.map(([face]) => face)).toEqual([
+      '400 1em "IBM Plex Sans"',
+      '600 1em "IBM Plex Sans"',
+    ]);
+  });
+  it("goes ahead without them once the limit passes", async () => {
+    vi.useFakeTimers();
+    let settled = false;
+    const loaded = startupFontsLoaded({ load: () => new Promise(() => {}) }).then(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(STARTUP_FONT_LIMIT_MS - 1);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await loaded;
+    expect(settled).toBe(true);
+  });
 });

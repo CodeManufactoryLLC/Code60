@@ -93,6 +93,11 @@ export function sidebarAppearanceProperties(appearance: SidebarAppearance): Reco
   };
 }
 
+/** The scheme a theme shows: System follows the operating system's dark setting. */
+export function resolvedColorScheme(theme: Theme, systemDark: boolean): "light" | "dark" {
+  return theme === "dark" || (theme === "system" && systemDark) ? "dark" : "light";
+}
+
 /** The selected preference and resolved scheme have distinct, single owners. */
 export function observeColorScheme(
   theme: Theme,
@@ -101,8 +106,7 @@ export function observeColorScheme(
 ) {
   root.dataset.theme = theme;
   const update = () => {
-    const dark = theme === "dark" || (theme === "system" && system.matches);
-    root.dataset.colorScheme = dark ? "dark" : "light";
+    root.dataset.colorScheme = resolvedColorScheme(theme, system.matches);
   };
   update();
   if (theme === "system") system.addEventListener("change", update);

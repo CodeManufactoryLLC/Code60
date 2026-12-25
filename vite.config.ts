@@ -20,6 +20,18 @@ export default defineConfig(({ command }) => ({
   plugins: [
     react(),
     {
+      // The fonts are bundled with the app, so they load at once: wait for them instead of
+      // painting a fallback face first and reflowing when they arrive. font-display: block is
+      // accepted for bundled fonts only (here, @fontsource); a font fetched over the network
+      // could hide text for seconds and must keep swap.
+      name: "bundled-font-display",
+      enforce: "pre",
+      transform(code, id) {
+        if (/[\\/]@fontsource[\\/].+\.css$/.test(id))
+          return code.replaceAll(/font-display:\s*swap/g, "font-display: block");
+      },
+    },
+    {
       name: "monaco-csp-styles",
       transformIndexHtml(html) {
         if (command === "serve") {

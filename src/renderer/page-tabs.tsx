@@ -109,15 +109,20 @@ interface WindowControlsOverlay extends EventTarget {
   readonly visible: boolean;
 }
 
+function windowControlsOverlay(): WindowControlsOverlay | undefined {
+  return (navigator as Navigator & { windowControlsOverlay?: WindowControlsOverlay })
+    .windowControlsOverlay;
+}
+
 /**
  * Whether the page runs under a window-controls overlay: the desktop app hides the system title
  * bar and draws only the window controls over the header, which then stands in for the title bar.
+ * Read at once, so the first frame never shows, then drops, the header's wordmark.
  */
 function useWindowControlsOverlay(): boolean {
-  const [visible, setVisible] = useState(false);
+  const [visible, setVisible] = useState(() => windowControlsOverlay()?.visible ?? false);
   useEffect(() => {
-    const overlay = (navigator as Navigator & { windowControlsOverlay?: WindowControlsOverlay })
-      .windowControlsOverlay;
+    const overlay = windowControlsOverlay();
     if (!overlay) return;
     const update = () => setVisible(overlay.visible);
     update();

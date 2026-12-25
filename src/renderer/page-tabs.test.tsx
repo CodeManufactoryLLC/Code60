@@ -239,6 +239,13 @@ describe("database connection navigation", () => {
     expect(header).toContain('<span class="wordmark">Code60</span>');
     expect(header).not.toContain("<kbd");
   });
+
+  it("leaves the wordmark out of its first render under the desktop window controls", () => {
+    vi.stubGlobal("navigator", { windowControlsOverlay: { visible: true } });
+    const header = headerWithKeymap("mac").split("</header>")[0] ?? "";
+    expect(header).toContain("product-header--title-bar");
+    expect(header).not.toContain("wordmark");
+  });
   it("shows each background service as a dot, and a glyph only once it is down", () => {
     for (const state of ["up", "degraded", "down", "idle", "unknown"] as const) {
       const html = renderToStaticMarkup(
