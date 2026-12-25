@@ -58,7 +58,10 @@ export function SystemManagerPage({
   const [reading, setReading] = useState(false);
   const [actionError, setActionError] = useState("");
   const [tab, setTab] = useState(0);
-  const [terminals, setTerminals] = useState<TerminalSummary[]>([]);
+  // Null until the first listing arrives, so the tab never claims there are no sessions early.
+  const [terminals, setTerminals] = useState<TerminalSummary[] | null>(() =>
+    api.listTerminals ? null : [],
+  );
   const [terminalsError, setTerminalsError] = useState("");
   const [closingId, setClosingId] = useState<string | null>(null);
   const [pendingCloseTerminal, setPendingCloseTerminal] = useState<TerminalSummary | null>(null);
@@ -334,11 +337,15 @@ export function SystemManagerPage({
               <div className="system-manager-terminals-header">
                 <h2 id="system-manager-terminals-title">Active Terminals</h2>
                 <span className="system-manager-terminals-count" role="status">
-                  {terminals.length === 1 ? "1 session" : `${terminals.length} sessions`}
+                  {terminals === null
+                    ? null
+                    : terminals.length === 1
+                      ? "1 session"
+                      : `${terminals.length} sessions`}
                 </span>
               </div>
               {terminalsError && <ErrorNotice message={terminalsError} />}
-              {terminals.length === 0 ? (
+              {terminals === null ? null : terminals.length === 0 ? (
                 <p className="system-manager-terminals-empty">No active terminal sessions.</p>
               ) : (
                 <ul className="system-manager-terminal-list">
