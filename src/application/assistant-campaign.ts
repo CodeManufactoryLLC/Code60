@@ -1,10 +1,11 @@
 import {
+  type CampaignTaskOwnerRef,
   formatAddress,
   isCampaignTool,
   parseGithubWriteTool,
   renderCampaignAssistant,
 } from "../bridge/index.js";
-import { samePath } from "../platform/index.js";
+import { diagnosticMessage, samePath } from "../platform/index.js";
 import type { TargetDispatch } from "./execution-host.js";
 import { parseAssistantDispatch } from "./mcp-control.js";
 import type { ActiveCampaign, CampaignToolScope, HostCampaigns } from "./plugins/index.js";
@@ -114,5 +115,25 @@ export class AssistantCampaign {
 
   link(task: string, agent: { id: string; label?: string | undefined }): Promise<void> {
     return this.ports.campaigns().linkAgent(this.scope(), task, agent);
+  }
+
+  /** It was archived or removed: the tasks it owned have no owner now (REQ-006). */
+  ended(reason: string): Promise<number> {
+    return this.cleared({ kind: "assistant", id: this.assistantId }, reason);
+  }
+
+  /** One of its subagents ended: the tasks that subagent owned have no owner now. */
+  workerEnded(runId: string): Promise<number> {
+    return this.cleared({ kind: "worker", id: runId }, "its run ended");
+  }
+
+  private cleared(owner: CampaignTaskOwnerRef, reason: string): Promise<number> {
+    return this.ports
+      .campaigns()
+      .ownerEnded(this.id, owner, reason, this.ports.databaseEpoch())
+      .catch((error: unknown) => {
+        process.emitWarning(`Could not clear a task's owner: ${diagnosticMessage(error)}`);
+        return 0;
+      });
   }
 }

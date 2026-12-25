@@ -240,6 +240,60 @@ it("starts a subagent only for a task, on a branch of its own in the campaign's 
   await expect(tool("code60_review", { branch: "main" })).rejects.toThrow();
 });
 
+it("owns what it claims until it is archived, and its subagent until that run ends", async () => {
+  const agent = await add("Fix small bugs yourself.");
+  const chat = await open(agent.id);
+  await host.action({ type: "send", id: chat, text: "Fix the typo" });
+  await vi.waitFor(() => expect(chatOf(agent.id)?.run?.status).toBe("idle"), wait);
+  const work = { project, epoch: 1, campaignId: campaign };
+  const read = async (id: string) =>
+    (await plugins.campaigns.tool("code60_tasks", { action: "read", id }, work)) as CampaignTask;
+  const { task } = (await tool("code60_tasks", {
+    action: "create",
+    task: { title: "Fix the typo" },
+  })) as unknown as CampaignTask;
+  // Its gateway knows who it is; an argument cannot say otherwise.
+  await expect(
+    tool("code60_tasks", { action: "claim", id: task.id, owner: "work_owner" }),
+  ).rejects.toThrow();
+  const claimed = (await tool("code60_tasks", { action: "claim", id: task.id })) as {
+    task: CampaignTask["task"];
+  };
+  expect(claimed.task.owner).toMatchObject({
+    kind: "assistant",
+    id: agent.id,
+    label: "Bug Tracker",
+  });
+  const context = await tool("code60_get_context");
+  const scope = context.scope;
+  const worker = await tool("code60_dispatch_agent", {
+    ...{ scope, requestId: "typo", prompt: "Fix the typo", campaignTask: task.id },
+  });
+  await plugins.campaigns.tool(
+    "code60_tasks",
+    { action: "assign", id: task.id, owner: `worker:${worker.runId}` },
+    work,
+  );
+  expect((await read(task.id)).task.owner).toMatchObject({ kind: "worker", id: worker.runId });
+  await tool("code60_stop_agent", { scope, runId: worker.runId });
+  await vi.waitFor(async () => expect((await read(task.id)).task.owner).toBeUndefined(), wait);
+  expect((await read(task.id)).task.notes).toContain("no longer owns this task: its run ended.");
+  await expect(
+    plugins.campaigns.tool(
+      "code60_tasks",
+      { action: "assign", id: task.id, owner: `worker:${worker.runId}` },
+      work,
+    ),
+  ).rejects.toThrow("is not running, so it cannot own a task");
+  await tool("code60_tasks", { action: "claim", id: task.id });
+  await host.manage({ type: "archive", id: agent.id, revision: agent.revision });
+  const after = await read(task.id);
+  expect(after.task.owner).toBeUndefined();
+  expect(after.task.notes?.split("\n\n").at(-1)).toBe(
+    "Bug Tracker no longer owns this task: the assistant was archived.",
+  );
+});
+
 it("holds check-ins at the daily limit until it is raised, and still answers the person", async () => {
   const { id } = await add();
   const chat = await open(id);

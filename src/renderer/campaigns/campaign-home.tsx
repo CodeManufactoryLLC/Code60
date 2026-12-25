@@ -17,6 +17,7 @@ import {
   splitTasks,
   statText,
   taskBar,
+  taskOwnerText,
   taskWorking,
   workingRuns,
 } from "./campaign-model.js";
@@ -119,6 +120,7 @@ function TaskRow({
 }) {
   const { value, max, text } = taskBar(task);
   const pulse = usePulse(working, value === 0);
+  const owner = taskOwnerText(task);
   return (
     <li className="campaign-home-task" {...pulse}>
       <Button className="small" title={task.title} onClick={onOpen}>
@@ -128,7 +130,7 @@ function TaskRow({
         hideLabel
         size="small"
         label={`Progress of ${task.title}`}
-        helperText={text}
+        helperText={owner ? `${text}, owned by ${owner}` : text}
         value={value}
         max={max}
       />

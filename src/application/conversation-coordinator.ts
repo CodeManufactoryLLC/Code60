@@ -62,6 +62,11 @@ export interface Worker {
   reportedTurn: number;
   /** The tail of the reply in the current turn. */
   reply: string;
+  /**
+   * Set once its end has released the tasks it owned, so later final statuses do not repeat it.
+   * Cleared when it runs again, so the end of a resumed run releases them too.
+   */
+  ownerReleased?: boolean;
 }
 
 /** One worker turn a chat's saved task records. */
@@ -276,6 +281,8 @@ interface CoordinationDeps {
    * campaign's daily limit starts again. A person's message never waits for it.
    */
   heldUntil?(session: ChatSession): number | undefined;
+  /** A worker the chat started has ended, so whatever it owned is let go. */
+  workerEnded?(session: ChatSession, runId: string): void;
   /** Time for the stall watch and held turns; tests pass a fake one. */
   timerClock?: TimerClock;
 }
@@ -671,7 +678,11 @@ export class ConversationCoordinator {
   reinstate(id: string, worker: Worker): Worker {
     this.resuming.set(id, (this.resuming.get(id) ?? 0) + 1);
     const registered = this.registry.get(id);
-    if (registered) return registered;
+    // A resumed run that ends must release its tasks again.
+    if (registered) {
+      registered.ownerReleased = false;
+      return registered;
+    }
     this.registry.set(id, worker);
     return worker;
   }
@@ -1044,6 +1055,11 @@ export class ConversationCoordinator {
     const ended = !ACTIVE_STATUSES.has(event.status);
     const turnEnded = event.status === "idle" ? event.reason?.startsWith("turn ") === true : ended;
     const exited = ended && event.reason === "the agent exited while idle";
+    if (!ended) worker.ownerReleased = false;
+    else if (!worker.ownerReleased) {
+      worker.ownerReleased = true;
+      this.deps.workerEnded?.(session, event.runId);
+    }
     if (!(turnEnded && turn > worker.reportedTurn) && !exited) {
       // An ended worker with nothing to report may already be released.
       if (ended) this.releaseEnded();

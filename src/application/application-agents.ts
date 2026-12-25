@@ -166,6 +166,8 @@ export class ApplicationAgents {
     limitsChanged: (campaign) => {
       for (const { id } of this.members(campaign)) this.agents.get(id)?.limitsChanged();
     },
+    runLive: (campaign, runId) =>
+      this.members(campaign).some(({ id }) => this.agents.get(id)?.runLive(runId) === true),
     archived: (campaign) => {
       const closed = this.tail.then(async () => {
         const stopped = await Promise.allSettled(
@@ -577,6 +579,7 @@ export class ApplicationAgents {
           // An archived assistant runs no schedules; restoring it does not bring them back.
           if (request.type === "archive") {
             await this.scheduleHub?.endAll({ kind: "assistant", id: request.id });
+            await this.campaignOf(request.id)?.ended("the assistant was archived");
             // Its waiting mail is passed along its chain instead of being left behind.
             this.mailHooks?.closed?.(`assistant:${request.id}`);
           }

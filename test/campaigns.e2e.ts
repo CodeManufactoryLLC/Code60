@@ -728,6 +728,11 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     ).trim();
     const steps = (done: number, total: number) =>
       Array.from({ length: total }, (_, at) => ({ text: `Step ${at + 1}`, done: at < done }));
+    // Two are owned: one by the Work Owner, one by a subagent it named.
+    const owners = {
+      columns: { kind: "work_owner" },
+      dates: { kind: "worker", id: "claude-dates-1", label: "Date writer" },
+    } as Record<string, unknown>;
     for (const [id, title, done, total] of [
       ["columns", "Agree on the columns", 3, 4],
       ["dates", "Write dates as ISO 8601 in every exported row of the file", 1, 5],
@@ -736,7 +741,10 @@ test("browser: a merge past the person's limit waits for them, and happens once"
       await mkdir(join(tasks, id));
       await writeFile(
         join(tasks, id, "task.json"),
-        JSON.stringify({ format: 1, id, title, status: "open", steps: steps(done, total) }),
+        JSON.stringify({
+          ...{ format: 1, id, title, status: "open", steps: steps(done, total) },
+          ...(owners[id] ? { owner: owners[id] } : {}),
+        }),
       );
     }
     // Its name on the card shows Home.
@@ -775,6 +783,27 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await expect(record).toHaveCount(0);
     await section.locator(".campaign-card-title").click();
     await expect(home).toBeVisible();
+    await expect(home).toContainText("3 of 4 steps done, owned by Work Owner");
+    await expect(home).toContainText("1 of 5 steps done, owned by Date writer");
+    // The card's Tasks tab names each owner on the task's one heading line.
+    await openTab(section, "Tasks");
+    const owned = section.getByRole("button", {
+      name: /^Agree on the columns, owned by Work Owner/,
+    });
+    const free = section.getByRole("button", { name: /^Collect open questions/ });
+    await expect(owned).toBeVisible();
+    await expect(
+      section.getByRole("button", { name: /^Write dates .*, owned by Date writer/ }),
+    ).toBeVisible();
+    const heading = async (box: Locator) =>
+      (await box.locator(".campaign-box-heading").boundingBox())?.height;
+    expect(await heading(owned)).toBe(await heading(free));
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      await shot(`11b-task-owners-${colorScheme}`);
+    }
+    await page.emulateMedia({ colorScheme: "dark" });
     const stats = home.getByRole("region", { name: "Stats", exact: true });
     await expect(stats).toContainText("PRs/day1.0");
     await expect(stats).toContainText("PRs/hour0.04");

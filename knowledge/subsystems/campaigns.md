@@ -5,7 +5,7 @@ domain: subsystems
 kind: subsystem
 status: active
 summary: What a campaign holds, what its Work Owner and subagents do, how the person agrees, sets limits and comes back, how the change review works, and how Relay reaches a Work Owner.
-updated: 2026-12-23
+updated: 2026-12-24
 code_refs:
   - src/application/plugins/campaigns/host.ts
   - src/application/plugins/campaigns/files.ts
@@ -46,6 +46,7 @@ A campaign is a lasting body of work in one project. One agent, its Work Owner, 
 - It starts with `campaign.md`, `prompts/`, `inbox/`, `inbox/handled/` and `tasks/`. A new file in `inbox/` wakes the Work Owner. Other changes are named at its next turn ([Waking a Work Owner](campaign-waking.md), `KB-SUB-006`).
 - Each task is one file, `tasks/<id>/task.json`, with a title, a status, notes and up to 100 steps. Code60 reads the files each time, so there is no index. An unreadable task is named and hides no other.
 - The person and the Work Owner can both change tasks and files. A change that names an older version is refused. Fields Code60 does not know are kept.
+- A task can have one owner. A claim makes the caller, as Code60 knows it, the owner and leaves the status alone; while another agent owns it the claim is refused with that owner named. The owner releases it, the Work Owner can reassign it with a note, and it is cleared when the task is finished or its chat or subagent ends. A subagent resumed after its run ended must claim its task again.
 - The record of campaigns, limits, questions, actions and pull requests is in the database.
 - `prompts/` holds what Code60 tells the campaign's agents: `WORK-OWNER-RULES.md`, `ASSISTANT-RULES.md`, `CATCH-ME-UP-BRIEF-RULES.md`, `UPDATE-HANDLING-RULES.md` and `REVIEWER-RULES.md`. A new campaign gets the built-in text of each. Code60 reads a file each time it uses it. The built-in text is used while a file is missing or empty.
 - Each prompt keeps a rule or two that Code60 adds when the file lacks them, such as that only the person approves. Headings and the data Code60 sends stay as they are.

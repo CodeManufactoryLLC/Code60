@@ -355,6 +355,37 @@ describe("a campaign's card", () => {
     expect(tab).toContain("Finished (1)");
   });
 
+  it("names each task's owner on its heading line, and nothing for an unowned one", () => {
+    const bugs = { kind: "assistant", id: "bugs-1", label: "Bug Tracker" } as const;
+    const [view] = campaignViews(
+      [
+        summary("one", {
+          tasks: [
+            task("mine", { owner: { kind: "work_owner" } }),
+            task("theirs", { owner: bugs, steps: [{ text: "Read" }] }),
+            task("run", { owner: { kind: "worker", id: "claude-7" } }),
+            task("free"),
+          ],
+        }),
+      ],
+      [],
+      [],
+    );
+    const tab = cardTab(view as CampaignView, "tasks");
+    expect(tab.match(/class="campaign-row-owner"/g)).toHaveLength(3);
+    expect(tab).toContain('title="Owner: Work Owner">Work Owner</span>');
+    expect(tab).toContain('title="Owner: Bug Tracker">Bug Tracker</span>');
+    expect(tab).toContain(">Subagent claude-7</span>");
+    expect(tab).toContain(
+      'aria-label="theirs, owned by Bug Tracker, 0 of 1 steps done, next: Read"',
+    );
+    expect(tab).toContain('aria-label="free"');
+    // The owner sits inside the heading, beside the title, so a claim adds no line.
+    expect(tab).toMatch(
+      /campaign-box-heading"><span class="campaign-row-name">mine<\/span><span class="campaign-row-owner"/,
+    );
+  });
+
   it("shows checks passed of all, and says in words what a bar cannot", () => {
     const pull = (number: number, change: object) => ({
       repository: "acme/shop",
@@ -485,6 +516,26 @@ describe("a task's editor", () => {
     });
   });
 
+  it("shows a saved task's owner, and says when no agent owns it", () => {
+    const view = (saved: CampaignTask | undefined) =>
+      renderToStaticMarkup(
+        <TaskView
+          saved={saved}
+          agents={[]}
+          kept={{ get: () => undefined, set: noop }}
+          onSave={vi.fn()}
+          onAgent={noop}
+          onFile={noop}
+          onPull={noop}
+        />,
+      );
+    expect(view(task("t", { owner: { kind: "assistant", id: "a-1", label: "Docs" } }))).toContain(
+      "<dt>Owner</dt><dd>Docs</dd>",
+    );
+    expect(view(task("t"))).toContain("<dt>Owner</dt><dd>No agent</dd>");
+    expect(view(undefined)).not.toContain("<dt>Owner</dt>");
+  });
+
   it("opens a linked agent only while it exists", () => {
     const linked = task("t", { agents: [{ id: "gone", label: "Old writer" }] });
     const html = renderToStaticMarkup(
@@ -574,6 +625,18 @@ describe("Campaign Home", () => {
     expect(html).toMatch(/aria-valuemax="3"/);
     expect(html).toContain("Progress of Write rows");
     expect(html).toContain("1 of 3 steps done");
+  });
+
+  it("names a task's owner beside its progress", () => {
+    const steps = [{ text: "Read", done: true }, { text: "Write" }];
+    const html = home({
+      tasks: [
+        task("Write rows", { steps, owner: { kind: "work_owner" } }),
+        task("Free", { steps }),
+      ],
+    });
+    expect(html).toContain("1 of 2 steps done, owned by Work Owner");
+    expect(html.match(/owned by/g)).toHaveLength(1);
   });
 
   it("shows open tasks first and cuts a long list off until Show All", () => {

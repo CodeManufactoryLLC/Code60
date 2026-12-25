@@ -17,7 +17,7 @@ import { Textarea } from "../carbon/textarea.js";
 import { ChatMarkdown } from "../chat-markdown.js";
 import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
-import { type AgentView, fileName, pullStatus } from "./campaign-model.js";
+import { type AgentView, fileName, pullStatus, taskOwnerText } from "./campaign-model.js";
 
 const STATUS: Record<CampaignTaskStatus, string> = {
   open: "Open",
@@ -179,6 +179,15 @@ export function TaskView({
             </option>
           ))}
         </Select>
+        {/* Always shown, so a claim arriving while the person reads moves nothing. */}
+        {base && (
+          <dl className="campaign-facts">
+            <div>
+              <dt>Owner</dt>
+              <dd>{(saved && taskOwnerText(saved.task)) ?? "No agent"}</dd>
+            </div>
+          </dl>
+        )}
         <fieldset className="campaign-task-steps">
           <legend>Steps</legend>
           {draft.steps.map((entry, index) => (

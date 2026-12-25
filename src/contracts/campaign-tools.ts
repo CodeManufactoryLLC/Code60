@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { CAMPAIGN_LIMITS, campaignTaskChangesSchema, campaignTaskId } from "./plugins/campaigns.js";
+import {
+  CAMPAIGN_LIMITS,
+  campaignTaskChangesSchema,
+  campaignTaskId,
+  taskOwnerAddressSchema,
+} from "./plugins/campaigns.js";
 
 // Keep code generation disabled when this module is imported directly.
 z.config({ jitless: true });
@@ -34,8 +39,20 @@ const commitMessage = z.string().trim().min(1).max(2_000);
 
 const schemas = {
   code60_tasks: z.discriminatedUnion("action", [
-    z.strictObject({ action: z.literal("list") }),
+    z.strictObject({
+      action: z.literal("list"),
+      /** Only the tasks of this owner: `me`, `none`, or an owner's address. */
+      owner: z.union([z.enum(["me", "none"]), taskOwnerAddressSchema]).optional(),
+    }),
     z.strictObject({ action: z.literal("read"), id: campaignTaskId }),
+    // The caller is always the agent Code60 knows is calling, so neither names an owner.
+    z.strictObject({ action: z.literal("claim"), id: campaignTaskId }),
+    z.strictObject({ action: z.literal("release"), id: campaignTaskId }),
+    z.strictObject({
+      action: z.literal("assign"),
+      id: campaignTaskId,
+      owner: z.union([z.literal("none"), taskOwnerAddressSchema]),
+    }),
     z.strictObject({
       action: z.literal("create"),
       task: campaignTaskChangesSchema.required({ title: true }),
@@ -198,10 +215,21 @@ export const MCP_CAMPAIGN_TOOL_DEFINITIONS = [
   definition(
     "code60_tasks",
     "Campaign tasks",
-    "Only for a campaign's Work Owner and its assistants. List, read, create or update this campaign's tasks, mark steps of one done, or append a note to one. The person sees each task with one box per step, filled when the step is done, and judges progress by those boxes. So keep steps short, and mark a step in the same turn it finishes: mark needs only the task's id and the steps' numbers, with no read first. Choose the steps yourself and change them whenever the work changes. update needs expected, the digest from your last read, and is refused when someone changed the task since. Then read it again and apply your change to that version.",
+    "Only for a campaign's Work Owner and its assistants. List, read, create or update this campaign's tasks, mark steps of one done, or append a note to one. The person sees each task with one box per step, filled when the step is done, and judges progress by those boxes. So keep steps short, and mark a step in the same turn it finishes: mark needs only the task's id and the steps' numbers, with no read first. Choose the steps yourself and change them whenever the work changes. update needs expected, the digest from your last read, and is refused when someone changed the task since. Then read it again and apply your change to that version. A task has at most one owner, the agent responsible for it, which the person sees. claim makes you its owner without changing its status (a claim is a change too, so an update with a digest read before it is refused and must read again), and is refused with the current owner when another agent owns it; release gives it up. Being done or cancelled clears the owner, and so does the owner's chat or subagent ending. A subagent resumed after its run ended must claim its task again. update and mark by an agent that does not own the task still work, and say who owns it. The Work Owner can assign any task to work_owner, assistant:<id>, worker:<run id> or none, and Code60 notes the change on the task.",
     properties({
-      action: { type: "string", enum: ["list", "read", "create", "update", "mark", "note"] },
-      id: { type: "string", description: "Task id, for read, update, mark and note." },
+      action: {
+        type: "string",
+        enum: ["list", "read", "create", "update", "mark", "note", "claim", "release", "assign"],
+      },
+      id: {
+        type: "string",
+        description: "Task id, for read, update, mark, note, claim, release and assign.",
+      },
+      owner: {
+        type: "string",
+        description:
+          "For list: only tasks owned by me, by none, or by work_owner, assistant:<id> or worker:<run id>. For assign: the new owner in that form, or none.",
+      },
       expected: { type: "string", description: "Digest from the last read, for update." },
       task: { ...taskFields, required: ["title"], description: "The new task, for create." },
       changes: { ...taskFields, description: "Only the fields that change, for update." },
