@@ -24,6 +24,12 @@ vi.mock("./use-document-visible.js", () => ({ useDocumentVisible: () => hooks.do
 const { WebServerPage } = await import("./web-server.js");
 const { ContainerPreviewPage } = await import("./container-preview.js");
 
+/** The state setter that was handed a value matching `match`, whatever its place in the page. */
+const setterGiven = (match: (value: unknown) => boolean) =>
+  hooks.setters.find((setter) => setter.mock.calls.some(([value]) => match(value)));
+const has = (key: string) => (value: unknown) =>
+  typeof value === "object" && value !== null && key in value;
+
 let cleanups: (() => void)[] = [];
 function run() {
   for (const effect of hooks.effects) {
@@ -66,8 +72,10 @@ it("Remote Access parks its poll while the window is hidden and starts again whe
   await vi.advanceTimersByTimeAsync(1_000);
   expect(webServerStatus).toHaveBeenCalledTimes(2);
   // The same status and devices again set nothing new.
-  expect(hooks.setters[0]).toHaveBeenCalledOnce();
-  expect(hooks.setters[2]).toHaveBeenCalledOnce();
+  const statusSetter = setterGiven(has("canManage"));
+  const devicesSetter = setterGiven(has("devices"));
+  expect(statusSetter).toHaveBeenCalledOnce();
+  expect(devicesSetter).toHaveBeenCalledOnce();
   setHidden(true);
   await vi.advanceTimersByTimeAsync(10_000);
   expect(webServerStatus).toHaveBeenCalledTimes(2);
@@ -93,7 +101,10 @@ it("Container Preview polls only while the window is shown, and keeps a same rea
   run();
   await vi.advanceTimersByTimeAsync(0);
   expect(previewPorts).toHaveBeenCalledOnce();
-  const update = hooks.setters[0]?.mock.calls[0]?.[0] as (previous: unknown) => unknown;
+  // The page's state takes an update that keeps a same reading.
+  const update = setterGiven((value) => typeof value === "function")?.mock.calls[0]?.[0] as (
+    previous: unknown,
+  ) => unknown;
   const same = { kind: "ready", ports: [] };
   expect(update(same)).toBe(same);
   expect(update({ kind: "loading" })).toEqual(same);
