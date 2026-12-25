@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, type Route, test } from "@playwright/test";
 import {
   openChat,
   openSettings,
@@ -396,10 +396,23 @@ test("disabling composer, chat link, tree row and search controls moves and dims
     const held = new Promise<void>((resolve) => {
       answer = resolve;
     });
-    await page.route("**/api/operation", async (route) => {
-      if (route.request().postDataJSON().operation === "project-search") await held;
-      await route.continue();
-    });
+    // Holds only a JSON project-search request. Any other request on the route, including one
+    // with no body or a body that is not JSON, passes straight through.
+    const holdSearch = async (route: Route) => {
+      let operation: unknown;
+      try {
+        if (route.request().method() === "POST")
+          operation = route.request().postDataJSON()?.operation;
+      } catch {
+        operation = undefined;
+      }
+      try {
+        if (operation === "project-search") await held;
+      } finally {
+        await route.continue();
+      }
+    };
+    await page.route("**/api/operation", holdSearch);
     const query = panel.getByRole("searchbox", { name: "Query", exact: true });
     await query.fill("cedar");
     await query.press("Enter");
@@ -417,6 +430,39 @@ test("disabling composer, chat link, tree row and search controls moves and dims
     }
     answer?.();
     await expect(scopes.first()).toBeEnabled();
+    await page.unroute("**/api/operation", holdSearch);
+
+    // A legacy native button reserves its own border width, so disabling it keeps a visible,
+    // solid border and its box, even though the shared rule sets no border style.
+    const legacy = await page.evaluateHandle(() => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Legacy action";
+      button.dataset.gh1082 = "legacy";
+      const app = document.querySelector(".app");
+      if (!app) throw new Error("The app root is missing");
+      app.append(button);
+      return button;
+    });
+    const legacyButton = page.locator('.app > button[data-gh1082="legacy"]');
+    const border = () =>
+      legacyButton.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { style: style.borderTopStyle, width: style.borderTopWidth };
+      });
+    const enabledBorder = await border();
+    const [enabledLook] = await looks(legacyButton);
+    expect(enabledBorder.style).toBe("solid");
+    expect(parseFloat(enabledBorder.width)).toBeGreaterThan(0);
+    await legacyButton.evaluate((element) => {
+      (element as HTMLButtonElement).disabled = true;
+    });
+    await expect(legacyButton).toBeDisabled();
+    expect(await border()).toEqual(enabledBorder);
+    const [disabledLook] = await looks(legacyButton);
+    expect(disabledLook?.size).toBe(enabledLook?.size);
+    expect(disabledLook?.opacity).toBe("0.6");
+    await legacy.evaluate((element) => element.remove());
   } finally {
     await fixture.close();
   }
