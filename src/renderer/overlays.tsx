@@ -44,12 +44,15 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
     ? ((index % enabled.length) + enabled.length) % enabled.length
     : -1;
   const active = activeIndex >= 0 ? enabled[activeIndex]?.command : undefined;
+  // Keyed by id: the app rebuilds its command objects on every render, and following the object
+  // would pull a scrolled list back to the highlighted row each time.
+  const activeId = active?.id;
   useEffect(() => {
-    if (active)
+    if (activeId)
       list.current
-        ?.querySelector(`[id="${CSS.escape(`${id}-${active.id}`)}"]`)
+        ?.querySelector(`[id="${CSS.escape(`${id}-${activeId}`)}"]`)
         ?.scrollIntoView({ block: "nearest" });
-  }, [active, id]);
+  }, [activeId, id]);
   const choose = (command: Command) => {
     if (command.disabled) return;
     onClose();
