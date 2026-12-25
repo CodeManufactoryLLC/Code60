@@ -20,6 +20,9 @@ import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 import { SharingNotice } from "./sharing-notice.js";
 
+/** How long the dialog waits for the install scan before it opens without it. */
+export const SETUP_OPEN_WAIT_MS = 3_000;
+
 export function AgentSetupWizard({
   windowControls,
   snapshot,
@@ -46,6 +49,8 @@ export function AgentSetupWizard({
   const saveInFlight = useRef(false);
   const autoSaveSession = useRef<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const shown = useRef(false);
+  const [waited, setWaited] = useState(false);
   const [error, setError] = useState("");
   const [loginStarting, setLoginStarting] = useState(false);
   const [loginAttempt, setLoginAttempt] = useState<ProviderSetupIdentity | null>(null);
@@ -312,6 +317,23 @@ export function AgentSetupWizard({
     saveInFlight.current = false;
     setSaving(false);
   }
+  // The choice list leaves out connected providers and groups the rest by the install scan, so the
+  // dialog first opens once the session and scan are in: a list that regrouped would move every
+  // tile and the focus. A stalled scan opens it anyway after a bound.
+  const holding =
+    !shown.current &&
+    !waited &&
+    !reauth &&
+    !connected &&
+    !error &&
+    (!session || session.scanning === true);
+  useEffect(() => {
+    if (!holding) return;
+    const timer = setTimeout(() => setWaited(true), SETUP_OPEN_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [holding]);
+  if (holding) return null;
+  shown.current = true;
   return (
     <Modal
       footer={

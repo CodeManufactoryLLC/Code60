@@ -272,6 +272,8 @@ export class AgentSetup {
       error: null,
       primary: mode === "primary" ? null : (this.record?.primary ?? null),
       verified: Object.keys(this.commands).filter((id) => id !== reauth),
+      // The choice list groups providers by the scan, so the dialog waits for it to lay them out.
+      ...(reauth === null && this.deps.scan ? { scanning: true } : {}),
     };
     this.session = session;
     if (reauth !== null) this.requireSignIn(session);
@@ -311,6 +313,7 @@ export class AgentSetup {
     ).then((entries) => {
       if (abort.signal.aborted || this.session?.id !== sessionId) return;
       this.detectedProviders = Object.fromEntries(entries);
+      delete this.session.scanning;
       this.deps.changed();
     });
   }

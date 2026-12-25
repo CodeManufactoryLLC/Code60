@@ -30,6 +30,22 @@ function fixture() {
 }
 
 describe("agent setup transaction", () => {
+  it("marks a session while its install scan runs, and none when there is no scan", async () => {
+    const { setup, deps } = fixture();
+    const scans: ((installed: boolean) => void)[] = [];
+    deps.scan = vi.fn(() => new Promise<boolean>((resolve) => scans.push(resolve)));
+    setup.begin({ mode: "primary" });
+    // The dialog lays out its choice list from the scan, so it waits while this is set.
+    expect(setup.snapshot().session?.scanning).toBe(true);
+    expect(setup.snapshot().providers.some((provider) => "installed" in provider)).toBe(false);
+    for (const scan of scans) scan(true);
+    await vi.waitFor(() => expect(setup.snapshot().session).not.toHaveProperty("scanning"));
+    expect(setup.snapshot().providers.every((provider) => "installed" in provider)).toBe(true);
+    await setup.abandon({ sessionId: setup.snapshot().session?.id ?? "" });
+    delete deps.scan;
+    setup.begin({ mode: "primary" });
+    expect(setup.snapshot().session).not.toHaveProperty("scanning");
+  });
   it("preserves unaffected verified memberships when recovering a changed primary command", async () => {
     const { setup, commands, identity, attempt } = fixture();
     setup.begin({ mode: "primary" });
