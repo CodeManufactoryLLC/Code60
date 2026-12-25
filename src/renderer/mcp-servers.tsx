@@ -99,6 +99,10 @@ export function McpServersPage({
   editing.current = editor?.key;
   const ownerContext = useRef(contextKey);
   ownerContext.current = contextKey;
+  // The page outlives a scope change, so a refresh started for an earlier scope (by a save that
+  // was still running) must neither cancel nor replace the current scope's read.
+  const currentScope = useRef(scope);
+  currentScope.current = scope;
   const generation = useRef(0);
   const previewGeneration = useRef(0);
   const pending = useRef(false);
@@ -125,7 +129,7 @@ export function McpServersPage({
     return request.current.id;
   };
   const refresh = useCallback(async () => {
-    if (!awake.current) return;
+    if (!awake.current || scope !== currentScope.current) return;
     const version = ++generation.current;
     const context = contextKey;
     try {

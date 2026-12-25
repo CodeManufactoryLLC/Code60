@@ -92,6 +92,27 @@ function find(node: ReactNode, type: unknown): ReactElement<Props> | undefined {
   return undefined;
 }
 
+/** The first element whose props satisfy `match`. */
+function findWhere(
+  node: ReactNode,
+  match: (props: Record<string, unknown>) => boolean,
+): ReactElement<Record<string, unknown>> | undefined {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findWhere(child, match);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (!isValidElement<Record<string, unknown>>(node)) return undefined;
+  if (match(node.props)) return node;
+  for (const value of Object.values(node.props)) {
+    const found = findWhere(value as ReactNode, match);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 function mount(render: () => ReactNode) {
   return () => {
     hooks.index = 0;
@@ -232,6 +253,87 @@ describe("MCP servers when the scope changes", () => {
     );
     expect(table()?.props.pagePrimaryAction?.disabled).toBe(false);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("MCP servers when a save outlives its scope", () => {
+  const user = { scope: "user" as const, targetId: "a".repeat(64) };
+  const project = { scope: "project" as const, targetId: "b".repeat(64) };
+  const readOf = (target: typeof user | typeof project, label: string) => ({
+    target,
+    exists: true,
+    revision: "c".repeat(64),
+    document: { version: 1, servers: {} },
+    issues: [],
+    pendingRecovery: [],
+    inheritanceComplete: true,
+    rows: [{ id: label, label, enabled: true, source: target, shadowedSources: [] }],
+  });
+
+  it("shows the new scope's rows when a save started in the old scope finishes", async () => {
+    const projectRead = deferredReads(readOf(project, "Project docs"));
+    const saved = deferredReads({ status: "saved", transactionId: "t", revisions: {} });
+    const api = {
+      mcpTargets: async () => ({
+        targets: [
+          { address: user, label: "User" },
+          { address: project, label: "alpha" },
+        ],
+        templates: [],
+        unavailableProjects: 0,
+      }),
+      mcpRead: vi.fn(async (address: { scope: string }) =>
+        address.scope === "user" ? readOf(user, "User docs") : projectRead.read(),
+      ),
+      mcpSave: saved.read,
+      onMcpChanged: () => () => {},
+    } as unknown as Parameters<typeof McpServersPage>[0]["api"];
+    vi.stubGlobal("document", {
+      visibilityState: "visible",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    try {
+      let scope = "user";
+      const render = mount(() =>
+        McpServersPage({
+          api,
+          active: true,
+          contextKey: "db",
+          configuration: { scope, select: () => {}, reload: () => {} },
+          ...({} as Pick<TableOptions, "lines" | "density" | "fit" | "textStyles">),
+        }),
+      );
+      const table = () => find(render(), DataTable);
+      render();
+      await vi.waitFor(() => expect(table()?.props.rows).toHaveLength(1));
+      // Add a server in User scope and save it; the save stays in flight.
+      const add = table()?.props as { pagePrimaryAction?: { run(): void } } | undefined;
+      add?.pagePrimaryAction?.run();
+      const onSave = findWhere(render(), (props) => typeof props.onSave === "function")?.props
+        .onSave as ((document: unknown) => void) | undefined;
+      expect(onSave).toBeDefined();
+      onSave?.({ version: 1, servers: {} });
+      await vi.waitFor(() => expect(saved.pending).toHaveLength(1));
+      // Switch to the project while the save runs, then let the save finish first.
+      scope = project.targetId;
+      render();
+      await vi.waitFor(() => expect(projectRead.pending).toHaveLength(1));
+      saved.pending[0]?.();
+      await vi.waitFor(() => expect(api.mcpRead).toHaveBeenCalledTimes(2));
+      for (let pass = 0; pass < 10; pass++) await Promise.resolve();
+      projectRead.pending[0]?.();
+      await vi.waitFor(() =>
+        expect(table()?.props.rows).toEqual([expect.objectContaining({ label: "Project docs" })]),
+      );
+      for (let pass = 0; pass < 10; pass++) {
+        render();
+        await Promise.resolve();
+      }
+      expect(table()?.props.rows).toEqual([expect.objectContaining({ label: "Project docs" })]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
