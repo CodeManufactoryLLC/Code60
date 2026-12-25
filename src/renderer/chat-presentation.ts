@@ -112,14 +112,21 @@ export interface TurnTiming {
   outcome?: string;
   active: boolean;
 }
-/** Each prompt starts its own group. Missing crash completion never runs a timer forever. */
+/**
+ * Each prompt starts its own group. Missing crash completion never runs a timer forever. A turn's
+ * timing reads only events from its own prompt on, so `from`, the index of a prompt, skips the
+ * turns before it without changing the ones after.
+ */
 export function turnTimings(
   events: readonly RunEvent[],
   status: RunStatus,
+  from = 0,
 ): Map<string, TurnTiming> {
   const groups = new Map<string, TurnTiming>();
   let current: TurnTiming | undefined;
-  for (const [index, event] of events.entries()) {
+  for (let index = from; index < events.length; index++) {
+    const event = events[index];
+    if (!event) continue;
     if (event.type === "prompt") {
       current = {
         key: String(index),

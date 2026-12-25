@@ -168,6 +168,29 @@ describe("chat timeline order", () => {
     expect(shape(full.items)).toEqual(expect.arrayContaining(shape(windowed.items)));
   });
 
+  it("times a windowed turn whose prompt is hidden as the full history times it", () => {
+    const events = [
+      prompt(1, "One"),
+      message("First."),
+      end(1),
+      prompt(2, "Two"),
+      tool("a", "Read"),
+      message("Second."),
+      end(2),
+      prompt(3, "Three"),
+      tool("b", "Edit", "in_progress"),
+      message("Third"),
+    ];
+    const steps = (items: readonly TimelineItem[]) =>
+      new Map(items.flatMap((item) => (item.kind === "steps" ? [[item.id, item.timing]] : [])));
+    const full = steps(chatHistory({ events, status: "running" }).items);
+    // Turn 2's prompt is outside the window; its steps and turn 3 still carry their timings.
+    const windowed = steps(chatHistory({ events, status: "running", visible: 5 }).items);
+    expect([...windowed.keys()]).toEqual(["t2:s", "t3:s"]);
+    for (const [id, timing] of windowed) expect(timing).toEqual(full.get(id));
+    expect(windowed.get("t3:s")?.active).toBe(true);
+  });
+
   it("collapses automatic prompts and plain notes into steps, and reads handoffs and errors in place", () => {
     const events = [
       event({ type: "note", text: "Session resumed" }),

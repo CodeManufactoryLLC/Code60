@@ -156,6 +156,21 @@ describe("message ages and turn history", () => {
     expect([...turnTimings(structuredClone(events), "running").values()]).toEqual(groups);
     expect([...turnTimings([prompt(1)], "idle").values()][0]?.active).toBe(false);
   });
+  it("times only the turns from a given prompt on, exactly as a full read times them", () => {
+    const events = [
+      prompt(10),
+      event(30, { type: "turnEnd", turn: 1, stopReason: "end_turn" }),
+      prompt(200, 2),
+      event(240, { type: "turnEnd", turn: 2, stopReason: "cancelled" }),
+      prompt(300, 3),
+    ];
+    const full = turnTimings(events, "running");
+    const later = turnTimings(events, "running", 2);
+    // The skipped turn is not read; the turns from its prompt on keep their keys and timings.
+    expect([...later.keys()]).toEqual(["2", "4"]);
+    expect(later.get("2")).toEqual(full.get("2"));
+    expect(later.get("4")).toEqual({ ...full.get("4"), active: true });
+  });
   it("preserves precise timeout/failure timing and marks legacy crash timing incomplete", () => {
     for (const outcome of ["cancelled", "timed_out", "failed", "interrupted"]) {
       const terminal = event(100, {

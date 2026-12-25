@@ -108,7 +108,6 @@ export function chatHistory(
   const { events, visible = Number.POSITIVE_INFINITY } = input;
   const blocks = input.blocks ?? transcript(events);
   const earlier = Math.max(0, blocks.length - visible);
-  const timings = turnTimings(events, input.status);
   const turns: Turn[] = [];
   const used = new Map<string, number>();
   let current: Turn = { key: "session", steps: [], body: [] };
@@ -140,6 +139,8 @@ export function chatHistory(
     else current.body.push({ block, ordinal: place });
   }
   if (any) turns.push(current);
+  // Only shown turns are timed, so a long conversation's older turns cost nothing per event.
+  const timings = turnTimings(events, input.status, turns[0]?.promptIndex ?? 0);
 
   const items: TimelineItem[] = [];
   const at = (block: Block) => events[Number(block.key)]?.at;
