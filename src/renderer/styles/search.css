@@ -95,6 +95,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Before a search the counts are unknown; the hidden digit keeps each tab's width. */
+.search-scope-count[data-pending] {
+  visibility: hidden;
+}
+
 .search-content {
   flex: 1;
   min-height: 0;
@@ -212,6 +217,11 @@
   -webkit-line-clamp: 6;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+/* A clamped overview's height: six text lines, the gap and the Show more line. */
+.search-overview-pending {
+  min-block-size: calc(6 * 1.6em + 8px + 1.25rem);
 }
 
 .search-overview-error {
@@ -363,16 +373,4 @@
 
 .transcript-errors code {
   overflow-wrap: anywhere;
-}
-
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  .search-column :is(.search-overview, .search-results > li) {
-    animation: search-result-reveal var(--motion) ease-out both;
-  }
-}
-
-@keyframes search-result-reveal {
-  from {
-    opacity: 0;
-  }
 }

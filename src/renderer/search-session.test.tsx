@@ -376,6 +376,8 @@ describe("SearchResultsView", () => {
     });
     expect(helpMarkup).toContain("Help › Header → Search");
     expect(helpMarkup).toContain("Writing an overview");
+    // The overview being written holds a clamped overview's box, so the results stay put.
+    expect(helpMarkup).toMatch(/class="search-overview-pending"><div[^>]*cds--inline-loading/);
     expect(helpMarkup).toContain("Loading…");
     expect(
       render({ submitted, overview: { status: "error", error: noProviderOverview } }),
@@ -431,6 +433,10 @@ describe("SearchPage", () => {
       expect(markup).toContain(`>${label}<`);
     expect(markup).toContain('aria-pressed="true"');
     expect(markup).not.toContain("Best match");
+    // Each tab holds a hidden count until the counts arrive, so the tabs never widen.
+    expect(
+      markup.match(/class="search-scope-count" data-pending="true" aria-hidden="true">0</g),
+    ).toHaveLength(7);
   });
 
   it("asks for a database or a project first", () => {

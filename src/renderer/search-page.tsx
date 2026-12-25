@@ -289,7 +289,10 @@ export function SearchResultsView({
             </button>
           </div>
         ) : overview?.status === "generating" ? (
-          <InlineLoading description="Writing an overview from these results…" />
+          // Holds the height of a clamped overview, so the results do not move when it arrives.
+          <div className="search-overview-pending">
+            <InlineLoading description="Writing an overview from these results…" />
+          </div>
         ) : (
           <p className="search-overview-idle">
             Overview unavailable.{" "}
@@ -452,7 +455,14 @@ export function SearchPage({
               }}
             >
               {scopeLabels[scope]}
-              {page && <span className="search-scope-count">{page.counts[scope]}</span>}
+              {/* A hidden one-digit count holds the tab's width until the counts arrive. */}
+              <span
+                className="search-scope-count"
+                data-pending={!page || undefined}
+                aria-hidden={!page || undefined}
+              >
+                {page ? page.counts[scope] : 0}
+              </span>
             </button>
           ))}
         </nav>
