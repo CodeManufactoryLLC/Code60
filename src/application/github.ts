@@ -18,6 +18,7 @@ import {
   type GithubPullRemark,
   type GithubPullState,
   type GithubPullStatus,
+  type GithubRepositories,
   type GithubRepository,
   type GithubRepositoryDefaults,
   type GithubRepositoryTarget,
@@ -274,6 +275,8 @@ const OVERVIEWS = 64;
 const PROJECT_BATCH = 8;
 /** How long the switcher reuses a folder's `origin` remote instead of running Git again. */
 const ORIGIN_FRESH_MS = 30_000;
+/** A folder's github.com repository or why it has none; null when its remote cannot be read. */
+type OriginRead = GithubRepository | "no-remote" | "not-github" | null;
 /** Folders whose `origin` remote the switcher remembers. */
 const ORIGINS = 512;
 
@@ -327,10 +330,7 @@ export class GithubService {
    * The repository of each folder's `origin` remote the switcher read lately, in flight or
    * finished, so listing many known projects again within `ORIGIN_FRESH_MS` runs no Git.
    */
-  private readonly origins = new Map<
-    string,
-    { read: Promise<GithubRepository | null>; readAt: number }
-  >();
+  private readonly origins = new Map<string, { read: Promise<OriginRead>; readAt: number }>();
   /** A rate limit GitHub reported for one token: no request is sent with it before `until`. */
   private paused: { token: string; until: number } | null = null;
   private readonly app: { clientId: string; slug: string } | null;
@@ -640,16 +640,16 @@ export class GithubService {
     return parseGithubRemote(url) ?? "not-github";
   }
 
-  /** The folder's github.com repository for the switcher, reused for `ORIGIN_FRESH_MS`. */
-  private origin(directory: string, signal?: AbortSignal): Promise<GithubRepository | null> {
+  /**
+   * The folder's github.com repository for the switcher, or why it has none, reused for
+   * `ORIGIN_FRESH_MS`. Null when the folder's remote could not be read.
+   */
+  private origin(directory: string, signal?: AbortSignal): Promise<OriginRead> {
     const known = this.origins.get(directory);
     if (known && this.now() - known.readAt < ORIGIN_FRESH_MS)
       return untilAborted(known.read, signal);
     // The shared read has no caller's signal: one listing leaving does not cancel it for others.
-    const read = this.repository(directory).then(
-      (repository) => (typeof repository === "string" ? null : repository),
-      () => null,
-    );
+    const read = this.repository(directory).catch(() => null);
     this.origins.delete(directory);
     this.origins.set(directory, { read, readAt: this.now() });
     if (this.origins.size > ORIGINS)
@@ -661,13 +661,13 @@ export class GithubService {
    * The github.com repositories of the given known projects, merged where projects share one
    * (worktrees, second clones). Reads only each project's local `origin` URL: no token and no
    * request to GitHub. A project whose remote is missing, is not github.com or
-   * cannot be read counts in `otherProjects`.
+   * cannot be read counts in `otherProjects`; one with no remote is also named in `noRemote`.
    */
   async repositories(
     projects: readonly { projectId: string; label: string; directory: string }[],
     signal?: AbortSignal,
-  ): Promise<{ repositories: GithubRepositoryTarget[]; otherProjects: number }> {
-    const found: (GithubRepository | null)[] = [];
+  ): Promise<Omit<GithubRepositories, "databaseEpoch">> {
+    const found: OriginRead[] = [];
     // Every known project is listed, so each folder's remote is one local git process, at most
     // PROJECT_BATCH at a time, and is reused for ORIGIN_FRESH_MS: listing again soon runs none.
     for (let start = 0; start < projects.length; start += PROJECT_BATCH)
@@ -680,10 +680,12 @@ export class GithubService {
       );
     const merged = new Map<string, GithubRepositoryTarget>();
     let otherProjects = 0;
+    const noRemote: string[] = [];
     projects.forEach(({ projectId, label }, index) => {
       const repository = found[index];
-      if (!repository) {
+      if (!repository || typeof repository === "string") {
         otherProjects += 1;
+        if (repository === "no-remote") noRemote.push(projectId);
         return;
       }
       // GitHub owner and repository names are case-insensitive; keep the first spelling seen.
@@ -697,6 +699,7 @@ export class GithubService {
         .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
         .map(([, target]) => target),
       otherProjects,
+      noRemote,
     };
   }
 

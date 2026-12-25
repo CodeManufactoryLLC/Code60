@@ -436,7 +436,7 @@ describe("database connection navigation", () => {
   it("disables database-dependent destinations without a database", () => {
     const html = navigation(null, "/old-project");
     expect(html).not.toContain("project-sidebar-open");
-    expect(html).not.toContain('aria-label="Add Project"');
+    expect(html).not.toContain('aria-label="Open Project"');
     expect(html).not.toContain("old-project");
     for (const id of ["projects", "search"])
       expect(html.match(new RegExp(`<button[^>]*id="tab-${id}"[^>]*>`))?.[0]).toContain("disabled");

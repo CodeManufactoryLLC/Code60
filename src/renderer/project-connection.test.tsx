@@ -8,6 +8,7 @@ type Options = {
   busy?: boolean;
   database?: string | null;
   orchestratorConfigured?: boolean;
+  errorInPlace?: boolean;
   latest?: Partial<Snapshot>[];
 };
 
@@ -37,6 +38,7 @@ function connection({
   busy = false,
   database = "/db",
   orchestratorConfigured = true,
+  errorInPlace = false,
   latest = [{ database: "/db", knownProjects: [API], chats: [] }],
 }: Options = {}) {
   const snapshots = [...latest];
@@ -85,6 +87,7 @@ function connection({
         accept,
         setError,
         orchestratorConfigured,
+        errorInPlace,
         enterApp,
         showChat,
       }}
@@ -249,9 +252,67 @@ describe("useProjectConnection", () => {
     expect(mismatch.enterApp).not.toHaveBeenCalled();
     expect(mismatch.notify).not.toHaveBeenCalled();
 
+    // With no agent set up the project still opens, without a first chat.
     const unconfigured = connection({ orchestratorConfigured: false });
     unconfigured.actions.openRecentProject("/work/api");
-    expect(unconfigured.attempt).not.toHaveBeenCalled();
+    await unconfigured.done();
+    expect(unconfigured.api.orchestrationChatAction).not.toHaveBeenCalled();
+    expect(unconfigured.showChat).toHaveBeenCalledExactlyOnceWith("project:p1");
+  });
+
+  it("says when a project is open, and not when opening it failed or was cancelled", async () => {
+    const onOpened = vi.fn();
+    const failing = connection();
+    failing.api.openProject.mockRejectedValueOnce(new Error("Folder is missing."));
+    failing.actions.openRecentProject("/work/api", onOpened);
+    failing.api.chooseFolder.mockResolvedValueOnce(null);
+    failing.actions.openProjectFolder(onOpened);
+    await failing.done();
+    expect(onOpened).not.toHaveBeenCalled();
+    expect(failing.notify).toHaveBeenCalledWith("Folder is missing.", "error");
+
+    // The Project Selector shows the failure, so no toast repeats it behind the dialog.
+    const inPlace = connection({ errorInPlace: true });
+    inPlace.api.openProject.mockRejectedValueOnce(new Error("Folder is missing."));
+    inPlace.actions.openRecentProject("/work/api", onOpened);
+    await inPlace.done();
+    expect(inPlace.notify).not.toHaveBeenCalled();
+
+    const { actions, done } = connection();
+    actions.openRecentProject("/work/api", onOpened);
+    actions.openProjectFolder(onOpened);
+    await done();
+    expect(onOpened).toHaveBeenCalledTimes(2);
+  });
+
+  it("adds or loads a project without leaving the page", async () => {
+    // The folder chooser returns the runtime's ID; a field keeps the stored one.
+    const saved: KnownProject = {
+      id: "stored",
+      instanceId: "p1",
+      path: "/work/api",
+      openedAt: "2026-12-01T00:00:00.000Z",
+      loaded: { active: false, chatIds: [], workerIds: [] },
+    };
+    const page = connection({ latest: [{ database: "/db", knownProjects: [saved], chats: [] }] });
+    const onAdded = vi.fn();
+    page.actions.addProject(onAdded);
+    await page.done();
+    expect(onAdded).toHaveBeenCalledExactlyOnceWith("stored");
+    page.actions.loadProject("/work/api");
+    await page.done();
+    expect(page.api.openProject).toHaveBeenCalledWith("/work/api");
+    expect(page.accept).toHaveBeenCalledTimes(2);
+    expect(page.showChat).not.toHaveBeenCalled();
+    expect(page.enterApp).not.toHaveBeenCalled();
+    expect(page.api.orchestrationChatAction).not.toHaveBeenCalled();
+
+    const cancelled = connection();
+    cancelled.api.chooseFolder.mockResolvedValueOnce(null);
+    cancelled.actions.addProject(onAdded);
+    await cancelled.done();
+    expect(onAdded).toHaveBeenCalledTimes(1);
+    expect(cancelled.accept).not.toHaveBeenCalled();
   });
 
   it("forgets one project and all projects with a toast", async () => {

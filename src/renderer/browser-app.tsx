@@ -176,7 +176,7 @@ function BrowserInteraction({
           )}
         </div>
       ) : (
-        <p>{interaction.detail}</p>
+        interaction.detail && <p>{interaction.detail}</p>
       )}
       {error && <ErrorNotice message={error} />}
     </Modal>

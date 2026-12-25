@@ -28,6 +28,7 @@ import { McpServersPage } from "./mcp-servers.js";
 import { McpTroubleshooting, type McpTroubleshootingActions } from "./mcp-troubleshooting.js";
 import { Modal } from "./modal.js";
 import { PageTitle } from "./page-title.js";
+import { ProjectPicker } from "./plugins/index.js";
 
 const JsonEditor = lazy(() => import("./mcp-json-editor.js"));
 const sameOwner = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -67,6 +68,8 @@ export function McpWorkspace({
   contextKey: string;
 }) {
   const [scope, setScope] = useState("user");
+  /** The stored ID of the project the person chose, until its configuration is on show. */
+  const [wanted, setWanted] = useState<string>();
   const [targets, setTargets] = useState<McpManagementTargets>();
   const [saved, setSaved] = useState<McpTextRead>();
   const [ownerLost, setOwnerLost] = useState(false);
@@ -284,6 +287,16 @@ export function McpWorkspace({
     setReset(undefined);
     view.current = null;
   }
+  // A project just added is listed only once the targets are read again.
+  const wantedTarget = projectTargets.find(
+    ({ address }) => address.scope === "project" && address.projectId === wanted,
+  )?.address.targetId;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: select is a stable operation on state
+  useEffect(() => {
+    if (!wantedTarget) return;
+    setWanted(undefined);
+    select(wantedTarget);
+  }, [wantedTarget]);
   async function openBackups() {
     if (!saved) return;
     setError("");
@@ -369,30 +382,30 @@ export function McpWorkspace({
             ]
           : []),
       ];
+  const shownProject = target?.address.scope === "project" ? target : undefined;
+  const projectPicker = scope !== "user" && (
+    <div className="mcp-scope">
+      <ProjectPicker
+        project={
+          shownProject?.address.scope === "project"
+            ? { id: shownProject.address.projectId, path: shownProject.label }
+            : undefined
+        }
+        inline={false}
+        disabled={busy}
+        onChoose={setWanted}
+      />
+    </div>
+  );
   const serversView = noProjectOpen ? (
     <section className="mcp-servers-page">
       <PageTitle page="mcp-servers" />
       <p role="status">Add a project to configure project MCP servers.</p>
+      {projectPicker}
     </section>
   ) : activeScope === "project" ? null : (
     <>
-      {scope !== "user" && projectTargets.length > 1 && (
-        <div className="mcp-scope">
-          <Select
-            labelText="Project"
-            aria-label="Project"
-            value={activeScope}
-            disabled={busy}
-            onChange={(e) => select(e.target.value)}
-          >
-            {projectTargets.map((t) => (
-              <option key={t.address.targetId} value={t.address.targetId}>
-                {t.label}
-              </option>
-            ))}
-          </Select>
-        </div>
-      )}
+      {projectPicker}
       <McpServersPage
         key={retryKey}
         api={api}

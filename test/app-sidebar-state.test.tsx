@@ -85,7 +85,7 @@ function inputs(overrides: Partial<Inputs> = {}): Inputs {
     database: "/db",
     busy: false,
     navigation: { pending: false, projectPending: false } as unknown as Inputs["navigation"],
-    connection: { openProjectFolder: vi.fn(), connectDatabase: vi.fn() },
+    connection: { openProjectSelector: vi.fn(), connectDatabase: vi.fn() },
     page: page().document,
     onSelect: vi.fn(),
     onSettingsSectionSelect: vi.fn(),
@@ -252,11 +252,11 @@ describe("the app's left sidebar", () => {
 
   it("opens a project folder and connects a database through the latest connection", () => {
     const first = render(inputs());
-    const latest = { openProjectFolder: vi.fn(), connectDatabase: vi.fn() };
+    const latest = { openProjectSelector: vi.fn(), connectDatabase: vi.fn() };
     render(inputs({ connection: latest }));
     first.history.shared.onOpenProject();
     first.history.shared.onConnectDatabase("create");
-    expect(latest.openProjectFolder).toHaveBeenCalledOnce();
+    expect(latest.openProjectSelector).toHaveBeenCalledOnce();
     expect(latest.connectDatabase).toHaveBeenCalledWith("create");
   });
 

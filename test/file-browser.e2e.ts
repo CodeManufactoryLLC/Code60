@@ -109,7 +109,10 @@ test("browser: folder chooser keeps its actions visible while browsing and selec
     // The chooser starts from Chats.
     await openChat(page);
     const launch = page.locator("cds-aichat-history-toolbar cds-icon-button");
+    const selector = page.getByRole("dialog", { name: "Projects", exact: true });
+    const newProject = selector.getByRole("button", { name: "New Project", exact: true });
     await launch.click();
+    await newProject.click();
     const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
     await expect(chooser).toBeVisible();
     const tree = chooser.locator(".picker-tree");
@@ -151,9 +154,12 @@ test("browser: folder chooser keeps its actions visible while browsing and selec
       expect.objectContaining({ path: repo }),
     );
     await page.setViewportSize({ width: 375, height: 667 });
-    await launch.click();
+    // Leaving the chooser returns to the Project Selector, on the button that opened it.
+    await expect(newProject).toBeFocused();
+    await newProject.click();
     await pickerLabel(chooser, name).click();
     await choose.click();
+    await expect(selector).toHaveCount(0);
     await expect
       .poll(async () => loadedProjects(await page.evaluate(() => window.code60.snapshot())))
       .toContainEqual(expect.objectContaining({ path: repo }));
@@ -319,7 +325,7 @@ test("browser: file tabs of one chat share a single preview editor", async ({ br
   }
 });
 
-test("browser: Add Project opens 3 sibling projects, the tree reopens at their parent, and a new folder can be made", async ({
+test("browser: New Project opens 3 sibling projects, the tree reopens at their parent, and a new folder can be made", async ({
   browser,
 }) => {
   const fixture = await browserApp(browser);
@@ -344,12 +350,19 @@ test("browser: Add Project opens 3 sibling projects, the tree reopens at their p
     // Setup connects the default database, which opens Chats; it holds the rail.
     await openChat(page);
 
-    // Empty Chats rail immediately exposes the Projects / Add Project CTA.
-    const addProject = page.getByRole("button", { name: "Add Project", exact: true });
-    await expect(addProject).toBeVisible();
-    await addProject.click();
+    // Empty Chats rail immediately exposes the Projects / Select Project CTA.
+    const openProjectSelector = page.getByRole("button", { name: "Select Project", exact: true });
+    const newProject = page
+      .getByRole("dialog", { name: "Projects", exact: true })
+      .getByRole("button", { name: "New Project", exact: true });
+    const addProject = async () => {
+      await openProjectSelector.click();
+      await newProject.click();
+    };
+    await expect(openProjectSelector).toBeVisible();
+    await addProject();
 
-    // Add Project always opens the folder tree.
+    // New Project in the Project Selector opens the folder tree.
     const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
     await expect(chooser).toBeVisible();
     const choose = chooser.getByRole("button", { name: "Choose folder", exact: true });
@@ -382,8 +395,8 @@ test("browser: Add Project opens 3 sibling projects, the tree reopens at their p
       .poll(async () => loadedProjects(await page.evaluate(() => window.code60.snapshot())))
       .toContainEqual(expect.objectContaining({ path: apiRepo }));
 
-    // Project 2 (web): Add Project opens the tree again, with the parent (acme) expanded.
-    await addProject.click();
+    // Project 2 (web): New Project opens the tree again, with the parent (acme) expanded.
+    await addProject();
     await expect(chooser.getByRole("treeitem", { name: "web", exact: true })).toBeVisible();
     await pickerLabel(chooser, "web").click();
     await choose.click();
@@ -392,7 +405,7 @@ test("browser: Add Project opens 3 sibling projects, the tree reopens at their p
       .toContainEqual(expect.objectContaining({ path: webRepo }));
 
     // Project 3 (scratch, non-Git with .env): Git setup leaves .env unchecked.
-    await addProject.click();
+    await addProject();
     await pickerLabel(chooser, "scratch").click();
     await choose.click();
     await expect
@@ -417,7 +430,11 @@ test("browser: choosing a restricted folder asks for confirmation first", async 
     const { page } = await fixture.open();
     await onboard(page);
     await openChat(page);
-    await page.getByRole("button", { name: "Add Project", exact: true }).click();
+    await page.getByRole("button", { name: "Select Project", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "Projects", exact: true })
+      .getByRole("button", { name: "New Project", exact: true })
+      .click();
     const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
     const choose = chooser.getByRole("button", { name: "Choose folder", exact: true });
     await pickerLabel(chooser, fixture.directory).click();

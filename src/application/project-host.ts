@@ -1,17 +1,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
+import { basename } from "node:path";
 import type { ConfirmationId } from "../bridge/index.js";
 
-/** The confirmation Stop project work and Forget each ask for, with the folder they act on. */
+/** The confirmation Stop project work and Forget each ask for; Forget's title says it all. */
 export function projectActionConfirmation(
   type: "remove" | "stop-folder",
   folder: string,
-): [ConfirmationId, string] {
-  if (type === "remove")
-    return [
-      "remove-project",
-      `Forget ${folder}? Code60 stops its project-owned work and removes it from the project list. The folder and its saved chats and runs are not deleted, and you can add it again later.`,
-    ];
+): [presentation: ConfirmationId, detail: string, title?: string] {
+  if (type === "remove") return ["remove-project", "", `Forget ${basename(folder) || folder}?`];
   return [
     "stop-folder",
     `Stop project work and Relay workers in ${folder}? Other folders will keep running.`,

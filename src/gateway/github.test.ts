@@ -113,6 +113,7 @@ it("serves the GitHub operations to the controlling page and validates their inp
       databaseEpoch: expect.any(Number),
       repositories: [],
       otherProjects: 0,
+      noRemote: [],
     });
 
     const projectId = crypto.randomUUID();

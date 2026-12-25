@@ -141,7 +141,6 @@ describe("creating a campaign", () => {
           initialProject: "p",
           defaults: LIMITS,
           onCreate,
-          onOpenProject: vi.fn(),
           onClose,
         }),
       );
@@ -510,7 +509,6 @@ function page(
         conversationOpens: app.opens,
         shown: true,
         assistants: options.assistants,
-        onOpenProject: vi.fn(),
         notify,
       }),
     );

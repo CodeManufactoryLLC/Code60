@@ -1083,11 +1083,12 @@ test("browser: reads a search result in place under the query and recovers from 
     await expect(page.getByRole("heading", { name: "No projects in this database" })).toBeVisible();
     await page
       .getByRole("main", { name: "Search" })
-      .getByRole("button", { name: "Add Project", exact: true })
+      .getByRole("button", { name: "Select Project", exact: true })
       .click();
-    // It opens the folder tree directly.
-    await expect(page.getByRole("dialog", { name: "Choose folder", exact: true })).toBeVisible();
+    const selector = page.getByRole("dialog", { name: "Projects", exact: true });
+    await expect(selector.getByText("No projects yet", { exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
+    await expect(selector).toHaveCount(0);
     await openProject(page, fixture.directory, project);
     await openSearch(page);
     const panel = page.locator("#panel-search");
@@ -1649,9 +1650,11 @@ test("browser: Commands open, forget and forget all projects", async ({ browser 
     const recentCount = async () =>
       recentProjects(await page.evaluate(() => window.code60.snapshot())).length;
 
-    // Add project goes straight to the folder tree.
-    await search("Add project");
-    await palette.getByRole("option", { name: /^Add project/ }).click();
+    // Open project opens the Project Selector, whose New Project opens the folder tree.
+    await search("Open project");
+    await palette.getByRole("option", { name: /^Open project(?!:)/ }).click();
+    const selector = page.getByRole("dialog", { name: "Projects", exact: true });
+    await selector.getByRole("button", { name: "New Project", exact: true }).click();
     const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
     await expect(chooser.getByRole("tree")).toBeVisible();
     await pickerLabel(chooser, name).click();
@@ -1676,7 +1679,7 @@ test("browser: Commands open, forget and forget all projects", async ({ browser 
     // Forget asks first, as the New chat dialog does, and Cancel keeps the project.
     await search("Forget project");
     await palette.getByRole("option", { name: /^Forget project: second-project/ }).click();
-    const forget = page.getByRole("dialog", { name: "Forget project?", exact: true });
+    const forget = page.getByRole("dialog", { name: "Forget second-project?", exact: true });
     await forget.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(forget).toHaveCount(0);
     expect(await recentCount()).toBe(2);
@@ -2410,10 +2413,10 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     await expect(sidebar.locator("#tab-workflows")).toHaveCount(0);
     await expect(sidebar.locator("#tab-factory")).toHaveCount(0);
 
-    // The chat history footer offers only Add Project, with no "Projects" word beside it.
+    // The chat history footer offers only Select Project, with no "Projects" word beside it.
     const projectsBar = page.getByRole("region", { name: "Projects", exact: true });
     await expect(
-      projectsBar.getByRole("button", { name: "Add Project", exact: true }),
+      projectsBar.getByRole("button", { name: "Select Project", exact: true }),
     ).toBeVisible();
     await expect(projectsBar.getByText("Projects", { exact: true })).toHaveCount(0);
     // Custom Assistants has no row; its page id opens Chats at New Assistant in Chat History.
@@ -2739,7 +2742,7 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     // Forget asks for its own confirmation; cancelling keeps the project listed.
     const removeChat = await openNewChatModal(page);
     await removeChat.getByRole("button", { name: `Forget ${projectName}`, exact: true }).click();
-    const removeDialog = page.getByRole("dialog", { name: "Forget project?" });
+    const removeDialog = page.getByRole("dialog", { name: `Forget ${projectName}?` });
     await expect(removeDialog).toBeVisible();
     await removeDialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(removeDialog).toBeHidden();

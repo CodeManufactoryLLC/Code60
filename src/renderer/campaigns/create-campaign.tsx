@@ -1,12 +1,11 @@
 import { useId, useState } from "react";
 import { CAMPAIGN_LIMITS, type CampaignLimits } from "../../bridge/index.js";
 import { Button } from "../carbon/button.js";
-import { Select } from "../carbon/fields.js";
 import { Textarea } from "../carbon/textarea.js";
 import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
 import { Modal } from "../modal.js";
-import { pathLabel } from "../path-label.js";
+import { ProjectPicker } from "../plugins/index.js";
 import { LimitFields, limitsDraft, limitsOf } from "./campaign-limits.js";
 
 export interface CampaignProject {
@@ -20,7 +19,6 @@ export function CreateCampaignDialog({
   initialProject,
   defaults,
   onCreate,
-  onOpenProject,
   onClose,
 }: {
   projects: readonly CampaignProject[];
@@ -29,7 +27,6 @@ export function CreateCampaignDialog({
   defaults: CampaignLimits;
   /** Resolves once the Work Owner has the request; a repeated call continues the same one. */
   onCreate(id: string, projectId: string, request: string, limits: CampaignLimits): Promise<void>;
-  onOpenProject(): void;
   onClose(): void;
 }) {
   const form = useId();
@@ -62,70 +59,47 @@ export function CreateCampaignDialog({
       initialFocus="textarea"
       onClose={onClose}
       footer={
-        projects.length ? (
-          <>
-            <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              form={form}
-              variant="primary"
-              disabled={busy || !request.trim() || !project || !limits}
-            >
-              {busy ? "Creating…" : "Create"}
-            </Button>
-          </>
-        ) : (
-          <Button
-            type="button"
-            variant="primary"
-            onClick={() => {
-              onClose();
-              onOpenProject();
-            }}
-          >
-            Add Project
+        <>
+          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
+            Cancel
           </Button>
-        )
+          <Button
+            type="submit"
+            form={form}
+            variant="primary"
+            disabled={busy || !request.trim() || !project || !limits}
+          >
+            {busy ? "Creating…" : "Create"}
+          </Button>
+        </>
       }
     >
-      {projects.length ? (
-        <form
-          id={form}
-          className="campaign-create"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void create();
-          }}
-        >
-          <Textarea
-            labelText="What do you want to do?"
-            hideLabel={false}
-            rows={5}
-            maxLength={CAMPAIGN_LIMITS.request}
-            value={request}
-            disabled={busy}
-            onChange={(event) => setRequest(event.target.value)}
-          />
-          <Select
-            labelText="Project"
-            value={project}
-            disabled={busy}
-            onChange={(event) => setProject(event.target.value)}
-          >
-            {projects.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {pathLabel(entry.path)}
-              </option>
-            ))}
-          </Select>
-          <LimitFields value={draft} disabled={busy} onChange={setDraft} />
-          {error && <ErrorNotice title="Could not create the campaign." message={error} />}
-        </form>
-      ) : (
-        <p>No projects open yet.</p>
-      )}
+      <form
+        id={form}
+        className="campaign-create"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void create();
+        }}
+      >
+        <Textarea
+          labelText="What do you want to do?"
+          hideLabel={false}
+          rows={5}
+          maxLength={CAMPAIGN_LIMITS.request}
+          value={request}
+          disabled={busy}
+          onChange={(event) => setRequest(event.target.value)}
+        />
+        <ProjectPicker
+          project={projects.find((entry) => entry.id === project)}
+          inline={false}
+          disabled={busy}
+          onChoose={setProject}
+        />
+        <LimitFields value={draft} disabled={busy} onChange={setDraft} />
+        {error && <ErrorNotice title="Could not create the campaign." message={error} />}
+      </form>
     </Modal>
   );
 }

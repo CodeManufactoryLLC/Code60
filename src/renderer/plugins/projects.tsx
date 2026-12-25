@@ -1,6 +1,7 @@
 import { SelectItem } from "@carbon/react";
+import { useId } from "react";
 import type { OpenProject, PluginProjectRequest, ProjectEntry } from "../../bridge/index.js";
-import { Select } from "../kit.js";
+import { Select, SelectProjectButton, useSelectProject } from "../kit.js";
 
 /** The folder name of a project path, for compact labels. Separators of every host are accepted. */
 export function projectLabel(path: string): string {
@@ -65,35 +66,38 @@ export function pluginProjectIdentity(
   return { projectId: project.id, databaseEpoch };
 }
 
-/** Project picker shared by plugin pages; hidden when there is only one project. */
+/** The chosen project's name beside the button that selects another in the Project Selector. */
 export function ProjectPicker({
-  projects,
   project,
-  className,
   inline = true,
+  disabled = false,
   onChoose,
 }: {
-  projects: readonly PluginProject[];
-  project: PluginProject | undefined;
-  className?: string | undefined;
-  /** The label beside the menu (the default), or above it. */
+  project: Pick<PluginProject, "id" | "path"> | undefined;
+  /** On a page's own line (the default), or a labelled field of a form. */
   inline?: boolean;
-  onChoose(key: string): void;
+  disabled?: boolean;
+  /** Takes the chosen project's stored ID, which may be one just added. */
+  onChoose(id: string): void;
 }) {
-  if (projects.length < 2 || !project) return null;
+  const id = useId();
+  const selectProject = useSelectProject();
   return (
-    <Select
-      labelText="Project"
-      inline={inline}
-      size="sm"
-      {...(className ? { className } : {})}
-      value={project.id}
-      onChange={(event) => onChoose(event.target.value)}
-    >
-      {projects.map((entry) => (
-        <SelectItem key={entry.id} value={entry.id} text={projectLabel(entry.path)} />
-      ))}
-    </Select>
+    <div className={`project-picker${inline ? " project-picker-inline" : ""}`}>
+      {!inline && <span className="cds--label">Project</span>}
+      <div className="project-picker-value">
+        {project && (
+          <span id={id} className="project-picker-name" data-tooltip={project.path}>
+            {projectLabel(project.path)}
+          </span>
+        )}
+        <SelectProjectButton
+          describedBy={project && id}
+          disabled={disabled}
+          onClick={() => selectProject({ selected: project?.id, onChoose })}
+        />
+      </div>
+    </div>
   );
 }
 

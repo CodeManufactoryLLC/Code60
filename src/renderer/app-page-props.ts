@@ -47,7 +47,10 @@ export interface AppPagesProps {
   setSettingsSection(section: SettingsSectionId | null): void;
   setError(message: string): void;
   /** Opens the host folder tree and opens the chosen folder as a project. */
-  openProjectFolder(): void;
+  /** Opens the Project Selector; the chosen project is shown in Chats. */
+  openProjectSelector(): void;
+  /** Opens a stored project and stays on the page shown. */
+  loadProject(path: string): void;
   connectDatabase(mode: import("../bridge/index.js").DatabaseMode): void;
   attempt(operation: () => Promise<unknown>, current?: () => boolean): Promise<boolean>;
   notify(text: string, tone?: ToastTone, action?: ToastMessage["action"]): void;

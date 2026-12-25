@@ -2,7 +2,7 @@ import { Tab, TabList, TabPanel, TabPanels, Tabs } from "@carbon/react";
 import { type ReactNode, useState } from "react";
 import type { Snapshot } from "../../../bridge/index.js";
 import { loadedProjects, recentProjects } from "../../../bridge/index.js";
-import { Button, PageTitle, useAskPage } from "../../kit.js";
+import { PageTitle, SelectProjectButton, useAskPage } from "../../kit.js";
 import { ProjectPicker, pluginProjectIdentity, pluginProjects, projectLabel } from "../projects.js";
 import { ProjectChats, type ProjectChatsApi } from "./project-chats.js";
 import {
@@ -24,6 +24,7 @@ export function ProjectsPage({
   github,
   chats,
   onOpenProject,
+  onLoadProject,
 }: {
   snapshot: Snapshot;
   active: boolean;
@@ -31,6 +32,8 @@ export function ProjectsPage({
   github?: ProjectGithubApi | undefined;
   chats: ProjectChatsApi;
   onOpenProject(): void;
+  /** Opens a stored project, so its chats are listed. */
+  onLoadProject(path: string): void;
 }) {
   // The chosen project's stored ID.
   const [chosen, setChosen] = useState<string>();
@@ -55,9 +58,7 @@ export function ProjectsPage({
         </header>
         <section className="welcome">
           <p>No projects yet</p>
-          <Button variant="primary" onClick={onOpenProject}>
-            Add Project
-          </Button>
+          <SelectProjectButton onClick={onOpenProject} />
         </section>
       </main>
     );
@@ -68,7 +69,13 @@ export function ProjectsPage({
       <ProjectPullRequests read={repository.read} name={name} onRetry={repository.retry} />
     ),
     issues: () => <ProjectIssues read={repository.read} name={name} onRetry={repository.retry} />,
-    chats: () => <ProjectChats chats={chats.list(project.id)} onOpen={chats.open} />,
+    chats: () => (
+      <ProjectChats
+        chats={chats.list(project.id)}
+        onOpen={chats.open}
+        onLoad={() => onLoadProject(project.path)}
+      />
+    ),
   };
   return (
     <main className="projects-page" aria-label="Projects">
@@ -78,12 +85,7 @@ export function ProjectsPage({
           className="table-title"
           actionBarItems={
             <div className="projects-controls">
-              <ProjectPicker projects={projects} project={project} onChoose={setChosen} />
-              {projects.length === 1 && (
-                <p className="projects-path" title={project.path}>
-                  {name}
-                </p>
-              )}
+              <ProjectPicker project={project} onChoose={setChosen} />
             </div>
           }
         >

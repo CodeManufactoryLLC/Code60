@@ -51,6 +51,7 @@ const twoRepositories = (): GithubRepositories => ({
     },
   ],
   otherProjects: 1,
+  noRemote: [],
 });
 const ready = (
   owner: string,
@@ -383,6 +384,7 @@ it("lists again once when the project it read has gone stale, then reports the f
       },
     ],
     otherProjects: 0,
+    noRemote: [],
   };
   const start = calls.length;
   await model.refresh();
@@ -414,7 +416,7 @@ it("lists again once when the project it read has gone stale, then reports the f
 
 it("reads nothing when projects are open but none has a GitHub repository", async () => {
   const { model, calls, last } = backend({
-    repositories: { databaseEpoch: 3, repositories: [], otherProjects: 2 },
+    repositories: { databaseEpoch: 3, repositories: [], otherProjects: 2, noRemote: [] },
   });
   await model.load();
   expect(calls).toEqual([{ action: "status" }, "repositories"]);
@@ -422,7 +424,9 @@ it("reads nothing when projects are open but none has a GitHub repository", asyn
 });
 
 it("reads the selected project when nothing is listed, or the backend cannot list", async () => {
-  const none = backend({ repositories: { databaseEpoch: 3, repositories: [], otherProjects: 0 } });
+  const none = backend({
+    repositories: { databaseEpoch: 3, repositories: [], otherProjects: 0, noRemote: [] },
+  });
   none.world.overviews.push({ ...ready("acme", "x"), state: "no-project", repository: null });
   await none.model.load();
   expect(none.calls).toEqual([{ action: "status" }, "repositories", "overview"]);
@@ -780,7 +784,7 @@ it("sends one change at a time, and none without a readable connection or an ope
   ).toHaveLength(1);
 
   // The shown repository's projects all closed: nothing is sent, and the page says why.
-  world.repositories = { databaseEpoch: 3, repositories: [], otherProjects: 0 };
+  world.repositories = { databaseEpoch: 3, repositories: [], otherProjects: 0, noRemote: [] };
   await model.refresh();
   calls.length = 0;
   expect((await model.write(merge))?.text).toBe(

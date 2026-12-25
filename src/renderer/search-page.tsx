@@ -31,6 +31,7 @@ import {
   type SearchState,
   type SearchView,
 } from "./search-session.js";
+import { SelectProjectButton } from "./select-project-button.js";
 
 function Highlight({ text, query }: { text: string; query: string }) {
   return (
@@ -472,7 +473,7 @@ export function SearchPage({
           {database && !hasProjects && (
             <section>
               <h2>No projects in this database</h2>
-              <AppButton onClick={onProjects}>Add Project</AppButton>
+              <SelectProjectButton onClick={onProjects} />
             </section>
           )}
           {view.submitted?.error && (

@@ -65,7 +65,7 @@ export class HostGithub {
     // Capture the folders before the first await; the reads run outside the action queue.
     const databaseEpoch = this.ports.projects.databaseEpoch;
     const folders = await projectFolders(this.ports.projects, this.ports.knownProjects());
-    const { repositories, otherProjects } = await this.ports.githubService.repositories(
+    const { repositories, otherProjects, noRemote } = await this.ports.githubService.repositories(
       folders.map(({ projectId, root }) => ({ projectId, label: basename(root), directory: root })),
     );
     if (this.ports.projects.databaseEpoch !== databaseEpoch)
@@ -84,6 +84,7 @@ export class HostGithub {
         return projects.length ? [{ ...target, projects }] : [];
       }),
       otherProjects,
+      noRemote: noRemote.filter((projectId) => still.has(projectId)),
     };
   }
 

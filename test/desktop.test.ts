@@ -949,10 +949,7 @@ describe("retained project runtimes", {
     expect(recent()).toEqual(expect.arrayContaining([a.path, b.path]));
     confirm.mockResolvedValueOnce(false);
     await controller.projectAction({ type: "remove", projectId: a.id });
-    expect(confirm).toHaveBeenLastCalledWith(
-      "remove-project",
-      expect.stringContaining(`Forget ${a.path}`),
-    );
+    expect(confirm).toHaveBeenLastCalledWith("remove-project", "", `Forget ${basename(a.path)}?`);
     expect(loadedProjects(controller.snapshot()).map((entry) => entry.path)).toEqual([
       a.path,
       b.path,

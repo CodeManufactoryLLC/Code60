@@ -37,6 +37,7 @@ import { itemAttributes, useItemSource } from "./item-commands.js";
 import { Modal } from "./modal.js";
 import type { NavigationActions } from "./navigation-actions.js";
 import { pathLabel } from "./path-label.js";
+import { SelectProjectButton } from "./select-project-button.js";
 
 // Before any row renders, so every history shadow root changes without transitions (UX-2.1.5).
 stillHistoryShadowRoots();
@@ -434,16 +435,10 @@ export default function CarbonChatHistory({
             {!searching && (
               <section className="chat-history-projects-bar" aria-label="Projects">
                 <div className="chat-history-projects-header">
-                  <AppButton
-                    type="button"
-                    variant="quiet"
-                    className="chat-history-add-project"
+                  <SelectProjectButton
                     disabled={navigation.pending || busy || !database}
                     onClick={onOpenProject}
-                  >
-                    <Icon name="add" />
-                    Add Project
-                  </AppButton>
+                  />
                 </div>
                 {loadedProjects.length === 0 && (
                   <p className="chat-history-projects-empty">
@@ -534,18 +529,13 @@ export default function CarbonChatHistory({
             )}
             <div className="chat-history-modal-footer">
               {database ? (
-                <AppButton
-                  type="button"
-                  className="primary"
+                <SelectProjectButton
                   disabled={navigation.pending || busy}
                   onClick={() => {
                     setNewChatOpen(false);
                     onOpenProject();
                   }}
-                >
-                  <Icon name="folder" />
-                  Add Project
-                </AppButton>
+                />
               ) : (
                 <DatabaseActions
                   disabled={navigation.pending || busy}

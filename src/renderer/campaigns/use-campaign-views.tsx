@@ -56,7 +56,6 @@ interface Context {
   shown: boolean;
   /** Adds, edits, archives and restores assistants. */
   assistants: AssistantManager | undefined;
-  onOpenProject(): void;
   notify(text: string, tone?: "error"): void;
 }
 
@@ -140,7 +139,6 @@ export function useCampaignViews({
   conversationOpens,
   shown,
   assistants,
-  onOpenProject,
   notify,
 }: Context): CampaignParts {
   const api = campaignsApi(client);
@@ -619,7 +617,6 @@ export function useCampaignViews({
             campaign: { id },
           });
         }}
-        onOpenProject={onOpenProject}
         onClose={() => setCreating(undefined)}
       />
     ) : null,

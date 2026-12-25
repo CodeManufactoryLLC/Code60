@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import type { DatabaseMode } from "../bridge/index.js";
-import { loadedProjects } from "../bridge/index.js";
+import { loadedProjects, storedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { openedChat, projectShownKey } from "./chats.js";
 import { errorMessage } from "./error-message.js";
@@ -12,15 +12,16 @@ type ConnectionProps = Pick<
   AppPagesProps,
   "api" | "state" | "busy" | "attempt" | "notify" | "accept" | "setError" | "orchestratorConfigured"
 > & {
+  /** The Project Selector is open and shows a failure itself. */
+  errorInPlace: boolean;
   enterApp(): void;
   /** Shows a chat in this window; undefined follows the chat the backend reports. */
   showChat?(shown: ShownChat): void;
 };
 
 /**
- * Database and project actions. Each opens the host folder tree directly (or acts on a recent
- * project chosen from Commands), so there is no intermediate dialog to show errors: failures are
- * also reported as toasts.
+ * Database and project actions, for the Project Selector, Commands and pages. Commands and pages
+ * have no dialog to show errors, so their failures are also reported as toasts.
  */
 export function useProjectConnection({
   api,
@@ -31,6 +32,7 @@ export function useProjectConnection({
   accept,
   setError,
   orchestratorConfigured,
+  errorInPlace,
   enterApp,
   showChat,
 }: ConnectionProps) {
@@ -48,7 +50,7 @@ export function useProjectConnection({
     try {
       return await operation();
     } catch (cause) {
-      notify(errorMessage(cause), "error");
+      if (!errorInPlace) notify(errorMessage(cause), "error");
       throw cause;
     }
   };
@@ -77,7 +79,11 @@ export function useProjectConnection({
   };
 
   /** Shows the project an open just made, by the ID the open resolved to. */
-  const projectOpened = async (current: () => boolean, projectId: string | null) => {
+  const projectOpened = async (
+    current: () => boolean,
+    projectId: string | null,
+    onOpened?: () => void,
+  ) => {
     if (!projectId) return;
     const latest = await api.snapshot();
     if (!current() || latest.database !== database) return;
@@ -90,6 +96,7 @@ export function useProjectConnection({
       return;
     }
     enterApp();
+    onOpened?.();
     const hasProjectChat = latest.chats.some(
       (chat) => chat.kind === "project" && chat.projectId === projectId && !chat.archived,
     );
@@ -133,8 +140,11 @@ export function useProjectConnection({
     };
   };
 
-  /** Opens the host folder tree and opens the chosen folder as a project. */
-  const openProjectFolder = () => {
+  /**
+   * Opens the host folder tree and opens the chosen folder as a project. `onOpened` runs once
+   * the project is open, never when the chooser is cancelled.
+   */
+  const openProjectFolder = (onOpened?: () => void) => {
     if (busy) return waitForBusy();
     if (!database) return;
     setError("");
@@ -142,21 +152,60 @@ export function useProjectConnection({
     void attempt(
       reported(async () => {
         const projectId = await api.chooseFolder();
-        if (current()) await projectOpened(current, projectId);
+        if (current()) await projectOpened(current, projectId, onOpened);
       }),
       current,
     );
   };
 
-  const openRecentProject = (path: string) => {
+  /** Opens a stored project and shows it in Chats. */
+  const openRecentProject = (path: string, onOpened?: () => void) => {
     if (busy) return waitForBusy();
-    if (!database || !orchestratorConfigured) return;
+    if (!database) return;
     setError("");
     const current = projectCurrent(path);
     void attempt(
       reported(async () => {
         const projectId = await api.openProject(path);
-        if (current()) await projectOpened(current, projectId);
+        if (current()) await projectOpened(current, projectId, onOpened);
+      }),
+      current,
+    );
+  };
+
+  /**
+   * Opens the host folder tree and adds the chosen folder as a project, staying on the page
+   * shown. `onAdded` takes its stored ID.
+   */
+  const addProject = (onAdded: (id: string) => void) => {
+    if (busy) return waitForBusy();
+    if (!database) return;
+    const current = databaseCurrent();
+    void attempt(
+      reported(async () => {
+        const projectId = await api.chooseFolder();
+        if (!projectId || !current()) return;
+        const latest = await api.snapshot();
+        if (!current() || latest.database !== database) return;
+        accept(latest);
+        const added = storedProjects(latest).find((entry) => entry.instanceId === projectId);
+        if (!added) throw new Error("Could not save the project.");
+        onAdded(added.id);
+      }),
+      current,
+    );
+  };
+
+  /** Opens a stored project, staying on the page shown. */
+  const loadProject = (path: string) => {
+    if (busy) return waitForBusy();
+    if (!database) return;
+    const current = databaseCurrent();
+    void attempt(
+      reported(async () => {
+        await api.openProject(path);
+        const latest = await api.snapshot();
+        if (current() && latest.database === database) accept(latest);
       }),
       current,
     );
@@ -186,6 +235,8 @@ export function useProjectConnection({
     connectDatabase,
     openProjectFolder,
     openRecentProject,
+    addProject,
+    loadProject,
     removeRecentProject,
     clearRecentProjects,
   };

@@ -167,6 +167,7 @@ describe("GithubService repositories", () => {
         },
       ],
       otherProjects: 0,
+      noRemote: [],
     });
     // Local only: every project's remote is read once and GitHub is never asked, token or not.
     expect(read).toEqual(["/widgets", "/api", "/api-hotfix", "/zeta"]);
@@ -185,6 +186,8 @@ describe("GithubService repositories", () => {
     );
     const listed = await service.repositories(projects);
     expect(listed.otherProjects).toBe(3);
+    // Another host or a failed read is not the same as no remote.
+    expect(listed.noRemote).toEqual(["project-0"]);
     expect(listed.repositories).toEqual([
       {
         repository: { owner: "acme", name: "widgets" },
@@ -194,7 +197,11 @@ describe("GithubService repositories", () => {
     // Credentials embedded in a remote URL are dropped, never listed.
     expect(JSON.stringify(listed)).not.toContain("token@");
     expect(github.requests).toEqual([]);
-    expect(await service.repositories([])).toEqual({ repositories: [], otherProjects: 0 });
+    expect(await service.repositories([])).toEqual({
+      repositories: [],
+      otherProjects: 0,
+      noRemote: [],
+    });
   });
 
   it("reads every project when more are open than one batch holds", async () => {
