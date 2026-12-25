@@ -131,7 +131,8 @@ export function VectorSearchPage({
   const visible = useDocumentVisible();
   const [tabIndex, setTabIndex] = useState(0);
   const [overview, setOverview] = useState<CodebaseIndexOverview | null>(null);
-  const [loading, setLoading] = useState(false);
+  // The first frame is already reading: no overview yet is not an empty index.
+  const [loading, setLoading] = useState(true);
   const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const [busyKeys, setBusyKeys] = useState<Record<string, "reindex" | "remove">>({});
@@ -317,7 +318,9 @@ export function VectorSearchPage({
 
               {repositories.length === 0 ? (
                 <p className="vector-search-empty">
-                  {loading ? "Loading indexed repositories…" : "No repositories indexed yet."}
+                  {loading || (!overview && !error)
+                    ? "Loading indexed repositories…"
+                    : "No repositories indexed yet."}
                 </p>
               ) : (
                 <div className="vector-search-table-wrap">
@@ -479,7 +482,9 @@ export function VectorSearchPage({
                   id="vector-search-repo-select"
                   titleText="Repository"
                   label={
-                    searchableRepos.length > 0 ? "Select repository" : "No indexed repositories"
+                    searchableRepos.length > 0 || !overview
+                      ? "Select repository"
+                      : "No indexed repositories"
                   }
                   items={searchableRepos}
                   selectedItem={selectedRepoItem}
