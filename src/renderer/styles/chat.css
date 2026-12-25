@@ -729,12 +729,6 @@
   padding-inline: 8px;
 }
 
-.event.message > .message-copy > .message-sent-time {
-  flex: 0 1 auto;
-  width: auto;
-  text-align: left;
-}
-
 .event:is(:hover, :focus-within) > .message-copy {
   opacity: 1;
 }

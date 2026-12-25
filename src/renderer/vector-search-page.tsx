@@ -151,28 +151,32 @@ export function VectorSearchPage({
   const overviewSeq = useRef(0);
   const searchSeq = useRef(0);
 
-  const loadOverview = useCallback(async () => {
-    const seq = ++overviewSeq.current;
-    setLoading(true);
-    try {
-      const next = await api.codebaseIndexOverview();
-      if (seq !== overviewSeq.current) return;
-      setOverview(next);
-      setLastCheckedAt(Date.now());
-      setError(null);
-    } catch (cause) {
-      if (seq !== overviewSeq.current) return;
-      setError(errorMessage(cause, "Could not load vector index status."));
-    } finally {
-      if (seq === overviewSeq.current) setLoading(false);
-    }
-  }, [api]);
+  // An indexing update reads in the background, so the controls do not turn busy on each one.
+  const loadOverview = useCallback(
+    async (background = false) => {
+      const seq = ++overviewSeq.current;
+      if (!background) setLoading(true);
+      try {
+        const next = await api.codebaseIndexOverview();
+        if (seq !== overviewSeq.current) return;
+        setOverview(next);
+        setLastCheckedAt(Date.now());
+        setError(null);
+      } catch (cause) {
+        if (seq !== overviewSeq.current) return;
+        setError(errorMessage(cause, "Could not load vector index status."));
+      } finally {
+        if (seq === overviewSeq.current) setLoading(false);
+      }
+    },
+    [api],
+  );
 
   useEffect(() => {
     if (!active || !visible) return;
     void loadOverview();
     const unsubscribe = api.onCodebaseIndexChanged(() => {
-      void loadOverview();
+      void loadOverview(true);
     });
     return () => {
       overviewSeq.current++;

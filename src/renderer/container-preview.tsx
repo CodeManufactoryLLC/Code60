@@ -4,6 +4,7 @@ import { Button as AppButton } from "./carbon/button.js";
 import { ErrorNotice } from "./error-notice.js";
 import { pageDefinitions } from "./navigation.js";
 import { PageTitle } from "./page-title.js";
+import { useDocumentVisible } from "./use-document-visible.js";
 
 export type PreviewState =
   | { kind: "loading" }
@@ -76,7 +77,12 @@ export function ContainerPreviewPage({
   visible: boolean;
 }) {
   const [state, setState] = useState<PreviewState>({ kind: "loading" });
+  const documentVisible = useDocumentVisible();
   const generation = useRef(0);
+  // A poll that reads the same ports keeps the state it has, so the page does not render again.
+  const show = useCallback((next: PreviewState) => {
+    setState((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
+  }, []);
   const load = useCallback(async () => {
     const current = generation.current;
     if (!api.previewPorts) {
@@ -86,13 +92,14 @@ export function ContainerPreviewPage({
     try {
       const next = await api.previewPorts();
       if (generation.current !== current) return;
-      setState(next.enabled ? { kind: "ready", ports: next.ports } : { kind: "unavailable" });
+      show(next.enabled ? { kind: "ready", ports: next.ports } : { kind: "unavailable" });
     } catch (cause) {
-      if (generation.current === current) setState(previewStateFrom(cause));
+      if (generation.current === current) show(previewStateFrom(cause));
     }
-  }, [api]);
+  }, [api, show]);
+  // Polls only while its tab is shown and the window is not hidden.
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || !documentVisible) return;
     const current = ++generation.current;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
@@ -104,6 +111,6 @@ export function ContainerPreviewPage({
       generation.current++;
       clearTimeout(timer);
     };
-  }, [visible, load]);
+  }, [visible, documentVisible, load]);
   return <ContainerPreviewView state={state} onRefresh={() => void load()} />;
 }

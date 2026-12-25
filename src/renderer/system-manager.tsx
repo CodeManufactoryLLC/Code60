@@ -71,6 +71,8 @@ export function SystemManagerPage({
   const pending = useRef(false);
   const mutation = useRef(0);
   const pollDelay = useRef(2000);
+  // The status last shown, as text: a poll that reads the same status sets no new object.
+  const shownStatus = useRef<string | undefined>(undefined);
   const refresh = useRef<(background?: boolean, changed?: boolean) => Promise<void>>(
     async () => {},
   );
@@ -119,7 +121,11 @@ export function SystemManagerPage({
               }
               const value = next as SchedulerStatus;
               retry(value.nativeState === "unavailable");
-              setStatus(value);
+              const text = JSON.stringify(value);
+              if (text !== shownStatus.current) {
+                shownStatus.current = text;
+                setStatus(value);
+              }
               setLastCheckedAt(Date.now());
               setFailed(false);
             } catch {
@@ -128,8 +134,8 @@ export function SystemManagerPage({
                 dirty = true;
                 continue;
               }
+              // The last status stays on show: one failed read does not empty the page.
               retry(true);
-              setStatus(undefined);
               setFailed(true);
             }
           } while (dirty && !disposed && !pending.current);
@@ -234,6 +240,19 @@ export function SystemManagerPage({
   const statusHint = pollingPaused
     ? "Status polling is paused. Resume polling or refresh to check again."
     : "";
+  // A failed read keeps the last status on show, so say that it is out of date, and offer no
+  // action that depends on it until a read succeeds.
+  const stale = failed && status !== undefined;
+  const failedNotice = failed
+    ? [
+        stale
+          ? "Could not check the Backend Service. Showing the last known status."
+          : "Could not check the Backend Service.",
+        statusHint,
+      ]
+        .filter(Boolean)
+        .join(" ")
+    : "";
   const stateIcon =
     state === "running"
       ? "play--filled"
@@ -295,7 +314,7 @@ export function SystemManagerPage({
                   {live?.pausedAll && (
                     <AppButton
                       type="button"
-                      disabled={busy || reading}
+                      disabled={busy || reading || stale}
                       onClick={() => void act({ action: "resumeAll" })}
                     >
                       Resume jobs
@@ -318,7 +337,7 @@ export function SystemManagerPage({
                   <AppButton
                     type="button"
                     className="small"
-                    disabled={busy || reading}
+                    disabled={busy || reading || stale}
                     onClick={() => void act({ action: "resolveBlock" })}
                   >
                     Recheck
@@ -326,7 +345,7 @@ export function SystemManagerPage({
                 </div>
               )}
             </section>
-            {failed && pollingPaused && <ErrorNotice message={statusHint} />}
+            {failedNotice && <ErrorNotice message={failedNotice} />}
             {actionError && <ErrorNotice message={actionError} />}
           </TabPanel>
           <TabPanel>

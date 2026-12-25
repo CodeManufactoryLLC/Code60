@@ -42,6 +42,10 @@ const columns = [
   { key: "enabled", title: "Enabled", width: 90, filter: "category" },
   { key: "source", title: "Source", width: 160, filter: "category" },
 ] as const;
+// One array for every render, so the table does not see new columns each time.
+const tableColumns = [...columns];
+const inScope = (address: McpManagementRead["target"], scope: string) =>
+  scope === "user" ? address.scope === "user" : address.targetId === scope;
 interface Editor {
   base: McpManagementRead;
   target: McpManagementTarget;
@@ -95,19 +99,37 @@ export function McpServersPage({
   editing.current = editor?.key;
   const ownerContext = useRef(contextKey);
   ownerContext.current = contextKey;
+  // The page outlives a scope change, so a refresh started for an earlier scope (by a save that
+  // was still running) must neither cancel nor replace the current scope's read.
+  const currentScope = useRef(scope);
+  currentScope.current = scope;
   const generation = useRef(0);
   const previewGeneration = useRef(0);
   const pending = useRef(false);
   const request = useRef<{ key: string; id: string } | undefined>(undefined);
   const awake = useRef(active && visible);
   awake.current = active && visible;
+  // The page stays mounted when the scope changes: what belonged to the last scope is dropped
+  // at once, and its rows stay on show, unusable, until the new scope's read arrives.
+  const [shownScope, setShownScope] = useState(scope);
+  if (shownScope !== scope) {
+    setShownScope(scope);
+    setSelected(undefined);
+    setEditor(undefined);
+    setRemove(undefined);
+    setMove(undefined);
+    setMenu(undefined);
+    setError("");
+    setLastCheckedAt(null);
+  }
+  const previousScope = read !== undefined && !inScope(read.target, scope);
   const requestId = (value: unknown) => {
     const key = JSON.stringify(value);
     if (request.current?.key !== key) request.current = { key, id: randomId() };
     return request.current.id;
   };
   const refresh = useCallback(async () => {
-    if (!awake.current) return;
+    if (!awake.current || scope !== currentScope.current) return;
     const version = ++generation.current;
     const context = contextKey;
     try {
@@ -115,9 +137,7 @@ export function McpServersPage({
       if (!awake.current || version !== generation.current || context !== ownerContext.current)
         return;
       setTargets(list);
-      const target = list.targets.find((t) =>
-        scope === "user" ? t.address.scope === "user" : t.address.targetId === scope,
-      );
+      const target = list.targets.find((t) => inScope(t.address, scope));
       if (!target) {
         setRead(undefined);
         setError("This project is no longer open. Select an available configuration.");
@@ -163,7 +183,8 @@ export function McpServersPage({
     source: `${row.source.scope === "user" ? "User" : (target?.label ?? "Project")}${row.shadowedSources.length ? " (overrides User)" : ""}`,
   }));
   const selectedId = rows.some((r) => r.id === selected) ? selected : rows[0]?.id;
-  const blocked = readOnly || !read?.document || Boolean(read.pendingRecovery.length) || busy;
+  const blocked =
+    readOnly || previousScope || !read?.document || Boolean(read.pendingRecovery.length) || busy;
   const menuDefinition = menu ? read?.document?.servers[menu.id] : undefined;
   const menuLocal = Boolean(menuDefinition);
   const captured = (id?: string): Editor | undefined =>
@@ -177,6 +198,7 @@ export function McpServersPage({
       : undefined;
   const stale = (value: Editor) =>
     readOnly ||
+    previousScope ||
     !read ||
     read.revision !== value.base.revision ||
     !same(value.target.address, read.target) ||
@@ -281,7 +303,7 @@ export function McpServersPage({
         sortable={false}
         configurable={false}
         emptyMessage={
-          read?.document && !blocked
+          read?.document && (previousScope || !blocked)
             ? "No servers."
             : read
               ? "No server definitions to display."
@@ -298,7 +320,7 @@ export function McpServersPage({
         }
         workspace={read?.target.targetId ?? "user"}
         rows={rows}
-        columns={[...columns]}
+        columns={tableColumns}
         initialSort="label"
         selected={selectedId}
         onSelect={setSelected}

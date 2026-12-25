@@ -1139,9 +1139,13 @@ $activity-bar-width: 3rem;
       align-items: center;
       gap: space.$spacing-02;
     }
+    // Room for the longest usual reading ("Last checked: 12:00 PM"), right-aligned against
+    // Refresh, so the text changing as it ages moves nothing beside it.
     .refresh-last-checked {
       @include type.type-style('label-01');
+      min-inline-size: 22ch;
       color: var(--cds-text-secondary);
+      text-align: end;
       white-space: nowrap;
     }
     .entity-metadata-card.cds--tile {

@@ -63,9 +63,10 @@
       gap: space.$spacing-05;
     }
 
-    // The card hugs its two facts instead of stretching, and neither wraps mid-word.
+    // The card spans the row, so the sign-in facts changing do not resize it; neither wraps
+    // mid-word.
     .github-connection {
-      inline-size: fit-content;
+      inline-size: 100%;
       max-inline-size: 100%;
       margin-block-end: space.$spacing-06;
 

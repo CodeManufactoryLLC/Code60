@@ -392,7 +392,7 @@ export function McpWorkspace({
         </div>
       )}
       <McpServersPage
-        key={`${activeScope}:${retryKey}`}
+        key={retryKey}
         api={api}
         active={active && visible}
         contextKey={contextKey}
@@ -430,9 +430,12 @@ export function McpWorkspace({
             Reload configuration
           </Button>
         )}
+        {/* The keyed panel holding the servers moves between the two places, so switching between
+            User and Project keeps the page mounted instead of building it again. */}
         <TabPanels>
-          <TabPanel>{scope === "user" && serversView}</TabPanel>
-          <TabPanel>{scope !== "user" && serversView}</TabPanel>
+          {scope === "user"
+            ? [<TabPanel key="servers">{serversView}</TabPanel>, <TabPanel key="other" />]
+            : [<TabPanel key="other" />, <TabPanel key="servers">{serversView}</TabPanel>]}
         </TabPanels>
       </Tabs>
       {!noProjectOpen && target && (

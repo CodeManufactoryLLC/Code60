@@ -97,7 +97,10 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
   const revision = useRef(0);
   const inFlight = useRef(false);
   const lastStatus = useRef<WebServerStatus | null>(null);
+  const lastDevices = useRef<string | undefined>(undefined);
   const applyStatus = useCallback((next: WebServerStatus) => {
+    // The poll runs every second: a status read the same as the last one changes nothing.
+    if (lastStatus.current && JSON.stringify(lastStatus.current) === JSON.stringify(next)) return;
     if (lastStatus.current?.url !== next.url || !next.enabled || !next.canManage) setCode(null);
     lastStatus.current = next;
     setStatus(next);
@@ -107,7 +110,16 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
     const current = ++generation.current;
     if (!visible || !api.webServerStatus) return;
     let timer: ReturnType<typeof setTimeout>;
+    // While the window is hidden the poll parks, and showing the window starts it again. Without
+    // a document (a server render or a test without a DOM) the window counts as shown.
+    const page = typeof document === "undefined" ? undefined : document;
+    const hidden = () => page?.hidden === true;
+    let parked = false;
     const poll = async () => {
+      if (hidden()) {
+        parked = true;
+        return;
+      }
       if (inFlight.current) {
         timer = setTimeout(() => void poll(), 1_000);
         return;
@@ -123,8 +135,15 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
         applyStatus(next);
         // Paired devices are listed on the localhost page only.
         const listed = next.canManage ? await api.lanDevices?.() : undefined;
-        if (generation.current === current && revision.current === observed)
+        const listedText = JSON.stringify(listed ?? null);
+        if (
+          generation.current === current &&
+          revision.current === observed &&
+          listedText !== lastDevices.current
+        ) {
+          lastDevices.current = listedText;
           setDevices(listed ?? null);
+        }
         setStatusError("");
         setNow(Date.now());
       } catch {
@@ -133,10 +152,17 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
       }
       if (generation.current === current) timer = setTimeout(() => void poll(), 1_000);
     };
+    const resume = () => {
+      if (!parked || hidden() || generation.current !== current) return;
+      parked = false;
+      void poll();
+    };
+    page?.addEventListener("visibilitychange", resume);
     void poll();
     return () => {
       generation.current++;
       clearTimeout(timer);
+      page?.removeEventListener("visibilitychange", resume);
     };
   }, [api, visible, applyStatus]);
   useEffect(() => {

@@ -1,19 +1,26 @@
-import type { EffectCallback } from "react";
+import { type EffectCallback, isValidElement, type ReactElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SystemManagerPage } from "./system-manager.js";
 
 const hooks = vi.hoisted(() => ({
   effects: [] as EffectCallback[],
   setters: [] as ReturnType<typeof vi.fn>[],
+  // State by call order, so a later render shows what the setters stored.
+  values: [] as unknown[],
+  index: 0,
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useEffect: (effect: EffectCallback) => hooks.effects.push(effect),
   useRef: (current: unknown) => ({ current }),
   useState: (value: unknown) => {
-    const setter = vi.fn();
+    const index = hooks.index++;
+    if (!(index in hooks.values)) hooks.values[index] = value;
+    const setter = vi.fn((update: unknown) => {
+      hooks.values[index] = typeof update === "function" ? update(hooks.values[index]) : update;
+    });
     hooks.setters.push(setter);
-    return [value, setter];
+    return [hooks.values[index], setter];
   },
 }));
 beforeEach(() => {
@@ -21,6 +28,8 @@ beforeEach(() => {
   vi.stubGlobal("document", Object.assign(new EventTarget(), { hidden: false }));
   hooks.effects = [];
   hooks.setters = [];
+  hooks.values = [];
+  hooks.index = 0;
 });
 let dispose: (() => void) | undefined;
 afterEach(() => {
@@ -172,4 +181,73 @@ it("caps retries of unavailable native supervision at sixty seconds", async () =
     await vi.advanceTimersByTimeAsync(1);
     expect(automation).toHaveBeenCalledTimes(previous + 1);
   }
+});
+
+/** Every element in a rendered tree, children and element-valued props included. */
+function elements(node: unknown): ReactElement<Record<string, unknown>>[] {
+  if (Array.isArray(node)) return node.flatMap(elements);
+  if (!isValidElement<Record<string, unknown>>(node)) return [];
+  return [node, ...Object.values(node.props).flatMap(elements)];
+}
+const text = (node: unknown): string =>
+  Array.isArray(node)
+    ? node.map(text).join("")
+    : typeof node === "string" || typeof node === "number"
+      ? String(node)
+      : isValidElement<{ children?: unknown }>(node)
+        ? text(node.props.children)
+        : "";
+
+it("sets no new status when a poll reads the same one", async () => {
+  const automation = vi
+    .fn()
+    .mockResolvedValueOnce(available)
+    .mockResolvedValue({ ...available });
+  mount(false, true, automation);
+  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(automation).toHaveBeenCalledTimes(2);
+  const statusSetter = hooks.setters.find((setter) =>
+    setter.mock.calls.some(([value]) => value === available),
+  );
+  expect(statusSetter).toHaveBeenCalledOnce();
+});
+
+it("keeps the last status when a read fails, says it is out of date and offers no action on it", async () => {
+  const paused = {
+    installed: true,
+    nativeState: "running",
+    service: { pausedAll: true, block: { reason: "leftover_agent" } },
+  };
+  const automation = vi
+    .fn()
+    .mockResolvedValueOnce(paused)
+    .mockRejectedValue(new Error("synthetic unavailable status"));
+  mount(false, true, automation);
+  await vi.advanceTimersByTimeAsync(0);
+  const render = () => {
+    hooks.index = 0;
+    hooks.effects = [];
+    return elements(
+      SystemManagerPage({ active: true, api: { automation, onAutomationChanged: () => () => {} } }),
+    );
+  };
+  const button = (tree: ReturnType<typeof elements>, label: string) =>
+    tree.find(
+      (element) =>
+        typeof element.props.onClick === "function" && text(element.props.children) === label,
+    );
+  let tree = render();
+  expect(button(tree, "Resume jobs")?.props.disabled).toBe(false);
+  expect(button(tree, "Recheck")?.props.disabled).toBe(false);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(automation).toHaveBeenCalledTimes(2);
+  tree = render();
+  // The last status is still shown, marked as out of date.
+  expect(tree.map((element) => text(element.props.children)).join("|")).toContain("Jobs paused");
+  expect(tree.map((element) => element.props.message)).toContain(
+    "Could not check the Backend Service. Showing the last known status.",
+  );
+  expect(button(tree, "Resume jobs")?.props.disabled).toBe(true);
+  expect(button(tree, "Recheck")?.props.disabled).toBe(true);
 });
