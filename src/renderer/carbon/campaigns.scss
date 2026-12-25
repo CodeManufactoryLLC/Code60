@@ -213,6 +213,18 @@ $pulse: 2s;
     font-variant-numeric: tabular-nums;
   }
 
+  // Shares the heading's line with the title, which keeps most of it.
+  .campaign-row-owner {
+    @include type.type-style('helper-text-01');
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    max-inline-size: 40%;
+    overflow: hidden;
+    color: var(--cds-text-secondary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   // Five icons share the card's width. A chat's view switcher (chat-tabs.scss) wears the same
   // fills at a fixed size per icon.
   .carbon-app :is(.campaign-card .campaign-card-tabs, .chat-view-switcher .chat-view-tabs) {

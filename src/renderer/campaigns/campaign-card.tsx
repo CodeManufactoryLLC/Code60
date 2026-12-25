@@ -40,6 +40,7 @@ import {
   splitPulls,
   splitTasks,
   stepMarks,
+  taskOwnerText,
   taskWorking,
   workingRuns,
 } from "./campaign-model.js";
@@ -165,17 +166,24 @@ function TaskBox({
   const pulse = usePulse(working, share === 0);
   const detail =
     task.status === "blocked" ? "Blocked" : task.status === "cancelled" ? "Cancelled" : undefined;
+  const owner = taskOwnerText(task);
   return (
     <li>
       <button
         type="button"
         className="campaign-box"
-        aria-label={named(task.title, detail, spoken)}
+        aria-label={named(task.title, owner && `owned by ${owner}`, detail, spoken)}
         aria-current={selected || undefined}
         onClick={onOpen}
       >
         <span className="campaign-box-heading">
           <span className="campaign-row-name">{task.title}</span>
+          {/* On the heading's one line, so a claim never moves the boxes below. */}
+          {owner && (
+            <span className="campaign-row-owner" title={`Owner: ${owner}`}>
+              {owner}
+            </span>
+          )}
           <span className="campaign-row-detail">{[detail, count].filter(Boolean).join(" ")}</span>
         </span>
         {/* Focus shows the words of the next step; hover names each segment. */}

@@ -9,6 +9,7 @@ import {
   type DesktopRun,
   isFinishedTask,
   type OrchestrationChat,
+  taskOwnerLabel,
   taskProgress,
   timeReached,
 } from "../../bridge/index.js";
@@ -319,6 +320,10 @@ export function homeRows<T>(first: readonly T[], rest: readonly T[], all: boolea
 }
 
 /** A task's bar on Home: steps done out of all steps, in numbers and in words. */
+/** Who owns the task, for the person; undefined when no agent has taken it. */
+export const taskOwnerText = ({ owner }: Pick<CampaignTaskFile, "owner">): string | undefined =>
+  owner && taskOwnerLabel(owner);
+
 export function taskBar(task: Pick<CampaignTaskFile, "steps" | "status">) {
   const { done, total } = taskProgress(task);
   const state =
