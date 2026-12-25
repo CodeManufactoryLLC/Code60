@@ -68,7 +68,8 @@ function emitHistory(
     pending = undefined;
   };
   for (const [index, event] of events.entries()) {
-    if (event.type === "acp" || event.type === "sessionState") continue;
+    // Raw and state records, including the agent's plan, never split a streamed reply.
+    if (event.type === "acp" || event.type === "sessionState" || event.type === "plan") continue;
     if (event.type === "message" || event.type === "thought") {
       if (pending?.kind === event.type) pending.text += event.text;
       else {

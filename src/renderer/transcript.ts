@@ -146,8 +146,9 @@ function add(state: TranscriptState, block: Block): number {
 function apply(state: TranscriptState, events: readonly RunEvent[], index: number): void {
   const event = events[index];
   if (!event) return;
-  // Raw protocol records must not split the corresponding streamed text message.
-  if (event.type === "acp" || event.type === "sessionState") return;
+  // Raw protocol records must not split the corresponding streamed text message. The agent's plan
+  // is current state, shown beside the live status rather than as a row (see chat-plan.tsx).
+  if (event.type === "acp" || event.type === "sessionState" || event.type === "plan") return;
   if (event.type === "message" || event.type === "thought") {
     const open = state.open === undefined ? undefined : state.blocks[state.open];
     if (state.open !== undefined && open?.type === event.type) {
@@ -325,7 +326,7 @@ const sameEvent = (a: RunEvent | undefined, b: RunEvent | undefined): boolean =>
  * a rewind, a sliding window or older history loaded above changes the first event, the last one
  * read or the length, and those rebuild.
  */
-function extendsEvents(previous: readonly RunEvent[], next: readonly RunEvent[]): boolean {
+export function extendsEvents(previous: readonly RunEvent[], next: readonly RunEvent[]): boolean {
   if (next.length < previous.length) return false;
   if (previous.length === 0) return true;
   const last = previous.length - 1;

@@ -378,6 +378,31 @@ describe("isolated automation execution", () => {
     expect(bounded.entries.reduce((sum, entry) => sum + entry.text.length, 0)).toBeLessThan(48_000);
   });
 
+  it("keeps one reply in one entry when the agent's plan arrives between its chunks", async () => {
+    const s = await setup();
+    await s.handler.execute(s.automation, s.execution, s.makeCtx());
+    const workspace = await openWorkspace(s.deps, s.repository, s.env);
+    const runId =
+      s.execution.artifact.type === "prompt" ? (s.execution.artifact.runId as string) : "";
+    const base = { runId, at: "2026-01-01T00:00:00Z" };
+    await workspace.store.appendEvent({ ...base, type: "message", text: "first " });
+    await workspace.store.appendEvent({
+      ...base,
+      type: "plan",
+      entries: [{ content: "Write tests", priority: "medium", status: "in_progress" }],
+    });
+    await workspace.store.appendEvent({ ...base, type: "message", text: "half" });
+    const value = (await executionEvidence(
+      { execution: () => s.execution },
+      s.registry,
+      s.execution.id,
+      "transcript",
+    )) as import("../src/contracts/index.js").AutomationTranscript;
+    expect(
+      value.entries.filter((entry) => entry.type === "message").map((entry) => entry.text),
+    ).toEqual(["first half"]);
+  });
+
   it("refuses changed providers, missing bases and replaced repositories before starting agents", async () => {
     const s = await setup();
     await fs.writeFile(

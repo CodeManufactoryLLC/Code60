@@ -325,9 +325,12 @@ export function liveStatus({
   return null;
 }
 
-/** The newest event that says what the agent is doing, ignoring bookkeeping records. */
+/**
+ * The newest event that says what the agent is doing, ignoring bookkeeping records and the
+ * agent's plan, which is state shown in its own row.
+ */
 export function latestActivityEvent(events: readonly RunEvent[]): RunEvent["type"] | undefined {
   return events.findLast(
-    (event) => !["status", "turnEnd", "acp", "sessionState"].includes(event.type),
+    (event) => !["status", "turnEnd", "acp", "sessionState", "plan"].includes(event.type),
   )?.type;
 }

@@ -206,7 +206,17 @@ export function workerTranscript(events: readonly RunEvent[]): WorkerEntry[] {
   const tools = new Map<string, Raw>();
   let open: Raw | undefined;
   for (const event of events) {
-    if (event.type === "sessionState") continue;
+    // Raw ACP updates duplicate this view and can be large; the Events table tools expose them.
+    // They and session state arrive between streamed chunks, so they must not end the open one.
+    if (event.type === "sessionState" || event.type === "acp") continue;
+    if (event.type === "plan") {
+      // The agent's whole plan as it stood; each entry is untrusted agent text. It can arrive
+      // mid-reply, so the reply stays open and later chunks still join it.
+      const lines = event.entries.map((entry) => `[${entry.status}] ${entry.content}`);
+      if (event.omitted) lines.push(`(${event.omitted} more)`);
+      raw.push({ at: event.at, type: "plan", text: lines.join("\n") });
+      continue;
+    }
     if (event.type === "message" || event.type === "thought") {
       if (open?.type === event.type) open.text = `${String(open.text)}${event.text}`;
       else {
@@ -216,8 +226,6 @@ export function workerTranscript(events: readonly RunEvent[]): WorkerEntry[] {
       continue;
     }
     open = undefined;
-    // Raw ACP updates duplicate this view and can be large; the Events table tools expose them.
-    if (event.type === "acp") continue;
     // Steps of a workflow an earlier version ran are not part of a run transcript.
     if (event.type === "workflow") continue;
     // Code60's own record of a gateway call; the agent's report of the call is already listed.

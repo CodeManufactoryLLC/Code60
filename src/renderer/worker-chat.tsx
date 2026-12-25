@@ -11,6 +11,7 @@ import type { RunEvent } from "../core/index.js";
 import { Button } from "./carbon/button.js";
 import { ChatComposer } from "./chat-composer.js";
 import { useChatDraft } from "./chat-draft.js";
+import { planTracker } from "./chat-plan.js";
 import {
   chatFailureReason,
   continueAfterLimitText,
@@ -126,6 +127,7 @@ export function WorkerChat({
   const queued = run.queued ?? [];
   // Kept across renders: a streamed event reads only itself, not the whole conversation again.
   const [buildTranscript] = useState(transcriptBuilder);
+  const [trackPlan] = useState(planTracker);
   const blocks = useMemo(() => buildTranscript(events), [buildTranscript, events]);
   const presentation = run.view ? sessionStatus(run.view) : statusSpec[status];
   const runPending = run.view?.pending ?? [];
@@ -224,6 +226,7 @@ export function WorkerChat({
       approvals: runPending,
       sessionApprovals: run.view?.sessionApprovals,
       notices,
+      plan: trackPlan(events),
     }),
   ];
   const promptControls = (

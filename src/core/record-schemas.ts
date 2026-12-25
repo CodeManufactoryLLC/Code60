@@ -1,8 +1,10 @@
 import { z } from "zod";
 import {
+  AGENT_PLAN_LIMITS,
   actorSchema,
   agentHandleSchema,
   agentMessageSchema,
+  agentPlanEntrySchema,
   compactionStatusSchema,
   noticeSeveritySchema,
   ownerAddressSchema,
@@ -216,6 +218,15 @@ const runEventBodySchema = z.discriminatedUnion("type", [
     status: compactionStatusSchema,
     summary: z.string().optional(),
     error: z.string().optional(),
+  }),
+  /**
+   * The agent's whole plan, replacing the one before; the newest is current and an empty list
+   * clears it. Entry text is untrusted agent text; `omitted` counts entries past the cap.
+   */
+  z.object({
+    type: z.literal("plan"),
+    entries: z.array(agentPlanEntrySchema).max(AGENT_PLAN_LIMITS.entries),
+    omitted: z.number().int().positive().optional(),
   }),
   /**
    * An image the agent showed in its turn: an ACP image block (`agent`) or a file it named with

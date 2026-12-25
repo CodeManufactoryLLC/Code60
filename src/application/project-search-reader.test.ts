@@ -121,6 +121,36 @@ it("reads workers and saved project conversations without reconciling or initial
   expect(start).not.toHaveBeenCalled();
 });
 
+it("indexes one reply as one message when the agent's plan arrives between its chunks", async () => {
+  const project = join(root, "project");
+  await mkdir(project);
+  const deps = defaultDeps();
+  const env = { XDG_STATE_HOME: join(root, "state") };
+  const store = createRecordStore(deps.fs, directoryRunsDir(env.XDG_STATE_HOME, project));
+  await store.save(record("plan-run", project));
+  const at = "2026-01-01";
+  await store.appendEvent({ type: "message", runId: "plan-run", at, text: "needle first " });
+  await store.appendEvent({
+    type: "plan",
+    runId: "plan-run",
+    at,
+    entries: [{ content: "Write tests", priority: "medium", status: "in_progress" }],
+  });
+  await store.appendEvent({ type: "message", runId: "plan-run", at, text: "half" });
+  const sources: SearchEvidence[] = [];
+  await projectEvidenceReader(deps, env, join(root, "db.sqlite"), new Map())(
+    project,
+    "needle",
+    false,
+    new AbortController().signal,
+    (s) => sources.push(s),
+    () => {},
+  );
+  expect(sources.filter((s) => s.kind === "message")).toEqual([
+    expect.objectContaining({ text: "needle first half", eventIndex: 0 }),
+  ]);
+});
+
 it("keeps healthy history/files when a record is corrupt and never creates missing chat directories", async () => {
   const project = join(root, "project");
   await mkdir(project);

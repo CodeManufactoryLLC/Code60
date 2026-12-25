@@ -1,6 +1,7 @@
 export { TOOL_KINDS } from "../contracts/index.js";
 
 import type {
+  AgentPlanEntry,
   CompactionStatus,
   LogInput,
   ModeChange,
@@ -57,6 +58,11 @@ export type AgentUpdate =
       summary?: string;
       error?: string;
     }
+  /**
+   * The agent's whole plan, replacing the one before (an empty list clears it). Entry text is
+   * untrusted agent output, shown only as text; `omitted` counts entries past the cap.
+   */
+  | { type: "plan"; entries: AgentPlanEntry[]; omitted?: number }
   | { type: "sessionState"; state: SessionState }
   /**
    * An ACP image content block the agent sent in a message or a tool result, base64 as received.

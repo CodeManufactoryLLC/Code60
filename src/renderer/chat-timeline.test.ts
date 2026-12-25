@@ -398,6 +398,9 @@ describe("live status", () => {
   it("falls back to the newest event when no activity snapshot exists", () => {
     const events = [prompt(1, "Go"), message("Hi"), event({ type: "status", status: "running" })];
     expect(latestActivityEvent(events)).toBe("message");
+    // The agent's plan is state, not activity: a plan mid-reply keeps the reply's label.
+    const planned = [...events, event({ type: "plan", entries: [] }), event({ type: "acp" })];
+    expect(latestActivityEvent(planned)).toBe("message");
     expect(liveStatus({ run: run("running"), latest: "message" })?.label).toBe("Responding");
     expect(liveStatus({ run: run("running"), latest: "toolCall" })?.label).toBe("Working");
     expect(liveStatus({ run: run("running"), latest: "prompt" })?.label).toBe("Thinking");
