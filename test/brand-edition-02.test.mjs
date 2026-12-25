@@ -45,6 +45,10 @@ describe("Code60 Edition 02 brand contract", () => {
     expect(appScss).toMatch(
       /\.carbon-app \.product-header\s*\{[^}]*background:\s*var\(--code60-oxblood\);/,
     );
+    expect(appScss).toContain("--cds-icon-primary: var(--code60-white);");
+    expect(appScss).toContain(
+      ":is(.sidebar-history, .product-utilities) button svg {fill:var(--code60-white);}",
+    );
     expect(appScss).toContain(".carbon-app .splash-brand { background: var(--cds-background); }");
     expect(appScss).not.toContain("--code60-carbon-blue-100");
     expect(appScss).not.toContain("--code60-pastel-strip");

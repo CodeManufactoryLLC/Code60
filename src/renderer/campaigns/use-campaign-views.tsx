@@ -60,10 +60,56 @@ interface Context {
   notify(text: string, tone?: "error"): void;
 }
 
+export interface ActiveHistoryTarget {
+  key: string;
+  section: "chats" | "campaigns";
+}
+
+/** Classifies whether the currently displayed conversation or Campaign Home belongs to Campaigns or normal Chats. */
+export function classifyHistoryTarget(options: {
+  snapshot: Pick<ShownSnapshot, "chat"> | undefined;
+  workerId: string | undefined;
+  shownId: string | undefined;
+  shownAssistant: string | undefined;
+  homeCampaignId: string | undefined;
+  chatCampaignId: string | undefined;
+  connected: boolean;
+  viewsLoaded: boolean;
+}): ActiveHistoryTarget | undefined {
+  const {
+    snapshot,
+    workerId,
+    shownId,
+    shownAssistant,
+    homeCampaignId,
+    chatCampaignId,
+    connected,
+    viewsLoaded,
+  } = options;
+  if (homeCampaignId) return { key: `home:${homeCampaignId}`, section: "campaigns" };
+  if (chatCampaignId)
+    return {
+      key: `campaign:${shownAssistant ?? shownId ?? chatCampaignId}`,
+      section: "campaigns",
+    };
+  if (!snapshot) return undefined;
+  if (!workerId && snapshot.chat.kind === "relay")
+    return { key: `chat:${shownId ?? "relay"}`, section: "chats" };
+  if (!workerId && !snapshot.chat.campaign && !snapshot.chat.customAgentId)
+    return { key: `chat:${shownId ?? "project"}`, section: "chats" };
+  if (!connected || viewsLoaded)
+    return { key: `chat:${shownAssistant ?? shownId ?? "other"}`, section: "chats" };
+  return undefined;
+}
+
 /** The parts of the Chats page that belong to campaigns. */
 export interface CampaignParts {
-  /** Every campaign as a card, for the history's search text. */
+  /** Every campaign as a card, for the Campaigns history's search text. */
   list(query: string): ReactNode;
+  /** Opens the Create Campaign dialog. */
+  create(): void;
+  /** Which sidebar history section the currently shown view belongs to, if resolved. */
+  activeTarget: ActiveHistoryTarget | undefined;
   header: ReactNode;
   /** Where the shown chat puts its timers; undefined when no header is shown for it. */
   timerTarget: HTMLElement | null | undefined;
@@ -410,7 +456,24 @@ export function useCampaignViews({
     ) : null;
   // A project that is not loaded is loaded when its Work Owner starts.
   const projects = (snapshot?.knownProjects ?? []).filter((project) => !project.unsaved);
+  const create = () => {
+    if (epoch !== undefined && !navigation.pending && !assistants?.pending) {
+      attempt(async () => setCreating(await api.defaults(epoch)));
+    }
+  };
+  const activeTarget = classifyHistoryTarget({
+    snapshot,
+    workerId,
+    shownId,
+    shownAssistant,
+    homeCampaignId: homeView?.summary.id,
+    chatCampaignId: chatView?.summary.id ?? (!workerId ? snapshot?.chat.campaign?.id : undefined),
+    connected,
+    viewsLoaded: views !== undefined,
+  });
   return {
+    create,
+    activeTarget,
     list: (query) =>
       connected ? (
         <CampaignList
@@ -418,6 +481,7 @@ export function useCampaignViews({
           error={error}
           version={version}
           query={query}
+          emptySearch={<p className="chat-history-empty">No matching campaigns.</p>}
           selected={
             activeItem ??
             (summary && assistant
@@ -443,9 +507,7 @@ export function useCampaignViews({
                 )
               : undefined;
           }}
-          onCreate={() => {
-            if (epoch !== undefined) attempt(async () => setCreating(await api.defaults(epoch)));
-          }}
+          onCreate={create}
           onOpen={(id) => {
             setHome({ id, over, opens: conversationOpens });
           }}

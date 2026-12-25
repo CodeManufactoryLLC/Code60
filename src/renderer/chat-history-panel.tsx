@@ -33,7 +33,13 @@ import { loadReadMarker, readMarkerKey, replyTurns, unreadCount } from "./unread
 const CarbonChatHistory = lazy(() => import("./carbon-chat-history.js"));
 const emptyReplies: Readonly<Record<string, readonly number[]>> = {};
 
+export type HistorySection = "chats" | "campaigns";
+
 export interface ChatHistoryPanelProps {
+  /** Which history this sidebar rail displays: normal chats or campaigns. Defaults to `"chats"`. */
+  section?: HistorySection | undefined;
+  /** Keep campaign chats, assistants and subagents out of the normal chats list. */
+  excludeCampaigns?: boolean | undefined;
   /** History stays visible on Chats. Mission Control can collapse its copy. */
   collapsible?: { open: boolean; onClose(): void };
   chatOpen: boolean;
@@ -55,13 +61,17 @@ export interface ChatHistoryPanelProps {
   onNewChatStarted?: () => void;
   /** Custom Assistants are created and changed in this history. */
   assistants?: AssistantManager | undefined;
-  /** Campaigns above the other chats, for the search text. Their chats show only there. */
+  /** Campaigns history content, for the search text. */
   campaigns?: ((query: string) => ReactNode) | undefined;
+  /** Starts the Create Campaign flow from the Campaigns history toolbar. */
+  onCreateCampaign?: (() => void) | undefined;
   /** What a choice of a chat asks of the window's tabs; undefined for a plain choice. */
   onTabIntent?: ((how: TabIntent | undefined, id: string) => void) | undefined;
 }
 
 export function ChatHistoryPanel({
+  section = "chats",
+  excludeCampaigns,
   collapsible,
   chatOpen,
   conversationVisible,
@@ -82,6 +92,7 @@ export function ChatHistoryPanel({
   onNewChatStarted,
   assistants,
   campaigns,
+  onCreateCampaign,
   onTabIntent,
 }: ChatHistoryPanelProps) {
   const open = collapsible?.open ?? true;
@@ -204,7 +215,7 @@ export function ChatHistoryPanel({
     return result;
   }, [chats, chatOpen, selectedId, replies, summaries, database, relayChats]);
 
-  const apart = campaigns !== undefined;
+  const apart = excludeCampaigns ?? campaigns !== undefined;
   const sections = useMemo(() => {
     // A campaign's agents show only on its own card.
     const members = new Set(customAgents.flatMap(({ id, campaign }) => (campaign ? [id] : [])));
@@ -243,12 +254,14 @@ export function ChatHistoryPanel({
     <aside
       ref={railRef}
       className="chat-history-rail"
-      aria-label="Chat history"
+      aria-label={section === "campaigns" ? "Campaigns history" : "Chat history"}
+      data-history-section={section}
       data-resizing={resizing || undefined}
       style={{ "--chat-history-width": `${width}px` } as CSSProperties}
     >
       <Suspense fallback={<div className="chat-history-loading" aria-busy="true" />}>
         <CarbonChatHistory
+          section={section}
           sections={sections}
           collapsedGroups={collapsedGroups}
           loadedProjects={loadedProjects ?? []}
@@ -264,6 +277,7 @@ export function ChatHistoryPanel({
           onNewChatStarted={onNewChatStarted}
           assistants={assistants}
           campaigns={campaigns}
+          onCreateCampaign={onCreateCampaign}
         />
       </Suspense>
       {/* biome-ignore lint/a11y/useSemanticElements: A focusable separator is the ARIA window-splitter pattern; <hr> cannot take focus or keys. */}

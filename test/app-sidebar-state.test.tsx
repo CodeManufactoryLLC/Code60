@@ -28,6 +28,7 @@ vi.mock("react", async (original) => {
 });
 
 const {
+  nextSectionForTarget,
   revealForAssistants,
   sameEvents,
   showOnChats,
@@ -35,6 +36,7 @@ const {
   useAppSidebar,
   useOwnedForwarders,
 } = await import("../src/renderer/app-sidebar.js");
+const { classifyHistoryTarget } = await import("../src/renderer/campaigns/use-campaign-views.js");
 const { NAVIGATION_DOCK_BUTTON_ID, NAVIGATION_HIDDEN_KEY, SIDEBAR_ID } = await import(
   "../src/renderer/navigation-dock.js"
 );
@@ -138,12 +140,86 @@ describe("the app's left sidebar", () => {
     expect(render(inputs({ splash: true })).shown).toBe(false);
   });
 
-  it("shows itself again when Custom Assistants are asked for", () => {
+  it("shows itself again and switches back to Chats history when Custom Assistants are asked for", () => {
+    const first = render(inputs());
+    first.selectSection("campaigns");
+    expect(render(inputs()).section).toBe("campaigns");
     render(inputs()).toggle();
     expect(render(inputs()).hidden).toBe(true);
     render(inputs({ tabs: { ...initialTabs, active: "chat", requested: "custom-agents" } }));
     expect(local.values.has(NAVIGATION_HIDDEN_KEY)).toBe(false);
-    expect(render(inputs()).hidden).toBe(false);
+    const after = render(inputs());
+    expect(after.hidden).toBe(false);
+    expect(after.section).toBe("chats");
+  });
+
+  it("switches between Chats and Campaigns histories, reveals a hidden sidebar, and falls back to Chats without a database", () => {
+    const onSelect = vi.fn();
+    const initial = render(inputs({ onSelect }));
+    expect(initial.section).toBe("chats");
+    expect(initial.history.shared.section).toBe("chats");
+    expect(initial.history.shared.excludeCampaigns).toBe(true);
+
+    initial.toggle();
+    expect(render(inputs({ onSelect })).hidden).toBe(true);
+
+    render(inputs({ onSelect })).selectSection("campaigns");
+    const campaigns = render(inputs({ onSelect }));
+    expect(campaigns.hidden).toBe(false);
+    expect(campaigns.section).toBe("campaigns");
+    expect(campaigns.history.shared.section).toBe("campaigns");
+    expect(onSelect).toHaveBeenCalledWith("chat");
+
+    const disconnected = render(inputs({ database: null }));
+    expect(disconnected.section).toBe("chats");
+    expect(disconnected.history.shared.section).toBe("chats");
+  });
+
+  it("follows newly opened campaign or normal chat targets without overriding manual activity-bar switches on an unchanged target", () => {
+    const sidebar = render(inputs());
+    sidebar.store.publish({
+      selectedId: "relay",
+      home: false,
+      activeTarget: { key: "chat:relay", section: "chats" },
+      assistants: undefined,
+      campaigns: undefined,
+      onTabIntent: undefined,
+    });
+    expect(render(inputs()).section).toBe("chats");
+
+    // Manual switch to Campaigns while Relay remains the open conversation stays on Campaigns.
+    render(inputs()).selectSection("campaigns");
+    expect(render(inputs()).section).toBe("campaigns");
+    sidebar.store.publish({
+      selectedId: "relay",
+      home: false,
+      activeTarget: { key: "chat:relay", section: "chats" },
+      assistants: undefined,
+      campaigns: undefined,
+      onTabIntent: undefined,
+    });
+    expect(render(inputs()).section).toBe("campaigns");
+
+    // Opening a different normal chat switches to Chats; opening a campaign switches to Campaigns.
+    sidebar.store.publish({
+      selectedId: "proj-1",
+      home: false,
+      activeTarget: { key: "chat:proj-1", section: "chats" },
+      assistants: undefined,
+      campaigns: undefined,
+      onTabIntent: undefined,
+    });
+    expect(render(inputs()).section).toBe("chats");
+
+    sidebar.store.publish({
+      selectedId: "owner-1",
+      home: false,
+      activeTarget: { key: "campaign:owner-1", section: "campaigns" },
+      assistants: undefined,
+      campaigns: undefined,
+      onTabIntent: undefined,
+    });
+    expect(render(inputs()).section).toBe("campaigns");
   });
 
   it("marks the history's chat open only on Chats", () => {
@@ -215,6 +291,7 @@ describe("useOwnedForwarders", () => {
     home: false,
     assistants: { pending, create: vi.fn(), createIn: vi.fn(), run: vi.fn() },
     campaigns: vi.fn(() => "campaigns"),
+    onCreateCampaign: vi.fn(),
     onTabIntent: vi.fn(),
   });
   const store = new SidebarHistoryStore();
@@ -227,14 +304,17 @@ describe("useOwnedForwarders", () => {
     const again = forward(latest);
     expect(again.assistants).toBe(first.assistants);
     expect(again.campaigns).toBe(first.campaigns);
+    expect(again.onCreateCampaign).toBe(first.onCreateCampaign);
     expect(again.onTabIntent).toBe(first.onTabIntent);
     first.assistants?.create();
     first.assistants?.createIn("campaign", vi.fn());
     first.assistants?.run("Edit", { id: "a", revision: 1 } as never);
+    first.onCreateCampaign?.();
     first.onTabIntent?.(undefined, "chat-1");
     expect(latest.assistants.create).toHaveBeenCalledOnce();
     expect(latest.assistants.createIn).toHaveBeenCalledWith("campaign", expect.any(Function));
     expect(latest.assistants.run).toHaveBeenCalledWith("Edit", { id: "a", revision: 1 });
+    expect(latest.onCreateCampaign).toHaveBeenCalledOnce();
     expect(latest.onTabIntent).toHaveBeenCalledWith(undefined, "chat-1");
   });
 
@@ -247,9 +327,15 @@ describe("useOwnedForwarders", () => {
       ...owned(),
       assistants: undefined,
       campaigns: undefined,
+      onCreateCampaign: undefined,
       onTabIntent: undefined,
     } as never);
-    expect(none).toEqual({ assistants: undefined, campaigns: undefined, onTabIntent: undefined });
+    expect(none).toEqual({
+      assistants: undefined,
+      campaigns: undefined,
+      onCreateCampaign: undefined,
+      onTabIntent: undefined,
+    });
   });
 
   it("renders the campaign list Chats published last, with the history's query", () => {
@@ -301,5 +387,69 @@ describe("revealForAssistants", () => {
     expect(show).not.toHaveBeenCalled();
     revealForAssistants(true, true, show);
     expect(show).toHaveBeenCalledOnce();
+  });
+});
+
+describe("classifyHistoryTarget and nextSectionForTarget", () => {
+  it("classifies campaign homes, campaign chats, normal chats, and waits for campaign views on ambiguous workers/assistants", () => {
+    expect(
+      classifyHistoryTarget({
+        snapshot: { chat: { kind: "relay" } } as never,
+        workerId: undefined,
+        shownId: "relay",
+        shownAssistant: undefined,
+        homeCampaignId: "camp-1",
+        chatCampaignId: undefined,
+        connected: true,
+        viewsLoaded: true,
+      }),
+    ).toEqual({ key: "home:camp-1", section: "campaigns" });
+
+    expect(
+      classifyHistoryTarget({
+        snapshot: { chat: { kind: "project", campaign: { id: "camp-1" } } } as never,
+        workerId: undefined,
+        shownId: "owner-1",
+        shownAssistant: undefined,
+        homeCampaignId: undefined,
+        chatCampaignId: "camp-1",
+        connected: true,
+        viewsLoaded: false,
+      }),
+    ).toEqual({ key: "campaign:owner-1", section: "campaigns" });
+
+    expect(
+      classifyHistoryTarget({
+        snapshot: { chat: { kind: "project", customAgentId: "asst-1" } } as never,
+        workerId: undefined,
+        shownId: "run-1",
+        shownAssistant: "asst-1",
+        homeCampaignId: undefined,
+        chatCampaignId: undefined,
+        connected: true,
+        viewsLoaded: false,
+      }),
+    ).toBeUndefined();
+
+    expect(
+      classifyHistoryTarget({
+        snapshot: { chat: { kind: "project", customAgentId: "asst-1" } } as never,
+        workerId: undefined,
+        shownId: "run-1",
+        shownAssistant: "asst-1",
+        homeCampaignId: undefined,
+        chatCampaignId: undefined,
+        connected: true,
+        viewsLoaded: true,
+      }),
+    ).toEqual({ key: "chat:asst-1", section: "chats" });
+
+    expect(nextSectionForTarget(undefined, { key: "campaign:1", section: "campaigns" })).toEqual({
+      key: "campaign:1",
+      section: "campaigns",
+    });
+    expect(nextSectionForTarget(undefined, { key: "chat:relay", section: "chats" })).toEqual({
+      key: "chat:relay",
+    });
   });
 });

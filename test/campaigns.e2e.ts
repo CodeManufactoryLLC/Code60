@@ -7,6 +7,7 @@ import {
   createDatabase,
   newProjectSession,
   onboard,
+  openCampaigns,
   openChat,
   openProject,
   openSettingsPage,
@@ -58,7 +59,9 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "shop");
     await openChat(page);
-    const section = page.getByRole("region", { name: "Campaigns", exact: true });
+    await expect(page.getByRole("region", { name: "Campaigns", exact: true })).toHaveCount(0);
+    const section = await openCampaigns(page);
+    await expect(page.locator('cds-aichat-history-panel-item[name="Relay"]')).toHaveCount(0);
     const row = (name: string | RegExp) => section.getByRole("button", { name });
 
     // It asks only what to do and where.
@@ -152,13 +155,16 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await page.locator("#tab-projects").click();
     await expect(page.locator("#panel-projects")).toBeVisible();
     await expect(section).toBeVisible();
-    await page.locator('cds-aichat-history-panel-item[name="Relay"]').click();
+    await row(/^Work Owner/).click();
     await expect(page.locator("#panel-chat")).toBeVisible();
     await expect(home).toHaveCount(0);
     await expect(message).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toBeVisible();
 
     // Back and Forward show the conversation they go to, never Home.
+    await openChat(page);
+    await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toHaveCount(0);
+    await openCampaigns(page);
     await section.getByText("Orders export", { exact: true }).first().click();
     await expect(home).toBeVisible();
     await row(/^Work Owner/).click();
@@ -272,8 +278,7 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
       })
       .toEqual(["while-away.md"]);
     const again = (await fixture.open()).page;
-    await openChat(again);
-    const tree = again.getByRole("region", { name: "Campaigns", exact: true });
+    const tree = await openCampaigns(again);
     // The first conversation shown can be another one, so choose the campaign by its own label.
     await tree.getByText("Orders export", { exact: true }).first().click();
     const ownerRow = again
@@ -339,6 +344,7 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     const quiet = tree.getByRole("button", { name: "Quiet (1)", exact: true });
     await expect(quiet).toHaveCount(0);
     await newProjectSession(again, "shop");
+    await openCampaigns(again);
     await expect(quiet).toBeVisible();
     await expect(tree.getByRole("button", { name: "Orders export", exact: true })).toHaveCount(0);
     await shot(again, "8-quiet");
@@ -374,8 +380,7 @@ test("browser: Campaign Home cuts long names off, shows the rest on request and 
     await onboard(page);
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "shop");
-    await openChat(page);
-    const section = page.getByRole("region", { name: "Campaigns", exact: true });
+    const section = await openCampaigns(page);
     await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
     await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
@@ -522,8 +527,7 @@ test("browser: an assistant in a campaign checks by itself and its finding becom
     await onboard(page);
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "shop");
-    await openChat(page);
-    const section = page.getByRole("region", { name: "Campaigns", exact: true });
+    const section = await openCampaigns(page);
     const row = (name: string | RegExp) => section.getByRole("button", { name });
     await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
@@ -676,8 +680,7 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await onboard(page);
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "shop");
-    await openChat(page);
-    const section = page.getByRole("region", { name: "Campaigns", exact: true });
+    const section = await openCampaigns(page);
     await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
     await expect(dialog.getByLabel("Agents may go without asking")).toHaveValue("merge");
