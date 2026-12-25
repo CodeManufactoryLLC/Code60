@@ -49,12 +49,18 @@ type Notify = (text: string, tone?: ToastTone, action?: ToastMessage["action"]) 
 
 interface ArchiveActionPorts {
   api: ArchiveApi;
+  /** The connected database's epoch now. */
   databaseEpoch: number | undefined;
+  /** The epoch the shown list was read under: Restore and Delete send this one. */
+  listEpoch: number | undefined;
   notify: Notify;
   onOpen: OpenRestored;
   /** Reads the list again, so a restored or deleted item leaves it (REQ-006, REQ-011). */
   reload(): Promise<void>;
 }
+
+export const STALE_ARCHIVE =
+  "The database changed since this list was read. The archive was read again; try again.";
 
 const identity = (item: ArchivedItem, databaseEpoch: number | undefined) => ({
   kind: item.kind,
@@ -67,11 +73,30 @@ const identity = (item: ArchivedItem, databaseEpoch: number | undefined) => ({
  * What Restore and Delete do. Restore shows a toast that names the item with Open (REQ-007); a
  * delete that left something behind returns what, so the page can say so.
  */
-export function archiveActions({ api, databaseEpoch, notify, onOpen, reload }: ArchiveActionPorts) {
+export function archiveActions({
+  api,
+  databaseEpoch,
+  listEpoch,
+  notify,
+  onOpen,
+  reload,
+}: ArchiveActionPorts) {
+  /**
+   * Throws, and reads the list again, when the database changed since the list was read: what it
+   * shows may be another database's (#1112). Checked before any question is asked, and again
+   * once it is answered.
+   */
+  const current = (): void => {
+    if (listEpoch === databaseEpoch) return;
+    void reload();
+    throw new Error(STALE_ARCHIVE);
+  };
   return {
+    current,
     async restore(item: ArchivedItem, withCampaign: boolean): Promise<void> {
       if (!api.archiveRestore) throw new Error("Could not restore the item. Reload the page.");
-      const restored = await api.archiveRestore({ ...identity(item, databaseEpoch), withCampaign });
+      current();
+      const restored = await api.archiveRestore({ ...identity(item, listEpoch), withCampaign });
       await reload();
       notify(`Restored ${restored.name}.`, "success", {
         label: "Open",
@@ -80,8 +105,10 @@ export function archiveActions({ api, databaseEpoch, notify, onOpen, reload }: A
     },
     async remove(item: ArchivedItem): Promise<string[]> {
       if (!api.archiveDelete) throw new Error("Could not delete the item. Reload the page.");
-      // The backend asks the person first; a cancelled delete changed nothing (REQ-012).
-      const { deleted, notRemoved } = await api.archiveDelete(identity(item, databaseEpoch));
+      current();
+      // The backend asks the person first, and checks the epoch before and after it asks; a
+      // cancelled delete changed nothing (REQ-012).
+      const { deleted, notRemoved } = await api.archiveDelete(identity(item, listEpoch));
       if (!deleted) return [];
       await reload();
       notify(
@@ -304,6 +331,7 @@ export function ArchivePage({
 }) {
   const id = useId();
   const [list, setList] = useState<ArchiveList | null>(null);
+  const [listEpoch, setListEpoch] = useState<number | undefined>();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -316,8 +344,12 @@ export function ArchivePage({
   const load = useCallback(async () => {
     if (!api.archiveList) return;
     setLoading(true);
+    // The epoch it is read under, so Restore and Delete never act on another database's list.
+    const epoch = databaseEpoch;
     try {
-      setList(await api.archiveList());
+      const read = await api.archiveList();
+      setList(read);
+      setListEpoch(epoch);
       setError("");
       setLastCheckedAt(Date.now());
     } catch (cause) {
@@ -325,13 +357,13 @@ export function ArchivePage({
     } finally {
       setLoading(false);
     }
-  }, [api]);
-  // Read each time the page is shown, never in the background.
+  }, [api, databaseEpoch]);
+  // Read each time the page is shown or the database changes, never in the background.
   useEffect(() => {
     if (active) void load();
   }, [active, load]);
 
-  const actions = archiveActions({ api, databaseEpoch, notify, onOpen, reload: load });
+  const actions = archiveActions({ api, databaseEpoch, listEpoch, notify, onOpen, reload: load });
   const run = async (operation: () => Promise<void>, failure: string) => {
     if (busy) return;
     setBusy(true);
@@ -352,7 +384,14 @@ export function ArchivePage({
       onRefresh={() => void load()}
       onRestore={(item, withCampaign) => {
         // An item of an archived campaign asks first (REQ-017); Cancel leaves both (REQ-019).
-        if (needsCampaign(item) && !withCampaign) return setConfirm({ type: "both", item });
+        if (needsCampaign(item) && !withCampaign) {
+          try {
+            actions.current();
+          } catch (cause) {
+            return notify(errorMessage(cause, `Could not restore ${item.name}.`), "error");
+          }
+          return setConfirm({ type: "both", item });
+        }
         void run(() => actions.restore(item, withCampaign), `Could not restore ${item.name}.`);
       }}
       onDelete={(item) =>

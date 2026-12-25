@@ -12,7 +12,12 @@ import {
   shownItems,
 } from "./archive-model.js";
 import { openRestored } from "./archive-open.js";
-import { ArchiveView, type ArchiveViewProps, archiveActions } from "./archive-page.js";
+import {
+  ArchiveView,
+  type ArchiveViewProps,
+  archiveActions,
+  STALE_ARCHIVE,
+} from "./archive-page.js";
 
 const shop = { id: "11111111-1111-4111-8111-111111111111", path: "/work/shop" };
 const web = { id: "22222222-2222-4222-8222-222222222222", path: "/work/web" };
@@ -237,7 +242,7 @@ describe("restoring and deleting from the page", () => {
       notify,
       onOpen,
       reload,
-      actions: archiveActions({ api, databaseEpoch: 4, notify, onOpen, reload }),
+      actions: archiveActions({ api, databaseEpoch: 4, listEpoch: 4, notify, onOpen, reload }),
     };
   }
 
@@ -288,10 +293,30 @@ describe("restoring and deleting from the page", () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  it("refuses a list read under another database, sending nothing and reading it again", async () => {
+    const api = { archiveRestore: vi.fn(), archiveDelete: vi.fn() };
+    const reload = vi.fn(async () => {});
+    const actions = archiveActions({
+      api,
+      databaseEpoch: 5,
+      listEpoch: 4,
+      notify: vi.fn(),
+      onOpen: vi.fn(),
+      reload,
+    });
+    await expect(actions.restore(items[0] as ArchivedItem, false)).rejects.toThrow(STALE_ARCHIVE);
+    await expect(actions.remove(items[0] as ArchivedItem)).rejects.toThrow(STALE_ARCHIVE);
+    expect(() => actions.current()).toThrow(STALE_ARCHIVE);
+    expect(api.archiveRestore).not.toHaveBeenCalled();
+    expect(api.archiveDelete).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledTimes(3);
+  });
+
   it("says so when the backend has no archive", async () => {
     const actions = archiveActions({
       api: {},
       databaseEpoch: undefined,
+      listEpoch: undefined,
       notify: vi.fn(),
       onOpen: vi.fn(),
       reload: async () => {},
