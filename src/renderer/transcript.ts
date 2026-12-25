@@ -147,7 +147,7 @@ function apply(state: TranscriptState, events: readonly RunEvent[], index: numbe
   const event = events[index];
   if (!event) return;
   // Raw protocol records must not split the corresponding streamed text message. The agent's plan
-  // is current state, shown beside the live status rather than as a row (see chat-plan.ts).
+  // is current state, shown beside the live status rather than as a row (see chat-plan.tsx).
   if (event.type === "acp" || event.type === "sessionState" || event.type === "plan") return;
   if (event.type === "message" || event.type === "thought") {
     const open = state.open === undefined ? undefined : state.blocks[state.open];
