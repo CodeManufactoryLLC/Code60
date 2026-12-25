@@ -130,7 +130,17 @@ export function campaignChats(
   },
 ): CampaignChats {
   return {
-    runLive: (runId) => ACTIVE_STATUSES.has(ports.liveView(runId)?.status ?? "finished"),
+    // Any open project's: a sweep of every campaign's owners runs outside all of them.
+    runLive: (runId) =>
+      ports.projects
+        .all()
+        .some(
+          (owner) =>
+            !owner.closed &&
+            ports.projects.run(owner, () =>
+              ACTIVE_STATUSES.has(ports.liveView(runId)?.status ?? "finished"),
+            ),
+        ),
     turns: (project, id) => {
       const { owner, session } = openOwner(ports.projects, { project, id });
       if (!owner || !session) return { conversationIds: [], running: [] };

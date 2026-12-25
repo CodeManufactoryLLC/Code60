@@ -191,6 +191,8 @@ export class HostCampaigns {
   /** Campaigns whose trouble was reported, so that it is reported once until it is over. */
   private readonly unreachable = new Set<string>();
   private pullsReadAt = Number.NEGATIVE_INFINITY;
+  /** The database epoch whose subagent owners were last looked at by `check`. */
+  private sweptEpoch: number | undefined;
 
   constructor(private readonly ports: PluginHostPorts) {
     this.wakeups = new CampaignWakeups({
@@ -334,6 +336,16 @@ export class HostCampaigns {
     const now = Date.parse(this.ports.now());
     const pulls = !!this.#delivery && now - this.pullsReadAt >= PULLS_MS;
     if (pulls) this.pullsReadAt = now;
+    if (this.sweptEpoch !== epoch) {
+      // The first look at a database runs after its chats, assistants and runs are back, so a
+      // run that is not live now ended where its end could not be written: in a crash, say.
+      this.sweptEpoch = epoch;
+      await this.ports
+        .write(epoch, async () => this.endedWorkers("its run ended before Code60 started"))
+        .catch((error: unknown) =>
+          process.emitWarning(`Could not clear tasks' owners: ${diagnosticMessage(error)}`),
+        );
+    }
     const known = new Map(this.ports.knownProjects().map(({ id, path }) => [path, id]));
     for (const record of this.store().all()) {
       const projectId = known.get(record.project);
@@ -918,7 +930,7 @@ export class HostCampaigns {
     // This check and the write run in one synchronous callback, and a run's view shows its final
     // status before the coordinator or Relay is given that status event (test/core-status-order).
     // So a run seen live here still has its end on the way, and that end clears this claim.
-    if (!this.#chats?.runLive?.(runId) && !this.#assistants?.runLive?.(record.id, runId))
+    if (!this.runLive(record.id, runId))
       throw new Error(
         `Subagent ${ref.id} is not running, so it cannot own a task. Resume it first, or assign the task to an agent that runs.`,
       );
@@ -1003,6 +1015,40 @@ export class HostCampaigns {
       if (count) this.ports.changed();
       return count;
     });
+  }
+
+  /**
+   * Clears every subagent's claim whose run is not live, with a note (REQ-006). It is for where a
+   * run's end may never be written: once Code60 stopped its runs and before it closes or replaces
+   * the database, and at the first look at a database (`check`). The caller serializes it with
+   * every other write. Returns how many were cleared.
+   */
+  endedWorkers(reason: string): number {
+    let records: CampaignRecord[];
+    try {
+      records = this.store().all();
+    } catch {
+      // Without its database there are no tasks to clear.
+      return 0;
+    }
+    let count = 0;
+    for (const record of records)
+      try {
+        count += this.clearOwners(
+          record,
+          (owner) => owner.kind === "worker" && !this.runLive(record.id, owner.id ?? ""),
+          reason,
+        );
+      } catch (error) {
+        process.emitWarning(`Could not clear a task's owner: ${diagnosticMessage(error)}`);
+      }
+    if (count) this.ports.changed();
+    return count;
+  }
+
+  /** Whether a subagent of the campaign's Work Owner or of one of its assistants still runs. */
+  private runLive(campaignId: string, runId: string): boolean {
+    return !!this.#chats?.runLive?.(runId) || !!this.#assistants?.runLive?.(campaignId, runId);
   }
 
   /** Clears the owners that match, each with a note saying why. One task's trouble skips it. */

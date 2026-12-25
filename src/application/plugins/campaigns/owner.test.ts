@@ -36,7 +36,7 @@ async function campaign() {
   migratePlugins(store, PLUGIN_MIGRATIONS);
   let clock = 0;
   const changed = vi.fn();
-  const plugins = new HostPlugins({
+  const ports: ConstructorParameters<typeof HostPlugins>[0] = {
     project: () => project,
     knownProjects: () => [{ id: identity.projectId, path: project }],
     assertDatabase: () => undefined,
@@ -45,7 +45,8 @@ async function campaign() {
     confirm: async () => true,
     now: () => new Date(Date.UTC(2026, 11, 24) + clock++ * 1_000).toISOString(),
     changed,
-  });
+  };
+  const plugins = new HostPlugins(ports);
   const id = randomUUID();
   // The subagent runs that are still going.
   const live = new Set(["claude-1"]);
@@ -74,7 +75,20 @@ async function campaign() {
   const [projectFolder] = await readdir(parent);
   const [folder] = await readdir(join(parent, projectFolder as string));
   const file = join(parent, projectFolder as string, folder as string, "tasks", made.task.id);
-  return { plugins, id, scope, work, bug, doc, task: made.task.id, read, file, changed, live };
+  return {
+    plugins,
+    ports,
+    id,
+    scope,
+    work,
+    bug,
+    doc,
+    task: made.task.id,
+    read,
+    file,
+    changed,
+    live,
+  };
 }
 
 describe("a campaign task's owner", () => {
@@ -279,6 +293,44 @@ describe("a campaign task's owner", () => {
     expect(await plugins.campaigns.ownerEnded(randomUUID(), { kind: "work_owner" }, "x", 1)).toBe(
       0,
     );
+  });
+
+  it("clears, at the first look after a restart, the claims of subagents whose run is gone", async () => {
+    const { ports, id, scope, plugins, work, bug, task, read, live } = await campaign();
+    const other = (await work({ action: "create", task: { title: "Docs" } })).task.id;
+    const third = (await work({ action: "create", task: { title: "Tests" } })).task.id;
+    live.add("claude-2");
+    await plugins.campaigns.linkAgent(scope, task, { id: "claude-1" });
+    await plugins.campaigns.linkAgent(scope, other, { id: "claude-2" });
+    await work({ action: "assign", id: task, owner: "worker:claude-1" });
+    await work({ action: "assign", id: other, owner: "worker:claude-2" });
+    await bug({ action: "claim", id: third });
+    // Code60 stopped without writing claude-1's end; claude-2 runs again in the new process.
+    const restarted = new HostPlugins(ports);
+    live.delete("claude-1");
+    restarted.campaigns.attachAssistants({
+      list: () => [bugs, docs],
+      turns: () => ({ conversationIds: [], running: [] }),
+      limitsChanged: () => undefined,
+      archived: async () => undefined,
+      runLive: (campaign, runId) => campaign === id && live.has(runId),
+    });
+    await restarted.campaigns.check(1);
+    const owner = async (taskId: string) =>
+      ((await work({ action: "read", id: taskId })) as Result).task.owner;
+    expect((await read()).task.owner).toBeUndefined();
+    expect((await read()).task.notes?.split("\n\n").at(-1)).toBe(
+      "Subagent claude-1 no longer owns this task: its run ended before Code60 started.",
+    );
+    expect(await owner(other)).toMatchObject({ kind: "worker", id: "claude-2" });
+    expect(await owner(third)).toMatchObject({ kind: "assistant", id: bugs.id });
+    // It looks once for each database it is attached to.
+    live.delete("claude-2");
+    await restarted.campaigns.check(1);
+    expect(await owner(other)).toMatchObject({ kind: "worker", id: "claude-2" });
+    await restarted.campaigns.check(2);
+    expect(await owner(other)).toBeUndefined();
+    expect(restarted.campaigns.endedWorkers("its run ended")).toBe(0);
   });
 
   it("clears every claim when its campaign is archived", async () => {

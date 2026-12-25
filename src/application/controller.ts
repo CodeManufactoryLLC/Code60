@@ -1641,7 +1641,6 @@ export class ApplicationHost {
     );
   }
 
-  /** Opens a folder chosen by the user and adds it to the project history. */
   /** Opens a project folder; resolves to the opened project's runtime ID. */
   open(directory: string, databaseEpoch = this.projectHost.databaseEpoch): Promise<string> {
     return this.lifecycleWrite(databaseEpoch, () => this.openDirectory(directory));
@@ -1682,6 +1681,7 @@ export class ApplicationHost {
         throw new Error(`Could not remember the database: ${message(error)}`);
       });
       const previous = this.database;
+      this.plugins.campaigns.endedWorkers("its run ended"); // Later writes would find a new epoch.
       this.attach(database);
       previous?.close();
       for (const owner of owners) {
@@ -2101,12 +2101,9 @@ export class ApplicationHost {
   assertDatabaseRequest(epoch: number | undefined): number {
     if (this.closing) throw new Error("The app is stopping");
     if (epoch === undefined) throw new Error("This request needs the current database epoch");
-    if (
-      epoch !== undefined &&
-      (!Number.isSafeInteger(epoch) || epoch < 0 || epoch !== this.projectHost.databaseEpoch)
-    )
+    if (!Number.isSafeInteger(epoch) || epoch < 0 || epoch !== this.projectHost.databaseEpoch)
       throw new Error("The database instance changed. Reopen this view before trying again.");
-    return epoch ?? this.projectHost.databaseEpoch;
+    return epoch;
   }
 
   /** A database write that opens, replaces or closes the project shown: see `lifecycle`. */
@@ -2275,6 +2272,7 @@ export class ApplicationHost {
     this.forgetLoadsOnDemand();
     this.timer = undefined;
     this.listeners.clear();
+    this.plugins.campaigns.endedWorkers("its run ended"); // Their own writes are refused now.
     this.database?.close();
     this.database = undefined;
   }

@@ -23,6 +23,7 @@ import type { ReviewStore } from "../src/application/reviews.js";
 import {
   assembleOperatingContract,
   BUILTIN_COMMANDS,
+  type CampaignTask,
   COMMAND_LIMIT,
   type Command,
   DEFAULT_PROMPT_TEMPLATES,
@@ -244,6 +245,7 @@ async function campaignFolders() {
   await fs.mkdir(join(home, ".code60_workspace"), { mode: 0o700 });
   for (const { store } of databases.values())
     Object.assign(store, { capabilityRoot: join(home, ".code60_workspace", "Capabilities") });
+  return home;
 }
 
 /** A real in-memory plugin store, so plugin hosts run their own SQL against the fake database. */
@@ -7426,6 +7428,66 @@ describe("orchestrated workers over ACP", {
         "Work Owner no longer owns this task: its chat was archived.",
       );
     });
+
+    it.each(["shutdown", "database switch", "crash"] as const)(
+      "lets a subagent's claim go at a %s, though its run's end is never written",
+      async (way) => {
+        await taskFixture(Buffer.from("after\n"), "automatic");
+        const id = randomUUID();
+        const home = await campaignFolders();
+        await controller.plugins.invoke("campaigns", "create", { ...shown(), id, title: "Export" });
+        await chatAction({ type: "new", projectId: shown().projectId, campaign: { id } });
+        await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
+        await chatAction({ type: "send", id: shownChat().run?.id as string, text: "Build it" });
+        await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
+        const call = caller();
+        const { scope } = (await call("code60_get_context")).body.result;
+        const made = await call("code60_tasks", { action: "create", task: { title: "Export" } });
+        const task = (made.body.result as unknown as { task: { id: string } }).task.id;
+        const started = await call("code60_dispatch_agent", {
+          ...{ scope, requestId: "export", prompt: "HANG export", campaignTask: task },
+        });
+        const worker = started.body.result.runId as string;
+        const assigned = await call("code60_tasks", {
+          ...{ action: "assign", id: task, owner: `worker:${worker}` },
+        });
+        expect(assigned.status, assigned.body.error).toBe(200);
+        await vi.waitFor(() => expect(session(worker)?.turnActive).toBe(true));
+        const files = await fs.readdir(home, { recursive: true });
+        const relative = files.find((file) => file.endsWith(join(task, "task.json")));
+        const file = join(home, relative as string);
+        const saved = async () =>
+          JSON.parse(await fs.readFile(file, "utf8")) as CampaignTask["task"];
+        // A look while the run is live, from outside its project, keeps its claim.
+        await controller.checkCampaigns();
+        expect((await saved()).owner).toMatchObject({ kind: "worker", id: worker });
+        const owned = await fs.readFile(file, "utf8");
+        if (way === "database switch") await controller.connect(join(directory, "b.sqlite"), true);
+        else await controller.shutdown(way === "crash");
+        if (way === "crash") {
+          // A crash writes nothing: the file still names the run when Code60 starts again.
+          await fs.writeFile(file, owned);
+          controller = new ApplicationHost(
+            controllerDeps(),
+            {
+              XDG_CONFIG_HOME: join(directory, "config"),
+              XDG_STATE_HOME: join(directory, "state"),
+            },
+            { confirm },
+            { openDatabase, preferences },
+          );
+          await controller.restore();
+          await controller.checkCampaigns();
+        }
+        const after = await saved();
+        expect(after.owner).toBeUndefined();
+        expect(after.notes?.split("\n\n").at(-1)).toBe(
+          way === "crash"
+            ? `Subagent ${worker} no longer owns this task: its run ended before Code60 started.`
+            : `Subagent ${worker} no longer owns this task: its run ended.`,
+        );
+      },
+    );
 
     it("gives no conversation a separate working tree", async () => {
       const { call } = await taskFixture(undefined, "chat");
