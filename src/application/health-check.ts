@@ -127,7 +127,7 @@ export interface HealthCheckPorts {
   appSnapshot(): Snapshot;
   /** Live workers and listed worktrees across Relay and every loaded project. */
   workload(): { liveWorkers: number; worktrees: number };
-  schedulerStatus(): Promise<HealthSchedulerSnapshot>;
+  schedulerStatus(signal?: AbortSignal): Promise<HealthSchedulerSnapshot>;
   providers(): HealthProviderDescriptor[];
   refreshPath(signal: AbortSignal): Promise<boolean>;
   detectProvider(id: string, signal: AbortSignal): Promise<void>;
@@ -142,16 +142,16 @@ export interface HealthCheckPorts {
   >;
   /** Stored projects whose folder is missing or unreachable, read from the file system. */
   projectFolderProblems?(): Promise<Array<{ label: string; problem: string }>>;
-  memorySnapshot(): Promise<MemorySnapshot>;
+  memorySnapshot(signal?: AbortSignal): Promise<MemorySnapshot>;
   /** Folder of the bundled embedding model the Codebase Index and Memory load. */
   embeddingModelRoot(): string;
-  mcpSummary(): Promise<{
+  mcpSummary(signal?: AbortSignal): Promise<{
     targetCount: number;
     unavailableProjects: number;
     recoveryPending: number;
     issueCount: number;
   }>;
-  keyringAvailable?(): Promise<boolean>;
+  keyringAvailable?(signal?: AbortSignal): Promise<boolean>;
   logStatus(): LogStatus;
   machineInfo?: () => Promise<PlatformMachineInfo>;
   volumeSpace?: (inputs: readonly VolumeProbeInput[]) => Promise<VolumeProbeResult[]>;
@@ -910,7 +910,7 @@ export class HealthCheckService {
       }
 
       case "scheduler-status": {
-        const sched = await this.ports.schedulerStatus();
+        const sched = await this.ports.schedulerStatus(signal);
         const service = sched.status.service;
         if (sched.error && !service) {
           return {
@@ -939,7 +939,7 @@ export class HealthCheckService {
       }
 
       case "scheduler-health": {
-        const sched = await this.ports.schedulerStatus();
+        const sched = await this.ports.schedulerStatus(signal);
         const service = sched.status.service;
         if (!service) {
           return {
@@ -1279,7 +1279,7 @@ export class HealthCheckService {
       }
 
       case "memory-health": {
-        const memory = await raceWithSignal(this.ports.memorySnapshot(), signal);
+        const memory = await raceWithSignal(this.ports.memorySnapshot(signal), signal);
         if (memory.warning) {
           return {
             status: "warning",
@@ -1328,9 +1328,9 @@ export class HealthCheckService {
       }
 
       case "mcp-servers": {
-        const mcp = await this.ports.mcpSummary();
+        const mcp = await this.ports.mcpSummary(signal);
         const keyringOk = this.ports.keyringAvailable
-          ? await this.ports.keyringAvailable().catch(() => false)
+          ? await this.ports.keyringAvailable(signal).catch(() => false)
           : undefined;
         if (mcp.recoveryPending > 0 || mcp.issueCount > 0) {
           return {

@@ -169,3 +169,27 @@ it.each([
   await expect(repeat).resolves.toEqual(entry.success);
   expect(entry.effect()).toHaveBeenCalledTimes(2);
 });
+
+it("stops reading MCP targets for the health summary once its signal aborts", async () => {
+  const user = { scope: "user" as const, targetId: "a".repeat(64) };
+  const project = { scope: "project" as const, targetId: "c".repeat(64) };
+  vi.spyOn(operations, "targets").mockResolvedValue({
+    targets: [{ address: user }, { address: project }],
+    unavailableProjects: 0,
+  } as unknown as Awaited<ReturnType<McpOperations["targets"]>>);
+  const controller = new AbortController();
+  const read = vi.spyOn(operations, "read").mockImplementation(async () => {
+    controller.abort(new Error("Health check timed out."));
+    return { pendingRecovery: [], issues: [] } as unknown as Awaited<
+      ReturnType<McpOperations["read"]>
+    >;
+  });
+  await expect(operations.healthSummary(controller.signal)).rejects.toThrow(
+    "Health check timed out.",
+  );
+  expect(read).toHaveBeenCalledTimes(1);
+  // An already aborted signal reads no targets at all.
+  read.mockClear();
+  await expect(operations.healthSummary(controller.signal)).rejects.toThrow();
+  expect(read).not.toHaveBeenCalled();
+});
