@@ -570,7 +570,8 @@ button.settings-group-reset {
   margin-block-start: 3rem;
 }
 
-.agent-connection-progress[data-idle] {
+.agent-connection-progress[data-idle],
+.agent-identity[data-pending] {
   visibility: hidden;
 }
 

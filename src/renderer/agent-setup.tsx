@@ -98,6 +98,7 @@ export function AgentSetupWizard({
     canStartLogin &&
     (session.failureReason === "missing" || session.failureReason === "authentication");
   const success = connected !== null;
+  const identified = success || (!starting && session?.detected === true);
   const busy =
     starting ||
     saving ||
@@ -582,8 +583,14 @@ export function AgentSetupWizard({
         )}
         {!choosing && candidate && (
           <div className="agent-connection">
-            {(success || (!starting && session?.detected)) && (
-              <div className="agent-identity">
+            {/* While it connects the row is held as hidden space, so a later "Detected" does not
+                push the bar and status down. */}
+            {(identified || busy) && (
+              <div
+                className="agent-identity"
+                data-pending={!identified || undefined}
+                aria-hidden={!identified || undefined}
+              >
                 <span className="agent-status">
                   <Icon name="checkmark" />
                   {success ? "Connected" : "Detected"}

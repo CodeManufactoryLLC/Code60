@@ -62,6 +62,12 @@ it.each([
     expect(html).toContain(status);
     expect(html.indexOf('role="progressbar"')).toBeLessThan(html.indexOf(status));
     expect(html).toContain('class="agent-connection-status" data-busy="true" role="status"');
+    // The Detected row is held as hidden space until detection ends, so nothing below it moves.
+    expect(html).toContain(
+      phase === "connecting"
+        ? '<div class="agent-identity"><span class="agent-status">'
+        : '<div class="agent-identity" data-pending="true" aria-hidden="true">',
+    );
     expect(html).toContain("Cancel attempt");
     expect(html).not.toMatch(/Finish setup|Review agents|Yes,|No,/);
   },
