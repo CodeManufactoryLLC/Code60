@@ -10,6 +10,7 @@ import {
   type GithubPullRemark,
   type GithubPullRequest,
   type GithubPullState,
+  type GithubPullStatus,
   type GithubRepository,
   type GithubRepositoryDefaults,
   type GithubWrite,
@@ -78,6 +79,11 @@ interface GithubPullRequestDetail extends GithubPullRequest {
   body: string;
   bodyTruncated: boolean;
 }
+/** A pull request's status, with the number and head commit GitHub read it for. */
+export interface GithubHeadStatus extends GithubPullStatus {
+  number: number;
+  head: string;
+}
 interface GithubIssueDetail extends GithubIssue {
   body: string;
   bodyTruncated: boolean;
@@ -118,6 +124,25 @@ export interface GithubPort {
     number: number,
     signal?: AbortSignal,
   ): Promise<GithubPullRequestDetail>;
+  /**
+   * Review state and mergeability of the open pull requests, most recently updated first, each
+   * with the head commit they describe. One GraphQL read; `behindBy` is always null here.
+   */
+  pullStatuses(
+    token: string,
+    repository: GithubRepository,
+    signal?: AbortSignal,
+  ): Promise<GithubHeadStatus[]>;
+  /**
+   * One pull request's review state and mergeability, and how far `branch` is behind `base`
+   * when GitHub can compare them at the pull request's head commit.
+   */
+  pullStatus(
+    token: string,
+    repository: GithubRepository,
+    pull: { number: number; base: string; branch: string },
+    signal?: AbortSignal,
+  ): Promise<GithubHeadStatus>;
   /**
    * Recently merged pull requests, newest merge first, at most `GITHUB_LIMITS.merged`: a REST
    * read of the most recently updated closed pull requests, keeping those GitHub reports merged.

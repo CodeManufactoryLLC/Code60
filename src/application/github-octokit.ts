@@ -11,13 +11,20 @@ import {
   type GithubCommitCheckRun,
   type GithubIssue,
   type GithubMergedPullRequest,
+  type GithubMergeState,
   type GithubProblem,
   type GithubPullRemark,
   type GithubPullRequest,
+  type GithubPullReviews,
   type GithubRequiredChecks,
 } from "../bridge/index.js";
 import { userErrorMessage } from "../platform/index.js";
-import { GithubError, type GithubPort, summarizeChecks } from "./github-port.js";
+import {
+  GithubError,
+  type GithubHeadStatus,
+  type GithubPort,
+  summarizeChecks,
+} from "./github-port.js";
 
 /** The only origin the GitHub integration ever sends the token to. */
 const API = "https://api.github.com";
@@ -436,6 +443,152 @@ const toRemark = (value: z.infer<typeof remark>) => ({
   author: value.author?.login ?? null,
   bot: value.author?.__typename === "Bot",
 });
+
+/** What one pull request's review state and mergeability read asks GitHub for. */
+const PULL_STATUS_FIELDS = `number
+      headRefOid
+      mergeable
+      mergeStateStatus
+      reviewDecision
+      latestOpinionatedReviews(first: ${GITHUB_LIMITS.reviewers}) {
+        nodes { state author { login } }
+      }
+      reviewRequests(first: ${GITHUB_LIMITS.reviewers}) {
+        nodes { requestedReviewer { ... on Actor { login } ... on Team { combinedSlug } } }
+      }`;
+/** The open pull requests' review state and mergeability, in the order of the REST list. */
+export const GITHUB_PULL_STATUSES_QUERY = `query Code60PullStatuses($owner: String!, $name: String!, $first: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: $first, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      nodes {
+      ${PULL_STATUS_FIELDS}
+      }
+    }
+  }
+}`;
+/**
+ * One pull request's review state and mergeability, and its base compared with its head branch;
+ * the comparison counts only when it reached the pull request's own head commit.
+ */
+export const GITHUB_PULL_STATUS_QUERY = `query Code60PullStatus($owner: String!, $name: String!, $number: Int!, $base: String!, $branch: String!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      ${PULL_STATUS_FIELDS}
+    }
+    ref(qualifiedName: $base) {
+      compare(headRef: $branch) { behindBy headTarget { oid } }
+    }
+  }
+}`;
+const login = z.string().min(1).max(100);
+const pullStatusNode = z.object({
+  number: z.number().int().positive(),
+  headRefOid: z.string().max(100),
+  mergeable: z.string().max(40).nullable().optional(),
+  mergeStateStatus: z.string().max(40).nullable().optional(),
+  reviewDecision: z.string().max(40).nullable().optional(),
+  latestOpinionatedReviews: z
+    .object({
+      nodes: z.array(
+        z.object({ state: z.string().max(40), author: z.object({ login }).nullable() }).nullable(),
+      ),
+    })
+    .nullable()
+    .optional(),
+  reviewRequests: z
+    .object({
+      nodes: z.array(
+        z
+          .object({
+            requestedReviewer: z
+              .object({ login: login.optional(), combinedSlug: z.string().max(200).optional() })
+              .nullable(),
+          })
+          .nullable(),
+      ),
+    })
+    .nullable()
+    .optional(),
+});
+const pullStatusesData = z.object({
+  repository: z.object({ pullRequests: z.object({ nodes: z.array(pullStatusNode) }) }),
+});
+const pullStatusData = z.object({
+  repository: z.object({
+    pullRequest: pullStatusNode,
+    ref: z
+      .object({
+        compare: z
+          .object({
+            behindBy: z.number().int().nonnegative(),
+            headTarget: z.object({ oid: z.string().max(100) }).nullable(),
+          })
+          .nullable()
+          .optional(),
+      })
+      .nullable(),
+  }),
+});
+/** GitHub's merge states Code60 knows; any other is `unknown`. */
+const MERGE_STATES: Record<string, GithubMergeState> = {
+  CLEAN: "clean",
+  HAS_HOOKS: "clean",
+  BEHIND: "behind",
+  BLOCKED: "blocked",
+  DRAFT: "blocked",
+  // Mergeable, but with checks that did not pass: not clean.
+  UNSTABLE: "blocked",
+  DIRTY: "conflicting",
+};
+const DECISIONS: Record<string, GithubPullReviews["decision"]> = {
+  APPROVED: "approved",
+  CHANGES_REQUESTED: "changes_requested",
+  REVIEW_REQUIRED: "review_required",
+};
+const bounded = (values: Iterable<string>) =>
+  [...new Set(values)].slice(0, GITHUB_LIMITS.reviewers);
+function pullStatus(
+  value: z.infer<typeof pullStatusNode>,
+  behindBy: number | null,
+): GithubHeadStatus {
+  const mergeable =
+    value.mergeable === "MERGEABLE" ? true : value.mergeable === "CONFLICTING" ? false : null;
+  const reviews = value.latestOpinionatedReviews?.nodes;
+  const requests = value.reviewRequests?.nodes;
+  const verdicts = (state: string) =>
+    bounded(
+      (reviews ?? []).flatMap((review) =>
+        review?.state === state && review.author ? [review.author.login] : [],
+      ),
+    );
+  return {
+    number: value.number,
+    head: value.headRefOid,
+    reviews:
+      reviews && requests
+        ? {
+            decision: DECISIONS[value.reviewDecision ?? ""] ?? null,
+            approvedBy: verdicts("APPROVED"),
+            changesRequestedBy: verdicts("CHANGES_REQUESTED"),
+            requested: bounded(
+              requests.flatMap((request) => {
+                const reviewer = request?.requestedReviewer;
+                const name = reviewer?.login ?? reviewer?.combinedSlug;
+                return name ? [name] : [];
+              }),
+            ),
+          }
+        : null,
+    mergeable,
+    mergeState:
+      mergeable === null
+        ? "unknown"
+        : mergeable
+          ? (MERGE_STATES[value.mergeStateStatus ?? ""] ?? "unknown")
+          : "conflicting",
+    behindBy,
+  };
+}
 
 /**
  * The only GraphQL mutation Code60 sends: it adds a pull request
@@ -965,6 +1118,40 @@ export function octokitGithub(network: typeof fetch, now: () => number = Date.no
         checks,
         required: requiredChecks(checks, pull.statusCheckRollup?.contexts.nodes),
       };
+    },
+    async pullStatuses(token, { owner, name }, signal) {
+      const parsed = pullStatusesData.safeParse(
+        await graphql(
+          token,
+          GITHUB_PULL_STATUSES_QUERY,
+          { owner, name, first: GITHUB_LIMITS.list },
+          signal,
+        ),
+      );
+      if (!parsed.success) throw new GithubError("invalid-response");
+      return parsed.data.repository.pullRequests.nodes
+        .slice(0, GITHUB_LIMITS.list)
+        .map((value) => pullStatus(value, null));
+    },
+    async pullStatus(token, { owner, name }, { number, base, branch }, signal) {
+      // A base or branch GitHub cannot compare leaves only the count unknown.
+      const parsed = pullStatusData.safeParse(
+        await graphql(
+          token,
+          GITHUB_PULL_STATUS_QUERY,
+          { owner, name, number, base, branch },
+          signal,
+          false,
+          "ref",
+        ),
+      );
+      if (!parsed.success) throw new GithubError("invalid-response");
+      const { pullRequest: value, ref } = parsed.data.repository;
+      const compared = ref?.compare;
+      return pullStatus(
+        value,
+        compared && compared.headTarget?.oid === value.headRefOid ? compared.behindBy : null,
+      );
     },
     async pullRemarks(token, { owner, name }, number, signal) {
       const parsed = pullRemarksData.safeParse(
