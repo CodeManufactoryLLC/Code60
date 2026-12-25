@@ -91,6 +91,7 @@
     "test:shell": "npm run build && node scripts/test-shell.mjs",
     "test:mcp:native": "node scripts/test-mcp-native.mjs",
     "test:memory:performance": "npm run build && node scripts/benchmark-memory.mjs",
+    "test:transcript:performance": "tsx scripts/benchmark-transcript.mjs",
     "test:navigation:performance": "npm run build && playwright test test/navigation-performance.e2e.ts",
     "test:browser": "npm run build && playwright test",
     "readme:capture": "npm run build && playwright test -c scripts/readme-media/playwright.config.ts",
