@@ -15,6 +15,7 @@ import {
   sqliteStore,
 } from "../src/application/plugins/index.js";
 import type { DesktopPreferences } from "../src/application/preferences.js";
+import { projectActionConfirmation } from "../src/application/project-host.js";
 import { projectChatRoot } from "../src/application/project-search-reader.js";
 import { ProjectSessionStore } from "../src/application/project-session.js";
 import { type ProjectDatabase, sqliteAvailable } from "../src/application/projects.js";
@@ -4097,13 +4098,20 @@ describe("project database", () => {
     );
   });
 
-  it("removes one project or, after confirmation, the whole history", async () => {
+  it("removes one project or the whole history, each after confirmation", async () => {
     const other = join(directory, "other");
     await fs.mkdir(other);
     await openProject(directory);
     await openProject(other);
     const real = await fs.realpath(directory);
-    await controller.removeProject(await fs.realpath(other), currentEpoch());
+    // Forget from Commands asks first, as the New chat dialog does; declining deletes nothing.
+    confirm.mockResolvedValueOnce(false);
+    expect(await controller.removeProject(await fs.realpath(other), currentEpoch())).toBe(false);
+    expect(confirm).toHaveBeenLastCalledWith(
+      ...projectActionConfirmation("remove", await fs.realpath(other)),
+    );
+    expect(recentProjects(controller.snapshot())).toHaveLength(2);
+    expect(await controller.removeProject(await fs.realpath(other), currentEpoch())).toBe(true);
     expect(recentProjects(controller.snapshot()).map((project) => project.path)).toEqual([real]);
     expect(shownDirectory()).toBe(await fs.realpath(other));
     await expect(controller.removeProject("/not/recorded", currentEpoch())).rejects.toThrow(

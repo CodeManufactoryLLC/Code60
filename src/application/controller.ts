@@ -1717,16 +1717,21 @@ export class ApplicationHost {
     });
   }
 
-  /** Removes a project from the history. Its folder and run records are not touched. */
-  removeProject(path: string, databaseEpoch?: number): Promise<void> {
+  /**
+   * Removes a project from the history after the same confirmation Forget asks for elsewhere.
+   * Its folder and run records are not touched. Resolves false when declined.
+   */
+  removeProject(path: string, databaseEpoch?: number): Promise<boolean> {
     return this.lifecycleWrite(databaseEpoch, async () => {
       const database = this.requireDatabase();
       if (!this.projects.some((project) => project.path === path))
         throw new Error("This project is not in the database's history");
+      if (!(await this.dialogs.confirm(...projectActionConfirmation("remove", path)))) return false;
       await this.search.clearSearch();
       database.remove(path);
       this.refreshProjects(database);
       this.changed();
+      return true;
     });
   }
 

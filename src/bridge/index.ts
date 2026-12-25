@@ -934,7 +934,8 @@ export interface ApplicationClient {
   chooseFolder(databaseEpoch?: number): Promise<string | null>;
   /** Resolves to the opened project's runtime ID. */
   openProject(path: string, databaseEpoch?: number): Promise<string>;
-  removeProject(path: string, databaseEpoch?: number): Promise<void>;
+  /** Asks for confirmation first; resolves false when declined. */
+  removeProject(path: string, databaseEpoch?: number): Promise<boolean>;
   /** Asks for confirmation first; resolves false when declined. */
   clearProjects(databaseEpoch?: number): Promise<boolean>;
   poll(
