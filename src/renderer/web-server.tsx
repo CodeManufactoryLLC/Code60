@@ -110,10 +110,13 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
     const current = ++generation.current;
     if (!visible || !api.webServerStatus) return;
     let timer: ReturnType<typeof setTimeout>;
-    // While the window is hidden the poll parks, and showing the window starts it again.
+    // While the window is hidden the poll parks, and showing the window starts it again. Without
+    // a document (a server render or a test without a DOM) the window counts as shown.
+    const page = typeof document === "undefined" ? undefined : document;
+    const hidden = () => page?.hidden === true;
     let parked = false;
     const poll = async () => {
-      if (document.hidden) {
+      if (hidden()) {
         parked = true;
         return;
       }
@@ -150,16 +153,16 @@ export function WebServerPage({ api, visible }: { api: ApplicationClient; visibl
       if (generation.current === current) timer = setTimeout(() => void poll(), 1_000);
     };
     const resume = () => {
-      if (!parked || document.hidden || generation.current !== current) return;
+      if (!parked || hidden() || generation.current !== current) return;
       parked = false;
       void poll();
     };
-    document.addEventListener("visibilitychange", resume);
+    page?.addEventListener("visibilitychange", resume);
     void poll();
     return () => {
       generation.current++;
       clearTimeout(timer);
-      document.removeEventListener("visibilitychange", resume);
+      page?.removeEventListener("visibilitychange", resume);
     };
   }, [api, visible, applyStatus]);
   useEffect(() => {
