@@ -271,7 +271,8 @@ export function HeartbeatPage({
           retry: () => void triggerRun(mode),
         });
       } finally {
-        if (owner === generation.current) setBusy(false);
+        // Leaving the page bumps the generation; the run is still over, so busy always clears.
+        setBusy(false);
       }
     },
     [api, busy, onNotify],
