@@ -26,11 +26,13 @@ let now = START;
 const clock = () => new Date(now);
 const reminder = (name: string, inSeconds = 60) => ({ name, brief: `Do ${name}`, inSeconds });
 
-describe("conversation schedules", () => {
-  beforeEach(() => {
-    now = START;
-  });
+// Every test starts at START: `clock()` reads this shared value, and tests in any describe
+// advance it, so it is reset for the whole file rather than per describe.
+beforeEach(() => {
+  now = START;
+});
 
+describe("conversation schedules", () => {
   it("refuses schedule tools until the scheduler is attached, and says why it failed", async () => {
     const hub = new ScheduleHub();
     const chat = hub.for(CHAT);
@@ -325,7 +327,6 @@ describe.skipIf(!sqliteAvailable())("a paused or ended schedule's waiting run (#
   let mailRoot: string;
   let store: MailboxStore | undefined;
   beforeEach(async () => {
-    now = START;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     mailRoot = await mkdtemp(join(tmpdir(), "code60-schedule-mail-"));
   });
