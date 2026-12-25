@@ -172,6 +172,35 @@ function ended() {
 afterEach(() => vi.useRealTimers());
 
 describe("conversation coordination", () => {
+  it("lets the tasks an ended worker owned go once per run, however many final statuses follow", () => {
+    const m = storeMail();
+    const view = { id: "worker", status: "running", turns: 1, stopping: false } as RunView;
+    const workerEnded = vi.fn();
+    const coordinator = new ConversationCoordinator({
+      directory: () => "/project",
+      view: (id) => (id === "worker" ? view : undefined),
+      closing: () => false,
+      changed: vi.fn(),
+      formatUpdates: JSON.stringify,
+      deliver: vi.fn(() => Promise.resolve(true)),
+      openReview: () => true,
+      mail: () => m.mail,
+      workerEnded,
+    });
+    const session = coordinator.current;
+    session.chat = { runs: () => [] } as unknown as Orchestrator;
+    coordinator.register("worker", session, "/project", "codex");
+    const status = (value: "idle" | "interrupted" | "failed") =>
+      coordinator.trackWorker({ type: "status", runId: "worker", at: "2026-01-01", status: value });
+    status("idle");
+    expect(workerEnded).not.toHaveBeenCalled();
+    status("interrupted");
+    status("failed");
+    status("failed");
+    expect(workerEnded).toHaveBeenCalledTimes(1);
+    expect(workerEnded).toHaveBeenCalledWith(session, "worker");
+  });
+
   it("records the provider a new worker fell back to, and ignores a worker it does not know", () => {
     const h = harness();
     expect(h.coordinator.workers.get("worker")?.provider).toBe("claude");

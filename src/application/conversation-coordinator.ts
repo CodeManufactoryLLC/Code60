@@ -62,6 +62,8 @@ export interface Worker {
   reportedTurn: number;
   /** The tail of the reply in the current turn. */
   reply: string;
+  /** Set once its end has released the tasks it owned, so later status events do not repeat it. */
+  ownerReleased?: boolean;
 }
 
 /** One worker turn a chat's saved task records. */
@@ -1046,7 +1048,10 @@ export class ConversationCoordinator {
     const ended = !ACTIVE_STATUSES.has(event.status);
     const turnEnded = event.status === "idle" ? event.reason?.startsWith("turn ") === true : ended;
     const exited = ended && event.reason === "the agent exited while idle";
-    if (ended) this.deps.workerEnded?.(session, event.runId);
+    if (ended && !worker.ownerReleased) {
+      worker.ownerReleased = true;
+      this.deps.workerEnded?.(session, event.runId);
+    }
     if (!(turnEnded && turn > worker.reportedTurn) && !exited) {
       // An ended worker with nothing to report may already be released.
       if (ended) this.releaseEnded();
