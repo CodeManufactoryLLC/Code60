@@ -69,9 +69,12 @@ const ours = (host: FakeHost) =>
   sheets(host).filter((entry) => (entry as FakeSheet).text === HISTORY_SHADOW_CSS);
 
 describe("history shadow styles", () => {
-  it("turns transitions off and nothing else", () => {
-    expect(HISTORY_SHADOW_CSS).toBe("*, *::before, *::after { transition: none !important; }");
+  it("turns transitions off, leaves animations, and fills a keyboard-focused menu item", () => {
+    expect(HISTORY_SHADOW_CSS).toContain("*, *::before, *::after { transition: none !important; }");
     expect(HISTORY_SHADOW_CSS).not.toMatch(/animation/);
+    expect(HISTORY_SHADOW_CSS).toMatch(
+      /cds-overflow-menu-item:not\(\[danger\], \[disabled\]\)\) \.cds--overflow-menu-options__btn:focus-visible \{ background-color: var\(--cds-layer-hover\); \}/,
+    );
   });
 
   it("covers the history row, its panel overlay and the controls inside it", () => {
@@ -134,6 +137,32 @@ describe("history shadow styles", () => {
   it("does nothing without a custom element registry or constructable sheets", () => {
     expect(stillHistoryShadowRoots(undefined, sheet)).toBe(0);
     expect(stillHistoryShadowRoots(registry(new Map()), undefined)).toBe(0);
+  });
+
+  it("controls elements already connected, in the document and inside open shadow roots", () => {
+    const outer = Object.assign(new FakeHost(), {
+      matches: (selector: string) => selector.split(", ").includes("cds-aichat-history-panel-item"),
+      shadowRoot: undefined as unknown,
+    });
+    const inner = Object.assign(new FakeHost(), {
+      matches: (selector: string) => selector.split(", ").includes("cds-overflow-menu"),
+      shadowRoot: undefined,
+    });
+    const unrelated = { matches: () => false, shadowRoot: undefined };
+    const listed = { matches: () => true, shadowRoot: undefined };
+    outer.shadowRoot = { querySelectorAll: () => [inner, unrelated] };
+    const document = { querySelectorAll: () => [outer, listed] };
+    stillHistoryShadowRoots(
+      registry(new Map()),
+      sheet,
+      () => {},
+      document as unknown as Parameters<typeof stillHistoryShadowRoots>[3],
+    );
+    for (const host of [outer, inner]) {
+      expect(host.controllers).toHaveLength(1);
+      host.connect();
+      expect(ours(host)).toHaveLength(1);
+    }
   });
 
   it("leaves a host without a shadow root alone", () => {

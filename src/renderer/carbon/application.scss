@@ -1637,13 +1637,10 @@ $activity-bar-width: 3rem;
   // width when it grows tall enough to scroll (test/scroll-gutter.test.ts checks the app's own rules).
   .carbon-app :is(
       .cds--modal-content,
-      .cds--modal-header,
       .cds--dialog-content,
       .cds--data-table--sticky-header,
       .cds--header-panel--expanded,
       .cds--tile-content__below-the-fold,
-      .cds--menu,
-      .cds--dropdown-list,
       .cds--snippet--multi .cds--snippet-container,
       .cds--tabs--vertical .cds--tab--list,
       .cds--tabs--vertical ~ .cds--tab-content
@@ -2318,6 +2315,16 @@ $activity-bar-width: 3rem;
       outline-width: 0;
       outline-color: transparent;
       box-shadow: none;
+    }
+
+    // Without their rings these would show keyboard focus nowhere: Carbon fills them only on
+    // :hover. A keyboard-focused one takes the hover fill instead, which changes no size. A danger
+    // menu item keeps Carbon's own danger fill on focus.
+    .cds--menu-item:not(.cds--menu-item--danger, .cds--menu-item--disabled):focus-visible,
+    .cds--dropdown-link:focus-visible,
+    .cds--tile:is(.cds--tile--clickable, .cds--tile--selectable, .cds--tile--expandable):focus-visible,
+    .cds--tabs__nav-item:not(.cds--tabs__nav-item--selected, .cds--tabs__nav-item--disabled):focus-visible {
+      background-color: var(--cds-layer-hover);
     }
 
     // A focused number input outlines its stepper buttons with a 2px focus border and a 4px

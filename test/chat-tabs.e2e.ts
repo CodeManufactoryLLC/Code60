@@ -284,8 +284,10 @@ test("browser: chat history rows hold still through hover, selection and scrolli
     // Rows, the panel and the menus inside them never fade (UX-2.1.5), here or in the chat.
     const durations = await page.evaluate(() => {
       const found: string[] = [];
-      // Each element, and everything inside its shadow root, recursively.
+      // Each element, and everything inside its shadow root, recursively. Loading spinners and
+      // working diamonds are left out, as the CSS rule leaves them out.
       const check = (element: Element) => {
+        if (element.matches(".chat-loading, [data-working]")) return;
         const { transitionDuration } = getComputedStyle(element);
         if (transitionDuration.split(",").some((value) => Number.parseFloat(value) > 0)) {
           found.push(`${element.tagName.toLowerCase()}.${element.getAttribute("class") ?? ""}`);
@@ -296,7 +298,15 @@ test("browser: chat history rows hold still through hover, selection and scrolli
       for (const surface of document.querySelectorAll(
         ".chat-history-rail, .chat-conversations, .chat-surface",
       )) {
-        for (const element of [surface, ...surface.querySelectorAll("*")]) check(element);
+        const walker = document.createTreeWalker(surface, NodeFilter.SHOW_ELEMENT, {
+          acceptNode: (node) =>
+            (node as Element).matches(".chat-loading, [data-working]")
+              ? NodeFilter.FILTER_REJECT
+              : NodeFilter.FILTER_ACCEPT,
+        });
+        for (let node: Node | null = walker.currentNode; node; node = walker.nextNode()) {
+          check(node as Element);
+        }
       }
       return found;
     });
@@ -308,10 +318,12 @@ test("browser: chat history rows hold still through hover, selection and scrolli
         const name = element.shadowRoot?.querySelector('[part="name"]');
         if (!name) throw new Error("history row has no name part");
         const box = name.getBoundingClientRect();
+        // To the half pixel, so subpixel layout differences between runs do not count as moves.
+        const half = (value: number) => Math.round(value * 2) / 2;
         return {
-          x: box.x,
-          width: box.width,
-          right: box.right,
+          x: half(box.x),
+          width: half(box.width),
+          right: half(box.right),
           weight: getComputedStyle(name).fontWeight,
         };
       });
@@ -360,13 +372,50 @@ test("browser: chat history rows hold still through hover, selection and scrolli
     const content = page.locator(".chat-history-rail cds-aichat-history-content");
     await expect(content).toHaveCSS("scrollbar-gutter", "stable");
     const rowWidth = () =>
-      chats.first().evaluate((element) => element.getBoundingClientRect().width);
+      chats
+        .first()
+        .evaluate((element) => Math.round(element.getBoundingClientRect().width * 2) / 2);
     const roomy = await rowWidth();
     await page.setViewportSize({ width: 1440, height: 420 });
     await expect
       .poll(() => content.evaluate((element) => element.scrollHeight > element.clientHeight))
       .toBe(true);
     expect(await rowWidth()).toBe(roomy);
+
+    // The rings are gone, so a keyboard-focused menu item shows focus with a fill instead.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.mouse.move(1400, 880);
+    const focusedItem = () =>
+      page.evaluate(() => {
+        let active = document.activeElement;
+        while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+        const item =
+          active?.closest("cds-overflow-menu-item") ??
+          (active?.getRootNode() as ShadowRoot | undefined)?.host?.closest(
+            "cds-overflow-menu-item",
+          );
+        return item?.textContent?.trim() ?? null;
+      });
+    const itemFill = (name: string) =>
+      page.getByRole("menuitem", { name, exact: true }).evaluate((item) => {
+        const button = item.shadowRoot?.querySelector(".cds--overflow-menu-options__btn");
+        if (!button) throw new Error("menu item has no button");
+        return getComputedStyle(button).backgroundColor;
+      });
+    const openMenuByKeyboard = async () => {
+      // The row first, then Tab to its menu (shown while the row holds focus), as a keyboard
+      // user gets there.
+      await row.locator("button.cds--side-nav__link").focus();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Enter");
+      await expect.poll(focusedItem).toBe("Rename");
+    };
+    await openMenuByKeyboard();
+    const focusedFill = await itemFill("Rename");
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(focusedItem).not.toBe("Rename");
+    expect(await itemFill("Rename")).not.toBe(focusedFill);
+    await page.keyboard.press("Escape");
 
     // Light and dark previews: a selected row, a hovered row, and the list scrolled.
     const rail = page.locator(".chat-history-rail");
@@ -380,6 +429,27 @@ test("browser: chat history rows hold still through hover, selection and scrolli
       await content.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
       await chats.last().hover();
       await rail.screenshot({ path: test.info().outputPath(`gh1083-scrolled-${colorScheme}.png`) });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.mouse.move(1400, 880);
+      await openMenuByKeyboard();
+      const menu = await page
+        .getByRole("menuitem", { name: "Rename", exact: true })
+        .evaluate((item) => {
+          const box = (item.parentElement ?? item).getBoundingClientRect();
+          return { x: box.x, y: box.y, width: box.width, height: box.height };
+        });
+      const railBox = await rail.boundingBox();
+      if (!railBox) throw new Error("history rail has no box");
+      await page.screenshot({
+        path: test.info().outputPath(`gh1083-keyboard-focus-${colorScheme}.png`),
+        clip: {
+          x: railBox.x,
+          y: Math.max(0, menu.y - 120),
+          width: Math.max(railBox.width, menu.x + menu.width - railBox.x) + 16,
+          height: menu.height + 200,
+        },
+      });
+      await page.keyboard.press("Escape");
     }
   } finally {
     await fixture.close();

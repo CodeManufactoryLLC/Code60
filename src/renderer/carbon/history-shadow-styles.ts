@@ -33,7 +33,16 @@ export const HISTORY_SHADOW_ELEMENTS = [
   "cds-overflow-menu-item",
 ] as const;
 
-export const HISTORY_SHADOW_CSS = "*, *::before, *::after { transition: none !important; }";
+/**
+ * No transitions anywhere in these roots. An overflow menu item is filled only on :hover
+ * upstream and its focus ring is transparent here, so a keyboard-focused item takes the hover
+ * fill (a danger item keeps its danger fill, without the 3px inset ring).
+ */
+export const HISTORY_SHADOW_CSS = [
+  "*, *::before, *::after { transition: none !important; }",
+  ":host(cds-overflow-menu-item:not([danger], [disabled])) .cds--overflow-menu-options__btn:focus-visible { background-color: var(--cds-layer-hover); }",
+  ":host(cds-overflow-menu-item) .cds--overflow-menu-options__btn:focus { box-shadow: none; }",
+].join("\n");
 
 /** The parts of a Lit element this needs. */
 interface ControllerHost {
@@ -44,6 +53,11 @@ interface ControllerHost {
 /** A Lit element class: `addInitializer` runs for each instance it constructs from now on. */
 interface InitializableClass {
   addInitializer?(initializer: (instance: ControllerHost) => void): void;
+}
+
+/** Where already-connected elements are looked for: the document and every open shadow root. */
+interface QueryRoot {
+  querySelectorAll(selectors: string): ArrayLike<Element> & Iterable<Element>;
 }
 
 interface ElementRegistry {
@@ -62,6 +76,24 @@ export function adoptStillSheet(host: ControllerHost, sheet: CSSStyleSheet): voi
 const initialized = new WeakSet<object>();
 const controlled = new WeakSet<object>();
 
+function control(host: ControllerHost, sheet: CSSStyleSheet, later: (task: () => void) => void) {
+  // A subclass can inherit its parent's initializer as well as get its own; control it once.
+  if (controlled.has(host)) return;
+  controlled.add(host);
+  const adopt = () => adoptStillSheet(host, sheet);
+  // Lit calls hostConnected from its connectedCallback, before a subclass's own connectedCallback
+  // code runs, and calls hostUpdated after each render but before firstUpdated() and updated().
+  // A component that replaces its sheets in those later hooks gets the rule back on its next
+  // update, or from the task queued here when it connects.
+  host.addController({
+    hostConnected() {
+      adopt();
+      later(adopt);
+    },
+    hostUpdated: adopt,
+  });
+}
+
 function still(
   element: CustomElementConstructor | undefined,
   sheet: CSSStyleSheet,
@@ -71,27 +103,45 @@ function still(
   if (!element || typeof initializable?.addInitializer !== "function") return false;
   if (initialized.has(element)) return true;
   initialized.add(element);
-  initializable.addInitializer((host) => {
-    // A subclass can inherit its parent's initializer as well as get its own; control it once.
-    if (controlled.has(host)) return;
-    controlled.add(host);
-    const adopt = () => adoptStillSheet(host, sheet);
-    host.addController({
-      hostConnected() {
-        adopt();
-        // Some components replace the sheets after Lit's connectedCallback; add it back after.
-        later(adopt);
-      },
-      hostUpdated: adopt,
-    });
-  });
+  initializable.addInitializer((host) => control(host, sheet, later));
   return true;
 }
 
+/** Every element matching `selector` under `root`, through open shadow roots. */
+function connected(root: QueryRoot, selector: string): Element[] {
+  const found: Element[] = [];
+  const visit = (scope: QueryRoot) => {
+    for (const element of scope.querySelectorAll("*")) {
+      if (element.matches(selector)) found.push(element);
+      if (element.shadowRoot) visit(element.shadowRoot);
+    }
+  };
+  visit(root);
+  return found;
+}
+
 /**
- * Turns transitions off inside the chat history's shadow roots, for elements created from now
- * on. Elements already defined are changed at once, the rest as they are defined. Returns how
- * many were changed at once.
+ * Elements made before this module ran (a history already on screen when its chunk reloads) get
+ * the same controller; Lit runs hostConnected at once for a host that is already connected.
+ */
+function sweep(
+  root: QueryRoot | undefined,
+  sheet: CSSStyleSheet,
+  later: (task: () => void) => void,
+) {
+  if (!root) return 0;
+  const hosts = connected(root, HISTORY_SHADOW_ELEMENTS.join(", ")).filter(
+    (element): element is Element & ControllerHost =>
+      typeof (element as Partial<ControllerHost>).addController === "function",
+  );
+  for (const host of hosts) control(host, sheet, later);
+  return hosts.length;
+}
+
+/**
+ * Turns transitions off inside the chat history's shadow roots: in elements created from now on
+ * (classes already defined at once, the rest as they are defined) and in ones already connected
+ * under `root`. Returns how many classes were changed at once.
  */
 export function stillHistoryShadowRoots(
   registry: ElementRegistry | undefined = globalThis.customElements,
@@ -99,6 +149,7 @@ export function stillHistoryShadowRoots(
     ? () => new CSSStyleSheet()
     : undefined,
   later: (task: () => void) => void = queueMicrotask,
+  root: QueryRoot | undefined = globalThis.document,
 ): number {
   if (!registry || !makeSheet) return 0;
   const sheet = makeSheet();
@@ -112,5 +163,6 @@ export function stillHistoryShadowRoots(
       void registry.whenDefined(name).then((defined) => still(defined, sheet, later));
     }
   }
+  sweep(root, sheet, later);
   return now;
 }
