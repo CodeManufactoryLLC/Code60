@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it, vi } from "vitest";
-import { ChatMarkdown } from "./chat-markdown.js";
+import { describe, expect, it, vi } from "vitest";
+import { ChatMarkdown, frameThrottle } from "./chat-markdown.js";
 
 const render = (text: string) =>
   renderToStaticMarkup(<ChatMarkdown text={text} openLink={async () => true} />);
@@ -82,4 +82,68 @@ it("accepts incomplete streamed Markdown without opening links or modifying sour
   }
   expect(openLink).not.toHaveBeenCalled();
   expect(text).toContain("**Still streaming**");
+});
+
+describe("frameThrottle", () => {
+  /** Frames that run only when the test says, as a browser runs one per display refresh. */
+  function frames() {
+    const queued: (() => void)[] = [];
+    return {
+      request: (callback: () => void) => queued.push(callback),
+      run() {
+        for (const callback of queued.splice(0)) callback();
+      },
+      get pending() {
+        return queued.length;
+      },
+    };
+  }
+
+  it("shows the first change at once and later ones in the same frame on the next frame", () => {
+    const frame = frames();
+    const redraw = vi.fn();
+    const throttle = frameThrottle("", frame.request, redraw);
+    expect(throttle.show("Hel")).toBe("Hel");
+    expect(throttle.show("Hello")).toBe("Hel");
+    expect(throttle.show("Hello, wor")).toBe("Hel");
+    // One frame is asked for, however many chunks arrive in it.
+    expect(frame.pending).toBe(1);
+    frame.run();
+    expect(redraw).toHaveBeenCalledTimes(1);
+    expect(throttle.show("Hello, wor")).toBe("Hello, wor");
+  });
+
+  it("always shows the final text once the stream ends", () => {
+    const frame = frames();
+    let rendered = "";
+    const throttle = frameThrottle("", frame.request, () => {
+      rendered = throttle.show(latest);
+    });
+    let latest = "";
+    for (const chunk of ["One", " two", " three", " four."]) {
+      latest += chunk;
+      rendered = throttle.show(latest);
+    }
+    expect(rendered).toBe("One");
+    // The stream has ended: no chunk follows, and the next frames settle on the whole reply.
+    while (frame.pending) frame.run();
+    expect(rendered).toBe("One two three four.");
+  });
+
+  it("asks for nothing when the text did not change or the shown text is current", () => {
+    const frame = frames();
+    const redraw = vi.fn();
+    const throttle = frameThrottle("Done", frame.request, redraw);
+    expect(throttle.show("Done")).toBe("Done");
+    expect(frame.pending).toBe(0);
+    throttle.show("Done!");
+    frame.run();
+    expect(redraw).not.toHaveBeenCalled();
+  });
+
+  it("shows every text at once without animation frames", () => {
+    const throttle = frameThrottle("", undefined, () => undefined);
+    expect(throttle.show("a")).toBe("a");
+    expect(throttle.show("ab")).toBe("ab");
+  });
 });

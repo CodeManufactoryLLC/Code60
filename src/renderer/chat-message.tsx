@@ -28,8 +28,9 @@ function sameNode(before: ReactNode, after: ReactNode): boolean {
 }
 
 /**
- * The transcript is rebuilt from its events on every update, so an unchanged message arrives as a
- * new block object. Compare what the row shows, or every message renders again on every chunk.
+ * An unchanged message keeps its block while a reply streams, but a rebuilt transcript (after a
+ * rewind or older history loaded above) hands every row a new one. Compare what the row shows, so
+ * those rows do not render again either.
  */
 export function sameMessage(before: ChatMessageProps, after: ChatMessageProps): boolean {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]) as Set<
