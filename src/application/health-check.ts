@@ -26,6 +26,7 @@ import {
   rollupHealthStatus,
   type SchedulerStatus,
   type Snapshot,
+  storedProjects,
 } from "../bridge/index.js";
 import { CODE60_VERSION } from "../core/index.js";
 import {
@@ -139,7 +140,7 @@ export interface HealthCheckPorts {
       status: "ready" | "no_commits" | "not_repository" | "error";
     }>
   >;
-  /** Known projects whose folder is missing or unreachable, read from the file system. */
+  /** Stored projects whose folder is missing or unreachable, read from the file system. */
   projectFolderProblems?(): Promise<Array<{ label: string; problem: string }>>;
   memorySnapshot(): Promise<MemorySnapshot>;
   /** Folder of the bundled embedding model the Codebase Index and Memory load. */
@@ -1195,7 +1196,7 @@ export class HealthCheckService {
             detail: "Relay, Providers, Scheduled Jobs and Health Check work without a database.",
           };
         }
-        const projectCount = app.knownProjects?.length ?? 0;
+        const projectCount = storedProjects(app).length;
         const folderProblems = await (this.ports.projectFolderProblems?.() ?? Promise.resolve([]));
         if (folderProblems.length > 0) {
           const detail = folderProblems

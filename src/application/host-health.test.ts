@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { GitReadiness, Snapshot } from "../bridge/index.js";
-import { HostHealth, type HostHealthPorts } from "./host-health.js";
+import { HostHealth, type HostHealthPorts, PROJECT_PROBE_CONCURRENCY } from "./host-health.js";
 
 function health(overrides: Partial<HostHealthPorts> = {}) {
   const ports: HostHealthPorts = {
@@ -12,7 +12,6 @@ function health(overrides: Partial<HostHealthPorts> = {}) {
         knownProjects: ["p1", "p2", "p3", "p4"].map((id, index) => ({
           id,
           instanceId: id,
-          unsaved: true as const,
           path: ["/repo/ready", "/repo/fresh", "/repo/broken", "/repo/odd"][index] as string,
           openedAt: "2026-12-01T00:00:00.000Z",
           loaded: { active: false, chatIds: [], workerIds: [] },
@@ -54,13 +53,12 @@ describe("HostHealth", () => {
       summary: () =>
         ({
           knownProjects: [
-            { id: "p9", instanceId: "p9", path: "/repo/ready", openedAt: "", unsaved: true },
+            { id: "p9", instanceId: "p9", path: "/repo/ready", openedAt: "" },
             {
               id: "p8",
               instanceId: "p8",
               path: "/no/such/folder-760",
               openedAt: "",
-              unsaved: true,
             },
           ],
         }) as unknown as Snapshot,
@@ -73,6 +71,63 @@ describe("HostHealth", () => {
       label: "folder-760",
       problem: "the folder is missing",
     });
+  });
+
+  it("probes at most PROJECT_PROBE_CONCURRENCY folders at once, in stored order", async () => {
+    const paths = Array.from({ length: 40 }, (_, index) => `/repo/many-${index}`);
+    let inFlight = 0;
+    let peak = 0;
+    const started: string[] = [];
+    const { host } = health({
+      summary: () =>
+        ({
+          knownProjects: paths.map((path, index) => ({ id: `m${index}`, path, openedAt: "" })),
+        }) as unknown as Snapshot,
+      probeGit: async (directory): Promise<GitReadiness> => {
+        started.push(directory);
+        inFlight++;
+        peak = Math.max(peak, inFlight);
+        await Promise.resolve();
+        await Promise.resolve();
+        inFlight--;
+        return { status: "ready", root: directory, message: "" };
+      },
+    });
+    const statuses = await host.projectGitStatuses();
+    expect(PROJECT_PROBE_CONCURRENCY).toBe(4);
+    expect(peak).toBe(PROJECT_PROBE_CONCURRENCY);
+    expect(started).toHaveLength(40);
+    expect(statuses.map((status) => status.id)).toEqual(paths.map((_, index) => `m${index}`));
+  });
+
+  it("checks the stored projects only, as Projects and Commands list them", async () => {
+    const probed: string[] = [];
+    const { host } = health({
+      summary: () =>
+        ({
+          knownProjects: [
+            { id: "s1", path: "/repo/ready", openedAt: "" },
+            {
+              id: "u1",
+              instanceId: "u1",
+              unsaved: true,
+              path: "/no/such/unsaved-760",
+              openedAt: "",
+              loaded: { active: false, chatIds: [], workerIds: [] },
+            },
+          ],
+        }) as unknown as Snapshot,
+      probeGit: async (directory): Promise<GitReadiness> => {
+        probed.push(directory);
+        return { status: "ready", root: directory, message: "" };
+      },
+    });
+    await expect(host.projectGitStatuses()).resolves.toEqual([
+      { id: "s1", label: "ready", status: "ready" },
+    ]);
+    expect(probed).toEqual(["/repo/ready"]);
+    const problems = await host.projectFolderProblems();
+    expect(problems.map((problem) => problem.label)).not.toContain("unsaved-760");
   });
 
   it("has no project statuses without known projects", async () => {
@@ -112,7 +167,6 @@ describe("HostHealth", () => {
             knownProjects: paths.map((path, index) => ({
               id: `p${index}`,
               instanceId: `p${index}`,
-              unsaved: true as const,
               path,
               openedAt: "",
               loaded: { active: false, chatIds: [], workerIds: [] },
