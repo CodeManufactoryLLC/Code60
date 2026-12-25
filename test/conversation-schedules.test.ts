@@ -654,6 +654,58 @@ describe.skipIf(!sqliteAvailable())("a waiting run posted before a restart (#111
     expect(runs("delivered")).toHaveLength(1);
   });
 
+  for (const change of ["paused", "ended"] as const)
+    it(`posts nothing ${change} while the chat was reading its runs`, async () => {
+      const mailStore = openMailboxStore(join(mailRoot, "mail.sqlite"), { exists: () => true });
+      store = mailStore;
+      const next = await launch(mailStore);
+      const chat = openChat(next.hub, mailStore);
+      const set = (await chat.schedules.call("code60_set_schedule", reminder("Check the deploy"), {
+        now: clock(),
+      })) as { schedule: { scheduleId: string } };
+      const id = set.schedule.scheduleId;
+      // The chat reads its due runs, and the person pauses or ends the schedule meanwhile.
+      const take = chat.schedules.take.bind(chat.schedules);
+      let reached: () => void = () => {};
+      const reading = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      chat.schedules.take = async () => {
+        const delivery = await take();
+        reached();
+        await gate;
+        return delivery;
+      };
+      now += 61_000;
+      await next.scheduler.tick();
+      await vi.advanceTimersByTimeAsync(60);
+      await reading;
+      if (change === "paused") await next.hub.setEnabled(id, false);
+      else await next.hub.end(id);
+      release();
+      await settle();
+      const rows = (state: "waiting" | "delivered") => mailStore.list("chat:chat", [state]).length;
+      expect(rows("waiting")).toBe(0);
+      chat.schedules.take = take;
+      await chat.turnEnds();
+      expect(rows("delivered")).toBe(0);
+      if (change === "ended") {
+        expect(await next.hub.list()).toEqual([]);
+        return;
+      }
+      now += 30 * 60_000;
+      await next.hub.setEnabled(id, true);
+      await next.scheduler.tick();
+      await settle();
+      await chat.turnEnds();
+      expect(rows("delivered")).toBe(1);
+      expect(await next.hub.list()).toEqual([]);
+    });
+
   it("delivers it as before when the scheduler cannot be asked", async () => {
     const t = await postedBeforeRestart();
     // Code60 restarted and the scheduler has not started yet.

@@ -302,6 +302,11 @@ export class ConversationCoordinator {
     ConversationSchedules,
     { to: OwnerAddress; key: string; delivery: ScheduleDelivery }
   >();
+  /**
+   * How many times the person paused or ended one of the chat's schedules with a run waiting. A
+   * delivery taken before one of those is stale: `postSchedules` posts it only when unchanged.
+   */
+  private readonly withdrawals = new WeakMap<ConversationSchedules, number>();
   /** Worker results the mailbox refused for now, posted again at the next pass. */
   private readonly unposted = new WeakMap<ChatSession, UnpostedWorker[]>();
   /** Notices workers that stop making progress in the middle of a turn. */
@@ -390,6 +395,7 @@ export class ConversationCoordinator {
     // A paused or ended schedule's run must not go: the message carrying it is withdrawn, and the
     // runs still due are posted again.
     schedules.onWithdraw = (scheduleId) => {
+      this.withdrawals.set(schedules, (this.withdrawals.get(schedules) ?? 0) + 1);
       const sent = this.scheduleMail.get(schedules);
       if (!sent?.delivery.inbox.runs.some((run) => run.scheduleId === scheduleId)) return;
       this.withdrawMail(schedules);
@@ -498,8 +504,14 @@ export class ConversationCoordinator {
         } else this.scheduleMail.delete(schedules);
       }
       if (!this.schedulesDue(session)) return;
+      const withdrawals = this.withdrawals.get(schedules);
       const delivery = await schedules.take();
       if (!delivery) return;
+      // Paused or ended while the runs were read: what was read is stale, so it is read again.
+      if (this.withdrawals.get(schedules) !== withdrawals) {
+        this.scheduleUpdates();
+        return;
+      }
       const key = ConversationCoordinator.scheduleKey(delivery);
       // Escalation is terminal for this occurrence, including across restarts.
       // A later merged occurrence has a different key and can still wake the owner.
