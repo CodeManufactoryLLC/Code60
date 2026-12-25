@@ -192,6 +192,126 @@ describe("background reloads", () => {
   });
 });
 
+describe("Usage By Turn when a scoped session's usage changes", () => {
+  const session = (totalTokens: number) => ({
+    key: "session:chat::codex:s-1",
+    surface: "chat",
+    helperKind: null,
+    provider: "codex",
+    model: null,
+    sessionId: "s-1",
+    runId: null,
+    conversationId: null,
+    workflowId: null,
+    scheduleId: null,
+    projectId: null,
+    firstAt: "2026-12-25T10:00:00.000Z",
+    lastAt: "2026-12-25T10:00:00.000Z",
+    turns: 1,
+    totalTokens,
+    newInputTokens: 0,
+    cachedOrRereadInputTokens: 0,
+    outputTokens: 0,
+    netContextDelta: 0,
+    peakContextUsed: null,
+    contextWindowSize: null,
+    peakContextPercent: null,
+    maxToolWaves: 0,
+    totalToolCalls: 0,
+    compactions: 0,
+    exactTurns: 1,
+    derivedTurns: 0,
+    lowerBoundTurns: 0,
+  });
+  const reportWith = (sessions: unknown[]) => ({
+    window: { range: "7d", since: null, until: null },
+    filters: { provider: null, surface: null, model: null },
+    status: { totalStoredTurns: 1, dropped: 0, persistenceFailures: 0, unavailable: false },
+    providers: [],
+    surfaces: [],
+    hotspots: [],
+    sessions,
+    timeline: [],
+  });
+  const turnPage = {
+    turns: [
+      {
+        id: "t-1",
+        at: "2026-12-25T10:00:00.000Z",
+        provider: "codex",
+        model: null,
+        turn: 1,
+        attribution: { surface: "chat" },
+        estimate: {
+          confidence: "exact",
+          totalTokens: 0,
+          newInputTokens: 0,
+          cachedOrRereadInputTokens: 0,
+          outputTokens: 0,
+          netContextDelta: null,
+        },
+        observed: { toolCallCount: 0, toolWaves: 0 },
+        context: { compacted: false },
+      },
+    ],
+    total: 1,
+    offset: 0,
+    limit: 50,
+    hasMore: false,
+  };
+  const totalTokensShown = (tree: ReactNode) => {
+    const row = findWhere(tree, (props) => props.className === "usage-total-row");
+    const cells = row?.props.children as ReactElement<{ children: ReactNode }>[] | undefined;
+    return cells?.[6]?.props.children;
+  };
+
+  async function scopeSession(sessionsAfter: unknown[]) {
+    let changedUsage: (() => void) | undefined;
+    let current = reportWith([session(100)]);
+    const usageReport = vi.fn(async () => current);
+    const api = {
+      usageReport,
+      usageTurns: vi.fn(async () => turnPage),
+      onUsageChanged: (listener: () => void) => {
+        changedUsage = listener;
+        return () => {};
+      },
+    } as unknown as Parameters<typeof UsagePage>[0]["api"];
+    const render = mount(() => UsagePage({ api, active: true }));
+    render();
+    const inspect = await vi.waitFor(() => {
+      const button = findWhere(render(), (props) => props.children === "Inspect turns");
+      expect(button).toBeDefined();
+      return button as ReactElement<{ onClick: () => void }>;
+    });
+    inspect.props.onClick();
+    await vi.waitFor(() => expect(totalTokensShown(render())).toBe("100"));
+    current = reportWith(sessionsAfter);
+    const readsBefore = usageReport.mock.calls.length;
+    changedUsage?.();
+    return { render, reads: usageReport, readsBefore };
+  }
+
+  it("follows the scoped session's totals in a newer report", async () => {
+    const { render, reads, readsBefore } = await scopeSession([session(900)]);
+    await vi.waitFor(() => expect(totalTokensShown(render())).toBe("900"));
+    // Following the totals is not a new query: the newer report is read once.
+    await Promise.resolve(render());
+    render();
+    expect(reads.mock.calls.length - readsBefore).toBe(1);
+  });
+
+  it("keeps the last known totals when the session drops out of a newer report", async () => {
+    const { render } = await scopeSession([]);
+    // The newer report has arrived once the session list no longer offers the session.
+    await vi.waitFor(() =>
+      expect(findWhere(render(), (props) => props.children === "Inspect turns")).toBeUndefined(),
+    );
+    expect(totalTokensShown(render())).toBe("100");
+    expect(findWhere(render(), (props) => props.className === "usage-scope-banner")).toBeDefined();
+  });
+});
+
 describe("MCP servers when the scope changes", () => {
   const user = { scope: "user" as const, targetId: "a".repeat(64) };
   const project = { scope: "project" as const, targetId: "b".repeat(64) };

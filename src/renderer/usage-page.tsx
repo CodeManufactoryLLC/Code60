@@ -175,7 +175,8 @@ function summarizeHotspots(items: UsageHotspot[]): HotspotTotals {
   return sum;
 }
 
-type TurnScope = { id: string; label: string; totals: HotspotTotals };
+// Only the scoped session row's identity: its totals are looked up in each newer report.
+type TurnScope = { key: string; id: string; label: string };
 
 export function UsagePage({
   api,
@@ -197,6 +198,9 @@ export function UsagePage({
   const [tabIndex, setTabIndex] = useState(0);
   const [turnOffset, setTurnOffset] = useState(0);
   const [turnScope, setTurnScope] = useState<TurnScope | null>(null);
+  // The scoped row as last seen in a report. The session list is capped, so a session can drop
+  // out of it while its turns still match: the totals then keep their last known values.
+  const [scopeLastSeen, setScopeLastSeen] = useState<UsageHotspot | null>(null);
   const [expandedTurns, setExpandedTurns] = useState<Record<string, boolean>>({});
   const [report, setReport] = useState<UsageReport | null>(null);
   const [turnPage, setTurnPage] = useState<UsageTurnPage | null>(null);
@@ -305,10 +309,11 @@ export function UsagePage({
 
   const inspectSession = (spot: UsageHotspot) => {
     setTurnScope({
+      key: spot.key,
       id: spot.sessionId,
       label: `Session ${spot.sessionId}`,
-      totals: summarizeHotspots([spot]),
     });
+    setScopeLastSeen(spot);
     setTurnOffset(0);
     setTabIndex(3);
   };
@@ -339,21 +344,30 @@ export function UsagePage({
     [report],
   );
 
+  const scopedSpot = turnScope
+    ? (sessions.find((spot) => spot.key === turnScope.key) ?? scopeLastSeen)
+    : null;
+  if (scopedSpot !== scopeLastSeen && scopedSpot) setScopeLastSeen(scopedSpot);
+  const scopedTotals = useMemo(
+    () => (scopedSpot ? summarizeHotspots([scopedSpot]) : null),
+    [scopedSpot],
+  );
+
   const totals = report?.totals;
-  const turnTotals = turnScope
+  const turnTotals = scopedTotals
     ? {
-        turns: turnScope.totals.turns,
-        totalTokens: turnScope.totals.totalTokens,
-        newInputTokens: turnScope.totals.newInputTokens,
-        cachedOrRereadInputTokens: turnScope.totals.cachedOrRereadInputTokens,
-        outputTokens: turnScope.totals.outputTokens,
-        netContextDelta: turnScope.totals.netContextDelta,
-        toolCalls: turnScope.totals.totalToolCalls,
-        toolWaves: turnScope.totals.totalToolWaves,
-        compactions: turnScope.totals.compactions,
-        exactTurns: turnScope.totals.exactTurns,
-        derivedTurns: turnScope.totals.derivedTurns,
-        lowerBoundTurns: turnScope.totals.lowerBoundTurns,
+        turns: scopedTotals.turns,
+        totalTokens: scopedTotals.totalTokens,
+        newInputTokens: scopedTotals.newInputTokens,
+        cachedOrRereadInputTokens: scopedTotals.cachedOrRereadInputTokens,
+        outputTokens: scopedTotals.outputTokens,
+        netContextDelta: scopedTotals.netContextDelta,
+        toolCalls: scopedTotals.totalToolCalls,
+        toolWaves: scopedTotals.totalToolWaves,
+        compactions: scopedTotals.compactions,
+        exactTurns: scopedTotals.exactTurns,
+        derivedTurns: scopedTotals.derivedTurns,
+        lowerBoundTurns: scopedTotals.lowerBoundTurns,
       }
     : totals;
 
