@@ -147,7 +147,10 @@ test("browser: Settings, Archive lists, filters, restores and deletes archived i
 
     // Search lists no archived chat either (REQ-016).
     const searchFor = async (text: string) => {
-      await page.getByRole("banner").getByRole("button", { name: "Search", exact: true }).click();
+      await page
+        .locator("#activity-bar")
+        .getByRole("button", { name: "Search", exact: true })
+        .click();
       const panel = page.locator("#panel-search");
       const query = panel.getByRole("searchbox", { name: "Query", exact: true });
       await query.fill(text);
