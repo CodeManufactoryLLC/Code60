@@ -409,6 +409,7 @@ describe("HealthCheckService", () => {
     expect(check?.summary).toContain("gone-app");
     expect(check?.summary).toContain("the folder is missing");
     expect(check?.summary).toContain("1 of ");
+    expect(check?.summary).not.toContain("open project");
     expect(check?.detail).toBe("gone-app: the folder is missing");
     service.dispose();
   });

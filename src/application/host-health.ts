@@ -1,7 +1,6 @@
 import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import type { GitReadiness, Snapshot } from "../bridge/index.js";
-import { loadedProjects } from "../bridge/index.js";
 import { buildProviderDescriptors, type HealthProviderDescriptor } from "./health-check.js";
 
 /** Provider checks that touch the host's executable search path and launch probes. */
@@ -53,6 +52,7 @@ export class HostHealth {
     return this.ports.ragModelRoot;
   }
 
+  /** Git readiness of every known project, loaded or not, read from its folder without loading it. */
   async projectGitStatuses(): Promise<
     Array<{
       id: string;
@@ -60,9 +60,8 @@ export class HostHealth {
       status: "ready" | "no_commits" | "not_repository" | "error";
     }>
   > {
-    const open = loadedProjects(this.ports.summary());
     return Promise.all(
-      open.map(async (project) => {
+      this.known().map(async (project) => {
         try {
           const readiness = await this.ports.probeGit(project.path);
           return {
@@ -82,11 +81,10 @@ export class HostHealth {
     );
   }
 
-  /** Open projects whose folder is missing or not a readable directory, from the file system. */
+  /** Known projects, loaded or not, whose folder is missing or not a readable directory. */
   async projectFolderProblems(): Promise<Array<{ label: string; problem: string }>> {
-    const open = loadedProjects(this.ports.summary());
     const found = await Promise.all(
-      open.map(async (project) => {
+      this.known().map(async (project) => {
         const label = basename(project.path);
         try {
           const info = await stat(project.path);
@@ -101,5 +99,10 @@ export class HostHealth {
       }),
     );
     return found.filter((entry) => entry !== null);
+  }
+
+  /** Every project in the database, by its stored folder; a check needs no loaded runtime. */
+  private known() {
+    return this.ports.summary().knownProjects ?? [];
   }
 }

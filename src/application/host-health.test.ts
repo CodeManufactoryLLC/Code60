@@ -49,7 +49,33 @@ describe("HostHealth", () => {
     ]);
   });
 
-  it("has no project statuses without open projects", async () => {
+  it("checks a known project that is not loaded, from its stored folder", async () => {
+    const { host } = health({
+      summary: () =>
+        ({
+          knownProjects: [
+            { id: "p9", instanceId: "p9", path: "/repo/ready", openedAt: "", unsaved: true },
+            {
+              id: "p8",
+              instanceId: "p8",
+              path: "/no/such/folder-760",
+              openedAt: "",
+              unsaved: true,
+            },
+          ],
+        }) as unknown as Snapshot,
+    });
+    await expect(host.projectGitStatuses()).resolves.toEqual([
+      { id: "p9", label: "ready", status: "ready" },
+      { id: "p8", label: "folder-760", status: "error" },
+    ]);
+    await expect(host.projectFolderProblems()).resolves.toContainEqual({
+      label: "folder-760",
+      problem: "the folder is missing",
+    });
+  });
+
+  it("has no project statuses without known projects", async () => {
     const { host } = health({ summary: () => ({}) as Snapshot });
     await expect(host.projectGitStatuses()).resolves.toEqual([]);
   });
