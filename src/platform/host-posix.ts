@@ -21,6 +21,7 @@ export type PosixHostSpec = Pick<
   | "openCommand"
   | "openPath"
   | "openWith"
+  | "runsAsProgram"
   | "autostartEntry"
   | "guardsUserFolders"
 > & {

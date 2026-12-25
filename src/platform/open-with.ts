@@ -250,3 +250,90 @@ export const win32OpenPath =
   async (path: string): Promise<void> => {
     await helper(["open-default", path], OPEN_MS);
   };
+
+/** What `stat` reports about an item that decides whether opening it runs it. */
+export interface ItemEntry {
+  readonly mode: number;
+  isDirectory(): boolean;
+}
+
+const ANY_EXECUTE_BIT = 0o111;
+const extension = (path: string) => /\.[^./\\]+$/.exec(path)?.[0].toLowerCase() ?? "";
+
+/**
+ * Types Windows runs, or hands to a script host or installer, when they are opened: programs,
+ * command scripts, PowerShell, Windows Script Host, installers, HTML applications, shortcuts
+ * and other launchers.
+ */
+export const WINDOWS_RUNNABLE = new Set([
+  ".exe",
+  ".com",
+  ".scr",
+  ".pif",
+  ".bat",
+  ".cmd",
+  ".ps1",
+  ".psm1",
+  ".vbs",
+  ".vbe",
+  ".js",
+  ".jse",
+  ".wsf",
+  ".wsh",
+  ".msi",
+  ".msp",
+  ".mst",
+  ".hta",
+  ".cpl",
+  ".msc",
+  ".jar",
+  ".lnk",
+  ".url",
+  ".reg",
+  ".appref-ms",
+  ".application",
+  ".appx",
+  ".msix",
+  ".appinstaller",
+  ".inf",
+]);
+
+/**
+ * Types macOS runs when they are opened: applications and installers, and scripts Terminal
+ * runs. Any file with an execute bit counts too.
+ */
+export const DARWIN_RUNNABLE = new Set([
+  ".app",
+  ".command",
+  ".sh",
+  ".tool",
+  ".pkg",
+  ".mpkg",
+  ".terminal",
+  ".workflow",
+  ".action",
+  ".jar",
+  ".scpt",
+  ".applescript",
+  ".prefpane",
+  ".mobileconfig",
+]);
+
+/** Linux: desktop launchers, AppImages and shell scripts, and any file with an execute bit. */
+export const LINUX_RUNNABLE = new Set([".desktop", ".appimage", ".sh", ".run", ".jar"]);
+
+/**
+ * Whether opening the item in its default program runs it as a program. A folder counts only on
+ * macOS, where a folder ending in `.app` (or another bundle type above) is an application.
+ */
+export function runsAsProgram(
+  os: "darwin" | "linux" | "win32",
+  path: string,
+  entry: ItemEntry,
+): boolean {
+  const type = extension(path);
+  if (os === "win32") return !entry.isDirectory() && WINDOWS_RUNNABLE.has(type);
+  if (entry.isDirectory()) return os === "darwin" && DARWIN_RUNNABLE.has(type);
+  const executable = (entry.mode & ANY_EXECUTE_BIT) !== 0;
+  return executable || (os === "darwin" ? DARWIN_RUNNABLE : LINUX_RUNNABLE).has(type);
+}

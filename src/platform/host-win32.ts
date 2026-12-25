@@ -4,7 +4,7 @@ import { stat } from "node:fs/promises";
 import { win32 } from "node:path";
 import type { EntryIdentity, HostPlatform, StoppableProcess } from "./host.js";
 import { win32OpenNoFollow } from "./open-no-follow.js";
-import { type HelperRunner, win32OpenPath, win32OpenWith } from "./open-with.js";
+import { type HelperRunner, runsAsProgram, win32OpenPath, win32OpenWith } from "./open-with.js";
 import { replaceWithRetry } from "./private-directory.js";
 import { runWindowsHelper, runWindowsHelperAsync } from "./win32-helper.js";
 
@@ -287,6 +287,7 @@ export function win32Host(
       other: (path) => win32OpenWith(openWithHelper).other(absolute(path, "Open with")),
       otherOpensFolders: false,
     },
+    runsAsProgram: (path, entry) => runsAsProgram("win32", path, entry),
     // Windows registers login items through the shell's own API; there is no file to write.
     autostartEntry: () => null,
     guardsUserFolders: false,

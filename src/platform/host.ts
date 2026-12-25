@@ -4,7 +4,7 @@ import { darwinHost } from "./host-darwin.js";
 import { linuxHost } from "./host-linux.js";
 import { win32Host } from "./host-win32.js";
 import type { NoFollowOptions } from "./open-no-follow.js";
-import type { OpenWithHost } from "./open-with.js";
+import type { ItemEntry, OpenWithHost } from "./open-with.js";
 
 /** Operating systems Code60 runs on, each with its own adapter. */
 export type HostOs = "darwin" | "linux" | "win32";
@@ -94,6 +94,12 @@ export interface HostPlatform {
    * Null where Code60 does not offer it (Linux, whose desktops keep no one such record).
    */
   readonly openWith: OpenWithHost | null;
+  /**
+   * Whether opening the item at `path` in its default program runs it as a program (an
+   * application, installer or script), judged from its name and, on POSIX, its execute bits.
+   * `entry` is what `stat` reported about it.
+   */
+  runsAsProgram(path: string, entry: ItemEntry): boolean;
   /**
    * The file that makes `command` start when the user logs in, or null when this operating system
    * registers login items through its own API instead of a file.

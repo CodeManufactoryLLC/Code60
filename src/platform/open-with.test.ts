@@ -6,6 +6,7 @@ import {
   displayName,
   linuxOpenPath,
   parseAppLists,
+  runsAsProgram,
   win32OpenPath,
   win32OpenWith,
 } from "./open-with.js";
@@ -173,5 +174,46 @@ describe("Windows", () => {
     expect(await openWith.other("C:\\a.txt")).toEqual({ kind: "opened" });
     expect(await openWith.other("C:\\a.txt")).toEqual({ kind: "cancelled" });
     await expect(openWith.other("C:\\a.txt")).rejects.toThrow("unreadable");
+  });
+});
+
+describe("items that run as programs", () => {
+  const file = (mode = 0o644) => ({ mode, isDirectory: () => false });
+  const folder = { mode: 0o755, isDirectory: () => true };
+
+  it("knows Windows programs, scripts, installers and shortcuts by type", () => {
+    for (const name of [
+      "a.exe",
+      "a.BAT",
+      "a.cmd",
+      "a.com",
+      "a.ps1",
+      "a.msi",
+      "a.vbs",
+      "a.js",
+      "a.lnk",
+    ])
+      expect(runsAsProgram("win32", `C:\\w\\${name}`, file()), name).toBe(true);
+    for (const name of ["a.txt", "a.md", "a.png", "Makefile"])
+      expect(runsAsProgram("win32", `C:\\w\\${name}`, file(0o755)), name).toBe(false);
+    expect(runsAsProgram("win32", "C:\\w\\tool.exe", folder)).toBe(false);
+  });
+
+  it("knows macOS apps, installers and scripts, and anything with an execute bit", () => {
+    for (const name of ["a.command", "a.sh", "a.tool", "a.pkg"])
+      expect(runsAsProgram("darwin", `/w/${name}`, file()), name).toBe(true);
+    expect(runsAsProgram("darwin", "/w/Tool.app", folder)).toBe(true);
+    expect(runsAsProgram("darwin", "/w/src", folder)).toBe(false);
+    expect(runsAsProgram("darwin", "/w/build", file(0o700))).toBe(true);
+    expect(runsAsProgram("darwin", "/w/notes.txt", file(0o644))).toBe(false);
+    expect(runsAsProgram("darwin", "/w/.env", file())).toBe(false);
+  });
+
+  it("knows Linux launchers and executable files", () => {
+    expect(runsAsProgram("linux", "/w/a.desktop", file())).toBe(true);
+    expect(runsAsProgram("linux", "/w/A.AppImage", file())).toBe(true);
+    expect(runsAsProgram("linux", "/w/run", file(0o711))).toBe(true);
+    expect(runsAsProgram("linux", "/w/notes.txt", file())).toBe(false);
+    expect(runsAsProgram("linux", "/w/Tool.app", folder)).toBe(false);
   });
 });
