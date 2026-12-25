@@ -16,6 +16,7 @@ import {
   githubCanRead,
   githubHasToken,
   githubKeepsInContainer,
+  githubListsStale,
   githubNeedsMemory,
   githubRepositoryKey,
   githubRepositoryLabel,
@@ -881,4 +882,12 @@ it("keeps the lists on show when a closed project moves the selection", async ()
   slow.release();
   await reading;
   expect(last()).toMatchObject({ overview: { repository: { name: "Widgets" } } });
+});
+
+it("treats lists as stale once the selection names another repository or moves to none", () => {
+  const widgets = { owner: "acme", name: "Widgets" };
+  expect(githubListsStale({ selected: "acme/widgets", refreshing: true }, widgets)).toBe(false);
+  expect(githubListsStale({ selected: "acme/api", refreshing: false }, widgets)).toBe(true);
+  expect(githubListsStale({ selected: null, refreshing: true }, widgets)).toBe(true);
+  expect(githubListsStale({ selected: null, refreshing: false }, widgets)).toBe(false);
 });

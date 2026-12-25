@@ -120,6 +120,17 @@ export const githubRepositoryKey = (repository: GithubRepository): string =>
   `${repository.owner}/${repository.name}`.toLowerCase();
 
 /**
+ * The lists on show belong to another repository than the one now selected, so they take no
+ * changes. A selection that moved to none counts while a read is under way; with no listing
+ * (an older backend) the selection is always none and the lists stay usable once read.
+ */
+export const githubListsStale = (
+  view: Pick<GithubView, "selected" | "refreshing">,
+  shown: GithubRepository,
+): boolean =>
+  githubRepositoryKey(shown) !== view.selected && (view.selected !== null || view.refreshing);
+
+/**
  * A repository's name for the switcher. The open projects are named only when that adds
  * something: several share the repository, or the folder is not called what the repository is.
  */

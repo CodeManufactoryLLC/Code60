@@ -47,6 +47,7 @@ import {
   githubCanRead,
   githubHasToken,
   githubKeepsInContainer,
+  githubListsStale,
   githubNeedsMemory,
   githubPollIntervalMs,
   githubProblemText,
@@ -748,11 +749,7 @@ function Repository({
           key={githubRepositoryKey(overview.repository)}
           overview={{ ...overview, repository: overview.repository }}
           // Lists kept on show while another repository is read take no changes.
-          busy={
-            view.writing ||
-            view.pending ||
-            (view.selected !== null && githubRepositoryKey(overview.repository) !== view.selected)
-          }
+          busy={view.writing || view.pending || githubListsStale(view, overview.repository)}
           onDialog={onDialog}
           onWrite={onWrite}
         />
