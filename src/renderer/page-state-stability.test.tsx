@@ -337,6 +337,142 @@ describe("MCP servers when a save outlives its scope", () => {
   });
 });
 
+describe("MCP servers when a save started in the old scope finishes after the switch", () => {
+  const user = { scope: "user" as const, targetId: "a".repeat(64) };
+  const project = { scope: "project" as const, targetId: "b".repeat(64) };
+  const row = (target: typeof user | typeof project, label: string) => ({
+    id: label,
+    label,
+    enabled: true,
+    source: target,
+    shadowedSources: [],
+  });
+  const readOf = (target: typeof user | typeof project, ...labels: string[]) => ({
+    target,
+    exists: true,
+    revision: "c".repeat(64),
+    document: { version: 1, servers: {} },
+    issues: [],
+    pendingRecovery: [],
+    inheritanceComplete: true,
+    rows: labels.map((label) => row(target, label)),
+  });
+
+  const outcomes = [
+    ["succeeds", () => ({ status: "saved", transactionId: "t", revisions: {} })],
+    ["fails with a conflict", () => Promise.reject(new Error("revision conflict"))],
+    ["fails with another error", () => Promise.reject(new Error("disk full"))],
+  ] as const;
+  // Either the scope moves to the project, or the database behind the page changes while the
+  // scope stays "user".
+  const switches = ["scope", "context"] as const;
+  it.each(
+    switches.flatMap((change) =>
+      outcomes.map(([name, outcome]) => [change, name, outcome] as const),
+    ),
+  )(
+    "leaves the page unchanged after a %s switch when the save %s",
+    async (change, _name, outcome) => {
+      const nextRead = deferredReads(
+        readOf(change === "scope" ? project : user, "Project docs", "Other"),
+      );
+      const finishSave: (() => void)[] = [];
+      const mcpSave = vi.fn(
+        () =>
+          new Promise((resolve, reject) => {
+            finishSave.push(() => {
+              try {
+                resolve(outcome());
+              } catch (cause) {
+                reject(cause);
+              }
+            });
+          }),
+      );
+      // The first User read is the page before the switch; every later read is the new page's.
+      const mcpRead = vi.fn(async (address: { scope: string }) =>
+        address.scope === "user" && mcpRead.mock.calls.length === 1
+          ? readOf(user, "User docs")
+          : nextRead.read(),
+      );
+      const api = {
+        mcpTargets: async () => ({
+          targets: [
+            { address: user, label: "User" },
+            { address: project, label: "alpha" },
+          ],
+          templates: [],
+          unavailableProjects: 0,
+        }),
+        mcpRead,
+        mcpSave,
+        onMcpChanged: () => () => {},
+      } as unknown as Parameters<typeof McpServersPage>[0]["api"];
+      vi.stubGlobal("document", {
+        visibilityState: "visible",
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      });
+      try {
+        let scope = "user";
+        let contextKey = "db";
+        const render = mount(() =>
+          McpServersPage({
+            api,
+            active: true,
+            contextKey,
+            configuration: { scope, select: () => {}, reload: () => {} },
+            ...({} as Pick<TableOptions, "lines" | "density" | "fit" | "textStyles">),
+          }),
+        );
+        const table = () =>
+          find(render(), DataTable) as
+            | ReactElement<Props & { selected?: string; onSelect(id: string): void }>
+            | undefined;
+        render();
+        await vi.waitFor(() => expect(table()?.props.rows).toHaveLength(1));
+        // Add a server in User scope and save it; the save stays in flight.
+        const add = (table()?.props as { pagePrimaryAction?: { run(): void } } | undefined)
+          ?.pagePrimaryAction;
+        if (!add) throw new Error("The Add server action is missing.");
+        add.run();
+        const onSave = findWhere(render(), (props) => typeof props.onSave === "function")?.props
+          .onSave as ((document: unknown) => void) | undefined;
+        if (!onSave) throw new Error("The server editor is not open.");
+        onSave({ version: 1, servers: { added: { command: "x" } } });
+        await vi.waitFor(() => expect(mcpSave).toHaveBeenCalledOnce());
+        // Switch, let the new rows arrive and pick a row there.
+        if (change === "scope") scope = project.targetId;
+        else contextKey = "other-db";
+        render();
+        await vi.waitFor(() => expect(nextRead.pending).toHaveLength(1));
+        nextRead.pending[0]?.();
+        await vi.waitFor(() => expect(table()?.props.rows).toHaveLength(2));
+        table()?.props.onSelect("Other");
+        expect(table()?.props.selected).toBe("Other");
+        // Now the save started before the switch finishes.
+        finishSave[0]?.();
+        await vi.waitFor(() =>
+          expect(findWhere(render(), (props) => props.busy === true)).toBe(undefined),
+        );
+        for (let pass = 0; pass < 10; pass++) {
+          render();
+          await Promise.resolve();
+        }
+        expect(table()?.props.rows).toEqual([
+          expect.objectContaining({ label: "Project docs" }),
+          expect.objectContaining({ label: "Other" }),
+        ]);
+        expect(table()?.props.selected).toBe("Other");
+        expect(findWhere(render(), (props) => typeof props.message === "string")).toBeUndefined();
+        expect(api.mcpRead).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+});
+
 describe("Logs on first open", () => {
   it("reads the logs once, though the first page names the app launch", async () => {
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
