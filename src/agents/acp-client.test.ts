@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import type { SessionUpdate, Stream } from "@agentclientprotocol/sdk";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
@@ -20,6 +22,7 @@ import {
   rawUpdate,
   restoreMethod,
   restoreSession,
+  sessionRace,
   toToolKind,
 } from "./acp-client.js";
 import { TailBuffer } from "./process.js";
@@ -496,6 +499,44 @@ describe("context compaction", () => {
       session.close();
       agent.close();
     }
+  });
+});
+
+describe("sessionRace", () => {
+  it("keeps no settled call's result reachable while the session lasts (#685)", async () => {
+    setFlagsFromString("--expose-gc");
+    const gc = runInNewContext("gc") as () => void;
+    const race = sessionRace([new Promise<never>(() => {}), new Promise<never>(() => {})]);
+    const results: WeakRef<object>[] = [];
+    // Each call runs in its own frame, so only the race could keep its result.
+    const answer = async () => {
+      const result = { payload: "x".repeat(1024) };
+      results.push(new WeakRef(result));
+      return (await race(Promise.resolve(result))) === result;
+    };
+    let answered = 0;
+    for (let index = 0; index < 20; index++) if (await answer()) answered++;
+    expect(answered).toBe(20);
+    await expect(race(Promise.reject(new Error("refused")))).rejects.toThrow("refused");
+    await vi.waitFor(() => {
+      gc();
+      expect(results.filter((result) => result.deref() !== undefined)).toHaveLength(0);
+    });
+  });
+
+  it("fails waiting and later calls with the first end", async () => {
+    let end: (error: Error) => void = () => {};
+    const ends = [
+      new Promise<never>((_, reject) => {
+        end = reject;
+      }),
+      new Promise<never>(() => {}),
+    ];
+    const race = sessionRace(ends);
+    const waiting = race(new Promise(() => {}));
+    end(new Error("closed"));
+    await expect(waiting).rejects.toThrow("closed");
+    await expect(race(new Promise(() => {}))).rejects.toThrow("closed");
   });
 });
 

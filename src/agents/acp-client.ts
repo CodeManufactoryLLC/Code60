@@ -543,6 +543,41 @@ export function forgetFinishedToolCall(
   for (const key of shownImages) if (key.startsWith(prefix)) shownImages.delete(key);
 }
 
+/**
+ * Races each request against the promises that end a session. `Promise.race` would leave one
+ * reaction per request on promises that stay pending for the session's life, and each reaction
+ * keeps the settled request's result reachable until the session ends (#685).
+ */
+export function sessionRace(
+  ends: readonly Promise<never>[],
+): <T>(promise: Promise<T>) => Promise<T> {
+  const waiting = new Set<(error: unknown) => void>();
+  let ended = false;
+  for (const end of ends)
+    end.catch((error: unknown) => {
+      ended = true;
+      for (const reject of waiting) reject(error);
+      waiting.clear();
+    });
+  return <T>(promise: Promise<T>) => {
+    // Once the session has ended, every request fails at once, as before.
+    if (ended) return Promise.race([promise, ...ends]);
+    return new Promise<T>((resolve, reject) => {
+      waiting.add(reject);
+      promise.then(
+        (value) => {
+          waiting.delete(reject);
+          resolve(value);
+        },
+        (error: unknown) => {
+          waiting.delete(reject);
+          reject(error);
+        },
+      );
+    });
+  };
+}
+
 function isAuthError(error: unknown): boolean {
   return error instanceof RequestError && error.code === AUTH_REQUIRED;
 }
@@ -866,9 +901,10 @@ async function connectSession(
     transportEnded = true;
   });
 
+  const raceSession = sessionRace([terminated, startupAuth]);
   const call = async <T>(promise: Promise<T>): Promise<T> => {
     try {
-      return await Promise.race([promise, terminated, startupAuth]);
+      return await raceSession(promise);
     } catch (error) {
       // The user sees a fixed message below; the contributor's agent sees the original error.
       if (!imageTurn)
