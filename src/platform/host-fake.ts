@@ -101,6 +101,7 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
               paths.map((path) => options.apps?.[path] ?? { apps: [], defaultApp: null }),
             open: (path, app) => open(path, app),
             other: async () => options.otherApp ?? { kind: "cancelled" },
+            otherOpensFolders: real.openWith.otherOpensFolders,
           },
     isSuperuser: () => user === 0,
     codePublisher: async (path) => options.publishers?.[path] ?? null,

@@ -63,7 +63,13 @@ const menuItems = (menu: unknown) => {
 function opener(change: Partial<TreeOpener> = {}): TreeOpener {
   return {
     openWith: true,
-    apps: vi.fn().mockResolvedValue({ apps: [{ id: "/Zed.app", name: "Zed" }], defaultApp: null }),
+    apps: vi
+      .fn()
+      .mockResolvedValue({
+        apps: [{ id: "/Zed.app", name: "Zed" }],
+        defaultApp: null,
+        other: true,
+      }),
     open: vi.fn().mockResolvedValue({ cancelled: false, app: "Zed", failures: [] }),
     fail: vi.fn(),
     ...change,
@@ -131,7 +137,7 @@ describe("useTreeOpenMenu", () => {
     view.onContextMenu?.("a", { x: 0, y: 0 });
     view = useRender(tree);
     menuItems(view.menu).onClose();
-    answer({ apps: [], defaultApp: null });
+    answer({ apps: [], defaultApp: null, other: true });
     await Promise.resolve();
     expect(useRender(tree).menu).toBeNull();
     useRender(tree).onOpen?.("a");

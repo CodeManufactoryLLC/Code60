@@ -73,8 +73,9 @@ export function openWithSubmenu(
     label: "Other…",
     run: () => choose({ kind: "other" }),
   };
+  // Other… waits for the answer, which says whether it can open these items.
   if (state.status === "loading")
-    return [[{ id: "loading", label: "Finding apps…", disabled: true, run: () => {} }], [other]];
+    return [[{ id: "loading", label: "Finding apps…", disabled: true, run: () => {} }]];
   if (state.status === "failed")
     return [[{ id: "failed", label: state.message, disabled: true, run: () => {} }]];
   const apps = state.apps.apps.map(
@@ -84,6 +85,12 @@ export function openWithSubmenu(
       run: () => choose({ kind: "app", id: app.id }),
     }),
   );
+  if (!state.apps.other)
+    return [
+      apps.length
+        ? apps
+        : [{ id: "none", label: "No apps for folders", disabled: true, run: () => {} }],
+    ];
   return apps.length ? [apps, [other]] : [[other]];
 }
 

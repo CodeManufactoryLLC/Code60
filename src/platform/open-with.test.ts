@@ -168,6 +168,8 @@ describe("Windows", () => {
   it("reports what the system's Open With dialog did", async () => {
     const { run } = helper('"opened"\n', '"cancelled"\n', "{}");
     const openWith = win32OpenWith(run);
+    expect(openWith.otherOpensFolders).toBe(false);
+    expect(darwinOpenWith().otherOpensFolders).toBe(true);
     expect(await openWith.other("C:\\a.txt")).toEqual({ kind: "opened" });
     expect(await openWith.other("C:\\a.txt")).toEqual({ kind: "cancelled" });
     await expect(openWith.other("C:\\a.txt")).rejects.toThrow("unreadable");

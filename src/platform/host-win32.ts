@@ -285,6 +285,7 @@ export function win32Host(
         win32OpenWith(openWithHelper).apps(paths.map((path) => absolute(path, "Open with"))),
       open: (path, app) => win32OpenWith(openWithHelper).open(absolute(path, "Open with"), app),
       other: (path) => win32OpenWith(openWithHelper).other(absolute(path, "Open with")),
+      otherOpensFolders: false,
     },
     // Windows registers login items through the shell's own API; there is no file to write.
     autostartEntry: () => null,

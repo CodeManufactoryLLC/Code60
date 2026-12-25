@@ -44,6 +44,8 @@ export const openWithAppsSchema = z.strictObject({
   apps: z.array(openWithAppSchema).max(64),
   /** The id of the default app all the items share, or null when they share none. */
   defaultApp: z.string().nullable(),
+  /** Whether Other… can open the items: Windows offers it for files only. */
+  other: z.boolean(),
 });
 export type OpenWithApps = z.infer<typeof openWithAppsSchema>;
 

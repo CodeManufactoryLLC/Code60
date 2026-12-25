@@ -368,7 +368,7 @@ describe("workspace files and agreement", () => {
   it("opens workspace items through the application, inside the campaign's folder", async () => {
     const outcome = { cancelled: false, app: null, failures: [] };
     const openWith = {
-      apps: vi.fn().mockResolvedValue({ apps: [], defaultApp: null }),
+      apps: vi.fn().mockResolvedValue({ apps: [], defaultApp: null, other: true }),
       open: vi.fn().mockResolvedValue(outcome),
     };
     const { plugins, id, root } = await started("Refunds", { openWith });
@@ -377,6 +377,7 @@ describe("workspace files and agreement", () => {
     expect(await call("openWithApps", { paths: ["campaign.md"] })).toEqual({
       apps: [],
       defaultApp: null,
+      other: true,
     });
     expect(openWith.apps).toHaveBeenCalledWith(root, ["campaign.md"]);
     const choice = { kind: "app", id: "/Zed.app" };

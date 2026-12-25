@@ -70,7 +70,9 @@ describe("OpenWithService", () => {
     expect(await open.apps(root, ["a.txt", "notes/b.md"])).toEqual({
       apps: [edit, zed],
       defaultApp: edit.id,
+      other: true,
     });
+    expect((await open.apps(root, ["a.txt", "notes"])).other).toBe(true);
     await expect(open.apps(root, ["gone.txt"])).rejects.toThrow("“gone.txt” was moved or deleted.");
   });
 
@@ -189,6 +191,13 @@ describe("OpenWithService", () => {
       app: null,
       failures: [{ path: "a.txt", reason: "failed" }],
     });
+  });
+
+  it("offers Other… on Windows only when no item is a folder", async () => {
+    const host = createFakeHost({ os: "win32" });
+    const open = new OpenWithService(() => host);
+    expect((await open.apps(root, ["a.txt"])).other).toBe(true);
+    expect((await open.apps(root, ["a.txt", "notes"])).other).toBe(false);
   });
 
   it("offers only Open on Linux", async () => {

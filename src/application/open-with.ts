@@ -1,4 +1,4 @@
-import { lstat, realpath } from "node:fs/promises";
+import { lstat, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type OpenWithApp,
@@ -54,7 +54,7 @@ export async function treeRoot(root: string): Promise<string> {
  * The programs every item can be opened in, in the first item's order. A default is given only
  * when every item has the same one, and it is listed first.
  */
-export function commonApps(lists: readonly AppsForPath[]): OpenWithApps {
+export function commonApps(lists: readonly AppsForPath[]): Omit<OpenWithApps, "other"> {
   const [first, ...rest] = lists;
   if (!first) return { apps: [], defaultApp: null };
   const apps: OpenWithApp[] = first.apps
@@ -97,7 +97,13 @@ export class OpenWithService {
         throw error;
       }
     }
-    return commonApps(await openWith.apps(targets));
+    const folders = await Promise.all(
+      targets.map(async (target) => (await stat(target)).isDirectory()),
+    );
+    return {
+      ...commonApps(await openWith.apps(targets)),
+      other: openWith.otherOpensFolders || !folders.includes(true),
+    };
   }
 
   /**

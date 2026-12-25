@@ -38,6 +38,8 @@ export interface OpenWithHost {
   open(path: string, app: string): Promise<void>;
   /** Lets the person pick any program installed on this computer for `path`. */
   other(path: string): Promise<OtherApp>;
+  /** Whether `other` works for a folder as well as a file. */
+  readonly otherOpensFolders: boolean;
 }
 
 /** Runs a program with an argument array and resolves with what it printed. */
@@ -170,6 +172,7 @@ const OPEN = "/usr/bin/open";
 
 export function darwinOpenWith(run: ProgramRunner = runProgram): OpenWithHost {
   return {
+    otherOpensFolders: true,
     async apps(paths) {
       if (paths.length === 0) return [];
       const output = await run(
@@ -218,6 +221,8 @@ export type HelperRunner = (args: readonly string[], timeoutMs: number) => Promi
 
 export function win32OpenWith(helper: HelperRunner): OpenWithHost {
   return {
+    // The system's Open With dialog takes files only.
+    otherOpensFolders: false,
     async apps(paths) {
       const lists: AppsForPath[] = [];
       for (const path of paths) {

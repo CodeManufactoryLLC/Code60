@@ -34,6 +34,7 @@ describe("tree Open menu model", () => {
           { id: "/Zed.app", name: "Zed" },
         ],
         defaultApp: "/TextEdit.app",
+        other: true,
       },
     };
     expect(openMenuItems({ openWith: false }, ready, choose).map((item) => item.label)).toEqual([
@@ -60,13 +61,14 @@ describe("tree Open menu model", () => {
   it("shows the apps while they load, when none is shared, and when they cannot be listed", () => {
     const choose = vi.fn();
     const loading = openWithSubmenu({ status: "loading" }, choose);
-    expect(labels(loading.map((group) => [...group]))).toEqual([["(Finding apps…)"], ["Other…"]]);
+    expect(labels(loading.map((group) => [...group]))).toEqual([["(Finding apps…)"]]);
     loading[0]?.[0]?.run();
     expect(
       labels(
-        openWithSubmenu({ status: "ready", apps: { apps: [], defaultApp: null } }, choose).map(
-          (group) => [...group],
-        ),
+        openWithSubmenu(
+          { status: "ready", apps: { apps: [], defaultApp: null, other: true } },
+          choose,
+        ).map((group) => [...group]),
       ),
     ).toEqual([["Other…"]]);
     const failed = openWithSubmenu(
@@ -75,6 +77,20 @@ describe("tree Open menu model", () => {
     );
     expect(labels(failed.map((group) => [...group]))).toEqual([["(“a” was moved or deleted.)"]]);
     failed[0]?.[0]?.run();
+    expect(choose).not.toHaveBeenCalled();
+  });
+
+  it("leaves out Other… where it cannot open the items (folders on Windows)", () => {
+    const choose = vi.fn();
+    const zed = { id: "C:\\Zed.exe", name: "Zed" };
+    const folders = (apps: (typeof zed)[]) =>
+      openWithSubmenu(
+        { status: "ready", apps: { apps, defaultApp: null, other: false } },
+        choose,
+      ).map((group) => [...group]);
+    expect(labels(folders([zed]))).toEqual([["Zed"]]);
+    expect(labels(folders([]))).toEqual([["(No apps for folders)"]]);
+    folders([])[0]?.[0]?.run();
     expect(choose).not.toHaveBeenCalled();
   });
 
