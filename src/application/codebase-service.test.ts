@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { deserialize, serialize } from "node:v8";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultDeps } from "../core/index.js";
 import type { RagEmbedder } from "../search/index.js";
 import {
@@ -270,6 +270,84 @@ describe("CodebaseIndexService", () => {
     },
     GIT_HEAVY_TEST_BUDGET_MS,
   );
+
+  it("stops refreshing a tracked repository once it is gone, and keeps it through a Git failure (#685)", async () => {
+    const [kept, deleted, unrepo, flaky] = [
+      await makeTempDir("code60-svc-kept-"),
+      await makeTempDir("code60-svc-deleted-"),
+      await makeTempDir("code60-svc-unrepo-"),
+      await makeTempDir("code60-svc-flaky-"),
+    ];
+    const state = await makeTempDir("code60-svc-state-");
+    for (const repo of [kept, deleted, unrepo, flaky]) {
+      await git(["init", "-b", "main"], repo);
+      await writeFile(join(repo, "alpha.ts"), "export function alpha() { return 1; }\n");
+      await git(["add", "alpha.ts"], repo);
+      await git(["commit", "-m", "v1"], repo);
+    }
+    const [keptTop, unrepoTop, flakyTop] = [
+      await realpath(kept),
+      await realpath(unrepo),
+      await realpath(flaky),
+    ];
+    const real = defaultDeps().git;
+    const answers: Array<[string, "fulfilled" | "rejected"]> = [];
+    let failFlaky = false;
+    const gitOps: typeof real = {
+      ...real,
+      repoInfo: async (cwd) => {
+        try {
+          if (failFlaky && cwd === flakyTop) {
+            failFlaky = false;
+            throw Object.assign(new Error("spawn git EMFILE"), { code: "EMFILE" });
+          }
+          const info = await real.repoInfo(cwd);
+          answers.push([cwd, "fulfilled"]);
+          return info;
+        } catch (error) {
+          answers.push([cwd, "rejected"]);
+          throw error;
+        }
+      },
+    };
+    const refreshMs = 60_000;
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const { embedder } = createFakeEmbedder();
+    const service = new CodebaseIndexService(state, state, gitOps, {
+      fetchCooldownMs: 0,
+      refreshIntervalMs: refreshMs,
+      worker: createInProcessWorker(join(state, "index.sqlite"), embedder),
+    });
+    const tracked = () =>
+      [...(service as unknown as { tracked: Map<string, string> }).tracked.values()].sort();
+    const outcomes = (path: string) =>
+      answers.filter(([cwd]) => cwd === path).map(([, outcome]) => outcome);
+    try {
+      for (const repo of [kept, deleted, unrepo, flaky]) await service.ensureIndexed(repo);
+      expect(tracked()).toHaveLength(4);
+      answers.length = 0;
+      await rm(deleted, { recursive: true, force: true });
+      await rm(join(unrepo, ".git"), { recursive: true, force: true });
+      failFlaky = true;
+
+      vi.advanceTimersByTime(refreshMs);
+      await vi.waitFor(() => {
+        expect(outcomes(unrepoTop)).toEqual(["rejected"]);
+        expect(outcomes(flakyTop)).toEqual(["rejected"]);
+        expect(outcomes(keptTop)).toContain("fulfilled");
+        expect(tracked()).toEqual([keptTop, flakyTop].sort());
+      });
+
+      // The folder a Git failure left tracked is refreshed again; the gone ones are not.
+      vi.advanceTimersByTime(refreshMs);
+      await vi.waitFor(() => expect(outcomes(flakyTop)).toContain("fulfilled"));
+      expect(outcomes(unrepoTop)).toEqual(["rejected"]);
+      expect(tracked()).toEqual([keptTop, flakyTop].sort());
+    } finally {
+      await service.close();
+      vi.useRealTimers();
+    }
+  });
 
   it("drops chunks of files that become binary and falls back to the primary worktree once the indexed folder is gone", async () => {
     const repo = await makeTempDir("code60-svc-primary-");

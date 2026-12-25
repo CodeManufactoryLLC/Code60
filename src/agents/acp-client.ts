@@ -529,6 +529,60 @@ export function mapUpdate(
   }
 }
 
+/**
+ * Forgets a tool call once it has completed or failed, with the keys of the images it showed.
+ * ACP sends nothing more for a finished call, and a Code Mode entry holds its whole script, so a
+ * long session would otherwise keep every call it ever made (#685). Should an agent still send a
+ * late update or permission request for a finished call, it is named by its raw id and carries no
+ * script; that is intended.
+ */
+export function forgetFinishedToolCall(
+  update: SessionUpdate,
+  toolCalls: Map<string, unknown>,
+  shownImages: Set<string>,
+): void {
+  if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") return;
+  if (update.status !== "completed" && update.status !== "failed") return;
+  toolCalls.delete(update.toolCallId);
+  const prefix = `${update.toolCallId}\u0000`;
+  for (const key of shownImages) if (key.startsWith(prefix)) shownImages.delete(key);
+}
+
+/**
+ * Races each request against the promises that end a session. `Promise.race` would leave one
+ * reaction per request on promises that stay pending for the session's life, and each reaction
+ * keeps the settled request's result reachable until the session ends (#685).
+ */
+export function sessionRace(
+  ends: readonly Promise<never>[],
+): <T>(promise: Promise<T>) => Promise<T> {
+  const waiting = new Set<(error: unknown) => void>();
+  let ended = false;
+  for (const end of ends)
+    end.catch((error: unknown) => {
+      ended = true;
+      for (const reject of waiting) reject(error);
+      waiting.clear();
+    });
+  return <T>(promise: Promise<T>) => {
+    // Once the session has ended, every request fails at once, as before.
+    if (ended) return Promise.race([promise, ...ends]);
+    return new Promise<T>((resolve, reject) => {
+      waiting.add(reject);
+      promise.then(
+        (value) => {
+          waiting.delete(reject);
+          resolve(value);
+        },
+        (error: unknown) => {
+          waiting.delete(reject);
+          reject(error);
+        },
+      );
+    });
+  };
+}
+
 function isAuthError(error: unknown): boolean {
   return error instanceof RequestError && error.code === AUTH_REQUIRED;
 }
@@ -663,6 +717,7 @@ async function connectSession(
       if (safe.sessionUpdate === "usage_update") {
         usageCollector?.observeUpdate(safe, 0);
       }
+      forgetFinishedToolCall(safe, toolCalls, shownToolImages);
       return;
     }
     const raw = rawUpdate(safe);
@@ -711,6 +766,7 @@ async function connectSession(
       if (update !== undefined) listener(update);
       for (const image of images) listener(image);
     }
+    forgetFinishedToolCall(safe, toolCalls, shownToolImages);
   }
 
   const app = client({ name: "code60" })
@@ -850,9 +906,10 @@ async function connectSession(
     transportEnded = true;
   });
 
+  const raceSession = sessionRace([terminated, startupAuth]);
   const call = async <T>(promise: Promise<T>): Promise<T> => {
     try {
-      return await Promise.race([promise, terminated, startupAuth]);
+      return await raceSession(promise);
     } catch (error) {
       // The user sees a fixed message below; the contributor's agent sees the original error.
       if (!imageTurn)

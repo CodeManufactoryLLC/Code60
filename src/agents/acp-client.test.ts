@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import type { SessionUpdate, Stream } from "@agentclientprotocol/sdk";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
@@ -13,12 +15,14 @@ import {
   ACP_PROTOCOL_VERSION,
   AcpError,
   AcpRestoreUnavailableError,
+  forgetFinishedToolCall,
   mapUpdate,
   openSession,
   RAW_UPDATE_LIMIT,
   rawUpdate,
   restoreMethod,
   restoreSession,
+  sessionRace,
   toToolKind,
 } from "./acp-client.js";
 import { TailBuffer } from "./process.js";
@@ -495,6 +499,57 @@ describe("context compaction", () => {
       session.close();
       agent.close();
     }
+  });
+});
+
+/** A full garbage collection, or undefined where this runtime cannot enable one. */
+const collectGarbage = (() => {
+  try {
+    setFlagsFromString("--expose-gc");
+    const gc: unknown = runInNewContext("gc");
+    return typeof gc === "function" ? (gc as () => void) : undefined;
+  } catch {
+    return undefined;
+  }
+})();
+
+describe("sessionRace", () => {
+  it.skipIf(!collectGarbage)(
+    "keeps no settled call's result reachable while the session lasts (#685)",
+    async () => {
+      const gc = collectGarbage as () => void;
+      const race = sessionRace([new Promise<never>(() => {}), new Promise<never>(() => {})]);
+      const results: WeakRef<object>[] = [];
+      // Each call runs in its own frame, so only the race could keep its result.
+      const answer = async () => {
+        const result = { payload: "x".repeat(1024) };
+        results.push(new WeakRef(result));
+        return (await race(Promise.resolve(result))) === result;
+      };
+      let answered = 0;
+      for (let index = 0; index < 20; index++) if (await answer()) answered++;
+      expect(answered).toBe(20);
+      await expect(race(Promise.reject(new Error("refused")))).rejects.toThrow("refused");
+      await vi.waitFor(() => {
+        gc();
+        expect(results.filter((result) => result.deref() !== undefined)).toHaveLength(0);
+      });
+    },
+  );
+
+  it("fails waiting and later calls with the first end", async () => {
+    let end: (error: Error) => void = () => {};
+    const ends = [
+      new Promise<never>((_, reject) => {
+        end = reject;
+      }),
+      new Promise<never>(() => {}),
+    ];
+    const race = sessionRace(ends);
+    const waiting = race(new Promise(() => {}));
+    end(new Error("closed"));
+    await expect(waiting).rejects.toThrow("closed");
+    await expect(race(new Promise(() => {}))).rejects.toThrow("closed");
   });
 });
 
@@ -1261,6 +1316,68 @@ it("carries a Code Mode script on its permission request and on nothing else", a
     session.close();
     agent.close();
   }
+});
+
+it("forgets a Code Mode call and its script once the call finishes (#685)", async () => {
+  const agent = fakeAgent({});
+  const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+  const seen: Array<{ toolCallId: string; title: string; script: string | undefined }> = [];
+  session.onPermission(async (request) => {
+    seen.push({ toolCallId: request.toolCallId, title: request.title, script: request.script });
+    return "deny";
+  });
+  const options = [{ optionId: "deny", name: "Deny", kind: "reject_once" as const }];
+  const execute = { name: "mcp__code60-script__code60_execute" } as Record<string, unknown>;
+  try {
+    for (const [toolCallId, status] of [
+      ["done-1", "completed"],
+      ["done-2", "failed"],
+      ["running-1", "in_progress"],
+    ] as const) {
+      await agent.toolUpdate({
+        sessionUpdate: "tool_call",
+        toolCallId,
+        title: "code60_execute",
+        kind: "other",
+        rawInput: { code: `return "${toolCallId}"` },
+        ...execute,
+      });
+      await agent.toolUpdate({ sessionUpdate: "tool_call_update", toolCallId, status });
+    }
+    for (const [index, toolCallId] of ["done-1", "done-2", "running-1"].entries())
+      await agent.requestPermission(401 + index, { toolCall: { toolCallId }, options });
+    await expect.poll(() => seen.length).toBe(3);
+    expect(seen).toEqual([
+      { toolCallId: "done-1", title: "done-1", script: undefined },
+      { toolCallId: "done-2", title: "done-2", script: undefined },
+      { toolCallId: "running-1", title: "code60_execute", script: 'return "running-1"' },
+    ]);
+  } finally {
+    session.close();
+    agent.close();
+  }
+});
+
+it("forgets only the finished call's shown image keys", () => {
+  const calls = new Map<string, unknown>([
+    ["a", {}],
+    ["b", {}],
+  ]);
+  const images = new Set(["a\u0000one", "a\u0000two", "ab\u0000three", "b\u0000four"]);
+  forgetFinishedToolCall({ sessionUpdate: "tool_call_update", toolCallId: "a" }, calls, images);
+  forgetFinishedToolCall(
+    { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "a" } },
+    calls,
+    images,
+  );
+  expect([...calls.keys()]).toEqual(["a", "b"]);
+  forgetFinishedToolCall(
+    { sessionUpdate: "tool_call_update", toolCallId: "a", status: "completed" },
+    calls,
+    images,
+  );
+  expect([...calls.keys()]).toEqual(["b"]);
+  expect([...images]).toEqual(["ab\u0000three", "b\u0000four"]);
 });
 
 it("delivers native image-only and mixed prompts exactly once and suppresses echoed image payloads", async () => {

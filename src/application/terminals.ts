@@ -223,10 +223,11 @@ export class ApplicationTerminals {
     await Promise.all(cancelled.map((pending) => pending.settled));
   }
 
-  write(request: TerminalWriteRequest): void {
+  /** Settles once the terminal has taken the input, so the page sends its next chunk after. */
+  async write(request: TerminalWriteRequest): Promise<void> {
     const session = this.sessions.get(request.id);
     if (!session || session.closed) return;
-    session.pty.write(request.data);
+    await session.pty.write(request.data);
   }
 
   resize(request: TerminalResizeRequest): void {

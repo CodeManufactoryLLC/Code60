@@ -353,6 +353,12 @@ interface ActiveIndexJob {
   snapshot?: CodebaseMainSnapshot;
 }
 
+/** True for an error saying a path, or a folder on the way to it, does not exist. */
+function isMissingPath(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
 /**
  * Application-owned automatic vector codebase indexing and hybrid search service.
  * Shared across Relay, Custom Assistants, Project Orchestrators, SubAgents and
@@ -396,9 +402,7 @@ export class CodebaseIndexService {
     if (interval > 0) {
       this.refreshTimer = setInterval(() => {
         if (this.closed) return;
-        for (const repoPath of this.tracked.values()) {
-          void this.ensureIndexed(repoPath).catch(() => {});
-        }
+        for (const [repoKey, repoPath] of this.tracked) void this.refreshTracked(repoKey, repoPath);
       }, interval);
       this.refreshTimer.unref();
     }
@@ -436,6 +440,40 @@ export class CodebaseIndexService {
     if (this.tracked.has(repoKey) || this.tracked.size < CODEBASE_LIMITS.maxRepositories) {
       this.tracked.set(repoKey, path);
     }
+  }
+
+  /**
+   * Refreshes one tracked folder, and stops tracking it once it is definitely gone, is no longer
+   * a Git repository or now belongs to another one. A deleted repository would otherwise be
+   * retried on every refresh for the life of the process (#685). Any other failure, such as a
+   * Git process that could not start, keeps the folder for the next refresh.
+   */
+  private async refreshTracked(repoKey: string, path: string): Promise<void> {
+    const forget = () => {
+      if (this.closed || this.tracked.get(repoKey) !== path) return;
+      this.tracked.delete(repoKey);
+      this.lastFetchAt.delete(repoKey);
+    };
+    let canonical: string;
+    try {
+      canonical = await realpath(path);
+    } catch (error) {
+      if (isMissingPath(error)) forget();
+      return;
+    }
+    let info: { topLevel: string; commonDir: string };
+    try {
+      info = await this.git.repoInfo(canonical);
+    } catch {
+      // Git says why only in words; a tracked folder is a top level, so no .git entry settles it.
+      if (await stat(join(canonical, ".git")).then(() => false, isMissingPath)) forget();
+      return;
+    }
+    if (repoKeyOf(info.commonDir) !== repoKey) {
+      forget();
+      return;
+    }
+    if (!this.closed) await this.ensureIndexed(info.topLevel).catch(() => {});
   }
 
   private async resolveRepository(cwd: string): Promise<{

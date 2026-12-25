@@ -52,6 +52,41 @@ describe("ApplicationTerminals", () => {
     return path;
   }
 
+  it("answers a write only once the terminal has taken the input (#685)", async () => {
+    const fake = fakePty();
+    let take!: () => void;
+    vi.mocked(fake.pty.write).mockReturnValue(
+      new Promise<void>((resolve) => {
+        take = resolve;
+      }),
+    );
+    const manager = new ApplicationTerminals({}, async () => fake.pty);
+    const info = await manager.open(
+      {
+        cwd: await dir(),
+        label: "Paste",
+        project: null,
+        projectId: null,
+        targetKind: "relay",
+        runId: null,
+        databaseOwned: false,
+      },
+      80,
+      24,
+    );
+    let answered = false;
+    const writing = Promise.resolve(manager.write({ id: info.id, data: "paste" })).then(() => {
+      answered = true;
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(answered).toBe(false);
+    take();
+    await writing;
+    expect(answered).toBe(true);
+    fake.finish();
+  });
+
   it("opens, lists, forwards coalesced output, handles write/resize, and notifies changes", async () => {
     const cwd = await dir();
     const fake = fakePty(4242, "bash");
