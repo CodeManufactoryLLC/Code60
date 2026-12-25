@@ -329,3 +329,61 @@ test("MCP management: initial unsafe storage surfaces unsafe storage and recover
     await fixture.close();
   }
 });
+
+test("MCP management: switching between User and Project keeps the server list mounted", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    await mkdir(join(fixture.directory, "alpha"));
+    const { page } = await fixture.open();
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await expect(page.getByRole("banner", { name: "Code60" })).toBeVisible();
+    await openProject(page, fixture.directory, "alpha");
+    await app(page);
+    const form = await add(page, "docs", "User docs");
+    await form.getByRole("button", { name: "Save server", exact: true }).click();
+    await expect(form).toHaveCount(0);
+    const table = page.locator(".mcp-workspace").getByRole("table");
+    await expect(table).toContainText("User docs");
+    // Issue #1087: each switch rebuilt the page, which painted "Loading servers…" first. Every
+    // frame records whether the page painted that, and whether it is still the marked node.
+    await page.evaluate(() => {
+      const marked = document.querySelector(".mcp-servers-page");
+      const w = window as unknown as { __frames: { loading: boolean; same: boolean }[] };
+      w.__frames = [];
+      const tick = () => {
+        const shown = [...document.querySelectorAll(".mcp-servers-page")].find(
+          (node) => !node.closest("[hidden]"),
+        );
+        w.__frames.push({
+          loading: Boolean(shown?.textContent?.includes("Loading servers")),
+          same: shown === marked,
+        });
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await page.getByRole("tab", { name: "Project", exact: true }).click();
+    await expect(page.getByRole("tab", { name: "Project", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(table).toContainText("User docs");
+    await page.getByRole("tab", { name: "User", exact: true }).click();
+    await expect(page.getByRole("tab", { name: "User", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(table).toContainText("User docs");
+    const frames = await page.evaluate(
+      () => (window as unknown as { __frames: { loading: boolean; same: boolean }[] }).__frames,
+    );
+    expect(frames.length).toBeGreaterThan(0);
+    expect(frames.filter((frame) => frame.loading)).toEqual([]);
+    expect(frames.filter((frame) => !frame.same)).toEqual([]);
+  } finally {
+    await fixture.close();
+  }
+});

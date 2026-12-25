@@ -1,5 +1,6 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { TableOptions } from "./data-table.js";
 import { RefreshAction } from "./refresh-action.js";
 
 type Slot = { value?: unknown; dependencies?: readonly unknown[] | undefined };
@@ -60,10 +61,18 @@ vi.mock("react", async (original) => ({
 
 vi.mock("./use-document-visible.js", () => ({ useDocumentVisible: () => true }));
 
+const { McpServersPage } = await import("./mcp-servers.js");
+const { DataTable } = await import("./data-table.js");
 const { UsagePage } = await import("./usage-page.js");
 const { VectorSearchPage } = await import("./vector-search-page.js");
 
-type Props = { busy?: boolean; onRefresh?: () => void };
+type Props = {
+  busy?: boolean;
+  onRefresh?: () => void;
+  rows?: unknown[];
+  emptyMessage?: string;
+  pagePrimaryAction?: { disabled?: boolean };
+};
 function find(node: ReactNode, type: unknown): ReactElement<Props> | undefined {
   if (Array.isArray(node)) {
     for (const child of node) {
@@ -157,5 +166,69 @@ describe("background reloads", () => {
     // A refresh the person asks for still shows as busy.
     find(render(), RefreshAction)?.props.onRefresh?.();
     expect(find(render(), RefreshAction)?.props.busy).toBe(true);
+  });
+});
+
+describe("MCP servers when the scope changes", () => {
+  const user = { scope: "user" as const, targetId: "a".repeat(64) };
+  const project = { scope: "project" as const, targetId: "b".repeat(64) };
+  const readOf = (target: typeof user | typeof project, label: string) => ({
+    target,
+    exists: true,
+    revision: "c".repeat(64),
+    document: { version: 1, servers: {} },
+    issues: [],
+    pendingRecovery: [],
+    inheritanceComplete: true,
+    rows: [{ id: label, label, enabled: true, source: target, shadowedSources: [] }],
+  });
+
+  it("keeps the last rows on show, unusable, until the new scope's read arrives", async () => {
+    const projectRead = deferredReads(readOf(project, "Project docs"));
+    const api = {
+      mcpTargets: async () => ({
+        targets: [
+          { address: user, label: "User" },
+          { address: project, label: "alpha" },
+        ],
+        templates: [],
+        unavailableProjects: 0,
+      }),
+      mcpRead: vi.fn(async (address: { scope: string }) =>
+        address.scope === "user" ? readOf(user, "User docs") : projectRead.read(),
+      ),
+      onMcpChanged: () => () => {},
+    } as unknown as Parameters<typeof McpServersPage>[0]["api"];
+    vi.stubGlobal("document", {
+      visibilityState: "visible",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    let scope = "user";
+    const render = mount(() =>
+      McpServersPage({
+        api,
+        active: true,
+        contextKey: "db",
+        configuration: { scope, select: () => {}, reload: () => {} },
+        ...({} as Pick<TableOptions, "lines" | "density" | "fit" | "textStyles">),
+      }),
+    );
+    const table = () => find(render(), DataTable);
+    render();
+    await vi.waitFor(() => expect(table()?.props.rows).toHaveLength(1));
+    expect(table()?.props.pagePrimaryAction?.disabled).toBe(false);
+    scope = project.targetId;
+    // The user rows stay, so the page does not flash "Loading servers…", but take no changes.
+    expect(table()?.props.rows).toHaveLength(1);
+    expect(table()?.props.emptyMessage).toBe("No servers.");
+    expect(table()?.props.pagePrimaryAction?.disabled).toBe(true);
+    await vi.waitFor(() => expect(projectRead.pending).toHaveLength(1));
+    projectRead.pending[0]?.();
+    await vi.waitFor(() =>
+      expect(table()?.props.rows).toEqual([expect.objectContaining({ label: "Project docs" })]),
+    );
+    expect(table()?.props.pagePrimaryAction?.disabled).toBe(false);
+    vi.unstubAllGlobals();
   });
 });
