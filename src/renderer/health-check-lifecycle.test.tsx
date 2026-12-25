@@ -1,6 +1,7 @@
 import type { EffectCallback } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { elements } from "../../test/support/hook-harness.js";
 import type { HealthSnapshot } from "../bridge/index.js";
 import { backendConnectionMessage } from "./browser-client.js";
 import { ErrorNotice } from "./error-notice.js";
@@ -39,6 +40,12 @@ vi.mock("react", async (original) => ({
   useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
   useMemo: <T,>(fn: () => T) => fn(),
   useId: () => "health-id",
+}));
+
+const copy = vi.hoisted(() => vi.fn(async (_text: string) => {}));
+vi.mock("./browser-platform.js", async (original) => ({
+  ...(await original<typeof import("./browser-platform.js")>()),
+  copyText: copy,
 }));
 
 const sampleSnapshot: HealthSnapshot = {
@@ -277,6 +284,63 @@ describe("HealthCheckPage lifecycle", () => {
     for (const cleanup of cleanups.reverse()) if (typeof cleanup === "function") cleanup();
     expect(off).toHaveBeenCalled();
     expect(healthCheck).toHaveBeenCalledWith({ action: "cancel" });
+  });
+
+  it("drops a run's completion once the page was left and the run cancelled (#685 O)", async () => {
+    hooks.states = [sampleSnapshot, "", false, false, "", true, null, 0, "", "all", "all", []];
+    let finishRun: (snapshot: HealthSnapshot) => void = () => {};
+    const healthCheck = vi.fn(async (request: { action: string }) =>
+      request.action === "run"
+        ? new Promise<HealthSnapshot>((resolve) => {
+            finishRun = resolve;
+          })
+        : sampleSnapshot,
+    );
+    const onNotify = vi.fn();
+    const tree = HealthCheckPage({
+      api: { healthCheck, onHealthChanged: () => () => {} },
+      active: true,
+      onNotify,
+    });
+    const cleanups = hooks.effects.map((effect) => effect());
+    const header = elements(tree).find((node) => node.props.primaryAction)?.props as {
+      primaryAction: { run(): void };
+    };
+    header.primaryAction.run();
+    await vi.waitFor(() =>
+      expect(healthCheck).toHaveBeenCalledWith(expect.objectContaining({ action: "run" })),
+    );
+
+    // Leaving the page (still mounted) cancels the run; its late answer must not report a
+    // completed run. Only the active effect cleans up: the page stays mounted.
+    const leave = cleanups.find((_, index) =>
+      hooks.effects[index]?.toString().includes("onHealthChanged"),
+    );
+    if (typeof leave === "function") leave();
+    expect(healthCheck).toHaveBeenCalledWith({ action: "cancel" });
+    finishRun(sampleSnapshot);
+    await vi.waitFor(() => expect(hooks.setters[0]).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(onNotify).not.toHaveBeenCalled();
+    expect(hooks.setters[6]).not.toHaveBeenCalled();
+  });
+
+  it("copies the report through the shared copy helper (#685 O)", async () => {
+    hooks.states = [sampleSnapshot, "", false, false, "", true, null, 0, "", "all", "all", []];
+    vi.stubGlobal("navigator", { onLine: true });
+    copy.mockClear();
+    const tree = HealthCheckPage({
+      api: { healthCheck: async () => sampleSnapshot, onHealthChanged: () => () => {} },
+      active: true,
+    });
+    const header = elements(tree).find((node) => Array.isArray(node.props.actions))?.props as {
+      actions: { id: string; run(): void }[];
+    };
+    header.actions.find((action) => action.id === "health-check-copy")?.run();
+    await vi.waitFor(() => expect(copy).toHaveBeenCalledWith(expect.stringContaining("Code60")));
+    await vi.waitFor(() =>
+      expect(hooks.setters[4]).toHaveBeenCalledWith("Redacted health report copied."),
+    );
   });
 
   it("renders disconnected fallback banner and retry control when backend is unreachable", () => {
