@@ -35,6 +35,7 @@
     "scripts/distribution/probe-native.mjs",
     "test/fixtures/carbon-tables.tsx",
     "test/fixtures/monaco-diff.tsx",
+    "test/fixtures/long-chat.tsx",
     "test/support/windows-waits.ts"
   ],
   "project": [

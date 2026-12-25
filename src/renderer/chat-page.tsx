@@ -57,7 +57,7 @@ import { scrollbackItems, useRelayScrollback } from "./relay-scrollback.js";
 import type { ReviewPreview } from "./review-actions.js";
 import { SessionInfo } from "./session-info.js";
 import { showOpened, useShowChat } from "./shown-view.js";
-import { transcript } from "./transcript.js";
+import { transcriptBuilder } from "./transcript.js";
 
 /** Keep native images separate from saved references and attached text. */
 export function attachmentFields(attachments: readonly ChatAttachment[]) {
@@ -228,7 +228,9 @@ export function ChatPage({
   const queued = chat?.queued ?? [];
   const schedules = chat?.schedules ?? [];
   const target = request?.id === run?.id ? request : undefined;
-  const blocks = useMemo(() => transcript(events), [events]);
+  // Kept across renders: a streamed event reads only itself, not the whole conversation again.
+  const [buildTranscript] = useState(transcriptBuilder);
+  const blocks = useMemo(() => buildTranscript(events), [buildTranscript, events]);
   const blockCount = blocks.length;
   const targetBlock =
     target?.eventIndex === undefined

@@ -1,4 +1,12 @@
-import { type MouseEvent, memo, type ReactNode, useMemo, useRef, useState } from "react";
+import {
+  type MouseEvent,
+  memo,
+  type ReactNode,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { type ApplicationClient, parseWebLink } from "../bridge/index.js";
@@ -63,6 +71,42 @@ function ChatLink({
   );
 }
 
+type RequestFrame = (callback: () => void) => unknown;
+
+/**
+ * Lets a streaming reply's text through at most once per animation frame. The first change after
+ * a quiet frame shows at once; later changes in the same frame wait for the next one, which then
+ * asks for a render if the newest text is not shown yet. Without frames, as when rendered on the
+ * server, every text shows at once.
+ */
+export function frameThrottle(
+  initial: string,
+  requestFrame: RequestFrame | undefined,
+  onFrame: () => void,
+): { show(text: string): string } {
+  let shown = initial;
+  let latest = initial;
+  let waiting = false;
+  return {
+    show(text) {
+      latest = text;
+      if (!requestFrame) shown = text;
+      if (!requestFrame || text === shown || waiting) return shown;
+      shown = text;
+      waiting = true;
+      requestFrame(() => {
+        waiting = false;
+        // The stream's last chunk always shows, one frame after it arrived at the latest.
+        if (latest !== shown) onFrame();
+      });
+      return shown;
+    },
+  };
+}
+
+// Absent outside a browser, where the server renders each text once.
+const browserFrame: RequestFrame | undefined = globalThis.requestAnimationFrame?.bind(globalThis);
+
 /** Only agent replies use this renderer. Source text remains the transcript/Copy value. */
 export const ChatMarkdown = memo(function ChatMarkdown({
   text,
@@ -71,6 +115,10 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   text: string;
   openLink: OpenLink;
 }) {
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
+  // Parsing grows with the reply, so a long streamed reply is parsed once per frame, not per chunk.
+  const [throttle] = useState(() => frameThrottle(text, browserFrame, redraw));
+  const shown = throttle.show(text);
   const components = useMemo<Components>(
     () => ({
       a: ({ href, children }) => (
@@ -88,11 +136,14 @@ export const ChatMarkdown = memo(function ChatMarkdown({
     }),
     [openLink],
   );
-  return (
-    <div className="chat-markdown">
-      <Markdown remarkPlugins={plugins} components={components}>
-        {text}
-      </Markdown>
-    </div>
+  return useMemo(
+    () => (
+      <div className="chat-markdown">
+        <Markdown remarkPlugins={plugins} components={components}>
+          {shown}
+        </Markdown>
+      </div>
+    ),
+    [shown, components],
   );
 });
