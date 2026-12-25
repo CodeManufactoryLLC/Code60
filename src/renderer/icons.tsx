@@ -250,6 +250,10 @@ const carbonIcons = {
       { d: "M8 16H18V18H8z" },
     ],
   },
+  flag: {
+    size: 32,
+    paths: [{ d: "M6,30H4V2H28l-5.8,9L28,20H6ZM6,18H24.33L19.8,11l4.53-7H6Z" }],
+  },
   "checkmark--outline": {
     size: 32,
     paths: [

@@ -4,8 +4,8 @@ title: Campaign Cards
 domain: subsystems
 kind: subsystem
 status: active
-summary: How the Chats page shows a campaign, with its card and tabs in Chat History, its Home in the chat's place, and the Quiet group.
-updated: 2026-12-23
+summary: How the Campaigns sidebar shows a campaign, with its card and tabs, its Home in the chat's place, and the Quiet group.
+updated: 2026-12-25
 code_refs:
   - src/renderer/campaigns/campaign-list.tsx
   - src/renderer/campaigns/campaign-card.tsx
@@ -22,11 +22,11 @@ tags:
 
 # Campaign Cards
 
-Chat History shows each [campaign](campaigns.md) as a card above the other chats.
+The Campaigns sidebar (opened from the flag icon in the activity bar, separate from the normal Chat History) shows each [campaign](campaigns.md) as a card.
 
 ## 1. Card and Home
 
-- Chat History shows each campaign as a card with a tab each for chats, tasks, workspace files, assistants and pull requests. The shown campaign's card opens by itself; the chevron collapses it. Cards and groups slide open and closed, at once when the system asks for reduced motion, and reopen as they were left.
+- The Campaigns sidebar shows each campaign as a card with a tab each for chats, tasks, workspace files, assistants and pull requests. The shown campaign's card opens by itself; the chevron collapses it. Cards and groups slide open and closed, at once when the system asks for reduced motion, and reopen as they were left.
 - Chats lists the Work Owner and the assistants. Show Subagents adds the subagents; one that needs the person, or is shown, is listed either way. A subagent has its origami icon, and its handle shows on hover.
 - A task's bar has a segment per step, or one bar past ten steps. A pull request's bar shows checks passed of all.
 - Choosing the card's name shows its Home in the chat's place: its agents, tasks with a bar for their finished steps, pull requests, and merges of the last 24 hours. Only the name does; creating or reopening one opens the Work Owner's chat.

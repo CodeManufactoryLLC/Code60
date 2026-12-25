@@ -93,11 +93,17 @@ export async function openMcpServers(page: Page) {
 }
 
 /**
- * Opens Chats on Relay, as the retired Chats row did: Relay's row in the chat history sidebar,
- * or, where there is no Relay yet, Chats through the wordmark.
+ * Opens Chats on Relay, switching the sidebar to the normal Chat History first if needed.
  */
 export async function openChat(page: Page) {
   await openNavigation(page);
+  const chatsButton = page.locator("#activity-chats");
+  if (
+    (await chatsButton.count()) > 0 &&
+    !(await page.locator('#navigation-sidebar [aria-label="Chat history"]').isVisible())
+  ) {
+    await chatsButton.click();
+  }
   await expect(page.locator("cds-aichat-history-shell")).toBeVisible();
   const relay = page.locator('cds-aichat-history-panel-item[name="Relay"]');
   if (await relay.count()) await relay.first().click();
@@ -105,8 +111,15 @@ export async function openChat(page: Page) {
   await expect(page.locator("#panel-chat")).toBeVisible();
 }
 
+/** Opens the Campaigns sidebar from its flag icon in the activity bar. */
+export async function openCampaigns(page: Page) {
+  await page.locator("#activity-campaigns").click();
+  await expect(page.locator('#navigation-sidebar [aria-label="Campaigns history"]')).toBeVisible();
+  return page.getByRole("region", { name: "Campaigns", exact: true });
+}
+
 export async function openNewChatModal(page: Page) {
-  if (!(await page.locator("cds-aichat-history-toolbar").isVisible())) {
+  if (!(await page.locator('#navigation-sidebar [aria-label="Chat history"]').isVisible())) {
     await openChat(page);
   }
   await page.locator("cds-aichat-history-toolbar cds-icon-button").click();
@@ -173,7 +186,7 @@ export async function createDatabase(page: Page, directory: string) {
   await expect(chooser).toHaveCount(0);
 }
 export async function openProject(page: Page, directory: string, name: string) {
-  if (!(await page.locator("cds-aichat-history-toolbar").isVisible())) {
+  if (!(await page.locator('#navigation-sidebar [aria-label="Chat history"]').isVisible())) {
     await openChat(page);
   }
   const snapshot = await page.evaluate(() => window.code60.snapshot());

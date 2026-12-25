@@ -16,11 +16,11 @@ $card-radius: 5px;
 }
 
 // A bar whose task or pull request is being worked on pulses. Its element runs one animation of
-// --campaign-pulse, and the filled part (or the track, while nothing is filled) takes it as its
-// opacity, so a step that fills later joins the same pulse. Every bar's delay is set from the
-// page's clock when it starts (pulseDelay in campaign-model.ts, with the same length), so all
-// working bars rise and fall together.
-$pulse: 2s;
+// --campaign-pulse, and the filled part (or the track, while nothing is filled) mixes its color
+// all the way to white and back, so a step that fills later joins the same pulse. Every bar's
+// delay is set from the page's clock when it starts (pulseDelay in campaign-model.ts, with the
+// same length), so all working bars rise and fall together.
+$pulse: 1.6s;
 
 @property --campaign-pulse {
   syntax: '<number>';
@@ -30,7 +30,7 @@ $pulse: 2s;
 
 @keyframes campaign-pulse {
   50% {
-    --campaign-pulse: 0.45;
+    --campaign-pulse: 0;
   }
 }
 
@@ -50,8 +50,7 @@ $pulse: 2s;
     display: flex;
     flex-direction: column;
     gap: space.$spacing-03;
-    padding: 0 0 space.$spacing-05;
-    border-block-end: 1px solid var(--cds-border-subtle-01);
+    padding: space.$spacing-03 0 space.$spacing-05;
 
     > .cds--btn {
       align-self: flex-start;
@@ -65,18 +64,8 @@ $pulse: 2s;
     flex-direction: column;
     min-inline-size: 0;
     border: 0;
-    border-block-end: 1px solid var(--cds-border-subtle-01);
     border-radius: 0;
     background: var(--cds-layer-01);
-
-    // Same 3px theme-colored strip as the main content area, edge-to-edge across the sidebar.
-    &::before {
-      content: '';
-      display: block;
-      flex: 0 0 auto;
-      block-size: 3px;
-      background: var(--cds-border-interactive);
-    }
   }
 
   // Full-width square header spanning the left sidebar. The card itself does not clip, as a tab's
@@ -187,8 +176,7 @@ $pulse: 2s;
 
   .carbon-app .campaign-card-title {
     @include type.type-style('heading-compact-01');
-    // Light, the thinnest weight of the interface font that Code60 ships.
-    font-weight: 300;
+    font-weight: 400;
     flex: 1;
     min-block-size: 2.5rem;
   }
@@ -366,9 +354,24 @@ $pulse: 2s;
   .campaign-bar {
     @include pulse;
 
-    &[data-pulse='fill'] :is(.campaign-bar-fill, .campaign-step[data-done]),
+    &[data-paused] :is(.campaign-bar-fill, .campaign-step[data-done]) {
+      opacity: 0.5;
+    }
+
+    &[data-pulse='fill'] :is(.campaign-bar-fill, .campaign-step[data-done]) {
+      background: color-mix(
+        in srgb,
+        var(--cds-support-success) calc(var(--campaign-pulse) * 100%),
+        var(--code60-white, #ffffff)
+      );
+    }
+
     &[data-pulse='track'] {
-      opacity: var(--campaign-pulse);
+      background: color-mix(
+        in srgb,
+        var(--cds-layer-accent-01) calc(var(--campaign-pulse) * 100%),
+        var(--code60-white, #ffffff)
+      );
     }
   }
 
@@ -475,34 +478,45 @@ $pulse: 2s;
     }
 
     .campaign-bar-fill,
-    .campaign-step[data-done] {
+    .campaign-step[data-done],
+    .campaign-bar[data-pulse='fill'] :is(.campaign-bar-fill, .campaign-step[data-done]) {
       background: Highlight;
+      opacity: 1;
       forced-color-adjust: none;
+    }
+
+    .campaign-bar[data-paused] :is(.campaign-bar-fill, .campaign-step[data-done]),
+    .campaign-home-task[data-paused] .cds--progress-bar__bar {
+      opacity: 1;
     }
   }
 
-  // One line above the Work Owner's chat, beside the button that opens the files panel.
-  // The 3px theme strip marks standalone campaign headers (e.g. Campaign Home) full-width.
-  // When inside .chat-view-header, chat-tabs.scss draws the strip across the entire header row.
-  .carbon-app .campaign-heading {
-    position: relative;
-  }
-  .carbon-app :not(.chat-view-header) > .campaign-heading::before {
-    content: '';
-    position: absolute;
-    inset: 0 0 auto;
-    block-size: 3px;
-    background: var(--cds-border-interactive);
-    pointer-events: none;
-  }
+  // One line above the Work Owner's chat or Campaign Home (~30% shorter than a full page header).
   .carbon-app .campaign-heading .content-page-heading {
-    min-block-size: 3rem;
-    padding: space.$spacing-03 3.5rem space.$spacing-03 space.$spacing-05;
+    min-block-size: 2.125rem;
+    padding: space.$spacing-02 space.$spacing-05;
     margin: 0;
     border-block-end: 1px solid var(--cds-border-subtle-01);
 
     .content-page-title {
       @include type.type-style('heading-02');
+      font-size: 0.9375rem;
+      line-height: 1.25;
+    }
+
+    .cds--btn {
+      align-items: center;
+      min-block-size: 1.625rem;
+      block-size: 1.625rem;
+      padding-block: 0;
+      padding-inline: space.$spacing-03;
+      font-size: 0.8125rem;
+
+      .cds--btn__icon {
+        inline-size: 0.875rem;
+        block-size: 0.875rem;
+        margin-inline-start: space.$spacing-02;
+      }
     }
   }
 
@@ -720,12 +734,12 @@ $pulse: 2s;
   .campaign-home-section {
     min-inline-size: 0;
 
-    // Section titles: one and a half times heading-compact-02 (1rem), in thin Plex Serif.
+    // Section titles: one and a half times heading-compact-02 (1rem), in regular Plex Serif.
     > h3 {
       margin: 0 0 space.$spacing-03;
       font-family: "IBM Plex Serif", Georgia, "Times New Roman", serif;
       font-size: 1.5rem;
-      font-weight: 100;
+      font-weight: 400;
       line-height: 1.25;
     }
 
@@ -755,6 +769,10 @@ $pulse: 2s;
 
   .campaign-home-row > .agent-working-slot {
     margin-inline-end: calc(space.$spacing-02 - space.$spacing-04);
+  }
+
+  .campaign-home-row > .campaign-row-icon {
+    margin-inline-end: calc(space.$spacing-03 - space.$spacing-04);
   }
 
   // A long name is cut off with an ellipsis; its button's title holds all of it.
@@ -791,11 +809,26 @@ $pulse: 2s;
       background-color: var(--cds-support-success);
     }
 
+    &[data-paused] .cds--progress-bar__bar {
+      opacity: 0.5;
+    }
+
     @include pulse;
 
-    &[data-pulse='fill'] .cds--progress-bar__bar,
+    &[data-pulse='fill'] .cds--progress-bar__bar {
+      background-color: color-mix(
+        in srgb,
+        var(--cds-support-success) calc(var(--campaign-pulse) * 100%),
+        var(--code60-white, #ffffff)
+      );
+    }
+
     &[data-pulse='track'] .cds--progress-bar__track {
-      opacity: var(--campaign-pulse);
+      background-color: color-mix(
+        in srgb,
+        var(--cds-layer-accent-01) calc(var(--campaign-pulse) * 100%),
+        var(--code60-white, #ffffff)
+      );
     }
   }
 

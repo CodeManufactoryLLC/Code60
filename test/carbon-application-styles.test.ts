@@ -85,6 +85,13 @@ it("builds Carbon themes and control foundations without global reset/fonts or e
   expect(css).toContain("--code60-oxblood-deep: #2e0202;");
   expect(css).toContain("--code60-oxblood-tint: #f3e9e7;");
   expect(css).toMatch(/\.carbon-app \.wordmark\s*\{[^}]*color:\s*var\(--code60-oxblood\);/);
+  // Shared page titles use normal (400) weight rather than thin/extra-light weights.
+  expect(css).toMatch(
+    /\.carbon-app \.page-title-text,\s*\.carbon-app \.mission-control-page \.mission-control-heading\s*\{[^}]*font-weight:\s*400;/,
+  );
+  expect(css).not.toMatch(/(?<![\w-])font-weight:\s*(?:100|200|300|lighter)\b/);
+  expect(css).toContain("--cds-heading-06-font-weight: 400;");
+  expect(css).toContain("--cds-display-01-font-weight: 400;");
   // No divider line above the projects bar / status dots in the left sidebar.
   expect(css).not.toMatch(/\.chat-history-projects-bar\s*\{[^}]*border-block-start:/);
   // Carbon MenuButton styles and right-aligned PageHeader action layout (UX-1.3.1, UX-1.3.2).

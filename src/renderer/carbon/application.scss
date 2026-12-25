@@ -838,6 +838,24 @@ $activity-bar-width: 3rem;
     @include accent.theme(themes.$g100, $dark: true);
     .sidebar.cds--side-nav { background: var(--cds-layer-01); }
   }
+  // Keep every Carbon light (300) type token at normal (400) weight across light and dark modes.
+  .carbon-app,
+  .carbon-app[data-color-scheme='dark'] {
+    --cds-heading-06-font-weight: 400;
+    --cds-heading-07-font-weight: 400;
+    --cds-productive-heading-06-font-weight: 400;
+    --cds-productive-heading-07-font-weight: 400;
+    --cds-expressive-paragraph-01-font-weight: 400;
+    --cds-quotation-02-font-weight: 400;
+    --cds-display-01-font-weight: 400;
+    --cds-display-03-font-weight: 400;
+    --cds-display-04-font-weight: 400;
+    --cds-fluid-paragraph-01-font-weight: 400;
+    --cds-fluid-quotation-02-font-weight: 400;
+    --cds-fluid-display-01-font-weight: 400;
+    --cds-fluid-display-03-font-weight: 400;
+    --cds-fluid-display-04-font-weight: 400;
+  }
 
   // A pull request's state icon in GitHub's own colours (Primer's open, closed and done
   // foregrounds), so it reads as it does on GitHub in each theme.
@@ -1016,7 +1034,7 @@ $activity-bar-width: 3rem;
   .carbon-app .page-title-text,
   .carbon-app .mission-control-page .mission-control-heading {
     font-family: "IBM Plex Serif", Georgia, serif;
-    font-weight: 200;
+    font-weight: 400;
   }
 
   .app[data-product-screen] {
@@ -1371,8 +1389,15 @@ $activity-bar-width: 3rem;
       fill: var(--code60-white);
     }
     .cds--header__action:hover { background: rgba(255, 255, 255, 0.14); }
+    .sidebar-history,
+    .product-utilities {
+      --cds-icon-primary: var(--code60-white);
+      --cds-icon-secondary: rgba(255, 255, 255, 0.85);
+    }
     .sidebar-history {position:static; translate:none; display:flex; justify-content:start; gap:0;}
     .sidebar-history button, .product-utilities button {color:var(--code60-white);background:transparent;}
+    :is(.sidebar-history, .product-utilities) button:is(:hover, :focus, :focus-visible, :active):not(:disabled) {color:var(--code60-white);}
+    :is(.sidebar-history, .product-utilities) button svg {fill:var(--code60-white);}
     :is(.sidebar-history, .product-utilities) button:disabled {opacity:.45;}
     .sidebar-history button:hover:not(:disabled),
     .product-utilities button:hover:not(:disabled):not([aria-current]) {background:rgba(255, 255, 255, 0.14);}
@@ -1658,6 +1683,9 @@ $activity-bar-width: 3rem;
     flex-direction: column;
     justify-content: space-between;
     align-items: center;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: none;
     background: var(--cds-layer-01);
     border-inline-end: 1px solid var(--cds-border-subtle-01);
     padding-block: space.$spacing-02;

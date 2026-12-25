@@ -11,11 +11,12 @@ const compiled = (file: string) =>
   }).css;
 const css = compiled("campaigns.scss");
 const app = compiled("application.scss");
+const tabs = compiled("chat-tabs.scss");
 
-/** The CSS without its forced-colors blocks, which keep the outlines high contrast needs. */
-const forced = (() => {
+/** Strip `@media (forced-colors: active)` blocks, which keep the outlines high contrast needs. */
+const stripForced = (source: string) => {
   const blocks: string[] = [];
-  let rest = css;
+  let rest = source;
   for (;;) {
     const start = rest.indexOf("@media (forced-colors: active)");
     if (start < 0) break;
@@ -29,7 +30,9 @@ const forced = (() => {
     rest = rest.slice(0, start) + rest.slice(end + 1);
   }
   return { blocks: blocks.join("\n"), rest };
-})();
+};
+const forced = stripForced(css);
+const tabsForced = stripForced(tabs);
 
 /** The declarations of every rule with a selector that ends with the given text. */
 const rule = (selectorEnd: string, source = css) => {
@@ -45,13 +48,50 @@ const rule = (selectorEnd: string, source = css) => {
   return found.join("\n");
 };
 
-it("draws a campaign card with top and bottom edges and no shadow", () => {
-  const card = rule(".campaign-card");
+it("draws a campaign card without top or bottom borders or shadow", () => {
+  const card = rule(".campaign-card", forced.rest);
   expect(card).not.toContain("box-shadow");
   expect(card).toContain("border: 0");
-  expect(card).toContain("border-block-end: 1px solid var(--cds-border-subtle-01)");
-  expect(rule(".campaign-card::before")).toContain("background: var(--cds-border-interactive)");
+  expect(card).not.toContain("border-block-end");
+  expect(card).not.toContain("border-block-start");
+  expect(forced.rest).not.toContain(".campaign-card::before");
+  expect(forced.rest).not.toContain(".campaign-heading::before");
+  expect(forced.blocks).toMatch(/\.campaign-card\s*\{\s*border: 1px solid CanvasText/);
   expect(css).not.toMatch(/\.campaign-card\s*\{[^}]*box-shadow/);
+});
+
+it("omits bold header bars and draws the tab bottom border everywhere except under the active tab", () => {
+  expect(tabs).not.toMatch(/\.chat-view-header[^{]*::before/);
+  expect(rule(".chat-view-header", tabs)).toContain(
+    "border-block-end: 1px solid var(--cds-border-subtle-01)",
+  );
+  for (const part of [
+    ".chat-tab-strip",
+    ".chat-tab",
+    ".chat-tab-divider",
+    ".carbon-app .chat-tab-strip .chat-tab-add",
+  ])
+    expect(rule(part, tabs), part).toContain("box-shadow: var(--chat-tab-strip-line)");
+  const active = rule(".chat-tab[data-selected]", tabsForced.rest);
+  expect(active).toContain("background: var(--cds-background)");
+  expect(active).toContain("box-shadow: none");
+  expect(active).not.toContain("--cds-border-interactive");
+  expect(active).not.toContain("--chat-tab-strip-line");
+  expect(active).not.toContain("border-block-end");
+  expect(rule(".chat-tab[data-owner]", tabsForced.rest)).not.toContain("inset 0 2px");
+  // Compact (~30% shorter) chat assistant header controls (1.625rem controls inside 2.125rem row).
+  expect(
+    rule(
+      ".carbon-app .chat-conversations .chat-view-header > .campaign-heading .content-page-heading",
+      tabsForced.rest,
+    ),
+  ).toContain("min-block-size: 2.125rem");
+  expect(
+    rule(".carbon-app .chat-view-switcher .chat-view-tabs.cds--content-switcher", tabsForced.rest),
+  ).toContain("block-size: 1.625rem");
+  expect(
+    rule(".chat-view-header > .campaign-brief .cds--accordion__heading", tabsForced.rest),
+  ).toContain("min-block-size: 1.625rem");
 });
 
 it("fills the card's tabs as the header fills its icon buttons", () => {
@@ -95,11 +135,14 @@ it("centers an assistant's icon with its name on one row", () => {
   expect(row).toMatch(/gap: /);
 });
 
-it("gives the oxblood header's icon buttons translucent white hover and selected fills while keeping resting fill transparent", () => {
+it("gives the oxblood header's icon buttons white glyphs with translucent white hover and selected fills while keeping resting fill transparent", () => {
   const header = (selectorEnd: string) => rule(selectorEnd, app);
+  expect(header(".product-utilities")).toContain("--cds-icon-primary: var(--code60-white)");
+  expect(header(".product-utilities) button svg")).toContain("fill: var(--code60-white)");
   expect(header(".product-utilities button:hover:not(:disabled):not([aria-current])")).toContain(
     "background: rgba(255, 255, 255, 0.14)",
   );
+  expect(header(".product-utilities button")).toContain("color: var(--code60-white)");
   expect(header(".product-utilities button")).toContain("background: transparent");
   expect(header(".product-utilities button[aria-current]")).toContain(
     "background: rgba(255, 255, 255, 0.22)",
@@ -117,24 +160,33 @@ const media = (query: string) =>
     .map(([, , body]) => body ?? "")
     .join("\n");
 
-it("pulses working bars with one shared animation of a registered property", () => {
+it("pulses working bars 25% faster to white and fades idle or blocked progress to 50% opacity", () => {
   expect(css).toMatch(/@property --campaign-pulse \{[^}]*syntax: "<number>";[^}]*inherits: true;/);
-  expect(css).toMatch(/@keyframes campaign-pulse \{\s*50% \{\s*--campaign-pulse: 0\.45;/);
+  expect(css).toMatch(/@keyframes campaign-pulse \{\s*50% \{\s*--campaign-pulse: 0;/);
   for (const bar of [".campaign-bar[data-pulse]", ".campaign-home-task[data-pulse]"]) {
-    // Its length matches PULSE_MS, and its delay is the one pulseDelay sets.
+    // Its length matches PULSE_MS (1.6s = 25% faster than 2s), and its delay is the one pulseDelay sets.
     expect(rule(bar, forced.rest)).toContain(
-      "animation: campaign-pulse 2s ease-in-out var(--campaign-pulse-delay, 0ms) infinite",
+      "animation: campaign-pulse 1.6s ease-in-out var(--campaign-pulse-delay, 0ms) infinite",
     );
   }
-  // The filled part, or the track while nothing is filled, follows the pulse.
+  for (const paused of [
+    // The rule's selector list splits at the comma inside :is().
+    ".campaign-bar[data-paused] :is(.campaign-bar-fill",
+    ".campaign-home-task[data-paused] .cds--progress-bar__bar",
+  ]) {
+    expect(rule(paused, forced.rest)).toContain("opacity: 0.5");
+  }
+  // The filled part, or the track while nothing is filled, mixes all the way to white at --campaign-pulse: 0.
   for (const part of [
     // The rule's selector list splits at the comma inside :is().
-    ".campaign-step[data-done])",
+    ".campaign-bar[data-pulse=fill] :is(.campaign-bar-fill",
     ".campaign-bar[data-pulse=track]",
     ".campaign-home-task[data-pulse=fill] .cds--progress-bar__bar",
     ".campaign-home-task[data-pulse=track] .cds--progress-bar__track",
-  ])
-    expect(rule(part)).toContain("opacity: var(--campaign-pulse)");
+  ]) {
+    expect(rule(part, forced.rest)).toContain("calc(var(--campaign-pulse) * 100%)");
+    expect(rule(part, forced.rest)).toContain("var(--code60-white, #ffffff)");
+  }
 });
 
 it("stills pulsing bars for reduced motion and in high contrast", () => {
