@@ -240,6 +240,19 @@ export function SystemManagerPage({
   const statusHint = pollingPaused
     ? "Status polling is paused. Resume polling or refresh to check again."
     : "";
+  // A failed read keeps the last status on show, so say that it is out of date, and offer no
+  // action that depends on it until a read succeeds.
+  const stale = failed && status !== undefined;
+  const failedNotice = failed
+    ? [
+        stale
+          ? "Could not check the Backend Service. Showing the last known status."
+          : "Could not check the Backend Service.",
+        statusHint,
+      ]
+        .filter(Boolean)
+        .join(" ")
+    : "";
   const stateIcon =
     state === "running"
       ? "play--filled"
@@ -301,7 +314,7 @@ export function SystemManagerPage({
                   {live?.pausedAll && (
                     <AppButton
                       type="button"
-                      disabled={busy || reading}
+                      disabled={busy || reading || stale}
                       onClick={() => void act({ action: "resumeAll" })}
                     >
                       Resume jobs
@@ -324,7 +337,7 @@ export function SystemManagerPage({
                   <AppButton
                     type="button"
                     className="small"
-                    disabled={busy || reading}
+                    disabled={busy || reading || stale}
                     onClick={() => void act({ action: "resolveBlock" })}
                   >
                     Recheck
@@ -332,7 +345,7 @@ export function SystemManagerPage({
                 </div>
               )}
             </section>
-            {failed && pollingPaused && <ErrorNotice message={statusHint} />}
+            {failedNotice && <ErrorNotice message={failedNotice} />}
             {actionError && <ErrorNotice message={actionError} />}
           </TabPanel>
           <TabPanel>
