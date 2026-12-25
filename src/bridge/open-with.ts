@@ -27,7 +27,14 @@ export const openWithPathsSchema = z.array(treePathSchema).min(1).max(OPEN_WITH_
 export const openWithChoiceSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("default") }),
   z.strictObject({ kind: z.literal("app"), id: z.string().min(1).max(4_096) }),
-  z.strictObject({ kind: z.literal("other") }),
+  z.strictObject({
+    kind: z.literal("other"),
+    /**
+     * The app the person already picked for these items, named by the `pick` an earlier answer
+     * gave, so a confirmed request opens it without showing the system's chooser again.
+     */
+    pick: z.string().uuid().optional(),
+  }),
 ]);
 export type OpenWithChoice = z.infer<typeof openWithChoiceSchema>;
 
@@ -68,6 +75,8 @@ export const openWithOutcomeSchema = z.strictObject({
    * opened: the browser asks, and sends the request again with `confirmed`.
    */
   runnable: z.array(treePathSchema).max(OPEN_WITH_ITEM_LIMIT),
+  /** With `runnable`, after Other…: the app picked, for the confirmed request to name. */
+  pick: z.string().uuid().optional(),
 });
 export type OpenWithOutcome = z.infer<typeof openWithOutcomeSchema>;
 
@@ -79,7 +88,11 @@ const chatTargetFields = {
   paths: openWithPathsSchema,
 };
 const chatAppsSchema = z.strictObject(chatTargetFields);
-/** The person confirmed that items which run as programs may run. */
+/**
+ * The person confirmed that items which run as programs may run. The question guards against
+ * mistakes and is not a security boundary: this flag is trusted from the page, and a page that
+ * holds a session can already use the Terminal and agents.
+ */
 export const openWithConfirmedSchema = z.literal(true).optional();
 const chatOpenSchema = z.strictObject({
   ...chatTargetFields,

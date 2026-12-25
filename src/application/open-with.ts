@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { lstat, realpath, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import {
   type OpenWithApp,
   type OpenWithApps,
@@ -74,6 +75,17 @@ export function commonApps(lists: readonly AppsForPath[]): Omit<OpenWithApps, "o
 
 const pathKey = (host: HostPlatform, path: string) => host.pathKey(path.replace(/[\\/]+$/, ""));
 
+/** How long a picked app waits for the person to confirm that it may run. */
+const PICK_MS = 10 * 60_000;
+const PICKS = 16;
+
+interface Pick {
+  base: string;
+  paths: string;
+  app: { id: string; name: string };
+  until: number;
+}
+
 const unavailable = () => new Error("Open with is not available on this computer.");
 
 /**
@@ -82,7 +94,25 @@ const unavailable = () => new Error("Open with is not available on this computer
  * system offers it for every item or the person picked it in the system's own chooser.
  */
 export class OpenWithService {
-  constructor(private readonly host: () => HostPlatform = hostPlatform) {}
+  /** Apps picked in Other… that wait for the person to confirm they may run. */
+  private readonly picks = new Map<string, Pick>();
+
+  constructor(
+    private readonly host: () => HostPlatform = hostPlatform,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  /** The tree path of a picked app inside the root, which would run as a program; else null. */
+  private async inside(base: string, app: string): Promise<string | null> {
+    let real: string;
+    try {
+      real = await realpath(app);
+    } catch {
+      return null;
+    }
+    if (!containedPath(base, real) || real === base) return null;
+    return relative(base, real).split(sep).join("/");
+  }
 
   /** The apps that can open every item. */
   async apps(root: string, paths: readonly string[]): Promise<OpenWithApps> {
@@ -110,7 +140,9 @@ export class OpenWithService {
 
   /**
    * Opens each item in `choice`. One item's failure never stops the others, and nothing is tried
-   * again or in another app: each failure is reported for the person to see.
+   * again or in another app: each failure is reported for the person to see. The question before
+   * a program runs guards against mistakes and is not a security boundary: `confirmed` is trusted
+   * from the page, and a page that holds a session can already use the Terminal and agents.
    */
   async open(
     root: string,
@@ -187,6 +219,17 @@ export class OpenWithService {
     }
     const [first, ...rest] = items;
     if (!first) return outcome(null);
+    const asked = JSON.stringify(items.map((item) => item.path));
+    for (const [key, pick] of this.picks) if (pick.until <= this.now()) this.picks.delete(key);
+    if (choice.pick !== undefined) {
+      // The app the person picked before confirming; never another, and never twice.
+      const pick = this.picks.get(choice.pick);
+      this.picks.delete(choice.pick);
+      if (!confirmed || !pick || pick.base !== base || pick.paths !== asked)
+        throw new Error("The app you chose is no longer waiting. Choose it again.");
+      await each((target) => openWith.open(target, pick.app.id));
+      return outcome(pick.app.name);
+    }
     let picked: Awaited<ReturnType<typeof openWith.other>>;
     try {
       picked = await openWith.other(first.target);
@@ -196,6 +239,16 @@ export class OpenWithService {
     }
     if (picked.kind === "cancelled") return outcome(null, true);
     if (picked.kind === "app") {
+      // An app inside the tree (an item itself, or any bundle beside them) is something an
+      // agent may have written: it runs only once the person confirms.
+      const app = confirmed ? null : await this.inside(base, picked.app.id);
+      if (app !== null) {
+        while (this.picks.size >= PICKS)
+          this.picks.delete(this.picks.keys().next().value as string);
+        const pick = randomUUID();
+        this.picks.set(pick, { base, paths: asked, app: picked.app, until: this.now() + PICK_MS });
+        return { cancelled: false, app: null, failures: [], runnable: [app], pick };
+      }
       await each((target) => openWith.open(target, picked.app.id));
       return outcome(picked.app.name);
     }

@@ -233,6 +233,76 @@ describe("OpenWithService", () => {
     expect(cancelled.host.opened).toEqual([]);
   });
 
+  it("asks before an app picked in Other… runs from inside the tree, and never asks twice", async () => {
+    const tool = join(root, "Tool.app");
+    await mkdir(tool);
+    let clock = 0;
+    const host = createFakeHost({
+      os: "darwin",
+      otherApp: { kind: "app", app: { id: tool, name: "Tool" } },
+    });
+    const openWith = host.openWith;
+    if (!openWith) throw new Error("expected Open with");
+    let chooser = 0;
+    const open = new OpenWithService(
+      () => ({
+        ...host,
+        openWith: {
+          ...openWith,
+          other: (path) => {
+            chooser++;
+            return openWith.other(path);
+          },
+        },
+      }),
+      () => clock,
+    );
+    const ask = async (paths: string[]) => {
+      const answer = await open.open(root, paths, { kind: "other" });
+      expect(answer).toMatchObject({ app: null, failures: [], runnable: ["Tool.app"] });
+      return { kind: "other" as const, pick: answer.pick as string };
+    };
+    // The item itself: nothing opens until Run, and Run does not show the chooser again.
+    const itself = await ask(["Tool.app"]);
+    expect(host.opened).toEqual([]);
+    expect(await open.open(root, ["Tool.app"], itself, true)).toMatchObject({
+      app: "Tool",
+      runnable: [],
+    });
+    expect(host.opened).toEqual([{ path: tool, app: tool }]);
+    expect(chooser).toBe(1);
+    await expect(open.open(root, ["Tool.app"], itself, true)).rejects.toThrow("no longer waiting");
+    // Any app inside the root, picked to open other items: only the same items, confirmed, in time.
+    const others = await ask(["a.txt", "notes"]);
+    await expect(open.open(root, ["a.txt"], others, true)).rejects.toThrow("no longer waiting");
+    await expect(
+      open.open(root, ["a.txt", "notes"], await ask(["a.txt", "notes"])),
+    ).rejects.toThrow("no longer waiting");
+    const late = await ask(["a.txt", "notes"]);
+    clock += 11 * 60_000;
+    await expect(open.open(root, ["a.txt", "notes"], late, true)).rejects.toThrow(
+      "no longer waiting",
+    );
+    await open.open(root, ["a.txt", "notes"], await ask(["a.txt", "notes"]), true);
+    expect(host.opened.slice(1)).toEqual([
+      { path: join(root, "a.txt"), app: tool },
+      { path: join(root, "notes"), app: tool },
+    ]);
+  });
+
+  it("opens in an app picked outside the tree without a question", async () => {
+    const app = join(outside, "Editor.app");
+    await mkdir(app);
+    const { host, open } = service({ otherApp: { kind: "app", app: { id: app, name: "Editor" } } });
+    expect(await open.open(root, ["a.txt"], { kind: "other" })).toEqual({
+      cancelled: false,
+      app: "Editor",
+      failures: [],
+      runnable: [],
+    });
+    expect(host.opened).toEqual([{ path: join(root, "a.txt"), app }]);
+  });
+
   it("asks again for each item where the system's dialog opens it (Windows)", async () => {
     const host = createFakeHost({ os: "win32" });
     const asked: string[] = [];

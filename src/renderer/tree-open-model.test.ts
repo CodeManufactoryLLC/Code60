@@ -171,6 +171,18 @@ describe("tree Open menu model", () => {
     expect(runConfirmation(["a.sh", "b.exe"]).title).toBe("Run 2 programs?");
   });
 
+  it("sends the app already picked in Other… with the confirmed request", async () => {
+    const ran = { cancelled: false, app: "Tool", failures: [], runnable: [] };
+    const pick = "8e4f6f3c-4d0e-4c8b-9a52-0f6a1d2b3c4d";
+    const open = vi
+      .fn<TreeOpener["open"]>()
+      .mockResolvedValueOnce({ ...ran, app: null, runnable: ["Tool.app"], pick })
+      .mockResolvedValueOnce(ran);
+    const opener: TreeOpener = { openWith: true, apps: vi.fn(), open, fail: vi.fn() };
+    await openItems(opener, ["a.txt"], { kind: "other" }, vi.fn().mockResolvedValue(true));
+    expect(open).toHaveBeenLastCalledWith(["a.txt"], { kind: "other", pick }, true);
+  });
+
   it("sends a chat tree's and a campaign's identity with each request", async () => {
     const outcome = { cancelled: false, app: null, failures: [], runnable: [] };
     const apps = { apps: [], defaultApp: null };

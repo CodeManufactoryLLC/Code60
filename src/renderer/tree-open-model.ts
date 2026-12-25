@@ -66,7 +66,10 @@ export async function openItems(
     let outcome = await opener.open(paths, choice);
     if (outcome.runnable.length) {
       if (!(await confirm(outcome.runnable))) return;
-      outcome = await opener.open(paths, choice, true);
+      // After Other…, the app already picked: the system's chooser is not shown again.
+      const again =
+        choice.kind === "other" && outcome.pick ? { ...choice, pick: outcome.pick } : choice;
+      outcome = await opener.open(paths, again, true);
     }
     for (const text of failureMessages(outcome, choice)) opener.fail(text);
   } catch (cause) {
