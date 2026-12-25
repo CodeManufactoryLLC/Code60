@@ -437,7 +437,7 @@ export interface PromptTemplateState {
  * the last turn that ended with one and the last turn that failed. The last two are absent when
  * there is none, and in snapshots from older backends.
  */
-export interface ReplySummary {
+interface ReplySummary {
   count: number;
   lastTurn: number;
   finishedTurn?: number;

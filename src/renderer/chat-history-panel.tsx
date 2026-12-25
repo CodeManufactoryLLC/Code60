@@ -212,7 +212,7 @@ export function ChatHistoryPanel({
  * Which chats show the unread dot, by conversation id. The history renders again only when a dot
  * appears or clears, or the chats change; the same dots keep the same object.
  */
-export function useUnreadById(
+function useUnreadById(
   chats: readonly OrchestrationChat[],
   store: UnreadStore,
 ): Readonly<Record<string, boolean>> {
@@ -227,7 +227,7 @@ export function useUnreadById(
 }
 
 /** The chats whose rows show the dot now. `version` only says when to ask again. */
-export function unreadDots(
+function unreadDots(
   chats: readonly OrchestrationChat[],
   store: Pick<UnreadStore, "unread">,
   _version?: number,

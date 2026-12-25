@@ -77,7 +77,7 @@ const quiet = (attention: Attention) =>
   attention.reply === 0 && attention.failed === 0 && attention.waits.length === 0;
 
 /** True when the chat has something the record has not counted yet. */
-export function hasNew(attention: Attention, record: SeenRecord): boolean {
+function hasNew(attention: Attention, record: SeenRecord): boolean {
   return (
     attention.reply > record.r ||
     attention.failed > record.f ||
