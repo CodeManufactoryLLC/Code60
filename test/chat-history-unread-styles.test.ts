@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { compile } from "sass";
 import { beforeAll, describe, expect, it } from "vitest";
+import { STYLESHEET_COMPILE_BUDGET_MS } from "./support/budgets.js";
 
 /** The compiled rules for the chat history's unread dot (spec unread-agent-dot). */
 describe("chat history unread dot styles", () => {
@@ -13,7 +14,7 @@ describe("chat history unread dot styles", () => {
         logger: { warn: () => {}, debug: () => {} },
       },
     ).css;
-  }, 30_000);
+  }, STYLESHEET_COMPILE_BUDGET_MS);
   /** Every block for `selector`, joined: a selector can have more than one rule. */
   const rule = (selector: string) => {
     const blocks: string[] = [];

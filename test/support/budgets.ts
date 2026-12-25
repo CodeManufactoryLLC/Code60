@@ -21,6 +21,8 @@ export const HOOK_RUN_BUDGET_MS = process.platform === "win32" ? 45_000 : 15_000
 export const HOOK_TEST_BUDGET_MS = 2 * HOOK_RUN_BUDGET_MS + 10_000;
 /** Tests that load and validate a large tool's configuration schema several times over. */
 export const SCHEMA_VALIDATION_BUDGET_MS = 20_000;
+/** Compiling the whole application stylesheet with Sass, Carbon included. */
+export const STYLESHEET_COMPILE_BUDGET_MS = 30_000;
 /**
  * One sidebar navigation settling in the browser: every request it started has finished and React
  * has stopped committing. Seeded transcript loads under amd64 emulation take tens of seconds.

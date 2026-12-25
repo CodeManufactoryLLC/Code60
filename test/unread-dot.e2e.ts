@@ -65,10 +65,12 @@ async function accessibleButtons(page: Page) {
     .map((node) => ({ name: node.name?.value ?? "", description: node.description?.value ?? "" }));
 }
 
+// It starts the app, restarts it once and waits on several agent turns.
+test.describe.configure({ timeout: 4 * PROCESS_CONDITION_WAIT_MS });
+
 test("browser: chat history rows show an unread dot until the chat is opened", async ({
   browser,
 }) => {
-  test.setTimeout(4 * PROCESS_CONDITION_WAIT_MS);
   const fixture = await browserApp(browser);
   try {
     const repo = join(fixture.directory, "alpha");
