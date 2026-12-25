@@ -278,7 +278,8 @@ export class Scheduler {
               ).nextRunAt.toISOString()
             : null;
       for (const schedule of state.schedules) book.reconcileOnStart(schedule, this.now());
-      // An older version could leave a finite schedule enabled with nothing left to run.
+      // An older version could leave a finite schedule enabled with nothing left to run, or a
+      // quiet one-time check that was spent but never ended.
       book.retireExhausted(state);
       await this.save(state);
     });
@@ -617,6 +618,8 @@ export class Scheduler {
         schedule.owner,
       );
     }
+    // A quiet one-time check is spent and never runs: it ends, like one delivered.
+    book.retireExhausted(state);
     await this.save(state); // A run is saved as pending before its owner is told.
     this.signal(quiet, false);
     this.signal(waiting, true);

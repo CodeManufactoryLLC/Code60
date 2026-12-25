@@ -36,16 +36,21 @@ function setup(initial: AutomationState = emptyState()) {
   const workersBusy = vi.fn<(owner: ScheduleOwner) => boolean>(() => false);
   const inFlight = vi.fn<(owner: ScheduleOwner, id: string) => ScheduleRun | undefined>();
   const withdrawn = vi.fn<(owner: ScheduleOwner, id: string) => void>();
+  const changes = vi.fn<
+    (owner: ScheduleOwner, id: string) => Promise<readonly string[] | undefined>
+  >(async () => undefined);
   const signals: ScheduleSignals & {
     changed: typeof changed;
     workersBusy: typeof workersBusy;
     inFlight: typeof inFlight;
     withdrawn: typeof withdrawn;
+    changes: typeof changes;
   } = {
     changed,
     workersBusy,
     inFlight,
     withdrawn,
+    changes,
   };
 
   const scheduler = new Scheduler(store, new ActionRegistry(), () => now, signals);
@@ -53,6 +58,7 @@ function setup(initial: AutomationState = emptyState()) {
     store,
     signals,
     scheduler,
+    now: () => now,
     advance(ms: number) {
       now = new Date(now.getTime() + ms);
     },
@@ -270,7 +276,7 @@ describe("conversation schedules", () => {
     expect((await t.list(assistant))[0]?.quietSkips).toBe(0);
   });
 
-  it("consumes a quiet one-time check once, so it neither repeats nor fires on a later change", async () => {
+  it("consumes a quiet one-time check once and ends it, so it neither repeats nor fires on a later change", async () => {
     const t = setup();
     t.signals.workersBusy.mockReturnValue(true);
     await t.create(relay, {
@@ -282,14 +288,16 @@ describe("conversation schedules", () => {
     t.advance(MINUTE);
     await t.scheduler.tick();
     expect((await t.inbox(relay)).runs).toHaveLength(0);
-    expect((await t.list(relay))[0]?.nextRunAt).toBeUndefined();
+    // Spent by its quiet check, it ends like a one-time schedule that ran (#1098).
+    expect(await t.list(relay)).toEqual([]);
+    // The owner set it and ended nothing itself, so there is no notice of a person's change.
+    expect((await t.inbox(relay)).notices).toEqual([]);
     const saves = vi.mocked(t.store.save).mock.calls.length;
     for (let second = 0; second < 5; second++) {
       t.advance(1000);
       await t.scheduler.tick();
     }
     expect(vi.mocked(t.store.save).mock.calls.length).toBe(saves);
-    expect((await t.list(relay))[0]?.quietSkips).toBe(1);
     // A change after the deadline does not wake the conversation.
     await t.scheduler.request({ action: "scheduleWorkerTurn", owner: relay });
     t.advance(1000);
@@ -297,7 +305,54 @@ describe("conversation schedules", () => {
     expect((await t.inbox(relay)).runs).toHaveLength(0);
     // Nor does a restart bring the spent check back.
     await t.scheduler.initialize();
-    expect((await t.list(relay))[0]?.nextRunAt).toBeUndefined();
+    expect(await t.list(relay)).toEqual([]);
+  });
+
+  it("never lets spent quiet one-time checks use up the schedule limit (#1098)", async () => {
+    const t = setup();
+    const check = (index: number) =>
+      t.create(assistant, {
+        name: `Check ${index}`,
+        brief: "Look again",
+        when: { type: "once", at: new Date(t.now().getTime() + MINUTE).toISOString() },
+        onlyIfChanged: true,
+      });
+    // A campaign assistant passes what it watches: nothing changed, so each check is quiet.
+    t.signals.changes.mockResolvedValue([]);
+    for (let index = 0; index < 11; index++) {
+      await check(index);
+      t.advance(MINUTE);
+      await t.scheduler.tick();
+    }
+    expect(t.signals.changes).toHaveBeenCalledTimes(11);
+    expect((await t.inbox(assistant)).runs).toEqual([]);
+    expect(await t.list(assistant)).toEqual([]);
+    // Ten live schedules still fill the limit.
+    for (let index = 0; index < 10; index++) await check(index);
+    await expect(check(10)).rejects.toThrow("already owns 10 schedules");
+  });
+
+  it("ends at start the spent quiet one-time checks an earlier version left behind (#1098)", async () => {
+    const t = setup();
+    const draft = {
+      name: "Left",
+      brief: "Go",
+      when: { type: "once" as const, at: "2026-12-17T10:01:00.000Z" },
+      onlyIfChanged: true,
+    };
+    const { scheduleId } = await t.create(assistant, draft);
+    const kept = await t.create(assistant, { ...draft, name: "Kept" });
+    const saved = structuredClone(t.store.state);
+    // As the quiet branch left it: one check spent, nothing waiting, no next run.
+    Object.assign(saved.schedules.find((entry) => entry.id === scheduleId) ?? {}, {
+      quietSkips: 1,
+      nextRunAt: null,
+    });
+    const restarted = setup(saved);
+    await restarted.scheduler.initialize();
+    expect((await restarted.list(assistant)).map((entry) => entry.scheduleId)).toEqual([
+      kept.scheduleId,
+    ]);
   });
 
   it("refuses a goal from a project chat", async () => {

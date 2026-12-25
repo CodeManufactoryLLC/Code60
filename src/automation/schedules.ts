@@ -180,6 +180,7 @@ export function runDue(
   if (schedule.onlyIfChanged) {
     const changes = changesSeen(schedule, watched);
     if (!changes.length && (workersBusy || watched)) {
+      // A one-time check is spent by this: the caller retires it (`retireExhausted`).
       schedule.quietSkips += 1;
       schedule.nextRunAt = nextScheduleRun(schedule, after);
       return false;
@@ -418,10 +419,13 @@ export function end(
 }
 
 /**
- * A schedule with a set number of runs that has spent them all and has none waiting: it can never
- * run again, whether enabled or paused.
+ * A schedule that can never run again, whether enabled or paused, and has no run waiting: one with
+ * a set number of runs that has spent them all, or a one-time schedule whose one check was spent,
+ * such as a quiet check that found nothing changed.
  */
-const exhausted = (schedule: ConversationSchedule) => schedule.runsLeft === 0 && !schedule.pending;
+const exhausted = (schedule: ConversationSchedule) =>
+  !schedule.pending &&
+  (schedule.runsLeft === 0 || (schedule.when.type === "once" && spentOnce(schedule)));
 
 /**
  * Whether a waiting run was counted against the runs left. A run the person asked for is extra
@@ -433,7 +437,10 @@ const countedRun = (schedule: ConversationSchedule, pending: PendingRun) =>
     nextOccurrence(schedule.when, new Date(Date.parse(pending.dueAt) - 1)).toISOString() ===
       pending.dueAt);
 
-/** Ends every exhausted schedule, so none is ever shown that cannot run. Returns how many. */
+/**
+ * Ends every exhausted schedule, so none is ever shown that cannot run or counts against the
+ * limits. Returns how many.
+ */
 export function retireExhausted(state: AutomationState): number {
   const before = state.schedules.length;
   state.schedules = state.schedules.filter((schedule) => !exhausted(schedule));
