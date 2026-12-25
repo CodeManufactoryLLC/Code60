@@ -340,6 +340,9 @@ $activity-bar-width: 3rem;
       .cds--modal-footer { flex-shrink: 0; }
       .cds--modal-footer .cds--btn { min-inline-size: 0; max-inline-size: none; padding-inline-end: space.$spacing-05; overflow-wrap: anywhere; }
       .cds--dialog-container { max-block-size: calc(100dvh - #{space.$spacing-07}); }
+      // A dialog and its backdrop appear and go at once. Carbon fades the backdrop in, but React
+      // removes a closed dialog, so the fade had no matching fade out (#1087).
+      .cds--dialog, .cds--dialog[open], .cds--dialog::backdrop, .cds--dialog[open]::backdrop { transition: none; }
     }
     // The host picker's selection summary grows and shrinks with the selected row (restricted
     // folder warnings, Git facts). A centered dialog would re-center on each change and move

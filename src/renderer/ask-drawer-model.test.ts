@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { OrchestrationChat } from "../bridge/index.js";
 import {
-  animationFrames,
   askFocusLifecycle,
   askRelayChat,
   closesOnEscape,
@@ -87,7 +86,7 @@ describe("focus", () => {
     expect(openingFocus(empty)).toBe(empty);
   });
 
-  it("moves focus in on the next frame and back out on close", () => {
+  it("moves focus in at once without scrolling, and back out on close", () => {
     const previous = focusable();
     const textarea = focusable();
     const page = { activeElement: previous as unknown, body: {} };
@@ -96,18 +95,11 @@ describe("focus", () => {
       querySelector: () => textarea,
       contains: (element: unknown) => element === textarea,
     };
-    const queued: (() => void)[] = [];
-    const frames = {
-      request: vi.fn((callback: () => void) => queued.push(callback)),
-      cancel: vi.fn(),
-    };
-    const close = askFocusLifecycle(root, page, frames);
-    expect(textarea.focus).not.toHaveBeenCalled();
-    for (const callback of queued) callback();
-    expect(textarea.focus).toHaveBeenCalled();
+    const close = askFocusLifecycle(root, page);
+    // Focus lands before the drawer paints: a later frame would show the ring on the Ask button.
+    expect(textarea.focus).toHaveBeenCalledWith({ preventScroll: true });
     page.activeElement = textarea;
     close();
-    expect(frames.cancel).toHaveBeenCalledWith(1);
     expect(previous.focus).toHaveBeenCalled();
   });
 
@@ -115,27 +107,9 @@ describe("focus", () => {
     const previous = focusable();
     const page = { activeElement: previous as unknown, body: {} };
     const root = { ...focusable(), querySelector: () => null, contains: () => false };
-    const close = askFocusLifecycle(root, page, { request: () => 7, cancel: () => {} });
+    const close = askFocusLifecycle(root, page);
     page.activeElement = {};
     close();
     expect(previous.focus).not.toHaveBeenCalled();
-  });
-});
-
-describe("animationFrames", () => {
-  it("asks the browser for frames and cancels them", () => {
-    const request = vi.fn(() => 7);
-    const cancel = vi.fn();
-    vi.stubGlobal("requestAnimationFrame", request);
-    vi.stubGlobal("cancelAnimationFrame", cancel);
-    try {
-      const callback = () => {};
-      expect(animationFrames.request(callback)).toBe(7);
-      expect(request).toHaveBeenCalledWith(callback);
-      animationFrames.cancel(7);
-      expect(cancel).toHaveBeenCalledWith(7);
-    } finally {
-      vi.unstubAllGlobals();
-    }
   });
 });

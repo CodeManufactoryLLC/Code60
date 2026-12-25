@@ -561,12 +561,18 @@ button.settings-group-reset {
   text-align: center;
 }
 
-.agent-connection-status[data-busy="true"]:not(:empty) {
+.agent-connection-status:not(:empty) {
+  margin-block-start: 1rem;
+}
+
+/* Under the progress bar, or the space it leaves once connected, so the status never moves. */
+.agent-connection-progress + .agent-connection-status:not(:empty) {
   margin-block-start: 3rem;
 }
 
-.agent-connection-status:not([data-busy="true"]):not(:empty) {
-  margin-block-start: 1rem;
+.agent-connection-progress[data-idle],
+.agent-identity[data-pending] {
+  visibility: hidden;
 }
 
 .agent-connection progress {
@@ -798,6 +804,10 @@ button.settings-group-reset {
 }
 .openrouter-key .cds--form-item {
   flex: 1 1 16rem;
+}
+/* Key entry's tallest control, its Save button (Carbon's large size), held while the status loads. */
+.openrouter-key-field-space {
+  block-size: 3rem;
 }
 .openrouter-key [role="alert"] {
   flex-basis: 100%;

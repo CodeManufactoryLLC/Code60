@@ -38,7 +38,7 @@ export function closesOnEscape(event: EscapeKey): boolean {
 }
 
 interface Focusable {
-  focus(): void;
+  focus(options?: FocusOptions): void;
   isConnected?: boolean;
 }
 
@@ -65,18 +65,17 @@ export function openingFocus<T extends Focusable>(
 }
 
 /**
- * The drawer's focus while it is open: focus moves in on the next frame, and the returned cleanup
- * hands focus back as `focusToReturn` says.
+ * The drawer's focus while it is open. Called from a layout effect, it moves focus in before the
+ * drawer first paints, so the ring never starts on the Ask button and nothing scrolls; the returned
+ * cleanup hands focus back as `focusToReturn` says.
  */
 export function askFocusLifecycle<T extends Focusable>(
   root: T & { querySelector(selector: string): T | null; contains(other: unknown): boolean },
   page: { activeElement: unknown; body: unknown },
-  frames: { request(callback: () => void): number; cancel(frame: number): void },
 ): () => void {
   const previous = page.activeElement as Focusable | null;
-  const frame = frames.request(() => openingFocus(root).focus());
+  openingFocus(root).focus({ preventScroll: true });
   return () => {
-    frames.cancel(frame);
     focusToReturn(
       previous,
       page.activeElement,
@@ -85,9 +84,3 @@ export function askFocusLifecycle<T extends Focusable>(
     )?.focus();
   };
 }
-
-/** The browser's animation frames, as `askFocusLifecycle` takes them. */
-export const animationFrames = {
-  request: (callback: () => void) => requestAnimationFrame(callback),
-  cancel: (frame: number) => cancelAnimationFrame(frame),
-};

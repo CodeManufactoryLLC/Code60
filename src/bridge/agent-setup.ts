@@ -128,6 +128,8 @@ export interface AgentSetupSession {
   error: string | null;
   primary: string | null;
   verified: string[];
+  /** Present while the scan for installed providers runs; the choice list groups by its result. */
+  scanning?: true;
 }
 export interface AgentSetupSnapshot {
   management?: { blockedReason: string | null };

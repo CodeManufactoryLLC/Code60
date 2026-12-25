@@ -249,6 +249,12 @@ it("offers key entry only after the backend confirms an editable status", () => 
   expect(failed).not.toContain("keychain");
   const environment = renderToStaticMarkup(<ReadOnlyKeyRow state="environment" />);
   expect(environment).toContain("Set by environment");
+  // Only a check in progress, which usually ends in key entry, holds that form's height.
+  expect(renderToStaticMarkup(<ReadOnlyKeyRow state="loading" />)).toContain(
+    '<span class="openrouter-key-field-space" aria-hidden="true"></span>',
+  );
+  expect(failed).not.toContain("openrouter-key-field-space");
+  expect(environment).not.toContain("openrouter-key-field-space");
 });
 
 it("renders write-only key entry for each confirmed editable status", () => {

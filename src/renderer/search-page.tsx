@@ -1,5 +1,5 @@
 import { InlineLoading, Link, Search } from "@carbon/react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type ProjectSearchOpened,
   type ProjectSearchResult,
@@ -203,7 +203,10 @@ export function SearchResultsView({
   /** Clears the query box as well as the results. */
   onClear?: (() => void) | undefined;
 }) {
-  const [overviewOpen, setOverviewOpen] = useState(false);
+  // The overview shown in full, if any. A new overview is a different object, so it starts clamped
+  // in its first frame rather than after an effect resets the clamp (#1087).
+  const [openOverview, setOpenOverview] = useState<SearchState["overview"]>(null);
+  const overviewOpen = openOverview !== null && openOverview === state.overview;
   const list = useRef<HTMLOListElement>(null);
   const { submitted, overview, notice, focus } = state;
   const results = submitted?.page?.results;
@@ -215,11 +218,6 @@ export function SearchResultsView({
     item?.scrollIntoView?.({ block: "start" });
     item?.querySelector<HTMLElement>(".search-result-title button")?.focus({ preventScroll: true });
   }, [focus, results]);
-  // A new overview starts clamped.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Only a new overview resets the clamp.
-  useEffect(() => {
-    setOverviewOpen(false);
-  }, [overview]);
   const page = submitted?.page;
   if (!submitted || !page || !results) return null;
   const counts = page.counts;
@@ -267,7 +265,7 @@ export function SearchResultsView({
                 type="button"
                 className="search-link search-toggle"
                 aria-expanded={overviewOpen}
-                onClick={() => setOverviewOpen(!overviewOpen)}
+                onClick={() => setOpenOverview(overviewOpen ? null : overview)}
               >
                 {overviewOpen ? "Show less" : "Show more"}
                 <Icon name="chevron--down" />
@@ -289,7 +287,10 @@ export function SearchResultsView({
             </button>
           </div>
         ) : overview?.status === "generating" ? (
-          <InlineLoading description="Writing an overview from these results…" />
+          // Holds the height of a clamped overview, so the results do not move when it arrives.
+          <div className="search-overview-pending">
+            <InlineLoading description="Writing an overview from these results…" />
+          </div>
         ) : (
           <p className="search-overview-idle">
             Overview unavailable.{" "}
@@ -398,9 +399,10 @@ export function SearchPage({
   // A new search or result type starts at the top of the one scrolling column.
   const content = useRef<HTMLDivElement>(null);
   const queryBox = useRef<HTMLInputElement>(null);
+  // A layout effect, so the new page never paints at the old page's scroll position (#1087).
   // Chromium's scrollTo returns a promise, which an effect must not return.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Scroll only when a new page arrives.
-  useEffect(() => {
+  useLayoutEffect(() => {
     content.current?.scrollTo?.({ top: 0 });
   }, [page?.scope, page?.sort, view.submitted?.requestId]);
 
@@ -452,7 +454,14 @@ export function SearchPage({
               }}
             >
               {scopeLabels[scope]}
-              {page && <span className="search-scope-count">{page.counts[scope]}</span>}
+              {/* A hidden one-digit count holds the tab's width until the counts arrive. */}
+              <span
+                className="search-scope-count"
+                data-pending={!page || undefined}
+                aria-hidden={!page || undefined}
+              >
+                {page ? page.counts[scope] : 0}
+              </span>
             </button>
           ))}
         </nav>
