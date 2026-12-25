@@ -132,6 +132,27 @@ it("drops a forgotten project's MCP target and counts a stored project whose fol
   await expect(controller.mcpOperations.readText(address)).rejects.toThrow("conflict");
 });
 
+it("lists a project once when its stored path is a symlink to the folder it loads from", async () => {
+  const { controller, dir, open } = await fixture();
+  const alpha = await open("alpha");
+  await controller.unloadProject(alpha.id);
+  // The stored folder moves and a symlink takes its place: loading it loads the real folder,
+  // which the database then stores as well.
+  const real = join(dir, "alpha-real");
+  await fs.rename(alpha.path, real);
+  await fs.symlink(real, alpha.path);
+  await controller.open(alpha.path);
+  expect(loadedProjects(controller.snapshot()).map((project) => project.path)).toEqual([real]);
+  expect(controller.snapshot().knownProjects?.map((project) => project.path)).toEqual([
+    alpha.path,
+    real,
+  ]);
+  const targets = await projectTargets(controller);
+  expect(targets.map((target) => [target.label, target.address.projectId])).toEqual([
+    ["alpha-real", alpha.stored],
+  ]);
+});
+
 /** An MCP move from User to `root`'s project interrupted before it finished, in a closed store. */
 async function interruptedMove(env: Record<string, string>, root: string) {
   let armed = false;

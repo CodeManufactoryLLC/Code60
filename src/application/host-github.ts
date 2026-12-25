@@ -64,20 +64,19 @@ export class HostGithub {
   async githubRepositories(): Promise<GithubRepositories> {
     // Capture the folders before the first await; the reads run outside the action queue.
     const databaseEpoch = this.ports.projects.databaseEpoch;
-    const folders = projectFolders(this.ports.projects, this.ports.knownProjects());
+    const folders = await projectFolders(this.ports.projects, this.ports.knownProjects());
     const { repositories, otherProjects } = await this.ports.githubService.repositories(
       folders.map(({ projectId, root }) => ({ projectId, label: basename(root), directory: root })),
     );
     if (this.ports.projects.databaseEpoch !== databaseEpoch)
       throw new Error("This project or database instance is no longer open");
     // A project closed or forgotten during the read is not offered: it could no longer be read.
-    const still = new Set(
-      folders.flatMap((folder) =>
-        sameProjectFolder(this.ports.projects, this.ports.knownProjects(), folder)
-          ? [folder.projectId]
-          : [],
+    const kept = await Promise.all(
+      folders.map((folder) =>
+        sameProjectFolder(this.ports.projects, this.ports.knownProjects(), folder),
       ),
     );
+    const still = new Set(folders.filter((_, index) => kept[index]).map((f) => f.projectId));
     return {
       databaseEpoch,
       repositories: repositories.flatMap((target) => {
@@ -96,12 +95,12 @@ export class HostGithub {
   async githubOverview(request: GithubOverviewRequest | null = null): Promise<GithubOverview> {
     // A read that names no project reads none: it reports only whether GitHub is connected.
     if (!request) return this.ports.githubService.overview(null);
-    const folder = projectFolder(this.ports.projects, this.ports.knownProjects(), request);
+    const folder = await projectFolder(this.ports.projects, this.ports.knownProjects(), request);
     const overview = await this.inScope(folder, () =>
       this.ports.githubService.overview(folder.root),
     );
     // Closed, forgotten or replaced during the read: the result no longer belongs to the project.
-    if (!sameProjectFolder(this.ports.projects, this.ports.knownProjects(), folder))
+    if (!(await sameProjectFolder(this.ports.projects, this.ports.knownProjects(), folder)))
       throw new Error("This project or database instance is no longer open");
     return overview;
   }
@@ -142,7 +141,7 @@ export class HostGithub {
    * meanwhile: the change may already be on GitHub.
    */
   async githubWrite(request: GithubWriteRequest): Promise<GithubWriteResult> {
-    const folder = projectFolder(this.ports.projects, this.ports.knownProjects(), request);
+    const folder = await projectFolder(this.ports.projects, this.ports.knownProjects(), request);
     return this.inScope(folder, () => this.ports.githubService.write(folder.root, request.write));
   }
 

@@ -287,6 +287,7 @@ async function projectsFixture() {
     dir,
     github,
     open,
+    origins,
     paths,
     calls,
     hold: () => {
@@ -621,4 +622,31 @@ it("counts a stored project whose folder is gone among the projects without a re
       projects: [{ projectId: storedIdOf(controller, widgets.id), label: "widgets" }],
     },
   ]);
+});
+
+it("offers a project once when its stored path is a symlink to the folder it loads from", async () => {
+  const { controller, dir, open, origins } = await projectsFixture();
+  const widgets = await open("widgets", "git@github.com:acme/widgets.git");
+  const stored = storedIdOf(controller, widgets.id);
+  await controller.unloadProject(widgets.id);
+  // The stored folder moves and a symlink takes its place: loading it loads the real folder,
+  // which the database then stores as well.
+  const real = join(dir, "widgets-real");
+  await fs.rename(widgets.path, real);
+  await fs.symlink(real, widgets.path);
+  origins.set(real, "git@github.com:acme/widgets.git");
+  await controller.open(widgets.path);
+  expect(controller.snapshot().knownProjects?.map((project) => project.path)).toEqual([
+    widgets.path,
+    real,
+  ]);
+  const listed = await controller.githubPage.githubRepositories();
+  // One project, under the stored ID it had before it loaded.
+  expect(listed.repositories).toEqual([
+    {
+      repository: { owner: "acme", name: "widgets" },
+      projects: [{ projectId: stored, label: "widgets-real" }],
+    },
+  ]);
+  expect(listed.otherProjects).toBe(0);
 });
