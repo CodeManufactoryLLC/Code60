@@ -217,6 +217,15 @@ export function taskWorking(
   return task.status === "in_progress" || agentAtWork(task, working);
 }
 
+/** Whether a task has progress that is currently idle or blocked rather than actively advancing. */
+export function taskPaused(
+  task: Pick<CampaignTaskFile, "status">,
+  working: boolean,
+  hasProgress: boolean,
+): boolean {
+  return hasProgress && !working && task.status !== "done";
+}
+
 /**
  * Whether a pull request is still being worked on: it is open or in the merge queue, and its
  * checks run, the queue holds it, or an agent of its task is at work.
@@ -233,7 +242,7 @@ export function pullWorking(
 }
 
 /** How long one pulse of a working bar lasts; `$pulse` in campaigns.scss is the same. */
-export const PULSE_MS = 2_000;
+export const PULSE_MS = 1_600;
 
 /**
  * The animation delay that puts a pulse starting at `now` (the page's clock, which CSS

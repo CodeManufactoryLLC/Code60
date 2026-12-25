@@ -5,11 +5,13 @@ import { CampaignCard, type CardTab } from "./campaign-card.js";
 import { CampaignHome } from "./campaign-home.js";
 import {
   type AgentView,
+  type CampaignRow,
   type CampaignView,
   campaignViews,
   PULSE_MS,
   pullWorking,
   pulseDelay,
+  taskPaused,
   taskWorking,
   workingRuns,
 } from "./campaign-model.js";
@@ -48,12 +50,12 @@ const view = (change: Partial<CampaignSummary>, agents: AgentView[] = []): Campa
   return { ...made, agents };
 };
 const noop = () => {};
-const card = (shown: CampaignView, tab: CardTab) =>
+const card = (shown: CampaignView, tab: CardTab, selected?: CampaignRow) =>
   renderToStaticMarkup(
     <CampaignCard
       view={shown}
       version={1}
-      selected={undefined}
+      selected={selected}
       disabled={false}
       open
       onToggle={noop}
@@ -106,6 +108,13 @@ describe("which bars pulse", () => {
     );
     for (const status of ["done", "cancelled", "blocked"] as const)
       expect(taskWorking({ status, agents: [{ id: "run-1" }] }, working)).toBe(false);
+    expect(taskPaused({ status: "open" }, false, true)).toBe(true);
+    expect(taskPaused({ status: "blocked" }, false, true)).toBe(true);
+    expect(taskPaused({ status: "cancelled" }, false, true)).toBe(true);
+    expect(taskPaused({ status: "open" }, false, false)).toBe(false);
+    expect(taskPaused({ status: "blocked" }, false, false)).toBe(false);
+    expect(taskPaused({ status: "in_progress" }, true, true)).toBe(false);
+    expect(taskPaused({ status: "done" }, false, true)).toBe(false);
   });
 
   it("pulses an open pull request whose checks run, that is queued, or whose task's agent works", () => {
@@ -129,7 +138,8 @@ describe("which bars pulse", () => {
 
 describe("one pulse for every bar", () => {
   it("puts a bar that starts at any time in the phase of the page's clock", () => {
-    for (const start of [0, 1, 1_234, 1_999.6, 2_000, 5_432.1, 987_654.3]) {
+    expect(PULSE_MS).toBe(1_600);
+    for (const start of [0, 1, 1_234, 1_599.6, 1_600, 5_432.1, 987_654.3]) {
       const delay = Number.parseFloat(pulseDelay(start));
       expect(delay).toBeLessThanOrEqual(0);
       expect(delay).toBeGreaterThanOrEqual(-PULSE_MS);
@@ -161,26 +171,36 @@ describe("one pulse for bars that start late", () => {
 });
 
 describe("pulsing bars on a campaign's card", () => {
-  it("marks the bars of working tasks only, and keeps what they say", () => {
+  it("marks the bars of working tasks, fades idle or blocked tasks with progress, and keeps what they say", () => {
     const shown = view(
       {
         tasks: [
           task("writing", { status: "in_progress", steps }),
           task("waiting", { status: "open", steps: [{ text: "Read" }], agents: [{ id: "run-1" }] }),
+          task("idle", { status: "open", steps }),
+          task("unstarted", { status: "open", steps: [{ text: "Read" }] }),
           task("stuck", { status: "blocked", steps }),
+          task("finished", { status: "done", steps: [{ text: "Read", done: true }] }),
         ],
       },
       [writer],
     );
-    const tab = card(shown, "tasks");
+    const tab = card(shown, "tasks", { kind: "task", campaignId: "Orders", taskId: "finished" });
     const writing = boxOf(tab, 'aria-label="writing');
     expect(writing).toContain('data-pulse="fill"');
+    expect(writing).not.toContain("data-paused");
     expect(writing).toMatch(/--campaign-pulse-delay:-\d+ms/);
     expect(writing).toContain('aria-label="writing, 1 of 2 steps done, next: Write"');
     // Nothing is filled yet, so the track pulses in its place.
     expect(boxOf(tab, 'aria-label="waiting')).toContain('data-pulse="track"');
+    expect(boxOf(tab, 'aria-label="waiting')).not.toContain("data-paused");
+    expect(boxOf(tab, 'aria-label="idle')).toContain('data-paused=""');
+    expect(boxOf(tab, 'aria-label="idle')).not.toContain("data-pulse");
+    expect(boxOf(tab, 'aria-label="unstarted')).not.toContain("data-paused");
+    expect(boxOf(tab, 'aria-label="stuck')).toContain('data-paused=""');
     expect(boxOf(tab, 'aria-label="stuck')).not.toContain("data-pulse");
     expect(boxOf(tab, 'aria-label="stuck')).not.toContain("--campaign-pulse-delay");
+    expect(boxOf(tab, 'aria-label="finished')).not.toContain("data-paused");
   });
 
   it("marks the checks bar of a pull request that is still worked on", () => {
@@ -199,11 +219,13 @@ describe("pulsing bars on a campaign's card", () => {
 });
 
 describe("pulsing bars on Campaign Home", () => {
-  it("marks the bar of a working task, not a blocked one, and keeps its progress values", () => {
+  it("marks the bar of a working task, fades idle or blocked tasks with progress, and keeps its progress values", () => {
     const html = home(
       view({
         tasks: [
           task("Write rows", { status: "in_progress", steps }),
+          task("Paused rows", { status: "open", steps }),
+          task("Empty rows", { status: "open", steps: [{ text: "Read" }] }),
           task("Stuck rows", { status: "blocked", steps }),
         ],
       }),
@@ -212,8 +234,12 @@ describe("pulsing bars on Campaign Home", () => {
     expect(writing).toMatch(/^<li class="campaign-home-task" data-pulse="fill" style="--campaign/);
     expect(writing).toMatch(/role="progressbar"[^>]*aria-valuenow="1"/);
     expect(writing).toContain('aria-valuemax="2"');
+    const paused = boxOf(html, 'title="Paused rows"');
+    expect(paused).toMatch(/^<li class="campaign-home-task" data-paused="">/);
+    const empty = boxOf(html, 'title="Empty rows"');
+    expect(empty).toMatch(/^<li class="campaign-home-task">/);
     const stuck = boxOf(html, 'title="Stuck rows"');
-    expect(stuck).toMatch(/^<li class="campaign-home-task">/);
+    expect(stuck).toMatch(/^<li class="campaign-home-task" data-paused="">/);
     expect(stuck).toMatch(/role="progressbar"[^>]*aria-valuenow="1"/);
   });
 });

@@ -112,13 +112,15 @@ describe("browser capability catalog", () => {
     expect(navigation).toMatchObject({
       prerequisite: "none",
       agentAccess: "human-only",
-      access: expect.stringContaining("Header → Projects, Search and Settings icons"),
+      access: expect.stringContaining(
+        "Activity bar → Relay (Ask, Mod+K), Chats, Campaigns, Projects, Search, Workspace and Settings icons",
+      ),
       limitations: expect.stringMatching(
         /There is no navigation column\..*chat history.*is the left sidebar beside every page.*only Hide sidebar beside Back and Forward.*closes it\..*Skip to main content.*Chats as the fallback/,
       ),
     });
     expect(navigation?.limitations).toContain(
-      "Projects, Search, Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P), Workspace and Settings",
+      "Ask (Mod+K, Relay on any page), Chats, Campaigns, Projects, Search, Workspace and Settings are in the activity bar",
     );
     expect(navigation?.limitations).toContain("the old System link opens Settings");
     expect(navigation?.limitations).toContain("Below 42rem it lies over the page");

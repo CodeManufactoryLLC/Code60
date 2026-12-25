@@ -8,6 +8,7 @@ import type { Theme } from "./appearance.js";
 import { ASK_DRAWER_ID } from "./ask-drawer-model.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
+import type { HistorySection } from "./chat-history-panel.js";
 import { Icon } from "./icons.js";
 import { shortcutAria, shortcutTitle, useKeymap } from "./keymap.js";
 import { Modal } from "./modal.js";
@@ -282,6 +283,8 @@ export function PageTabBar({
   settingsSection,
   onSelect,
   onSettingsSectionSelect,
+  historySection = "chats",
+  onHistorySectionSelect,
   database,
   canGoBack = false,
   canGoForward = false,
@@ -307,6 +310,9 @@ export function PageTabBar({
   settingsSection: SettingsSectionId | null;
   onSelect(id: PageId): void;
   onSettingsSectionSelect(id: SettingsSectionId | null): void;
+  /** Which history the left sidebar shows (`"chats"` or `"campaigns"`), switched from the activity bar. */
+  historySection?: HistorySection | undefined;
+  onHistorySectionSelect?: ((section: HistorySection) => void) | undefined;
   database: string | null;
   /**
    * The left sidebar (the chat history): whether the person hid it, and the header button that
@@ -327,6 +333,7 @@ export function PageTabBar({
         ? "page"
         : "true";
   const titleBar = useWindowControlsOverlay();
+  const activeHistory: HistorySection = database ? historySection : "chats";
   return (
     <>
       <Header
@@ -429,6 +436,41 @@ export function PageTabBar({
             aria-label={ask ? "Ask" : "Relay"}
           >
             <img src={code60Logo} alt="" aria-hidden="true" className="activity-bar-logo" />
+          </Button>
+          <Button
+            id="activity-chats"
+            size="md"
+            kind="ghost"
+            className="activity-bar-button"
+            data-activity-item="chats"
+            aria-current={tabs.active === "chat" && activeHistory === "chats" ? "page" : undefined}
+            onClick={() => {
+              if (onHistorySectionSelect) onHistorySectionSelect("chats");
+              else onSelect("chat");
+            }}
+            title="Chats"
+            aria-label="Chats"
+          >
+            <Icon name="chat" className="activity-bar-icon" />
+          </Button>
+          <Button
+            id="activity-campaigns"
+            size="md"
+            kind="ghost"
+            className="activity-bar-button"
+            data-activity-item="campaigns"
+            aria-current={
+              tabs.active === "chat" && activeHistory === "campaigns" ? "page" : undefined
+            }
+            disabled={!database}
+            onClick={() => {
+              if (onHistorySectionSelect) onHistorySectionSelect("campaigns");
+              else onSelect("chat");
+            }}
+            title="Campaigns"
+            aria-label="Campaigns"
+          >
+            <Icon name="flag" className="activity-bar-icon" />
           </Button>
           <Button
             // Its page takes its name from this button, as the other pages do from their icons.
@@ -552,7 +594,7 @@ function HistoryControls({
         : [forward.current, canGoForward, back.current, canGoBack];
     const focused = document.activeElement;
     if (enabled || (focused !== button && focused !== document.body && focused !== null)) return;
-    (siblingEnabled ? sibling : document.getElementById("tab-chat"))?.focus();
+    (siblingEnabled ? sibling : document.getElementById("activity-chats"))?.focus();
   }, [canGoBack, canGoForward]);
   const press = (direction: HistoryDirection, go: () => void) => () => {
     pressed.current = direction;

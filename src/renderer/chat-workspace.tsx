@@ -400,6 +400,7 @@ export function ChatWorkspace({
   const historyOwned = {
     assistants,
     campaigns: campaigns.list,
+    onCreateCampaign: campaigns.create,
     onTabIntent: (how: TabIntent | undefined, id: string) => {
       // Any choice of a chat shows the chat, not the document that was over it.
       tabActions.leaveDocument();
@@ -410,6 +411,7 @@ export function ChatWorkspace({
     ...historyOwned,
     selectedId: selectedHistoryId,
     home,
+    activeTarget: campaigns.activeTarget,
   });
   const chatEventsByRun = state?.chatEventsByRun;
   const eventsByRun = useMemo(
@@ -420,6 +422,7 @@ export function ChatWorkspace({
     <div className="chat-workspace-body">
       {!inSidebar && (
         <ChatHistoryPanel
+          excludeCampaigns
           chatOpen={tabs.active === "chat"}
           conversationVisible={tabs.active === "chat" && !navigation.projectPending && !home}
           chats={snapshot?.chats ?? []}

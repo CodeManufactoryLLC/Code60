@@ -39,6 +39,8 @@ export interface CampaignListProps extends CampaignHandlers {
   query: string;
   selected: CampaignRow | undefined;
   disabled: boolean;
+  /** Shown when a non-empty search query matches no campaigns; defaults to nothing. */
+  emptySearch?: import("react").ReactNode;
   onCreate(): void;
 }
 
@@ -57,6 +59,7 @@ export function CampaignList({
   query,
   selected,
   disabled,
+  emptySearch,
   onCreate,
   ...handlers
 }: CampaignListProps) {
@@ -78,7 +81,7 @@ export function CampaignList({
   }, [shownId, unfold]);
 
   const searching = query.trim() !== "";
-  if (searching && !shown.length) return null;
+  if (searching && !shown.length) return emptySearch ?? null;
   const quiet = (view: CampaignView) => !searching && view.summary.id !== keep && isQuiet(view);
   // Archived campaigns are listed only in Settings, Archive (REQ-016).
   const live = shown.filter(({ summary }) => !summary.archived);
