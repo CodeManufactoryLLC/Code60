@@ -38,6 +38,8 @@ export function ReadOnlyKeyRow({ state }: { state: KeyRowState }) {
         OpenRouter API key
         <small role="status">{readOnlyText[state]}</small>
       </span>
+      {/* Most checks end in key entry, so the row keeps that form's height while it waits. */}
+      {state === "loading" && <span className="openrouter-key-field-space" aria-hidden="true" />}
     </div>
   );
 }

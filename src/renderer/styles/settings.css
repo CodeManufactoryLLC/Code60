@@ -799,6 +799,10 @@ button.settings-group-reset {
 .openrouter-key .cds--form-item {
   flex: 1 1 16rem;
 }
+/* Key entry's tallest control, its Save button (Carbon's large size), held while the status loads. */
+.openrouter-key-field-space {
+  block-size: 3rem;
+}
 .openrouter-key [role="alert"] {
   flex-basis: 100%;
   margin: 0;
