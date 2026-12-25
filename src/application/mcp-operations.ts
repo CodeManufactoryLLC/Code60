@@ -538,16 +538,19 @@ export class McpOperations {
     );
   }
 
-  async healthSummary(): Promise<{
+  /** Stops between target reads once `signal` aborts; a read already started runs to its end. */
+  async healthSummary(signal?: AbortSignal): Promise<{
     targetCount: number;
     unavailableProjects: number;
     recoveryPending: number;
     issueCount: number;
   }> {
+    signal?.throwIfAborted();
     const { targets, unavailableProjects } = await this.targets();
     let recoveryPending = 0;
     let issueCount = 0;
     for (const target of targets) {
+      signal?.throwIfAborted();
       try {
         const read = await this.read(target.address);
         recoveryPending += read.pendingRecovery.length;
@@ -556,6 +559,7 @@ export class McpOperations {
         issueCount++;
       }
     }
+    signal?.throwIfAborted();
     return {
       targetCount: targets.length,
       unavailableProjects,

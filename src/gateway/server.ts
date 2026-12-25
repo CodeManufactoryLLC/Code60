@@ -569,10 +569,10 @@ export async function startGateway(options: GatewayOptions = {}) {
     }),
     appSnapshot: () => application.snapshot(false, true),
     workload: () => application.snapshots.workload(),
-    schedulerStatus: async () => {
+    schedulerStatus: async (signal) => {
       let recentLowDiskCount = 0;
       let recentFailedCount = 0;
-      if (scheduler) {
+      if (scheduler && !signal?.aborted) {
         try {
           const history = await scheduler.request({ action: "history", limit: 20 });
           const executions = Array.isArray(history)
@@ -586,6 +586,7 @@ export async function startGateway(options: GatewayOptions = {}) {
           /* Best-effort execution rollup only. */
         }
       }
+      signal?.throwIfAborted();
       return {
         status: {
           nativeState: scheduler ? ("running" as const) : ("unavailable" as const),
@@ -602,9 +603,9 @@ export async function startGateway(options: GatewayOptions = {}) {
     probeProvider: (id, signal) => application.health.probeProvider(id, signal),
     projectGitStatuses: () => application.health.projectGitStatuses(),
     projectFolderProblems: () => application.health.projectFolderProblems(),
-    memorySnapshot: () => application.memory.snapshot(),
+    memorySnapshot: (signal) => application.memory.snapshot(signal),
     embeddingModelRoot: () => application.health.ragModelRoot(),
-    mcpSummary: () => application.mcpOperations.healthSummary(),
+    mcpSummary: (signal) => application.mcpOperations.healthSummary(signal),
     logStatus: () => logs.status(),
   });
   const heartbeatDeps = options.deps ?? defaultDeps(logs.sink, usage.sink, telemetrySink);
