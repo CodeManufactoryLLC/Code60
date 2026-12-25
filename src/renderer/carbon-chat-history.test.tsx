@@ -684,3 +684,55 @@ describe("chat history activity diamond", () => {
     expect(chat).not.toHaveProperty("data-working");
   });
 });
+
+describe("chat history unread dot", () => {
+  const rows = (unreadById: Record<string, boolean>) =>
+    new Map(
+      buildChatHistorySections({
+        chats,
+        runs,
+        loadedProjects: [projectA],
+        customAgents,
+        selectedId: undefined,
+        chatOpen: false,
+        database: "/db.sqlite",
+        pending: false,
+        unreadById,
+      })
+        .flatMap((section) => section.items)
+        .map((item) => [item.id, { item, props: historyRowProps(item) }]),
+    );
+
+  it("marks Relay and project chat rows only, never assistants or workers (REQ-001)", () => {
+    const shown = rows({
+      "relay-1": true,
+      "chat-1": true,
+      "custom-run-1": true,
+      "worker-1": true,
+      "relay-worker": true,
+    });
+    const marked = [...shown].filter(([, row]) => "data-unread" in row.props).map(([id]) => id);
+    expect(marked).toEqual(["relay-1", "chat-1"]);
+    expect(shown.get("custom-run-1")?.item.unread).toBe(false);
+    expect(shown.get("worker-1")?.item.unread).toBe(false);
+  });
+
+  it("names the dot in the row's tooltip, beside its activity and handle (REQ-009)", () => {
+    const shown = rows({ "relay-1": true, "chat-1": true });
+    expect(shown.get("relay-1")?.props["data-tooltip"]).toBe(
+      "Monitoring 1 agent · Unread messages",
+    );
+    expect(shown.get("chat-1")?.props["data-tooltip"]).toContain("Unread messages");
+    const plain = rows({});
+    expect(plain.get("chat-1")?.props).not.toHaveProperty("data-unread");
+    expect(plain.get("chat-1")?.props["data-tooltip"] ?? "").not.toContain("Unread");
+  });
+
+  it("keeps the row's label the same with or without the dot (REQ-011)", () => {
+    const labels = (unread: boolean) =>
+      [...rows(unread ? { "relay-1": true, "chat-1": true } : {}).values()].map(
+        ({ item }) => item.label,
+      );
+    expect(labels(true)).toEqual(labels(false));
+  });
+});

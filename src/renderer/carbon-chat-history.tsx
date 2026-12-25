@@ -15,6 +15,7 @@ import { activityAttributes, activityTooltip } from "./agent-activity.js";
 import { agentLogoPartProps } from "./agent-logo.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { stillHistoryShadowRoots } from "./carbon/history-shadow-styles.js";
+import { describeUnreadRows, UNREAD_DESCRIPTION } from "./carbon/history-unread-description.js";
 import {
   type AssistantAction,
   type AssistantManager,
@@ -39,6 +40,8 @@ import { pathLabel } from "./path-label.js";
 
 // Before any row renders, so every history shadow root changes without transitions (UX-2.1.5).
 stillHistoryShadowRoots();
+// Likewise, so a row with the unread dot says so to a screen reader from its first render.
+describeUnreadRows();
 
 /**
  * Project chats, subagent workers, and Custom Assistants with a handle display their origami
@@ -56,18 +59,22 @@ function historyLogoProps(item: ChatHistoryItem) {
 }
 
 /**
- * A row's mark, activity diamond and tooltip. Carbon's history item draws its label in shadow DOM
- * with no slot before it, so the row itself carries the tooltip, as it does a handle's name.
+ * A row's mark, activity diamond, unread dot and tooltip. Carbon's history item draws its label in
+ * shadow DOM with no slot before it, so the row itself carries the tooltip, as it does a handle's
+ * name. `data-unread` draws the dot (application.scss) and describes the row's button
+ * (history-unread-description.ts).
  */
 export function historyRowProps(item: ChatHistoryItem) {
   const logo = historyLogoProps(item);
+  const handle = "data-tooltip" in logo ? logo["data-tooltip"] : undefined;
   const tooltip = activityTooltip(
     item.activity,
-    "data-tooltip" in logo ? logo["data-tooltip"] : undefined,
+    [item.unread ? UNREAD_DESCRIPTION : undefined, handle].filter(Boolean).join(" · ") || undefined,
   );
   return {
     ...logo,
     ...activityAttributes(item.activity),
+    ...(item.unread ? { "data-unread": "" } : {}),
     ...(tooltip ? { "data-tooltip": tooltip } : {}),
   };
 }

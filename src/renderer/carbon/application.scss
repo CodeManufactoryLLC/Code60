@@ -717,6 +717,38 @@ $activity-bar-width: 3rem;
       // Same per-provider contrast treatment as `.agent-logo-*` in settings.css.
       &[data-agent='droid'] { --icon-base-filter: invert(1); }
     }
+    // The unread dot: after the label, before the row's actions, in the theme color. Every row
+    // keeps its gutter whether or not a dot shows, so the dot coming and going moves nothing:
+    // the label always stops short of it (REQ-011). It paints on the row itself, over Carbon's
+    // shadow DOM button, and takes no pointer events.
+    .carbon-chat-history-shell :is(cds-aichat-history-panel-item, cds-aichat-history-search-item) {
+      --chat-history-unread-size: 0.5rem;
+      --chat-history-unread-gutter: 1rem;
+      // What sits after the label at the row's end: a history row's actions slot (its overflow
+      // menu or the placeholder) is 2rem wide; a search result's button keeps 1rem of padding.
+      --chat-history-unread-end: 2rem;
+      &::part(name) { padding-inline-end: var(--chat-history-unread-gutter); }
+      &[data-unread]::after {
+        content: '';
+        position: absolute;
+        inset-inline-end: calc(var(--chat-history-unread-end) + (var(--chat-history-unread-gutter) - var(--chat-history-unread-size)) / 2);
+        inset-block-start: calc(50% - var(--chat-history-unread-size) / 2);
+        inline-size: var(--chat-history-unread-size);
+        block-size: var(--chat-history-unread-size);
+        border-radius: 50%;
+        background-color: var(--cds-border-interactive);
+        pointer-events: none;
+        @media (forced-colors: active) {
+          forced-color-adjust: none;
+          background-color: Highlight;
+        }
+      }
+    }
+    .carbon-chat-history-shell cds-aichat-history-search-item { --chat-history-unread-end: 1rem; }
+    // Monochrome draws the dot in its own highlight: the strongest ink, not the accent (REQ-010).
+    &[data-monochrome='on'] .carbon-chat-history-shell :is(cds-aichat-history-panel-item, cds-aichat-history-search-item)[data-unread]::after {
+      @media (forced-colors: none) { background-color: var(--cds-icon-primary); }
+    }
     // Fixed-width leading slot for an agent's working diamond outside shadow DOM; reserving
     // the space keeps names and icons from shifting when an agent starts or finishes work.
     .agent-working-slot {
