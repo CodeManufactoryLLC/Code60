@@ -74,6 +74,45 @@ it("clears the recovery panel's busy state when its owner changes mid-action (#6
   expect(busy).toHaveBeenLastCalledWith(false);
 });
 
+it("lets the recovery panel open for a new owner while the old owner's request is still out (#685 M)", async () => {
+  const first = held<object>();
+  const second = held<object>();
+  const mcpRecovery = vi.fn((request: { target?: McpTargetAddress }) =>
+    request.target?.targetId === "a" ? first.promise : second.promise,
+  );
+  const api = { mcpRecovery };
+  const actions: { current: McpRecoveryActions | null } = { current: null };
+  const render = (target: McpTargetAddress) =>
+    harness().render(() =>
+      McpRecoveryPanel({
+        api: api as never,
+        target,
+        active: true,
+        onChanged: () => {},
+        actionsRef: actions,
+      }),
+    );
+
+  render(userA);
+  actions.current?.open();
+  render(userA);
+  render(userB);
+  render(userB);
+  // The old owner's list is still outstanding; opening for the new owner must still load.
+  actions.current?.open();
+  expect(mcpRecovery).toHaveBeenLastCalledWith({ action: "list", target: userB });
+
+  // The old request settling must not clear the new owner's in-flight guard: a second open
+  // from the same render (so only that guard stands in the way) starts nothing.
+  first.settle({ pending: [] });
+  await first.promise;
+  await Promise.resolve();
+  actions.current?.open();
+  expect(mcpRecovery).toHaveBeenCalledTimes(2);
+  second.settle({ pending: [] });
+  await second.promise;
+});
+
 it("clears the runtime panel's busy state when its owner changes mid-action (#685 M)", async () => {
   const enable = held<object>();
   const mcpRuntime = vi.fn((request: { action: string }) =>

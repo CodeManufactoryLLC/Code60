@@ -46,7 +46,9 @@ export function McpRecoveryPanel({
   useEffect(() => {
     capturedOwner.current = owner;
     epoch.current++;
-    // The action in flight belongs to the old owner and its finally no longer clears busy.
+    // The action in flight belongs to the old owner and its finally no longer clears busy
+    // or the in-flight guard, so the new owner starts free.
+    pendingAction.current = false;
     setBusy(false);
     setOpened(false);
     setReview(undefined);
@@ -60,6 +62,7 @@ export function McpRecoveryPanel({
   }, [owner]);
   useEffect(() => {
     if (!active) {
+      pendingAction.current = false;
       setBusy(false);
       setOpened(false);
       epoch.current++;
@@ -104,8 +107,11 @@ export function McpRecoveryPanel({
         setReview(undefined);
       }
     } finally {
-      pendingAction.current = false;
-      if (token === epoch.current) setBusy(false);
+      // A superseded action leaves the guard to whichever action now owns it.
+      if (token === epoch.current) {
+        pendingAction.current = false;
+        setBusy(false);
+      }
     }
   };
   useEffect(() => {
