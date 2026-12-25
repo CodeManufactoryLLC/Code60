@@ -529,7 +529,9 @@ export function mapUpdate(
 /**
  * Forgets a tool call once it has completed or failed, with the keys of the images it showed.
  * ACP sends nothing more for a finished call, and a Code Mode entry holds its whole script, so a
- * long session would otherwise keep every call it ever made (#685).
+ * long session would otherwise keep every call it ever made (#685). Should an agent still send a
+ * late update or permission request for a finished call, it is named by its raw id and carries no
+ * script; that is intended.
  */
 export function forgetFinishedToolCall(
   update: SessionUpdate,
