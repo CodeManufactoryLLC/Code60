@@ -491,6 +491,18 @@ describe("a campaign restored while its chat is being deleted (#1112 review)", (
     expect(await readdir(join(root, "chats"))).toEqual([`${chat.directoryId}.json`]);
   });
 
+  it("never says a chat went when its record cannot be checked (#1123 review)", async () => {
+    const chat = saved();
+    const { store } = await onDisk(project, chat);
+    let connected: string | undefined = database;
+    const chats = new ArchiveChats(ports({ database: () => connected }).ports);
+    expect(await chats.gone(project, chat.directoryId)).toBe(false);
+    await store.remove(chat.directoryId);
+    expect(await chats.gone(project, chat.directoryId)).toBe(true);
+    connected = undefined;
+    expect(await chats.gone(project, chat.directoryId)).toBe(false);
+  });
+
   it("keeps a loaded chat that is itself restored while its agent stops", async () => {
     const chat = saved({ title: "Plain" });
     const { root } = await onDisk(project, chat);

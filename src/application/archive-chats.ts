@@ -269,11 +269,16 @@ export class ArchiveChats {
     return found?.runId;
   }
 
-  /** Whether a chat's saved record is gone, so it is deleted for good. */
+  /**
+   * Whether a chat's saved record is gone, so it is deleted for good. Only a record known to be
+   * missing is gone: one that cannot be checked, even with no database connected, is not.
+   */
   async gone(project: string, directoryId: string): Promise<boolean> {
-    return !(await this.store(project)
-      .holds(directoryId)
-      .catch(() => true));
+    try {
+      return !(await this.store(project).holds(directoryId));
+    } catch {
+      return false;
+    }
   }
 
   /** The archived chats of a campaign, to delete with it. */
