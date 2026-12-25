@@ -135,18 +135,29 @@ it("centers an assistant's icon with its name on one row", () => {
   expect(row).toMatch(/gap: /);
 });
 
-it("gives the oxblood header's icon buttons white glyphs with translucent white hover and selected fills while keeping resting fill transparent", () => {
+it("frames the neutral app header with a 3px oxblood bottom border and gives the oxblood activity bar white glyphs in both themes", () => {
   const header = (selectorEnd: string) => rule(selectorEnd, app);
-  expect(header(".product-utilities")).toContain("--cds-icon-primary: var(--code60-white)");
-  expect(header(".product-utilities) button svg")).toContain("fill: var(--code60-white)");
-  expect(header(".product-utilities button:hover:not(:disabled):not([aria-current])")).toContain(
-    "background: rgba(255, 255, 255, 0.14)",
+  const appHeader = header(".carbon-app .product-header");
+  expect(appHeader).toContain("background: var(--cds-background)");
+  expect(appHeader).toContain("border-block-end: 3px solid var(--code60-oxblood)");
+  expect(header(".carbon-app .product-header .product-utilities")).toContain(
+    "--cds-icon-primary: var(--cds-text-primary)",
   );
-  expect(header(".product-utilities button")).toContain("color: var(--code60-white)");
-  expect(header(".product-utilities button")).toContain("background: transparent");
-  expect(header(".product-utilities button[aria-current]")).toContain(
-    "background: rgba(255, 255, 255, 0.22)",
+  expect(header(".carbon-app .product-header .product-utilities button")).toContain(
+    "color: var(--cds-text-primary)",
   );
+  expect(header(".carbon-app .product-header .product-utilities button")).toContain(
+    "background: transparent",
+  );
+  const activityBar = header(".carbon-app .product-activity-bar");
+  expect(activityBar).toContain("background: var(--code60-oxblood)");
+  expect(activityBar).toContain("--cds-icon-primary: var(--code60-white)");
+  expect(header(".carbon-app .product-activity-bar .activity-bar-button.cds--btn svg")).toContain(
+    "fill: currentColor",
+  );
+  expect(
+    header(".carbon-app .product-activity-bar .activity-bar-button.cds--btn:hover:not(:disabled)"),
+  ).toContain("color: var(--code60-white)");
   // Card tabs keep Carbon's ghost button hover token.
   expect(rule(".cds--content-switcher-btn:hover")).toContain(
     "background-color: var(--cds-background-hover)",

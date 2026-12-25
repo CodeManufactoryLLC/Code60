@@ -209,7 +209,26 @@
       line-height: 1.25;
     }
 
-    .cds--btn {
+    .content-page-title-group[data-with-actions] {
+      column-gap: space.$spacing-02;
+    }
+
+    .cds--overflow-menu.cds--btn {
+      justify-content: center;
+      min-inline-size: 1.625rem;
+      inline-size: 1.625rem;
+      min-block-size: 1.625rem;
+      block-size: 1.625rem;
+      padding: 0;
+
+      .cds--btn__icon {
+        inline-size: 1rem;
+        block-size: 1rem;
+        margin: 0;
+      }
+    }
+
+    .cds--btn:not(.cds--btn--icon-only) {
       align-items: center;
       min-block-size: 1.625rem;
       block-size: 1.625rem;

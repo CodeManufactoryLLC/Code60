@@ -179,8 +179,12 @@ it("puts Actions at the far end, or right after the title when asked", () => {
       />,
     );
   const far = html(false);
+  expect(far).toContain("cds--menu-button__container");
   expect(far.indexOf("Bar")).toBeLessThan(far.indexOf("Actions"));
   const beside = html(true);
+  expect(beside).toContain("cds--overflow-menu");
+  expect(beside).not.toContain("cds--menu-button__container");
+  expect(beside.match(/<circle /g)).toHaveLength(3);
   expect(beside.match(/>Actions/g)).toHaveLength(1);
   expect(beside.indexOf("Orders")).toBeLessThan(beside.indexOf(">Actions"));
   expect(beside.indexOf(">Actions")).toBeLessThan(beside.indexOf("Bar"));

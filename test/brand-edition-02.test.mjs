@@ -30,7 +30,7 @@ describe("Code60 Edition 02 brand contract", () => {
     expect(wordmark).not.toContain("#000000");
   });
 
-  it("applies oxblood background exclusively to the app header in both light and dark modes", () => {
+  it("frames the app header with a 3px oxblood bottom border and applies oxblood background to the left activity bar in both light and dark modes", () => {
     const appScss = read("../src/renderer/carbon/application.scss");
     for (const token of [
       "--code60-white: #ffffff;",
@@ -43,11 +43,10 @@ describe("Code60 Edition 02 brand contract", () => {
     }
     expect(appScss).toContain("color: var(--code60-oxblood);");
     expect(appScss).toMatch(
-      /\.carbon-app \.product-header\s*\{[^}]*background:\s*var\(--code60-oxblood\);/,
+      /\.carbon-app \.product-header\s*\{[^}]*background:\s*var\(--cds-background\);[^}]*border-block-end:\s*3px solid var\(--code60-oxblood\);/,
     );
-    expect(appScss).toContain("--cds-icon-primary: var(--code60-white);");
-    expect(appScss).toContain(
-      ":is(.sidebar-history, .product-utilities) button svg {fill:var(--code60-white);}",
+    expect(appScss).toMatch(
+      /\.carbon-app \.product-activity-bar\s*\{[\s\S]*?background:\s*var\(--code60-oxblood\);/,
     );
     expect(appScss).toContain(".carbon-app .splash-brand { background: var(--cds-background); }");
     expect(appScss).not.toContain("--code60-carbon-blue-100");

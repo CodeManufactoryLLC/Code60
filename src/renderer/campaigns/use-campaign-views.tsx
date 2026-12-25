@@ -20,7 +20,7 @@ import { AssistantHeader } from "./campaign-assistant.js";
 import { CampaignBrief } from "./campaign-brief.js";
 import { CampaignConfirmations } from "./campaign-confirmations.js";
 import { CampaignHeader } from "./campaign-header.js";
-import { CampaignHome, HomeRepository } from "./campaign-home.js";
+import { CampaignHome } from "./campaign-home.js";
 import { CampaignList } from "./campaign-list.js";
 import {
   type CampaignItem,
@@ -35,13 +35,7 @@ import {
 } from "./campaign-model.js";
 import { PullView, TaskView, WorkspaceFileView } from "./campaign-panel.js";
 import { CampaignQuestions } from "./campaign-questions.js";
-import {
-  campaignsApi,
-  useCampaigns,
-  usePullRefresh,
-  useRepository,
-  useVisits,
-} from "./campaigns-api.js";
+import { campaignsApi, useCampaigns, usePullRefresh, useVisits } from "./campaigns-api.js";
 import { CreateCampaignDialog } from "./create-campaign.js";
 
 interface Context {
@@ -262,17 +256,6 @@ export function useCampaignViews({
       : undefined;
   usePullRefresh(api, present);
   useVisits(api, present);
-  // A pull request names the repository; without one, GitHub is asked once Home is shown.
-  const named = summary?.pullRequests[0]?.repository;
-  const storedProject = snapshot?.knownProjects?.find(
-    (entry) => entry.id === summary?.projectId || entry.instanceId === summary?.projectId,
-  )?.id;
-  const repository = useRepository(
-    client,
-    homeView && !named && shown && storedProject && epoch !== undefined
-      ? { projectId: storedProject, databaseEpoch: epoch }
-      : undefined,
-  );
   // A brief the person closed stays closed; a newer one opens.
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const briefKey = `${summary?.id}:${summary?.brief?.at}`;
@@ -548,6 +531,7 @@ export function useCampaignViews({
           ownerKey={`campaign-${summary.id}`}
           title={summary.title}
           heading={homeView ? summary.title : "Work Owner"}
+          banner={Boolean(homeView)}
           limits={summary.limits}
           onLimits={async (limits, asDefault) => {
             await api.setLimits({ ...identity(summary), limits, asDefault });
@@ -563,21 +547,22 @@ export function useCampaignViews({
             await refresh();
           }}
         />
-        {homeView && <HomeRepository repository={named ?? repository} />}
-        <CampaignBrief
-          brief={summary.brief}
-          briefing={summary.briefing}
-          open={!closed.has(briefKey)}
-          onToggle={(open) =>
-            setClosed((now) => {
-              const next = new Set(now);
-              if (open) next.delete(briefKey);
-              else next.add(briefKey);
-              return next;
-            })
-          }
-          openLink={openLink}
-        />
+        {!homeView && (
+          <CampaignBrief
+            brief={summary.brief}
+            briefing={summary.briefing}
+            open={!closed.has(briefKey)}
+            onToggle={(open) =>
+              setClosed((now) => {
+                const next = new Set(now);
+                if (open) next.delete(briefKey);
+                else next.add(briefKey);
+                return next;
+              })
+            }
+            openLink={openLink}
+          />
+        )}
       </>
     ) : null,
     questions,

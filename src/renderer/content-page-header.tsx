@@ -1,4 +1,4 @@
-import { Button as CarbonButton, MenuButton } from "@carbon/react";
+import { Button as CarbonButton, FeatureFlags, MenuButton, OverflowMenu } from "@carbon/react";
 import {
   type ReactNode,
   type RefObject,
@@ -200,19 +200,36 @@ export function ContentPageHeader({
       <span className="page-title-text">{title}</span>
     </Heading>
   );
-  const actionsMenu = menuActions.length > 0 && (
-    <MenuButton
-      {...menuProps}
-      key={ownerKey}
-      label={compactAlternatives?.label ?? "Actions"}
-      kind={compactAlternatives ? "primary" : "ghost"}
-      size="md"
-      menuAlignment={besideTitle ? "bottom-start" : "bottom-end"}
-      disabled={compactAlternatives ? primaryDisabled : pending}
-    >
-      {renderCarbonMenuItems(menuActions)}
-    </MenuButton>
-  );
+  const actionsLabel = compactAlternatives?.label ?? "Actions";
+  const actionsMenu =
+    menuActions.length > 0 &&
+    (besideTitle ? (
+      <FeatureFlags flags={{ "enable-v12-overflowmenu": true }}>
+        <OverflowMenu
+          {...menuProps}
+          key={ownerKey}
+          label={actionsLabel}
+          size="sm"
+          menuAlignment="bottom-start"
+          tooltipAlignment="bottom"
+          disabled={compactAlternatives ? primaryDisabled : pending}
+        >
+          {renderCarbonMenuItems(menuActions)}
+        </OverflowMenu>
+      </FeatureFlags>
+    ) : (
+      <MenuButton
+        {...menuProps}
+        key={ownerKey}
+        label={actionsLabel}
+        kind={compactAlternatives ? "primary" : "ghost"}
+        size="md"
+        menuAlignment="bottom-end"
+        disabled={compactAlternatives ? primaryDisabled : pending}
+      >
+        {renderCarbonMenuItems(menuActions)}
+      </MenuButton>
+    ));
   const content = (
     <header ref={ref} className="content-page-heading" inert={pending || undefined}>
       {breadcrumb && <div className="content-page-breadcrumb">{breadcrumb}</div>}
