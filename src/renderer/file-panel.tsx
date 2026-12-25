@@ -224,11 +224,7 @@ export function FilePanel({
                   viewState={views.current.get(selected.id)}
                 />
               ) : active && shown ? (
-                <FileInspector
-                  key={selected.id}
-                  browser={browser}
-                  viewState={views.current.get(selected.id)}
-                />
+                <FileInspector browser={browser} viewState={views.current.get(selected.id)} />
               ) : null}
             </FilesView>
           ) : null}

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fileLanguage, monaco, useMonacoTheme } from "./monaco-runtime.js";
 import {
   type PreviewBackend,
@@ -55,19 +55,20 @@ export default function MonacoPreview({
 }) {
   useMonacoTheme();
   const container = useRef<HTMLDivElement>(null);
-  const retainedView = useRef(viewState);
   const shared = useContext(PreviewEditorContext);
   const [own] = useState(() => new PreviewEditorHost());
   const host = shared ?? own;
-  useEffect(() => {
+  // Layout effects place the editor before the browser paints, so a switch never shows it empty.
+  useLayoutEffect(() => {
     const element = container.current;
     if (!element) return;
-    return () => host.release(element, retainedView.current);
+    return () => host.release(element);
   }, [host]);
   useEffect(() => () => own.dispose(), [own]);
-  useEffect(() => {
+  // Another document swaps the model in the mounted editor; the host keeps each one's scroll.
+  useLayoutEffect(() => {
     if (!container.current) return;
-    host.show(backend, container.current, { key, path, text }, retainedView.current);
-  }, [host, key, path, text]);
+    host.show(backend, container.current, { key, path, text }, viewState);
+  }, [host, key, path, text, viewState]);
   return <div className="file-preview-editor" ref={container} />;
 }
