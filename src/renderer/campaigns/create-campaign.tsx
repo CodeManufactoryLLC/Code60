@@ -85,7 +85,7 @@ export function CreateCampaignDialog({
               onOpenProject();
             }}
           >
-            Open Project Folder
+            Add Project
           </Button>
         )
       }

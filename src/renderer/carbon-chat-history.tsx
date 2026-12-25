@@ -399,9 +399,7 @@ export default function CarbonChatHistory({
                 </div>
                 {loadedProjects.length === 0 && (
                   <p className="chat-history-projects-empty">
-                    {database
-                      ? "No projects open yet."
-                      : "Connect to a database to open a project."}
+                    {database ? "No projects open yet." : "Connect to a database to add a project."}
                   </p>
                 )}
               </section>
@@ -483,7 +481,7 @@ export default function CarbonChatHistory({
               </div>
             ) : (
               <p className="chat-history-modal-empty">
-                {database ? "No projects" : "Connect to a database to open a project folder."}
+                {database ? "No projects" : "Connect to a database to add a project."}
               </p>
             )}
             <div className="chat-history-modal-footer">
@@ -498,7 +496,7 @@ export default function CarbonChatHistory({
                   }}
                 >
                   <Icon name="folder" />
-                  Open Project Folder
+                  Add Project
                 </AppButton>
               ) : (
                 <DatabaseActions

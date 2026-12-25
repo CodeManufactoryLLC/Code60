@@ -528,7 +528,8 @@ it("asks for a project folder when none is open", () => {
       onClose={noop}
     />,
   );
-  expect(html).toContain("Open Project Folder");
+  expect(html).toContain("Add Project");
+  expect(html).not.toContain("Open Project");
 });
 
 describe("Campaign Home", () => {

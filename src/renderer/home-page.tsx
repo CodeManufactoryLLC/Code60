@@ -6,7 +6,7 @@ import { pageIcon } from "./page-icons.js";
 
 /**
  * Home, where Code60 starts before a database is connected (`startPage`): Relay, Custom
- * Assistants, Search, Open Project and Sessions.
+ * Assistants, Search, Add Project and Sessions.
  */
 export function HomePage({
   database,
@@ -64,7 +64,7 @@ export function HomePage({
     pageCard("search"),
     {
       id: "projects",
-      label: "Open Project",
+      label: "Add Project",
       icon: "app-folder" as const,
       carbonIcon: pageIcon("projects"),
       available: Boolean(database && onOpenProject) && !pending,

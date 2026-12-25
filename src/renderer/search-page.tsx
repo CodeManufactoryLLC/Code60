@@ -472,7 +472,7 @@ export function SearchPage({
           {database && !hasProjects && (
             <section>
               <h2>No projects in this database</h2>
-              <AppButton onClick={onProjects}>Open project</AppButton>
+              <AppButton onClick={onProjects}>Add Project</AppButton>
             </section>
           )}
           {view.submitted?.error && (

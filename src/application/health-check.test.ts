@@ -17,7 +17,6 @@ function makeAppSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
       {
         id: "p1",
         instanceId: "p1",
-        unsaved: true,
         path: "/tmp/project",
         openedAt: "",
         loaded: { active: false, chatIds: [], workerIds: [] },
@@ -409,7 +408,33 @@ describe("HealthCheckService", () => {
     expect(check?.summary).toContain("gone-app");
     expect(check?.summary).toContain("the folder is missing");
     expect(check?.summary).toContain("1 of ");
+    expect(check?.summary).not.toContain("open project");
     expect(check?.detail).toBe("gone-app: the folder is missing");
+    service.dispose();
+  });
+
+  it("counts the stored projects, leaving out a loaded project the database could not save", async () => {
+    const stored = { id: "s1", path: "/tmp/stored", openedAt: "" };
+    const unsaved = {
+      id: "u1",
+      instanceId: "u1",
+      unsaved: true as const,
+      path: "/tmp/u",
+      openedAt: "",
+    };
+    const service = new HealthCheckService(
+      makePorts({
+        appSnapshot: () => makeAppSnapshot({ knownProjects: [stored, unsaved] }),
+        projectFolderProblems: async () => [],
+      }),
+    );
+    const result = await service.handle({
+      action: "run",
+      scope: { kind: "all", includeActive: false },
+    });
+    expect(result.checks.find((c) => c.id === "database-health")?.summary).toMatch(
+      /; 1 project\(s\)\.$/,
+    );
     service.dispose();
   });
 

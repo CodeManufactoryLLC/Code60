@@ -26,6 +26,7 @@ import {
   rollupHealthStatus,
   type SchedulerStatus,
   type Snapshot,
+  storedProjects,
 } from "../bridge/index.js";
 import { CODE60_VERSION } from "../core/index.js";
 import {
@@ -139,7 +140,7 @@ export interface HealthCheckPorts {
       status: "ready" | "no_commits" | "not_repository" | "error";
     }>
   >;
-  /** Open projects whose folder is missing or unreachable, read from the file system. */
+  /** Stored projects whose folder is missing or unreachable, read from the file system. */
   projectFolderProblems?(): Promise<Array<{ label: string; problem: string }>>;
   memorySnapshot(): Promise<MemorySnapshot>;
   /** Folder of the bundled embedding model the Codebase Index and Memory load. */
@@ -238,7 +239,7 @@ const CHECK_CATALOG: readonly CheckMeta[] = [
     id: "git-toolchain",
     group: "providers",
     title: "Git & worktree readiness",
-    question: "Is Git installed, new enough, and are open projects ready for worktrees?",
+    question: "Is Git installed, new enough, and are your projects ready for worktrees?",
     mode: "passive",
     deepLink: { kind: "page", id: "chat", label: "Chat" },
   },
@@ -1111,13 +1112,13 @@ export class HealthCheckService {
         if (!projects.length) {
           return {
             status: "healthy",
-            summary: `${version} installed. No open projects to check.`,
+            summary: `${version} installed. No projects to check.`,
           };
         }
         if (notReady.length > 0) {
           return {
             status: "warning",
-            summary: `${version} installed; ${notReady.length} of ${projects.length} open project(s) need Git setup.`,
+            summary: `${version} installed; ${notReady.length} of ${projects.length} project(s) need Git setup.`,
             detail: notReady
               .map((project) => `${project.label}: ${project.status.replaceAll("_", " ")}`)
               .join("; "),
@@ -1125,7 +1126,7 @@ export class HealthCheckService {
         }
         return {
           status: "healthy",
-          summary: `${version} installed; all ${projects.length} open project(s) are Git-ready.`,
+          summary: `${version} installed; all ${projects.length} project(s) are Git-ready.`,
         };
       }
 
@@ -1195,7 +1196,7 @@ export class HealthCheckService {
             detail: "Relay, Providers, Scheduled Jobs and Health Check work without a database.",
           };
         }
-        const openCount = loadedProjects(app)?.length ?? 0;
+        const projectCount = storedProjects(app).length;
         const folderProblems = await (this.ports.projectFolderProblems?.() ?? Promise.resolve([]));
         if (folderProblems.length > 0) {
           const detail = folderProblems
@@ -1203,14 +1204,14 @@ export class HealthCheckService {
             .join("; ");
           return {
             status: "warning",
-            summary: `Database connected, but ${folderProblems.length} of ${openCount} open project(s) have a folder problem (${detail}).`,
+            summary: `Database connected, but ${folderProblems.length} of ${projectCount} project(s) have a folder problem (${detail}).`,
             detail,
             hostDetail: `Database file: ${basename(app.database)}`,
           };
         }
         return {
           status: "healthy",
-          summary: `Connected (schema ${app.versions?.databaseSchema ?? "5"}); ${openCount} open project(s).`,
+          summary: `Connected (schema ${app.versions?.databaseSchema ?? "5"}); ${projectCount} project(s).`,
           hostDetail: `Database file: ${basename(app.database)}`,
         };
       }

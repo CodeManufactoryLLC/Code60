@@ -1081,7 +1081,10 @@ test("browser: reads a search result in place under the query and recovers from 
     await start(page, fixture.directory);
     await openSearch(page);
     await expect(page.getByRole("heading", { name: "No projects in this database" })).toBeVisible();
-    await page.getByRole("button", { name: "Open project", exact: true }).click();
+    await page
+      .getByRole("main", { name: "Search" })
+      .getByRole("button", { name: "Add Project", exact: true })
+      .click();
     // It opens the folder tree directly.
     await expect(page.getByRole("dialog", { name: "Choose folder", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
@@ -1646,9 +1649,9 @@ test("browser: Commands open, forget and forget all projects", async ({ browser 
     const recentCount = async () =>
       recentProjects(await page.evaluate(() => window.code60.snapshot())).length;
 
-    // Open project goes straight to the folder tree.
-    await search("Open project");
-    await palette.getByRole("option", { name: /^Open project/ }).click();
+    // Add project goes straight to the folder tree.
+    await search("Add project");
+    await palette.getByRole("option", { name: /^Add project/ }).click();
     const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
     await expect(chooser.getByRole("tree")).toBeVisible();
     await pickerLabel(chooser, name).click();

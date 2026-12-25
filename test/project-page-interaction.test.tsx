@@ -220,11 +220,11 @@ describe("the Projects page", () => {
     expect(store.snapshot().page).toBeUndefined();
   });
 
-  it("offers to open a project when none is known", async () => {
+  it("offers to add a project when none is known", async () => {
     const page = setup({ projects: [] });
     await page.load();
     expect(page.tabNames()).toEqual([]);
-    const button = page.tree().find((node) => text(node) === "Open Project" && node.props.onClick);
+    const button = page.tree().find((node) => text(node) === "Add Project" && node.props.onClick);
     call(button?.props, "onClick");
     expect(page.openProject).toHaveBeenCalledOnce();
     expect(page.github.read).not.toHaveBeenCalled();

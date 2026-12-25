@@ -226,7 +226,7 @@ export function FilesPage({
       {!browser.root && (
         <div className="files-status">
           <AppButton type="button" onClick={onOpenProject}>
-            Open project
+            Add Project
           </AppButton>
         </div>
       )}
