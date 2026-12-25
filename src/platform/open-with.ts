@@ -135,6 +135,8 @@ const validId = (id: string) => id.length > 0 && id.length <= ID_LIMIT && !/\p{C
 
 /**
  * macOS: LaunchServices through NSWorkspace, asked by `osascript` in JavaScript for Automation.
+ * `URLsForApplicationsToOpenURL` needs macOS 12; the backend runs on Node 24 (package.json
+ * `engines`), whose macOS builds need 13.5 or later, so it is always there.
  * The script is fixed and each path is one of its arguments.
  */
 const DARWIN_APPS = `ObjC.import("AppKit");
