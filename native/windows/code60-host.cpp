@@ -870,13 +870,13 @@ std::string utf8(const std::wstring& text) {
 std::string jsonString(const std::wstring& text) {
   std::string result = "\"";
   for (const char character : utf8(text)) {
-    const auto byte = static_cast<unsigned char>(character);
+    const auto code = static_cast<unsigned char>(character);
     if (character == '"' || character == '\\') {
       result += '\\';
       result += character;
-    } else if (byte < 0x20) {
+    } else if (code < 0x20) {
       char escaped[8];
-      std::snprintf(escaped, sizeof(escaped), "\\u%04x", static_cast<unsigned>(byte));
+      std::snprintf(escaped, sizeof(escaped), "\\u%04x", static_cast<unsigned>(code));
       result += escaped;
     } else {
       result += character;

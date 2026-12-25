@@ -298,8 +298,7 @@ export class ApplicationHost {
   readonly plugins: HostPlugins;
   /** Repeated external reads and file contexts. */
   readonly polling: HostPolling;
-  /** Open and Open with for the items of file trees. */
-  readonly openWith = new OpenWithService();
+  readonly openWith = new OpenWithService(); // Open and Open with for file tree items.
   /** Project worker runs, batches, diffs and human run actions. */
   readonly runs: HostRuns;
   /** Project chat sessions and their human actions. */
