@@ -309,6 +309,109 @@ describe("HeartbeatService", () => {
     await service.stop();
   });
 
+  describe("low-disk resume with unreadable paths (#1097)", () => {
+    const GiB = 1024 ** 3;
+    /** A service whose state and temp volumes report the given readings; null means unreadable. */
+    async function pausedService(readings: { state: number | null; tmp: number | null }) {
+      const env = await makeStateEnv();
+      let current: { state: number | null; tmp: number | null } = { state: 1 * GiB, tmp: 1 * GiB };
+      let pausedAll = false;
+      const pauseAll = vi.fn(async () => {
+        pausedAll = true;
+      });
+      const resumeAll = vi.fn(async () => {
+        pausedAll = false;
+      });
+      const service = new HeartbeatService(
+        makePorts(env, {
+          probeVolumes: async (inputs) =>
+            inputs.map((i) => {
+              const availableBytes = i.id === "state" ? current.state : current.tmp;
+              return {
+                id: i.id,
+                label: i.label,
+                path: i.path,
+                availableBytes,
+                totalBytes: availableBytes === null ? null : 100 * GiB,
+                freePercent: null,
+              };
+            }),
+          scheduler: {
+            status: () => ({
+              version: 1,
+              appVersion: "0.5.0-beta",
+              pid: process.pid,
+              startedAt: "2026-11-27T10:00:00.000Z",
+              revision: 1,
+              pausedAll,
+              block: null,
+              activeExecutionId: null,
+              activeExecutionIds: [],
+            }),
+            executionCount: () => 10,
+            listEnabledJobs: () => [],
+            resolveBlock: async () => true,
+            pauseAll,
+            resumeAll,
+          },
+        }),
+      );
+      await service.start();
+      await service.handle({ action: "run", mode: "maintain" });
+      expect(pauseAll).toHaveBeenCalledTimes(1);
+      current = readings;
+      const snap = await service.handle({ action: "run", mode: "maintain" });
+      const disk = snap.lastCompletedRun?.actions.find((a) => a.actionId === "disk-pressure-guard");
+      return { service, snap, disk, resumeAll };
+    }
+
+    it("resumes when every known reading clears 4 GiB and one path is unreadable", async () => {
+      const { service, snap, disk, resumeAll } = await pausedService({
+        state: 50 * GiB,
+        tmp: null,
+      });
+      expect(resumeAll).toHaveBeenCalledTimes(1);
+      expect(snap.lowDiskPausedByHeartbeat).toBe(false);
+      expect(disk?.status).toBe("remediated");
+      await service.stop();
+    });
+
+    it("stays paused and names the unreadable path when a known reading is under 4 GiB", async () => {
+      const { service, snap, disk, resumeAll } = await pausedService({ state: 3 * GiB, tmp: null });
+      expect(resumeAll).not.toHaveBeenCalled();
+      expect(snap.lowDiskPausedByHeartbeat).toBe(true);
+      expect(disk?.status).toBe("warning");
+      expect(disk?.summary).toBe(
+        "Scheduled Jobs stay paused. Code60 state volume has under 4 GiB free. Free space could not be read on Temporary volume.",
+      );
+      await service.stop();
+    });
+
+    it("stays paused when no reading is known at all", async () => {
+      const { service, snap, disk, resumeAll } = await pausedService({ state: null, tmp: null });
+      expect(resumeAll).not.toHaveBeenCalled();
+      expect(snap.lowDiskPausedByHeartbeat).toBe(true);
+      expect(disk?.status).not.toBe("passed");
+      await service.stop();
+    });
+
+    it("says why jobs stay paused instead of calling disk headroom healthy", async () => {
+      const { service, disk } = await pausedService({ state: null, tmp: null });
+      expect(disk?.summary).not.toContain("healthy");
+      expect(disk?.summary).toBe(
+        "Scheduled Jobs stay paused. Free space could not be read on Code60 state volume, Temporary volume.",
+      );
+      const finding = disk?.findings.find((f) => f.title.includes("still paused"));
+      expect(finding).toMatchObject({
+        code: "low_disk_warning",
+        severity: "warning",
+        audience: "user",
+        count: 2,
+      });
+      await service.stop();
+    });
+  });
+
   it("auto-clears verified leftover_agent scheduler block and persists updated policy", async () => {
     const env = await makeStateEnv();
     let block: { reason: "leftover_agent"; executionId: string; runId: string } | null = {
