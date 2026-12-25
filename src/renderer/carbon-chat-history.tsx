@@ -96,10 +96,6 @@ const ASSISTANT_ACTIVE_ACTIONS = {
     { text: "Archive", delete: true, disabled: true, onClick: noopAction },
   ],
 };
-const ASSISTANT_ARCHIVED_ACTIONS = {
-  enabled: [{ text: "Restore", disabled: false, onClick: noopAction }],
-  disabled: [{ text: "Restore", disabled: true, onClick: noopAction }],
-};
 
 function panelItemActions(
   canManage: boolean,
@@ -109,8 +105,8 @@ function panelItemActions(
 ) {
   if (canManage) return manageDisabled ? MANAGE_ITEM_ACTIONS.disabled : MANAGE_ITEM_ACTIONS.enabled;
   if (forAssistant.length === 0) return NO_ITEM_ACTIONS;
-  const set = forAssistant[0] === "Restore" ? ASSISTANT_ARCHIVED_ACTIONS : ASSISTANT_ACTIVE_ACTIONS;
-  return assistantDisabled ? set.disabled : set.enabled;
+  // Only Edit and Archive: Settings, Archive is the one place that restores an assistant (REQ-015).
+  return assistantDisabled ? ASSISTANT_ACTIVE_ACTIONS.disabled : ASSISTANT_ACTIVE_ACTIONS.enabled;
 }
 
 export interface CarbonChatHistoryProps {

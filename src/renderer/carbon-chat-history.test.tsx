@@ -608,9 +608,9 @@ describe("Carbon chat history assistants", () => {
     const second = historyItems(renderWith(false), "HistoryPanelItem");
     expect(second.get("chat-1")?.actions).toBe(first.get("chat-1")?.actions);
     expect(second.get("custom-run-1")?.actions).toBe(first.get("custom-run-1")?.actions);
-    expect(second.get("custom-agent:agent-archived")?.actions).toBe(
-      first.get("custom-agent:agent-archived")?.actions,
-    );
+    // An archived assistant has no row here at all: only Settings, Archive lists it (REQ-016).
+    expect(first.has("custom-agent:agent-archived")).toBe(false);
+    expect(second.has("custom-agent:agent-archived")).toBe(false);
     expect(second.get("relay-1")?.actions).toBe(first.get("relay-1")?.actions);
 
     const disabled = historyItems(renderWith(true), "HistoryPanelItem");
@@ -619,7 +619,11 @@ describe("Carbon chat history assistants", () => {
     expect(disabled.get("chat-1")?.actions).not.toBe(first.get("chat-1")?.actions);
     expect(firstDisabled("chat-1")).toBe(true);
     expect(firstDisabled("custom-run-1")).toBe(true);
-    expect(firstDisabled("custom-agent:agent-archived")).toBe(true);
+    expect(disabled.get("custom-run-1")?.actions).not.toBe(first.get("custom-run-1")?.actions);
+    // Disabled actions are stable too.
+    const again = historyItems(renderWith(true), "HistoryPanelItem");
+    expect(again.get("chat-1")?.actions).toBe(disabled.get("chat-1")?.actions);
+    expect(again.get("custom-run-1")?.actions).toBe(disabled.get("custom-run-1")?.actions);
   });
 });
 
