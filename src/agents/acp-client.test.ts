@@ -13,6 +13,7 @@ import {
   ACP_PROTOCOL_VERSION,
   AcpError,
   AcpRestoreUnavailableError,
+  forgetFinishedToolCall,
   mapUpdate,
   openSession,
   RAW_UPDATE_LIMIT,
@@ -1261,6 +1262,68 @@ it("carries a Code Mode script on its permission request and on nothing else", a
     session.close();
     agent.close();
   }
+});
+
+it("forgets a Code Mode call and its script once the call finishes (#685)", async () => {
+  const agent = fakeAgent({});
+  const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+  const seen: Array<{ toolCallId: string; title: string; script: string | undefined }> = [];
+  session.onPermission(async (request) => {
+    seen.push({ toolCallId: request.toolCallId, title: request.title, script: request.script });
+    return "deny";
+  });
+  const options = [{ optionId: "deny", name: "Deny", kind: "reject_once" as const }];
+  const execute = { name: "mcp__code60-script__code60_execute" } as Record<string, unknown>;
+  try {
+    for (const [toolCallId, status] of [
+      ["done-1", "completed"],
+      ["done-2", "failed"],
+      ["running-1", "in_progress"],
+    ] as const) {
+      await agent.toolUpdate({
+        sessionUpdate: "tool_call",
+        toolCallId,
+        title: "code60_execute",
+        kind: "other",
+        rawInput: { code: `return "${toolCallId}"` },
+        ...execute,
+      });
+      await agent.toolUpdate({ sessionUpdate: "tool_call_update", toolCallId, status });
+    }
+    for (const [index, toolCallId] of ["done-1", "done-2", "running-1"].entries())
+      await agent.requestPermission(401 + index, { toolCall: { toolCallId }, options });
+    await expect.poll(() => seen.length).toBe(3);
+    expect(seen).toEqual([
+      { toolCallId: "done-1", title: "done-1", script: undefined },
+      { toolCallId: "done-2", title: "done-2", script: undefined },
+      { toolCallId: "running-1", title: "code60_execute", script: 'return "running-1"' },
+    ]);
+  } finally {
+    session.close();
+    agent.close();
+  }
+});
+
+it("forgets only the finished call's shown image keys", () => {
+  const calls = new Map<string, unknown>([
+    ["a", {}],
+    ["b", {}],
+  ]);
+  const images = new Set(["a\u0000one", "a\u0000two", "ab\u0000three", "b\u0000four"]);
+  forgetFinishedToolCall({ sessionUpdate: "tool_call_update", toolCallId: "a" }, calls, images);
+  forgetFinishedToolCall(
+    { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "a" } },
+    calls,
+    images,
+  );
+  expect([...calls.keys()]).toEqual(["a", "b"]);
+  forgetFinishedToolCall(
+    { sessionUpdate: "tool_call_update", toolCallId: "a", status: "completed" },
+    calls,
+    images,
+  );
+  expect([...calls.keys()]).toEqual(["b"]);
+  expect([...images]).toEqual(["ab\u0000three", "b\u0000four"]);
 });
 
 it("delivers native image-only and mixed prompts exactly once and suppresses echoed image payloads", async () => {

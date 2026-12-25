@@ -526,6 +526,23 @@ export function mapUpdate(
   }
 }
 
+/**
+ * Forgets a tool call once it has completed or failed, with the keys of the images it showed.
+ * ACP sends nothing more for a finished call, and a Code Mode entry holds its whole script, so a
+ * long session would otherwise keep every call it ever made (#685).
+ */
+export function forgetFinishedToolCall(
+  update: SessionUpdate,
+  toolCalls: Map<string, unknown>,
+  shownImages: Set<string>,
+): void {
+  if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") return;
+  if (update.status !== "completed" && update.status !== "failed") return;
+  toolCalls.delete(update.toolCallId);
+  const prefix = `${update.toolCallId}\u0000`;
+  for (const key of shownImages) if (key.startsWith(prefix)) shownImages.delete(key);
+}
+
 function isAuthError(error: unknown): boolean {
   return error instanceof RequestError && error.code === AUTH_REQUIRED;
 }
@@ -660,6 +677,7 @@ async function connectSession(
       if (safe.sessionUpdate === "usage_update") {
         usageCollector?.observeUpdate(safe, 0);
       }
+      forgetFinishedToolCall(safe, toolCalls, shownToolImages);
       return;
     }
     const raw = rawUpdate(safe);
@@ -708,6 +726,7 @@ async function connectSession(
       if (update !== undefined) listener(update);
       for (const image of images) listener(image);
     }
+    forgetFinishedToolCall(safe, toolCalls, shownToolImages);
   }
 
   const app = client({ name: "code60" })
