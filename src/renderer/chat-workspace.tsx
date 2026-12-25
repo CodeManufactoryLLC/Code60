@@ -120,10 +120,11 @@ export function ChatWorkspace({
     notify,
   });
   const fileRoot = fileBrowser.root;
-  const openerProject = snapshot?.projectId;
+  // Only a project chat: Relay and Custom Assistant chats keep their tree as it was (no menu,
+  // and a double-click opens the preview), as their File Explorer has no root to check.
+  const openerProject = snapshot?.chat.kind === "project" ? snapshot.projectId : null;
   const openerEpoch = snapshot?.databaseEpoch;
   const offersOpenWith = snapshot?.openWith === true;
-  // A project chat's File Explorer opens its rows in installed apps; Relay's has no such menu.
   const fileOpener = useMemo(
     () =>
       api && fileRoot && openerProject && openerEpoch !== undefined
