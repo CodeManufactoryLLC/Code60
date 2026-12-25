@@ -140,7 +140,7 @@ const LOW_DISK_RESUME_TEXT = `${LOW_DISK_RESUME_BYTES / 1024 ** 3} GiB`;
  * `heldBy` lists the unreadable volumes that were under the pause floor when Heartbeat held the
  * pause, so their space is still unconfirmed.
  */
-export function lowDiskHoldReason(
+function lowDiskHoldReason(
   known: readonly VolumeProbeResult[],
   unknown: readonly VolumeProbeResult[],
   heldBy: readonly VolumeProbeResult[] = [],
