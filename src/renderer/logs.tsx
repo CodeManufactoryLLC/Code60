@@ -72,19 +72,18 @@ export function LogsPage({
     if (state.page?.appLaunchId) setAppLaunchId(state.page.appLaunchId);
   }, [state.page?.appLaunchId]);
   useEffect(() => api.onLogsChanged(() => viewer.notice()), [api, viewer]);
+  // The launch matters only while the filter is on: learning it from the first page must not
+  // read the logs a second time.
+  const launchFilter = launchOnly ? appLaunchId : undefined;
   useEffect(() => {
     viewer.activate(false);
     viewer.setContext(scopedProject ?? "all");
-    viewer.configure({
-      scope,
-      project: scopedProject,
-      appLaunchId: launchOnly ? appLaunchId : undefined,
-    });
+    viewer.configure({ scope, project: scopedProject, appLaunchId: launchFilter });
     // The project goes by its opaque instance ID, never its path; force a requery.
     viewer.notice();
     viewer.activate(active);
     return () => viewer.activate(false);
-  }, [viewer, active, scope, scopedProject, launchOnly, appLaunchId]);
+  }, [viewer, active, scope, scopedProject, launchFilter]);
   const queryChanged = useCallback(
     (query: RetainedTableQuery) => {
       try {
@@ -93,7 +92,7 @@ export function LogsPage({
             ...query,
             scope,
             project: scopedProject,
-            appLaunchId: launchOnly ? appLaunchId : undefined,
+            appLaunchId: launchFilter,
           }),
         );
         setFilterError("");
@@ -103,7 +102,7 @@ export function LogsPage({
         );
       }
     },
-    [viewer, scope, scopedProject, launchOnly, appLaunchId],
+    [viewer, scope, scopedProject, launchFilter],
   );
   const clear = async () => {
     setClearing(true);

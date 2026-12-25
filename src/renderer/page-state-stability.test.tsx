@@ -52,6 +52,7 @@ vi.mock("react", async (original) => ({
     slot.dependencies = dependencies;
     return slot.value;
   },
+  useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
   useEffect: (effect: () => unknown, dependencies?: readonly unknown[]) => {
     const slot = hooks.slot();
     if (changed(slot.dependencies, dependencies)) hooks.effects.push(effect);
@@ -61,6 +62,7 @@ vi.mock("react", async (original) => ({
 
 vi.mock("./use-document-visible.js", () => ({ useDocumentVisible: () => true }));
 
+const { LogsPage } = await import("./logs.js");
 const { McpServersPage } = await import("./mcp-servers.js");
 const { DataTable } = await import("./data-table.js");
 const { UsagePage } = await import("./usage-page.js");
@@ -229,6 +231,43 @@ describe("MCP servers when the scope changes", () => {
       expect(table()?.props.rows).toEqual([expect.objectContaining({ label: "Project docs" })]),
     );
     expect(table()?.props.pagePrimaryAction?.disabled).toBe(false);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("Logs on first open", () => {
+  it("reads the logs once, though the first page names the app launch", async () => {
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
+    const page = {
+      records: [],
+      cursor: null,
+      state: "ready",
+      appLaunchId: "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+      status: { unavailable: false, malformed: 0, dropped: 0, persistenceFailures: 0 },
+    };
+    const queryLogs = vi.fn(async () => page);
+    const api = { queryLogs, onLogsChanged: () => () => {} } as unknown as Parameters<
+      typeof LogsPage
+    >[0]["api"];
+    const render = mount(() =>
+      LogsPage({
+        api,
+        active: true,
+        projects: [],
+        ...({} as Pick<TableOptions, "lines" | "density" | "fit" | "textStyles">),
+      }),
+    );
+    render();
+    await vi.waitFor(() => expect(queryLogs).toHaveBeenCalledOnce());
+    // Renders after the page lands pick up its launch, which the filter does not use yet.
+    for (let pass = 0; pass < 10; pass++) {
+      render();
+      await Promise.resolve();
+    }
+    expect(queryLogs).toHaveBeenCalledOnce();
     vi.unstubAllGlobals();
   });
 });
