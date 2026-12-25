@@ -60,6 +60,8 @@ export const CAMPAIGNS_MIGRATIONS: PluginMigrations = {
     { table: "code60_campaigns", name: "archived_at", type: "TEXT" },
     { table: "code60_campaign_pulls", name: "told", type: "TEXT" },
     { table: "code60_campaign_pulls", name: "merged_at", type: "TEXT" },
+    { table: "code60_campaign_actions", name: "asked_by", type: "TEXT" },
+    { table: "code60_campaign_updates", name: "assistant_id", type: "TEXT" },
   ],
 };
 

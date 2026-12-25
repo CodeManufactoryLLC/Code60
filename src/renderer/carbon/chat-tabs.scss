@@ -41,16 +41,16 @@
       color: var(--cds-text-primary);
     }
 
-    // No line under it: it runs on into the content below, which has the same background.
+    // No line above or under it: it runs on into the content below, which has the same background.
     &[data-selected] {
       background: var(--cds-background);
-      box-shadow: inset 0 2px 0 var(--cds-border-interactive);
+      box-shadow: none;
       color: var(--cds-text-primary);
     }
 
     // While a document fills the work area, its chat's tab says whose documents the strip lists.
     &[data-owner] {
-      box-shadow: inset 0 2px 0 var(--cds-border-strong-01), var(--chat-tab-strip-line);
+      color: var(--cds-text-primary);
     }
 
     &[data-preview] .chat-tab-label {
@@ -133,10 +133,10 @@
     flex: 0 0 auto;
     justify-content: center;
     inline-size: 2.5rem;
+    box-shadow: var(--chat-tab-strip-line);
     color: var(--cds-icon-secondary);
 
     &:hover {
-      box-shadow: var(--chat-tab-strip-line);
       background: var(--cds-layer-hover-01);
       color: var(--cds-icon-primary);
     }
@@ -148,7 +148,8 @@
     display: none;
   }
 
-  // The shown chat's header row, with its view switcher at the end.
+  // The shown chat's header row, with its view switcher at the end (~30% more compact than a
+  // full page heading: 1.625rem controls inside 0.25rem vertical padding = 2.125rem + 1px rule).
   .chat-view-header {
     position: relative;
     display: flex;
@@ -156,27 +157,72 @@
     align-items: center;
     gap: space.$spacing-03;
     min-inline-size: 0;
-    padding-inline-end: space.$spacing-05;
+    padding-inline-end: space.$spacing-04;
     // One rule under the whole row, the heading's and the switcher's part alike.
     border-block-end: 1px solid var(--cds-border-subtle-01);
 
-    &:has(> .campaign-heading)::before {
-      content: '';
-      position: absolute;
-      inset: 0 0 auto;
-      block-size: 3px;
-      background: var(--cds-border-interactive);
-      pointer-events: none;
+    &:has(.cds--accordion__item--active) {
+      align-items: flex-start;
     }
 
     > .campaign-heading {
       flex: 1 1 auto;
       min-inline-size: 0;
     }
+
+    > .campaign-brief {
+      border-block-end: 0;
+
+      .cds--accordion__heading {
+        align-items: center;
+        min-block-size: 1.625rem;
+        padding-block: 0;
+        padding-inline: space.$spacing-03;
+      }
+
+      .cds--accordion__title {
+        font-size: 0.8125rem;
+        line-height: 1.25;
+      }
+
+      .cds--accordion__arrow {
+        flex: 0 0 0.875rem;
+        inline-size: 0.875rem;
+        block-size: 0.875rem;
+        margin: 0 0 0 space.$spacing-02;
+      }
+
+      .campaign-brief-writing {
+        padding: space.$spacing-01 space.$spacing-03;
+        font-size: 0.8125rem;
+      }
+    }
   }
 
   .carbon-app .chat-conversations .chat-view-header > .campaign-heading .content-page-heading {
+    min-block-size: 2.125rem;
+    padding: space.$spacing-02 0 space.$spacing-02 space.$spacing-05;
     border-block-end: 0;
+
+    .content-page-title {
+      font-size: 0.9375rem;
+      line-height: 1.25;
+    }
+
+    .cds--btn {
+      align-items: center;
+      min-block-size: 1.625rem;
+      block-size: 1.625rem;
+      padding-block: 0;
+      padding-inline: space.$spacing-03;
+      font-size: 0.8125rem;
+
+      .cds--btn__icon {
+        inline-size: 0.875rem;
+        block-size: 0.875rem;
+        margin-inline-start: space.$spacing-02;
+      }
+    }
   }
 
   .chat-view-switcher {
@@ -185,16 +231,21 @@
     padding-block: space.$spacing-02;
   }
 
-  // Five icons at the size of the header's icon buttons, framed as one control.
+  // Five icons sized to the compact header controls, framed as one control.
   .carbon-app .chat-view-switcher .chat-view-tabs.cds--content-switcher {
     margin: 0;
-    block-size: 2rem;
+    block-size: 1.625rem;
     border: 1px solid var(--cds-border-subtle-01);
     border-radius: 0.25rem;
 
     > .cds--popover-container {
       flex: 0 0 auto;
-      inline-size: 2rem;
+      inline-size: 1.625rem;
+    }
+
+    .cds--content-switcher-btn svg {
+      inline-size: 0.875rem;
+      block-size: 0.875rem;
     }
   }
 
@@ -227,6 +278,11 @@
   }
 
   @media (forced-colors: active) {
+    .chat-tab[data-selected] {
+      box-shadow: inset 0 2px 0 Highlight;
+      forced-color-adjust: none;
+    }
+
     .carbon-app .chat-view-switcher .chat-view-tabs.cds--content-switcher {
       border-color: CanvasText;
     }

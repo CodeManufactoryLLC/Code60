@@ -10,9 +10,10 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  CAMPAIGN_ASSISTANT_SEEDS,
   CAMPAIGN_PROMPT_SEEDS,
   CAMPAIGN_REQUEST_LEAD,
   CAMPAIGN_SETUP_PENDING,
@@ -25,6 +26,7 @@ import {
   type PluginHostPorts,
   sqliteStore,
 } from "../index.js";
+import type { StartingAssistant } from "./host.js";
 
 const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 const identity = { projectId: randomUUID(), databaseEpoch: 1 };
@@ -171,6 +173,66 @@ describe("campaigns", () => {
       expect(await read(path)).toBe(`${CAMPAIGN_PROMPT_SEEDS[path]}\n`);
     expect(plugins.campaigns.ownPromptText(id, "contract")).toBe("Our own contract.\n");
     expect(plugins.campaigns.ownPromptText(id, "brief")).toBe("One line only.\n");
+  });
+
+  describe("the assistants a new campaign starts with", () => {
+    const making = async () => {
+      const { plugins, root } = await started();
+      const start = vi.fn(async (_id: string, _list: readonly StartingAssistant[]) => {});
+      const assistants = { list: () => [], turns: () => ({ conversationIds: [], running: [] }) };
+      const stops = { limitsChanged: () => {}, archived: async () => {} };
+      plugins.campaigns.attachAssistants({ ...assistants, ...stops, start });
+      const create = (id = randomUUID()) =>
+        plugins.invoke("campaigns", "create", { ...request(id), title: "Exports" });
+      const keep = async (path: string, text: string) => {
+        const file = join(root, "..", "templates", path);
+        await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+        await writeFile(file, text, { mode: 0o600 });
+      };
+      const names = () => start.mock.lastCall?.[1].map(({ name }) => name);
+      return { root, start, create, keep, names };
+    };
+
+    it("are the built-in Orchestrator without a template", async () => {
+      const { start, create } = await making();
+      const id = randomUUID();
+      await create(id);
+      expect(start).toHaveBeenLastCalledWith(id, [
+        { name: "Orchestrator", instructions: CAMPAIGN_ASSISTANT_SEEDS.Orchestrator },
+      ]);
+    });
+
+    it("are the project's own files when it has the folder, also when that is empty", async () => {
+      const { root, create, keep, names, start } = await making();
+      await mkdir(join(root, "..", "templates", "assistants"), { recursive: true, mode: 0o700 });
+      await create();
+      expect(names()).toEqual([]);
+      await keep("assistants/Tester.md", "Test each branch.\n");
+      await keep("assistants/Builder.md", "Build it.");
+      await keep("assistants/Empty.md", " \n");
+      await keep("assistants/notes.txt", "Not one.");
+      await create();
+      expect(start.mock.lastCall?.[1]).toEqual([
+        { name: "Builder", instructions: "Build it." },
+        { name: "Tester", instructions: "Test each branch." },
+      ]);
+    });
+
+    it("are none when the project has its own Work Owner rules and no assistants", async () => {
+      const { create, keep, names } = await making();
+      await keep("prompts/WORK-OWNER-RULES.md", "You are the only orchestrator.");
+      await create();
+      expect(names()).toEqual([]);
+    });
+
+    it("leave the campaign made when they cannot be added", async () => {
+      const warned = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+      const { create, start } = await making();
+      start.mockRejectedValue(new Error("Disk full"));
+      expect(await create()).toMatchObject({ title: "Exports", archived: false });
+      expect(warned).toHaveBeenCalledWith(expect.stringContaining("Disk full"));
+      warned.mockRestore();
+    });
   });
 
   it("gives a campaign's own prompt text, or none without the file or the campaign", async () => {

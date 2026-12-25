@@ -70,7 +70,7 @@ const TASK_ID =
   "The id code60_tasks returned for the task this subagent is for. Code60 refuses an id it does not know.";
 
 /** Its answers go to the Work Owner's chat, so an assistant asks in its own chat or that agent. */
-const OWNER_ONLY = new Set<string>(["code60_ask_person", "code60_review"]);
+const OWNER_ONLY = new Set<string>(["code60_ask_person"]);
 
 /**
  * The tools each kind of orchestrator is offered. Every orchestrator gets every tool, so the
@@ -81,14 +81,15 @@ const OWNER_ONLY = new Set<string>(["code60_ask_person", "code60_review"]);
  * and Custom Assistants name a project folder and dispatch workers to an explicit `cwd`. An
  * assistant in a campaign also gets its tasks, workspace and delivery, and starts its subagents
  * for one of its tasks, always in the campaign's own project. A Work Owner gets a project chat's
- * tools, and is told of the task where it starts a subagent.
+ * tools and every campaign tool, and is told of the task where it starts a subagent.
  */
 export function mcpToolsForRole(role: McpRole) {
   // A project chat gets the schedule tools too; the scheduler refuses it a goal.
   if (role === "project" || role === "work-owner") {
     const tools = MCP_TOOL_DEFINITIONS.filter((tool) => !isRelayOnlyTool(tool.name));
+    // A chat outside a campaign has no tasks, workspace or delivery; Code60 refuses them there.
     return role === "project"
-      ? tools
+      ? tools.filter((tool) => !isCampaignTool(tool.name))
       : tools.map((tool) => {
           if (tool.name !== "code60_dispatch_agent") return tool;
           const { properties: all, ...schema } = tool.inputSchema;

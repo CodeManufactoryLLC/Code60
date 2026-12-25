@@ -27,6 +27,7 @@ import {
   conversationItemSource,
   filterChatHistoryItems,
 } from "./chat-history-model.js";
+import type { HistorySection } from "./chat-history-panel.js";
 import { NewAssistantButton, ProjectNewChatButton } from "./chat-history-project-action.js";
 import { DatabaseActions } from "./database-actions.js";
 import { ErrorNotice } from "./error-notice.js";
@@ -115,6 +116,7 @@ function panelItemActions(
 }
 
 export interface CarbonChatHistoryProps {
+  section?: HistorySection | undefined;
   sections: readonly ChatHistorySection[];
   collapsedGroups: ReadonlySet<string>;
   loadedProjects: readonly OpenProject[];
@@ -132,9 +134,11 @@ export interface CarbonChatHistoryProps {
   /** Custom Assistants are created and changed here; absent, their rows only open them. */
   assistants?: AssistantManager | undefined;
   campaigns?: ((query: string) => ReactNode) | undefined;
+  onCreateCampaign?: (() => void) | undefined;
 }
 
 export default function CarbonChatHistory({
+  section = "chats",
   sections,
   collapsedGroups,
   loadedProjects,
@@ -150,8 +154,10 @@ export default function CarbonChatHistory({
   onNewChatStarted,
   assistants,
   campaigns,
+  onCreateCampaign,
 }: CarbonChatHistoryProps) {
   const [query, setQuery] = useState("");
+  const [campaignQuery, setCampaignQuery] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [newChatOpen, setNewChatOpen] = useState(false);
 
@@ -168,6 +174,15 @@ export default function CarbonChatHistory({
       "close-button-label-text": "Clear search",
     }),
     [query],
+  );
+  const campaignSearchAttributes = useMemo(
+    () => ({
+      "label-text": "Search campaigns",
+      placeholder: "Search campaigns",
+      value: campaignQuery,
+      "close-button-label-text": "Clear search",
+    }),
+    [campaignQuery],
   );
 
   const navOptions = stayOnPage ? { stayOnPage: true } : undefined;
@@ -194,7 +209,7 @@ export default function CarbonChatHistory({
   };
   useItemSource(
     conversationItemSource(
-      () => sections,
+      () => (section === "chats" ? sections : []),
       () => navigation.pending,
       {
         rename: renameItem,
@@ -257,6 +272,40 @@ export default function CarbonChatHistory({
     );
   };
 
+  if (section === "campaigns") {
+    return (
+      <HistoryShell className="carbon-chat-history-shell">
+        {onClose && (
+          <HistoryHeader
+            headerTitle="Campaigns"
+            showCloseAction
+            closeButtonLabel="Close campaigns history"
+            onClose={onClose}
+          />
+        )}
+        <HistoryToolbar
+          newChatLabel="Create Campaign"
+          searchAttributes={campaignSearchAttributes}
+          onSearchInput={(event: Event) => {
+            const detail = (event as CustomEvent<{ value?: string }>).detail;
+            setCampaignQuery(typeof detail?.value === "string" ? detail.value : "");
+          }}
+          onNewChatClick={() => {
+            if (database && !busy && !navigation.pending && !assistants?.pending) {
+              onCreateCampaign?.();
+            }
+          }}
+        />
+        <HistoryContent>
+          {navigation.error && (
+            <ErrorNotice message={navigation.error} className="chat-history-error" />
+          )}
+          {campaigns?.(campaignQuery)}
+        </HistoryContent>
+      </HistoryShell>
+    );
+  }
+
   return (
     <>
       <HistoryShell className="carbon-chat-history-shell">
@@ -290,7 +339,6 @@ export default function CarbonChatHistory({
           {navigation.error && (
             <ErrorNotice message={navigation.error} className="chat-history-error" />
           )}
-          {campaigns?.(query)}
           <HistoryPanel expanded isNotChildOfHeader>
             <HistoryPanelItems>
               {searching ? (

@@ -733,11 +733,20 @@ describe("Campaign Home", () => {
   });
 
   it("points at who waits on the person, and at a used-up day", () => {
-    const agent = { id: "Tracker", name: "Tracker", revision: 1, archived: false };
+    const trackerHandle = generateAssistantHandle([], () => 0);
+    const writerHandle = { name: "humble-dragonfly", animal: "dragonfly", color: "red" } as const;
+    const agent = {
+      id: "Tracker",
+      name: "Tracker",
+      revision: 1,
+      archived: false,
+      handle: trackerHandle,
+    };
     const view = {
+      owner: { id: "chat-owner", run: { id: "owner", status: "idle", pending: [] } } as never,
       agents: [
         { id: "owner", label: "Work Owner", state: "waiting" as const },
-        { id: "run", label: "Writer", state: "working" as const },
+        { id: "run", label: "Writer", state: "working" as const, handle: writerHandle },
       ],
       assistants: [
         { agent: { ...agent, campaign: "Orders" }, state: "waiting" as const },
@@ -753,6 +762,18 @@ describe("Campaign Home", () => {
     expect(html).toContain("Daily limit reached");
     expect(html).toContain("Needs you");
     expect(html).toContain("Working");
+    const rows = html.split('<li class="campaign-home-row">').slice(1);
+    const rowsFor = (label: string) => rows.filter((row) => row.includes(`>${label}<`));
+    // Both Needs You and Agents draw the Work Owner flag, and subagents/assistants draw their handle icons.
+    expect(rowsFor("Work Owner")).toHaveLength(2);
+    for (const row of rowsFor("Work Owner")) {
+      expect(row).toContain('class="campaign-row-icon"');
+      expect(row).toContain("4335");
+    }
+    expect(rowsFor("Writer")[0]).toContain('class="campaign-row-icon"');
+    expect(rowsFor("Writer")[0]).toContain('data-tooltip="humble-dragonfly"');
+    expect(rowsFor("Tracker")[0]).toContain('class="campaign-row-icon"');
+    expect(rowsFor("Tracker")[0]).toContain(`data-tooltip="${trackerHandle.name}"`);
   });
 });
 

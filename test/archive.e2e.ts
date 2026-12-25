@@ -6,6 +6,7 @@ import { loadedProjects } from "../src/bridge/index.js";
 import {
   createDatabase,
   onboard,
+  openCampaigns,
   openChat,
   openProject,
   openSettingsPage,
@@ -76,8 +77,7 @@ test("browser: Settings, Archive lists, filters, restores and deletes archived i
 
     // A campaign in shop, as the person makes one.
     await openProject(page, fixture.directory, "shop");
-    await openChat(page);
-    const campaigns = page.getByRole("region", { name: "Campaigns", exact: true });
+    const campaigns = await openCampaigns(page);
     await campaigns.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const create = page.getByRole("dialog", { name: "Create Campaign" });
     await create.getByLabel("What do you want to do?").fill("Export orders as CSV");
@@ -87,6 +87,7 @@ test("browser: Settings, Archive lists, filters, restores and deletes archived i
       timeout: PROCESS_CONDITION_WAIT_MS,
     });
     // The chat says something Search can find before it is archived.
+    await openChat(page);
     const login = await firstChat(page, shop);
     await page.evaluate(
       (id) =>
@@ -110,6 +111,7 @@ test("browser: Settings, Archive lists, filters, restores and deletes archived i
     await archiveChat(page, await firstChat(page, old), "Old notes");
 
     // The campaign is archived from its header, which closes its Work Owner too.
+    await openCampaigns(page);
     await campaigns.getByText("Orders export", { exact: true }).first().click();
     await page.getByRole("button", { name: "Actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Archive", exact: true }).click();
@@ -134,7 +136,7 @@ test("browser: Settings, Archive lists, filters, restores and deletes archived i
     await page.getByRole("button", { name: "Archive assistant", exact: true }).click();
     await archiving;
 
-    // Chat History lists none of them, and offers no Restore anywhere (REQ-015, REQ-016).
+    // Chat History and Campaigns History list none of them, and offer no Restore anywhere (REQ-015, REQ-016).
     await openChat(page);
     const history = page.locator("cds-aichat-history-shell");
     await expect(history.locator('cds-aichat-history-panel-item[name="Login helper"]')).toHaveCount(
@@ -142,8 +144,9 @@ test("browser: Settings, Archive lists, filters, restores and deletes archived i
     );
     await expect(history.getByText("Archived Assistants", { exact: true })).toHaveCount(0);
     await expect(history.locator('cds-aichat-history-panel-item[name="Fix login"]')).toHaveCount(0);
-    await expect(campaigns.getByRole("button", { name: /^Archived/ })).toHaveCount(0);
     await shot(page, "chats-history");
+    await openCampaigns(page);
+    await expect(campaigns.getByRole("button", { name: /^Archived/ })).toHaveCount(0);
 
     // Search lists no archived chat either (REQ-016).
     const searchFor = async (text: string) => {
@@ -262,7 +265,8 @@ test("browser: Settings, Archive lists, filters, restores and deletes archived i
     await expect(
       history.locator('cds-aichat-history-panel-item[name="Fix login"]').first(),
     ).toHaveAttribute("selected", /.*/);
-    // The campaign restored with its Work Owner is back in Chat History.
+    // The campaign restored with its Work Owner is back in Campaigns History.
+    await openCampaigns(page);
     await expect(campaigns.getByRole("button", { name: /^Orders export/ }).first()).toBeVisible();
     // Restored, the chat is found by Search again.
     const found = await searchFor("cedarwood");

@@ -429,7 +429,8 @@ export function archiveSources(ports: ArchiveSourcePorts): ArchiveSource[] {
         for (const chat of await ports.chats.ofCampaign(project, entry.id)) {
           stillArchived();
           notRemoved.push(...(await ports.chats.delete(project, chat, scope)));
-          chatsDeleted++;
+          // Only a chat whose record went is deleted; one whose record stayed is still listed.
+          if (await ports.chats.gone(project, chat)) chatsDeleted++;
         }
         for (const agent of await ports.assistants.allSummaries())
           if (agent.campaign === entry.id) {

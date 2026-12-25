@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
 } from "react";
 import {
@@ -14,7 +15,11 @@ import {
   type Snapshot as DesktopSnapshot,
   loadedProjects,
 } from "../bridge/index.js";
-import { ChatHistoryPanel, type ChatHistoryPanelProps } from "./chat-history-panel.js";
+import {
+  ChatHistoryPanel,
+  type ChatHistoryPanelProps,
+  type HistorySection,
+} from "./chat-history-panel.js";
 import type { NavigationActions } from "./navigation-actions.js";
 import { SIDEBAR_ID, toggleDockedNavigation, useNavigationHidden } from "./navigation-dock.js";
 import { BackendStatus, ServiceStatus, statusDestinations, statusOpener } from "./page-tabs.js";
@@ -31,8 +36,10 @@ import { type PageId, type PageTabs, type SettingsSectionId, shownPage } from ".
 export interface SidebarHistoryOwned {
   selectedId: string | undefined;
   home: boolean;
+  activeTarget?: { key: string; section: HistorySection } | undefined;
   assistants: ChatHistoryPanelProps["assistants"];
   campaigns: ChatHistoryPanelProps["campaigns"];
+  onCreateCampaign?: ChatHistoryPanelProps["onCreateCampaign"];
   onTabIntent: ChatHistoryPanelProps["onTabIntent"];
 }
 
@@ -70,7 +77,12 @@ export function usePublishSidebarHistory(owned: SidebarHistoryOwned): boolean {
 
 type SharedHistoryProps = Omit<
   ChatHistoryPanelProps,
-  "selectedId" | "assistants" | "campaigns" | "onTabIntent" | "conversationVisible"
+  | "selectedId"
+  | "assistants"
+  | "campaigns"
+  | "onCreateCampaign"
+  | "onTabIntent"
+  | "conversationVisible"
 >;
 
 const sameEntries = (a: object, b: object) => {
@@ -171,6 +183,11 @@ export function useOwnedForwarders(store: SidebarHistoryStore, owned: SidebarHis
       campaigns ? (query: string) => <PublishedCampaigns store={store} query={query} /> : undefined,
     [campaigns, store],
   );
+  const createCampaign = owned.onCreateCampaign !== undefined;
+  const onCreateCampaign = useMemo(
+    () => (createCampaign ? () => latest.current.onCreateCampaign?.() : undefined),
+    [createCampaign],
+  );
   const tabIntent = owned.onTabIntent !== undefined;
   const onTabIntent = useMemo(
     () =>
@@ -180,7 +197,7 @@ export function useOwnedForwarders(store: SidebarHistoryStore, owned: SidebarHis
         : undefined,
     [tabIntent],
   );
-  return { assistants: forwarded, campaigns: list, onTabIntent };
+  return { assistants: forwarded, campaigns: list, onCreateCampaign, onTabIntent };
 }
 
 /** The chat history in the sidebar: the app's data, with Chats' part once it has published it. */
@@ -326,16 +343,50 @@ interface SidebarInputs {
 }
 
 /**
- * The app's left sidebar: whether the person hid it, the panel button's toggle, whether it shows
- * now (Mission Control keeps its own history column), and the chat history's store and data.
+ * Decides whether a newly shown conversation or Campaign Home should switch the sidebar between
+ * normal Chats and Campaigns. Manual clicks on the activity bar icons stay put until the active
+ * conversation or Campaign Home actually changes to a different target.
+ */
+export function nextSectionForTarget(
+  previousKey: string | undefined,
+  target: { key: string; section: HistorySection } | undefined,
+): { key: string | undefined; section?: HistorySection } {
+  if (!target) return { key: previousKey };
+  if (previousKey === undefined) {
+    return target.section === "campaigns"
+      ? { key: target.key, section: "campaigns" }
+      : { key: target.key };
+  }
+  if (target.key === previousKey) return { key: previousKey };
+  return { key: target.key, section: target.section };
+}
+
+/**
+ * The app's left sidebar: whether the person hid it, the panel button's toggle, which history
+ * section shows (`"chats"` vs `"campaigns"`), whether it shows now (Mission Control keeps its own
+ * history column), and the chat history's store and data.
  */
 export function useAppSidebar(inputs: SidebarInputs) {
   const { splash, tabs, snapshot } = inputs;
   const [hidden, setHidden] = useNavigationHidden();
+  const [section, setSection] = useState<HistorySection>("chats");
+  const effectiveSection: HistorySection = inputs.database ? section : "chats";
   const store = useMemo(() => new SidebarHistoryStore(), []);
+  const previousTarget = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const sync = () => {
+      const next = nextSectionForTarget(previousTarget.current, store.read()?.activeTarget);
+      previousTarget.current = next.key;
+      if (next.section) setSection(next.section);
+    };
+    sync();
+    return store.subscribe(sync);
+  }, [store]);
   // The history renders again only when its inputs change, so its callbacks stay put.
   const latest = useRef(inputs);
   latest.current = inputs;
+  const latestHidden = useRef(hidden);
+  latestHidden.current = hidden;
   const actions = useMemo(
     () => ({
       onOpenProject: () => latest.current.connection.openProjects(),
@@ -349,12 +400,19 @@ export function useAppSidebar(inputs: SidebarInputs) {
       onSelect: (id: PageId) => latest.current.onSelect(id),
       onSettingsSectionSelect: (id: SettingsSectionId | null) =>
         latest.current.onSettingsSectionSelect(id),
+      selectSection: (next: HistorySection) => {
+        setSection(next);
+        if (latestHidden.current) setHidden(false);
+        latest.current.onSelect("chat");
+      },
     }),
-    [],
+    [setHidden],
   );
   // A snapshot or transcript read that repeats what the history shows keeps its inputs as they
   // were, so the history renders again only for a real change.
   const fresh: SharedHistoryProps = {
+    section: effectiveSection,
+    excludeCampaigns: true,
     chatOpen: tabs.active === "chat",
     chats: useStable(snapshot?.chats ?? noChats, sameJson),
     runs: useStable(inputs.runs, sameJson),
@@ -374,9 +432,13 @@ export function useAppSidebar(inputs: SidebarInputs) {
   const asked =
     !splash && (["custom-agents", "assistants"] as const).some((id) => shownPage(tabs) === id);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new ask shows it again.
-  useEffect(() => revealForAssistants(asked, hidden, () => setHidden(false)), [asked]);
+  useEffect(() => {
+    revealForAssistants(asked, hidden, () => setHidden(false));
+    if (asked) setSection("chats");
+  }, [asked]);
   return {
     hidden,
+    section: effectiveSection,
     shown: !splash && !hidden && tabs.active !== "mission-control",
     toggle: () => toggleDockedNavigation(hidden, setHidden, inputs.page),
     store,

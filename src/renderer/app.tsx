@@ -687,6 +687,8 @@ export function App({
             onThemeChange={setTheme}
             tabs={tabs}
             settingsSection={settingsSection}
+            historySection={sidebar.section}
+            onHistorySectionSelect={sidebar.selectSection}
             database={database}
             onSettingsSectionSelect={setSettingsSection}
             onSelect={selectPage}

@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on campaigns, their Work Owner, limits, pull requests, change review and daily time, and on how Code60's agents send each other messages.
-updated: 2026-12-23
+updated: 2026-12-25
 code_refs:
   - src/application/plugins/campaigns/host.ts
   - src/gateway/campaign-delivery.ts
@@ -24,14 +24,14 @@ tags:
 
 # FAQ: Campaigns and Agent Messages
 
-> **Applies to:** Code60 `v1.0.0-alpha.25` · **Last update:** `2026-12-23`
+> **Applies to:** Code60 `v1.0.0-alpha.25` · **Last update:** `2026-12-25`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Campaigns
 
 ### What is a campaign?
 
-A campaign is a lasting body of work in one project, led by one agent, its **Work Owner**. Describe what you want, and the Work Owner agrees the details with you, starts subagents, and brings the changes to pull requests.
+A campaign is a lasting body of work in one project, led by one agent, its **Work Owner**. Describe what you want, and the Work Owner agrees the details with you. A second agent, the **Orchestrator**, runs the work.
 
 - **Create one:** Open **Chats** and choose **Create Campaign**. Pick the project, say what you want to do, and set the limits. Only a person can create or archive one.
 - **Its card:** Chat History shows each campaign as a card with five tabs: **Chats**, **Tasks**, **Workspace**, **Assistants** and **Pull Requests**. The chevron collapses it.
@@ -41,6 +41,14 @@ A campaign is a lasting body of work in one project, led by one agent, its **Wor
 - **Archived subagents:** A subagent moves to **Archived** on that tab when all its tasks are finished. You can still open it and write to it.
 - **No fixed steps:** The Work Owner decides how to plan, test and review. You can write to it, or to any of its subagents, at any time.
 - **A project needs Git:** Subagents work on their own branches, and Code60 never merges them into the project folder.
+
+### What does the Orchestrator do?
+
+It runs the work, so that the Work Owner stays free to talk with you. The Work Owner hands it work. The Orchestrator starts the subagents, asks for reviews, delivers the changes, and tells the Work Owner what came of it.
+
+- **Change it:** It is an assistant like any other. Edit its instructions, rename it or archive it on the **Assistants** tab. Without one, the Work Owner runs the work itself.
+- **Other arrangements:** Put a Markdown file for each assistant you want in `templates/assistants/`, beside the project's campaign folders. New campaigns start with those instead. An empty folder means no assistants.
+- **Older campaigns:** They keep the agents and rules they have.
 
 ### How do I agree on something with a Work Owner?
 
@@ -82,7 +90,7 @@ Its chat, tasks, files, questions and waiting actions are still there. Code60 as
 
 Each conversation has a mailbox. Code60 sends every automatic message through it, and the mail lasts through a restart.
 
-- **Who can write:** **Relay** can message a Work Owner. A Work Owner can message **Relay** or another Work Owner. The receiver can reply once to each message.
+- **Who can write:** **Relay** can message a Work Owner. A Work Owner can message **Relay**, another Work Owner or an assistant of its campaign, which can message it too. The receiver can reply once to each message.
 - **Delivery:** Mail goes out at the receiver's next free turn and never interrupts a running turn. Several waiting messages go out together.
 - **Retries:** When a delivery fails, Code60 tries again up to 6 times, from 5 seconds up to 5 minutes apart.
 - **Trust:** A message from another agent reaches its receiver as data. It grants no permission.

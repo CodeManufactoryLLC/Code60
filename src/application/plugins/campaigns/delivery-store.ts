@@ -41,6 +41,8 @@ export interface DeliveryAction {
   status: CampaignActionStatus;
   /** What came of it, in words. */
   detail?: string;
+  /** The assistant that asked for it; absent for the Work Owner. */
+  askedBy?: string;
   /** For a finished review. */
   decision?: "approve" | "changes" | "blocked";
   createdAt: string;
@@ -95,6 +97,7 @@ const readAction = (row: Record<string, unknown>): DeliveryAction => ({
   ...(row.decision === null
     ? {}
     : { decision: String(row.decision) as NonNullable<DeliveryAction["decision"]> }),
+  ...(typeof row.asked_by === "string" ? { askedBy: row.asked_by } : {}),
   createdAt: String(row.created_at),
   updatedAt: String(row.updated_at),
 });
@@ -139,10 +142,17 @@ export function deliveryStore(store: PluginStore, campaign: string) {
         "kind = 'review' AND target = ? AND status = 'done' ORDER BY updated_at DESC, rowid DESC",
         branch,
       ),
+    /** The assistant that last had this branch's pull request opened; undefined for the Work Owner. */
+    opener: (branch: string) =>
+      select(
+        "kind = 'open' AND target = ? AND status = 'done' " +
+          "ORDER BY updated_at DESC, rowid DESC LIMIT 1",
+        branch,
+      )[0]?.askedBy,
     add: (action: DeliveryAction) =>
       store.run(
         "INSERT INTO code60_campaign_actions (id, campaign_id, kind, target, request, " +
-          "status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          "status, created_at, updated_at, asked_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         action.id,
         campaign,
         action.request.kind satisfies CampaignActionKind,
@@ -151,6 +161,7 @@ export function deliveryStore(store: PluginStore, campaign: string) {
         action.status,
         action.createdAt,
         action.updatedAt,
+        action.askedBy ?? null,
       ),
     /** An action the agent asked for again takes the place of the one still waiting. */
     replace: (request: DeliveryRequest, at: string) =>

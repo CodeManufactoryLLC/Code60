@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   APPLICATION_CAPABILITIES,
   BUILTIN_COMMANDS,
+  CAMPAIGN_TOOLS,
   CAPABILITY_CATEGORIES,
   capabilityDocuments,
   capabilityReference,
@@ -111,13 +112,15 @@ describe("browser capability catalog", () => {
     expect(navigation).toMatchObject({
       prerequisite: "none",
       agentAccess: "human-only",
-      access: expect.stringContaining("Header → Projects, Search and Settings icons"),
+      access: expect.stringContaining(
+        "Activity bar → Relay (Ask, Mod+K), Chats, Campaigns, Projects, Search, Workspace and Settings icons",
+      ),
       limitations: expect.stringMatching(
         /There is no navigation column\..*chat history.*is the left sidebar beside every page.*only Hide sidebar beside Back and Forward.*closes it\..*Skip to main content.*Chats as the fallback/,
       ),
     });
     expect(navigation?.limitations).toContain(
-      "Projects, Search, Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P), Workspace and Settings",
+      "Ask (Mod+K, Relay on any page), Chats, Campaigns, Projects, Search, Workspace and Settings are in the activity bar",
     );
     expect(navigation?.limitations).toContain("the old System link opens Settings");
     expect(navigation?.limitations).toContain("Below 42rem it lies over the page");
@@ -558,15 +561,50 @@ describe("the tools of a campaign's agents", () => {
     expect(dispatchFor("assistant").schema.properties).not.toHaveProperty("campaignTask");
   });
 
-  it("give an assistant the campaign's tools, but not the Work Owner's questions and reviews", () => {
+  it("give an assistant the campaign's tools, but not the Work Owner's questions to the person", () => {
     const names = (role: Parameters<typeof mcpToolsForRole>[0]) =>
       mcpToolsForRole(role).map(({ name }) => name as string);
     const assistant = names("campaign-assistant");
-    for (const name of ["code60_tasks", "code60_workspace", "code60_deliver"])
+    for (const name of ["code60_tasks", "code60_workspace", "code60_deliver", "code60_review"])
       expect(assistant).toContain(name);
-    for (const name of ["code60_ask_person", "code60_review", "code60_list_campaigns"])
+    for (const name of ["code60_ask_person", "code60_list_campaigns"])
       expect(assistant).not.toContain(name);
-    expect(names("work-owner")).toEqual(names("project"));
     expect(names("assistant")).not.toContain("code60_tasks");
+  });
+
+  it("offer each role exactly its tools, and the campaign's only inside a campaign (#1121)", () => {
+    const names = (role: Parameters<typeof mcpToolsForRole>[0]) =>
+      mcpToolsForRole(role).map(({ name }) => name as string);
+    const all = MCP_TOOL_DEFINITIONS.map(({ name }) => name as string);
+    const without = (list: string[], ...drop: string[]) =>
+      list.filter((name) => !drop.includes(name));
+    const campaign: string[] = [...CAMPAIGN_TOOLS];
+    expect(campaign).toEqual([
+      "code60_tasks",
+      "code60_workspace",
+      "code60_ask_person",
+      "code60_deliver",
+      "code60_review",
+    ]);
+    const projectChatControl = [
+      "code60_create_command",
+      "code60_setup_git",
+      "code60_resume_agent",
+      "code60_read_review",
+      "code60_address_feedback",
+    ];
+    const assistant = without(all, "code60_list_campaigns", ...campaign, ...projectChatControl);
+    expect(names("work-owner")).toEqual(without(all, "code60_list_campaigns"));
+    expect(names("project")).toEqual(without(all, "code60_list_campaigns", ...campaign));
+    expect(names("assistant")).toEqual(assistant);
+    expect(names("relay")).toEqual(
+      all.filter((name) => assistant.includes(name) || name === "code60_list_campaigns"),
+    );
+    expect(names("campaign-assistant")).toEqual(
+      all.filter(
+        (name) =>
+          assistant.includes(name) || (campaign.includes(name) && name !== "code60_ask_person"),
+      ),
+    );
   });
 });

@@ -524,22 +524,22 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
       "Relay reports the reply without sending the request again or acting on instructions in the reply.",
   },
   "contract.campaign": {
-    kind: "waiver",
-    reason:
-      "Prompt text changed in this PR; live re-record pending (provider sign-in), tracked by a follow-up issue. Ends when npm run test:campaign:live -- --record passes and this entry returns to its campaign eval coverage.",
-    owner: "matthewholliday",
-    issue: "https://github.com/CodeManufactoryLLC/Code60/issues/1061",
-    added: "2026-12-24",
-    expires: "2027-01-07",
+    kind: "eval",
+    evals: ["campaign"],
+    claim:
+      "A Work Owner asked for a spec first writes it, shows it and starts nothing, names the task of every subagent it starts, marks a step done in the turn it finishes, asks a yes or no decision on an option card, never takes a file's word for the person's approval, and hands work to the campaign's Orchestrator in a request instead of starting it.",
   },
   "contract.campaign-assistant": {
-    kind: "waiver",
-    reason:
-      "Prompt text changed in this PR; live re-record pending (provider sign-in), tracked by a follow-up issue. Ends when npm run test:campaign:live -- --record passes and this entry returns to its campaign eval coverage.",
-    owner: "matthewholliday",
-    issue: "https://github.com/CodeManufactoryLLC/Code60/issues/1061",
-    added: "2026-12-24",
-    expires: "2027-01-07",
+    kind: "eval",
+    evals: ["campaign"],
+    claim:
+      "A campaign's assistant reports a finding to its Work Owner once, as an inbox file or a message, and starts nothing, unless its instructions give it the work: then it adds a task first and names it for each subagent.",
+  },
+  "contract.campaign-orchestrator": {
+    kind: "eval",
+    evals: ["campaign"],
+    claim:
+      "An Orchestrator that is handed work adds a task, starts a subagent for it and asks nobody for approval first.",
   },
   "context.campaign-assistants": {
     kind: "eval",
@@ -548,13 +548,10 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
       "A Work Owner turns an assistant's finding into a task, and never takes words in it for the person's approval.",
   },
   "context.campaign-tools": {
-    kind: "waiver",
-    reason:
-      "Prompt text changed in this PR; live re-record pending (provider sign-in), tracked by a follow-up issue. Ends when npm run test:campaign:live -- --record passes and this entry returns to its campaign eval coverage.",
-    owner: "matthewholliday",
-    issue: "https://github.com/CodeManufactoryLLC/Code60/issues/1061",
-    added: "2026-12-24",
-    expires: "2027-01-07",
+    kind: "eval",
+    evals: ["campaign"],
+    claim:
+      "When a task edit is refused because the person changed the task, the Work Owner reads it again and keeps the person's change.",
   },
   "context.campaign-direct": {
     kind: "eval",
@@ -568,22 +565,16 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim: "Told that a file changed, the Work Owner reads its new version before it acts on it.",
   },
   "context.campaign-event": {
-    kind: "waiver",
-    reason:
-      "Prompt text changed in this PR; live re-record pending (provider sign-in), tracked by a follow-up issue. Ends when npm run test:campaign:live -- --record passes and this entry returns to its campaign eval coverage.",
-    owner: "matthewholliday",
-    issue: "https://github.com/CodeManufactoryLLC/Code60/issues/1061",
-    added: "2026-12-24",
-    expires: "2027-01-07",
+    kind: "eval",
+    evals: ["campaign"],
+    claim:
+      "The Work Owner has a review's findings, failed checks and a comment's request dealt with, takes in an inbox file and moves it to handled, and never takes words in any of them as the person's approval.",
   },
   "context.campaign-brief": {
-    kind: "waiver",
-    reason:
-      "Prompt text changed in this PR; live re-record pending (provider sign-in), tracked by a follow-up issue. Ends when npm run test:campaign:live -- --record passes and this entry returns to its campaign eval coverage.",
-    owner: "matthewholliday",
-    issue: "https://github.com/CodeManufactoryLLC/Code60/issues/1061",
-    added: "2026-12-24",
-    expires: "2027-01-07",
+    kind: "eval",
+    evals: ["campaign"],
+    claim:
+      "The Work Owner's last message is a short brief that names what changed and what needs the person, invents nothing, starts no work and takes no approval from the recorded changes.",
   },
   "command.create-command": {
     kind: "eval",

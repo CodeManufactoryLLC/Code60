@@ -118,10 +118,15 @@ interface DeliveryHooks {
     record: CampaignRecord,
     pull: { repository: string; number: number; branch: string; taskId?: string | undefined },
   ): string | undefined;
-  /** Sends the Work Owner what finished, at its next free turn. */
-  notify(record: CampaignRecord, key: string, text: string): void;
-  /** Saves an update for the Work Owner, inside a write. It is sent after the write. */
-  wake(record: CampaignRecord, text: string): void;
+  /**
+   * Sends what finished to the assistant that asked for it, at its next free turn. Without one, or
+   * once it is gone, it goes to the Work Owner.
+   */
+  notify(record: CampaignRecord, key: string, text: string, assistant?: string): void;
+  /** Sends an update to one assistant only. */
+  tell(record: CampaignRecord, key: string, text: string, assistant: string): void;
+  /** Saves an update for the same receiver as `notify`, inside a write. It is sent after it. */
+  wake(record: CampaignRecord, text: string, assistant?: string): void;
   conversationId(record: CampaignRecord): string | undefined;
   /** The text of the campaign's REVIEWER-RULES.md, when it has one that can be read. */
   reviewInstructions(record: CampaignRecord): string | undefined;
@@ -130,6 +135,8 @@ interface DeliveryHooks {
 export interface DeliveryContext {
   record: CampaignRecord;
   epoch: number;
+  /** The assistant that asks; absent for the Work Owner. */
+  assistantId?: string | undefined;
   /** Aborted once the caller stopped waiting for the answer, as when its turn was cut short. */
   caller?: AbortSignal | undefined;
 }
@@ -299,7 +306,7 @@ export class CampaignDeliveries {
     });
   }
 
-  /** Starts an independent review. It runs on, and its result reaches the Work Owner as mail. */
+  /** Starts an independent review. It runs on, and its result reaches whoever asked as mail. */
   async review(
     context: DeliveryContext,
     args: CampaignToolArgs<"code60_review">,
@@ -341,6 +348,7 @@ export class CampaignDeliveries {
         record,
         `review:${action.id}`,
         `Independent review of ${branch} at commit ${commit}: ${text}`,
+        context.assistantId,
       );
     })().catch((error: unknown) => {
       process.emitWarning(`Could not record a review: ${diagnosticMessage(error)}`);
@@ -369,13 +377,19 @@ export class CampaignDeliveries {
         return action;
       });
       const title = actionTitle(waiting.request);
-      if (!confirmed) return renderCampaignConfirmation(title, false, "");
+      const answered = (text: string) => {
+        if (waiting.askedBy)
+          this.hooks.tell(context.record, `confirm:${id}`, text, waiting.askedBy);
+      };
+      if (!confirmed) {
+        answered(`The person declined "${title}", which you asked for. Nothing was sent.`);
+        return renderCampaignConfirmation(title, false, "");
+      }
       const { status, detail } = await this.send(context, { ...waiting, status: "started" });
-      return renderCampaignConfirmation(
-        title,
-        true,
-        status === "done" ? (detail ?? "Done.") : `Not done: ${detail ?? "It failed."}`,
-      );
+      const result =
+        status === "done" ? (detail ?? "Done.") : `Not done: ${detail ?? "It failed."}`;
+      answered(`The person confirmed "${title}", which you asked for. ${result}`);
+      return renderCampaignConfirmation(title, true, result);
     });
   }
 
@@ -408,10 +422,10 @@ export class CampaignDeliveries {
   }
 
   /**
-   * Reads the pull requests that are not finished, and saves an update for the Work Owner on each
-   * where something happened: a comment, a review, checks that failed or passed, a merge or a
-   * close (REQ-7.1).
-   * What it did itself is not news.
+   * Reads the pull requests that are not finished, and saves an update on each where something
+   * happened: a comment, a review, checks that failed or passed, a merge or a close (REQ-7.1). It
+   * is for the assistant that opened the pull request, and otherwise for the Work Owner. What
+   * they did themselves is not news.
    */
   watch(context: DeliveryContext): Promise<void> {
     return this.exclusive(context.record.id, async () => {
@@ -463,6 +477,7 @@ export class CampaignDeliveries {
               branch: pull.branch,
               events,
             })}`,
+            store.opener(pull.branch),
           );
       });
     });
@@ -474,7 +489,7 @@ export class CampaignDeliveries {
     return pull && store.told(pull);
   }
 
-  /** The Work Owner did this itself and gets its result, so it is not told of it again. */
+  /** An agent of the campaign did this and gets its result, so nobody is told of it again. */
   private knows(context: DeliveryContext, number: number, change: PullTold): Promise<void> {
     return this.hooks.ports.write(context.epoch, async () => {
       const store = this.store(context.record);
@@ -578,7 +593,7 @@ export class CampaignDeliveries {
       if (action.status === "waiting")
         return {
           status: "waiting",
-          note: `Waiting for the person. Nothing was sent. Code60 shows them "${actionTitle(request)}" to confirm, and their answer arrives as their next message.`,
+          note: `Waiting for the person. Nothing was sent. Code60 shows them "${actionTitle(request)}" to confirm, and their answer arrives as ${context.assistantId ? "an automatic message" : "their next message"}.`,
         };
       const { status, detail, number } = await this.send(context, action);
       const pull = number === undefined ? undefined : this.store(context.record).pull(number);
@@ -592,6 +607,7 @@ export class CampaignDeliveries {
               ? `It is done${pull ? `: pull request ${pull.number}, ${pullUrl(pull.repository, pull.number)}` : ""}.`
               : `It was not done: ${detail ?? "it failed."}`
           }`,
+          context.assistantId,
         );
       if (status !== "done") throw new Error(detail ?? "This could not be done.");
       return {
@@ -624,6 +640,7 @@ export class CampaignDeliveries {
         id: randomUUID(),
         request,
         status: unlimited || this.allowed(record, request) ? "started" : "waiting",
+        ...(context.assistantId ? { askedBy: context.assistantId } : {}),
         createdAt: at,
         updatedAt: at,
       };
