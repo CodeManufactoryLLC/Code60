@@ -131,8 +131,9 @@ async function readPromptEvidence(
   let truncated = false;
   let stream: "message" | "thought" | undefined;
   for (const [index, event] of events.entries()) {
-    // Raw protocol records accompany the normalized chunks; never render them twice.
-    if (event.type === "acp" || event.type === "sessionState") continue;
+    // Raw protocol records accompany the normalized chunks; never render them twice. The agent's
+    // plan is current state, not transcript text, and must not split a streamed reply.
+    if (event.type === "acp" || event.type === "sessionState" || event.type === "plan") continue;
     const text =
       "text" in event && typeof event.text === "string"
         ? event.text
