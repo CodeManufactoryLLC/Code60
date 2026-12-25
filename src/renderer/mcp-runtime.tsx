@@ -64,6 +64,8 @@ export function McpRuntimePanel({
   useEffect(() => {
     capturedOwner.current = address;
     epoch.current++;
+    // The action in flight belongs to the old address and its finally no longer clears busy.
+    setBusy(false);
     setStatus(undefined);
     setDecision(undefined);
     setTestDialog(undefined);

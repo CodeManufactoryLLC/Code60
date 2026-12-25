@@ -46,6 +46,8 @@ export function McpRecoveryPanel({
   useEffect(() => {
     capturedOwner.current = owner;
     epoch.current++;
+    // The action in flight belongs to the old owner and its finally no longer clears busy.
+    setBusy(false);
     setOpened(false);
     setReview(undefined);
     setPending(undefined);
