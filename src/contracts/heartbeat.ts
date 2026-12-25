@@ -341,6 +341,8 @@ export const heartbeatPersistedStateSchema = z.strictObject({
   sequence: z.number().int().min(0),
   anchor: isoInstant,
   lowDiskPausedByHeartbeat: z.boolean(),
+  /** Probe ids of the volumes under the pause floor while Heartbeat held the pause. */
+  lowDiskPauseVolumeIds: z.array(z.string().min(1).max(200)).max(256).default([]),
   policy: heartbeatPolicySchema,
   runs: z.array(heartbeatRunRecordSchema).max(HEARTBEAT_HISTORY_LIMIT),
 });

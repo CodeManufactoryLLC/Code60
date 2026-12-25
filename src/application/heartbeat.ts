@@ -121,6 +121,7 @@ function defaultPersistedState(now: Date): HeartbeatPersistedState {
     sequence: 0,
     anchor: now.toISOString(),
     lowDiskPausedByHeartbeat: false,
+    lowDiskPauseVolumeIds: [],
     policy: { ...DEFAULT_HEARTBEAT_POLICY },
     runs: [],
   };
@@ -132,20 +133,29 @@ function volumeLabelList(volumes: readonly VolumeProbeResult[]): string {
   return labels.length > 3 ? `${shown} and ${labels.length - 3} more` : shown;
 }
 
-/** Why Scheduled Jobs paused for low disk space have not resumed yet, in one or two sentences. */
+const LOW_DISK_RESUME_TEXT = `${LOW_DISK_RESUME_BYTES / 1024 ** 3} GiB`;
+
+/**
+ * Why Scheduled Jobs paused for low disk space have not resumed yet, in one or two sentences.
+ * `heldBy` lists the unreadable volumes that were under the pause floor when Heartbeat held the
+ * pause, so their space is still unconfirmed.
+ */
 export function lowDiskHoldReason(
   known: readonly VolumeProbeResult[],
   unknown: readonly VolumeProbeResult[],
+  heldBy: readonly VolumeProbeResult[] = [],
 ): string {
   const unreadable =
     unknown.length > 0 ? `Free space could not be read on ${volumeLabelList(unknown)}.` : "";
   if (known.length === 0) return unreadable || "No volume could be measured.";
   const short = known.filter((v) => (v.availableBytes ?? 0) < LOW_DISK_RESUME_BYTES);
   if (short.length > 0) {
-    const low = `${volumeLabelList(short)} ${short.length === 1 ? "has" : "have"} under 4 GiB free.`;
+    const low = `${volumeLabelList(short)} ${short.length === 1 ? "has" : "have"} under ${LOW_DISK_RESUME_TEXT} free.`;
     return unreadable ? `${low} ${unreadable}` : low;
   }
-  return "Free space is back above 4 GiB; Heartbeat resumes them on its next maintenance run once the scheduler is not blocked.";
+  if (heldBy.length > 0)
+    return `Free space could not be read on ${volumeLabelList(heldBy)}, which ${heldBy.length === 1 ? "was" : "were"} low when Scheduled Jobs were paused.`;
+  return `Free space is back above ${LOW_DISK_RESUME_TEXT}; Heartbeat resumes them on its next maintenance run once the scheduler is not blocked.`;
 }
 
 function healthCheckFixHint(check: HealthCheckItem): string {
@@ -227,6 +237,7 @@ function migrateLegacyState(raw: unknown, now: Date): HeartbeatPersistedState | 
     sequence: typeof candidate.sequence === "number" ? candidate.sequence : 0,
     anchor,
     lowDiskPausedByHeartbeat: Boolean(candidate.lowDiskPausedByHeartbeat),
+    lowDiskPauseVolumeIds: [],
     policy: parsedPolicy.success ? parsedPolicy.data : { ...DEFAULT_HEARTBEAT_POLICY },
     runs: [],
   };
@@ -296,6 +307,12 @@ export class HeartbeatService {
     if (this.activeFlight) {
       await this.activeFlight.catch(() => {});
     }
+  }
+
+  /** The low-disk pause is no longer Heartbeat's, so forget which volumes caused it. */
+  private endLowDiskPause(): void {
+    this.state.lowDiskPausedByHeartbeat = false;
+    this.state.lowDiskPauseVolumeIds = [];
   }
 
   /** Restarts scheduling after a Gateway quiesce that failed and kept serving. */
@@ -696,23 +713,37 @@ export class HeartbeatService {
               v.availableBytes >= LOW_DISK_PAUSE_BYTES &&
               v.availableBytes < LOW_DISK_WARNING_BYTES,
           );
-          // An unknown reading is not evidence of recovery, so resume needs at least one known
-          // reading. It is not evidence of low space either, so one unreadable path must not hold
-          // the pause forever: every known reading must clear the resume floor.
           const knownVolumes = results.filter((v) => v.availableBytes !== null);
           const unknownVolumes = results.filter((v) => v.availableBytes === null);
-          const allAboveResume =
-            knownVolumes.length > 0 &&
-            knownVolumes.every((v) => (v.availableBytes ?? 0) >= LOW_DISK_RESUME_BYTES);
           const sched = this.ports.scheduler.status();
           // Jobs resumed by hand since Heartbeat paused them: the pause is no longer Heartbeat's,
           // so a later pause by the user must not be undone automatically.
           if (this.state.lowDiskPausedByHeartbeat && sched !== null && !sched.pausedAll)
-            this.state.lowDiskPausedByHeartbeat = false;
+            this.endLowDiskPause();
           // The scheduler pauses itself when a job runs out of disk space. Heartbeat takes that
           // pause over, so it ends the same way as its own once space is back.
           if (mode === "maintain" && sched?.pausedAll && sched.pausedFor === "low_disk")
             this.state.lowDiskPausedByHeartbeat = true;
+          // Remember every volume that was under the pause floor while the pause is Heartbeat's,
+          // and forget the ones no longer watched (a removed job's folder cannot hold it forever).
+          if (this.state.lowDiskPausedByHeartbeat) {
+            const watched = new Set(results.map((v) => v.id));
+            this.state.lowDiskPauseVolumeIds = [
+              ...new Set([...this.state.lowDiskPauseVolumeIds, ...lowVolumes.map((v) => v.id)]),
+            ]
+              .filter((id) => watched.has(id))
+              .slice(0, 256);
+          }
+          const triggers = new Set(this.state.lowDiskPauseVolumeIds);
+          // A volume that caused the pause and now cannot be read may still be full: keep holding.
+          const heldBy = unknownVolumes.filter((v) => triggers.has(v.id));
+          // Otherwise an unknown reading is not evidence of recovery, so resume needs at least one
+          // known reading. It is not evidence of low space either, so an unreadable path that did
+          // not cause the pause must not hold it forever: every known reading must clear the floor.
+          const allAboveResume =
+            heldBy.length === 0 &&
+            knownVolumes.length > 0 &&
+            knownVolumes.every((v) => (v.availableBytes ?? 0) >= LOW_DISK_RESUME_BYTES);
           const findings: HeartbeatFinding[] = [];
 
           if (lowVolumes.length > 0) {
@@ -725,6 +756,7 @@ export class HeartbeatService {
             if (canAutoPause) {
               await this.ports.scheduler.pauseAll();
               this.state.lowDiskPausedByHeartbeat = true;
+              this.state.lowDiskPauseVolumeIds = lowVolumes.map((v) => v.id).slice(0, 256);
               emitLog(this.ports.log, {
                 event: "heartbeat.self_heal",
                 operationId,
@@ -781,7 +813,7 @@ export class HeartbeatService {
             sched.block === null
           ) {
             await this.ports.scheduler.resumeAll();
-            this.state.lowDiskPausedByHeartbeat = false;
+            this.endLowDiskPause();
             emitLog(this.ports.log, {
               event: "heartbeat.self_heal",
               operationId,
@@ -821,7 +853,7 @@ export class HeartbeatService {
 
           // Jobs Heartbeat paused are still paused: say why instead of calling headroom healthy.
           if (this.state.lowDiskPausedByHeartbeat && sched?.pausedAll) {
-            const reason = lowDiskHoldReason(knownVolumes, unknownVolumes);
+            const reason = lowDiskHoldReason(knownVolumes, unknownVolumes, heldBy);
             return {
               status: "warning",
               summary: `Scheduled Jobs stay paused. ${reason}`.slice(0, 300),
@@ -835,7 +867,7 @@ export class HeartbeatService {
                   howToFix:
                     knownVolumes.length === 0
                       ? "Check that Code60 can read the listed folders, or remove the Scheduled Jobs that point at them, so Heartbeat can measure free space and resume."
-                      : "Free disk space above 4 GiB on every readable volume, or resume Scheduled Jobs by hand.",
+                      : `Free disk space above ${LOW_DISK_RESUME_TEXT} on every listed volume and make sure Code60 can read it, or resume Scheduled Jobs by hand.`,
                   remediation: "user_action",
                   ...(unknownVolumes.length > 0 ? { count: unknownVolumes.length } : {}),
                   deepLink: { kind: "page", id: "health-check", label: "Open Health Check" },
