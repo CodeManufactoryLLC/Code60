@@ -1,10 +1,10 @@
 ---
 id: KB-REF-020
-title: "Capabilities: Campaigns and Projects"
+title: "Capabilities: Campaigns, Projects and Open with"
 domain: reference
 kind: reference
 status: active
-summary: Campaigns with their Work Owner, tasks and files, and the Projects page.
+summary: Campaigns with their Work Owner, tasks and files, the Projects page, and opening file tree items in installed apps.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -13,10 +13,11 @@ tags:
   - capabilities
   - campaigns
   - projects
+  - open-with
   - reference
 ---
 
-# Capabilities: Campaigns and Projects
+# Capabilities: Campaigns, Projects and Open with
 
 Generated from `src/contracts/knowledge.ts`. Do not edit by hand; run `npm run generate:capabilities`.
 
@@ -47,5 +48,19 @@ Schema version: 1
 - Confirmation: Existing permissions apply.
 - Limits: Shows one project, the first known project until Project chooses another; the tab stays as the project changes. Pull requests lists open pull requests, then merged ones newest first. Issues lists open issues. Each title links to GitHub, and both are read only while shown. Chats lists the chats of open projects, and a row opens its chat. It changes nothing.
 - Pages: `projects`
+- Settings sections: none
+- Tools: none
+
+## Open and Open with
+
+- ID: `open-with`
+- Status: shipped
+- Purpose: Open a file or folder from a chat's File Explorer or a campaign's Workspace tab in a program installed on this computer. Right-click a row for Open (its default app) and Open with, which lists the apps the system says can open it, its default first and marked, and ends with Other… to choose any installed app. Ctrl or Command click selects several rows; a right-click on one of them applies to all, and Open with then lists only the apps every item shares. Double-click a file to open it in its default app.
+- Access: Chat → Files → Explorer → right-click a row; campaign → Workspace tab → right-click a row
+- Prerequisite: runtime
+- Agent access: human-only
+- Confirmation: Each item must be inside the tree's root (the chat's project folder or worktree, or the campaign's folder), checked without following links, and an app must be one the system lists for every item or one the person picked in the system's chooser. Each failure, a moved or deleted item or an app that could not open it, has its own error toast.
+- Limits: Open with is offered on macOS (LaunchServices) and Windows (the shell's file associations); Linux has Open only. Other… on Windows shows the system's Open With dialog for each file and is not offered for folders there. Symbolic links and other trees, such as the folder and database choosers, have no menu. Picked apps are not remembered and default apps are never changed. A failure leaves the tree as it is: nothing is retried or opened in another app.
+- Pages: none
 - Settings sections: none
 - Tools: none

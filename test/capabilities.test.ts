@@ -269,8 +269,12 @@ describe("browser capability catalog", () => {
       ),
     ).toBe(true);
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "files")?.purpose).toContain(
-      "Double-click or press Enter",
+      "double-click it to open it in its default app",
     );
+    expect(APPLICATION_CAPABILITIES.find((c) => c.id === "open-with")).toMatchObject({
+      agentAccess: "human-only",
+      purpose: expect.stringContaining("Other…"),
+    });
   });
   it("locates a chat's views in the switcher on its header row", () => {
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "files")).toMatchObject({
