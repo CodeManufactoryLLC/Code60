@@ -127,6 +127,13 @@ export class ScheduleHub implements ScheduleSignals {
     else this.waiting.push(work);
   }
 
+  /** Runs `work` once the scheduler is attached; false, running nothing, when it already is. */
+  afterAttach(work: () => void): boolean {
+    if (this.service) return false;
+    this.waiting.push(work);
+    return true;
+  }
+
   /** The scheduler could not start: schedule tools say why. */
   fail(reason: string): void {
     this.unavailable = reason;
@@ -288,6 +295,11 @@ export class ConversationSchedules {
       return;
     }
     this.onChange?.();
+  }
+
+  /** Runs `work` once the scheduler is attached; false, running nothing, when it already is. */
+  afterAttach(work: () => void): boolean {
+    return this.hub.afterAttach(work);
   }
 
   inbox(): Promise<ScheduleInbox> {

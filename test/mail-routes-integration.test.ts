@@ -242,7 +242,12 @@ describe("project chats and Work Owners through the mailbox (application host, f
     const post = (route: MailRouteId, text: string, key: string) =>
       postAutomatic(route, to, { text, key }, controller.mailbox);
     // Posted while the chat is busy, so they pile up and the routes' order and grouping decide.
-    post("schedule.run", golden("schedule.run", "chat").text, `schedule:${"a".repeat(64)}`);
+    // Its key names its schedule, so it goes though this host's scheduler never started (#1124).
+    post(
+      "schedule.run",
+      golden("schedule.run", "chat").text,
+      `schedule:${"a".repeat(16)}:0000abcd`,
+    );
     post("worker.updates", formatWorkerUpdate(update), "worker:worker-1:2:idle");
     post("worker.updates", formatWorkerUpdate(ended), "worker:worker-2:1:failed");
     post("review.feedback", golden("review.feedback", "chat").text, "feedback:review-1:batch-1");
