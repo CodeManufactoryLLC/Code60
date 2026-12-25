@@ -255,7 +255,12 @@ it("uses actual callback ownership and never starts OAuth from an unapproved or 
     expect(await call({ action: "status", ...capture() })).toMatchObject({ status: "cancelled" }),
   );
   if (target.scope !== "project") throw new Error();
+  // A stored project keeps its address while it is not loaded: its folder is all MCP needs.
   await host.unloadProject(target.projectId);
+  expect(await call({ action: "status", ...capture() })).toMatchObject({ status: "cancelled" });
+  // Forgotten, it is a stale owner.
+  await host.open(join(root, "project"));
+  await host.projectAction({ type: "remove", projectId: target.projectId });
   await expect(call({ action: "sign-out", ...capture(), requestId: randomUUID() })).rejects.toThrow(
     /conflict|closed|no longer/,
   );

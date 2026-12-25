@@ -120,6 +120,7 @@ import { ModelDefaults } from "./model-defaults.js";
 import { ownerDirectory } from "./owner-migration.js";
 import { HostPlugins, type PluginProjectIdentity } from "./plugins/index.js";
 import type { DesktopPreferences } from "./preferences.js";
+import { projectFolders } from "./project-folders.js";
 import { ProjectHost, projectActionConfirmation } from "./project-host.js";
 import { ProjectSessionStore } from "./project-session.js";
 import type { OpenProjectDatabase, ProjectDatabase } from "./projects.js";
@@ -575,18 +576,9 @@ export class ApplicationHost {
     private readonly dialogs: DesktopDialogs,
     private readonly storage: DesktopStorage,
   ) {
+    // Project MCP configuration needs only a folder, so every known project is listed, loaded or not.
     this.mcp = new McpManagement(code60Paths(env).mcpConfiguration, code60Paths(env).config, () =>
-      this.projectHost.all().flatMap((owner) =>
-        !owner.closed && owner.state.workspace
-          ? [
-              {
-                projectId: owner.id,
-                databaseEpoch: owner.epoch,
-                root: owner.state.workspace.dir,
-              },
-            ]
-          : [],
-      ),
+      projectFolders(this.projectHost, this.knownProjects),
     );
     this.terminals = new ApplicationTerminals(env as NodeJS.ProcessEnv);
     this.openRouterKeys = storage.providerCredentials
