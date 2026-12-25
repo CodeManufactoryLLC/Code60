@@ -31,6 +31,8 @@ export class MemoriesModel {
   private generation = 0;
   private query: MemoryBrowse = {};
   private previousCursors: (string | undefined)[] = [];
+  /** The query the shown page was read for; its cursor belongs to that query alone. */
+  private shownQuery: MemoryBrowse | undefined;
   constructor(private api: Api) {}
   snapshot = () => this.state;
   subscribe = (listener: () => void) => {
@@ -57,8 +59,12 @@ export class MemoriesModel {
     this.update({ pageNumber: 1 });
     this.refresh();
   }
+  /** The shown page was read for the query now asked for, so its cursor may be followed. */
+  private current(): boolean {
+    return JSON.stringify(this.shownQuery) === JSON.stringify(this.query);
+  }
   next() {
-    if (this.state.pending || !this.state.page.next) return;
+    if (this.state.pending || !this.state.page.next || !this.current()) return;
     this.previousCursors.push(this.query.cursor);
     this.query = { ...this.query, cursor: this.state.page.next };
     this.generation++;
@@ -85,18 +91,25 @@ export class MemoriesModel {
       do {
         this.dirty = false;
         const generation = this.generation;
+        const query = this.query;
         try {
           const [metadata, page] = await Promise.allSettled([
             this.api.memorySnapshot(),
-            this.api.browseMemories(this.query),
+            this.api.browseMemories(query),
           ]);
           if (metadata.status === "rejected" || page.status === "rejected")
             throw new Error("Could not read memories.");
-          if (this.active && generation === this.generation)
+          if (this.active && generation === this.generation) {
+            this.shownQuery = query;
             this.update({ metadata: metadata.value, page: page.value, loaded: true, error: "" });
+          }
         } catch {
           if (this.active && generation === this.generation)
-            this.update({ error: "Memories are unavailable. Retry Refresh memories." });
+            this.update({
+              error: "Memories are unavailable. Retry Refresh memories.",
+              // Rows read for another filter or page are not this one's: they go with the error.
+              ...(this.current() ? {} : { page: { records: [], next: null } }),
+            });
         }
       } while (this.active && this.dirty);
     } finally {

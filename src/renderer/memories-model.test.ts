@@ -146,4 +146,46 @@ describe("Memories table paging and lifetime", () => {
     await settled(model);
     expect(model.snapshot().error).toBe("");
   });
+  it("drops rows read under another filter when the new read fails, and never pages from them", async () => {
+    const { api, model } = fixture();
+    const shown: MemoryPage = {
+      records: [{ id: "m1" } as MemoryPage["records"][number]],
+      next: "c1",
+    };
+    api.browseMemories.mockResolvedValueOnce(shown);
+    model.activate(true);
+    await settled(model);
+    expect(model.snapshot().page).toBe(shown);
+    api.browseMemories.mockRejectedValueOnce(new Error("offline"));
+    model.configure({ type: "lesson" });
+    await settled(model);
+    expect(model.snapshot().error).toContain("Refresh memories");
+    expect(model.snapshot().page).toEqual({ records: [], next: null });
+    const calls = api.browseMemories.mock.calls.length;
+    model.next();
+    expect(api.browseMemories).toHaveBeenCalledTimes(calls);
+    expect(model.snapshot().pageNumber).toBe(1);
+    // A failed refresh of the same filter keeps its rows.
+    api.browseMemories.mockResolvedValueOnce(shown);
+    model.refresh();
+    await settled(model);
+    api.browseMemories.mockRejectedValueOnce(new Error("offline"));
+    model.refresh();
+    await settled(model);
+    expect(model.snapshot().page).toBe(shown);
+  });
+  it("does not follow a kept page's cursor once the filter has changed", async () => {
+    const { api, model } = fixture();
+    api.browseMemories.mockResolvedValueOnce(page("c1"));
+    model.activate(true);
+    await settled(model);
+    model.activate(false);
+    model.configure({ type: "lesson" });
+    expect(model.snapshot().page.next).toBe("c1");
+    model.next();
+    expect(model.snapshot().pageNumber).toBe(1);
+    model.activate(true);
+    await settled(model);
+    for (const [query] of api.browseMemories.mock.calls) expect(query.cursor).toBeUndefined();
+  });
 });
