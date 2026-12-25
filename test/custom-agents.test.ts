@@ -353,3 +353,19 @@ it("deletes only an archived assistant, stopping it first, and lists every assis
   await expect(readFile(join(root, "code60/custom-agents", a.id, "state.json"))).rejects.toThrow();
   await expect(host.remove(a.id)).rejects.toThrow("unavailable");
 });
+it("lets a campaign's delete take an assistant only while that campaign is archived", async () => {
+  const a = await define("A");
+  // Not its campaign: the archived guard still holds.
+  await expect(host.remove(a.id, { id: "other", archived: () => true })).rejects.toThrow(
+    "Archive this assistant before deleting it.",
+  );
+  await host.manage({ type: "archive", id: a.id, revision: 1 });
+  // The campaign was restored while its delete ran: even an archived assistant stays.
+  const archived = vi.fn(() => false);
+  await expect(host.remove(a.id, { id: "c1", archived })).rejects.toThrow(
+    "Its campaign was restored, so this assistant stays.",
+  );
+  expect(archived).toHaveBeenCalledOnce();
+  expect((await host.allSummaries()).map((agent) => agent.id)).toContain(a.id);
+  expect(await host.remove(a.id, { id: "c1", archived: () => true })).toEqual([]);
+});

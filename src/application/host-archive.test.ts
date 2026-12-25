@@ -412,7 +412,7 @@ describe("the three kinds' sources", () => {
       restore: vi.fn(async () => "chat-1"),
       reopenOwner: vi.fn(async () => "owner-1"),
       ofCampaign: vi.fn(async () => ["d1", "d2"]),
-      delete: vi.fn(async (_project: string, id: string) => [`chat ${id} left`]),
+      delete: vi.fn(async (_project: string, id: string, _scope?: unknown) => [`chat ${id} left`]),
     };
     const own = agent({ campaign: campaignId, archived: false, name: "Own" });
     const archived = agent({ name: "Retired" });
@@ -602,7 +602,7 @@ describe("the three kinds' sources", () => {
         },
       });
       await made.campaign.delete(campaignEntry(), 1);
-      const scope = made.chats.delete.mock.calls[0]?.[2] as unknown as { archived(): boolean };
+      const scope = made.chats.delete.mock.calls[0]?.[2] as { archived(): boolean };
       expect(scope.archived()).toBe(true);
       made.record.archived = false;
       expect(scope.archived()).toBe(false);
