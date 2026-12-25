@@ -285,7 +285,7 @@ it("keeps the reply summary of surviving turns after Undo reconnects Relay", asy
   const checkpointId = required(relay.snapshot().checkpoint).id;
   await relay.action({ type: "undo-request", id, checkpointId, replacesDraft: false });
   await relayIdle();
-  expect(relay.snapshot().replies).toEqual({ count: 1, lastTurn: 1 });
+  expect(relay.snapshot().replies).toEqual({ count: 1, lastTurn: 1, finishedTurn: 1 });
 });
 it("does not await a worker update queued behind the native Undo confirmation", async () => {
   let accept!: (value: boolean) => void;
@@ -2423,7 +2423,7 @@ it("releases a retired worker's reply excerpt, reported turn and reply summary o
   // The worker is still in the worker view, which now counts its replies from the event window.
   expect(state.workerReplies.has(runId)).toBe(false);
   const view = relay.workerSnapshot().runs.find((run) => run.record.id === runId);
-  expect(view?.replies).toEqual({ count: 1, lastTurn: 1 });
+  expect(view?.replies).toEqual({ count: 1, lastTurn: 1, finishedTurn: 1 });
 });
 it("rewinds the latest request after earlier tasks were released", async () => {
   relay = create(undefined, vi.fn(), async () => true);

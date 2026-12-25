@@ -432,6 +432,18 @@ export interface PromptTemplateState {
   fallbackSource: Exclude<PromptSource, "database">;
 }
 
+/**
+ * A conversation's replies in constant size: how many turns replied, the last turn with a reply,
+ * the last turn that ended with one and the last turn that failed. The last two are absent when
+ * there is none, and in snapshots from older backends.
+ */
+export interface ReplySummary {
+  count: number;
+  lastTurn: number;
+  finishedTurn?: number;
+  failedTurn?: number;
+}
+
 export interface DesktopRun extends ListedRun {
   /** The open project that holds this run; absent for Relay workers, which the app owns. */
   projectId?: string;
@@ -440,7 +452,7 @@ export interface DesktopRun extends ListedRun {
   queued?: QueuedMessage[];
   /** The queue waits for the user (after Stop or an app restart) instead of sending by itself. */
   queueHeld?: boolean;
-  replies?: { count: number; lastTurn: number };
+  replies?: ReplySummary;
   historyIncomplete?: boolean;
   /** Messages waiting for this worker; absent when none do. */
   mailbox?: import("./mailbox.js").MailboxSummary;
@@ -1038,7 +1050,7 @@ export interface OrchestrationChat {
   /** Constant-size change hint; review collections remain explicit bounded reads. */
   reviewRevision?: number;
   /** Constant-size unread summary, independent of transcript/detail subscriptions. */
-  replies?: { count: number; lastTurn: number };
+  replies?: ReplySummary;
   history?: {
     messages?: {
       id: string;

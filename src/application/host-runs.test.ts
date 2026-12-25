@@ -217,7 +217,7 @@ describe("releasing ended project runs", () => {
     ];
     for (const event of transcript) runs.publishEvent(event, { persisted: true });
     const shown = value.replies.get("a")?.snapshot();
-    expect(shown).toEqual({ count: 2, lastTurn: 2 });
+    expect(shown).toEqual({ count: 2, lastTurn: 2, finishedTurn: 2 });
     value.history = [record("a", "finished")];
 
     expect([...settleHistory(value)]).toEqual(["a"]);
@@ -245,7 +245,7 @@ describe("releasing ended project runs", () => {
     value.history = [record("a", "finished")];
     expect([...settleHistory(value)]).toEqual(["a"]);
     expect(value.replies.has("a")).toBe(false);
-    expect(value.history[0]?.replies).toEqual({ count: 1, lastTurn: 1 });
+    expect(value.history[0]?.replies).toEqual({ count: 1, lastTurn: 1, finishedTurn: 1 });
   });
 
   it("rebuilds a released run's events and reply count from its saved log on restore", () => {
