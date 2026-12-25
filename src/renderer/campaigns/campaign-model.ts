@@ -319,11 +319,11 @@ export function homeRows<T>(first: readonly T[], rest: readonly T[], all: boolea
   return { rows, hidden: first.length + rest.length - rows.length };
 }
 
-/** A task's bar on Home: steps done out of all steps, in numbers and in words. */
 /** Who owns the task, for the person; undefined when no agent has taken it. */
 export const taskOwnerText = ({ owner }: Pick<CampaignTaskFile, "owner">): string | undefined =>
   owner && taskOwnerLabel(owner);
 
+/** A task's bar on Home: steps done out of all steps, in numbers and in words. */
 export function taskBar(task: Pick<CampaignTaskFile, "steps" | "status">) {
   const { done, total } = taskProgress(task);
   const state =
