@@ -728,10 +728,11 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     ).trim();
     const steps = (done: number, total: number) =>
       Array.from({ length: total }, (_, at) => ({ text: `Step ${at + 1}`, done: at < done }));
-    // Two are owned: one by the Work Owner, one by a subagent it named.
+    // Two are owned: one by the Work Owner, one by an assistant. A subagent's claim would not
+    // do here: its run is not live, so Code60's first look at the database clears it (#1134).
     const owners = {
       columns: { kind: "work_owner" },
-      dates: { kind: "worker", id: "claude-dates-1", label: "Date writer" },
+      dates: { kind: "assistant", id: "date-writer", label: "Date writer" },
     } as Record<string, unknown>;
     for (const [id, title, done, total] of [
       ["columns", "Agree on the columns", 3, 4],
