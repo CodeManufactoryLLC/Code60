@@ -333,6 +333,62 @@ describe("renderer SSE reconnect recovery (#374)", () => {
     expect(subscribed[1]?.subscriptionId).not.toBe(subscribed[0]?.subscriptionId);
   });
 
+  it("keeps the Relay file tree's rows across a tab or panel switch", async () => {
+    const listing = {
+      path: "",
+      entries: [{ name: "a.ts", path: "a.ts", kind: "file" }],
+      error: null,
+      truncated: false,
+    };
+    const api = {
+      onDetails: () => () => {},
+      subscribeDetails: vi.fn(async () => {}),
+      readDetails: vi.fn(
+        async (req: DetailRequest): Promise<DetailFrame> =>
+          ({
+            subscriptionId: req.subscriptionId,
+            scope: req.scope,
+            revision: 1,
+            previousRevision: null,
+            closed: false,
+            payload: {
+              kind: "conversation",
+              chat: relayChat,
+              files: {
+                context: {
+                  subscriptionId: req.subscriptionId,
+                  sequence: 1,
+                  active: true,
+                  directories: [""],
+                  preview: null,
+                },
+                directories: [listing],
+                preview: null,
+              },
+            },
+          }) as unknown as DetailFrame,
+      ),
+      unsubscribeDetails: vi.fn(async () => {}),
+      setRelayFileContext: vi.fn(async () => {}),
+      readFile: vi.fn(),
+    } as unknown as ApplicationClient;
+    const render = (active: boolean) =>
+      renderHook(() =>
+        useRelayFiles(
+          api,
+          baseSnapshot as unknown as ShownSnapshot,
+          "workspace",
+          true,
+          active,
+          null,
+          vi.fn(),
+        ),
+      );
+    await vi.waitFor(() => expect(render(true).directories).toEqual([listing]));
+    expect(render(false).directories).toEqual([listing]);
+    expect(render(true).directories).toEqual([listing]);
+  });
+
   it("re-sends desktop visibility on reconnect after disconnect", async () => {
     const setVisibility = vi.fn(async () => {});
     const api = { setVisibility } as unknown as ApplicationClient;

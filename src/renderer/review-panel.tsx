@@ -49,6 +49,15 @@ export function attachDiffSelection(
   return { text: "Open the chat to attach this", tone: "error" };
 }
 
+/** The file a diff selection belongs to: the one on screen, and none while the next one loads. */
+export function shownDiffFile<File extends { key: string }>(
+  files: readonly File[],
+  shown: { fileKey: string } | undefined,
+  loading: boolean,
+): File | undefined {
+  return loading || !shown ? undefined : files.find((entry) => entry.key === shown.fileKey);
+}
+
 export function ReviewPanel({
   api,
   review,
@@ -114,6 +123,11 @@ export function ReviewPanel({
       : undefined,
   );
 
+  // A file switch keeps the diff editor mounted on the last file until the next one loads.
+  const shown =
+    content.content && file ? { fileKey: file.key, content: content.content } : content.previous;
+  const loadingNext = !content.content && !!content.previous;
+  const target = shownDiffFile(files, shown, loadingNext);
   return (
     <section className="review-panel" aria-label="Revision diff">
       {!revision && <p role="status">Revision unavailable.</p>}
@@ -168,20 +182,24 @@ export function ReviewPanel({
                 message={content.error}
                 action={{ label: "Retry file", onClick: content.retry }}
               />
-            ) : !content.content ? (
+            ) : !shown ? (
               <p role="status">Loading file…</p>
-            ) : content.content.file.limitation ? (
-              <p role="status">{content.content.file.limitation}</p>
+            ) : shown.content.file.limitation ? (
+              <p role="status">{shown.content.file.limitation}</p>
             ) : (
               <Suspense fallback={<p role="status">Loading diff editor…</p>}>
                 <MonacoDiff
-                  address={`${storageKey}:${file.key}`}
-                  path={content.content.file.path}
-                  original={content.content.original}
-                  modified={content.content.modified}
-                  onAddToChat={(selection) =>
-                    setAttachmentNotice(attachDiffSelection(review, revisionId, file, selection))
-                  }
+                  address={`${storageKey}:${shown.fileKey}`}
+                  path={shown.content.file.path}
+                  original={shown.content.original}
+                  modified={shown.content.modified}
+                  loading={loadingNext}
+                  onAddToChat={(selection) => {
+                    if (target)
+                      setAttachmentNotice(
+                        attachDiffSelection(review, revisionId, target, selection),
+                      );
+                  }}
                 />
               </Suspense>
             )}

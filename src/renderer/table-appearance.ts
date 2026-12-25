@@ -1,22 +1,52 @@
 import { useEffect, useMemo, useState } from "react";
 
+/** Root attributes that carry colors and typefaces. */
+const appearanceAttributes = ["data-theme", "data-color-scheme", "data-signals", "style"];
+// The window title bar writes its insets into the root style on every resize; they hold no colors.
+const layoutProperty = /^--titlebar-/;
+
+/** What the root element says about colors and typefaces, without its layout-only properties. */
+export function appearanceSignature(root: Pick<Element, "getAttribute">): string {
+  return appearanceAttributes
+    .map((name) =>
+      name === "style"
+        ? (root.getAttribute(name) ?? "")
+            .split(";")
+            .map((declaration) => declaration.trim())
+            .filter((declaration) => declaration && !layoutProperty.test(declaration))
+            .join(";")
+        : (root.getAttribute(name) ?? ""),
+    )
+    .join("\n");
+}
+
+/** Calls `changed` when the root's colors or typefaces may have changed, and on nothing else. */
+export function observeAppearance(root: Element, changed: () => void): () => void {
+  let last = appearanceSignature(root);
+  const observer = new MutationObserver(() => {
+    const next = appearanceSignature(root);
+    if (next === last) return;
+    last = next;
+    changed();
+  });
+  observer.observe(root, { attributeFilter: appearanceAttributes });
+  return () => observer.disconnect();
+}
+
 /** Monaco requires concrete color values rather than CSS token references. */
 export function useCssColors(): (name: string) => string {
   const [version, setVersion] = useState(0);
   useEffect(() => {
     const bump = () => setVersion((value) => value + 1);
-    const observer = new MutationObserver(bump);
     // The typeface is a style property on the root element and may finish loading later.
-    observer.observe(document.documentElement, {
-      attributeFilter: ["data-theme", "data-color-scheme", "data-signals", "style"],
-    });
+    const stop = observeAppearance(document.documentElement, bump);
     const media = matchMedia("(prefers-color-scheme: dark)");
     media.addEventListener("change", bump);
     const forced = matchMedia("(forced-colors: active)");
     forced.addEventListener("change", bump);
     document.fonts.addEventListener("loadingdone", bump);
     return () => {
-      observer.disconnect();
+      stop();
       media.removeEventListener("change", bump);
       forced.removeEventListener("change", bump);
       document.fonts.removeEventListener("loadingdone", bump);

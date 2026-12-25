@@ -148,3 +148,22 @@ it("rejects the original A reply after navigation A → B → A with the same re
   expect(firstA.snapshot().size).toBe(0);
   expect(secondA.snapshot().get("a")).toMatchObject({ detail: { record: { text: "saved" } } });
 });
+
+it("holds memory-change reloads while hidden and reloads once when shown again", async () => {
+  const api = { memoryDetail: vi.fn(async ({ id }: { id: string }) => detail(id)) };
+  const model = new RecallRecords(api);
+  model.load(["a"]);
+  await vi.waitFor(() => expect(api.memoryDetail).toHaveBeenCalledTimes(1));
+  model.setHidden(true, ["a"]);
+  model.changed(["a"]);
+  model.changed(["a"]);
+  expect(api.memoryDetail).toHaveBeenCalledTimes(1);
+  expect(model.snapshot().has("a")).toBe(true);
+  model.setHidden(false, ["a"]);
+  await vi.waitFor(() => expect(api.memoryDetail).toHaveBeenCalledTimes(2));
+  model.setHidden(true, ["a"]);
+  model.setHidden(false, ["a"]);
+  model.changed(["a"]);
+  await vi.waitFor(() => expect(api.memoryDetail).toHaveBeenCalledTimes(3));
+  model.stop();
+});

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { FilePreview } from "../bridge/index.js";
+import type { FileDirectory, FilePreview } from "../bridge/index.js";
 import { ScopeLifetime } from "./scope-lifetime.js";
 
 /** Previews kept per Explorer; the least recently loaded is dropped first. */
@@ -17,6 +17,7 @@ export class FileBrowserState extends ScopeLifetime {
   private listeners = new Set<() => void>();
   // Insertion order is recency order: a preview that loads again moves to the end.
   private previews = new Map<string, FilePreview>();
+  private directories: FileDirectory[] | undefined;
   snapshot = () => this.state;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -44,9 +45,17 @@ export class FileBrowserState extends ScopeLifetime {
   keptPreview(path: string): FilePreview | undefined {
     return this.previews.get(path);
   }
+  /** Remembers the folders last listed, to show again while a new view of them is on its way. */
+  keepDirectories(directories: FileDirectory[]) {
+    if (this.capture()()) this.directories = directories;
+  }
+  keptDirectories(): FileDirectory[] | undefined {
+    return this.directories;
+  }
   override dispose() {
     super.dispose();
     this.previews.clear();
+    this.directories = undefined;
   }
   setError = (error: string) => this.update({ error });
   setExpanded = (change: string[] | ((previous: string[]) => string[])) => {
