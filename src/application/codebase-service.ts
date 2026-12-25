@@ -396,9 +396,7 @@ export class CodebaseIndexService {
     if (interval > 0) {
       this.refreshTimer = setInterval(() => {
         if (this.closed) return;
-        for (const repoPath of this.tracked.values()) {
-          void this.ensureIndexed(repoPath).catch(() => {});
-        }
+        for (const [repoKey, repoPath] of this.tracked) void this.refreshTracked(repoKey, repoPath);
       }, interval);
       this.refreshTimer.unref();
     }
@@ -436,6 +434,21 @@ export class CodebaseIndexService {
     if (this.tracked.has(repoKey) || this.tracked.size < CODEBASE_LIMITS.maxRepositories) {
       this.tracked.set(repoKey, path);
     }
+  }
+
+  /**
+   * Refreshes one tracked folder, and stops tracking it once it is gone, is no longer a Git
+   * repository or now belongs to another one. A deleted repository would otherwise be retried
+   * on every refresh for the life of the process (#685).
+   */
+  private async refreshTracked(repoKey: string, path: string): Promise<void> {
+    const resolved = await this.resolveRepository(path).catch(() => undefined);
+    if (this.closed) return;
+    if (resolved?.repoKey !== repoKey && this.tracked.get(repoKey) === path) {
+      this.tracked.delete(repoKey);
+      this.lastFetchAt.delete(repoKey);
+    }
+    if (resolved) await this.ensureIndexed(resolved.topLevel).catch(() => {});
   }
 
   private async resolveRepository(cwd: string): Promise<{

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { deserialize, serialize } from "node:v8";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultDeps } from "../core/index.js";
 import type { RagEmbedder } from "../search/index.js";
 import {
@@ -270,6 +270,53 @@ describe("CodebaseIndexService", () => {
     },
     GIT_HEAVY_TEST_BUDGET_MS,
   );
+
+  it("stops refreshing a tracked repository once its folder is deleted (#685)", async () => {
+    const kept = await makeTempDir("code60-svc-kept-");
+    const deleted = await makeTempDir("code60-svc-deleted-");
+    const state = await makeTempDir("code60-svc-state-");
+    for (const repo of [kept, deleted]) {
+      await git(["init", "-b", "main"], repo);
+      await writeFile(join(repo, "alpha.ts"), "export function alpha() { return 1; }\n");
+      await git(["add", "alpha.ts"], repo);
+      await git(["commit", "-m", "v1"], repo);
+    }
+    const refreshMs = 60_000;
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const { embedder } = createFakeEmbedder();
+    const service = new CodebaseIndexService(state, state, defaultDeps().git, {
+      fetchCooldownMs: 0,
+      refreshIntervalMs: refreshMs,
+      worker: createInProcessWorker(join(state, "index.sqlite"), embedder),
+    });
+    try {
+      await service.ensureIndexed(kept);
+      await service.ensureIndexed(deleted);
+      const deletedTop = await realpath(deleted);
+      const keptTop = await realpath(kept);
+      const resolve = vi.spyOn(
+        service as unknown as { resolveRepository(cwd: string): Promise<unknown> },
+        "resolveRepository",
+      );
+      const settled = (path: string) =>
+        resolve.mock.calls.flatMap(([cwd], index) =>
+          cwd === path ? [resolve.mock.settledResults[index]?.type] : [],
+        );
+      await rm(deleted, { recursive: true, force: true });
+
+      vi.advanceTimersByTime(refreshMs);
+      await vi.waitFor(() => expect(settled(deletedTop)).toEqual(["rejected"]));
+      await vi.waitFor(() => expect(settled(keptTop)).toContain("fulfilled"));
+      const keptRefreshes = settled(keptTop).length;
+
+      vi.advanceTimersByTime(refreshMs);
+      await vi.waitFor(() => expect(settled(keptTop).length).toBeGreaterThan(keptRefreshes));
+      expect(settled(deletedTop)).toEqual(["rejected"]);
+    } finally {
+      await service.close();
+      vi.useRealTimers();
+    }
+  });
 
   it("drops chunks of files that become binary and falls back to the primary worktree once the indexed folder is gone", async () => {
     const repo = await makeTempDir("code60-svc-primary-");
