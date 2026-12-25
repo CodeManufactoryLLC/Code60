@@ -894,6 +894,9 @@ export class HostCampaigns {
         `No task of this campaign has subagent ${ref.id}. Assign a subagent started with campaignTask.`,
       );
     // A claim is cleared when its run ends, so a run that already ended could never let it go.
+    // This check and the write run in one synchronous callback, and a run's view shows its final
+    // status before the coordinator or Relay is given that status event (test/core-status-order).
+    // So a run seen live here still has its end on the way, and that end clears this claim.
     if (!this.#chats?.runLive?.(runId) && !this.#assistants?.runLive?.(record.id, runId))
       throw new Error(
         `Subagent ${ref.id} is not running, so it cannot own a task. Resume it first, or assign the task to an agent that runs.`,
