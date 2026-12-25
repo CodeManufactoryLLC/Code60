@@ -339,12 +339,15 @@ export class HostCampaigns {
     if (this.sweptEpoch !== epoch) {
       // The first look at a database runs after its chats, assistants and runs are back, so a
       // run that is not live now ended where its end could not be written: in a crash, say.
-      this.sweptEpoch = epoch;
-      await this.ports
-        .write(epoch, async () => this.endedWorkers("its run ended before Code60 started"))
-        .catch((error: unknown) =>
-          process.emitWarning(`Could not clear tasks' owners: ${diagnosticMessage(error)}`),
+      // A refused write is tried again at the next look.
+      try {
+        await this.ports.write(epoch, async () =>
+          this.endedWorkers("its run ended before Code60 started"),
         );
+        this.sweptEpoch = epoch;
+      } catch (error) {
+        process.emitWarning(`Could not clear tasks' owners: ${diagnosticMessage(error)}`);
+      }
     }
     const known = new Map(this.ports.knownProjects().map(({ id, path }) => [path, id]));
     for (const record of this.store().all()) {

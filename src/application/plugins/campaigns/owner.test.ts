@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { CampaignTask } from "../../../bridge/index.js";
 import { HostPlugins, migratePlugins, PLUGIN_MIGRATIONS, sqliteStore } from "../index.js";
 
@@ -331,6 +331,25 @@ describe("a campaign task's owner", () => {
     await restarted.campaigns.check(2);
     expect(await owner(other)).toBeUndefined();
     expect(restarted.campaigns.endedWorkers("its run ended")).toBe(0);
+  });
+
+  it("tries the first sweep again at the next look when its write is refused", async () => {
+    const { ports, scope, plugins, work, task, read, live } = await campaign();
+    await plugins.campaigns.linkAgent(scope, task, { id: "claude-1" });
+    await work({ action: "assign", id: task, owner: "worker:claude-1" });
+    live.delete("claude-1");
+    const write = vi
+      .fn<typeof ports.write>()
+      .mockRejectedValueOnce(new Error("The database instance changed."))
+      .mockImplementation((_epoch, operation) => operation());
+    const restarted = new HostPlugins({ ...ports, write });
+    const warned = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    onTestFinished(() => warned.mockRestore());
+    await restarted.campaigns.check(1);
+    expect(warned).toHaveBeenCalledWith(expect.stringContaining("Could not clear tasks' owners"));
+    expect((await read()).task.owner).toMatchObject({ kind: "worker", id: "claude-1" });
+    await restarted.campaigns.check(1);
+    expect((await read()).task.owner).toBeUndefined();
   });
 
   it("clears every claim when its campaign is archived", async () => {
