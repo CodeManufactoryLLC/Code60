@@ -190,7 +190,7 @@ describe("conversation coordination", () => {
     const session = coordinator.current;
     session.chat = { runs: () => [] } as unknown as Orchestrator;
     coordinator.register("worker", session, "/project", "codex");
-    const status = (value: "idle" | "interrupted" | "failed") =>
+    const status = (value: "idle" | "running" | "interrupted" | "failed") =>
       coordinator.trackWorker({ type: "status", runId: "worker", at: "2026-01-01", status: value });
     status("idle");
     expect(workerEnded).not.toHaveBeenCalled();
@@ -199,6 +199,25 @@ describe("conversation coordination", () => {
     status("failed");
     expect(workerEnded).toHaveBeenCalledTimes(1);
     expect(workerEnded).toHaveBeenCalledWith(session, "worker");
+    // An open review keeps the ended worker, so a resume gets the same entry back.
+    const kept = coordinator.workers.get("worker");
+    expect(kept).toBeDefined();
+    const resume = () => {
+      coordinator.reinstate("worker", { ...(kept as NonNullable<typeof kept>) });
+      coordinator.resumed("worker");
+    };
+    resume();
+    status("running");
+    status("failed");
+    expect(workerEnded).toHaveBeenCalledTimes(2);
+    // A resume whose run ends before any active status still releases what it owned.
+    resume();
+    status("interrupted");
+    expect(workerEnded).toHaveBeenCalledTimes(3);
+    // Any path that runs it again, with or without reinstate, counts as a new run.
+    status("running");
+    status("failed");
+    expect(workerEnded).toHaveBeenCalledTimes(4);
   });
 
   it("records the provider a new worker fell back to, and ignores a worker it does not know", () => {
