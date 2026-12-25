@@ -93,3 +93,25 @@ it("lists a worker's plan as one text entry, with each status and the omitted co
     { index: 0, at: "t", type: "plan", text: "" },
   ]);
 });
+
+it("keeps one reply in one entry when raw updates and a plan arrive between its chunks", () => {
+  const base = { runId: "r1", at: "t" };
+  const raw = (update: string) =>
+    ({ ...base, type: "acp", update, payload: "{}", size: 2 }) as const;
+  const entries = workerTranscript([
+    raw("agent_message_chunk"),
+    { ...base, type: "message", text: "first " },
+    raw("plan"),
+    {
+      ...base,
+      type: "plan",
+      entries: [{ content: "Write tests", priority: "medium", status: "in_progress" }],
+    },
+    raw("agent_message_chunk"),
+    { ...base, type: "message", text: "half" },
+  ]);
+  expect(entries.filter((entry) => entry.type === "message").map((entry) => entry.text)).toEqual([
+    "first half",
+  ]);
+  expect(entries.filter((entry) => entry.type === "plan")).toHaveLength(1);
+});
