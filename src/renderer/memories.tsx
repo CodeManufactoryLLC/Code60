@@ -127,6 +127,8 @@ export function MemoriesPage({
     if (!active) setDetail(undefined);
   }, [active]);
   const busyPaging = state.pending || busy;
+  // Before the first page arrives the table is not empty, only not read yet.
+  const reading = state.pending || (!state.loaded && !state.error);
   const turn = (step: () => void) => () => {
     close();
     setSelected(undefined);
@@ -190,6 +192,7 @@ export function MemoriesPage({
         tableId="memories"
         workspace="application-memory"
         rows={state.page.records}
+        loading={reading}
         columns={columns}
         display={display}
         initialSort="createdAt"
@@ -208,7 +211,7 @@ export function MemoriesPage({
           />
         }
       />
-      {!state.pending && !state.error && !state.page.records.length && (
+      {!reading && !state.error && !state.page.records.length && (
         <p className="table-empty" role="status">
           No memories in this view.
         </p>
@@ -217,7 +220,7 @@ export function MemoriesPage({
         label="Memory pages"
         page={state.pageNumber}
         summary={
-          state.pending ? (
+          reading ? (
             <span role="status">Loading…</span>
           ) : state.error ? undefined : (
             <span role="status">

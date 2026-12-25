@@ -37,7 +37,10 @@ it("uses an application-scoped shared table with bounded paging and labelled fil
   expect(html).toContain('aria-label="Memory type"');
   expect(html).toContain('aria-label="Memory status"');
   expect(html).not.toContain("apply to this page");
-  expect(html).toContain("No memories in this view.");
+  // Nothing has been read yet, so the page does not claim there are no memories.
+  expect(html).not.toContain("No memories in this view.");
+  expect(html).not.toContain("0 memories");
+  expect(forwarded.options.loading).toBe(true);
   expect(html).toContain("Previous page");
   expect(html).toContain("Next page");
   expect(forwarded.options.pageActions).toBeUndefined();

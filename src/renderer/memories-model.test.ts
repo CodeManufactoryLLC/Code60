@@ -40,9 +40,11 @@ describe("Memories table paging and lifetime", () => {
     const off = model.subscribe(changed);
     model.refresh();
     expect(api.browseMemories).not.toHaveBeenCalled();
+    expect(model.snapshot().loaded).toBe(false);
     model.activate(true);
     model.activate(true);
     await settled(model);
+    expect(model.snapshot().loaded).toBe(true);
     expect(model.snapshot().metadata).toBe(metadata);
     expect(api.browseMemories).toHaveBeenCalledTimes(1);
     model.refresh();
@@ -78,8 +80,11 @@ describe("Memories table paging and lifetime", () => {
     model.previous();
     await settled(model);
     expect(api.browseMemories).toHaveBeenLastCalledWith({ cursor: "cursor-one" });
+    const shown = model.snapshot().page;
     model.configure({ projectId: "project", type: "lesson", state: "disputed" });
-    expect(model.snapshot().page.records).toEqual([]);
+    // The page on show stays until the filtered one arrives.
+    expect(model.snapshot().page).toBe(shown);
+    expect(model.snapshot().pending).toBe(true);
     await settled(model);
     expect(model.snapshot().pageNumber).toBe(1);
     expect(api.browseMemories).toHaveBeenLastCalledWith({

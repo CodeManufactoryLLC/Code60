@@ -10,6 +10,8 @@ interface State {
   page: MemoryPage;
   metadata: MemorySnapshot | undefined;
   pending: boolean;
+  /** A page has been read; until then an empty page means not read yet, not no memories. */
+  loaded: boolean;
   error: string;
   pageNumber: number;
 }
@@ -18,6 +20,7 @@ export class MemoriesModel {
     page: { records: [], next: null },
     metadata: undefined,
     pending: false,
+    loaded: false,
     error: "",
     pageNumber: 1,
   };
@@ -51,7 +54,7 @@ export class MemoriesModel {
     this.query = { ...query, cursor: undefined };
     this.previousCursors = [];
     this.generation++;
-    this.update({ page: { records: [], next: null }, pageNumber: 1 });
+    this.update({ pageNumber: 1 });
     this.refresh();
   }
   next() {
@@ -59,14 +62,14 @@ export class MemoriesModel {
     this.previousCursors.push(this.query.cursor);
     this.query = { ...this.query, cursor: this.state.page.next };
     this.generation++;
-    this.update({ page: { records: [], next: null }, pageNumber: this.previousCursors.length + 1 });
+    this.update({ pageNumber: this.previousCursors.length + 1 });
     this.refresh();
   }
   previous() {
     if (this.state.pending || !this.previousCursors.length) return;
     this.query = { ...this.query, cursor: this.previousCursors.pop() };
     this.generation++;
-    this.update({ page: { records: [], next: null }, pageNumber: this.previousCursors.length + 1 });
+    this.update({ pageNumber: this.previousCursors.length + 1 });
     this.refresh();
   }
   refresh = () => {
@@ -90,7 +93,7 @@ export class MemoriesModel {
           if (metadata.status === "rejected" || page.status === "rejected")
             throw new Error("Could not read memories.");
           if (this.active && generation === this.generation)
-            this.update({ metadata: metadata.value, page: page.value, error: "" });
+            this.update({ metadata: metadata.value, page: page.value, loaded: true, error: "" });
         } catch {
           if (this.active && generation === this.generation)
             this.update({ error: "Memories are unavailable. Retry Refresh memories." });
