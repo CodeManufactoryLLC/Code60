@@ -4100,20 +4100,46 @@ describe("project database", () => {
 
   it("removes one project or the whole history, each after confirmation", async () => {
     const other = join(directory, "other");
+    const idle = join(directory, "idle");
     await fs.mkdir(other);
+    await fs.mkdir(idle);
     await openProject(directory);
-    await openProject(other);
+    const idleId = await openProject(idle);
+    const otherId = await openProject(other);
     const real = await fs.realpath(directory);
+    const otherPath = await fs.realpath(other);
+    const idlePath = await fs.realpath(idle);
+    const known = () => recentProjects(controller.snapshot()).map((project) => project.path);
+    const loaded = () => loadedProjects(controller.snapshot()).map((project) => project.id);
+    await controller.unloadProject(idleId);
+    expect(loaded()).not.toContain(idleId);
+
     // Forget from Commands asks first, as the New chat dialog does; declining deletes nothing.
+    confirm.mockClear();
     confirm.mockResolvedValueOnce(false);
-    expect(await controller.removeProject(await fs.realpath(other), currentEpoch())).toBe(false);
-    expect(confirm).toHaveBeenLastCalledWith(
-      ...projectActionConfirmation("remove", await fs.realpath(other)),
-    );
-    expect(recentProjects(controller.snapshot())).toHaveLength(2);
-    expect(await controller.removeProject(await fs.realpath(other), currentEpoch())).toBe(true);
-    expect(recentProjects(controller.snapshot()).map((project) => project.path)).toEqual([real]);
-    expect(shownDirectory()).toBe(await fs.realpath(other));
+    expect(await controller.removeProject(otherPath, currentEpoch())).toBe(false);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(confirm).toHaveBeenCalledWith(...projectActionConfirmation("remove", otherPath));
+    expect(known()).toHaveLength(3);
+    expect(loaded()).toContain(otherId);
+
+    // A loaded project takes the Forget path: one confirmation, its work stops, it unloads.
+    confirm.mockClear();
+    expect(await controller.removeProject(otherPath, currentEpoch())).toBe(true);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(known()).toEqual([idlePath, real]);
+    expect(loaded()).not.toContain(otherId);
+    expect(shownDirectory()).not.toBe(otherPath);
+
+    // An unloaded project has nothing running, so it is confirmed and removed from the history.
+    confirm.mockClear();
+    confirm.mockResolvedValueOnce(false);
+    expect(await controller.removeProject(idlePath, currentEpoch())).toBe(false);
+    expect(known()).toEqual([idlePath, real]);
+    expect(await controller.removeProject(idlePath, currentEpoch())).toBe(true);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(confirm).toHaveBeenLastCalledWith(...projectActionConfirmation("remove", idlePath));
+    expect(known()).toEqual([real]);
     await expect(controller.removeProject("/not/recorded", currentEpoch())).rejects.toThrow(
       /not in the database/,
     );
