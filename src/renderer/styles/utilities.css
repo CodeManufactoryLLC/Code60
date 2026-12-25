@@ -1,11 +1,19 @@
-/* Shared disabled treatment, including controls disabled by a parent fieldset. Keep this after
-   component background shorthands so primary buttons and composer fields lose their fill. */
-.app :is(button, input, select, textarea):is(:disabled, [aria-disabled="true"]):not(.icon-button),
-.app [aria-disabled="true"]:not(.icon-button) {
+/* Shared disabled treatment for legacy native form controls, including those disabled by a parent
+   fieldset. Keep this after component background shorthands so they lose their fill. It never
+   matches Carbon controls (they own their disabled look in the later carbon-app layer), other
+   aria-disabled elements such as links, tree rows and menu items, or text-style controls that
+   declare their own disabled state. It sets no border style: a control without a reserved border
+   width would otherwise grow the default 3px border and shift the layout (#1082). */
+.app
+  :is(button, input, select, textarea):is(:disabled, [aria-disabled="true"]):not(
+    .icon-button,
+    [class*="cds--"],
+    .search-scope,
+    .search-link
+  ) {
   background-color: var(--disabled-fill);
   background-image: none;
   color: var(--muted);
-  border-style: solid;
   border-color: var(--border);
   box-shadow: none;
   cursor: default;

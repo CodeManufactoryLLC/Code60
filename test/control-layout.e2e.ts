@@ -1,8 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdir } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { openChat, openSettings, openSettingsPage } from "./fixtures/browser-actions.js";
+import {
+  openChat,
+  openSettings,
+  openSettingsPage,
+  showExplorer,
+} from "./fixtures/browser-actions.js";
 import { browserApp, createDatabase, onboard, openProject } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 
@@ -227,6 +232,191 @@ test("Mission Control outlines each group across its tab strip and panel", async
       }
       await workbench.screenshot({ path: test.info().outputPath(`mission-${colorScheme}.png`) });
     }
+  } finally {
+    await fixture.close();
+  }
+});
+
+/** The rendered box and the disabled-state properties that #1082 saw change. */
+async function looks(targets: Locator) {
+  return targets.evaluateAll((elements) =>
+    elements.map((element) => {
+      const box = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return {
+        name: element.getAttribute("aria-label") || element.textContent?.trim() || element.id,
+        at: [box.x, box.y].map(Math.round).join(" "),
+        size: [box.width, box.height].map(Math.round).join(" "),
+        border: style.borderWidth,
+        opacity: style.opacity,
+        background: style.backgroundColor,
+      };
+    }),
+  );
+}
+
+// The rule utilities.css carried before #1082, injected into the same layer to show the checks
+// below catch it.
+const UNSCOPED_DISABLED_RULE = `@layer utilities {
+  .app :is(button, input, select, textarea):is(:disabled, [aria-disabled="true"]):not(.icon-button),
+  .app [aria-disabled="true"]:not(.icon-button) {
+    background-color: var(--disabled-fill);
+    background-image: none;
+    color: var(--muted);
+    border-style: solid;
+    border-color: var(--border);
+    box-shadow: none;
+    cursor: default;
+    opacity: 0.6;
+  }
+}`;
+
+test("disabling composer, chat link, tree row and search controls moves and dims nothing (#1082)", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const project = join(fixture.directory, "cedar");
+    await mkdir(project);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: project });
+    await writeFile(join(project, "README.md"), "# Cedar release\nReview the cedar checklist.\n");
+    execFileSync("git", ["add", "README.md"], { cwd: project });
+    commitFixture(project);
+    // The Files explorer lists a symbolic link as a disabled tree row.
+    await symlink("README.md", join(project, "outside"));
+    const { page, context } = await fixture.open();
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await expect(page.locator("#panel-chat")).toBeVisible();
+    const shot = async (locator: Locator, name: string, scheme: string) => {
+      await locator.screenshot({ path: test.info().outputPath(`gh1082-${name}-${scheme}.png`) });
+    };
+    const schemes = ["light", "dark"] as const;
+    const unscoped = async (run: () => Promise<void>) => {
+      // A constructed sheet joins the page's named layers without an inline style tag, which the
+      // page's content security policy refuses.
+      await page.evaluate((rule) => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(rule);
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      }, UNSCOPED_DISABLED_RULE);
+      try {
+        await run();
+      } finally {
+        await page.evaluate(() => {
+          document.adoptedStyleSheets = document.adoptedStyleSheets.slice(0, -1);
+        });
+      }
+    };
+
+    // Composer: Send's neighbours turn aria-disabled for the whole agent turn. Send widens into
+    // the turn's actions, so the row slides over; each control keeps its own box and look.
+    const surface = page.locator("#panel-chat .chat-surface:visible");
+    const triggers = surface.locator(".mode-trigger");
+    await expect(triggers.first()).toBeVisible();
+    const idle = await looks(triggers);
+    const disabledTriggers = surface.locator('.mode-trigger[aria-disabled="true"]');
+    const idleDisabled = await disabledTriggers.count();
+    const release = join(fixture.directory, "release-turn");
+    const url = "https://example.test/fixture";
+    await context.route(url, (route) => route.fulfill({ contentType: "text/html", body: "ok" }));
+    const message = surface.getByRole("textbox", { name: "Message", exact: true });
+    await message.fill(
+      JSON.stringify([{ message: `[Fixture destination](${url})` }, { waitForFile: release }]),
+    );
+    await message.press("Enter");
+    await expect.poll(() => disabledTriggers.count()).toBeGreaterThan(idleDisabled);
+    const unplaced = (list: Awaited<ReturnType<typeof looks>>) =>
+      list.map(({ at: _at, ...look }) => look);
+    expect(unplaced(await looks(triggers))).toEqual(unplaced(idle));
+
+    // Chat link: aria-disabled while its confirmation is open.
+    const link = surface.getByRole("link", { name: /Fixture destination: https/ });
+    await expect(link).toBeVisible();
+    const [closed] = await looks(link);
+    await link.click();
+    const dialog = page.getByRole("dialog", { name: "Open web link?", exact: true });
+    await expect(dialog).toBeVisible();
+    await expect(link).toHaveAttribute("aria-disabled", "true");
+    expect((await looks(link))[0]).toEqual(closed);
+    await unscoped(async () => {
+      expect((await looks(link))[0]?.size).not.toEqual(closed?.size);
+      const [dimmed] = await looks(disabledTriggers);
+      expect(dimmed?.opacity).toBe("0.6");
+    });
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    const composer = surface.locator(".chat-composer");
+    for (const colorScheme of schemes) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      await shot(composer, "composer-turn-after", colorScheme);
+      await unscoped(() => shot(composer, "composer-turn-before", colorScheme));
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+    await writeFile(release, "");
+    await expect(disabledTriggers).toHaveCount(idleDisabled);
+
+    await openProject(page, fixture.directory, "cedar");
+
+    // Tree row: a disabled Carbon TreeNode keeps an enabled row's height and gains no border.
+    await showExplorer(page);
+    const tree = page.locator("#panel-chat").getByRole("tree").first();
+    await expect(tree).toBeVisible();
+    const disabledRow = tree.getByRole("treeitem", { name: /^outside/ });
+    await expect(disabledRow).toHaveAttribute("aria-disabled", "true");
+    const enabledRow = tree.getByRole("treeitem", { name: /^README\.md/ });
+    const [off] = await looks(disabledRow);
+    const [on] = await looks(enabledRow);
+    expect(off?.border).toBe("0px");
+    expect(off?.opacity).toBe("1");
+    expect(off?.size).toBe(on?.size);
+    await unscoped(async () => {
+      expect((await looks(disabledRow))[0]?.border).not.toBe("0px");
+    });
+    for (const colorScheme of schemes) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      await shot(tree, "tree-row-after", colorScheme);
+      await unscoped(() => shot(tree, "tree-row-before", colorScheme));
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+
+    // Search: the result-type scopes are disabled while a search runs.
+    await page
+      .locator("#activity-bar")
+      .getByRole("button", { name: "Search", exact: true })
+      .click();
+    const panel = page.locator("#panel-search");
+    const scopes = panel.locator(".search-scope");
+    await expect(scopes.first()).toBeVisible();
+    await expect(scopes.first()).toBeEnabled();
+    const ready = await looks(scopes);
+    let answer: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route("**/api/operation", async (route) => {
+      if (route.request().postDataJSON().operation === "project-search") await held;
+      await route.continue();
+    });
+    const query = panel.getByRole("searchbox", { name: "Query", exact: true });
+    await query.fill("cedar");
+    await query.press("Enter");
+    await expect(scopes.first()).toBeDisabled();
+    expect(await looks(scopes)).toEqual(ready);
+    await unscoped(async () => {
+      expect((await looks(scopes))[0]?.opacity).toBe("0.6");
+    });
+    const header = panel.locator(".search-scopes").locator("..");
+    for (const colorScheme of schemes) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      await shot(header, "search-running-after", colorScheme);
+      await unscoped(() => shot(header, "search-running-before", colorScheme));
+    }
+    answer?.();
+    await expect(scopes.first()).toBeEnabled();
   } finally {
     await fixture.close();
   }
