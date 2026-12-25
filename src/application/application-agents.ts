@@ -375,13 +375,20 @@ export class ApplicationAgents {
       await this.load();
       const store = this.store;
       if (this.closing || !store) throw new Error("Custom assistants are unavailable");
-      const entry = store.list().find((agent) => agent.id === id);
-      if (!entry) throw new Error("Custom assistant is unavailable");
-      // A campaign's delete takes its assistants with it, archived or not.
-      if (campaign && !campaign.archived())
-        throw new Error("Its campaign was restored, so this assistant stays.");
-      if (!entry.archived && (campaign === undefined || entry.campaign !== campaign.id))
-        throw new Error("Archive this assistant before deleting it.");
+      /**
+       * Asked again after each await before anything goes: its campaign may be restored from its
+       * own header meanwhile, outside the archive's queue.
+       */
+      const deletable = () => {
+        const entry = store.list().find((agent) => agent.id === id);
+        if (!entry) throw new Error("Custom assistant is unavailable");
+        // A campaign's delete takes its assistants with it, archived or not.
+        if (campaign && !campaign.archived())
+          throw new Error("Its campaign was restored, so this assistant stays.");
+        if (!entry.archived && (campaign === undefined || entry.campaign !== campaign.id))
+          throw new Error("Archive this assistant before deleting it.");
+      };
+      deletable();
       const runtime = this.agents.get(id);
       if (runtime) {
         this.suspended.add(runtime);
@@ -391,10 +398,14 @@ export class ApplicationAgents {
           this.suspended.delete(runtime);
         }
         if (runtime === this.selected) this.selected = this.relay;
+        // A stopped runtime is opened again on demand, so it leaves the map whatever comes next.
         this.agents.delete(id);
+        this.notify();
       }
+      deletable();
       await this.scheduleHub?.endAll({ kind: "assistant", id });
       this.mailHooks?.closed?.(`assistant:${id}`);
+      deletable();
       const notRemoved = await store.remove(id, campaign?.id);
       this.saved.delete(id);
       this.notify();

@@ -186,6 +186,8 @@ export class HostArchive {
     request: { kind: ArchiveKind; id: string; projectId: string | null },
     operation: () => Promise<T>,
   ): Promise<T> {
+    // This find only picks the queue key; `operation` reads the item again inside its turn, as
+    // it may have changed while earlier ones of the same key ran.
     const { item } = await this.find(request);
     const campaign = item.kind === "campaign" ? item.id : item.campaign?.id;
     const key = campaign ? `campaign:${campaign}` : `${item.kind}:${item.id}`;
@@ -288,6 +290,17 @@ export interface ArchiveSourcePorts {
   knownProjects(): readonly { id: string; path: string }[];
   workers: WorkerCleanup;
   folderExists(path: string): Promise<boolean>;
+}
+
+/** What a campaign's delete stopped partway had already deleted for good, or "" for nothing. */
+export function deletedText(chats: number, assistants: readonly string[]): string {
+  const parts = [
+    ...(chats ? [chats === 1 ? "1 chat" : `${chats} chats`] : []),
+    ...(assistants.length
+      ? [`${assistants.length === 1 ? "the assistant" : "the assistants"} ${assistants.join(", ")}`]
+      : []),
+  ];
+  return parts.length ? `Already deleted for good: ${parts.join(" and ")}.` : "";
 }
 
 const iso = (ms: number | undefined) => (ms ? new Date(ms).toISOString() : null);
@@ -409,16 +422,28 @@ export function archiveSources(ports: ArchiveSourcePorts): ArchiveSource[] {
       };
       stillArchived();
       const notRemoved: string[] = [];
-      for (const chat of await ports.chats.ofCampaign(project, entry.id)) {
-        stillArchived();
-        notRemoved.push(...(await ports.chats.delete(project, chat, scope)));
-      }
-      for (const agent of await ports.assistants.allSummaries())
-        if (agent.campaign === entry.id) {
+      // What already went, so a delete stopped partway says so: it cannot be undone.
+      let chatsDeleted = 0;
+      const assistantsDeleted: string[] = [];
+      try {
+        for (const chat of await ports.chats.ofCampaign(project, entry.id)) {
           stillArchived();
-          notRemoved.push(...(await removeAssistant(agent.id, scope)));
+          notRemoved.push(...(await ports.chats.delete(project, chat, scope)));
+          chatsDeleted++;
         }
-      notRemoved.push(...(await ports.campaigns().remove(identity)));
+        for (const agent of await ports.assistants.allSummaries())
+          if (agent.campaign === entry.id) {
+            stillArchived();
+            notRemoved.push(...(await removeAssistant(agent.id, scope)));
+            assistantsDeleted.push(agent.name);
+          }
+        notRemoved.push(...(await ports.campaigns().remove(identity)));
+      } catch (cause) {
+        const gone = deletedText(chatsDeleted, assistantsDeleted);
+        if (!gone) throw cause;
+        const reason = cause instanceof Error ? cause.message : String(cause);
+        throw new Error(`${reason.replace(/\.?$/, ".")} ${gone}`);
+      }
       return notRemoved;
     },
   };
