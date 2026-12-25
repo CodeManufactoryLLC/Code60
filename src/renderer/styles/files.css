@@ -545,7 +545,7 @@ button.file-open-link {
   background: var(--accent-bg);
 }
 
-.review-files :where(button):hover {
+.review-files :where(button):hover:not([aria-current="true"]) {
   background: var(--hover-bg);
 }
 

@@ -59,9 +59,10 @@
       gap: space.$spacing-03;
     }
 
-    // The card hugs its few facts instead of stretching across the table's width.
+    // The card spans the bounded content width, so a run's times changing (Never, then a date)
+    // does not resize it.
     .heartbeat-timing-strip {
-      inline-size: fit-content;
+      inline-size: 100%;
       max-inline-size: min(100%, var(--page-content-max));
       margin: 0;
 
