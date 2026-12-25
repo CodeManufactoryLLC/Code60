@@ -1162,11 +1162,13 @@ export class ApplicationHost {
           folderExists,
         },
         confirmDelete: (detail) => this.dialogs.confirm("delete-archived", detail),
+        assertDatabase: (epoch) => this.assertDatabaseRequest(epoch),
       },
       archiveSources({
         connected: () => !!this.database,
         ...{ chats: archiveChats, assistants: this.relay, knownProjects: known },
         ...{ campaigns: () => this.plugins.campaigns, workers, folderExists },
+        assertDatabase: (epoch) => this.assertDatabaseRequest(epoch),
       }),
     );
     this.poller = new ScopedPoller(

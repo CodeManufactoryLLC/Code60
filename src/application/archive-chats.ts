@@ -42,6 +42,13 @@ export interface ArchiveChatPorts {
   changed(): void;
 }
 
+/** A campaign's delete taking its own children: allowed only while the campaign is archived. */
+export interface CampaignScope {
+  id: string;
+  /** Read at the moment a child is about to go; throws when the database changed. */
+  archived(): boolean;
+}
+
 const directoryOf = (session: ChatSession): string | undefined =>
   session.saved?.directoryId ??
   (session.chatDirectory ? basename(session.chatDirectory) : undefined);
@@ -268,12 +275,15 @@ export class ArchiveChats {
    * Deletes a chat for good: its saved record and folder (transcript and run data), the
    * worktrees and local `code60/` branches of the workers it dispatched, and those workers' run
    * records. Live workers are stopped first. `campaign` lets a campaign's delete take its own
-   * chats that are not archived. Returns what could not be removed.
+   * chats that are not archived, only while that campaign is still archived: it is asked at the
+   * moment the chat goes. Returns what could not be removed.
    */
-  async delete(project: string, directoryId: string, campaign?: string): Promise<string[]> {
+  async delete(project: string, directoryId: string, campaign?: CampaignScope): Promise<string[]> {
     const notRemoved: string[] = [];
     const deletable = (archived: boolean, chatCampaign: string | undefined) => {
-      if (!archived && (campaign === undefined || chatCampaign !== campaign))
+      if (campaign && !campaign.archived())
+        throw new Error("Its campaign was restored, so this chat stays.");
+      if (!archived && (campaign === undefined || chatCampaign !== campaign.id))
         throw new Error("Archive this chat before deleting it.");
     };
     const store = this.store(project);

@@ -195,8 +195,15 @@ export function applicationOperations(
     "github-projects": (request) => controller.githubPage.githubProjects(request),
     "custom-agent": (value) => controller.chats.customAgent(value),
     "archive-list": () => controller.archive.list(),
-    "archive-restore": (request) => controller.archive.restore(request),
-    "archive-delete": (request) => controller.archive.delete(request),
+    // Chats and campaigns live in the database: a stale epoch changes nothing.
+    "archive-restore": (request) => {
+      if (request.kind !== "assistant") controller.assertDatabaseRequest(request.databaseEpoch);
+      return controller.archive.restore(request);
+    },
+    "archive-delete": (request) => {
+      if (request.kind !== "assistant") controller.assertDatabaseRequest(request.databaseEpoch);
+      return controller.archive.delete(request);
+    },
 
     "logs-query": ({ project, ...query }) => {
       if (query.scope !== "current") return logs.query(query);

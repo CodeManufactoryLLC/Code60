@@ -12,7 +12,7 @@ import {
   parseArchiveDelete,
   parseArchiveRestore,
 } from "../bridge/index.js";
-import type { ArchiveChats } from "./archive-chats.js";
+import type { ArchiveChats, CampaignScope } from "./archive-chats.js";
 import type { WorkerCleanup } from "./archive-workers.js";
 import type { HostCampaigns } from "./plugins/index.js";
 
@@ -47,6 +47,22 @@ export interface HostArchivePorts {
    * delete without the person agreeing in the dialog it shows.
    */
   confirmDelete(detail: string): Promise<boolean>;
+  /** Throws unless `epoch` is the connected database's: chats and campaigns live in it. */
+  assertDatabase(epoch: number | undefined): void;
+}
+
+/** Runs operations of one key one at a time, in the order they came. */
+class KeyedQueue {
+  private readonly tails = new Map<string, Promise<unknown>>();
+  run<T>(key: string, operation: () => Promise<T>): Promise<T> {
+    const result = (this.tails.get(key) ?? Promise.resolve()).then(operation);
+    const tail = result.catch(() => {});
+    this.tails.set(key, tail);
+    void tail.then(() => {
+      if (this.tails.get(key) === tail) this.tails.delete(key);
+    });
+    return result;
+  }
 }
 
 /** Newest archived first; items archived before times were kept come last, by name. */
@@ -68,6 +84,8 @@ const missing = (name: string) =>
  */
 export class HostArchive {
   private readonly sources: ReadonlyMap<ArchiveKind, ArchiveSource>;
+  /** Restores and deletes of one campaign and its items, or of one other item, never interleave. */
+  private readonly queue = new KeyedQueue();
 
   constructor(
     private readonly ports: HostArchivePorts,
@@ -155,6 +173,25 @@ export class HostArchive {
     return { item, items };
   }
 
+  /**
+   * Checks the request's database epoch before anything changes. Chats and campaigns always live
+   * in the database; an assistant needs it only when its campaign is restored with it.
+   */
+  private checkEpoch(kind: ArchiveKind, epoch: number | undefined, campaign = false) {
+    if (kind !== "assistant" || campaign) this.ports.assertDatabase(epoch);
+  }
+
+  /** Finds the item, then runs `operation` in turn with anything else of its campaign. */
+  private async locked<T>(
+    request: { kind: ArchiveKind; id: string; projectId: string | null },
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    const { item } = await this.find(request);
+    const campaign = item.kind === "campaign" ? item.id : item.campaign?.id;
+    const key = campaign ? `campaign:${campaign}` : `${item.kind}:${item.id}`;
+    return this.queue.run(key, operation);
+  }
+
   private source(kind: ArchiveKind): ArchiveSource {
     const source = this.sources.get(kind);
     if (!source) throw new Error("This kind of item cannot be archived.");
@@ -168,6 +205,12 @@ export class HostArchive {
    */
   async restore(value: ArchiveRestoreRequest): Promise<ArchiveRestored> {
     const request = parseArchiveRestore(value);
+    this.checkEpoch(request.kind, request.databaseEpoch);
+    return this.locked(request, () => this.restoreNow(request));
+  }
+
+  private async restoreNow(request: ArchiveRestoreRequest): Promise<ArchiveRestored> {
+    // Found again in turn: a delete or restore before this one may have changed it.
     const { item, items } = await this.find(request);
     if (item.folderMissing) throw new Error(missing(item.name));
     let restored: ArchivedItem & { entry: ArchiveEntry } = item;
@@ -180,6 +223,7 @@ export class HostArchive {
       const { id } = item.campaign;
       const campaign = items.find((entry) => entry.kind === "campaign" && entry.id === id);
       if (!campaign) throw new Error("Its campaign is no longer in the archive.");
+      this.checkEpoch(item.kind, request.databaseEpoch, true);
       await this.source("campaign").restore(campaign.entry, request.databaseEpoch);
       restored = campaign;
     }
@@ -212,15 +256,20 @@ export class HostArchive {
    */
   async delete(value: ArchiveDeleteRequest): Promise<ArchiveDeleted> {
     const request = parseArchiveDelete(value);
+    this.checkEpoch(request.kind, request.databaseEpoch);
     const { item } = await this.find(request);
     if (!(await this.ports.confirmDelete(archiveDeleteText(item))))
       return { deleted: false, notRemoved: [] };
-    // Found again: what the person confirmed may have changed while the dialog was open.
-    const { item: current } = await this.find(request);
-    return {
-      deleted: true,
-      notRemoved: await this.source(current.kind).delete(current.entry, request.databaseEpoch),
-    };
+    return this.locked(request, async () => {
+      // Checked and found again in turn: the database or the item may have changed while the
+      // dialog was open, or a restore before this one took it out of the archive.
+      this.checkEpoch(request.kind, request.databaseEpoch);
+      const { item: current } = await this.find(request);
+      return {
+        deleted: true,
+        notRemoved: await this.source(current.kind).delete(current.entry, request.databaseEpoch),
+      };
+    });
   }
 }
 
@@ -232,8 +281,10 @@ export interface ArchiveSourcePorts {
   assistants: {
     allSummaries(): Promise<CustomAgentSummary[]>;
     manage(request: { type: "restore"; id: string; revision: number }): Promise<unknown>;
-    remove(id: string, campaign?: string): Promise<string[]>;
+    remove(id: string, campaign?: CampaignScope): Promise<string[]>;
   };
+  /** Throws unless `epoch` is the connected database's. */
+  assertDatabase(epoch: number | undefined): void;
   knownProjects(): readonly { id: string; path: string }[];
   workers: WorkerCleanup;
   folderExists(path: string): Promise<boolean>;
@@ -252,10 +303,16 @@ export function archiveSources(ports: ArchiveSourcePorts): ArchiveSource[] {
     if (entry.project === null) throw new Error("This item has no project.");
     return entry.project;
   };
-  const campaignIdentity = (entry: ArchiveEntry, epoch: number | undefined) => {
+  const databaseEpoch = (epoch: number | undefined) => {
     if (epoch === undefined) throw new Error("Connect to a database first.");
-    return { projectId: storedId(entry.project), databaseEpoch: epoch, id: entry.id };
+    ports.assertDatabase(epoch);
+    return epoch;
   };
+  const campaignIdentity = (entry: ArchiveEntry, epoch: number | undefined) => ({
+    projectId: storedId(entry.project),
+    databaseEpoch: databaseEpoch(epoch),
+    id: entry.id,
+  });
   /** The workers an assistant dispatched, in every known project whose folder is there. */
   const assistantWorkers = async (id: string) => {
     const notRemoved: string[] = [];
@@ -266,7 +323,7 @@ export function archiveSources(ports: ArchiveSourcePorts): ArchiveSource[] {
         );
     return notRemoved;
   };
-  const removeAssistant = async (id: string, campaign?: string) => [
+  const removeAssistant = async (id: string, campaign?: CampaignScope) => [
     ...(await ports.assistants.remove(id, campaign)),
     ...(await assistantWorkers(id)),
   ];
@@ -290,12 +347,16 @@ export function archiveSources(ports: ArchiveSourcePorts): ArchiveSource[] {
         problems,
       };
     },
-    restore: async (entry) => {
+    restore: async (entry, epoch) => {
+      databaseEpoch(epoch);
       const project = requireProject(entry);
       const id = await ports.chats.restore(project, entry.id);
       return { kind: "conversation", projectId: storedId(project), id };
     },
-    delete: (entry) => ports.chats.delete(requireProject(entry), entry.id),
+    delete: async (entry, epoch) => {
+      databaseEpoch(epoch);
+      return ports.chats.delete(requireProject(entry), entry.id);
+    },
   };
 
   const campaigns: ArchiveSource = {
@@ -326,16 +387,37 @@ export function archiveSources(ports: ArchiveSourcePorts): ArchiveSource[] {
       await ports.chats.reopenOwner(requireProject(entry), entry.id);
       return { kind: "campaign", projectId: identity.projectId, campaignId: entry.id };
     },
-    // Its chats and assistants belong to it, so they go first; the campaign's rows go last.
+    // Its chats and assistants belong to it, so they go first; the campaign's rows go last. Each
+    // child goes only while the database is the one asked about and the campaign is still
+    // archived: a reconnect or a restore stops the delete before it takes anything live.
     delete: async (entry, epoch) => {
       const identity = campaignIdentity(entry, epoch);
       const project = requireProject(entry);
+      const scope: CampaignScope = {
+        id: entry.id,
+        archived: () => {
+          ports.assertDatabase(epoch);
+          return ports
+            .campaigns()
+            .records()
+            .some((record) => record.id === entry.id && record.archived);
+        },
+      };
+      const stillArchived = () => {
+        if (!scope.archived())
+          throw new Error("This campaign was restored, so it and its chats and assistants stay.");
+      };
+      stillArchived();
       const notRemoved: string[] = [];
-      for (const chat of await ports.chats.ofCampaign(project, entry.id))
-        notRemoved.push(...(await ports.chats.delete(project, chat, entry.id)));
+      for (const chat of await ports.chats.ofCampaign(project, entry.id)) {
+        stillArchived();
+        notRemoved.push(...(await ports.chats.delete(project, chat, scope)));
+      }
       for (const agent of await ports.assistants.allSummaries())
-        if (agent.campaign === entry.id)
-          notRemoved.push(...(await removeAssistant(agent.id, entry.id)));
+        if (agent.campaign === entry.id) {
+          stillArchived();
+          notRemoved.push(...(await removeAssistant(agent.id, scope)));
+        }
       notRemoved.push(...(await ports.campaigns().remove(identity)));
       return notRemoved;
     },
