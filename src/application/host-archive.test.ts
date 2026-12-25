@@ -7,6 +7,7 @@ import {
   type ArchiveSource,
   type ArchiveSourcePorts,
   archiveSources,
+  deletedText,
   HostArchive,
   sortArchived,
 } from "./host-archive.js";
@@ -15,6 +16,11 @@ import type { HostCampaigns } from "./plugins/index.js";
 const shop = { id: randomUUID(), path: "/work/shop" };
 const web = { id: randomUUID(), path: "/work/web" };
 const campaignId = randomUUID();
+const STALE = "The database instance changed. Reopen this view before trying again.";
+/** The connected database's epoch is 1, as the controller's check would say. */
+const assertDatabase = (epoch: number | undefined) => {
+  if (epoch !== 1) throw new Error(STALE);
+};
 
 const entry = (over: Partial<ArchiveEntry>): ArchiveEntry => ({
   kind: "chat",
@@ -48,6 +54,7 @@ function archive(
   {
     missing = [] as string[],
     campaigns = [] as { id: string; title: string; archived: boolean }[],
+    epoch = { current: 1 },
   } = {},
 ) {
   const calls: string[] = [];
@@ -65,6 +72,9 @@ function archive(
       campaigns: () => campaigns,
       folderExists: async (path) => !missing.includes(path),
       confirmDelete,
+      assertDatabase: (value) => {
+        if (value !== epoch.current) throw new Error(STALE);
+      },
     },
     sources,
   );
@@ -181,7 +191,9 @@ it("deletes through the item's own kind, once the person confirmed, and returns 
   const chat = entry({ name: "Gone" });
   const { host, calls, sources, confirmDelete } = archive([chat]);
   sources[0]?.delete.mockResolvedValueOnce(["A worktree was left."]);
-  expect(await host.delete({ kind: "chat", id: chat.id, projectId: shop.id })).toEqual({
+  expect(
+    await host.delete({ kind: "chat", id: chat.id, projectId: shop.id, databaseEpoch: 1 }),
+  ).toEqual({
     deleted: true,
     notRemoved: ["A worktree was left."],
   });
@@ -190,21 +202,132 @@ it("deletes through the item's own kind, once the person confirmed, and returns 
     "Gone is deleted for good. Its transcript and its workers' worktrees are deleted too. This cannot be undone. Nothing on GitHub changes.",
   );
   expect(calls).toEqual([]);
-  expect(sources[0]?.delete).toHaveBeenCalledWith(
-    expect.objectContaining({ id: chat.id }),
-    undefined,
-  );
+  expect(sources[0]?.delete).toHaveBeenCalledWith(expect.objectContaining({ id: chat.id }), 1);
 });
 
 it("deletes nothing when the person cancels the backend's confirmation (REQ-012)", async () => {
   const chat = entry({ name: "Kept" });
   const { host, sources, confirmDelete } = archive([chat]);
   confirmDelete.mockResolvedValueOnce(false);
-  expect(await host.delete({ kind: "chat", id: chat.id, projectId: shop.id })).toEqual({
+  expect(
+    await host.delete({ kind: "chat", id: chat.id, projectId: shop.id, databaseEpoch: 1 }),
+  ).toEqual({
     deleted: false,
     notRemoved: [],
   });
   expect(sources[0]?.delete).not.toHaveBeenCalled();
+});
+
+describe("the database epoch and turns (#1112)", () => {
+  /** `null` leaves the epoch out, as a page without a database would. */
+  const request = (item: ArchiveEntry, databaseEpoch: number | null = 1) => ({
+    kind: item.kind,
+    id: item.id,
+    projectId: shop.id,
+    ...(databaseEpoch === null ? {} : { databaseEpoch }),
+  });
+
+  it("refuses a stale epoch before asking, for chats and campaigns", async () => {
+    const chat = entry({ name: "Chat" });
+    const campaign = entry({ kind: "campaign", id: campaignId, name: "Orders" });
+    const { host, sources, confirmDelete } = archive([chat, campaign]);
+    for (const item of [chat, campaign]) {
+      await expect(host.delete(request(item, 2))).rejects.toThrow(STALE);
+      await expect(host.delete(request(item, null))).rejects.toThrow(STALE);
+      await expect(host.restore({ ...request(item, 2), withCampaign: false })).rejects.toThrow(
+        STALE,
+      );
+    }
+    expect(confirmDelete).not.toHaveBeenCalled();
+    for (const made of sources) {
+      expect(made.delete).not.toHaveBeenCalled();
+      expect(made.restore).not.toHaveBeenCalled();
+    }
+  });
+
+  it("refuses a delete whose database changed while the dialog was open", async () => {
+    const campaign = entry({ kind: "campaign", id: campaignId, name: "Orders" });
+    const epoch = { current: 1 };
+    const { host, sources, confirmDelete } = archive([campaign], { epoch });
+    confirmDelete.mockImplementationOnce(async () => {
+      epoch.current = 2;
+      return true;
+    });
+    await expect(host.delete(request(campaign))).rejects.toThrow(STALE);
+    expect(sources[1]?.delete).not.toHaveBeenCalled();
+  });
+
+  it("still deletes an assistant with no database", async () => {
+    const helper = entry({ kind: "assistant", name: "Helper", project: null });
+    const { host, sources } = archive([helper]);
+    const deleted = await host.delete({ kind: "assistant", id: helper.id, projectId: null });
+    expect(deleted.deleted).toBe(true);
+    expect(sources[2]?.delete).toHaveBeenCalled();
+  });
+
+  it("checks the epoch when an assistant's campaign is restored with it", async () => {
+    const helper = entry({ kind: "assistant", name: "Helper", project: null, campaignId });
+    const campaign = entry({ kind: "campaign", id: campaignId, name: "Orders" });
+    const { host, calls } = archive([helper, campaign], {
+      campaigns: [{ id: campaignId, title: "Orders", archived: true }],
+    });
+    await expect(
+      host.restore({ kind: "assistant", id: helper.id, projectId: null, withCampaign: true }),
+    ).rejects.toThrow(STALE);
+    expect(calls).toEqual([]);
+  });
+
+  it("never lets a restore of the campaign or its chat run during its delete", async () => {
+    const campaign = entry({ kind: "campaign", id: campaignId, name: "Orders" });
+    const chat = entry({ name: "Work Owner", campaignId });
+    const campaigns = [{ id: campaignId, title: "Orders", archived: true }];
+    const { host, calls, sources } = archive([campaign, chat], { campaigns });
+    let finish: () => void = () => {};
+    sources[1]?.delete.mockImplementationOnce(async (item: ArchiveEntry) => {
+      calls.push(`delete started ${item.name}`);
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      calls.push(`delete finished ${item.name}`);
+      // The campaign and its chat are gone once its delete is done.
+      sources[1]?.list.mockResolvedValue({ entries: [], problems: [] });
+      sources[0]?.list.mockResolvedValue({ entries: [], problems: [] });
+      return [];
+    });
+    const deleting = host.delete(request(campaign));
+    await vi.waitFor(() => expect(calls).toEqual(["delete started Orders"]));
+    const restoring = host.restore({ ...request(campaign), withCampaign: false });
+    const restoringChat = host.restore({ ...request(chat), withCampaign: true });
+    // Both wait their turn behind the delete.
+    await expect(
+      Promise.race([restoring.then(() => "ran"), Promise.resolve("waiting")]),
+    ).resolves.toBe("waiting");
+    expect(calls).toEqual(["delete started Orders"]);
+    finish();
+    expect((await deleting).deleted).toBe(true);
+    await expect(restoring).rejects.toThrow("This item is no longer in the archive.");
+    await expect(restoringChat).rejects.toThrow("This item is no longer in the archive.");
+    expect(calls).toEqual(["delete started Orders", "delete finished Orders"]);
+  });
+
+  it("lets items of different campaigns go at once", async () => {
+    const one = entry({ name: "One" });
+    const two = entry({ name: "Two" });
+    const { host, calls, sources } = archive([one, two]);
+    let finish: () => void = () => {};
+    sources[0]?.delete.mockImplementationOnce(async () => {
+      calls.push("delete One started");
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      return [];
+    });
+    const first = host.delete(request(one));
+    await vi.waitFor(() => expect(calls).toEqual(["delete One started"]));
+    expect((await host.delete(request(two))).deleted).toBe(true);
+    finish();
+    expect((await first).deleted).toBe(true);
+  });
 });
 
 describe("restoring both when the item fails", () => {
@@ -246,10 +369,25 @@ describe("restoring both when the item fails", () => {
     const { host, sources, calls } = archive([chat]);
     sources[0]?.restore.mockRejectedValueOnce(new Error("broken"));
     await expect(
-      host.restore({ kind: "chat", id: chat.id, projectId: shop.id, withCampaign: false }),
+      host.restore({
+        kind: "chat",
+        id: chat.id,
+        projectId: shop.id,
+        databaseEpoch: 1,
+        withCampaign: false,
+      }),
     ).rejects.toThrow("broken");
     expect(calls).toEqual([]);
   });
+});
+
+it("says what a stopped campaign delete already took", () => {
+  expect(deletedText(0, [])).toBe("");
+  expect(deletedText(1, [])).toBe("Already deleted for good: 1 chat.");
+  expect(deletedText(3, ["A", "B"])).toBe(
+    "Already deleted for good: 3 chats and the assistants A, B.",
+  );
+  expect(deletedText(0, ["A"])).toBe("Already deleted for good: the assistant A.");
 });
 
 describe("the three kinds' sources", () => {
@@ -284,7 +422,7 @@ describe("the three kinds' sources", () => {
       restore: vi.fn(async () => "chat-1"),
       reopenOwner: vi.fn(async () => "owner-1"),
       ofCampaign: vi.fn(async () => ["d1", "d2"]),
-      delete: vi.fn(async (_project: string, id: string) => [`chat ${id} left`]),
+      delete: vi.fn(async (_project: string, id: string, _scope?: unknown) => [`chat ${id} left`]),
     };
     const own = agent({ campaign: campaignId, archived: false, name: "Own" });
     const archived = agent({ name: "Retired" });
@@ -302,6 +440,7 @@ describe("the three kinds' sources", () => {
       knownProjects: () => [shop],
       workers,
       folderExists: async () => true,
+      assertDatabase,
       ...over,
     };
     const [chat, campaign, assistant] = archiveSources(ports) as [
@@ -309,7 +448,10 @@ describe("the three kinds' sources", () => {
       ArchiveSource,
       ArchiveSource,
     ];
-    return { chat, campaign, assistant, campaigns, chats, assistants, workers, own, archived };
+    return {
+      ...{ chat, campaign, assistant, campaigns, chats, assistants, workers, own, archived },
+      record,
+    };
   }
 
   it("lists each kind with its archive time and campaign", async () => {
@@ -390,12 +532,13 @@ describe("the three kinds' sources", () => {
   it("deletes a campaign with its chats and its own assistants, then its rows", async () => {
     const { campaign, chats, assistants, campaigns, workers, own } = sources();
     const left = await campaign.delete(entry({ kind: "campaign", id: campaignId }), 1);
+    const scope = expect.objectContaining({ id: campaignId });
     expect(chats.delete.mock.calls).toEqual([
-      [shop.path, "d1", campaignId],
-      [shop.path, "d2", campaignId],
+      [shop.path, "d1", scope],
+      [shop.path, "d2", scope],
     ]);
     // Only the campaign's own assistant goes, and the workers it dispatched with it.
-    expect(assistants.remove.mock.calls).toEqual([[own.id, campaignId]]);
+    expect(assistants.remove.mock.calls).toEqual([[own.id, scope]]);
     expect(workers).toHaveBeenCalledWith(shop.path, expect.any(Function));
     const owned = (
       workers.mock.calls[0] as unknown as [string, (record: { ownerAddress?: string }) => boolean]
@@ -424,5 +567,102 @@ describe("the three kinds' sources", () => {
     await assistant.delete(entry({ kind: "assistant", id: archived.id, project: null }), undefined);
     expect(assistants.remove).toHaveBeenCalledWith(archived.id, undefined);
     expect(workers.mock.calls.map(([path]) => path)).toEqual([shop.path]);
+  });
+  describe("refusing a stale or restored campaign before any child goes (#1112)", () => {
+    const campaignEntry = () => entry({ kind: "campaign", id: campaignId });
+    const nothingDeleted = (made: ReturnType<typeof sources>) => {
+      expect(made.chats.delete).not.toHaveBeenCalled();
+      expect(made.assistants.remove).not.toHaveBeenCalled();
+      expect(made.workers).not.toHaveBeenCalled();
+      expect(made.campaigns.remove).not.toHaveBeenCalled();
+    };
+
+    it("refuses a stale database epoch", async () => {
+      const made = sources();
+      await expect(made.campaign.delete(campaignEntry(), 2)).rejects.toThrow(STALE);
+      nothingDeleted(made);
+    });
+
+    it("refuses a campaign that is no longer archived", async () => {
+      const made = sources();
+      made.record.archived = false;
+      await expect(made.campaign.delete(campaignEntry(), 1)).rejects.toThrow(
+        "This campaign was restored, so it and its chats and assistants stay.",
+      );
+      nothingDeleted(made);
+    });
+
+    it("stops when the campaign is restored partway, keeping the rest", async () => {
+      const made = sources();
+      made.chats.delete.mockImplementationOnce(async () => {
+        made.record.archived = false;
+        return [];
+      });
+      await expect(made.campaign.delete(campaignEntry(), 1)).rejects.toThrow(
+        "This campaign was restored, so it and its chats and assistants stay. Already deleted for good: 1 chat.",
+      );
+      expect(made.chats.delete).toHaveBeenCalledTimes(1);
+      expect(made.assistants.remove).not.toHaveBeenCalled();
+      expect(made.campaigns.remove).not.toHaveBeenCalled();
+    });
+
+    it("names the chats and assistants it took when a child refuses partway", async () => {
+      const made = sources();
+      const other = agent({ campaign: campaignId, archived: false, name: "Second" });
+      made.assistants.allSummaries.mockResolvedValue([made.own, other]);
+      made.assistants.remove.mockImplementation(async (id: string) => {
+        if (id === other.id) throw new Error("Its campaign was restored, so this assistant stays");
+        return [];
+      });
+      await expect(made.campaign.delete(campaignEntry(), 1)).rejects.toThrow(
+        "Its campaign was restored, so this assistant stays. Already deleted for good: 2 chats and the assistant Own.",
+      );
+      expect(made.campaigns.remove).not.toHaveBeenCalled();
+    });
+
+    it("passes a failure through as it was when nothing went yet", async () => {
+      const made = sources();
+      made.chats.delete.mockRejectedValueOnce(
+        new Error("Its campaign was restored, so this chat stays."),
+      );
+      await expect(made.campaign.delete(campaignEntry(), 1)).rejects.toThrow(
+        /^Its campaign was restored, so this chat stays\.$/,
+      );
+    });
+
+    it("hands its children a scope that turns false once restored, and throws when stale", async () => {
+      let current = 1;
+      const made = sources({
+        assertDatabase: (epoch) => {
+          if (epoch !== current) throw new Error(STALE);
+        },
+      });
+      await made.campaign.delete(campaignEntry(), 1);
+      const scope = made.chats.delete.mock.calls[0]?.[2] as { archived(): boolean };
+      expect(scope.archived()).toBe(true);
+      made.record.archived = false;
+      expect(scope.archived()).toBe(false);
+      current = 2;
+      expect(() => scope.archived()).toThrow(STALE);
+    });
+
+    it("refuses to restore or archive a campaign again with a stale epoch", async () => {
+      const made = sources();
+      await expect(made.campaign.restore(campaignEntry(), 2)).rejects.toThrow(STALE);
+      await expect(made.campaign.rearchive?.(campaignEntry(), 2)).rejects.toThrow(STALE);
+      expect(made.campaigns.archive).not.toHaveBeenCalled();
+    });
+  });
+
+  it("refuses to restore or delete a chat with a stale or missing epoch", async () => {
+    const { chat, chats } = sources();
+    await expect(chat.restore(entry({ id: "d1" }), 2)).rejects.toThrow(STALE);
+    await expect(chat.delete(entry({ id: "d1" }), 2)).rejects.toThrow(STALE);
+    await expect(chat.delete(entry({ id: "d1" }), undefined)).rejects.toThrow(
+      "Connect to a database first.",
+    );
+    expect(chats.restore).not.toHaveBeenCalled();
+    expect(chats.delete).not.toHaveBeenCalled();
+    expect(await chat.delete(entry({ id: "d1" }), 1)).toEqual(["chat d1 left"]);
   });
 });

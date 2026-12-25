@@ -371,20 +371,30 @@ export class ApplicationAgents {
   /**
    * Deletes an archived assistant for good: its catalog entry, its definition and its saved
    * conversation. Its runtime is stopped first. `campaign` lets that campaign's delete take its
-   * assistants that are not archived. Returns what could not be removed.
+   * assistants that are not archived, only while that campaign is still archived: it is asked
+   * at the moment the assistant goes. Returns what could not be removed.
    */
-  remove(id: string, campaign?: string): Promise<string[]> {
+  remove(id: string, campaign?: { id: string; archived(): boolean }): Promise<string[]> {
     if (this.providerTransition)
       return Promise.reject(new Error("Wait for the provider change to finish"));
     const result = this.tail.then(async () => {
       await this.load();
       const store = this.store;
       if (this.closing || !store) throw new Error("Custom assistants are unavailable");
-      const entry = store.list().find((agent) => agent.id === id);
-      if (!entry) throw new Error("Custom assistant is unavailable");
-      // A campaign's delete takes its assistants with it, archived or not.
-      if (!entry.archived && (campaign === undefined || entry.campaign !== campaign))
-        throw new Error("Archive this assistant before deleting it.");
+      /**
+       * Asked again after each await before anything goes: its campaign may be restored from its
+       * own header meanwhile, outside the archive's queue.
+       */
+      const deletable = () => {
+        const entry = store.list().find((agent) => agent.id === id);
+        if (!entry) throw new Error("Custom assistant is unavailable");
+        // A campaign's delete takes its assistants with it, archived or not.
+        if (campaign && !campaign.archived())
+          throw new Error("Its campaign was restored, so this assistant stays.");
+        if (!entry.archived && (campaign === undefined || entry.campaign !== campaign.id))
+          throw new Error("Archive this assistant before deleting it.");
+      };
+      deletable();
       const runtime = this.agents.get(id);
       if (runtime) {
         this.suspended.add(runtime);
@@ -394,11 +404,15 @@ export class ApplicationAgents {
           this.suspended.delete(runtime);
         }
         if (runtime === this.selected) this.selected = this.relay;
+        // A stopped runtime is opened again on demand, so it leaves the map whatever comes next.
         this.agents.delete(id);
+        this.notify();
       }
+      deletable();
       await this.scheduleHub?.endAll({ kind: "assistant", id });
       this.mailHooks?.closed?.(`assistant:${id}`);
-      const notRemoved = await store.remove(id, campaign);
+      deletable();
+      const notRemoved = await store.remove(id, campaign?.id);
       this.saved.delete(id);
       this.notify();
       return notRemoved;

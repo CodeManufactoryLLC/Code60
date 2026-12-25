@@ -42,6 +42,13 @@ export interface ArchiveChatPorts {
   changed(): void;
 }
 
+/** A campaign's delete taking its own children: allowed only while the campaign is archived. */
+export interface CampaignScope {
+  id: string;
+  /** Read at the moment a child is about to go; throws when the database changed. */
+  archived(): boolean;
+}
+
 const directoryOf = (session: ChatSession): string | undefined =>
   session.saved?.directoryId ??
   (session.chatDirectory ? basename(session.chatDirectory) : undefined);
@@ -268,20 +275,30 @@ export class ArchiveChats {
    * Deletes a chat for good: its saved record and folder (transcript and run data), the
    * worktrees and local `code60/` branches of the workers it dispatched, and those workers' run
    * records. Live workers are stopped first. `campaign` lets a campaign's delete take its own
-   * chats that are not archived. Returns what could not be removed.
+   * chats that are not archived, only while that campaign is still archived: it is asked at the
+   * moment the chat goes. Returns what could not be removed.
    */
-  async delete(project: string, directoryId: string, campaign?: string): Promise<string[]> {
+  async delete(project: string, directoryId: string, campaign?: CampaignScope): Promise<string[]> {
     const notRemoved: string[] = [];
     const deletable = (archived: boolean, chatCampaign: string | undefined) => {
-      if (!archived && (campaign === undefined || chatCampaign !== campaign))
+      if (campaign && !campaign.archived())
+        throw new Error("Its campaign was restored, so this chat stays.");
+      if (!archived && (campaign === undefined || chatCampaign !== campaign.id))
         throw new Error("Archive this chat before deleting it.");
     };
     const store = this.store(project);
-    /** Everything but the chat's record and folder, then those; their removal is returned. */
+    /**
+     * Everything but the chat's record and folder, then those; their removal is returned.
+     * `stillDeletable` asks again, right before the first removal and right before the record
+     * goes, whether the chat (or its campaign, for a campaign's delete) is still archived: a
+     * restore outside the archive's own queue may have come in during the awaits.
+     */
     const removeData = async (
       workers: ReturnType<typeof chatWorkers>,
       remove: (id: string) => Promise<string[]>,
+      stillDeletable: () => void,
     ) => {
+      stillDeletable();
       if (await this.ports.folderExists(project))
         notRemoved.push(...(await this.ports.workers(project, workers.owned)));
       else if (workers.listed.size)
@@ -299,6 +316,7 @@ export class ArchiveChats {
       });
       // Usage records stay: they are aggregate accounting history of what was spent, not the
       // chat's own data, and totals for past days must not change when a chat is deleted.
+      stillDeletable();
       notRemoved.push(...(await remove(directoryId)));
     };
     const owner = this.live(project);
@@ -308,8 +326,14 @@ export class ArchiveChats {
         const { chats } = await held.load();
         const saved = chats.find((chat) => chat.directoryId === directoryId);
         if (!saved) throw new Error(NOT_FOUND);
-        deletable(savedArchived(saved), saved.campaign?.id);
-        await removeData(chatWorkers(saved, listedByOthers(chats, directoryId)), held.remove);
+        // The store is held, so only its campaign can change while this runs.
+        const check = () => deletable(savedArchived(saved), saved.campaign?.id);
+        check();
+        await removeData(
+          chatWorkers(saved, listedByOthers(chats, directoryId)),
+          held.remove,
+          check,
+        );
       });
       this.ports.indexChanged(project);
       this.ports.changed();
@@ -341,7 +365,12 @@ export class ArchiveChats {
       return { session, workers, directory };
     });
     try {
-      await removeData(workers, (id) => store.remove(id));
+      // Outside the project's scope from here: the chat itself may be restored meanwhile too.
+      await removeData(
+        workers,
+        (id) => store.remove(id),
+        () => deletable(session.archived, session.campaign?.id),
+      );
     } finally {
       // The session goes only once its record is gone; else it stays, as the disk still has it.
       const gone = !(await store.holds(directoryId).catch(() => true));

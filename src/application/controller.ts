@@ -1154,19 +1154,17 @@ export class ApplicationHost {
       },
       changed: () => this.changed(),
     });
+    const assertDatabase = (epoch: number | undefined) => void this.assertDatabaseRequest(epoch);
     this.archive = new HostArchive(
       {
-        ...{
-          knownProjects: known,
-          campaigns: () => this.plugins.campaigns.records(),
-          folderExists,
-        },
+        ...{ knownProjects: known, campaigns: () => this.plugins.campaigns.records() },
+        ...{ folderExists, assertDatabase },
         confirmDelete: (detail) => this.dialogs.confirm("delete-archived", detail),
       },
       archiveSources({
         connected: () => !!this.database,
         ...{ chats: archiveChats, assistants: this.relay, knownProjects: known },
-        ...{ campaigns: () => this.plugins.campaigns, workers, folderExists },
+        ...{ campaigns: () => this.plugins.campaigns, workers, folderExists, assertDatabase },
       }),
     );
     this.poller = new ScopedPoller(

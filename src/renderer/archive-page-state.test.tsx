@@ -37,7 +37,7 @@ vi.mock("react", async (original) => ({
   },
 }));
 
-const { ArchivePage } = await import("./archive-page.js");
+const { ArchivePage, STALE_ARCHIVE } = await import("./archive-page.js");
 
 const chat: ArchivedItem = {
   kind: "chat",
@@ -51,14 +51,19 @@ const chat: ArchivedItem = {
 
 function page(api: Parameters<typeof ArchivePage>[0]["api"], active = true) {
   const notify = vi.fn();
+  const database = { epoch: 1 };
   const render = () => {
     hooks.index = 0;
     hooks.effects = [];
-    return ArchivePage({ api, active, databaseEpoch: 1, notify, onOpen: vi.fn() }) as ReactElement<
-      Record<string, (...args: unknown[]) => unknown> & Record<string, unknown>
-    >;
+    return ArchivePage({
+      api,
+      active,
+      databaseEpoch: database.epoch,
+      notify,
+      onOpen: vi.fn(),
+    }) as ReactElement<Record<string, (...args: unknown[]) => unknown> & Record<string, unknown>>;
   };
-  return { render, notify };
+  return { render, notify, database };
 }
 
 beforeEach(() => {
@@ -102,13 +107,18 @@ describe("the archive page's state", () => {
 
   it("says what failed to load, and what a failed restore said", async () => {
     const api = {
-      archiveList: vi.fn(async () => Promise.reject(new Error("Gone"))),
+      archiveList: vi
+        .fn()
+        .mockRejectedValueOnce(new Error("Gone"))
+        .mockResolvedValue({ items: [chat], problems: [] }),
       archiveRestore: vi.fn(async () => Promise.reject(new Error("The project folder is missing"))),
     };
     const { render, notify } = page(api);
     render();
     for (const effect of hooks.effects) effect();
     await vi.waitFor(() => expect(render().props.error).toBe("Gone."));
+    render().props.onRefresh?.();
+    await vi.waitFor(() => expect(render().props.error).toBe(""));
     render().props.onRestore?.(
       { ...chat, campaign: { id: "c1", name: "Orders export", archived: false } },
       false,
@@ -116,6 +126,33 @@ describe("the archive page's state", () => {
     await vi.waitFor(() =>
       expect(notify).toHaveBeenCalledWith("The project folder is missing.", "error"),
     );
+  });
+
+  it("acts on no list read from another database, and reads it again (#1112)", async () => {
+    const api = {
+      archiveList: vi.fn(async () => ({ items: [chat], problems: [] })),
+      archiveRestore: vi.fn(),
+      archiveDelete: vi.fn(),
+    };
+    const { render, notify, database } = page(api);
+    render();
+    for (const effect of hooks.effects) effect();
+    await vi.waitFor(() => expect(render().props.list).toEqual({ items: [chat], problems: [] }));
+    // The database is reconnected while the page shows the old list.
+    database.epoch = 2;
+    render().props.onRestore?.(chat, false);
+    expect(render().props.confirm).toBeUndefined();
+    expect(notify).toHaveBeenLastCalledWith(STALE_ARCHIVE, "error");
+    render().props.onDelete?.(chat);
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(2));
+    expect(notify).toHaveBeenLastCalledWith(STALE_ARCHIVE, "error");
+    expect(api.archiveRestore).not.toHaveBeenCalled();
+    expect(api.archiveDelete).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(api.archiveList).toHaveBeenCalledTimes(3));
+    // Read again under the new database, the same item can be restored.
+    await vi.waitFor(() => expect(render().props.busy).toBe(false));
+    render().props.onRestore?.(chat, false);
+    expect(render().props.confirm).toEqual({ type: "both", item: chat });
   });
 
   it("reads nothing while hidden or without an archive", () => {

@@ -143,6 +143,49 @@ describe("application operation handlers", () => {
   });
 });
 
+describe("archive-restore and archive-delete (#1112)", () => {
+  it("check the database epoch of a chat or campaign before the archive is reached", async () => {
+    const calls: string[] = [];
+    const controller = {
+      assertDatabaseRequest: (epoch: number | undefined) => {
+        calls.push(`assert ${epoch}`);
+        if (epoch !== 4) throw new Error("The database instance changed.");
+      },
+      archive: {
+        restore: async () => calls.push("restore"),
+        delete: async () => calls.push("delete"),
+      },
+    };
+    const all = applicationOperations(
+      ...([controller, {}, {}, {}, () => {}] as unknown as Parameters<
+        typeof applicationOperations
+      >),
+    );
+    const item = { kind: "campaign" as const, id: "c1", projectId: randomUUID() };
+    expect(() => all["archive-delete"]({ ...item, databaseEpoch: 3 }, context)).toThrow(
+      "The database instance changed.",
+    );
+    expect(() =>
+      all["archive-restore"]({ ...item, kind: "chat" as const, withCampaign: false }, context),
+    ).toThrow("The database instance changed.");
+    expect(calls).toEqual(["assert 3", "assert undefined"]);
+    await all["archive-delete"]({ ...item, databaseEpoch: 4 }, context);
+    await all["archive-restore"]({ ...item, databaseEpoch: 4, withCampaign: false }, context);
+    // An assistant needs no database; the archive checks one when its campaign comes too.
+    const assistant = { kind: "assistant" as const, id: "a1", projectId: null };
+    await all["archive-delete"](assistant, context);
+    await all["archive-restore"]({ ...assistant, withCampaign: false }, context);
+    expect(calls.slice(2)).toEqual([
+      "assert 4",
+      "delete",
+      "assert 4",
+      "restore",
+      "delete",
+      "restore",
+    ]);
+  });
+});
+
 describe("logs-query", () => {
   function logsHandlers(
     openProjects: { id: string; path: string }[],
