@@ -1,9 +1,11 @@
+import { createHash } from "node:crypto";
 import type { ScheduleSignals } from "../automation/index.js";
 import {
   type AutomationRequest,
   parseScheduleTool,
   renderScheduleChanged,
   renderScheduleRun,
+  SCHEDULE_ID_PATTERN,
   type ScheduleInbox,
   type ScheduleNotice,
   type ScheduleOwner,
@@ -11,6 +13,56 @@ import {
   type ScheduleTool,
   scheduleDraftFromTool,
 } from "../bridge/index.js";
+import type { MailRecord } from "./mailbox-store.js";
+
+/** The durable mailbox as the hub reaches it, to withdraw a run's message for a chat not open. */
+export interface ScheduleMail {
+  /** Every message the sender posted that is not settled yet; may throw while the mailbox is off. */
+  sent(from: "code60"): MailRecord[];
+  settle(id: string): unknown;
+}
+
+/** Whether a mailbox message is a `schedule.run` message Code60 posted for the runs of a chat. */
+export const isScheduleRunMail = (row: Pick<MailRecord, "from" | "key">): boolean =>
+  row.from === "code60" && !!row.key?.startsWith("schedule:");
+
+type KeyedRun = Pick<ScheduleInbox["runs"][number], "scheduleId" | "dueAt" | "merged">;
+
+const runsDigest = (runs: readonly KeyedRun[]) =>
+  createHash("sha256")
+    .update(runs.map((run) => `${run.scheduleId}@${run.dueAt}#${run.merged}`).join(","))
+    .digest("hex");
+
+/** What every schedule id starts with, before its 8 hex digits (`SCHEDULE_ID_PATTERN`). */
+const SCHEDULE_ID_PREFIX = "sched-";
+
+/** A key that names the schedules of its runs: `schedule:<digest>:<id>,<id>`, ids without `sched-`. */
+const SCHEDULE_MAIL_KEY = /^schedule:[0-9a-f]{16}:([0-9a-f]{8}(?:,[0-9a-f]{8})*)$/;
+
+/**
+ * The sender key of a `schedule.run` message: a digest of its runs with how many merged, so a
+ * later merge is new, and the schedules whose runs it carries, so a pause or end finds the message
+ * from its key alone, never its text, which holds the owner's own names and briefs. At most
+ * `SCHEDULE_LIMITS.perDelivery` (16) runs: 9 + 16 + 1 + 16 * 9 - 1 = 169 characters, within the
+ * 200 a sender key may have.
+ */
+export function scheduleMailKey(runs: readonly KeyedRun[]): string {
+  // Every id the scheduler gives has that form; any other is keyed as before, naming none.
+  if (!runs.length || !runs.every((run) => SCHEDULE_ID_PATTERN.test(run.scheduleId)))
+    return legacyScheduleMailKey(runs);
+  const ids = runs.map((run) => run.scheduleId.slice(SCHEDULE_ID_PREFIX.length)).join(",");
+  return `schedule:${runsDigest(runs).slice(0, 16)}:${ids}`;
+}
+
+/** The key an earlier Code60 gave the same runs, which names no schedules. */
+export const legacyScheduleMailKey = (runs: readonly KeyedRun[]): string =>
+  `schedule:${runsDigest(runs)}`;
+
+/** The schedules whose runs a `schedule.run` message carries, from its key; undefined for an older key. */
+export function scheduleMailRuns(key: string | undefined): string[] | undefined {
+  const ids = key?.match(SCHEDULE_MAIL_KEY)?.[1];
+  return ids?.split(",").map((id) => `${SCHEDULE_ID_PREFIX}${id}`);
+}
 
 /** The scheduler as the application reaches it; the gateway attaches it once it starts. */
 export interface ScheduleService {
@@ -30,6 +82,8 @@ export class ScheduleHub implements ScheduleSignals {
   private unavailable = "Schedules are unavailable until the Scheduling Service starts.";
   private readonly owners = new Map<string, ConversationSchedules>();
   private readonly waiting: (() => void)[] = [];
+  /** The durable mailbox, once the host has one. */
+  mail: ScheduleMail | undefined;
   /** Opens an owner that is not open, such as a Custom Assistant, when a run waits for it. */
   onWake: ((owner: ScheduleOwner) => void) | undefined;
   /** What a campaign's assistant watches that changed; undefined for any other owner. */
@@ -97,7 +151,39 @@ export class ScheduleHub implements ScheduleSignals {
 
   /** A schedule was paused or ended while its run waited: a message carrying it is withdrawn. */
   withdrawn(owner: ScheduleOwner, scheduleId: string): void {
-    this.owners.get(ownerKey(owner))?.onWithdraw?.(scheduleId);
+    const schedules = this.owners.get(ownerKey(owner));
+    schedules?.onWithdraw?.(scheduleId);
+    // The open chat knows only the message it posted in this launch. One posted before a restart,
+    // or for a chat whose project is not loaded, waits in the durable mailbox all the same.
+    if (owner.kind === "chat" && this.settleWaiting(scheduleId, schedules?.address?.()))
+      // The runs of other schedules that message also carried are posted again.
+      schedules?.onDue?.();
+  }
+
+  /**
+   * Settles every waiting `schedule.run` message whose key names the schedule. A schedule has one
+   * owner, so its id finds that chat's messages even while its project is not loaded; while it
+   * is open, only messages to its address. A message from an earlier Code60, whose key names no
+   * schedules, is left to the check before delivery. Returns whether any was settled.
+   */
+  private settleWaiting(scheduleId: string, address: string | undefined): boolean {
+    let settled = false;
+    try {
+      for (const row of this.mail?.sent("code60") ?? [])
+        if (
+          row.state === "waiting" &&
+          row.to.startsWith("chat:") &&
+          (address === undefined || row.to === address) &&
+          isScheduleRunMail(row) &&
+          scheduleMailRuns(row.key)?.includes(scheduleId)
+        ) {
+          this.mail?.settle(row.id);
+          settled = true;
+        }
+    } catch {
+      // The mailbox is off: nothing of it can be delivered, and delivery checks the runs again.
+    }
+    return settled;
   }
 
   /** The scheduler says an owner's schedules changed; `due` when a run waits for it. */
@@ -162,6 +248,8 @@ export class ConversationSchedules {
    * none.
    */
   onWithdraw: ((scheduleId: string) => void) | undefined;
+  /** The mailbox address of the open chat that owns these schedules, once it has one. */
+  address?: () => string | undefined;
   /** Called when the list changes, so the chat redraws. */
   onChange: (() => void) | undefined;
 

@@ -44,7 +44,7 @@ type Relay = Pick<
   ApplicationAgents,
   "summaries" | "snapshots" | "mailTarget" | "workerMail" | "attachMail"
 > &
-  Partial<Pick<ApplicationAgents, "mailSpent">>;
+  Partial<Pick<ApplicationAgents, "mailSpent" | "schedules">>;
 
 /** The project workers as their mailboxes reach them: their reply queues and the hooks slot. */
 type ProjectWorkers = Pick<HostRuns, "workerMessages" | "workerMail">;
@@ -86,6 +86,12 @@ export class HostMailbox {
       label: (sender) => this.label(sender),
       ...(options.now ? { now: options.now } : {}),
     });
+    // A paused or ended schedule's waiting run is withdrawn from here, chat open or not (#1113).
+    if (relay.schedules)
+      relay.schedules.mail = {
+        sent: (from) => this.sent(from),
+        settle: (id) => this.settle(id),
+      };
   }
 
   attachAlerts(alerts: MailboxAlerts): void {

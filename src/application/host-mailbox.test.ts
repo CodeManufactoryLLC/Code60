@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MailAddress } from "../bridge/index.js";
 import { code60Paths, privateDirectory } from "../platform/index.js";
 import type { AlertInput } from "./alerts.js";
+import { legacyScheduleMailKey, ScheduleHub, scheduleMailKey } from "./conversation-schedules.js";
 import { HostMailbox } from "./host-mailbox.js";
 import { MAILBOX_STORE_ALERT, mailAlertKey } from "./mailbox.js";
 import { MAIL_PERSON, type MailPost, openMailboxStore } from "./mailbox-store.js";
@@ -348,6 +349,55 @@ describe.skipIf(!sqliteAvailable())("host mailbox", () => {
       expect(mailbox.list(RELAY_WORKER).at(-1)).toMatchObject({ escalatedTo: "relay" });
       expect(mailbox.list(ASSISTANT).at(-1)).toMatchObject({ escalatedTo: MAIL_PERSON });
     });
+  });
+
+  it("settles a paused or ended schedule's waiting run for a chat, open or not (#1113)", () => {
+    const hub = new ScheduleHub();
+    const mailbox = new HostMailbox(env, projects, { ...relay, schedules: hub } as Arguments[2]);
+    hosts.push(mailbox);
+    const PAUSED = "sched-0000abcd";
+    // Before the mailbox starts, nothing can be read or settled, and nothing throws.
+    expect(() => hub.withdrawn({ kind: "chat", id: "chat-1" }, PAUSED)).not.toThrow();
+    mailbox.start();
+    const runs = (...ids: string[]) =>
+      ids.map((scheduleId) => ({ scheduleId, dueAt: "d", merged: 0 }));
+    const schedule = (to: MailAddress, key: string, text = "A schedule run came due.") =>
+      mailbox.post(post(to, { from: "code60", key, text }));
+    const paused = schedule(CHAT, scheduleMailKey(runs(PAUSED, "sched-1111abcd")));
+    const other = schedule(CHAT, scheduleMailKey(runs("sched-1111abcd")));
+    // Its text names the paused schedule, as an owner's own brief may: only the key counts.
+    const told = schedule(
+      CHAT,
+      scheduleMailKey(runs("sched-2222abcd")),
+      `- Schedule ${PAUSED} "Check" (once), due.\n  Each run: Check.`,
+    );
+    // An earlier Code60's key names no schedules: the check before delivery looks at it.
+    const legacy = schedule(CHAT, legacyScheduleMailKey(runs(PAUSED)));
+    const relayRun = schedule("relay", scheduleMailKey(runs(PAUSED)));
+    const notSchedule = schedule(OWNER, `feedback:${PAUSED}`);
+    const waiting = (to: MailAddress) => mailbox.list(to, ["waiting"]).map((row) => row.id);
+    // Relay and the assistants read their runs when their turn starts: only a chat's is settled.
+    hub.withdrawn({ kind: "relay" }, PAUSED);
+    expect(waiting(CHAT)).toHaveLength(4);
+    hub.withdrawn({ kind: "chat", id: "chat-1" }, PAUSED);
+    expect(waiting(CHAT)).toEqual([other.id, told.id, legacy.id]);
+    expect(mailbox.list(CHAT, ["settled"]).map((row) => row.id)).toEqual([paused.id]);
+    expect(waiting("relay")).toEqual([relayRun.id]);
+    expect(waiting(OWNER)).toEqual([notSchedule.id]);
+
+    // Open, the chat's own address only, and the other runs that message carried go again.
+    const open = hub.for({ kind: "chat", id: "chat-2" });
+    let address = OWNER;
+    open.address = () => address;
+    open.onDue = vi.fn();
+    const elsewhere = schedule(CHAT, scheduleMailKey(runs("sched-3333abcd")));
+    hub.withdrawn({ kind: "chat", id: "chat-2" }, "sched-3333abcd");
+    expect(waiting(CHAT)).toContain(elsewhere.id);
+    expect(open.onDue).not.toHaveBeenCalled();
+    address = CHAT;
+    hub.withdrawn({ kind: "chat", id: "chat-2" }, "sched-3333abcd");
+    expect(waiting(CHAT)).not.toContain(elsewhere.id);
+    expect(open.onDue).toHaveBeenCalledOnce();
   });
 
   it("raises one alert and refuses mail when the mailbox file cannot be opened", async () => {

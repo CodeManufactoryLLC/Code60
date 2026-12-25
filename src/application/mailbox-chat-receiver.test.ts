@@ -441,7 +441,7 @@ describe.skipIf(!sqliteAvailable())("project chats as mail receivers", () => {
     await vi.waitFor(() => expect(h.mailbox.get(mail.id)?.tries).toBe(1));
     expect(h.mailbox.tries(mail.id).at(-1)?.reason).toBe(PROJECT_NOT_OPEN);
     expect(h.log).toEqual([]);
-    expect(h.receivers.receiver(CHAT, { kind: "chat", runId: "run-chat" })).toEqual({
+    expect(await h.receivers.receiver(CHAT, { kind: "chat", runId: "run-chat" })).toEqual({
       unreachable: PROJECT_NOT_OPEN,
     });
   });

@@ -495,7 +495,7 @@ describe.skipIf(!sqliteAvailable())("project chat mail", () => {
     const delivery: ScheduleDelivery = {
       text: "A schedule run came due.",
       inbox: {
-        runs: [{ scheduleId: "s-1", dueAt: "2026-12-19T02:00:00.000Z" }] as never,
+        runs: [{ scheduleId: "sched-0000000a", dueAt: "2026-12-19T02:00:00.000Z" }] as never,
         notices: [],
         held: false,
       },
@@ -619,7 +619,7 @@ describe.skipIf(!sqliteAvailable())("project chat mail", () => {
         to: "chat:chat",
         kind: "request",
         trust: "act",
-        key: expect.stringMatching(/^schedule:[0-9a-f]{64}$/),
+        key: expect.stringMatching(/^schedule:[0-9a-f]{16}:0000000a$/),
         text: "A schedule run came due.",
       },
     ]);

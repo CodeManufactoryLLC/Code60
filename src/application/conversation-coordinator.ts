@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   type AgentHandle,
   type ChatImage,
@@ -21,7 +21,12 @@ import type { BrowserAutomation } from "./browser-automation.js";
 import type { ChatCheckpoints } from "./chat-checkpoints.js";
 import { ChatStateLog } from "./chat-state-store.js";
 import { ConversationReplies } from "./conversation-replies.js";
-import type { ConversationSchedules, ScheduleDelivery } from "./conversation-schedules.js";
+import {
+  type ConversationSchedules,
+  legacyScheduleMailKey,
+  type ScheduleDelivery,
+  scheduleMailKey,
+} from "./conversation-schedules.js";
 import { postAutomatic } from "./mail/post.js";
 import type { MailTurnEnd } from "./mailbox.js";
 import { chatMailAddresses } from "./mailbox-chat-receiver.js";
@@ -302,6 +307,11 @@ export class ConversationCoordinator {
     ConversationSchedules,
     { to: OwnerAddress; key: string; delivery: ScheduleDelivery }
   >();
+  /**
+   * The schedules the person paused or ended, with a run waiting, while the chat read its due
+   * runs: a delivery read across a pause or end of one of its runs is stale and is not posted.
+   */
+  private readonly withdrawnWhileReading = new WeakMap<ConversationSchedules, Set<string>>();
   /** Worker results the mailbox refused for now, posted again at the next pass. */
   private readonly unposted = new WeakMap<ChatSession, UnpostedWorker[]>();
   /** Notices workers that stop making progress in the middle of a turn. */
@@ -389,7 +399,12 @@ export class ConversationCoordinator {
     schedules.onChange = () => this.deps.changed();
     // A paused or ended schedule's run must not go: the message carrying it is withdrawn, and the
     // runs still due are posted again.
+    schedules.address = () => {
+      const owner = this.sessions.find((entry) => entry.schedules === schedules);
+      return owner && this.mailAddress(owner);
+    };
     schedules.onWithdraw = (scheduleId) => {
+      this.withdrawnWhileReading.get(schedules)?.add(scheduleId);
       const sent = this.scheduleMail.get(schedules);
       if (!sent?.delivery.inbox.runs.some((run) => run.scheduleId === scheduleId)) return;
       this.withdrawMail(schedules);
@@ -461,14 +476,6 @@ export class ConversationCoordinator {
     this.unposted.delete(session);
   }
 
-  /** The key of a schedule delivery: its runs with how many merged, so a later merge is new. */
-  private static scheduleKey(delivery: ScheduleDelivery): string {
-    const runs = delivery.inbox.runs
-      .map((run) => `${run.scheduleId}@${run.dueAt}#${run.merged}`)
-      .join(",");
-    return `schedule:${createHash("sha256").update(runs).digest("hex")}`;
-  }
-
   /**
    * Hands the runs of the chat's schedules that came due to its mailbox as one `schedule.run`
    * message. The scheduler keeps them until the mailbox has delivered that message (KB-ARCH-009),
@@ -498,14 +505,27 @@ export class ConversationCoordinator {
         } else this.scheduleMail.delete(schedules);
       }
       if (!this.schedulesDue(session)) return;
-      const delivery = await schedules.take();
+      const withdrawn = new Set<string>();
+      this.withdrawnWhileReading.set(schedules, withdrawn);
+      const delivery = await schedules.take().finally(() => {
+        this.withdrawnWhileReading.delete(schedules);
+      });
       if (!delivery) return;
-      const key = ConversationCoordinator.scheduleKey(delivery);
-      // Escalation is terminal for this occurrence, including across restarts.
+      // One of its runs was paused or ended while they were read: it is stale, so it is read again.
+      if (delivery.inbox.runs.some((run) => withdrawn.has(run.scheduleId))) {
+        this.scheduleUpdates();
+        return;
+      }
+      const key = scheduleMailKey(delivery.inbox.runs);
+      const legacy = legacyScheduleMailKey(delivery.inbox.runs);
+      // Escalation is terminal for this occurrence, including across restarts and under the key
+      // an earlier Code60 gave it.
       // A later merged occurrence has a different key and can still wake the owner.
       const prior = mail
         .list(to, ["delivered", "escalated"])
-        .findLast((entry) => entry.from === "code60" && entry.key === key);
+        .findLast(
+          (entry) => entry.from === "code60" && (entry.key === key || entry.key === legacy),
+        );
       if (prior?.state === "escalated") return;
       if (prior?.state === "delivered") {
         // Delivered before a restart, and the scheduler had not heard yet.
