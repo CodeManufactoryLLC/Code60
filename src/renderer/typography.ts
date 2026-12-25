@@ -32,6 +32,25 @@ export function letterSpacing(typeface: Typeface): string {
   );
   return entry?.letterSpacing ?? "normal";
 }
+/** The bundled faces the first screen sets: body text, and the wordmark and buttons. */
+const startupFaces = ['400 1em "IBM Plex Sans"', '600 1em "IBM Plex Sans"'] as const;
+/** How long the first render waits for those faces before it goes ahead without them. */
+export const STARTUP_FONT_LIMIT_MS = 1000;
+
+/**
+ * Settles once the first screen's bundled faces have loaded (or failed), or after `limitMs`, so
+ * the first frame is set in them instead of reflowing from a fallback font.
+ */
+export function startupFontsLoaded(
+  fonts: Pick<FontFaceSet, "load">,
+  limitMs = STARTUP_FONT_LIMIT_MS,
+): Promise<void> {
+  return Promise.race([
+    Promise.allSettled(startupFaces.map((face) => fonts.load(face))),
+    new Promise((resolve) => setTimeout(resolve, limitMs)),
+  ]).then(() => undefined);
+}
+
 export const monospaceFont = "ui-monospace, SFMono-Regular, Menlo, monospace";
 /** Text that can be styled on its own, with independent built-in defaults. */
 export const textRoles = [

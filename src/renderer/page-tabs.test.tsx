@@ -147,22 +147,32 @@ describe("database connection navigation", () => {
     expect(header).toContain(`</svg>${value}</span>`);
   });
 
-  it("pauses hidden header reads, recovers after an error and stops on disposal", async () => {
+  it("pauses hidden header reads, keeps the last readings over an error and stops on disposal", async () => {
     vi.useFakeTimers();
     const page = Object.assign(new EventTarget(), { hidden: true });
     vi.stubGlobal("document", page);
     const sample = { workingAgents: 2, runningAgents: 4, diskUsedPercent: 71 };
     const readings: (HeaderMetrics | null)[] = [];
-    const read = vi.fn(async () => sample).mockRejectedValueOnce(new Error("Disconnected"));
+    const read = vi
+      .fn(async () => sample)
+      .mockRejectedValueOnce(new Error("Disconnected"))
+      .mockResolvedValueOnce(sample)
+      .mockRejectedValueOnce(new Error("Disconnected"));
     const stop = pollHeaderMetrics(read, (value) => readings.push(value));
     try {
       expect(read).not.toHaveBeenCalled();
       page.hidden = false;
       page.dispatchEvent(new Event("visibilitychange"));
       await vi.advanceTimersByTimeAsync(0);
-      expect(readings).toEqual([null]);
+      // A failed read publishes nothing, so the header keeps what it shows.
+      expect(readings).toEqual([]);
       await vi.advanceTimersToNextTimerAsync();
-      expect(readings).toEqual([null, sample]);
+      expect(readings).toEqual([sample]);
+      await vi.advanceTimersToNextTimerAsync();
+      expect(readings).toEqual([sample]);
+      expect(read).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersToNextTimerAsync();
+      expect(readings).toEqual([sample, sample]);
       page.hidden = true;
       page.dispatchEvent(new Event("visibilitychange"));
       expect(vi.getTimerCount()).toBe(0);
@@ -170,7 +180,7 @@ describe("database connection navigation", () => {
       page.hidden = false;
       page.dispatchEvent(new Event("visibilitychange"));
       await vi.advanceTimersByTimeAsync(0);
-      expect(readings).toEqual([null, sample]);
+      expect(readings).toEqual([sample, sample]);
     } finally {
       stop();
       vi.useRealTimers();
@@ -238,6 +248,13 @@ describe("database connection navigation", () => {
     expect(header.split("</header>")[0]).not.toContain("auto-approve");
     expect(header).toContain('<span class="wordmark">Code60</span>');
     expect(header).not.toContain("<kbd");
+  });
+
+  it("leaves the wordmark out of its first render under the desktop window controls", () => {
+    vi.stubGlobal("navigator", { windowControlsOverlay: { visible: true } });
+    const header = headerWithKeymap("mac").split("</header>")[0] ?? "";
+    expect(header).toContain("product-header--title-bar");
+    expect(header).not.toContain("wordmark");
   });
   it("shows each background service as a dot, and a glyph only once it is down", () => {
     for (const state of ["up", "degraded", "down", "idle", "unknown"] as const) {

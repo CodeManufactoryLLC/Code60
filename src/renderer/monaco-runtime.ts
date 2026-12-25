@@ -6,7 +6,7 @@ import "monaco-editor/editor/contrib/find/browser/findController.js";
 import "monaco-editor/features/codicon/register.js";
 import EditorWorker from "monaco-editor/editor/editor.worker.js?worker";
 import JsonWorker from "monaco-editor/language/json/json.worker.js?worker";
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { useCssColors } from "./table-appearance.js";
 
 // Vite emits a local worker: previews never depend on a CDN or language server.
@@ -17,7 +17,8 @@ self.MonacoEnvironment = {
 export { monaco };
 export function useMonacoTheme() {
   const color = useCssColors();
-  useEffect(() => {
+  // Before paint and before any editor is built, so Dark Mode never shows the light theme.
+  useLayoutEffect(() => {
     const dark = document.documentElement.dataset.colorScheme === "dark";
     const forced = matchMedia("(forced-colors: active)").matches;
     // Monaco requires hex colors; the shared CSS resolver returns concrete RGB values.

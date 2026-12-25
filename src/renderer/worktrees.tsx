@@ -50,6 +50,8 @@ export interface WorktreesView {
   plain: string[];
   /** The reported poll's last error, naming its project, when that project is in view. */
   error?: string;
+  /** The app's state has not arrived yet, so no project is known to be loaded or not. */
+  waiting?: true;
 }
 
 /**
@@ -88,6 +90,7 @@ export function worktreesView(state: WorktreeState | undefined, filter: string):
       ? inView.find((project) => project.id === poll.scope?.id)
       : undefined;
   return {
+    ...(state ? {} : { waiting: true as const }),
     projects,
     filter: shown,
     loaded: inView.length,
@@ -190,7 +193,7 @@ export function WorktreesPage({
         </p>
       )}
       {error && <ErrorNotice message={error} />}
-      {loaded === 0 && (
+      {loaded === 0 && !view.waiting && (
         <p className="configuration-empty muted">Open a project to view its worktrees.</p>
       )}
       {plain.length > 0 && (

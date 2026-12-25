@@ -1,8 +1,10 @@
 import { createRoot } from "react-dom/client";
 import { watchWorkingDiamonds } from "./agent-activity.js";
+import { applySavedAppearance } from "./app-preferences.js";
 import { BrowserApp } from "./browser-app.js";
 import { rendererTelemetry } from "./dev-telemetry.js";
 import { watchTitleBarArea } from "./title-bar-area.js";
+import { startupFontsLoaded } from "./typography.js";
 import "@fontsource/ibm-plex-sans/300.css";
 import "@fontsource/ibm-plex-sans/300-italic.css";
 import "@fontsource/ibm-plex-sans/400.css";
@@ -30,8 +32,22 @@ import "./carbon/campaigns.scss";
 import "./carbon/inbox.scss";
 import "./carbon/ask.scss";
 
-document.documentElement.classList.add("carbon-app");
-watchTitleBarArea(window, document.documentElement.style);
+// The first frame has the saved appearance, the window controls' insets and the bundled faces.
+const page = document.documentElement;
+page.classList.add("carbon-app");
+applySavedAppearance(localStorage, page, matchMedia("(prefers-color-scheme: dark)").matches);
+watchTitleBarArea(window, page.style);
 watchWorkingDiamonds(document);
+/** The wait for the startup fonts; none where the browser cannot load fonts, so it never hangs. */
+function startupFonts(): Promise<void> {
+  try {
+    return document.fonts ? startupFontsLoaded(document.fonts) : Promise.resolve();
+  } catch {
+    return Promise.resolve();
+  }
+}
 const root = document.getElementById("root");
-if (root) createRoot(root, rendererTelemetry.reactRootOptions()).render(<BrowserApp />);
+if (root)
+  void startupFonts().then(() =>
+    createRoot(root, rendererTelemetry.reactRootOptions()).render(<BrowserApp />),
+  );

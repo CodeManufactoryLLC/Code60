@@ -384,6 +384,8 @@ export function HeartbeatPage({
 
   const verdictLabel = (() => {
     if (isRunning) return "Running heartbeat";
+    // Before the first snapshot nothing is known yet, so the page does not claim it never ran.
+    if (!snapshot && !failure) return "Checking heartbeat…";
     if (!displayedRun) return "Not yet run";
     if (attentionItems.length > 0) {
       return `${attentionItems.length} item${attentionItems.length === 1 ? "" : "s"} need${attentionItems.length === 1 ? "s" : ""} attention`;
@@ -790,7 +792,7 @@ export function HeartbeatPage({
           </TabPanel>
 
           <TabPanel className="heartbeat-tab-panel">
-            {history.length === 0 ? (
+            {!snapshot ? null : history.length === 0 ? (
               <p className="heartbeat-empty-history">No completed heartbeats yet.</p>
             ) : (
               <TableContainer className="heartbeat-table-container">

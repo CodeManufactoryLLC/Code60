@@ -36,10 +36,14 @@ export function pollHeaderMetrics(
     clearTimeout(timer);
     if (document.hidden || pending) return;
     pending = true;
-    const sample = await read().catch(() => null);
+    // A failed read keeps the last readings on show; the next poll tries again.
+    const sample = await read().then(
+      (value) => ({ value }),
+      () => undefined,
+    );
     pending = false;
     if (!live || document.hidden) return;
-    setMetrics(sample);
+    if (sample) setMetrics(sample.value);
     timer = setTimeout(refresh, HEADER_REFRESH_MS);
   };
   document.addEventListener("visibilitychange", refresh);
@@ -109,15 +113,20 @@ interface WindowControlsOverlay extends EventTarget {
   readonly visible: boolean;
 }
 
+function windowControlsOverlay(): WindowControlsOverlay | undefined {
+  return (navigator as Navigator & { windowControlsOverlay?: WindowControlsOverlay })
+    .windowControlsOverlay;
+}
+
 /**
  * Whether the page runs under a window-controls overlay: the desktop app hides the system title
  * bar and draws only the window controls over the header, which then stands in for the title bar.
+ * Read at once, so the first frame never shows, then drops, the header's wordmark.
  */
 function useWindowControlsOverlay(): boolean {
-  const [visible, setVisible] = useState(false);
+  const [visible, setVisible] = useState(() => windowControlsOverlay()?.visible ?? false);
   useEffect(() => {
-    const overlay = (navigator as Navigator & { windowControlsOverlay?: WindowControlsOverlay })
-      .windowControlsOverlay;
+    const overlay = windowControlsOverlay();
     if (!overlay) return;
     const update = () => setVisible(overlay.visible);
     update();

@@ -32,7 +32,10 @@ describe("HeartbeatPage", () => {
     );
 
     expect(html).toContain('<span class="page-title-text">Maintenance</span>');
-    expect(html).toContain("Not yet run");
+    // Before the first snapshot the page is checking; it does not claim Heartbeat never ran.
+    expect(html).toContain("Checking heartbeat…");
+    expect(html).not.toContain("Not yet run");
+    expect(html).not.toContain("No completed heartbeats yet.");
     expect(html).toContain("Last run");
     expect(html).toContain("Next run");
     expect(html).not.toContain("Next scheduled");

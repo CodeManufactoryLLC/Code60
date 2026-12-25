@@ -24,12 +24,16 @@ export function useReviewFile(
   const key = reviewId
     ? `${project}:${projectId}:${databaseEpoch}:${conversationId}:${generation}:${targetId}:${reviewId}:${revisionId}:${fileKey}:${attempt}`
     : "";
-  const [result, setResult] = useState<{ key: string; content?: ReviewContent; error?: string }>();
+  const [result, setResult] = useState<{
+    key: string;
+    fileKey: string;
+    content?: ReviewContent;
+    error?: string;
+  }>();
   useEffect(() => {
     if (!reviewId || !revisionId || !fileKey) return;
     let current = true;
     const requestId = randomId();
-    setResult(undefined);
     const read =
       conversationId && generation !== undefined && targetId
         ? api
@@ -58,10 +62,10 @@ export function useReviewFile(
           });
     void read.then(
       (content) => {
-        if (current) setResult({ key, content });
+        if (current) setResult({ key, fileKey, content });
       },
       (cause: unknown) => {
-        if (current) setResult({ key, error: errorMessage(cause) });
+        if (current) setResult({ key, fileKey, error: errorMessage(cause) });
       },
     );
     return () => {
@@ -92,7 +96,16 @@ export function useReviewFile(
     fileKey,
     key,
   ]);
-  return { ...(result?.key === key ? result : {}), retry: () => retry((value) => value + 1) };
+  const loaded = result?.key === key ? result : undefined;
+  return {
+    ...(loaded?.content ? { content: loaded.content } : {}),
+    ...(loaded?.error !== undefined ? { error: loaded.error } : {}),
+    // The last file loaded, still shown while the next one loads so its editor stays mounted.
+    ...(!loaded && result?.content
+      ? { previous: { fileKey: result.fileKey, content: result.content } }
+      : {}),
+    retry: () => retry((value) => value + 1),
+  };
 }
 export function ReviewFilePreview({
   api,

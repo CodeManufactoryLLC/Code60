@@ -50,6 +50,8 @@ export class PreviewEditorHost<Element extends PreviewElement = HTMLElement> {
   private surface: { element: Element; editor: PreviewEditor } | undefined;
   private container: PreviewContainer<Element> | undefined;
   private shown: string | undefined;
+  // Where the shown document's scroll and selection go when another document replaces it.
+  private shownView: PreviewViewRef | undefined;
   // Insertion order is recency order: showing a document moves it to the end.
   private models = new Map<string, { model: PreviewModel; text: string }>();
 
@@ -76,9 +78,12 @@ export class PreviewEditorHost<Element extends PreviewElement = HTMLElement> {
     this.models.set(document.key, entry);
     const switched = this.shown !== document.key;
     if (switched) {
+      if (this.shownView && this.shown !== undefined)
+        this.shownView.current = editor.saveViewState();
       editor.setModel(entry.model);
       this.shown = document.key;
     }
+    this.shownView = view;
     if (entry.text !== document.text) {
       // New contents of the document already on screen keep its scroll and selection.
       const kept = switched ? null : editor.saveViewState();
@@ -99,9 +104,10 @@ export class PreviewEditorHost<Element extends PreviewElement = HTMLElement> {
   }
 
   /** Takes the editor out of `container`, keeping the editor and its models for the next show. */
-  release(container: PreviewContainer<Element>, view?: PreviewViewRef): void {
+  release(container: PreviewContainer<Element>, view = this.shownView): void {
     if (!this.surface || this.container !== container) return;
     if (view) view.current = this.surface.editor.saveViewState();
+    this.shownView = undefined;
     this.surface.element.remove();
     this.container = undefined;
   }
@@ -115,6 +121,7 @@ export class PreviewEditorHost<Element extends PreviewElement = HTMLElement> {
     this.surface = undefined;
     this.container = undefined;
     this.shown = undefined;
+    this.shownView = undefined;
   }
 }
 

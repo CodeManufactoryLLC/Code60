@@ -88,3 +88,20 @@ it("offers private app-wide diagnostics without a database and wires explicit re
   expect(queryLogs).toHaveBeenCalledOnce();
   expect(queryLogs).toHaveBeenCalledWith(expect.objectContaining({ limit: 100 }));
 });
+
+it("reads as loading, not empty, before the first page of logs arrives", () => {
+  const queryLogs = vi.fn(() => new Promise<LogPage>(() => {}));
+  renderToStaticMarkup(
+    <LogsPage
+      api={{ queryLogs } as unknown as ApplicationClient}
+      active
+      projects={[]}
+      lines={{ horizontal: false, vertical: false, heading: false }}
+      density="high"
+      fit
+      textStyles={defaultTextStyles}
+    />,
+  );
+  expect(forwarded.options.rows).toEqual([]);
+  expect(forwarded.options.loading).toBe(true);
+});

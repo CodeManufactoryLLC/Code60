@@ -165,3 +165,36 @@ it("shows the Files view's own row: the Explorer first, then each open file", ()
   expect(html).toContain('aria-label="Close two.txt"');
   expect(html).not.toContain('aria-label="Close Explorer"');
 });
+
+it("keeps Memory Recall and Review Preview mounted while the window is hidden", () => {
+  vi.stubGlobal("document", { visibilityState: "hidden" });
+  try {
+    const api = { memoryDetail: vi.fn() } as unknown as ApplicationClient;
+    const render = (tabs: ReturnType<typeof emptyFileTabs>) =>
+      renderToStaticMarkup(
+        <FilePanel
+          tabs={tabs}
+          onAction={() => {}}
+          browser={{} as FileBrowser}
+          open
+          active
+          onOpenProject={() => {}}
+          api={api}
+          recallSource={{ owner: "owner", runId: "run", events: [] }}
+        />,
+      );
+    expect(render(updateFileTabs(emptyFileTabs(), { type: "recall" }))).toContain(
+      'class="memory-recall"',
+    );
+    const preview = updateFileTabs(emptyFileTabs(), {
+      type: "revision",
+      reviewId: "review",
+      revisionId: "revision",
+      title: "Review",
+      scope: { kind: "project", project: "/project" } as never,
+    });
+    expect(render(preview)).toContain("Loading preview…");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
