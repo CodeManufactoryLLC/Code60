@@ -161,18 +161,18 @@ describe("archive-restore and archive-delete (#1112)", () => {
         typeof applicationOperations
       >),
     );
-    const item = { kind: "campaign", id: "c1", projectId: randomUUID() };
+    const item = { kind: "campaign" as const, id: "c1", projectId: randomUUID() };
     expect(() => all["archive-delete"]({ ...item, databaseEpoch: 3 }, context)).toThrow(
       "The database instance changed.",
     );
     expect(() =>
-      all["archive-restore"]({ ...item, kind: "chat", withCampaign: false }, context),
+      all["archive-restore"]({ ...item, kind: "chat" as const, withCampaign: false }, context),
     ).toThrow("The database instance changed.");
     expect(calls).toEqual(["assert 3", "assert undefined"]);
     await all["archive-delete"]({ ...item, databaseEpoch: 4 }, context);
     await all["archive-restore"]({ ...item, databaseEpoch: 4, withCampaign: false }, context);
     // An assistant needs no database; the archive checks one when its campaign comes too.
-    const assistant = { kind: "assistant", id: "a1", projectId: null };
+    const assistant = { kind: "assistant" as const, id: "a1", projectId: null };
     await all["archive-delete"](assistant, context);
     await all["archive-restore"]({ ...assistant, withCampaign: false }, context);
     expect(calls.slice(2)).toEqual([
