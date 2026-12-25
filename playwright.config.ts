@@ -21,6 +21,7 @@ const testMatch = applyQuarantine(
     "control-layout.e2e.ts",
     "file-browser.e2e.ts",
     "chat-tabs.e2e.ts",
+    "unread-dot.e2e.ts",
     "long-chat.e2e.ts",
     "renderer-replay.e2e.ts",
     "carbon-tables.e2e.ts",

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { SessionState } from "../core/index.js";
 import { contextUsage, SessionInfo } from "./session-info.js";
 import { transcript } from "./transcript.js";
-import { replyTurns } from "./unread.js";
 
 const at = "2026-11-07T12:00:00.000Z";
 const state: SessionState = {
@@ -121,7 +120,7 @@ describe("session information", () => {
     expect(render({ state: multiple })).toContain("Unconfirmed");
     expect(render({ state: multiple })).toContain('aria-haspopup="menu"');
   });
-  it("keeps metadata out of streamed messages and unread counts", () => {
+  it("keeps metadata out of streamed messages", () => {
     const events = [
       { runId: "r1", at, type: "prompt" as const, turn: 1, text: "hi" },
       { runId: "r1", at, type: "message" as const, text: "one" },
@@ -129,7 +128,6 @@ describe("session information", () => {
       { runId: "r1", at, type: "message" as const, text: "two" },
     ];
     expect(transcript(events).map((block) => block.text)).toEqual(["hi", "onetwo"]);
-    expect(replyTurns(events)).toEqual([1]);
   });
   it("renders a provider dropdown trigger when switching is enabled and disables it with a single connected provider", () => {
     const one = render({

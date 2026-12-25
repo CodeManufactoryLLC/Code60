@@ -27,14 +27,8 @@ vi.mock("react", async (original) => {
   return { ...actual, ...hooks };
 });
 
-const {
-  revealForAssistants,
-  sameEvents,
-  showOnChats,
-  SidebarHistoryStore,
-  useAppSidebar,
-  useOwnedForwarders,
-} = await import("../src/renderer/app-sidebar.js");
+const { revealForAssistants, showOnChats, SidebarHistoryStore, useAppSidebar, useOwnedForwarders } =
+  await import("../src/renderer/app-sidebar.js");
 const { NAVIGATION_DOCK_BUTTON_ID, NAVIGATION_HIDDEN_KEY, SIDEBAR_ID } = await import(
   "../src/renderer/navigation-dock.js"
 );
@@ -78,8 +72,6 @@ function inputs(overrides: Partial<Inputs> = {}): Inputs {
     tabs: { ...initialTabs, active: "chat" },
     snapshot: { chats: [chat("relay")], customAgents: [] } as unknown as Snapshot,
     runs: [] as DesktopRun[],
-    events: {},
-    chatEvents: undefined,
     database: "/db",
     busy: false,
     navigation: { pending: false, projectPending: false } as unknown as Inputs["navigation"],
@@ -158,13 +150,11 @@ describe("the app's left sidebar", () => {
     const repeat = render(
       inputs({
         snapshot: { chats: [chat("relay")], customAgents: [] } as unknown as Snapshot,
-        events: {},
       }),
     ).history.shared;
     expect(repeat.chats).toBe(first.chats);
     expect(repeat.loadedProjects).toBe(first.loadedProjects);
     expect(repeat.customAgents).toBe(first.customAgents);
-    expect(repeat.eventsByRun).toBe(first.eventsByRun);
     expect(repeat.onOpenProject).toBe(first.onOpenProject);
     const changed = render(
       inputs({ snapshot: { chats: [chat("other")], customAgents: [] } as unknown as Snapshot }),
@@ -264,21 +254,6 @@ describe("useOwnedForwarders", () => {
     expect(published.campaigns).toHaveBeenCalledWith("needle");
     store.publish({ ...published, campaigns: undefined } as never);
     expect(element.type(element.props)).toBeNull();
-  });
-});
-
-describe("sameEvents", () => {
-  const event = { type: "message", runId: "a", at: "", text: "hi" } as const;
-  it("treats a new array of the same events as no change", () => {
-    const events = [event];
-    expect(sameEvents({ a: events }, { a: events })).toBe(true);
-    expect(sameEvents({ a: [event] }, { a: [event] })).toBe(true);
-  });
-  it("sees a new, changed or missing event and a changed key set", () => {
-    expect(sameEvents({ a: [event] }, { a: [{ ...event }] })).toBe(false);
-    expect(sameEvents({ a: [event] }, { a: [event, event] })).toBe(false);
-    expect(sameEvents({ a: [event] }, { b: [event] })).toBe(false);
-    expect(sameEvents({ a: [event] }, { a: [event], b: [] })).toBe(false);
   });
 });
 

@@ -128,7 +128,7 @@ describe("chat history model", () => {
       chatOpen: true,
       database: "/db.sqlite",
       pending: false,
-      unreadById: { "relay-1": 2 },
+      unreadById: { "relay-1": true },
     });
 
     expect(sections.map((section) => section.title)).toEqual([
@@ -139,7 +139,7 @@ describe("chat history model", () => {
     ]);
 
     expect(sections[0]?.items.map((item) => [item.id, item.label, item.kind])).toEqual([
-      ["relay-1", "Relay (2 unread)", "relay"],
+      ["relay-1", "Relay", "relay"],
       ["relay-worker", "↳ Triage", "worker"],
     ]);
 
@@ -394,6 +394,40 @@ describe("Carbon chat history", () => {
       // The working ring still spins in the worker's empty gutter.
       expect(items.get(worker)?.["data-working"]).toBe("");
     }
+  });
+
+  it("shows an unread chat's dot in the history but never on its search result", () => {
+    const open = vi.fn();
+    const unreadProps: CarbonChatHistoryProps = {
+      ...props,
+      sections: sections.map((section) => ({
+        ...section,
+        items: section.items.map((item) =>
+          item.id === "chat-1" ? { ...item, unread: true } : item,
+        ),
+      })),
+      navigation: { pending: false, error: "", open } as unknown as NavigationActions,
+    };
+    const draw = () => {
+      hookState.index = 0;
+      return CarbonChatHistory(unreadProps) as ReactNode;
+    };
+    hookState.slots = [];
+    expect(historyItems(draw(), "HistoryPanelItem").get("chat-1")).toHaveProperty("data-unread");
+    const toolbar = elements(draw()).find((element) => element.type === historyStub.HistoryToolbar);
+    const onSearchInput = toolbar?.props.onSearchInput as (event: Event) => void;
+    onSearchInput(new CustomEvent("input", { detail: { value: "API" } }));
+    const results = historyItems(draw(), "HistorySearchItem");
+    const result = results.get("chat-1");
+    expect(result).toBeDefined();
+    for (const row of results.values()) {
+      expect(row).not.toHaveProperty("data-unread");
+      expect(String(row["data-tooltip"] ?? "")).not.toContain("Unread");
+    }
+    // Choosing the result opens the chat the same way a row does; opening it clears the dot.
+    if (!result) throw new Error("no search result");
+    (result.onSelected as () => void)();
+    expect(open).toHaveBeenCalledWith({ kind: "conversation", id: "chat-1" }, undefined);
   });
 
   it("paints the provider mark on orchestrator rows only in search results", () => {
@@ -682,5 +716,81 @@ describe("chat history activity diamond", () => {
   it("does not count a worker that waits on an approval", () => {
     const chat = rows("idle", { "worker-1": "waiting" }).get("chat-1");
     expect(chat).not.toHaveProperty("data-working");
+  });
+});
+
+describe("chat history unread dot", () => {
+  const rows = (unreadById: Record<string, boolean>) =>
+    new Map(
+      buildChatHistorySections({
+        chats,
+        runs,
+        loadedProjects: [projectA],
+        customAgents,
+        selectedId: undefined,
+        chatOpen: false,
+        database: "/db.sqlite",
+        pending: false,
+        unreadById,
+      })
+        .flatMap((section) => section.items)
+        .map((item) => [item.id, { item, props: historyRowProps(item) }]),
+    );
+
+  it("marks Relay and project chat rows only, never assistants or workers (REQ-001)", () => {
+    const shown = rows({
+      "relay-1": true,
+      "chat-1": true,
+      "custom-run-1": true,
+      "worker-1": true,
+      "relay-worker": true,
+    });
+    const marked = [...shown].filter(([, row]) => "data-unread" in row.props).map(([id]) => id);
+    expect(marked).toEqual(["relay-1", "chat-1"]);
+    expect(shown.get("custom-run-1")?.item.unread).toBe(false);
+    expect(shown.get("worker-1")?.item.unread).toBe(false);
+  });
+
+  it("names the dot in the row's tooltip, beside its activity and handle (REQ-009)", () => {
+    const shown = rows({ "relay-1": true, "chat-1": true });
+    expect(shown.get("relay-1")?.props["data-tooltip"]).toBe(
+      "Monitoring 1 agent · Unread messages",
+    );
+    expect(shown.get("chat-1")?.props["data-tooltip"]).toContain("Unread messages");
+    const plain = rows({});
+    expect(plain.get("chat-1")?.props).not.toHaveProperty("data-unread");
+    expect(plain.get("chat-1")?.props["data-tooltip"] ?? "").not.toContain("Unread");
+  });
+
+  it("keeps the row's label the same with or without the dot (REQ-011)", () => {
+    const labels = (unread: boolean) =>
+      [...rows(unread ? { "relay-1": true, "chat-1": true } : {}).values()].map(
+        ({ item }) => item.label,
+      );
+    expect(labels(true)).toEqual(labels(false));
+  });
+});
+
+describe("chat history search results", () => {
+  it("never show the unread dot or its description, even for an unread chat (REQ-001)", () => {
+    const items = buildChatHistorySections({
+      chats,
+      runs,
+      loadedProjects: [projectA],
+      customAgents,
+      selectedId: undefined,
+      chatOpen: false,
+      database: "/db.sqlite",
+      pending: false,
+      unreadById: { "relay-1": true, "chat-1": true },
+    }).flatMap((section) => section.items);
+    const unread = items.filter((item) => item.unread);
+    expect(unread.map((item) => item.id)).toEqual(["relay-1", "chat-1"]);
+    for (const item of unread) {
+      expect(historyRowProps(item)).toHaveProperty("data-unread");
+      const result = historyRowProps(item, "search");
+      expect(result).not.toHaveProperty("data-unread");
+      expect(result["data-tooltip"] ?? "").not.toContain("Unread");
+    }
   });
 });

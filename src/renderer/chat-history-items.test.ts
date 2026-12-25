@@ -17,7 +17,7 @@ const item = (id: string, extra: Partial<ChatHistoryItem> = {}): ChatHistoryItem
   canManage: true,
   working: false,
   activity: { kind: "idle" },
-  unread: 0,
+  unread: false,
   approvals: 0,
   ...extra,
 });

@@ -91,7 +91,11 @@ import { useSplashEntry } from "./splash-entry.js";
 import { initialTabs, openedTabs, type SettingsSectionId, shownPage, updateTabs } from "./tabs.js";
 import { selectedTerminalSource } from "./terminal-source.js";
 import { everyProjectHistory } from "./transcripts.js";
+import { UnreadTracker } from "./unread-tracker.js";
 import { useUpdateNotice, useUpdates } from "./updates.js";
+
+/** No chats yet: one empty list, so the unread tracker does not run again for nothing. */
+const noChats: readonly never[] = [];
 
 export function App({
   api: transport,
@@ -389,8 +393,6 @@ export function App({
     connection,
     page: document,
     runs: navigationRuns,
-    events: transcripts.events,
-    chatEvents: state?.chatEventsByRun,
     onSelect: selectPage,
     onSettingsSectionSelect: setSettingsSection,
   });
@@ -726,6 +728,8 @@ export function App({
           alerts={alerts}
           openAlert={openAlert}
         />
+        {/* After the pages: the page on show reports its open chat before this reads it. */}
+        <UnreadTracker chats={snapshot?.chats ?? noChats} page={splash ? undefined : tabs.active} />
         {!splash && askState.open && (
           <AskDrawer
             api={api}

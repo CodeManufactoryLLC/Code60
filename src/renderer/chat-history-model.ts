@@ -37,7 +37,8 @@ export interface ChatHistoryItem {
   working: boolean;
   /** What its activity diamond names: its own turn, else agents it dispatched still at work. */
   activity: AgentActivity;
-  unread: number;
+  /** Its agent has a message the person has not seen: the row shows the unread dot. */
+  unread: boolean;
   approvals: number;
 }
 
@@ -66,24 +67,17 @@ export interface ChatHistoryModelInput {
   chatOpen: boolean;
   database: string | null;
   pending: boolean;
-  unreadById?: Readonly<Record<string, number>> | undefined;
+  /** Chats with a message the person has not seen, by conversation id. */
+  unreadById?: Readonly<Record<string, boolean>> | undefined;
   /**
    * Assistants are managed here: their group shows with none yet, so New Assistant has a place.
    */
   manageAssistants?: boolean | undefined;
 }
 
-function itemLabel(
-  rawLabel: string,
-  role: "orchestrator" | "worker",
-  unread: number,
-  approvals: number,
-): string {
+function itemLabel(rawLabel: string, role: "orchestrator" | "worker", approvals: number): string {
   const base = role === "worker" ? `↳ ${rawLabel}` : rawLabel;
-  const parts: string[] = [];
-  if (unread > 0) parts.push(`${unread} unread`);
-  if (approvals > 0) parts.push(`${approvals} waiting`);
-  return parts.length > 0 ? `${base} (${parts.join(", ")})` : base;
+  return approvals > 0 ? `${base} (${approvals} waiting)` : base;
 }
 
 export function buildChatHistorySections({
@@ -113,11 +107,13 @@ export function buildChatHistorySections({
     const view = chat?.run ?? worker?.view;
     const status = view?.status ?? worker?.record.status;
     const approvals = view?.pending.length ?? 0;
-    const unread = entry.role === "worker" ? 0 : (unreadById[entry.id] ?? 0);
     const selected = chatOpen && entry.id === selectedId;
     const disabled = pending || (!database && chat?.kind !== "relay" && !worker?.relay);
     const canManage = entry.role === "orchestrator" && chat?.kind !== "relay" && !disabled;
     const itemKind: ChatHistoryItem["kind"] = entry.role === "worker" ? "worker" : kind;
+    // Only Relay and project chat rows show the dot (REQ-001).
+    const unread =
+      (itemKind === "relay" || itemKind === "project-chat") && unreadById[entry.id] === true;
     const handle =
       itemKind === "worker"
         ? worker?.record.handle
@@ -127,7 +123,7 @@ export function buildChatHistorySections({
     return {
       id: entry.id,
       rawLabel: entry.label,
-      label: itemLabel(entry.label, entry.role, unread, approvals),
+      label: itemLabel(entry.label, entry.role, approvals),
       kind: itemKind,
       target: { kind: "conversation", id: entry.id },
       groupLabel,
@@ -187,7 +183,7 @@ export function buildChatHistorySections({
     ...(agent.handle ? { handle: agent.handle } : {}),
     working: false,
     activity: { kind: "idle" },
-    unread: 0,
+    unread: false,
     approvals: 0,
   });
   const activeCustomAgents = customAgents.filter((agent) => !agent.archived).sort(byName);
@@ -247,7 +243,7 @@ export function buildChatHistorySections({
           projectPath: project.path,
           working: false,
           activity: { kind: "idle" },
-          unread: 0,
+          unread: false,
           approvals: 0,
         });
       }

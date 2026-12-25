@@ -70,7 +70,7 @@ export function usePublishSidebarHistory(owned: SidebarHistoryOwned): boolean {
 
 type SharedHistoryProps = Omit<
   ChatHistoryPanelProps,
-  "selectedId" | "assistants" | "campaigns" | "onTabIntent" | "conversationVisible"
+  "selectedId" | "assistants" | "campaigns" | "onTabIntent"
 >;
 
 const sameEntries = (a: object, b: object) => {
@@ -96,29 +96,6 @@ export function sameHistoryProps(previous: ChatHistoryPanelProps, next: ChatHist
 }
 
 const MemoHistory = memo(ChatHistoryPanel, sameHistoryProps);
-
-/**
- * True when two transcript records hold the same events under the same keys. A transcript read
- * that repeats what is held gives a new array of the same events, which is no change.
- */
-export function sameEvents(
-  a: ChatHistoryPanelProps["eventsByRun"],
-  b: ChatHistoryPanelProps["eventsByRun"],
-) {
-  const left = Object.entries(a);
-  return (
-    left.length === Object.keys(b).length &&
-    left.every(([key, events]) => {
-      const other = b[key];
-      return (
-        Object.is(events, other) ||
-        (other !== undefined &&
-          events.length === other.length &&
-          events.every((event, index) => Object.is(event, other[index])))
-      );
-    })
-  );
-}
 
 /** True when two values serialize alike: a fresh snapshot often repeats the same chats and runs. */
 function sameJson(a: unknown, b: unknown) {
@@ -210,7 +187,6 @@ function OwnedHistory({
     <MemoHistory
       {...shared}
       selectedId={owned.home ? undefined : owned.selectedId}
-      conversationVisible={shared.chatOpen && !shared.navigation.projectPending && !owned.home}
       {...forwarded}
     />
   );
@@ -314,8 +290,6 @@ interface SidebarInputs {
   tabs: PageTabs;
   snapshot: DesktopSnapshot | undefined;
   runs: readonly DesktopRun[];
-  events: ChatHistoryPanelProps["eventsByRun"];
-  chatEvents: ChatHistoryPanelProps["eventsByRun"] | undefined;
   database: string | null;
   busy: boolean;
   navigation: NavigationActions;
@@ -361,7 +335,6 @@ export function useAppSidebar(inputs: SidebarInputs) {
     loadedProjects: useStable(loadedProjects(snapshot ?? {}), sameJson),
     customAgents: useStable(snapshot?.customAgents ?? noAgents, sameJson),
     database: inputs.database,
-    eventsByRun: useStable({ ...inputs.events, ...inputs.chatEvents }, sameEvents),
     busy: inputs.busy,
     navigation: inputs.navigation,
     ...actions,

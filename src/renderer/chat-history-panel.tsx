@@ -4,10 +4,10 @@ import {
   type ReactNode,
   Suspense,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type {
   CustomAgentSummary,
@@ -15,7 +15,6 @@ import type {
   OpenProject,
   OrchestrationChat,
 } from "../bridge/index.js";
-import type { RunEvent } from "../core/index.js";
 import type { AssistantManager } from "./chat-history-assistants.js";
 import { buildChatHistorySections, type ChatHistoryItem } from "./chat-history-model.js";
 import {
@@ -26,18 +25,17 @@ import {
   minChatHistoryWidth,
 } from "./chat-history-width.js";
 import type { TabIntent } from "./chat-tabs.js";
-import { conversationId, hasConversationRun } from "./chats.js";
+import { conversationId } from "./chats.js";
 import type { NavigationActions } from "./navigation-actions.js";
-import { loadReadMarker, readMarkerKey, replyTurns, unreadCount } from "./unread.js";
+import { showsUnread, type UnreadStore, unreadKey, unreadStore } from "./unread.js";
 
 const CarbonChatHistory = lazy(() => import("./carbon-chat-history.js"));
-const emptyReplies: Readonly<Record<string, readonly number[]>> = {};
+const noUnread: Readonly<Record<string, boolean>> = {};
 
 export interface ChatHistoryPanelProps {
   /** History stays visible on Chats. Mission Control can collapse its copy. */
   collapsible?: { open: boolean; onClose(): void };
   chatOpen: boolean;
-  conversationVisible: boolean;
   chats: readonly OrchestrationChat[];
   runs: readonly DesktopRun[];
   loadedProjects: readonly OpenProject[] | undefined;
@@ -45,7 +43,6 @@ export interface ChatHistoryPanelProps {
   selectedId: string | undefined;
   database: string | null;
   busy?: boolean;
-  eventsByRun: Readonly<Record<string, readonly RunEvent[]>>;
   navigation: NavigationActions;
   onOpenProject(): void;
   onConnectDatabase(mode: import("../bridge/index.js").DatabaseMode): void;
@@ -59,12 +56,13 @@ export interface ChatHistoryPanelProps {
   campaigns?: ((query: string) => ReactNode) | undefined;
   /** What a choice of a chat asks of the window's tabs; undefined for a plain choice. */
   onTabIntent?: ((how: TabIntent | undefined, id: string) => void) | undefined;
+  /** Where the rows' unread dots come from; the window's store unless a test gives one. */
+  unread?: UnreadStore | undefined;
 }
 
 export function ChatHistoryPanel({
   collapsible,
   chatOpen,
-  conversationVisible,
   chats,
   runs,
   loadedProjects,
@@ -72,7 +70,6 @@ export function ChatHistoryPanel({
   selectedId,
   database,
   busy,
-  eventsByRun,
   navigation,
   onOpenProject,
   onConnectDatabase,
@@ -83,9 +80,9 @@ export function ChatHistoryPanel({
   assistants,
   campaigns,
   onTabIntent,
+  unread = unreadStore,
 }: ChatHistoryPanelProps) {
   const open = collapsible?.open ?? true;
-  const markers = useRef(new Map<string, number>());
   const railRef = useRef<HTMLElement | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set());
   const [width, setWidth] = useState(loadChatHistoryWidth);
@@ -126,83 +123,7 @@ export function ChatHistoryPanel({
       (id) => void openConversation.current({ kind: "conversation", id }),
     );
   }, [open]);
-  const relayChats = useMemo(() => chats.filter((chat) => chat.kind === "relay"), [chats]);
-  const markerScope = (id: string) => {
-    const relayOwner = relayChats.find(
-      (chat) => conversationId(chat) === id || chat.workers?.includes(id),
-    );
-    return relayOwner ? `relay:${relayOwner.conversationId ?? id}` : database;
-  };
-  const summaries = useMemo(
-    () =>
-      new Map([
-        ...chats.flatMap((chat) =>
-          chat.run && chat.replies ? [[chat.run.id, chat.replies] as const] : [],
-        ),
-        ...runs.flatMap((run) => (run.replies ? [[run.record.id, run.replies] as const] : [])),
-      ]),
-    [chats, runs],
-  );
-  // Server reply counts cover almost every conversation; only scan events where no summary exists.
-  const replies = useMemo(() => {
-    let result: Record<string, number[]> | undefined;
-    for (const [id, events] of Object.entries(eventsByRun)) {
-      if (summaries.has(id)) continue;
-      result ??= {};
-      result[id] = replyTurns(events);
-    }
-    return result ?? emptyReplies;
-  }, [eventsByRun, summaries]);
-  const markerKey = (scope: string, id: string) =>
-    readMarkerKey(scope, id, summaries.has(id) ? "reply-count" : undefined);
-
-  const selectedScope = selectedId ? markerScope(selectedId) : null;
-  const selectedMarkerKey =
-    selectedScope && selectedId && hasConversationRun(chats, runs, selectedId)
-      ? markerKey(selectedScope, selectedId)
-      : null;
-  const selectedReplies = summaries.get(selectedId ?? "")?.count;
-
-  useLayoutEffect(() => {
-    if (!selectedMarkerKey || !conversationVisible || !selectedId) return;
-    const read =
-      selectedReplies ??
-      (replies[selectedId] ?? []).reduce(
-        (latest, turn) => Math.max(latest, turn),
-        markers.current.get(selectedMarkerKey) ?? loadReadMarker(sessionStorage, selectedMarkerKey),
-      );
-    markers.current.set(selectedMarkerKey, read);
-    try {
-      sessionStorage.setItem(selectedMarkerKey, String(read));
-    } catch {
-      // Keep in-memory read state when browser storage is unavailable.
-    }
-  }, [selectedMarkerKey, conversationVisible, selectedId, replies, selectedReplies]);
-
-  const unreadById = useMemo(() => {
-    const result: Record<string, number> = {};
-    for (const chat of chats) {
-      const id = conversationId(chat);
-      if (!id || chat.archived) continue;
-      if (chatOpen && id === selectedId) {
-        result[id] = 0;
-        continue;
-      }
-      const relayOwner = relayChats.find(
-        (entry) => conversationId(entry) === id || entry.workers?.includes(id),
-      );
-      const scope = (relayOwner ? `relay:${relayOwner.conversationId ?? id}` : database) ?? "";
-      const key = readMarkerKey(scope, id, summaries.has(id) ? "reply-count" : undefined);
-      const read =
-        markers.current.get(key) ??
-        (typeof sessionStorage === "undefined" ? 0 : loadReadMarker(sessionStorage, key));
-      const summary = summaries.get(id);
-      result[id] = summary
-        ? Math.max(0, summary.count - read)
-        : unreadCount(replies[id] ?? [], read);
-    }
-    return result;
-  }, [chats, chatOpen, selectedId, replies, summaries, database, relayChats]);
+  const unreadById = useUnreadById(chats, unread);
 
   const apart = campaigns !== undefined;
   const sections = useMemo(() => {
@@ -285,6 +206,46 @@ export function ChatHistoryPanel({
       />
     </aside>
   );
+}
+
+/**
+ * Which chats show the unread dot, by conversation id. The history renders again only when a dot
+ * appears or clears, or the chats change; the same dots keep the same object.
+ */
+function useUnreadById(
+  chats: readonly OrchestrationChat[],
+  store: UnreadStore,
+): Readonly<Record<string, boolean>> {
+  const version = useSyncExternalStore(store.subscribe, store.version, store.version);
+  const kept = useRef(noUnread);
+  return useMemo(() => {
+    const next = unreadDots(chats, store, version);
+    if (sameDots(kept.current, next)) return kept.current;
+    kept.current = next;
+    return next;
+  }, [chats, store, version]);
+}
+
+/** The chats whose rows show the dot now. `version` only says when to ask again. */
+function unreadDots(
+  chats: readonly OrchestrationChat[],
+  store: Pick<UnreadStore, "unread">,
+  _version?: number,
+): Readonly<Record<string, boolean>> {
+  let result: Record<string, boolean> | undefined;
+  for (const chat of chats) {
+    const id = conversationId(chat);
+    const key = unreadKey(chat);
+    if (!id || !key || chat.archived || !showsUnread(chat) || !store.unread(key)) continue;
+    result ??= {};
+    result[id] = true;
+  }
+  return result ?? noUnread;
+}
+
+function sameDots(a: Readonly<Record<string, boolean>>, b: Readonly<Record<string, boolean>>) {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => b[key] === true);
 }
 
 /**
