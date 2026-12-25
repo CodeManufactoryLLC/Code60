@@ -62,7 +62,8 @@ export function SchedulesPage({
 }) {
   const visible = useDocumentVisible() && active;
   const [schedules, setSchedules] = useState<ScheduleSummary[] | null>(null);
-  const [jobs, setJobs] = useState<JobRow[]>([]);
+  // Null until the first read, like schedules, so neither table claims to be empty early.
+  const [jobs, setJobs] = useState<JobRow[] | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -216,12 +217,12 @@ export function SchedulesPage({
             </TableRow>
           </TableHead>
           <TableBody>
-            {jobs.length === 0 && (
+            {jobs?.length === 0 && (
               <TableRow>
                 <TableCell colSpan={4}>No background jobs.</TableCell>
               </TableRow>
             )}
-            {jobs.map((job) => (
+            {jobs?.map((job) => (
               <TableRow key={job.id}>
                 <TableCell>{job.name}</TableCell>
                 <TableCell>{job.nextRunAt ? formatDateTime(job.nextRunAt) : "None"}</TableCell>
