@@ -1,9 +1,10 @@
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { Writable } from "node:stream";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostPlatformFor } from "./host.js";
-import { clampDimensions, resolveUserShell, spawnOwnedPty } from "./pty.js";
+import { clampDimensions, resolveUserShell, spawnOwnedPty, writeWithBackpressure } from "./pty.js";
 
 const onWindows = process.platform === "win32";
 /** How long a Windows terminal case may take: starting PowerShell on a ConPTY is slow. */
@@ -30,6 +31,33 @@ describe("platform PTY", () => {
     expect(clampDimensions(9999, 9999)).toEqual({ cols: 500, rows: 200 });
     expect(clampDimensions(80.9, 24.4)).toEqual({ cols: 80, rows: 24 });
     expect(clampDimensions(Number.NaN, Number.POSITIVE_INFINITY)).toEqual({ cols: 80, rows: 24 });
+  });
+
+  it("holds input until a full stream drains, and settles when it closes (#685)", async () => {
+    const held: Array<() => void> = [];
+    const stream = new Writable({
+      highWaterMark: 4,
+      write(_chunk, _encoding, callback) {
+        held.push(() => callback());
+      },
+    });
+    await expect(writeWithBackpressure(stream, "ab")).resolves.toBeUndefined();
+    let taken = false;
+    const full = writeWithBackpressure(stream, "cdef").then(() => {
+      taken = true;
+    });
+    await Promise.resolve();
+    expect(taken).toBe(false);
+    for (const release of held.splice(0)) release();
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    for (const release of held.splice(0)) release();
+    await full;
+    expect(stream.listenerCount("drain")).toBe(0);
+    const closing = writeWithBackpressure(stream, "ghijkl");
+    stream.destroy();
+    await closing;
+    expect(stream.listenerCount("close")).toBe(0);
+    await expect(writeWithBackpressure(stream, "after")).resolves.toBeUndefined();
   });
 
   it("resolves macOS and Linux shells cleanly", () => {

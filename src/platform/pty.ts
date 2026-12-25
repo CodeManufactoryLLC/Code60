@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { accessSync, constants } from "node:fs";
 import { userInfo } from "node:os";
 import { basename, isAbsolute } from "node:path";
-import type { Duplex } from "node:stream";
+import type { Duplex, Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
 import { type HostPlatform, isHostOs, runningAdapter } from "./host.js";
@@ -21,7 +21,8 @@ interface PtyExit {
 export interface OwnedPty {
   readonly pid: number;
   readonly shell: string;
-  write(data: string): void;
+  /** Settles once the helper has taken the input, so a caller waits instead of piling it up. */
+  write(data: string): Promise<void>;
   resize(cols: number, rows: number): void;
   onData(listener: (chunk: string) => void): () => void;
   readonly exited: Promise<PtyExit>;
@@ -56,6 +57,24 @@ export function clampDimensions(cols: number, rows: number): { cols: number; row
     cols: Math.max(MIN_COLS, Math.min(MAX_COLS, safeCols)),
     rows: Math.max(MIN_ROWS, Math.min(MAX_ROWS, safeRows)),
   };
+}
+
+/**
+ * Writes to a stream and settles once the stream has taken the data: at once while it is below
+ * its buffer limit, otherwise when it drains or closes. A shell that is not reading would
+ * otherwise let a large paste pile up in the backend (#685).
+ */
+export function writeWithBackpressure(stream: Writable, data: string): Promise<void> {
+  if (stream.destroyed || stream.write(data)) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      stream.off("drain", done);
+      stream.off("close", done);
+      resolve();
+    };
+    stream.on("drain", done);
+    stream.on("close", done);
+  });
 }
 
 function executableFile(path: string | undefined | null): path is string {
@@ -321,8 +340,8 @@ export async function spawnOwnedPty(options: SpawnPtyOptions): Promise<OwnedPty>
     pid,
     shell: shell.name,
     write(data: string) {
-      if (info !== undefined || stdin.destroyed) return;
-      stdin.write(data);
+      if (info !== undefined) return Promise.resolve();
+      return writeWithBackpressure(stdin, data);
     },
     resize(nextCols: number, nextRows: number) {
       if (info !== undefined || control.destroyed) return;
