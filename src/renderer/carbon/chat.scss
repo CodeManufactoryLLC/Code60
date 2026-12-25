@@ -269,6 +269,15 @@
     margin-inline-start: space.$spacing-03;
   }
 
+  // The agent's plan reads like a step summary; finished entries step back, in color only.
+  .chat-plan-entry[data-status='in_progress'] > svg {
+    fill: var(--cds-interactive);
+  }
+
+  .chat-plan-entry[data-status='completed'] .chat-step-title {
+    color: var(--cds-text-secondary);
+  }
+
   // The tool calls a script made, indented under the script's own step.
   .chat-step-calls {
     display: flex;

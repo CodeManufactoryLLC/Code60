@@ -30,6 +30,7 @@ import {
 } from "./chat-draft.js";
 import { readChatFiles } from "./chat-files.js";
 import { ImagePreview } from "./chat-image.js";
+import { planTracker } from "./chat-plan.js";
 import {
   chatFailureReason,
   continueAfterLimitText,
@@ -230,6 +231,7 @@ export function ChatPage({
   const target = request?.id === run?.id ? request : undefined;
   // Kept across renders: a streamed event reads only itself, not the whole conversation again.
   const [buildTranscript] = useState(transcriptBuilder);
+  const [trackPlan] = useState(planTracker);
   const blocks = useMemo(() => buildTranscript(events), [buildTranscript, events]);
   const blockCount = blocks.length;
   const targetBlock =
@@ -334,6 +336,7 @@ export function ChatPage({
       approvals: run?.pending ?? [],
       sessionApprovals: run?.sessionApprovals,
       notices,
+      plan: trackPlan(events),
     }),
   ];
   const resetKey = useRef(key);

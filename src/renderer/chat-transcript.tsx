@@ -4,6 +4,7 @@ import { Button } from "./carbon/button.js";
 import { type ReadShownImage, ShownImage } from "./chat-image.js";
 import { ChatMessage } from "./chat-message.js";
 import { ChatNotice } from "./chat-notice.js";
+import { ChatPlan } from "./chat-plan.js";
 import { ChatStatusRow } from "./chat-status-row.js";
 import { ChatSteps } from "./chat-steps.js";
 import { type SessionNotice, stepsContaining, type TimelineItem } from "./chat-timeline.js";
@@ -341,6 +342,8 @@ export function ChatTranscript({
             </ChatNotice>
           )
         );
+      case "plan":
+        return <ChatPlan id={`${scrollKey}:plan`} plan={item.plan} live={item.live} />;
       case "status":
         return <ChatStatusRow status={item.status} visible={active} />;
     }

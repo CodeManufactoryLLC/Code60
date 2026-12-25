@@ -1,5 +1,6 @@
 import type { RelayHistoryMessage } from "../bridge/index.js";
 import type { PendingPermission, RunEvent, RunStatus, SessionApproval } from "../core/index.js";
+import type { ShownPlan } from "./chat-plan.js";
 import { type LiveStatus, type TurnTiming, turnTimings } from "./chat-presentation.js";
 import { type Block, transcript } from "./transcript.js";
 
@@ -50,6 +51,8 @@ export type TimelineItem =
       sessionApprovals?: readonly SessionApproval[];
     }
   | { kind: "notice"; id: string; notice: SessionNotice }
+  /** The agent's current plan; open while the turn is live. */
+  | { kind: "plan"; id: "plan"; plan: ShownPlan; live: boolean }
   | { kind: "status"; id: "status"; status: LiveStatus };
 
 export interface TimelineInput {
@@ -62,6 +65,8 @@ export interface TimelineInput {
   approvals?: readonly PendingPermission[];
   sessionApprovals?: readonly SessionApproval[] | undefined;
   notices?: readonly SessionNotice[];
+  /** The agent's current plan, from `planTracker`. */
+  plan?: ShownPlan | undefined;
   /** Cards placed before the first later message; unknown times go last. */
   revisions?: readonly { id: string; at: string; here: boolean }[];
 }
@@ -201,12 +206,13 @@ export function chatHistory(
 
 /**
  * The session's current state, always after the history and always in this order:
- * the local echo of a sent prompt, pending approvals, notices, then the live status.
+ * the local echo of a sent prompt, pending approvals, notices, the agent's plan, then the live
+ * status.
  */
 export function chatTail(
   input: Pick<
     TimelineInput,
-    "events" | "live" | "pendingPrompt" | "approvals" | "sessionApprovals" | "notices"
+    "events" | "live" | "pendingPrompt" | "approvals" | "sessionApprovals" | "notices" | "plan"
   >,
 ): TimelineItem[] {
   const items: TimelineItem[] = [];
@@ -227,6 +233,7 @@ export function chatTail(
     });
   for (const notice of input.notices ?? [])
     items.push({ kind: "notice", id: `notice:${notice.id}`, notice });
+  if (input.plan) items.push({ kind: "plan", id: "plan", plan: input.plan, live: !!input.live });
   if (input.live) items.push({ kind: "status", id: "status", status: input.live });
   return items;
 }
