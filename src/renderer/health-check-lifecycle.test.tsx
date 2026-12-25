@@ -9,6 +9,7 @@ import { HealthCheckPage } from "./health-check.js";
 
 const hooks = vi.hoisted(() => ({
   effects: [] as EffectCallback[],
+  deps: [] as (readonly unknown[] | undefined)[],
   states: [] as unknown[],
   setters: [] as ReturnType<typeof vi.fn>[],
   index: 0,
@@ -16,8 +17,9 @@ const hooks = vi.hoisted(() => ({
 
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
-  useEffect: (effect: EffectCallback) => {
+  useEffect: (effect: EffectCallback, deps?: readonly unknown[]) => {
     hooks.effects.push(effect);
+    hooks.deps.push(deps);
   },
   useState: (initial: unknown) => {
     const slot = hooks.index++;
@@ -184,6 +186,7 @@ const sampleSnapshot: HealthSnapshot = {
 
 beforeEach(() => {
   hooks.effects = [];
+  hooks.deps = [];
   hooks.states = [];
   hooks.setters = [];
   hooks.index = 0;
@@ -297,11 +300,8 @@ describe("HealthCheckPage lifecycle", () => {
         : sampleSnapshot,
     );
     const onNotify = vi.fn();
-    const tree = HealthCheckPage({
-      api: { healthCheck, onHealthChanged: () => () => {} },
-      active: true,
-      onNotify,
-    });
+    const api = { healthCheck, onHealthChanged: () => () => {} };
+    const tree = HealthCheckPage({ api, active: true, onNotify });
     const cleanups = hooks.effects.map((effect) => effect());
     const header = elements(tree).find((node) => node.props.primaryAction)?.props as {
       primaryAction: { run(): void };
@@ -312,10 +312,9 @@ describe("HealthCheckPage lifecycle", () => {
     );
 
     // Leaving the page (still mounted) cancels the run; its late answer must not report a
-    // completed run. Only the active effect cleans up: the page stays mounted.
-    const leave = cleanups.find((_, index) =>
-      hooks.effects[index]?.toString().includes("onHealthChanged"),
-    );
+    // completed run. Only the effect keyed on `active` and `api` cleans up: the page stays
+    // mounted, so the mount effect (which marks it unmounted) must not run its cleanup.
+    const leave = cleanups.find((_, index) => hooks.deps[index]?.includes(api));
     if (typeof leave === "function") leave();
     expect(healthCheck).toHaveBeenCalledWith({ action: "cancel" });
     finishRun(sampleSnapshot);
@@ -422,6 +421,7 @@ describe("HealthCheckPage lifecycle", () => {
 
       hooks.index = 0;
       hooks.effects = [];
+      hooks.deps = [];
       const tree = HealthCheckPage({ api, active: true, clientVersion: "0.4.1" });
       const notice = (function find(node: unknown): { props: Record<string, unknown> } | undefined {
         if (Array.isArray(node)) return node.map(find).find(Boolean);
