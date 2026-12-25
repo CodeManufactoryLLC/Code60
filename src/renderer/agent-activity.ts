@@ -64,10 +64,8 @@ export function activityAttributes(activity: AgentActivity): {
   return activity.kind === "idle" ? {} : { "data-working": "", "data-activity": activity.kind };
 }
 
-/** The CSS animation names shared by every working and monitoring diamond loader. */
+/** The CSS animation name shared by every working and monitoring diamond loader. */
 export const WORKING_ANIMATION = "agent-working-diamond";
-export const WORKING_RAINBOW_ANIMATION = "agent-working-rainbow";
-const SYNCED_WORKING_ANIMATIONS = new Set<string>([WORKING_ANIMATION, WORKING_RAINBOW_ANIMATION]);
 
 type WorkingAnimationRoot = Pick<Document, "getAnimations"> & {
   querySelectorAll?: Document["querySelectorAll"];
@@ -75,10 +73,7 @@ type WorkingAnimationRoot = Pick<Document, "getAnimations"> & {
 
 function alignAnimations(animations: readonly Animation[]): void {
   for (const animation of animations) {
-    if (
-      !("animationName" in animation) ||
-      !SYNCED_WORKING_ANIMATIONS.has(String(animation.animationName))
-    ) {
+    if (!("animationName" in animation) || animation.animationName !== WORKING_ANIMATION) {
       continue;
     }
     const start = 0 - Number(animation.effect?.getTiming().delay ?? 0);
@@ -126,7 +121,7 @@ export function watchWorkingDiamonds(
     });
   };
   const onStart = (event: Event) => {
-    if (SYNCED_WORKING_ANIMATIONS.has((event as AnimationEvent).animationName)) {
+    if ((event as AnimationEvent).animationName === WORKING_ANIMATION) {
       alignWorkingDiamonds(page);
     }
   };

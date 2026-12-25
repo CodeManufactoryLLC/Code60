@@ -12,7 +12,8 @@ import {
 } from "./appearance.js";
 
 describe("accent color", () => {
-  it("restores a valid swatch and falls back to verdigris for invalid storage", () => {
+  it("restores a valid swatch and falls back to grayscale for invalid storage", () => {
+    expect(defaultAccentColor).toBe("#525252");
     expect(parseAccentColor("#A00B89")).toBe("#a00b89");
     for (const invalid of [null, "blue", "#bad", "#12345678", "var(--primary)"]) {
       expect(parseAccentColor(invalid)).toBe(defaultAccentColor);

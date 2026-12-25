@@ -12,5 +12,5 @@ githubcopilot.svg, kiro-color.svg, opencode.svg. MIT notice: LICENSE-lobehub.
 Droid: Factory's official Zed extension, droid-zed.svg, from
 https://github.com/Factory-AI/factory-zed-extension . Notice: LICENSE-factory.
 
-Code60 Agent: original Code60 mark (code60.svg), Apache-2.0 with this
+Code60 Agent: original Code60 mark (code60.svg, code60-dark.svg), Apache-2.0 with this
 repository; see TRADEMARKS.md for use of the Code60 name.

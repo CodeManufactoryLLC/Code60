@@ -95,16 +95,16 @@ it("centers an assistant's icon with its name on one row", () => {
   expect(row).toMatch(/gap: /);
 });
 
-it("gives the header's icon buttons the card tabs' hover, and keeps their resting and selected fills", () => {
+it("gives the oxblood header's icon buttons translucent white hover and selected fills while keeping resting fill transparent", () => {
   const header = (selectorEnd: string) => rule(selectorEnd, app);
   expect(header(".product-utilities button:hover:not(:disabled):not([aria-current])")).toContain(
-    "background: var(--cds-background-hover)",
+    "background: rgba(255, 255, 255, 0.14)",
   );
   expect(header(".product-utilities button")).toContain("background: transparent");
   expect(header(".product-utilities button[aria-current]")).toContain(
-    "background: var(--cds-layer-selected-01)",
+    "background: rgba(255, 255, 255, 0.22)",
   );
-  // The tabs use the same hover token.
+  // Card tabs keep Carbon's ghost button hover token.
   expect(rule(".cds--content-switcher-btn:hover")).toContain(
     "background-color: var(--cds-background-hover)",
   );
