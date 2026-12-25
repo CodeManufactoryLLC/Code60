@@ -200,7 +200,8 @@ export function UsagePage({
   const [expandedTurns, setExpandedTurns] = useState<Record<string, boolean>>({});
   const [report, setReport] = useState<UsageReport | null>(null);
   const [turnPage, setTurnPage] = useState<UsageTurnPage | null>(null);
-  const [loading, setLoading] = useState(false);
+  // The first frame is already reading: no report yet is not an empty report.
+  const [loading, setLoading] = useState(Boolean(api.usageReport && api.usageTurns));
   const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
   const [exporting, setExporting] = useState<UsageExportFormat | null>(null);
   const [clearing, setClearing] = useState(false);
@@ -475,7 +476,7 @@ export function UsagePage({
           {/* Tab 1: By Provider */}
           <TabPanel>
             <section className="usage-section">
-              {!report || report.providers.length === 0 ? (
+              {!report ? null : report.providers.length === 0 ? (
                 <div className="usage-empty">No usage in this period.</div>
               ) : (
                 <TableContainer className="usage-table-wrap">
@@ -575,7 +576,7 @@ export function UsagePage({
           {/* Tab 2: By Model */}
           <TabPanel>
             <section className="usage-section">
-              {!report || modelRows.length === 0 ? (
+              {!report ? null : modelRows.length === 0 ? (
                 <div className="usage-empty">No model data recorded in the selected window.</div>
               ) : (
                 <TableContainer className="usage-table-wrap">
@@ -674,7 +675,7 @@ export function UsagePage({
           {/* Tab 3: By Surface */}
           <TabPanel>
             <section className="usage-section">
-              {!report || report.surfaces.length === 0 ? (
+              {!report ? null : report.surfaces.length === 0 ? (
                 <div className="usage-empty">No surface data recorded in this window.</div>
               ) : (
                 <TableContainer className="usage-table-wrap">
@@ -790,7 +791,7 @@ export function UsagePage({
                 </div>
               )}
 
-              {!turnPage || turnPage.turns.length === 0 ? (
+              {!turnPage ? null : turnPage.turns.length === 0 ? (
                 <div className="usage-empty">No turns match the current filters.</div>
               ) : (
                 <>
@@ -1046,7 +1047,7 @@ export function UsagePage({
           {/* Tab 5: By Session */}
           <TabPanel>
             <section className="usage-section">
-              {!report || sessions.length === 0 ? (
+              {!report ? null : sessions.length === 0 ? (
                 <div className="usage-empty">No session usage recorded in this window.</div>
               ) : (
                 <TableContainer className="usage-table-wrap">
@@ -1163,7 +1164,7 @@ export function UsagePage({
           {/* Tab 6: Usage Timeline */}
           <TabPanel>
             <section className="usage-section" aria-label="Usage timeline">
-              {!report || report.timeline.length === 0 ? (
+              {!report ? null : report.timeline.length === 0 ? (
                 <div className="usage-empty">No timeline data recorded in the selected window.</div>
               ) : (
                 <div className="usage-timeline-bars">
