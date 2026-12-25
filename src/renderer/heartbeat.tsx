@@ -252,6 +252,8 @@ export function HeartbeatPage({
 
   const triggerRun = useCallback(
     async (mode: "maintain" | "inspect") => {
+      // The busy guard is what keeps runs from overlapping; `owner` below only drops the result
+      // of a run whose page generation has moved on, and busy clears either way.
       if (!api.heartbeat || busy) return;
       setBusy(true);
       setFailure(null);
@@ -271,7 +273,8 @@ export function HeartbeatPage({
           retry: () => void triggerRun(mode),
         });
       } finally {
-        if (owner === generation.current) setBusy(false);
+        // Leaving the page bumps the generation; the run is still over, so busy always clears.
+        setBusy(false);
       }
     },
     [api, busy, onNotify],

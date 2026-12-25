@@ -1,4 +1,4 @@
-import type { EffectCallback } from "react";
+import { type EffectCallback, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HealthSnapshot } from "../bridge/index.js";
@@ -8,6 +8,7 @@ import { HealthCheckPage } from "./health-check.js";
 
 const hooks = vi.hoisted(() => ({
   effects: [] as EffectCallback[],
+  deps: [] as (readonly unknown[] | undefined)[],
   states: [] as unknown[],
   setters: [] as ReturnType<typeof vi.fn>[],
   index: 0,
@@ -15,8 +16,9 @@ const hooks = vi.hoisted(() => ({
 
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
-  useEffect: (effect: EffectCallback) => {
+  useEffect: (effect: EffectCallback, deps?: readonly unknown[]) => {
     hooks.effects.push(effect);
+    hooks.deps.push(deps);
   },
   useState: (initial: unknown) => {
     const slot = hooks.index++;
@@ -39,6 +41,20 @@ vi.mock("react", async (original) => ({
   useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
   useMemo: <T,>(fn: () => T) => fn(),
   useId: () => "health-id",
+}));
+
+type Element = ReactElement<Record<string, unknown> & { children?: ReactNode }>;
+/** Every element in a rendered tree, in document order, without invoking child components. */
+function elements(node: ReactNode): Element[] {
+  if (Array.isArray(node)) return node.flatMap(elements);
+  if (!isValidElement<Element["props"]>(node)) return [];
+  return [node, ...elements(node.props.children)];
+}
+
+const copy = vi.hoisted(() => vi.fn(async (_text: string) => {}));
+vi.mock("./browser-platform.js", async (original) => ({
+  ...(await original<typeof import("./browser-platform.js")>()),
+  copyText: copy,
 }));
 
 const sampleSnapshot: HealthSnapshot = {
@@ -177,6 +193,7 @@ const sampleSnapshot: HealthSnapshot = {
 
 beforeEach(() => {
   hooks.effects = [];
+  hooks.deps = [];
   hooks.states = [];
   hooks.setters = [];
   hooks.index = 0;
@@ -279,6 +296,59 @@ describe("HealthCheckPage lifecycle", () => {
     expect(healthCheck).toHaveBeenCalledWith({ action: "cancel" });
   });
 
+  it("drops a run's completion once the page was left and the run cancelled (#685 O)", async () => {
+    hooks.states = [sampleSnapshot, "", false, false, "", true, null, 0, "", "all", "all", []];
+    let finishRun: (snapshot: HealthSnapshot) => void = () => {};
+    const healthCheck = vi.fn(async (request: { action: string }) =>
+      request.action === "run"
+        ? new Promise<HealthSnapshot>((resolve) => {
+            finishRun = resolve;
+          })
+        : sampleSnapshot,
+    );
+    const onNotify = vi.fn();
+    const api = { healthCheck, onHealthChanged: () => () => {} };
+    const tree = HealthCheckPage({ api, active: true, onNotify });
+    const cleanups = hooks.effects.map((effect) => effect());
+    const header = elements(tree).find((node) => node.props.primaryAction)?.props as {
+      primaryAction: { run(): void };
+    };
+    header.primaryAction.run();
+    await vi.waitFor(() =>
+      expect(healthCheck).toHaveBeenCalledWith(expect.objectContaining({ action: "run" })),
+    );
+
+    // Leaving the page (still mounted) cancels the run; its late answer must not report a
+    // completed run. Only the effect keyed on `active` and `api` cleans up: the page stays
+    // mounted, so the mount effect (which marks it unmounted) must not run its cleanup.
+    const leave = cleanups.find((_, index) => hooks.deps[index]?.includes(api));
+    if (typeof leave === "function") leave();
+    expect(healthCheck).toHaveBeenCalledWith({ action: "cancel" });
+    finishRun(sampleSnapshot);
+    await vi.waitFor(() => expect(hooks.setters[0]).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(onNotify).not.toHaveBeenCalled();
+    expect(hooks.setters[6]).not.toHaveBeenCalled();
+  });
+
+  it("copies the report through the shared copy helper (#685 O)", async () => {
+    hooks.states = [sampleSnapshot, "", false, false, "", true, null, 0, "", "all", "all", []];
+    vi.stubGlobal("navigator", { onLine: true });
+    copy.mockClear();
+    const tree = HealthCheckPage({
+      api: { healthCheck: async () => sampleSnapshot, onHealthChanged: () => () => {} },
+      active: true,
+    });
+    const header = elements(tree).find((node) => Array.isArray(node.props.actions))?.props as {
+      actions: { id: string; run(): void }[];
+    };
+    header.actions.find((action) => action.id === "health-check-copy")?.run();
+    await vi.waitFor(() => expect(copy).toHaveBeenCalledWith(expect.stringContaining("Code60")));
+    await vi.waitFor(() =>
+      expect(hooks.setters[4]).toHaveBeenCalledWith("Redacted health report copied."),
+    );
+  });
+
   it("renders disconnected fallback banner and retry control when backend is unreachable", () => {
     hooks.states = [
       sampleSnapshot,
@@ -358,6 +428,7 @@ describe("HealthCheckPage lifecycle", () => {
 
       hooks.index = 0;
       hooks.effects = [];
+      hooks.deps = [];
       const tree = HealthCheckPage({ api, active: true, clientVersion: "0.4.1" });
       const notice = (function find(node: unknown): { props: Record<string, unknown> } | undefined {
         if (Array.isArray(node)) return node.map(find).find(Boolean);
