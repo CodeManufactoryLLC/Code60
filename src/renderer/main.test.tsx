@@ -75,6 +75,36 @@ describe("startup", () => {
       accent: "#a00b89",
     });
   });
+  it.each([
+    ["no font loading", undefined],
+    [
+      "a font load that throws",
+      {
+        load: () => {
+          throw new Error("font loading failed");
+        },
+      },
+    ],
+  ])("renders straight away with %s", async (_case, fonts) => {
+    vi.stubGlobal("document", {
+      documentElement: pageRoot(),
+      getElementById: () => ({}),
+      fonts,
+    });
+    vi.stubGlobal("window", { navigator: {} });
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    vi.stubGlobal("localStorage", storage({}));
+    vi.useFakeTimers();
+    try {
+      await import("./main.js");
+      // Settles pending promises only: the clock stays short of the font wait's limit.
+      await vi.advanceTimersByTimeAsync(0);
+      expect(rendered.roots).toHaveLength(1);
+      expect(rendered.roots[0]).toMatchObject({ theme: "system", colorScheme: "dark" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("saved appearance", () => {

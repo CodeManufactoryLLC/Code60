@@ -38,8 +38,16 @@ page.classList.add("carbon-app");
 applySavedAppearance(localStorage, page, matchMedia("(prefers-color-scheme: dark)").matches);
 watchTitleBarArea(window, page.style);
 watchWorkingDiamonds(document);
+/** The wait for the startup fonts; none where the browser cannot load fonts, so it never hangs. */
+function startupFonts(): Promise<void> {
+  try {
+    return document.fonts ? startupFontsLoaded(document.fonts) : Promise.resolve();
+  } catch {
+    return Promise.resolve();
+  }
+}
 const root = document.getElementById("root");
 if (root)
-  void startupFontsLoaded(document.fonts).then(() =>
+  void startupFonts().then(() =>
     createRoot(root, rendererTelemetry.reactRootOptions()).render(<BrowserApp />),
   );

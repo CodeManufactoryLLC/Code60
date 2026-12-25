@@ -107,8 +107,11 @@ describe("TokenVision colors", () => {
 describe("startup appearance script", () => {
   const script = readFileSync(new URL("./public/startup-appearance.js", import.meta.url), "utf8");
   /** Runs the page-head script the way the browser does, with a saved theme and system setting. */
-  function run(saved: string | null | Error, systemDark: boolean) {
-    const root = { dataset: {} as DOMStringMap, classList: new Set<string>() };
+  function run(
+    saved: string | null | Error,
+    systemDark: boolean | Error,
+    root = { dataset: {} as DOMStringMap, classList: new Set<string>() },
+  ) {
     runInNewContext(script, {
       document: { documentElement: root },
       localStorage: {
@@ -117,7 +120,10 @@ describe("startup appearance script", () => {
           return saved;
         },
       },
-      matchMedia: () => ({ matches: systemDark }),
+      matchMedia: () => {
+        if (systemDark instanceof Error) throw systemDark;
+        return { matches: systemDark };
+      },
     });
     return root;
   }
@@ -138,5 +144,21 @@ describe("startup appearance script", () => {
       theme: "system",
       colorScheme: "dark",
     });
+  });
+  it("falls back to System and keeps its class when the system setting cannot be read", () => {
+    const root = run("dark", new Error("no media queries"));
+    expect(root.dataset).toEqual({ theme: "system", colorScheme: "light" });
+    expect(root.classList.has("carbon-app")).toBe(true);
+  });
+  it("still adds its class when the page attributes cannot be written", () => {
+    const classList = new Set<string>();
+    const root = {
+      get dataset(): DOMStringMap {
+        throw new Error("no dataset");
+      },
+      classList,
+    };
+    expect(() => run("dark", true, root)).not.toThrow();
+    expect(classList.has("carbon-app")).toBe(true);
   });
 });
