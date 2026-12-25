@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MailAddress } from "../bridge/index.js";
 import { code60Paths, privateDirectory } from "../platform/index.js";
 import type { AlertInput } from "./alerts.js";
+import { ScheduleHub } from "./conversation-schedules.js";
 import { HostMailbox } from "./host-mailbox.js";
 import { MAILBOX_STORE_ALERT, mailAlertKey } from "./mailbox.js";
 import { MAIL_PERSON, type MailPost, openMailboxStore } from "./mailbox-store.js";
@@ -348,6 +349,30 @@ describe.skipIf(!sqliteAvailable())("host mailbox", () => {
       expect(mailbox.list(RELAY_WORKER).at(-1)).toMatchObject({ escalatedTo: "relay" });
       expect(mailbox.list(ASSISTANT).at(-1)).toMatchObject({ escalatedTo: MAIL_PERSON });
     });
+  });
+
+  it("settles a paused or ended schedule's waiting run for a chat, open or not (#1113)", () => {
+    const hub = new ScheduleHub();
+    const mailbox = new HostMailbox(env, projects, { ...relay, schedules: hub } as Arguments[2]);
+    hosts.push(mailbox);
+    // Before the mailbox starts, nothing can be read or settled, and nothing throws.
+    expect(() => hub.withdrawn({ kind: "chat", id: "chat-1" }, "sched-0000abcd")).not.toThrow();
+    mailbox.start();
+    const run = (id: string) => `A schedule run came due.\n- Schedule ${id} "Check" (once), due.`;
+    const schedule = (to: MailAddress, id: string, key = `schedule:${id}`) =>
+      mailbox.post(post(to, { from: "code60", key, text: run(id) }));
+    const paused = schedule(CHAT, "sched-0000abcd");
+    const other = schedule(CHAT, "sched-1111abcd");
+    const relayRun = schedule("relay", "sched-0000abcd", "schedule:relay");
+    const notSchedule = schedule(OWNER, "sched-0000abcd", "feedback:sched-0000abcd");
+    // Relay and the assistants read their runs when their turn starts: only a chat's is settled.
+    hub.withdrawn({ kind: "relay" }, "sched-0000abcd");
+    expect(mailbox.list(CHAT, ["waiting"])).toHaveLength(2);
+    hub.withdrawn({ kind: "chat", id: "chat-1" }, "sched-0000abcd");
+    expect(mailbox.list(CHAT, ["waiting"]).map((row) => row.id)).toEqual([other.id]);
+    expect(mailbox.list(CHAT, ["settled"]).map((row) => row.id)).toEqual([paused.id]);
+    expect(mailbox.list("relay", ["waiting"]).map((row) => row.id)).toEqual([relayRun.id]);
+    expect(mailbox.list(OWNER, ["waiting"]).map((row) => row.id)).toEqual([notSchedule.id]);
   });
 
   it("raises one alert and refuses mail when the mailbox file cannot be opened", async () => {

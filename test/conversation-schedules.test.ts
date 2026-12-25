@@ -12,9 +12,10 @@ import {
   goalDraft,
   migrateSavedGoals,
 } from "../src/application/goal-migration.js";
-import { chatMailAddresses } from "../src/application/mailbox-chat-receiver.js";
+import { ChatMailReceivers, chatMailAddresses } from "../src/application/mailbox-chat-receiver.js";
 import { type MailboxStore, openMailboxStore } from "../src/application/mailbox-store.js";
 import { sqliteAvailable } from "../src/application/projects.js";
+import type { AutomationState } from "../src/contracts/index.js";
 import type { Orchestrator, RunView } from "../src/core/index.js";
 import { attachMemoryScheduler } from "./support/memory-scheduler.js";
 
@@ -424,5 +425,182 @@ describe.skipIf(!sqliteAvailable())("a paused or ended schedule's waiting run (#
     await t.turnEnds();
     expect(t.rows("delivered")).toBe(0);
     expect(await t.hub.list()).toEqual([]);
+  });
+});
+
+/**
+ * The same waiting run, but posted by an earlier launch: after a restart the open chat no longer
+ * knows the message, or its project is not loaded at all (#1113). The durable mailbox row is
+ * withdrawn all the same, so the paused or ended schedule never runs and Resume runs it once.
+ */
+describe.skipIf(!sqliteAvailable())("a waiting run posted before a restart (#1113)", () => {
+  let mailRoot: string;
+  let store: MailboxStore | undefined;
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    mailRoot = await mkdtemp(join(tmpdir(), "code60-schedule-restart-"));
+  });
+  afterEach(async () => {
+    vi.useRealTimers();
+    store?.close();
+    store = undefined;
+    await rm(mailRoot, { recursive: true, force: true });
+  });
+
+  const settle = async () => {
+    for (let pass = 0; pass < 5; pass++) await vi.advanceTimersByTimeAsync(60);
+  };
+
+  /** One launch of Code60: its scheduler over what the last one saved, and the durable mailbox. */
+  async function launch(mailStore: MailboxStore, saved?: AutomationState, mailbox = true) {
+    const hub = new ScheduleHub();
+    if (mailbox)
+      hub.mail = {
+        sent: (from) => mailStore.sent(from),
+        settle: (id) => mailStore.settle(id),
+      };
+    const attached = attachMemoryScheduler(hub, clock, saved);
+    if (saved) await attached.scheduler.initialize();
+    return { hub, ...attached };
+  }
+
+  /** The project opens: its chat, mid-turn or free, with the schedules it owns. */
+  function openChat(hub: ScheduleHub, mailStore: MailboxStore) {
+    const mail: ChatMail = {
+      asked: () => false,
+      due: () => false,
+      kick: () => {},
+      closed: () => {},
+      post: (post) => mailStore.insert(post),
+      open: (session) =>
+        chatMailAddresses(session).flatMap((address) =>
+          mailStore.list(address, ["waiting", "in_turn"]),
+        ),
+      list: (address, states) => mailStore.list(address, states),
+      settle: (target) => {
+        mailStore.settle(target);
+      },
+    };
+    const coordinator = new ConversationCoordinator({
+      directory: () => "/project",
+      view: () => undefined,
+      closing: () => false,
+      changed: () => {},
+      formatUpdates: JSON.stringify,
+      deliver: () => Promise.resolve(true),
+      mail: () => mail,
+    });
+    const chatRun = { id: "chat", status: "running", stopping: false } as RunView;
+    const session = coordinator.current;
+    session.chat = { runs: () => [chatRun] } as Orchestrator;
+    const schedules = hub.for(CHAT);
+    coordinator.bindSchedules(session, schedules);
+    const receivers = new ChatMailReceivers({
+      projects: () => [{ closed: false, state: { conversations: coordinator } }],
+      run: (_project, operation) => operation(),
+      list: (address, states) => mailStore.list(address, states),
+      post: (post) => mailStore.insert(post),
+      settle: (target) => mailStore.settle(target),
+      kick: () => {},
+      closed: async () => {},
+      label: () => "Code60",
+    });
+    /** The chat is free: the mailbox looks at what waits and delivers it. */
+    const turnEnds = async () => {
+      await receivers.receiver("chat:chat", { kind: "chat", runId: "chat" });
+      const batch = mailStore.takeBatch("chat:chat");
+      if (batch) mailStore.markDelivered(batch.id);
+      coordinator.scheduleUpdates();
+      await settle();
+    };
+    return { coordinator, schedules, turnEnds };
+  }
+
+  /** A first launch posts a one-time schedule's run while the chat is busy, then Code60 stops. */
+  async function postedBeforeRestart() {
+    const mailStore = openMailboxStore(join(mailRoot, "mail.sqlite"), { exists: () => true });
+    store = mailStore;
+    const first = await launch(mailStore);
+    const chat = openChat(first.hub, mailStore);
+    const set = (await chat.schedules.call("code60_set_schedule", reminder("Check the deploy"), {
+      now: clock(),
+    })) as { schedule: { scheduleId: string } };
+    now += 61_000;
+    await first.scheduler.tick();
+    await settle();
+    const rows = (state: "waiting" | "delivered" | "settled") =>
+      mailStore.list("chat:chat", [state]).length;
+    expect(rows("waiting")).toBe(1);
+    await first.scheduler.stop();
+    return { id: set.schedule.scheduleId, mailStore, saved: first.store.state, rows };
+  }
+
+  /** Resumed later, the one-time schedule runs exactly once, then ends. */
+  async function resumesOnce(
+    t: Awaited<ReturnType<typeof postedBeforeRestart>>,
+    next: Awaited<ReturnType<typeof launch>>,
+    chat: ReturnType<typeof openChat>,
+  ) {
+    now += 30 * 60_000;
+    await next.hub.setEnabled(t.id, true);
+    await next.scheduler.tick();
+    await settle();
+    await chat.turnEnds();
+    expect(t.rows("delivered")).toBe(1);
+    expect(await next.hub.list()).toEqual([]);
+    now += 60 * 60_000;
+    await next.scheduler.tick();
+    await chat.turnEnds();
+    expect(t.rows("delivered")).toBe(1);
+  }
+
+  it("settles it when paused while its project is not loaded; Resume runs it once", async () => {
+    const t = await postedBeforeRestart();
+    const next = await launch(t.mailStore, t.saved);
+    await next.hub.setEnabled(t.id, false);
+    expect(t.rows("waiting")).toBe(0);
+    expect(t.rows("settled")).toBe(1);
+    // The project opens and its chat is free: nothing of the paused schedule goes.
+    const chat = openChat(next.hub, t.mailStore);
+    await settle();
+    await chat.turnEnds();
+    expect(t.rows("delivered")).toBe(0);
+    await resumesOnce(t, next, chat);
+  });
+
+  it("settles it when ended while its project is not loaded, so it never runs", async () => {
+    const t = await postedBeforeRestart();
+    const next = await launch(t.mailStore, t.saved);
+    await next.hub.end(t.id);
+    expect(t.rows("waiting")).toBe(0);
+    const chat = openChat(next.hub, t.mailStore);
+    await settle();
+    await chat.turnEnds();
+    expect(t.rows("delivered")).toBe(0);
+    expect(await next.hub.list()).toEqual([]);
+  });
+
+  it("settles it when paused after the project opens, before the chat posts again", async () => {
+    const t = await postedBeforeRestart();
+    const next = await launch(t.mailStore, t.saved);
+    // Open, but its coordinator has not looked at its schedules yet: it knows no message.
+    const chat = openChat(next.hub, t.mailStore);
+    await next.hub.setEnabled(t.id, false);
+    expect(t.rows("waiting")).toBe(0);
+    await settle();
+    await chat.turnEnds();
+    expect(t.rows("delivered")).toBe(0);
+    await resumesOnce(t, next, chat);
+  });
+
+  it("settles it when ended after the project opens, before the chat posts again", async () => {
+    const t = await postedBeforeRestart();
+    const next = await launch(t.mailStore, t.saved);
+    const chat = openChat(next.hub, t.mailStore);
+    await next.hub.end(t.id);
+    expect(t.rows("waiting")).toBe(0);
+    await settle();
+    await chat.turnEnds();
+    expect(t.rows("delivered")).toBe(0);
   });
 });

@@ -122,6 +122,12 @@ export class ApplicationAgents {
     this.selected = this.relay;
     this.wireMail(this.relay, "relay");
   }
+
+  /** The schedules of every conversation, so the mailbox can withdraw a paused one's run. */
+  get schedules(): ScheduleHub | undefined {
+    return this.scheduleHub;
+  }
+
   /** The campaign an assistant belongs to, for Code60's own calls about it. */
   private campaignOf(id: string): AssistantCampaign | undefined {
     const campaign = this.store?.list().find((agent) => agent.id === id)?.campaign;

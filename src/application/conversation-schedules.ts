@@ -11,6 +11,25 @@ import {
   type ScheduleTool,
   scheduleDraftFromTool,
 } from "../bridge/index.js";
+import type { MailRecord } from "./mailbox-store.js";
+
+/** The durable mailbox as the hub reaches it, to withdraw a run's message for a chat not open. */
+export interface ScheduleMail {
+  /** Every message the sender posted that is not settled yet; may throw while the mailbox is off. */
+  sent(from: "code60"): MailRecord[];
+  settle(id: string): unknown;
+}
+
+const SCHEDULE_RUN_LINE = /^- Schedule (sched-[0-9a-f]{8}) "/gm;
+
+/** Whether a mailbox message is a `schedule.run` message Code60 posted for the runs of a chat. */
+export const isScheduleRunMail = (row: Pick<MailRecord, "from" | "key">): boolean =>
+  row.from === "code60" && !!row.key?.startsWith("schedule:");
+
+/** The schedules whose runs a `schedule.run` message carries, read from its run lines. */
+export function scheduleRunIds(text: string): string[] {
+  return [...text.matchAll(SCHEDULE_RUN_LINE)].flatMap((match) => (match[1] ? [match[1]] : []));
+}
 
 /** The scheduler as the application reaches it; the gateway attaches it once it starts. */
 export interface ScheduleService {
@@ -30,6 +49,8 @@ export class ScheduleHub implements ScheduleSignals {
   private unavailable = "Schedules are unavailable until the Scheduling Service starts.";
   private readonly owners = new Map<string, ConversationSchedules>();
   private readonly waiting: (() => void)[] = [];
+  /** The durable mailbox, once the host has one. */
+  mail: ScheduleMail | undefined;
   /** Opens an owner that is not open, such as a Custom Assistant, when a run waits for it. */
   onWake: ((owner: ScheduleOwner) => void) | undefined;
   /** What a campaign's assistant watches that changed; undefined for any other owner. */
@@ -98,6 +119,25 @@ export class ScheduleHub implements ScheduleSignals {
   /** A schedule was paused or ended while its run waited: a message carrying it is withdrawn. */
   withdrawn(owner: ScheduleOwner, scheduleId: string): void {
     this.owners.get(ownerKey(owner))?.onWithdraw?.(scheduleId);
+    // The open chat knows only the message it posted in this launch. One posted before a restart,
+    // or for a chat whose project is not loaded, waits in the durable mailbox all the same.
+    if (owner.kind === "chat") this.settleWaiting(scheduleId);
+  }
+
+  /** Settles every waiting `schedule.run` message for a chat that carries the schedule's run. */
+  private settleWaiting(scheduleId: string): void {
+    try {
+      for (const row of this.mail?.sent("code60") ?? [])
+        if (
+          row.state === "waiting" &&
+          row.to.startsWith("chat:") &&
+          isScheduleRunMail(row) &&
+          scheduleRunIds(row.text).includes(scheduleId)
+        )
+          this.mail?.settle(row.id);
+    } catch {
+      // The mailbox is off: nothing of it can be delivered, and delivery checks the run again.
+    }
   }
 
   /** The scheduler says an owner's schedules changed; `due` when a run waits for it. */
