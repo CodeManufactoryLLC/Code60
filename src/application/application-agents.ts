@@ -411,9 +411,25 @@ export class ApplicationAgents {
         this.notify();
       }
       deletable();
-      await this.scheduleHub?.endAll({ kind: "assistant", id });
-      this.mailHooks?.closed?.(`assistant:${id}`);
-      deletable();
+      // No order closes this gap: a restore that comes in now finds these already ended.
+      const ended: string[] = [];
+      if (this.scheduleHub) {
+        await this.scheduleHub.endAll({ kind: "assistant", id });
+        ended.push("its schedules");
+      }
+      if (this.mailHooks?.closed) {
+        this.mailHooks.closed(`assistant:${id}`);
+        ended.push("its mailbox");
+      }
+      try {
+        deletable();
+      } catch (cause) {
+        if (!ended.length) throw cause;
+        const reason = cause instanceof Error ? cause.message : String(cause);
+        throw new Error(
+          `${reason.replace(/\.?$/, ".")} Already ended for this assistant: ${ended.join(" and ")}.`,
+        );
+      }
       const notRemoved = await store.remove(id, campaign?.id);
       this.saved.delete(id);
       this.notify();

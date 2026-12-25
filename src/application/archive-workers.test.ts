@@ -66,6 +66,24 @@ it("removes only the owned workers' worktrees, local code60/ branches and record
   expect((await readdir(repo)).sort()).toEqual([".git", "README.md"]);
 });
 
+it("hears only of workers whose worktree it removed, not ones already discarded (#1123)", async () => {
+  await worker("live", { ownerAddress: "chat:owner-1" });
+  const store = createRecordStore(privateRecordFs(), runsDir(join(repo, ".git")));
+  await store.save(record("branchless", { ownerAddress: "chat:owner-1", branch: null }));
+  await store.save(
+    record("discarded", { ownerAddress: "chat:owner-1", discardedAt: "2026-12-24T01:00:00.000Z" }),
+  );
+  const heard: string[] = [];
+  const left = await workerCleanup(defaultDeps(), env())(
+    repo,
+    (run) => run.ownerAddress === "chat:owner-1",
+    (run) => heard.push(run.id),
+  );
+  expect(left).toEqual([]);
+  expect(heard).toEqual(["live"]);
+  expect(await runs()).not.toContain("live");
+});
+
 it("refuses a worker that is still running and reports it, then removes the rest", async () => {
   await worker("busy", { ownerAddress: "chat:owner-1", status: "running", ownerPid: process.pid });
   await worker("done", { ownerAddress: "chat:owner-1" });

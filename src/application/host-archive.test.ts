@@ -422,6 +422,7 @@ describe("the three kinds' sources", () => {
       restore: vi.fn(async () => "chat-1"),
       reopenOwner: vi.fn(async () => "owner-1"),
       ofCampaign: vi.fn(async () => ["d1", "d2"]),
+      gone: vi.fn(async (_project: string, _id: string) => true),
       delete: vi.fn(async (_project: string, id: string, _scope?: unknown) => [`chat ${id} left`]),
     };
     const own = agent({ campaign: campaignId, archived: false, name: "Own" });
@@ -604,6 +605,22 @@ describe("the three kinds' sources", () => {
       expect(made.chats.delete).toHaveBeenCalledTimes(1);
       expect(made.assistants.remove).not.toHaveBeenCalled();
       expect(made.campaigns.remove).not.toHaveBeenCalled();
+    });
+
+    it("counts only the chats whose record went (#1123)", async () => {
+      const made = sources();
+      // d1's record could not be removed, so it is still there; d2 went.
+      made.chats.gone.mockImplementation(async (_project, id) => id === "d2");
+      made.assistants.remove.mockRejectedValueOnce(
+        new Error("Its campaign was restored, so this assistant stays."),
+      );
+      await expect(made.campaign.delete(campaignEntry(), 1)).rejects.toThrow(
+        /^Its campaign was restored, so this assistant stays\. Already deleted for good: 1 chat\.$/,
+      );
+      expect(made.chats.gone.mock.calls).toEqual([
+        [shop.path, "d1"],
+        [shop.path, "d2"],
+      ]);
     });
 
     it("names the chats and assistants it took when a child refuses partway", async () => {
