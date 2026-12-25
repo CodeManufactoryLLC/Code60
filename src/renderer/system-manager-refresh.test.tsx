@@ -173,3 +173,21 @@ it("caps retries of unavailable native supervision at sixty seconds", async () =
     expect(automation).toHaveBeenCalledTimes(previous + 1);
   }
 });
+
+it("sets no new status when a poll reads the same one, and keeps it when a read fails", async () => {
+  const automation = vi
+    .fn()
+    .mockResolvedValueOnce(available)
+    .mockResolvedValueOnce({ ...available })
+    .mockRejectedValueOnce(new Error("synthetic unavailable status"))
+    .mockResolvedValue(available);
+  mount(false, true, automation);
+  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(automation).toHaveBeenCalledTimes(2);
+  expect(hooks.setters[0]).toHaveBeenCalledExactlyOnceWith(available);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(automation).toHaveBeenCalledTimes(3);
+  expect(hooks.setters[1]).toHaveBeenLastCalledWith(true);
+  expect(hooks.setters[0]).toHaveBeenCalledExactlyOnceWith(available);
+});

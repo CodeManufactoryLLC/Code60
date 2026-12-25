@@ -71,6 +71,8 @@ export function SystemManagerPage({
   const pending = useRef(false);
   const mutation = useRef(0);
   const pollDelay = useRef(2000);
+  // The status last shown, as text: a poll that reads the same status sets no new object.
+  const shownStatus = useRef<string | undefined>(undefined);
   const refresh = useRef<(background?: boolean, changed?: boolean) => Promise<void>>(
     async () => {},
   );
@@ -119,7 +121,11 @@ export function SystemManagerPage({
               }
               const value = next as SchedulerStatus;
               retry(value.nativeState === "unavailable");
-              setStatus(value);
+              const text = JSON.stringify(value);
+              if (text !== shownStatus.current) {
+                shownStatus.current = text;
+                setStatus(value);
+              }
               setLastCheckedAt(Date.now());
               setFailed(false);
             } catch {
@@ -128,8 +134,8 @@ export function SystemManagerPage({
                 dirty = true;
                 continue;
               }
+              // The last status stays on show: one failed read does not empty the page.
               retry(true);
-              setStatus(undefined);
               setFailed(true);
             }
           } while (dirty && !disposed && !pending.current);
