@@ -232,6 +232,37 @@ describe.skipIf(!sqliteAvailable())("mailbox store", () => {
     expect(store.settle(next.id)).toEqual([]);
   });
 
+  it("reads a sender's waiting mail by key prefix on the key index, and nothing else", () => {
+    known.add(OTHER);
+    const store = open();
+    const run = store.insert(post({ from: "code60", key: "schedule:aa:0000abcd" }));
+    const other = store.insert(post({ from: "code60", to: OTHER, key: "schedule:bb:0000abcd" }));
+    store.insert(post({ from: "code60", key: "worker:run-1:1:idle" }));
+    store.insert(post({ from: "code60", key: "schedule;next" }));
+    store.insert(post({ from: "code60" }));
+    store.insert(post({ key: "schedule:cc:0000abcd" }));
+    const ended = store.insert(post({ from: "code60", key: "schedule:dd:0000abcd" }));
+    store.settle(ended.id);
+    const read = () => store.waitingKeyed("code60", "schedule:").map((row) => row.id);
+    expect(read()).toEqual([run.id, other.id]);
+    // A message in a turn or delivered is not waiting.
+    store.markDelivered(store.takeBatch(OTHER)?.id ?? "");
+    expect(read()).toEqual([run.id]);
+    expect(() => store.waitingKeyed("code60", "")).toThrow("Unsupported key prefix");
+    const db = new (sqlite().DatabaseSync)(path, { readOnly: true });
+    try {
+      const plan = db
+        .prepare(
+          "EXPLAIN QUERY PLAN SELECT * FROM mail WHERE from_addr = ? AND sender_key >= ? " +
+            "AND sender_key < ? AND state IN ('waiting','in_turn','delivered') AND state = 'waiting'",
+        )
+        .all("code60", "schedule:", "schedule;");
+      expect(JSON.stringify(plan)).toContain("mail_key");
+    } finally {
+      db.close();
+    }
+  });
+
   it("returns a failed batch with a recorded try and a growing wait, and holds order behind it", () => {
     const store = open();
     const first = store.insert(post({ text: "first" }));

@@ -212,9 +212,9 @@ export class Mailbox {
     return this.refused ? [] : this.store.list(address, states);
   }
 
-  /** Every message one sender posted that is not settled yet, wherever it stands. */
-  sent(from: MailSender): MailRecord[] {
-    return this.refused ? [] : this.store.sent(from);
+  /** The waiting messages one sender posted whose key starts with `keyPrefix`. */
+  waitingKeyed(from: MailSender, keyPrefix: string): MailRecord[] {
+    return this.refused ? [] : this.store.waitingKeyed(from, keyPrefix);
   }
 
   /** How many messages each mailbox holds that are waiting or in a turn. */

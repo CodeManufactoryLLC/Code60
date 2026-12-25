@@ -107,8 +107,11 @@ export interface MailboxStore {
   get(id: string): MailRecord | undefined;
   /** A mailbox's messages in acceptance order, finished ones included until pruned. */
   list(to: MailAddress, states?: readonly MailState[]): MailRecord[];
-  /** Every message one sender posted that is not settled yet, in acceptance order. */
-  sent(from: MailSender): MailRecord[];
+  /**
+   * The waiting messages one sender posted whose key starts with `keyPrefix`, in acceptance order.
+   * Read by key range, so a sender's other mail is never loaded.
+   */
+  waitingKeyed(from: MailSender, keyPrefix: string): MailRecord[];
   /** How many messages each mailbox holds that are waiting or in a turn; none means no entry. */
   counts(): Map<MailAddress, number>;
   /** The recorded failed tries of one message, oldest first. */
@@ -208,6 +211,13 @@ type Row = Record<string, unknown>;
 
 const optional = (value: unknown) => (value === null ? undefined : String(value));
 
+/** The first key past every key that starts with `prefix`, for a range read on the key index. */
+function keyRangeEnd(prefix: string): string {
+  const last = prefix.charCodeAt(prefix.length - 1);
+  if (!prefix || (last >= 0xd800 && last <= 0xdfff)) throw new Error("Unsupported key prefix");
+  return `${prefix.slice(0, -1)}${String.fromCharCode(last + 1)}`;
+}
+
 function record(row: Row): MailRecord {
   const result: MailRecord = {
     seq: Number(row.seq),
@@ -287,7 +297,7 @@ function refusedStore(): MailboxStore {
     insert: refuse,
     get: refuse,
     list: refuse,
-    sent: refuse,
+    waitingKeyed: refuse,
     counts: refuse,
     tries: refuse,
     takeBatch: refuse,
@@ -503,10 +513,15 @@ function liveStore(db: DatabaseSync, options: MailboxStoreOptions): MailboxStore
       all("SELECT * FROM mail WHERE to_addr = ? ORDER BY seq", to)
         .map(record)
         .filter((row) => !states || states.includes(row.state)),
-    sent: (from) =>
-      all("SELECT * FROM mail WHERE from_addr = ? AND state != 'settled' ORDER BY seq", from).map(
-        record,
-      ),
+    waitingKeyed: (from, keyPrefix) =>
+      all(
+        // The open-states term lets SQLite read the partial key index (`mail_key`).
+        "SELECT * FROM mail WHERE from_addr = ? AND sender_key >= ? AND sender_key < ? " +
+          `AND state IN (${OPEN_STATES}) AND state = 'waiting' ORDER BY seq`,
+        from,
+        keyPrefix,
+        keyRangeEnd(keyPrefix),
+      ).map(record),
     counts: () =>
       new Map(
         all(

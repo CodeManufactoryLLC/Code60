@@ -485,7 +485,7 @@ describe.skipIf(!sqliteAvailable())("a waiting run posted before a restart (#111
     const hub = new ScheduleHub();
     if (mailbox)
       hub.mail = {
-        sent: (from) => mailStore.sent(from),
+        waiting: (from, keyPrefix) => mailStore.waitingKeyed(from, keyPrefix),
         settle: (id) => mailStore.settle(id),
       };
     const attached = attachMemoryScheduler(hub, clock, saved);
