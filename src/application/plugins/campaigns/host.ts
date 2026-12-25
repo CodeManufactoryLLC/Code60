@@ -99,6 +99,8 @@ export interface CampaignAssistants {
   limitsChanged(campaignId: string): void;
   /** Stops them when their campaign is archived; they start again with it. */
   archived(campaignId: string): Promise<void>;
+  /** Whether a subagent one of them started still runs. */
+  runLive?(campaignId: string, runId: string): boolean;
 }
 
 /** The Work Owners' chats, as the open projects hold them. */
@@ -123,6 +125,8 @@ export interface CampaignChats {
   brief(project: string, id: string, text: string): boolean;
   /** Whether a brief is asked for and not written yet. */
   briefing(project: string, id: string): CampaignSummary["briefing"];
+  /** Whether a subagent a Work Owner started still runs. */
+  runLive?(runId: string): boolean;
 }
 
 /** A campaign another agent can message. */
@@ -883,12 +887,18 @@ export class HostCampaigns {
       if (name === undefined) throw new Error(`This campaign has no assistant ${ref.id}.`);
       return { ...ref, label: name.slice(0, 200) };
     }
+    const runId = ref.id ?? "";
     const link = this.tasks(record)
       .flatMap(({ task }) => task.agents ?? [])
-      .find(({ id }) => id === ref.id);
+      .find(({ id }) => id === runId);
     if (!link)
       throw new Error(
         `No task of this campaign has subagent ${ref.id}. Assign a subagent started with campaignTask.`,
+      );
+    // A claim is cleared when its run ends, so a run that already ended could never let it go.
+    if (!this.#chats?.runLive?.(runId) && !this.#assistants?.runLive?.(record.id, runId))
+      throw new Error(
+        `Subagent ${ref.id} is not running, so it cannot own a task. Resume it first, or assign the task to an agent that runs.`,
       );
     return { ...ref, ...(link.label ? { label: link.label } : {}) };
   }

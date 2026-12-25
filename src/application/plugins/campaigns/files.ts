@@ -188,10 +188,20 @@ export function updateTask(
 export const applyChanges = (changes: CampaignTaskChanges) => (task: CampaignTaskFile) =>
   changed(task, changes);
 
-/** The notes with `line` added. A line that would not fit is left out rather than lose any. */
-function withNote(notes: string | undefined, line: string): string | undefined {
-  const next = [notes, line].filter(Boolean).join("\n\n");
-  return next.length > CAMPAIGN_LIMITS.notes ? notes : next;
+/**
+ * The notes with `line` added. When they would pass the limit the oldest notes go, whole ones
+ * first, so the new line always leaves a trace.
+ */
+function withNote(notes: string | undefined, line: string): string {
+  const added = line.slice(0, CAMPAIGN_LIMITS.notes);
+  let kept = notes ?? "";
+  const room = CAMPAIGN_LIMITS.notes - added.length - 2;
+  if (kept.length > room) {
+    const from = kept.length - Math.max(room, 0);
+    const whole = kept.indexOf("\n\n", from);
+    kept = room <= 0 ? "" : whole === -1 ? kept.slice(from) : kept.slice(whole + 2);
+  }
+  return kept ? `${kept}\n\n${added}` : added;
 }
 
 /** Sets or clears the owner, and notes why when `note` is given. */

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import { type CampaignTaskOwnerRef, isOwnerAddress, type OwnerAddress } from "../bridge/index.js";
+import { ACTIVE_STATUSES } from "../core/index.js";
 import { diagnosticMessage } from "../platform/index.js";
 import { setArchived } from "./chat-saved.js";
 import type { ChatMail, ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
@@ -119,13 +120,17 @@ export function releaseOwner(
 
 /** Archiving a campaign closes its Work Owner and stops everything it started (REQ-1.6). */
 export function campaignChats(
-  ports: Pick<HostChatsPorts, "withProject" | "exclusive" | "projects" | "chatTools" | "changed">,
+  ports: Pick<
+    HostChatsPorts,
+    "withProject" | "exclusive" | "projects" | "chatTools" | "changed" | "liveView"
+  >,
   chats: {
     saveChat(session: ChatSession): Promise<void>;
     closeMcpGateway(s: ChatSession): Promise<void>;
   },
 ): CampaignChats {
   return {
+    runLive: (runId) => ACTIVE_STATUSES.has(ports.liveView(runId)?.status ?? "finished"),
     turns: (project, id) => {
       const { owner, session } = openOwner(ports.projects, { project, id });
       if (!owner || !session) return { conversationIds: [], running: [] };

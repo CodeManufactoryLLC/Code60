@@ -278,6 +278,13 @@ it("owns what it claims until it is archived, and its subagent until that run en
   await tool("code60_stop_agent", { scope, runId: worker.runId });
   await vi.waitFor(async () => expect((await read(task.id)).task.owner).toBeUndefined(), wait);
   expect((await read(task.id)).task.notes).toContain("no longer owns this task: its run ended.");
+  await expect(
+    plugins.campaigns.tool(
+      "code60_tasks",
+      { action: "assign", id: task.id, owner: `worker:${worker.runId}` },
+      work,
+    ),
+  ).rejects.toThrow("is not running, so it cannot own a task");
   await tool("code60_tasks", { action: "claim", id: task.id });
   await host.manage({ type: "archive", id: agent.id, revision: agent.revision });
   const after = await read(task.id);

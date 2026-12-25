@@ -47,12 +47,15 @@ async function campaign() {
     changed,
   });
   const id = randomUUID();
+  // The subagent runs that are still going.
+  const live = new Set(["claude-1"]);
   await plugins.invoke("campaigns", "create", { ...identity, id, title: "Refunds" });
   plugins.campaigns.attachAssistants({
     list: () => [bugs, docs],
     turns: () => ({ conversationIds: [], running: [] }),
     limitsChanged: () => undefined,
     archived: async () => undefined,
+    runLive: (campaign, runId) => campaign === id && live.has(runId),
   });
   const scope = { project, epoch: 1, campaignId: id };
   const as =
@@ -71,7 +74,7 @@ async function campaign() {
   const [projectFolder] = await readdir(parent);
   const [folder] = await readdir(join(parent, projectFolder as string));
   const file = join(parent, projectFolder as string, folder as string, "tasks", made.task.id);
-  return { plugins, id, scope, work, bug, doc, task: made.task.id, read, file, changed };
+  return { plugins, id, scope, work, bug, doc, task: made.task.id, read, file, changed, live };
 }
 
 describe("a campaign task's owner", () => {
@@ -186,6 +189,47 @@ describe("a campaign task's owner", () => {
       "The Work Owner changed this task's owner from Work Owner to nobody.",
     );
     expect((await read()).task.notes?.split("\n\n")).toHaveLength(4);
+  });
+
+  it("refuses to give a task to a subagent whose run has ended", async () => {
+    const { plugins, scope, work, task, read, live } = await campaign();
+    await plugins.campaigns.linkAgent(scope, task, { id: "claude-2", label: "Old run" });
+    const before = await read();
+    await expect(work({ action: "assign", id: task, owner: "worker:claude-2" })).rejects.toThrow(
+      "Subagent claude-2 is not running, so it cannot own a task.",
+    );
+    expect((await read()).digest).toBe(before.digest);
+    live.add("claude-2");
+    expect(
+      (await work({ action: "assign", id: task, owner: "worker:claude-2" })).task.owner,
+    ).toMatchObject({ kind: "worker", id: "claude-2" });
+  });
+
+  it("makes room for an owner's note by trimming the oldest notes", async () => {
+    const { work, bug, task, read } = await campaign();
+    const old = `${"o".repeat(9_000)}\n\n${"p".repeat(9_000)}`;
+    const full = `${old}\n\n${"q".repeat(20_000 - old.length - 2)}`;
+    const { digest } = await read();
+    await work({ action: "update", id: task, expected: digest, changes: { notes: full } });
+    await bug({ action: "claim", id: task });
+    const notes = (await work({ action: "assign", id: task, owner: "none" })).task.notes ?? "";
+    expect(notes.length).toBeLessThanOrEqual(20_000);
+    expect(notes.startsWith("p")).toBe(true);
+    expect(
+      notes.endsWith("The Work Owner changed this task's owner from Bug Tracker to nobody."),
+    ).toBe(true);
+    // One note too long to keep whole is cut from its start.
+    const { digest: next } = await read();
+    await work({
+      action: "update",
+      id: task,
+      expected: next,
+      changes: { notes: "r".repeat(20_000) },
+    });
+    await bug({ action: "claim", id: task });
+    const cut = (await work({ action: "release", id: task })).task.notes ?? "";
+    expect(cut).toHaveLength(20_000);
+    expect(cut.endsWith("The Work Owner released Bug Tracker from this task.")).toBe(true);
   });
 
   it("clears every claim of an agent that ended, at once and with a note", async () => {

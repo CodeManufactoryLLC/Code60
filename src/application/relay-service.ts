@@ -3035,6 +3035,12 @@ export class RelayService {
       return { available: false };
     }
   }
+  /** Whether one of its own subagents still runs, so a campaign task can be given to it. */
+  runLive(runId: string): boolean {
+    const worker = this.currentWorkers().find(({ id }) => id === runId);
+    const status = worker?.orchestrator.runs()[0]?.status;
+    return status !== undefined && ACTIVE_STATUSES.has(status);
+  }
   private currentWorkers(): ExecutionWorker[] {
     return this.store
       ? this.execution.list({ id: this.store.id, generation: this.generation })

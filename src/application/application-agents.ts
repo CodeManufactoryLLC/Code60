@@ -166,6 +166,8 @@ export class ApplicationAgents {
     limitsChanged: (campaign) => {
       for (const { id } of this.members(campaign)) this.agents.get(id)?.limitsChanged();
     },
+    runLive: (campaign, runId) =>
+      this.members(campaign).some(({ id }) => this.agents.get(id)?.runLive(runId) === true),
     archived: (campaign) => {
       const closed = this.tail.then(async () => {
         const stopped = await Promise.allSettled(

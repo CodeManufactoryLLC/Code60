@@ -7399,6 +7399,11 @@ describe("orchestrated workers over ACP", {
       expect((await call("code60_stop_agent", { scope, runId: worker })).status).toBe(200);
       await vi.waitFor(async () => expect((await read())?.owner).toBeUndefined());
       expect((await read())?.notes).toContain("no longer owns this task: its run ended.");
+      const dead = await call("code60_tasks", {
+        ...{ action: "assign", id: task, owner: `worker:${worker}` },
+      });
+      expect(JSON.stringify(dead.body)).toContain("is not running, so it cannot own a task");
+      expect((await read())?.owner).toBeUndefined();
       await call("code60_tasks", { action: "claim", id: task });
       await chatAction({ type: "archive", id: owner });
       await vi.waitFor(async () => expect((await read())?.owner).toBeUndefined());
