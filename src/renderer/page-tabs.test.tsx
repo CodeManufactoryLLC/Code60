@@ -147,22 +147,32 @@ describe("database connection navigation", () => {
     expect(header).toContain(`</svg>${value}</span>`);
   });
 
-  it("pauses hidden header reads, recovers after an error and stops on disposal", async () => {
+  it("pauses hidden header reads, keeps the last readings over an error and stops on disposal", async () => {
     vi.useFakeTimers();
     const page = Object.assign(new EventTarget(), { hidden: true });
     vi.stubGlobal("document", page);
     const sample = { workingAgents: 2, runningAgents: 4, diskUsedPercent: 71 };
     const readings: (HeaderMetrics | null)[] = [];
-    const read = vi.fn(async () => sample).mockRejectedValueOnce(new Error("Disconnected"));
+    const read = vi
+      .fn(async () => sample)
+      .mockRejectedValueOnce(new Error("Disconnected"))
+      .mockResolvedValueOnce(sample)
+      .mockRejectedValueOnce(new Error("Disconnected"));
     const stop = pollHeaderMetrics(read, (value) => readings.push(value));
     try {
       expect(read).not.toHaveBeenCalled();
       page.hidden = false;
       page.dispatchEvent(new Event("visibilitychange"));
       await vi.advanceTimersByTimeAsync(0);
-      expect(readings).toEqual([null]);
+      // A failed read publishes nothing, so the header keeps what it shows.
+      expect(readings).toEqual([]);
       await vi.advanceTimersToNextTimerAsync();
-      expect(readings).toEqual([null, sample]);
+      expect(readings).toEqual([sample]);
+      await vi.advanceTimersToNextTimerAsync();
+      expect(readings).toEqual([sample]);
+      expect(read).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersToNextTimerAsync();
+      expect(readings).toEqual([sample, sample]);
       page.hidden = true;
       page.dispatchEvent(new Event("visibilitychange"));
       expect(vi.getTimerCount()).toBe(0);
@@ -170,7 +180,7 @@ describe("database connection navigation", () => {
       page.hidden = false;
       page.dispatchEvent(new Event("visibilitychange"));
       await vi.advanceTimersByTimeAsync(0);
-      expect(readings).toEqual([null, sample]);
+      expect(readings).toEqual([sample, sample]);
     } finally {
       stop();
       vi.useRealTimers();

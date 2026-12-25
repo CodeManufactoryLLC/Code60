@@ -36,10 +36,14 @@ export function pollHeaderMetrics(
     clearTimeout(timer);
     if (document.hidden || pending) return;
     pending = true;
-    const sample = await read().catch(() => null);
+    // A failed read keeps the last readings on show; the next poll tries again.
+    const sample = await read().then(
+      (value) => ({ value }),
+      () => undefined,
+    );
     pending = false;
     if (!live || document.hidden) return;
-    setMetrics(sample);
+    if (sample) setMetrics(sample.value);
     timer = setTimeout(refresh, HEADER_REFRESH_MS);
   };
   document.addEventListener("visibilitychange", refresh);
