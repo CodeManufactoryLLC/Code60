@@ -192,7 +192,7 @@ describe("createTerminalOutputRouter", () => {
     router.beginOpen();
     router.handle(data("other", "noise"));
     router.handle(data("mine", "hello "));
-    expect(router.opened("mine")).toEqual(["hello "]);
+    expect(router.opened("mine")).toEqual([{ kind: "write", data: "hello " }]);
     expect(router.bufferedCount()).toBe(0);
     expect(router.handle(data("mine", "world"))).toEqual({ kind: "write", data: "world" });
     expect(router.handle(data("other", "noise"))).toBeNull();
@@ -221,6 +221,19 @@ describe("createTerminalOutputRouter", () => {
     expect(router.bufferedCount()).toBe(0);
     router.handle(data("other", "x"));
     expect(router.bufferedCount()).toBe(0);
+  });
+
+  it("reports a shell that exited while its open was pending (#685 L)", () => {
+    const router = createTerminalOutputRouter();
+    router.beginOpen();
+    router.handle(data("mine", "bye"));
+    router.handle({ id: "other", type: "exit", code: 1, signal: null });
+    router.handle({ id: "mine", type: "exit", code: 0, signal: null });
+    expect(router.opened("mine")).toEqual([
+      { kind: "write", data: "bye" },
+      { kind: "exit", code: 0, signal: null },
+    ]);
+    expect(router.activeId()).toBeNull();
   });
 
   it("ignores exit events for other terminals", () => {
