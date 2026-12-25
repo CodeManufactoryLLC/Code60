@@ -28,3 +28,19 @@ it("shows backend status without lifecycle actions or explanatory text", () => {
   expect(markup).not.toContain("data-table");
   expect(markup).not.toContain("New scheduled job");
 });
+
+it("does not claim there are no terminal sessions before the first listing arrives", () => {
+  const markup = renderToStaticMarkup(
+    <SystemManagerPage
+      api={{
+        automation: async () => null,
+        onAutomationChanged: () => () => {},
+        listTerminals: () => new Promise(() => {}),
+      }}
+      active
+    />,
+  );
+  expect(markup).toContain("Active Terminals");
+  expect(markup).not.toContain("No active terminal sessions.");
+  expect(markup).not.toContain("0 sessions");
+});

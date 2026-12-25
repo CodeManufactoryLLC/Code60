@@ -120,6 +120,17 @@ export const githubRepositoryKey = (repository: GithubRepository): string =>
   `${repository.owner}/${repository.name}`.toLowerCase();
 
 /**
+ * The lists on show belong to another repository than the one now selected, so they take no
+ * changes. A selection that moved to none counts while a read is under way; with no listing
+ * (an older backend) the selection is always none and the lists stay usable once read.
+ */
+export const githubListsStale = (
+  view: Pick<GithubView, "selected" | "refreshing">,
+  shown: GithubRepository,
+): boolean =>
+  githubRepositoryKey(shown) !== view.selected && (view.selected !== null || view.refreshing);
+
+/**
  * A repository's name for the switcher. The open projects are named only when that adds
  * something: several share the repository, or the folder is not called what the repository is.
  */
@@ -250,12 +261,8 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       const selected = target ? githubRepositoryKey(target.repository) : null;
       // A pick whose projects have all closed no longer holds.
       if (chosen !== selected) chosen = null;
-      set({
-        repositories,
-        selected,
-        listError: "",
-        ...(selected === view.selected ? {} : { overview: null }),
-      });
+      // A changed selection keeps the lists on show until the new repository's arrive.
+      set({ repositories, selected, listError: "" });
       return repositories;
     } catch (cause) {
       if (token === sequence)
@@ -409,7 +416,8 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
         return;
       chosen = key;
       const token = ++sequence;
-      set({ selected: key, overview: null, refreshing: true, error: "" });
+      // The lists on show stay until the picked repository's arrive.
+      set({ selected: key, refreshing: true, error: "" });
       await overview(token, repositories, true);
     },
     disconnect: () => change({ action: "disconnect" }),

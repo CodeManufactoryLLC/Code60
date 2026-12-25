@@ -76,6 +76,11 @@ describe("UsagePage", () => {
     expect(markup).not.toContain("Export JSON");
     expect(markup).not.toContain("Export CSV");
     expect(markup).not.toContain("How Code60 estimates tokens");
+    // Nothing has been read yet: the first frame shows reading, not an empty report.
+    expect(markup).not.toContain("usage-empty");
+    expect(markup).not.toContain("No usage in this period.");
+    expect(markup).not.toContain("No turns match the current filters.");
+    expect(markup).toContain("Refreshing…");
   });
 });
 

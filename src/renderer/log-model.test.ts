@@ -198,4 +198,24 @@ describe("diagnostic viewer request lifetime", () => {
     await model.refresh();
     expect(model.snapshot().pageNumber).toBe(1);
   });
+  it("keeps the shown page while a new filter or project is read", async () => {
+    const shown = page([{ id: "a" } as LogRecord]);
+    const next = deferred<LogPage>();
+    const queryLogs = vi.fn().mockResolvedValueOnce(shown).mockReturnValueOnce(next.promise);
+    const model = new LogViewer({ queryLogs });
+    model.activate(true);
+    await vi.waitFor(() => expect(model.snapshot().page).toBe(shown));
+    model.configure({ search: "narrower" });
+    expect(model.snapshot().page).toBe(shown);
+    expect(model.snapshot().pending).toBe(true);
+    model.activate(false);
+    model.setContext("another-project");
+    expect(model.snapshot().page).toBe(shown);
+    // Back on the page, the retained page is read again for the new project.
+    const fresh = page();
+    queryLogs.mockResolvedValueOnce(fresh);
+    model.activate(true);
+    await vi.waitFor(() => expect(model.snapshot().page).toBe(fresh));
+    next.resolve(page());
+  });
 });

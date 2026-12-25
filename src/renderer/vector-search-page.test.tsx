@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { VectorSearchPage } from "./vector-search-page.js";
 
 describe("VectorSearchPage", () => {
-  it("renders Carbon tabs, toolbar actions, and empty state without decorative tiles", () => {
+  it("renders Carbon tabs, toolbar actions, and a first frame that reads as loading, without decorative tiles", () => {
     const markup = renderToStaticMarkup(
       <VectorSearchPage
         api={{
@@ -44,7 +44,10 @@ describe("VectorSearchPage", () => {
     expect(markup).toContain("Query");
     expect(markup).toContain("Refresh");
     expect(markup).toContain("Index repository");
-    expect(markup).toContain("No repositories indexed yet.");
+    // Nothing has been read yet, so the page does not claim the index is empty.
+    expect(markup).toContain("Loading indexed repositories…");
+    expect(markup).not.toContain("No repositories indexed yet.");
+    expect(markup).not.toContain("No indexed repositories");
     expect(markup).not.toContain("cds--tile");
   });
 });
