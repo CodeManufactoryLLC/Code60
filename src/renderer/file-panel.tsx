@@ -106,6 +106,9 @@ export function FilePanel({
   const panelTabs = useMemo(() => (fileTitle ? [{ id: 0, title: fileTitle }] : []), [fileTitle]);
   const act = onAction;
   const reading = active && shown && visible;
+  // Views without their own polling stay mounted while the window is hidden, so returning shows
+  // them as they were instead of building them again.
+  const mounted = active && shown;
   const terminal = tabs.terminal;
   return (
     <PanelShell
@@ -148,7 +151,7 @@ export function FilePanel({
               </p>
             )
           ) : view === "recall" ? (
-            reading && api ? (
+            mounted && api ? (
               recallSource ? (
                 <MemoryRecall key={recallSource.owner} api={api} source={recallSource} />
               ) : (
@@ -188,12 +191,12 @@ export function FilePanel({
                   }}
                 />
               ) : selected.kind === "application" ? (
-                api && reading ? (
+                api && mounted ? (
                   <ReviewPreviewPanel api={api} preview={selected.preview} />
                 ) : null
               ) : selected.kind === "revision" ? (
                 selected.scope ? (
-                  api && reading ? (
+                  api && mounted ? (
                     <ReviewPreviewPanel
                       api={api}
                       preview={{
