@@ -157,19 +157,16 @@ describe("askDrawerKeyDown", () => {
       contains: () => false,
       focus: vi.fn(),
     };
-    const frames = { request: vi.fn(() => 1), cancel: vi.fn() };
     const close = vi.fn();
-    const stop = drawerLifecycle(
-      element as unknown as HTMLElement,
-      close,
-      { activeElement: null, body: null } as unknown as Document,
-      frames,
-    );
+    const stop = drawerLifecycle(element as unknown as HTMLElement, close, {
+      activeElement: null,
+      body: null,
+    } as unknown as Document);
     listeners.get("keydown")?.(event("Escape"));
     expect(close).toHaveBeenCalledOnce();
     stop();
     expect(element.removeEventListener).toHaveBeenCalledWith("keydown", listeners.get("keydown"));
-    expect(frames.cancel).toHaveBeenCalledWith(1);
+    expect(element.focus).toHaveBeenCalledWith({ preventScroll: true });
   });
 
   it("ignores an event with no target", () => {

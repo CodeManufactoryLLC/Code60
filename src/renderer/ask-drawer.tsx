@@ -4,7 +4,6 @@ import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "reac
 import type { ApplicationClient } from "../bridge/index.js";
 import {
   ASK_DRAWER_ID,
-  animationFrames,
   askFocusLifecycle,
   askRelayChat,
   closesOnEscape,
@@ -74,11 +73,10 @@ export function drawerLifecycle(
   element: HTMLElement,
   onClose: () => void,
   page: Pick<Document, "activeElement" | "body"> = document,
-  frames = animationFrames,
 ): () => void {
   const keydown = closesDrawer(onClose);
   element.addEventListener("keydown", keydown);
-  const restore = askFocusLifecycle(element, page, frames);
+  const restore = askFocusLifecycle(element, page);
   return () => {
     element.removeEventListener("keydown", keydown);
     restore();
