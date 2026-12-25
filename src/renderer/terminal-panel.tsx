@@ -408,6 +408,8 @@ export function TerminalPanel({
           shell: info.shell,
         });
         for (const action of early) apply(action);
+        // A shell that exited while the open was pending has nothing left to resize.
+        if (!sessionIdRef.current) return;
         const fitted = measure();
         if (fitted.cols !== initial.cols || fitted.rows !== initial.rows) {
           lastSizeRef.current = fitted;
