@@ -1,3 +1,4 @@
+import { Bot, Branch, ChartBar, CheckboxChecked, WarningAlt } from "@carbon/icons-react";
 import { Accordion, AccordionItem, ProgressBar } from "@carbon/react";
 import { type ReactNode, useId, useState } from "react";
 import type { CampaignPull, CampaignTaskFile } from "../../bridge/index.js";
@@ -5,16 +6,15 @@ import { activityAttributes, activityLabel, agentActivity } from "../agent-activ
 import { Button } from "../carbon/button.js";
 import { conversationId } from "../chats.js";
 import { handleIconUrl, type OrigamiHandle, workOwnerIconUrl } from "../handle-icon.js";
+import { Icon } from "../icons.js";
 import { useTicker } from "../ticker.js";
 import {
   type AgentView,
   type CampaignItem,
   type CampaignView,
-  homeRows,
   homeWaiting,
   pullStats,
   pullStatus,
-  repositoryText,
   splitPulls,
   splitTasks,
   statText,
@@ -28,40 +28,27 @@ import { usePulse } from "./campaign-pulse.js";
 
 const STATE = { waiting: "Needs you", working: "Working", idle: undefined } as const;
 
-/** The project's repository under the campaign's name; nothing until it is known. */
-export function HomeRepository({ repository }: { repository: string | undefined }) {
-  return repository ? (
-    <p className="campaign-home-repository">{repositoryText(repository)}</p>
-  ) : null;
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  title,
+  icon,
+  meta,
+  children,
+}: {
+  title: string;
+  icon: ReactNode;
+  meta?: ReactNode;
+  children: ReactNode;
+}) {
   const id = useId();
   return (
     <section className="campaign-home-section" aria-labelledby={id}>
-      <h3 id={id}>{title}</h3>
-      {children}
+      <div className="campaign-home-card-header">
+        {icon}
+        <h3 id={id}>{title}</h3>
+        {meta && <span className="campaign-home-card-meta">{meta}</span>}
+      </div>
+      <div className="campaign-home-card-body">{children}</div>
     </section>
-  );
-}
-
-/** Shows the rest of a list that was cut off, and cuts it off again. */
-function More({
-  hidden,
-  all,
-  total,
-  onToggle,
-}: {
-  hidden: number;
-  all: boolean;
-  total: number;
-  onToggle(): void;
-}) {
-  if (!hidden && !all) return null;
-  return (
-    <Button className="small campaign-home-more" aria-expanded={all} onClick={onToggle}>
-      {all ? "Show Fewer" : `Show All (${total})`}
-    </Button>
   );
 }
 
@@ -142,11 +129,17 @@ function TaskRow({
   const pulse = usePulse(working, value === 0);
   const paused = taskPaused(task, working, value > 0);
   const owner = taskOwnerText(task);
+  const percent = `${Math.round((value / max) * 100)}%`;
   return (
     <li className="campaign-home-task" data-paused={paused ? "" : undefined} {...pulse}>
-      <Button className="small" title={task.title} onClick={onOpen}>
-        {task.title}
-      </Button>
+      <div className="campaign-home-task-head">
+        <Button className="small" title={task.title} onClick={onOpen}>
+          {task.title}
+        </Button>
+        <span className="campaign-home-task-percent" aria-hidden="true">
+          {percent}
+        </span>
+      </div>
       <ProgressBar
         hideLabel
         size="small"
@@ -174,8 +167,6 @@ function PullGroup({
   onToggle(open: boolean): void;
   onOpen(number: number): void;
 }) {
-  const [all, setAll] = useState(false);
-  const { rows, hidden } = homeRows(pulls, [], all);
   return (
     <AccordionItem
       title={`${title} (${pulls.length})`}
@@ -184,7 +175,7 @@ function PullGroup({
     >
       {pulls.length ? (
         <ul className="campaign-home-rows">
-          {rows.map((pull) => (
+          {pulls.map((pull) => (
             <Row
               key={`${pull.repository}#${pull.number}`}
               label={`PR ${pull.number} - ${pull.title}`}
@@ -196,7 +187,6 @@ function PullGroup({
       ) : (
         <p className="campaign-home-empty">{empty}</p>
       )}
-      <More hidden={hidden} all={all} total={pulls.length} onToggle={() => setAll(!all)} />
     </AccordionItem>
   );
 }
@@ -252,21 +242,17 @@ export function CampaignHome({
 }: CampaignHomeProps) {
   const { summary, held } = view;
   const campaignId = summary.id;
-  const [allAgents, setAllAgents] = useState(false);
-  const [allTasks, setAllTasks] = useState(false);
   const [closed, setClosed] = useState({ open: false, closed: true });
   // A campaign whose Work Owner has no chat yet still lists it, so the chat stays in reach.
   const ownerId = view.owner && conversationId(view.owner);
   const owned = !!ownerId && view.agents.some(({ id }) => id === ownerId);
   const isOwner = (agent: Pick<AgentView, "id" | "label" | "handle">) =>
     agent.id === ownerId || (!ownerId && !agent.handle && agent.label === "Work Owner");
-  const agents = homeRows(
-    view.agents.filter((agent) => !agent.archived),
-    view.agents.filter((agent) => agent.archived),
-    allAgents,
-  );
+  const activeAgentList = view.agents.filter((agent) => !agent.archived);
+  const archivedAgentList = view.agents.filter((agent) => agent.archived);
+  const agentRows = [...activeAgentList, ...archivedAgentList];
   const { open, finished } = splitTasks(summary);
-  const tasks = homeRows(open, finished, allTasks);
+  const taskRows = [...open, ...finished];
   const atWork = workingRuns(view.agents);
   const pulls = splitPulls(summary.pullRequests);
   const waiting = homeWaiting(view);
@@ -281,10 +267,13 @@ export function CampaignHome({
       iconUrl: agent && isOwner(agent) ? workOwnerIconUrl : undefined,
     };
   };
+  const activeAgents = activeAgentList.length + (owned ? 0 : 1);
+  const workingAgents = activeAgentList.filter((agent) => agent.state === "working").length;
+  const agentRatio = `${workingAgents}/${activeAgents}`;
   return (
     <section className="campaign-home" aria-label={`${summary.title} home`}>
       {(held || waiting.length > 0 || questions) && (
-        <Section title="Needs You">
+        <Section title="Needs You" icon={<WarningAlt size={16} aria-hidden="true" />}>
           {held && <p className="campaign-home-empty">Daily limit reached</p>}
           {waiting.length > 0 && (
             <ul className="campaign-home-rows">
@@ -308,7 +297,21 @@ export function CampaignHome({
       )}
       <div className="campaign-home-columns">
         <div className="campaign-home-column">
-          <Section title="Agents">
+          <Section
+            title="Agents"
+            icon={<Bot size={16} aria-hidden="true" />}
+            meta={
+              <span
+                className="campaign-home-agent-count"
+                role="img"
+                title="Working agents / active agents"
+                aria-label={`Working agents / active agents: ${agentRatio}`}
+              >
+                <Icon name="ai-agent" />
+                {agentRatio}
+              </span>
+            }
+          >
             <ul className="campaign-home-rows">
               {!owned && (
                 <Row
@@ -318,7 +321,7 @@ export function CampaignHome({
                   onOpen={onOwner}
                 />
               )}
-              {agents.rows.map((agent) => (
+              {agentRows.map((agent) => (
                 <Row
                   key={agent.id}
                   label={agent.label}
@@ -331,17 +334,11 @@ export function CampaignHome({
                 />
               ))}
             </ul>
-            <More
-              hidden={agents.hidden}
-              all={allAgents}
-              total={view.agents.length}
-              onToggle={() => setAllAgents(!allAgents)}
-            />
           </Section>
-          <Section title="Tasks">
-            {tasks.rows.length > 0 ? (
+          <Section title="Tasks" icon={<CheckboxChecked size={16} aria-hidden="true" />}>
+            {taskRows.length > 0 ? (
               <ul className="campaign-home-rows">
-                {tasks.rows.map((task) => (
+                {taskRows.map((task) => (
                   <TaskRow
                     key={task.id}
                     task={task}
@@ -351,44 +348,38 @@ export function CampaignHome({
                 ))}
               </ul>
             ) : (
-              <p className="campaign-home-empty">
-                {finished.length ? "No open tasks" : "No tasks yet"}
-              </p>
+              <p className="campaign-home-empty">No tasks yet</p>
             )}
-            <More
-              hidden={tasks.hidden}
-              all={allTasks}
-              total={open.length + finished.length}
-              onToggle={() => setAllTasks(!allTasks)}
-            />
           </Section>
         </div>
         <div className="campaign-home-column">
-          <Section title="Pull Requests">
+          <Section title="Pull Requests" icon={<Branch size={16} aria-hidden="true" />}>
             {summary.pullRequests.length ? (
-              <Accordion size="sm">
-                <PullGroup
-                  title="Open"
-                  empty="No open pull requests"
-                  pulls={pulls.open}
-                  open={!closed.open}
-                  onToggle={(isOpen) => setClosed((now) => ({ ...now, open: !isOpen }))}
-                  onOpen={(number) => onItem({ kind: "pull", campaignId, number })}
-                />
-                <PullGroup
-                  title="Closed"
-                  empty="No closed pull requests"
-                  pulls={pulls.closed}
-                  open={!closed.closed}
-                  onToggle={(isOpen) => setClosed((now) => ({ ...now, closed: !isOpen }))}
-                  onOpen={(number) => onItem({ kind: "pull", campaignId, number })}
-                />
-              </Accordion>
+              <div className="campaign-home-pulls">
+                <Accordion size="sm">
+                  <PullGroup
+                    title="Open"
+                    empty="No open pull requests"
+                    pulls={pulls.open}
+                    open={!closed.open}
+                    onToggle={(isOpen) => setClosed((now) => ({ ...now, open: !isOpen }))}
+                    onOpen={(number) => onItem({ kind: "pull", campaignId, number })}
+                  />
+                  <PullGroup
+                    title="Closed"
+                    empty="No closed pull requests"
+                    pulls={pulls.closed}
+                    open={!closed.closed}
+                    onToggle={(isOpen) => setClosed((now) => ({ ...now, closed: !isOpen }))}
+                    onOpen={(number) => onItem({ kind: "pull", campaignId, number })}
+                  />
+                </Accordion>
+              </div>
             ) : (
               <p className="campaign-home-empty">No pull requests yet</p>
             )}
           </Section>
-          <Section title="Stats">
+          <Section title="Stats" icon={<ChartBar size={16} aria-hidden="true" />}>
             <Stats pulls={summary.pullRequests} now={now} />
           </Section>
         </div>

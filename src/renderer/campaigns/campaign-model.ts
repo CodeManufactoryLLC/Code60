@@ -319,15 +319,6 @@ export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 export const workspaceEntries = (path: string, entries: readonly CampaignFileEntry[]) =>
   path === "" ? entries.filter((entry) => entry.path !== "tasks") : entries;
 
-/** Rows a list on Campaign Home shows before Show All. */
-export const HOME_ROWS = 5;
-
-/** The rows a list shows: the first few of `first`, or everything once Show All is chosen. */
-export function homeRows<T>(first: readonly T[], rest: readonly T[], all: boolean) {
-  const rows = all ? [...first, ...rest] : first.slice(0, HOME_ROWS);
-  return { rows, hidden: first.length + rest.length - rows.length };
-}
-
 /** Who owns the task, for the person; undefined when no agent has taken it. */
 export const taskOwnerText = ({ owner }: Pick<CampaignTaskFile, "owner">): string | undefined =>
   owner && taskOwnerLabel(owner);
@@ -386,9 +377,6 @@ export function pullStats(
  */
 export const statText = (value: number | undefined, digits: 1 | 2 = 1) =>
   value === undefined ? "-" : value.toFixed(digits);
-
-/** The project's repository as Home names it. */
-export const repositoryText = (repository: string) => `github.com/${repository}`;
 
 /** Agents and assistants of a campaign that wait on the person, for Home's links to them. */
 export function homeWaiting({ agents, assistants }: Pick<CampaignView, "agents" | "assistants">) {

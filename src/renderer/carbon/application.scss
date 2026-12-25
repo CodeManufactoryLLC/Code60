@@ -951,15 +951,14 @@ $activity-bar-width: 3rem;
   .carbon-app[data-color-scheme='dark'] .wordmark { color: var(--code60-white); }
   // Use the Carbon bot for the built-in agent wherever the product name is
   // already displayed. The native title bar has no wordmark, so the rounded-square cutout leads.
-  .carbon-app[data-color-scheme='dark'] {
-    .activity-bar-logo {
-      content: url('../agent-logos/code60-dark.svg');
-    }
-    &:not(:has(.wordmark)) {
-      .agent-logo-code60 { content: url('../agent-logos/code60-dark.svg'); }
-      .carbon-chat-history-shell [data-agent='code60']::part(name)::before {
-        background-image: url('../agent-logos/code60-dark.svg');
-      }
+  // The activity bar is oxblood in both themes, so its top mark is always white.
+  .carbon-app .activity-bar-logo {
+    content: url('../agent-logos/code60-dark.svg');
+  }
+  .carbon-app[data-color-scheme='dark']:not(:has(.wordmark)) {
+    .agent-logo-code60 { content: url('../agent-logos/code60-dark.svg'); }
+    .carbon-chat-history-shell [data-agent='code60']::part(name)::before {
+      background-image: url('../agent-logos/code60-dark.svg');
     }
   }
   .carbon-app:has(.wordmark) {
@@ -1379,29 +1378,31 @@ $activity-bar-width: 3rem;
     }
   }
   .carbon-app .product-header {
-    color: var(--code60-white);
-    background: var(--code60-oxblood);
-    border-block-end-color: var(--code60-oxblood-deep);
-    .wordmark,
+    color: var(--cds-text-primary);
+    background: var(--cds-background);
+    border-block-end: 3px solid var(--code60-oxblood);
+    :is(.cds--header__name, .cds--header__action, .sidebar-history button, .product-utilities button) {
+      max-block-size: 100%;
+    }
     .cds--header__name,
     .cds--header__action {
-      color: var(--code60-white);
-      fill: var(--code60-white);
+      color: var(--cds-text-primary);
+      fill: var(--cds-icon-primary);
     }
-    .cds--header__action:hover { background: rgba(255, 255, 255, 0.14); }
+    .cds--header__action:hover { background: var(--cds-background-hover); }
     .sidebar-history,
     .product-utilities {
-      --cds-icon-primary: var(--code60-white);
-      --cds-icon-secondary: rgba(255, 255, 255, 0.85);
+      --cds-icon-primary: var(--cds-text-primary);
+      --cds-icon-secondary: var(--cds-text-secondary);
     }
     .sidebar-history {position:static; translate:none; display:flex; justify-content:start; gap:0;}
-    .sidebar-history button, .product-utilities button {color:var(--code60-white);background:transparent;}
-    :is(.sidebar-history, .product-utilities) button:is(:hover, :focus, :focus-visible, :active):not(:disabled) {color:var(--code60-white);}
-    :is(.sidebar-history, .product-utilities) button svg {fill:var(--code60-white);}
+    .sidebar-history button, .product-utilities button {color:var(--cds-text-primary);background:transparent;}
+    :is(.sidebar-history, .product-utilities) button:is(:hover, :focus, :focus-visible, :active):not(:disabled) {color:var(--cds-text-primary);}
+    :is(.sidebar-history, .product-utilities) button svg {fill:currentColor;}
     :is(.sidebar-history, .product-utilities) button:disabled {opacity:.45;}
     .sidebar-history button:hover:not(:disabled),
-    .product-utilities button:hover:not(:disabled):not([aria-current]) {background:rgba(255, 255, 255, 0.14);}
-    .product-utilities button[aria-current] {background:rgba(255, 255, 255, 0.22);}
+    .product-utilities button:hover:not(:disabled):not([aria-current]) {background:var(--cds-background-hover);}
+    .product-utilities button[aria-current] {background:var(--cds-layer-selected-01);}
     :is([role="dialog"], [role="menu"], #header-alerts-panel) { color: var(--cds-text-primary); }
     .header-counts {
       display:flex;
@@ -1412,7 +1413,7 @@ $activity-bar-width: 3rem;
       scrollbar-width:none;
       app-region:no-drag;
       -webkit-app-region:no-drag;
-      color:rgba(255, 255, 255, 0.85);
+      color:var(--cds-text-secondary);
       font-size:.875rem;
       font-variant-numeric:tabular-nums;
       white-space:nowrap;
@@ -1673,8 +1674,10 @@ $activity-bar-width: 3rem;
       margin-inline: 0;
     }
   }
-  // Fixed-width 0.5in (3rem) activity bar along the far left edge, below the header.
+  // Fixed-width 0.5in (3rem) oxblood activity bar along the far left edge, below the header.
   .carbon-app .product-activity-bar {
+    --cds-icon-primary: var(--code60-white);
+    --cds-icon-secondary: rgba(255, 255, 255, 0.85);
     flex: 0 0 $activity-bar-width;
     inline-size: $activity-bar-width;
     block-size: 100%;
@@ -1686,8 +1689,8 @@ $activity-bar-width: 3rem;
     overflow-y: auto;
     overflow-x: hidden;
     scrollbar-width: none;
-    background: var(--cds-layer-01);
-    border-inline-end: 1px solid var(--cds-border-subtle-01);
+    background: var(--code60-oxblood);
+    border-inline-end: 1px solid var(--code60-oxblood-deep);
     padding-block: space.$spacing-02;
     z-index: 6001;
 
@@ -1709,14 +1712,18 @@ $activity-bar-width: 3rem;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      color: var(--cds-text-secondary);
+      color: rgba(255, 255, 255, 0.85);
       background: transparent;
       border: 0;
       box-shadow: none;
 
+      svg {
+        fill: currentColor;
+      }
+
       &:hover:not(:disabled) {
-        background: var(--cds-layer-hover-01);
-        color: var(--cds-text-primary);
+        background: rgba(255, 255, 255, 0.14);
+        color: var(--code60-white);
       }
 
       &:disabled {
@@ -1724,13 +1731,13 @@ $activity-bar-width: 3rem;
       }
 
       &:is([aria-current], [aria-expanded='true']) {
-        background: var(--cds-layer-selected-01);
-        color: var(--cds-text-primary);
-        box-shadow: inset 3px 0 0 var(--cds-border-interactive);
+        background: rgba(255, 255, 255, 0.22);
+        color: var(--code60-white);
+        box-shadow: inset 3px 0 0 var(--code60-white);
       }
 
       &:focus-visible {
-        outline: 2px solid var(--cds-focus);
+        outline: 2px solid var(--code60-white);
         outline-offset: -2px;
       }
     }

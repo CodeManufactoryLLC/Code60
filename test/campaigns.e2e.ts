@@ -367,7 +367,7 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
   }
 });
 
-test("browser: Campaign Home cuts long names off, shows the rest on request and works from the keyboard", async ({
+test("browser: Campaign Home cuts long names off, scrolls fixed-height cards and works from the keyboard", async ({
   browser,
 }, info) => {
   const fixture = await browserApp(browser, ["--session-info", "--campaign", "--restore"]);
@@ -420,9 +420,22 @@ test("browser: Campaign Home cuts long names off, shows the rest on request and 
     }
     await section.getByText("Orders export", { exact: true }).first().click();
     const home = page.getByRole("region", { name: "Orders export home", exact: true });
-    const all = home.getByRole("button", { name: "Show All (7)", exact: true });
-    await expect(all).toBeVisible({ timeout: PROCESS_CONDITION_WAIT_MS });
-    await expect(home.getByRole("progressbar")).toHaveCount(5);
+    await expect(home.getByRole("progressbar")).toHaveCount(7, {
+      timeout: PROCESS_CONDITION_WAIT_MS,
+    });
+    await expect(home.getByRole("button", { name: /^Show (All|Fewer)/ })).toHaveCount(0);
+    await expect(page.locator(".campaign-home-eyebrow")).toHaveText("Campaign");
+    await expect(page.locator(".campaign-home-banner-subbar")).toHaveCount(0);
+
+    // Every card has the same fixed height, and overflowing lists scroll inside the card body.
+    const tasksBody = home
+      .getByRole("region", { name: "Tasks", exact: true })
+      .locator(".campaign-home-card-body");
+    const statsBody = home
+      .getByRole("region", { name: "Stats", exact: true })
+      .locator(".campaign-home-card-body");
+    expect(await tasksBody.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+    expect(await statsBody.evaluate((node) => node.scrollHeight <= node.clientHeight)).toBe(true);
 
     // A long name stays on one line, is cut off, and is whole in its title; nothing is pushed.
     for (const name of [agentName, taskName]) {
@@ -466,39 +479,31 @@ test("browser: Campaign Home cuts long names off, shows the rest on request and 
       .toBe(true);
     if (viewport) await page.setViewportSize(viewport);
 
-    // Tab walks the rows in order, to Show All.
+    // Tab walks the rows in order across the fixed-height cards without Show All.
     await page.getByRole("button", { name: "Actions", exact: true }).focus();
     const focused = () =>
       page.evaluate(() => {
         const node = document.activeElement as HTMLElement | null;
-        return node?.closest(".campaign-home") ? (node.textContent ?? "") : "";
+        return node?.tagName === "BUTTON" && node.closest(".campaign-home")
+          ? (node.textContent ?? "")
+          : "";
       });
     const walked: string[] = [];
-    for (let presses = 0; presses < 20 && walked.at(-1) !== "Show All (7)"; presses++) {
+    for (let presses = 0; presses < 20 && walked.at(-1) !== "Task 6"; presses++) {
       await page.keyboard.press("Tab");
       const text = await focused();
       if (text) walked.push(text);
     }
-    // The task under way comes before the open ones.
+    // The task under way comes before the open ones, and tabbing to the bottom scrolls Tasks.
     expect(walked.slice(0, 4)).toEqual(["Work Owner", agentName, "Write the export", taskName]);
-    expect(walked.at(-1)).toBe("Show All (7)");
-    expect(walked).toHaveLength(8);
+    expect(walked.at(-1)).toBe("Task 6");
+    expect(walked).toHaveLength(9);
+    expect(await tasksBody.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
     const focus = info.outputPath("13b-home-focus.png");
     await page.screenshot({ path: focus });
     await info.attach("13b-home-focus", { path: focus, contentType: "image/png" });
 
-    // Space shows the rest and Enter cuts the list off again.
-    await page.keyboard.press("Space");
-    const fewer = home.getByRole("button", { name: "Show Fewer", exact: true });
-    await expect(fewer).toHaveAttribute("aria-expanded", "true");
-    await expect(home.getByRole("progressbar")).toHaveCount(7);
-    await expect(fewer).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(all).toHaveAttribute("aria-expanded", "false");
-    await expect(home.getByRole("progressbar")).toHaveCount(5);
-
     // Enter on a task's row opens it as a tab over the Work Owner's chat.
-    await page.keyboard.press("Shift+Tab");
     const row = await focused();
     await page.keyboard.press("Enter");
     const panel = page.getByRole("region", { name: `Document: ${row}`, exact: true });
@@ -728,7 +733,7 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await page.keyboard.press("Escape");
     await expect(limits).toHaveCount(0);
 
-    // Home names the repository, groups the pull requests and counts today's merges.
+    // Home groups the pull requests and counts today's merges without a repository subtitle.
     const tasks = execFileSync(
       "find",
       [fixture.directory, "-path", "*Campaigns*", "-type", "d", "-name", "tasks"],
@@ -760,7 +765,7 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await section.locator(".campaign-card-title").click();
     const home = page.getByRole("region", { name: / home$/ });
     await expect(home).toBeVisible();
-    await expect(page.getByText("github.com/acme/shop", { exact: true })).toBeVisible();
+    await expect(page.getByText("github.com/acme/shop", { exact: true })).toHaveCount(0);
     await expect(
       home.getByRole("progressbar", { name: "Progress of Agree on the columns" }),
     ).toBeVisible({ timeout: PROCESS_CONDITION_WAIT_MS });
@@ -822,7 +827,7 @@ test("browser: a merge past the person's limit waits for them, and happens once"
       await shot(`11-home-${colorScheme}`);
     }
     // A short window scrolls Home itself, the one scroll area of the page.
-    await page.setViewportSize({ width: 1600, height: 360 });
+    await page.setViewportSize({ width: 1600, height: 300 });
     expect(await home.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
     await home.getByRole("heading", { name: "Stats", exact: true }).scrollIntoViewIfNeeded();
     expect(await home.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);

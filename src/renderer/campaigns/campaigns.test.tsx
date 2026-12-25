@@ -12,14 +12,12 @@ import { generateAssistantHandle } from "../../bridge/index.js";
 import { workOwnerIconUrl } from "../handle-icon.js";
 import { CampaignCard, type CardTab } from "./campaign-card.js";
 import { fileItems } from "./campaign-files.js";
-import { CampaignHome, HomeRepository } from "./campaign-home.js";
+import { CampaignHome } from "./campaign-home.js";
 import { CampaignList } from "./campaign-list.js";
 import {
   type CampaignView,
   campaignViews,
   checkCounts,
-  HOME_ROWS,
-  homeRows,
   homeWaiting,
   isQuiet,
   matchingViews,
@@ -624,6 +622,7 @@ describe("Campaign Home", () => {
     expect(html).toMatch(/aria-valuemax="3"/);
     expect(html).toContain("Progress of Write rows");
     expect(html).toContain("1 of 3 steps done");
+    expect(html).toContain("33%");
   });
 
   it("names a task's owner beside its progress", () => {
@@ -638,18 +637,18 @@ describe("Campaign Home", () => {
     expect(html.match(/owned by/g)).toHaveLength(1);
   });
 
-  it("shows open tasks first and cuts a long list off until Show All", () => {
-    const open = Array.from({ length: HOME_ROWS + 2 }, (_, at) => `open-${at}`);
-    expect(homeRows(open, ["done"], false)).toEqual({ rows: open.slice(0, HOME_ROWS), hidden: 3 });
-    expect(homeRows(open, ["done"], true)).toEqual({ rows: [...open, "done"], hidden: 0 });
+  it("lists all open tasks first and finished tasks after inside the scrollable card body", () => {
+    const open = Array.from({ length: 7 }, (_, at) => `open-${at}`);
     const html = home({
-      tasks: [...open.map((id) => task(id)), task("finished", { status: "done" })],
+      tasks: [task("finished", { status: "done" }), ...open.map((id) => task(id))],
     });
-    expect(html).toContain("open-4");
-    expect(html).not.toContain("open-5");
-    expect(html).not.toContain("finished");
-    expect(html).toContain(`Show All (${HOME_ROWS + 3})`);
-    expect(home({ tasks: [task("finished", { status: "done" })] })).toContain("No open tasks");
+    expect(html).toContain("open-6");
+    expect(html).toContain("finished");
+    expect(html.indexOf("open-6")).toBeLessThan(html.indexOf("finished"));
+    expect(html).not.toContain("Show All");
+    expect(html).not.toContain("Show Fewer");
+    expect(html).toContain("campaign-home-card-body");
+    expect(home({ tasks: [] })).toContain("No tasks yet");
   });
 
   it("groups pull requests into open and closed, with a count on each", () => {
@@ -722,14 +721,10 @@ describe("Campaign Home", () => {
     expect(html).not.toContain("Needs You");
     for (const name of ["Agents", "Tasks", "Pull Requests", "Stats"])
       expect(html).toMatch(new RegExp(`<h3 id="[^"]+">${name}</h3>`));
+    expect(html).toContain('aria-label="Working agents / active agents: 0/1"');
+    expect(html).toContain(">0/1<");
     expect(html).toContain('aria-label="Orders home"');
-  });
-
-  it("names the repository, and nothing until it is known", () => {
-    expect(renderToStaticMarkup(<HomeRepository repository="acme/shop" />)).toContain(
-      "github.com/acme/shop",
-    );
-    expect(renderToStaticMarkup(<HomeRepository repository={undefined} />)).toBe("");
+    expect(html).not.toContain("campaign-home-repository");
   });
 
   it("points at who waits on the person, and at a used-up day", () => {
@@ -774,6 +769,8 @@ describe("Campaign Home", () => {
     expect(rowsFor("Writer")[0]).toContain('data-tooltip="humble-dragonfly"');
     expect(rowsFor("Tracker")[0]).toContain('class="campaign-row-icon"');
     expect(rowsFor("Tracker")[0]).toContain(`data-tooltip="${trackerHandle.name}"`);
+    expect(html).toContain('aria-label="Working agents / active agents: 1/2"');
+    expect(html).toContain(">1/2<");
   });
 });
 
