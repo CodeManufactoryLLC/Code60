@@ -13,7 +13,10 @@ export default function MonacoDiff({
   onAddToChat,
   originalLabel = "Original review version",
   modifiedLabel = "Modified review version",
+  loading = false,
 }: {
+  /** The next file is loading while this one stays on screen: nothing can be added to chat. */
+  loading?: boolean;
   originalLabel?: string;
   modifiedLabel?: string;
   original: string;
@@ -117,7 +120,18 @@ export default function MonacoDiff({
       <div className="review-diff-editor" style={{ height }} ref={container} />
       {onAddToChat && (
         <div className="diff-selection-actions">
-          {selection?.address === address ? (
+          {loading ? (
+            <>
+              {selection?.address === address && (
+                <AppButton type="button" disabled>
+                  Add to chat
+                </AppButton>
+              )}
+              <span className="muted" role="status">
+                Loading file…
+              </span>
+            </>
+          ) : selection?.address === address ? (
             <>
               <AppButton
                 type="button"

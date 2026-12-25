@@ -1,4 +1,5 @@
 import type { DependencyList } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import MonacoDiff from "./monaco-diff.js";
 
@@ -14,9 +15,17 @@ const monaco = vi.hoisted(() => {
     editors: [] as { model: unknown; disposed: boolean }[],
     models: [] as { text: string; disposed: boolean }[],
   };
-  const pane = { onDidChangeCursorSelection: () => ({ dispose() {} }), updateOptions() {} };
+  const selected: ((event: unknown) => void)[] = [];
+  const pane = {
+    onDidChangeCursorSelection: (listener: (event: unknown) => void) => {
+      selected.push(listener);
+      return { dispose() {} };
+    },
+    updateOptions() {},
+  };
   return {
     state,
+    selected,
     editor: {
       createDiffEditor() {
         const editor = { model: null as unknown, disposed: false };
@@ -95,6 +104,11 @@ vi.mock("react", async (original) => {
 });
 
 type Tree = { props: { style?: { height: number }; children?: unknown } };
+function actions(props: Parameters<typeof MonacoDiff>[0]) {
+  hooks.index = 0;
+  const tree = MonacoDiff(props) as unknown as Tree;
+  return renderToStaticMarkup((tree.props.children as unknown[])[1] as never);
+}
 function render(props: Parameters<typeof MonacoDiff>[0]) {
   hooks.index = 0;
   const tree = MonacoDiff(props) as unknown as Tree;
@@ -113,6 +127,7 @@ beforeEach(() => {
   hooks.passive = false;
   monaco.state.editors.length = 0;
   monaco.state.models.length = 0;
+  monaco.selected.length = 0;
 });
 
 it("builds, fills and sizes the diff editor before the first paint", () => {
@@ -133,4 +148,22 @@ it("swaps models in the one mounted diff editor on a file switch", () => {
   expect(monaco.state.editors[0]?.disposed).toBe(false);
   expect(monaco.state.editors[0]?.model).toMatchObject({ modified: { text: "two" } });
   expect(monaco.state.models.map((model) => model.disposed)).toEqual([true, true, false, false]);
+});
+
+it("offers no Add to chat for a selection in the previous file's diff while the next one loads", () => {
+  const onAddToChat = vi.fn();
+  const props = { ...file("a", "one\ntwo"), onAddToChat };
+  render(props);
+  const range = {
+    isEmpty: () => false,
+    startLineNumber: 1,
+    endLineNumber: 2,
+    endColumn: 4,
+  };
+  monaco.selected[1]?.({ selection: range });
+  expect(actions(props)).toContain("modified lines 1-2");
+  const loading = actions({ ...props, loading: true });
+  expect(loading).toMatch(/<button[^>]*disabled=""[^>]*>Add to chat<\/button>/);
+  expect(loading).toContain('role="status">Loading file…');
+  expect(loading).not.toContain("modified lines 1-2");
 });
