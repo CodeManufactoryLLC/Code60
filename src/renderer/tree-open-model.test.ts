@@ -8,6 +8,7 @@ import {
   openMenuItems,
   openWithSubmenu,
   projectTreeOpener,
+  runConfirmation,
   type TreeOpener,
 } from "./tree-open-model.js";
 
@@ -101,16 +102,19 @@ describe("tree Open menu model", () => {
     ];
     expect(
       failureMessages(
-        { cancelled: false, app: "Preview", failures },
+        { cancelled: false, app: "Preview", failures, runnable: [] },
         { kind: "app", id: "/P.app" },
       ),
     ).toEqual(["“gone.md” was moved or deleted.", "Could not open “a.png” in Preview."]);
-    expect(failureMessages({ cancelled: false, app: null, failures }, { kind: "default" })).toEqual(
-      ["“gone.md” was moved or deleted.", "Could not open “a.png” in its default app."],
-    );
-    expect(failureMessages({ cancelled: false, app: null, failures }, { kind: "other" })[1]).toBe(
-      "Could not open “a.png” in the chosen app.",
-    );
+    expect(
+      failureMessages({ cancelled: false, app: null, failures, runnable: [] }, { kind: "default" }),
+    ).toEqual(["“gone.md” was moved or deleted.", "Could not open “a.png” in its default app."]);
+    expect(
+      failureMessages(
+        { cancelled: false, app: null, failures, runnable: [] },
+        { kind: "other" },
+      )[1],
+    ).toBe("Could not open “a.png” in the chosen app.");
   });
 
   it("opens and reports failures without trying again", async () => {
@@ -124,13 +128,16 @@ describe("tree Open menu model", () => {
           { path: "a", reason: "failed" },
           { path: "b", reason: "missing" },
         ],
+        runnable: [],
       })
       .mockRejectedValueOnce(new Error("That app can no longer open these items."))
       .mockRejectedValueOnce(undefined);
     const opener: TreeOpener = { openWith: true, apps: vi.fn(), open, fail };
-    await openItems(opener, ["a", "b"], { kind: "app", id: "/Zed.app" });
-    await openItems(opener, ["a"], { kind: "app", id: "/Zed.app" });
-    await openItems(opener, ["a"], { kind: "default" });
+    const ask = vi.fn();
+    await openItems(opener, ["a", "b"], { kind: "app", id: "/Zed.app" }, ask);
+    await openItems(opener, ["a"], { kind: "app", id: "/Zed.app" }, ask);
+    await openItems(opener, ["a"], { kind: "default" }, ask);
+    expect(ask).not.toHaveBeenCalled();
     expect(fail.mock.calls).toEqual([
       ["Could not open “a” in Zed."],
       ["“b” was moved or deleted."],
@@ -140,8 +147,32 @@ describe("tree Open menu model", () => {
     expect(open).toHaveBeenCalledTimes(3);
   });
 
+  it("asks before items run as programs, and opens them only after a yes", async () => {
+    const fail = vi.fn();
+    const ran = { cancelled: false, app: null, failures: [], runnable: [] };
+    const open = vi
+      .fn<TreeOpener["open"]>()
+      .mockResolvedValue({ ...ran, runnable: ["tools/run.sh"] });
+    const opener: TreeOpener = { openWith: true, apps: vi.fn(), open, fail };
+    const no = vi.fn().mockResolvedValue(false);
+    await openItems(opener, ["a.txt", "tools/run.sh"], { kind: "default" }, no);
+    expect(no).toHaveBeenCalledWith(["tools/run.sh"]);
+    expect(open).toHaveBeenCalledTimes(1);
+    open.mockResolvedValueOnce({ ...ran, runnable: ["tools/run.sh"] }).mockResolvedValueOnce(ran);
+    const yes = vi.fn().mockResolvedValue(true);
+    await openItems(opener, ["a.txt", "tools/run.sh"], { kind: "default" }, yes);
+    expect(yes).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenLastCalledWith(["a.txt", "tools/run.sh"], { kind: "default" }, true);
+    expect(fail).not.toHaveBeenCalled();
+    expect(runConfirmation(["tools/run.sh"])).toEqual({
+      title: "Run “run.sh”?",
+      text: "“run.sh” will run as a program on this computer. Open it only if you trust it.",
+    });
+    expect(runConfirmation(["a.sh", "b.exe"]).title).toBe("Run 2 programs?");
+  });
+
   it("sends a chat tree's and a campaign's identity with each request", async () => {
-    const outcome = { cancelled: false, app: null, failures: [] };
+    const outcome = { cancelled: false, app: null, failures: [], runnable: [] };
     const apps = { apps: [], defaultApp: null };
     const api = {
       openWithApps: vi.fn().mockResolvedValue(apps),
@@ -155,6 +186,13 @@ describe("tree Open menu model", () => {
     await project.apps(["a"]);
     await project.open(["a"], { kind: "default" });
     expect(api.openWithApps).toHaveBeenCalledWith({ ...target, paths: ["a"] });
+    await project.open(["a"], { kind: "default" }, true);
+    expect(api.openWith).toHaveBeenLastCalledWith({
+      ...target,
+      paths: ["a"],
+      choice: { kind: "default" },
+      confirmed: true,
+    });
     expect(api.openWith).toHaveBeenCalledWith({
       ...target,
       paths: ["a"],
@@ -164,6 +202,13 @@ describe("tree Open menu model", () => {
     const opener = campaignTreeOpener(api, campaign, false, fail);
     expect(opener.openWith).toBe(false);
     await opener.apps(["b"]);
+    await opener.open(["b"], { kind: "default" }, true);
+    expect(api.openWith).toHaveBeenLastCalledWith({
+      ...campaign,
+      paths: ["b"],
+      choice: { kind: "default" },
+      confirmed: true,
+    });
     await opener.open(["b"], { kind: "other" });
     expect(api.openWithApps).toHaveBeenLastCalledWith({ ...campaign, paths: ["b"] });
     expect(api.openWith).toHaveBeenLastCalledWith({

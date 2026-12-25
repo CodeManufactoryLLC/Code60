@@ -1,5 +1,6 @@
 import { isValidElement, type ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AnchoredMenu } from "./anchored-menu.js";
 import type { MenuActionItem } from "./menu-items.js";
 import { useTreeOpenMenu } from "./tree-open-menu.js";
 import type { TreeOpener } from "./tree-open-model.js";
@@ -55,10 +56,29 @@ function useRender(opener: TreeOpener | undefined) {
   return result;
 }
 
-const menuItems = (menu: unknown) => {
-  if (!isValidElement(menu)) throw new Error("No menu");
-  return (menu as ReactElement<{ items: MenuActionItem[]; label: string; onClose(): void }>).props;
+/** The parts the hook renders beside the tree: the row menu, and the question before running. */
+function parts(node: unknown) {
+  if (!isValidElement(node)) throw new Error("No fragment");
+  const children = [(node as ReactElement<{ children: unknown }>).props.children].flat(2);
+  const elements = children.filter(isValidElement) as ReactElement<Record<string, unknown>>[];
+  const menu = elements.find((element) => element.type === AnchoredMenu);
+  const asking = elements.find((element) => element.type !== AnchoredMenu);
+  return {
+    menu: menu as
+      | ReactElement<{ items: MenuActionItem[]; label: string; onClose(): void }>
+      | undefined,
+    asking: asking as
+      | ReactElement<{ asking: { runnable: string[]; answer(run: boolean): void } }>
+      | undefined,
+  };
+}
+
+const menuItems = (node: unknown) => {
+  const { menu } = parts(node);
+  if (!menu) throw new Error("No menu");
+  return menu.props;
 };
+const noMenu = (node: unknown) => parts(node).menu === undefined;
 
 function opener(change: Partial<TreeOpener> = {}): TreeOpener {
   return {
@@ -68,7 +88,7 @@ function opener(change: Partial<TreeOpener> = {}): TreeOpener {
       defaultApp: null,
       other: true,
     }),
-    open: vi.fn().mockResolvedValue({ cancelled: false, app: "Zed", failures: [] }),
+    open: vi.fn().mockResolvedValue({ cancelled: false, app: "Zed", failures: [], runnable: [] }),
     fail: vi.fn(),
     ...change,
   };
@@ -80,7 +100,7 @@ describe("useTreeOpenMenu", () => {
     expect(view.selection).toBeUndefined();
     expect(view.onContextMenu).toBeUndefined();
     expect(view.onOpen).toBeUndefined();
-    expect(view.menu).toBeNull();
+    expect(noMenu(view.menu)).toBe(true);
   });
 
   it("opens a row menu, lists the apps for the row and opens the chosen one", async () => {
@@ -99,7 +119,7 @@ describe("useTreeOpenMenu", () => {
     expect(tree.apps).toHaveBeenCalledWith(["a.txt"]);
     menuItems(view.menu).items[1]?.submenu?.[0]?.[0]?.run();
     view = useRender(tree);
-    expect(view.menu).toBeNull();
+    expect(noMenu(view.menu)).toBe(true);
     await vi.waitFor(() =>
       expect(tree.open).toHaveBeenCalledWith(["a.txt"], { kind: "app", id: "/Zed.app" }),
     );
@@ -137,7 +157,7 @@ describe("useTreeOpenMenu", () => {
     menuItems(view.menu).onClose();
     answer({ apps: [], defaultApp: null, other: true });
     await Promise.resolve();
-    expect(useRender(tree).menu).toBeNull();
+    expect(noMenu(useRender(tree).menu)).toBe(true);
     useRender(tree).onOpen?.("a");
     await vi.waitFor(() => expect(tree.open).toHaveBeenCalledWith(["a"], { kind: "default" }));
   });
@@ -150,6 +170,36 @@ describe("useTreeOpenMenu", () => {
     expect(menuItems(view.menu).items.map((item) => item.label)).toEqual(["Open"]);
     expect(tree.apps).not.toHaveBeenCalled();
     useRender(undefined);
-    expect(useRender(tree).menu).toBeNull();
+    expect(noMenu(useRender(tree).menu)).toBe(true);
+  });
+
+  it("asks before running a program, opens nothing on Cancel and opens after Run", async () => {
+    const outcome = { cancelled: false, app: null, failures: [] };
+    const open = vi
+      .fn()
+      .mockResolvedValueOnce({ ...outcome, runnable: ["run.sh"] })
+      .mockResolvedValueOnce({ ...outcome, runnable: ["run.sh"] })
+      .mockResolvedValueOnce({ ...outcome, runnable: [] });
+    const tree = opener({ open });
+    useRender(tree).onOpen?.("run.sh");
+    let asking: ReturnType<typeof parts>["asking"];
+    await vi.waitFor(() => {
+      asking = parts(useRender(tree).menu).asking;
+      expect(asking?.props.asking.runnable).toEqual(["run.sh"]);
+    });
+    asking?.props.asking.answer(false);
+    expect(parts(useRender(tree).menu).asking).toBeUndefined();
+    await Promise.resolve();
+    expect(open).toHaveBeenCalledTimes(1);
+    useRender(tree).onOpen?.("run.sh");
+    await vi.waitFor(() => {
+      asking = parts(useRender(tree).menu).asking;
+      expect(asking).toBeDefined();
+    });
+    asking?.props.asking.answer(true);
+    await vi.waitFor(() =>
+      expect(open).toHaveBeenLastCalledWith(["run.sh"], { kind: "default" }, true),
+    );
+    expect(open).toHaveBeenCalledTimes(3);
   });
 });

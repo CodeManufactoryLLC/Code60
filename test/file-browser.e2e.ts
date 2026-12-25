@@ -500,20 +500,27 @@ test("browser: File Explorer stays responsive with a 2,000-entry folder", async 
 
 /**
  * Answers Open with requests in the page, so a test never starts a program on this computer.
- * Listing apps reaches the backend, which asks the system and changes nothing.
+ * Listing apps reaches the backend, which asks the system and changes nothing. As the backend
+ * does, an unconfirmed Open of a script (here `.sh`) opens nothing and names it instead.
  */
 async function stubOpening(page: Page, failures: { path: string; reason: string }[] = []) {
-  const opened: { paths: string[]; choice: { kind: string; id?: string } }[] = [];
+  type Request = { paths: string[]; choice: { kind: string; id?: string }; confirmed?: true };
+  const opened: Request[] = [];
   await page.route("**/api/operation", async (route) => {
-    const body = route.request().postDataJSON() as {
-      operation?: string;
-      value?: { paths: string[]; choice: { kind: string; id?: string } };
-    };
+    const body = route.request().postDataJSON() as { operation?: string; value?: Request };
     if (body.operation !== "open-with" || !body.value) return route.continue();
-    opened.push({ paths: body.value.paths, choice: body.value.choice });
+    const { paths, choice, confirmed } = body.value;
+    opened.push({ paths, choice, ...(confirmed ? { confirmed } : {}) });
+    const runnable =
+      confirmed || choice.kind !== "default" ? [] : paths.filter((path) => path.endsWith(".sh"));
     await route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify({ cancelled: false, app: "TextEdit", failures: failures.splice(0) }),
+      body: JSON.stringify({
+        cancelled: false,
+        app: "TextEdit",
+        failures: runnable.length ? [] : failures.splice(0),
+        runnable,
+      }),
     });
   });
   return { opened, fail: (path: string, reason = "missing") => failures.push({ path, reason }) };
@@ -528,6 +535,7 @@ test("browser: Explorer rows open in installed apps from a right-click menu", as
     await mkdir(join(repo, "src"), { recursive: true });
     await writeFile(join(repo, "notes.txt"), "notes\n");
     await writeFile(join(repo, "src", "main.txt"), "main\n");
+    await writeFile(join(repo, "run.sh"), "echo run\n");
     execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
     commitFixture(repo);
     const { page } = await fixture.open();
@@ -620,6 +628,44 @@ test("browser: Explorer rows open in installed apps from a right-click menu", as
     // The tree is left as it was.
     await expect(main).toHaveAttribute("aria-selected", "true");
     await expect(folder).toHaveAttribute("aria-expanded", "true");
+
+    // A script runs as a program: a double-click asks first, with Cancel as the default, and
+    // Cancel opens nothing.
+    const script = tree.getByRole("treeitem", { name: "run.sh", exact: true });
+    const ask = page.getByRole("dialog", { name: "Run “run.sh”?" });
+    const asked = stub.opened.length;
+    await label(script).dblclick();
+    await expect(ask).toBeVisible();
+    await expect(ask).toContainText("will run as a program on this computer");
+    await expect(ask.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+    await page.screenshot({ path: test.info().outputPath("open-run-confirmation.png") });
+    await ask.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(ask).toHaveCount(0);
+    expect(stub.opened.slice(asked)).toEqual([{ paths: ["run.sh"], choice: { kind: "default" } }]);
+    // Run opens it.
+    await label(script).dblclick();
+    await ask.getByRole("button", { name: "Run", exact: true }).click();
+    await expect(ask).toHaveCount(0);
+    await expect.poll(() => stub.opened.length).toBe(asked + 3);
+    expect(stub.opened.at(-1)).toEqual({
+      paths: ["run.sh"],
+      choice: { kind: "default" },
+      confirmed: true,
+    });
+    // Several selected with one script: one question naming it, then one Open for all.
+    await label(notes).click();
+    await label(script).click({ modifiers: ["ControlOrMeta"] });
+    await label(script).click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "Open", exact: true }).click();
+    await expect(ask).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await ask.getByRole("button", { name: "Run", exact: true }).click();
+    await expect.poll(() => stub.opened.length).toBe(asked + 5);
+    expect(stub.opened.at(-1)).toEqual({
+      paths: ["notes.txt", "run.sh"],
+      choice: { kind: "default" },
+      confirmed: true,
+    });
   } finally {
     await fixture.close();
   }

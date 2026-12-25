@@ -14,7 +14,12 @@ export interface TreeOpener {
   readonly openWith: boolean;
   /** The apps that can open every item, the shared default first. */
   apps(paths: readonly string[]): Promise<OpenWithApps>;
-  open(paths: readonly string[], choice: OpenWithChoice): Promise<OpenWithOutcome>;
+  /** With `confirmed`, items that run as programs may run: the person said so. */
+  open(
+    paths: readonly string[],
+    choice: OpenWithChoice,
+    confirmed?: boolean,
+  ): Promise<OpenWithOutcome>;
   /** Shows an error toast. */
   fail(text: string): void;
 }
@@ -48,15 +53,21 @@ export function failureMessages(outcome: OpenWithOutcome, choice: OpenWithChoice
 
 /**
  * Opens the items and reports each failure as its own toast. Nothing is tried again or in another
- * app, and the tree is left as it is.
+ * app, and the tree is left as it is. When the backend says some items would run as programs,
+ * nothing has opened yet: `confirm` asks the person, and only a yes sends the request again.
  */
 export async function openItems(
   opener: TreeOpener,
   paths: readonly string[],
   choice: OpenWithChoice,
+  confirm: (runnable: readonly string[]) => Promise<boolean>,
 ): Promise<void> {
   try {
-    const outcome = await opener.open(paths, choice);
+    let outcome = await opener.open(paths, choice);
+    if (outcome.runnable.length) {
+      if (!(await confirm(outcome.runnable))) return;
+      outcome = await opener.open(paths, choice, true);
+    }
     for (const text of failureMessages(outcome, choice)) opener.fail(text);
   } catch (cause) {
     opener.fail(errorMessage(cause, "Could not open the selected items."));
@@ -122,7 +133,13 @@ export function projectTreeOpener(
   return {
     openWith,
     apps: (paths) => api.openWithApps({ ...target, paths: [...paths] }),
-    open: (paths, choice) => api.openWith({ ...target, paths: [...paths], choice }),
+    open: (paths, choice, confirmed) =>
+      api.openWith({
+        ...target,
+        paths: [...paths],
+        choice,
+        ...(confirmed ? { confirmed: true as const } : {}),
+      }),
     fail,
   };
 }
@@ -137,7 +154,27 @@ export function campaignTreeOpener(
   return {
     openWith,
     apps: (paths) => api.openWithApps({ ...campaign, paths: [...paths] }),
-    open: (paths, choice) => api.openWith({ ...campaign, paths: [...paths], choice }),
+    open: (paths, choice, confirmed) =>
+      api.openWith({
+        ...campaign,
+        paths: [...paths],
+        choice,
+        ...(confirmed ? { confirmed: true as const } : {}),
+      }),
     fail,
+  };
+}
+
+/** The confirmation before items run as programs: its title and what it says. */
+export function runConfirmation(runnable: readonly string[]): { title: string; text: string } {
+  const [only] = runnable;
+  if (runnable.length === 1 && only !== undefined)
+    return {
+      title: `Run “${itemName(only)}”?`,
+      text: `“${itemName(only)}” will run as a program on this computer. Open it only if you trust it.`,
+    };
+  return {
+    title: `Run ${runnable.length} programs?`,
+    text: "These items will run as programs on this computer. Open them only if you trust them:",
   };
 }

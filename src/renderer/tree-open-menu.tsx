@@ -1,15 +1,24 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { OpenWithChoice } from "../bridge/index.js";
 import { AnchoredMenu } from "./anchored-menu.js";
+import { Button as AppButton } from "./carbon/button.js";
 import type { TreePoint, TreeSelection } from "./carbon/tree.js";
 import { errorMessage } from "./error-message.js";
+import { Modal } from "./modal.js";
 import {
   type AppsState,
+  itemName,
   menuTargets,
   openItems,
   openMenuItems,
+  runConfirmation,
   type TreeOpener,
 } from "./tree-open-model.js";
+
+interface Asking {
+  runnable: readonly string[];
+  answer(run: boolean): void;
+}
 
 interface MenuState {
   point: TreePoint;
@@ -24,7 +33,7 @@ export interface TreeOpenMenu {
   onContextMenu: ((id: string, point: TreePoint) => void) | undefined;
   /** Opens an item in its default app, as a double-click does. */
   onOpen: ((id: string) => void) | undefined;
-  /** The open menu, to render beside the tree. */
+  /** The open menu, or the question before items run as programs, to render beside the tree. */
   menu: ReactNode;
 }
 
@@ -36,6 +45,21 @@ export interface TreeOpenMenu {
 export function useTreeOpenMenu(opener: TreeOpener | undefined): TreeOpenMenu {
   const [selected, setSelected] = useState<readonly string[]>([]);
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
+  // Asks before items run as programs; closing the dialog any way but Run is a no.
+  const confirm = useCallback(
+    (runnable: readonly string[]) =>
+      new Promise<boolean>((resolve) =>
+        setAsking({
+          runnable,
+          answer: (run) => {
+            setAsking(null);
+            resolve(run);
+          },
+        }),
+      ),
+    [],
+  );
   const ticket = useRef(0);
   const latest = useRef(opener);
   latest.current = opener;
@@ -71,26 +95,65 @@ export function useTreeOpenMenu(opener: TreeOpener | undefined): TreeOpenMenu {
   const choose = (paths: readonly string[]) => (choice: OpenWithChoice) => {
     close();
     const current = latest.current;
-    if (current) void openItems(current, paths, choice);
+    if (current) void openItems(current, paths, choice, confirm);
   };
   return {
     selection: opener ? { ids: selected, onChange: setSelected } : undefined,
     onContextMenu: opener ? show : undefined,
     onOpen: opener
       ? (id) => {
-          void openItems(opener, [id], { kind: "default" });
+          void openItems(opener, [id], { kind: "default" }, confirm);
         }
       : undefined,
-    menu:
-      menu && opener ? (
-        <AnchoredMenu
-          className="tree-open-menu"
-          label={menu.paths.length > 1 ? `${menu.paths.length} selected items` : "File actions"}
-          x={menu.point.x}
-          y={menu.point.y}
-          items={openMenuItems(opener, menu.apps, choose(menu.paths))}
-          onClose={close}
-        />
-      ) : null,
+    menu: (
+      <>
+        {menu && opener && (
+          <AnchoredMenu
+            className="tree-open-menu"
+            label={menu.paths.length > 1 ? `${menu.paths.length} selected items` : "File actions"}
+            x={menu.point.x}
+            y={menu.point.y}
+            items={openMenuItems(opener, menu.apps, choose(menu.paths))}
+            onClose={close}
+          />
+        )}
+        {asking && <RunConfirmation asking={asking} />}
+      </>
+    ),
   };
+}
+
+/** Cancel is the default: with a danger action in the footer, the dialog focuses Cancel first. */
+function RunConfirmation({ asking }: { asking: Asking }) {
+  const { title, text } = runConfirmation(asking.runnable);
+  return (
+    <Modal
+      size="sm"
+      title={title}
+      busy={false}
+      className="tree-open-run"
+      onClose={() => asking.answer(false)}
+      footer={
+        <>
+          <AppButton type="button" variant="secondary" onClick={() => asking.answer(false)}>
+            Cancel
+          </AppButton>
+          <AppButton type="button" className="destructive" onClick={() => asking.answer(true)}>
+            Run
+          </AppButton>
+        </>
+      }
+    >
+      <p>{text}</p>
+      {asking.runnable.length > 1 && (
+        <ul className="tree-open-run-list">
+          {asking.runnable.map((path) => (
+            <li key={path} title={path}>
+              {itemName(path)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Modal>
+  );
 }
