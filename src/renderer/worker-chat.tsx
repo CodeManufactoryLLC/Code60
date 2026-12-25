@@ -30,7 +30,7 @@ import { QueuedMessages } from "./queued-messages.js";
 import { continueBlocker } from "./recovery.js";
 import { SessionInfo } from "./session-info.js";
 import { statusSpec } from "./session-presentation.js";
-import { transcript } from "./transcript.js";
+import { transcriptBuilder } from "./transcript.js";
 import { useWorkerActions } from "./worker-actions.js";
 
 const endedStatuses = new Set(["finished", "failed", "cancelled", "timed_out", "interrupted"]);
@@ -124,7 +124,9 @@ export function WorkerChat({
   const turnRunning = working && !!run.view && !run.view.stopping && !blocker && !inactive;
   const sendable = !blocker && (editable || resumable || turnRunning);
   const queued = run.queued ?? [];
-  const blocks = useMemo(() => transcript(events), [events]);
+  // Kept across renders: a streamed event reads only itself, not the whole conversation again.
+  const [buildTranscript] = useState(transcriptBuilder);
+  const blocks = useMemo(() => buildTranscript(events), [buildTranscript, events]);
   const presentation = run.view ? sessionStatus(run.view) : statusSpec[status];
   const runPending = run.view?.pending ?? [];
   // Each failure keeps its own notice and its own way out, so a failed action never hides why
