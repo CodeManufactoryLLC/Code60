@@ -240,33 +240,76 @@ export async function newProjectSession(page: Page, name: string) {
   await row.getByRole("button", { name: "New Session", exact: true }).click();
 }
 
-/** Picks a view in the shown chat's switcher: Chat, Changes, Files, Memory Recall or Terminal. */
+/** The Chat Sidecar's row of open tabs: Explorer, associated files, Terminals, Changes, Recall. */
+export const filesRow = (page: Page) =>
+  page.getByRole("tablist", { name: "Sidecar tabs", exact: true });
+
+/** Brings back the shown chat's conversation over any left-pane document or narrow Sidecar overlay. */
+export async function showChat(page: Page) {
+  const sidecar = page.locator("#chat-sidecar");
+  if (
+    (await sidecar.isVisible()) &&
+    (await sidecar.evaluate((element) => getComputedStyle(element).position === "absolute"))
+  ) {
+    const toggle = page.locator("#header-sidecar-toggle");
+    if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.click();
+  }
+  const tab = page
+    .locator(
+      ".chat-conversations .chat-tab-strip .chat-tab:is([data-owner], [data-selected]) [data-chat-tab]",
+    )
+    .first();
+  if ((await tab.count()) > 0) await tab.click();
+}
+
+/** Opens or focuses a Chat Sidecar tab (`Changes`, `Files`, `Memory Recall`, `Terminal`) or returns to `Chat`. */
 export async function showView(
   page: Page,
   name: "Chat" | "Changes" | "Files" | "Memory Recall" | "Terminal",
 ) {
-  const switcher = page.locator(".chat-view-switcher");
-  await expect(switcher).toBeVisible();
-  const segment = switcher.getByRole("tab", { name, exact: true });
-  await segment.click();
-  await expect(segment).toHaveAttribute("aria-selected", "true");
+  if (name === "Chat") {
+    await showChat(page);
+    return;
+  }
+  const toggle = page.locator("#header-sidecar-toggle");
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+  const sidecar = page.locator("#chat-sidecar");
+  await expect(sidecar).toBeVisible();
+  const menuLabel = name === "Files" ? "File Explorer" : name;
+  const tabLabel = name === "Files" ? "Explorer" : name;
+  const newTabPage = sidecar.locator(".chat-sidecar-new-tab:visible");
+  if (await newTabPage.isVisible()) {
+    await newTabPage.getByRole("button", { name: menuLabel, exact: true }).click();
+  } else {
+    const existing =
+      name === "Terminal"
+        ? filesRow(page)
+            .getByRole("tab", { name: /^Terminal( \d+)?$/ })
+            .first()
+        : filesRow(page).getByRole("tab", { name: tabLabel, exact: true });
+    if ((await existing.count()) > 0) {
+      await existing.click();
+    } else {
+      await sidecar.getByRole("button", { name: "Open sidecar tab", exact: true }).click();
+      await page.getByRole("menuitem", { name: menuLabel, exact: true }).click();
+    }
+  }
+  if (name === "Terminal") {
+    await expect(
+      filesRow(page)
+        .locator('[role="tab"][aria-selected="true"]')
+        .filter({ hasText: /^Terminal( \d+)?$/ }),
+    ).toHaveCount(1);
+  } else {
+    await expect(filesRow(page).getByRole("tab", { name: tabLabel, exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  }
 }
 
-/** The Files view's own row of tabs: its Explorer, then each open file. */
-export const filesRow = (page: Page) =>
-  page.getByRole("tablist", { name: "Open files", exact: true });
-
-/** Shows the shown chat's Files view at its Explorer. */
+/** Shows the active chat's File Explorer tab in the Chat Sidecar. */
 export async function showExplorer(page: Page) {
   await showView(page, "Files");
-  await filesRow(page).getByRole("tab", { name: "Explorer", exact: true }).click();
-}
-
-/** Brings back the shown chat's conversation: its tab over any document, then its Chat view. */
-export async function showChat(page: Page) {
-  await page
-    .locator(".chat-tab-strip .chat-tab:is([data-owner], [data-selected]) [data-chat-tab]")
-    .click();
-  const chat = page.locator(".chat-view-switcher").getByRole("tab", { name: "Chat", exact: true });
-  if ((await chat.count()) > 0) await chat.click();
 }

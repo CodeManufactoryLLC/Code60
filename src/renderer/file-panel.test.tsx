@@ -21,13 +21,13 @@ const review = (id: string, title: string, chatId: string | null): ReviewSummary
   submissions: [],
 });
 
-it("shows Memory Recall only while its view is on show and never mounts hidden recall content", () => {
+it("shows Memory Recall only while its tab is on show and never mounts hidden recall content", () => {
   const memoryDetail = vi.fn();
   const api = { memoryDetail } as unknown as ApplicationClient;
-  const render = (view: "recall" | "chat", active: boolean, open: boolean) =>
+  const render = (tabs: ReturnType<typeof emptyFileTabs>, active: boolean, open: boolean) =>
     renderToStaticMarkup(
       <FilePanel
-        tabs={updateFileTabs(emptyFileTabs(), { type: "view", view })}
+        tabs={tabs}
         onAction={() => {}}
         browser={{} as FileBrowser}
         open={open}
@@ -37,22 +37,23 @@ it("shows Memory Recall only while its view is on show and never mounts hidden r
         recallSource={{ owner: "owner", runId: "run", events: [] }}
       />,
     );
-  const chat = render("chat", true, true);
-  expect(chat).toMatch(/<section[^>]*hidden=""/);
-  expect(chat).not.toContain('class="memory-recall"');
+  const empty = render(emptyFileTabs(), true, true);
+  expect(empty).toContain("chat-sidecar-new-tab");
+  expect(empty).not.toContain('class="memory-recall"');
+  const recallTabs = updateFileTabs(emptyFileTabs(), { type: "recall" });
   for (const [active, open] of [
     [false, true],
     [true, false],
     [false, false],
   ] as const)
-    expect(render("recall", active, open)).not.toContain('class="memory-recall"');
-  const recall = render("recall", true, true);
+    expect(render(recallTabs, active, open)).not.toContain('class="memory-recall"');
+  const recall = render(recallTabs, true, true);
   expect(recall).toContain('class="memory-recall"');
   expect(recall).toContain('aria-label="Memory Recall"');
   expect(memoryDetail).not.toHaveBeenCalled();
 });
 
-it("offers no blank choices: the chat's views are chosen in its switcher", () => {
+it("shows the New Tab empty page when no Sidecar tabs are open yet", () => {
   const html = renderToStaticMarkup(
     <FilePanel
       tabs={emptyFileTabs()}
@@ -63,8 +64,9 @@ it("offers no blank choices: the chat's views are chosen in its switcher", () =>
       onOpenProject={() => {}}
     />,
   );
-  expect(html).not.toMatch(/Open (Files|Changes|Memory Recall|Terminal)/);
-  expect(html).not.toContain("file-panel-empty-actions");
+  expect(html).toContain(">New Tab<");
+  for (const label of ["File Explorer", "Terminal", "Changes", "Memory Recall"])
+    expect(html).toContain(`>${label}<`);
 });
 
 it("lists Changes by file without reading reviews during render", () => {
@@ -105,7 +107,7 @@ it.each(["browse", "recall", "changes"] as const)("omits Close from the %s view"
   expect(html).not.toContain('aria-label="Close current tab"');
 });
 
-it("keeps the chat's one terminal mounted while another view shows, and says when there is none", () => {
+it("keeps every open terminal tab mounted while another tab shows, and says when there is none", () => {
   const api = {} as unknown as ApplicationClient;
   const render = (tabs: ReturnType<typeof emptyFileTabs>, unavailable?: string) =>
     renderToStaticMarkup(
@@ -120,7 +122,11 @@ it("keeps the chat's one terminal mounted while another view shows, and says whe
         onOpenProject={() => {}}
       />,
     );
-  const none = updateFileTabs(emptyFileTabs(), { type: "view", view: "terminal" });
+  const none = updateFileTabs(emptyFileTabs(), {
+    type: "terminal",
+    target: null,
+    label: "Relay",
+  });
   expect(render(none, "This agent's worktree was deleted.")).toContain(
     "This agent&#x27;s worktree was deleted.",
   );
@@ -131,25 +137,33 @@ it("keeps the chat's one terminal mounted while another view shows, and says whe
     target: { kind: "relay" },
     label: "Relay",
   });
+  tabs = updateFileTabs(tabs, {
+    type: "terminal",
+    target: { kind: "relay" },
+    label: "Relay",
+  });
   tabs = updateFileTabs(tabs, { type: "changes" });
   const switchedHtml = render(tabs);
-  expect(switchedHtml).toContain('class="file-panel-terminal-slot" hidden=""');
+  expect(switchedHtml.match(/class="file-panel-terminal-slot" hidden=""/g)).toHaveLength(2);
   expect(switchedHtml).toContain('aria-label="Terminal for Relay"');
 });
 
-it("shows the Files view's own row: the Explorer first, then each open file", () => {
+it("renders the active File Explorer or file preview directly without a nested tab strip", () => {
   const browser = {
     root: "/project",
     roots: [{ path: "/project", label: "project" }],
+    directories: [],
+    expanded: [],
+    selected: null,
+    hidden: false,
     preview: null,
     workspace: "w",
     error: "",
   } as unknown as FileBrowser;
-  let tabs = updateFileTabs(emptyFileTabs(), { type: "file", path: "src/one.txt" });
-  tabs = updateFileTabs(tabs, { type: "file", path: "two.txt" });
-  const html = renderToStaticMarkup(
+  const explorerTabs = updateFileTabs(emptyFileTabs(), { type: "browse" });
+  const explorerHtml = renderToStaticMarkup(
     <FilePanel
-      tabs={tabs}
+      tabs={explorerTabs}
       onAction={() => {}}
       browser={browser}
       open
@@ -157,13 +171,22 @@ it("shows the Files view's own row: the Explorer first, then each open file", ()
       onOpenProject={() => {}}
     />,
   );
-  expect(html).toContain('aria-label="Files: two.txt"');
-  expect(html).toContain('role="tablist" aria-label="Open files"');
-  expect(html.indexOf(">Explorer<")).toBeLessThan(html.indexOf(">one.txt<"));
-  expect(html.indexOf(">one.txt<")).toBeLessThan(html.indexOf(">two.txt<"));
-  expect(html).toMatch(/aria-selected="true" tabindex="0" data-file-tab="\d+"/);
-  expect(html).toContain('aria-label="Close two.txt"');
-  expect(html).not.toContain('aria-label="Close Explorer"');
+  expect(explorerHtml).toContain('aria-label="File Explorer"');
+  expect(explorerHtml).not.toContain('role="tablist"');
+
+  const fileTabs = updateFileTabs(explorerTabs, { type: "file", path: "two.txt" });
+  const fileHtml = renderToStaticMarkup(
+    <FilePanel
+      tabs={fileTabs}
+      onAction={() => {}}
+      browser={browser}
+      open
+      active
+      onOpenProject={() => {}}
+    />,
+  );
+  expect(fileHtml).toContain('aria-label="Files: two.txt"');
+  expect(fileHtml).not.toContain('role="tablist"');
 });
 
 it("keeps Memory Recall and Review Preview mounted while the window is hidden", () => {

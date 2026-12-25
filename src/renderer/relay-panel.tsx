@@ -1,7 +1,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ApplicationClient } from "../bridge/index.js";
 import { FilePanel } from "./file-panel.js";
-import { type FileTabAction, type FileTabs, updateFileTabs } from "./file-tabs.js";
+import {
+  activeSidecarTab,
+  type FileTabAction,
+  type FileTabs,
+  showsSidecarFiles,
+  updateFileTabs,
+} from "./file-tabs.js";
 import type { RecallSource } from "./memory-recall.js";
 import { RelayChanges } from "./relay-changes.js";
 import { useRelayFiles } from "./relay-files.js";
@@ -18,6 +24,7 @@ export function RelayPanel({
   open,
   tabs,
   setTabs,
+  onAction,
   snapshot,
   recallSource,
   terminalSource,
@@ -28,9 +35,10 @@ export function RelayPanel({
   generation?: number | undefined;
   active: boolean;
   open: boolean;
-  /** The panel's tabs live with the work area, whose tab strip lists and chooses them. */
+  /** The panel's tabs live with the Chat Sidecar, whose tab strip lists and chooses them. */
   tabs: FileTabs;
   setTabs(update: (tabs: FileTabs) => FileTabs): void;
+  onAction?: ((action: FileTabAction) => void) | undefined;
   snapshot: ShownSnapshot | undefined;
   recallSource?: RecallSource | undefined;
   terminalSource?: TerminalSource | undefined;
@@ -66,23 +74,25 @@ export function RelayPanel({
       ),
     );
   }, [revisionPreview, conversationId, generation]);
-  const act = (action: FileTabAction) => setTabs((tabs) => updateFileTabs(tabs, action));
-  const selected = tabs.entries.find((tab) => tab.id === tabs.active);
-  // The Explorer and its file tabs read only while the Files view shows one of them.
-  const filesShown = tabs.view === "files" && (!selected || selected.kind === "file");
+  const act = (action: FileTabAction) => {
+    if (onAction) onAction(action);
+    else setTabs((tabs) => updateFileTabs(tabs, action));
+  };
+  const selected = activeSidecarTab(tabs);
+  const filesShown = showsSidecarFiles(tabs);
   const browser = useRelayFiles(
     api,
     snapshot,
     root,
-    tabs.view === "files" || tabs.entries.some((tab) => tab.kind === "file"),
+    tabs.entries.some((tab) => tab.kind === "explorer" || tab.kind === "file"),
     active && open && filesShown,
     selected?.kind === "file" ? selected.path : null,
-    (root) => {
-      setRoot(root);
+    (nextRoot) => {
+      setRoot(nextRoot);
       // Another root's files are not this one's: their tabs close and the Explorer shows.
       setTabs((tabs) =>
         updateFileTabs(
-          { ...tabs, entries: tabs.entries.filter((tab) => tab.kind !== "file"), active: null },
+          { ...tabs, entries: tabs.entries.filter((tab) => tab.kind !== "file") },
           { type: "browse" },
         ),
       );
@@ -116,7 +126,7 @@ export function RelayPanel({
           <RelayChanges
             api={api}
             snapshot={snapshot}
-            active={active && open && tabs.view === "changes"}
+            active={active && open && selected?.kind === "changes"}
           />
         }
       />

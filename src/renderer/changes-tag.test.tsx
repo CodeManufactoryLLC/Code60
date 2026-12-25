@@ -70,14 +70,14 @@ it("opens the Changes tab on click", () => {
   expect(onOpen).toHaveBeenCalledTimes(1);
 });
 
-it("shows the chat's Changes view from any view, opening no tab", () => {
+it("opens or focuses the chat's Changes tab in the Sidecar without duplicating it", () => {
   let tabs = updateFileTabs(emptyFileTabs(), { type: "file", path: "a.ts" });
   const act = (action: FileTabAction) => {
     tabs = updateFileTabs(tabs, action);
   };
   openChanges(act);
-  expect(tabs.view).toBe("changes");
-  expect(tabs.entries).toHaveLength(1);
+  expect(tabs.entries.map((entry) => entry.kind)).toEqual(["file", "changes"]);
+  expect(tabs.active).toBe(tabs.entries[1]?.id);
   // A second click leaves it as it is.
   const shown = tabs;
   openChanges(act);

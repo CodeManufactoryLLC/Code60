@@ -207,10 +207,12 @@ test("browser: project Explorer selects, expands and reuses an owned preview", a
       await chat.click();
       await expect(chat).toHaveAttribute("selected", "");
       await showExplorer(page);
-      // The Files view fills the chat's area under its header, in the chat's place.
+      // The File Explorer opens in the Chat Sidecar beside the active chat conversation.
       const card = await page.locator(".chat-conversations").boundingBox();
-      const panel = await page.locator(".file-panel:visible").boundingBox();
-      expect(panel?.width).toBeCloseTo(card?.width ?? 0, 0);
+      const panel = await page.locator("#chat-sidecar .file-panel:visible").boundingBox();
+      expect(card?.width ?? 0).toBeGreaterThan(240);
+      expect(panel?.width ?? 0).toBeGreaterThan(240);
+      expect(panel?.x ?? 0).toBeGreaterThanOrEqual((card?.x ?? 0) + (card?.width ?? 0));
       expect(panel?.height).toBeGreaterThan(100);
       // A single click selects without expanding; the chevron toggles, and a double-click on the
       // chevron toggles only once.

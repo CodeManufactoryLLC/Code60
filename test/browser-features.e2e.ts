@@ -1868,12 +1868,19 @@ test("browser: Carbon project commands retain arguments after a rejected send an
                 beside && beside.width > 0
                   ? beside.right
                   : Math.max(column.left, activityBar?.right ?? 0);
-              // The tab strip is the work area's first row and the chat's header with its view
-              // switcher the second; the chat starts right under them.
-              const strip = document.querySelector(".chat-tab-strip")?.getBoundingClientRect();
+              // The tab strip is the work area's first row and the chat's header the second;
+              // the chat starts right under them, and ends at the Chat Sidecar when side-by-side.
+              const strip = document
+                .querySelector(".chat-conversations .chat-tab-strip")
+                ?.getBoundingClientRect();
               const views = document.querySelector(".chat-view-header")?.getBoundingClientRect();
               const top = header.bottom + (strip?.height ?? 0) + (views?.height ?? 0);
-              const right = window.innerWidth - gutter;
+              const sidecar = document.getElementById("chat-sidecar");
+              const rightEdge =
+                sidecar && !sidecar.hidden && getComputedStyle(sidecar).position !== "absolute"
+                  ? sidecar.getBoundingClientRect().left
+                  : window.innerWidth;
+              const right = rightEdge - gutter;
               return [
                 box.left - left,
                 box.top - top,

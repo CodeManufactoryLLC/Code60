@@ -55,8 +55,8 @@ Schema version: 1
 
 - ID: `open-with`
 - Status: shipped
-- Purpose: Open a file or folder from a project chat's File Explorer or a campaign's Workspace tab in a program installed on this computer. Right-click a row for Open (its default app) and Open with, which lists the apps the system says can open it, its default first and marked, and ends with Other… to choose any installed app. Ctrl or Command click selects several rows; a right-click on one of them applies to all, and Open with then lists only the apps every item shares. Double-click a file to open it in its default app.
-- Access: Chat → Files → Explorer → right-click a row; campaign → Workspace tab → right-click a row
+- Purpose: Open a file or folder from a project chat's File Explorer or a campaign's Workspace tab in an installed program. Right-click a row for Open (its default app) and Open with, which lists the apps the system says can open it, its default first and marked, and ends with Other… to choose any installed app. Ctrl or Command click selects several rows; a right-click on one of them applies to all, and Open with then lists only the apps every item shares. Double-click a file to open it in its default app.
+- Access: Chat → Chat Sidecar → File Explorer → right-click a row; campaign → Workspace tab → right-click a row
 - Prerequisite: runtime
 - Agent access: human-only
 - Confirmation: Each item must be inside the tree's root (the chat's project folder or worktree, or the campaign's folder), checked without following links, and an app must be one the system lists for every item or one the person picked in the system's chooser. Opening an item that runs as a program (an application, installer or script, judged by the backend from its type and, on macOS and Linux, its execute bits) in its default app, or in itself, first asks in a dialog naming it, with Cancel as the default; nothing opens until Run. So does an app picked in Other… that lies inside the tree's root, and Run then opens the picked app without showing the chooser again. Each failure, a moved or deleted item or an app that could not open it, has its own error toast.

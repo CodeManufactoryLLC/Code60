@@ -64,4 +64,10 @@ export interface AppPagesProps {
   accept: (snapshot: import("../bridge/index.js").Snapshot) => void;
   alerts: AlertsState;
   openAlert(alert: AlertRecord): void;
+  /** Whether the Chat Sidecar is toggled open (`true` by default). */
+  sidecarOpen?: boolean;
+  /** True once the user explicitly opened the Sidecar in the current toggle cycle (for mobile viewports). */
+  mobileSidecarExplicit?: boolean;
+  onSidecarOpenChange?(open: boolean): void;
+  onSidecarAvailableChange?(available: boolean): void;
 }

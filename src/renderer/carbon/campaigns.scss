@@ -213,9 +213,8 @@ $pulse: 1.6s;
     white-space: nowrap;
   }
 
-  // Five icons share the card's width. A chat's view switcher (chat-tabs.scss) wears the same
-  // fills at a fixed size per icon.
-  .carbon-app :is(.campaign-card .campaign-card-tabs, .chat-view-switcher .chat-view-tabs) {
+  // Five icons share the card's width.
+  .carbon-app .campaign-card .campaign-card-tabs {
     &.cds--content-switcher {
       inline-size: 100%;
       margin: 0;
@@ -472,7 +471,7 @@ $pulse: 1.6s;
     }
 
     // As specific as the rule that clears Carbon's fill under the selected tab.
-    .carbon-app :is(.campaign-card .campaign-card-tabs, .chat-view-switcher .chat-view-tabs).cds--content-switcher .cds--content-switcher--selected::after {
+    .carbon-app .campaign-card .campaign-card-tabs.cds--content-switcher .cds--content-switcher--selected::after {
       background: Highlight;
       forced-color-adjust: none;
     }

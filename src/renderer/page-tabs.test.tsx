@@ -506,4 +506,36 @@ describe("header history", () => {
       expect(button?.includes("disabled")).toBe(!enabled);
     }
   });
+
+  it("renders the Chat Sidecar panel toggle in header utilities with open, closed and unavailable states", () => {
+    const render = (sidecar: { open: boolean; available: boolean; onToggle(): void }) =>
+      renderToStaticMarkup(
+        <PageTabBar
+          theme="system"
+          onThemeChange={() => {}}
+          tabs={{ ...initialTabs, active: "chat" }}
+          settingsSection={null}
+          database="/db"
+          onSelect={() => {}}
+          onSettingsSectionSelect={() => {}}
+          sidecar={sidecar}
+        />,
+      );
+    const openHtml = render({ open: true, available: true, onToggle: () => {} });
+    const openBtn = openHtml.match(/<button[^>]*id="header-sidecar-toggle"[^>]*>/)?.[0] ?? "";
+    expect(openBtn).toContain('aria-label="Hide chat sidecar"');
+    expect(openBtn).toContain('aria-expanded="true"');
+    expect(openBtn).not.toContain("disabled");
+
+    const closedHtml = render({ open: false, available: true, onToggle: () => {} });
+    const closedBtn = closedHtml.match(/<button[^>]*id="header-sidecar-toggle"[^>]*>/)?.[0] ?? "";
+    expect(closedBtn).toContain('aria-label="Show chat sidecar"');
+    expect(closedBtn).toContain('aria-expanded="false"');
+
+    const unavailableHtml = render({ open: true, available: false, onToggle: () => {} });
+    const unavailableBtn =
+      unavailableHtml.match(/<button[^>]*id="header-sidecar-toggle"[^>]*>/)?.[0] ?? "";
+    expect(unavailableBtn).toContain("disabled");
+    expect(unavailableBtn).toContain('aria-expanded="false"');
+  });
 });

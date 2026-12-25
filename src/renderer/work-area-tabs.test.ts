@@ -5,7 +5,6 @@ import { handleIconUrl, workOwnerIconUrl } from "./handle-icon.js";
 import {
   chatIconUrls,
   chatMode,
-  chatViewAction,
   chatViewsHost,
   knownChats,
   stripChats,
@@ -211,25 +210,8 @@ it("changes a set of chats only when membership changes", () => {
   expect([...withMember(set, "a", false)]).toEqual([]);
 });
 
-it("gives a chat views only with a project or Relay, and opens the terminal on first pick", () => {
+it("gives a chat a Sidecar host only with a project or Relay", () => {
   expect(chatViewsHost(true, "project", "relay")).toBe("project");
   expect(chatViewsHost(false, "project", "relay")).toBe("relay");
-  // A chat without a project has no views, so no switcher is shown for it.
   expect(chatViewsHost(false, "project", undefined)).toBeUndefined();
-  const target = { kind: "relay" } as const;
-  const source = { target, label: "Relay" };
-  expect(chatViewAction({}, source, "terminal")).toEqual({
-    type: "terminal",
-    target,
-    label: "Relay",
-  });
-  expect(chatViewAction({ terminal: source }, source, "terminal")).toEqual({
-    type: "view",
-    view: "terminal",
-  });
-  expect(chatViewAction({}, { target: null, label: "x" }, "terminal")).toEqual({
-    type: "view",
-    view: "terminal",
-  });
-  expect(chatViewAction({}, source, "files")).toEqual({ type: "view", view: "files" });
 });

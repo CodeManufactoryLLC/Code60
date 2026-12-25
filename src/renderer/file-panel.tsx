@@ -2,9 +2,15 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { ApplicationClient, KnowledgeOwner, ReviewSummary } from "../bridge/index.js";
 import { ChangedFilesStore } from "./changed-files.js";
 import { ChangedFiles } from "./changed-files-view.js";
-import { chatViewLabel, type FileTabAction, type FileTabs, fileTabViews } from "./file-tabs.js";
+import { SidecarNewTabPage, sidecarChoiceAction } from "./chat-sidecar.js";
+import {
+  activeSidecarTab,
+  type FileTab,
+  type FileTabAction,
+  type FileTabs,
+  sidecarPanelLabel,
+} from "./file-tabs.js";
 import { type FileBrowser, FileInspector, FilesPage } from "./files.js";
-import { FilesView } from "./files-view.js";
 import { useKnowledgePanel } from "./knowledge-report.js";
 import { MemoryRecall, type RecallSource } from "./memory-recall.js";
 import type { PreviewViewState } from "./monaco-preview.js";
@@ -61,9 +67,7 @@ export function FilePanel({
   /** Open and Open with for the File Explorer's rows; without it the rows have no menu. */
   opener?: TreeOpener | undefined;
 }) {
-  const view = tabs.view;
-  // `open` lets the chat's views show at all; the chat's own view leaves its area to the chat.
-  const shown = open && view !== "chat";
+  const shown = open;
   useKnowledgePanel(api, knowledgeOwner, {
     tabs,
     open: shown,
@@ -83,7 +87,7 @@ export function FilePanel({
   // File tabs share one editor: switching tabs swaps its model instead of building an editor.
   const [previewEditor] = useState(() => new PreviewEditorHost());
   useEffect(() => () => previewEditor.dispose(), [previewEditor]);
-  const selected = tabs.entries.find((tab) => tab.id === tabs.active);
+  const selected = activeSidecarTab(tabs);
   const selectedReview =
     selected?.kind === "revision"
       ? reviews.find((review) => review.id === selected.reviewId)
@@ -101,60 +105,75 @@ export function FilePanel({
       if (!tabs.entries.some((tab) => tab.id === id)) views.current.delete(id);
     }
   }, [tabs.entries]);
-  // The area is named for its view, and for the file the Files view shows: "Files: main.ts".
-  const viewLabel = chatViewLabel(view);
-  const fileTitle =
-    view === "files" && selected
-      ? fileTabViews(tabs.entries).find((tab) => tab.id === selected.id)?.title
-      : undefined;
+
+  const { name: viewLabel, emptyLabel, fileTitle } = sidecarPanelLabel(tabs);
   const panelTabs = useMemo(() => (fileTitle ? [{ id: 0, title: fileTitle }] : []), [fileTitle]);
   const act = onAction;
   const reading = active && shown && visible;
-  // Views without their own polling stay mounted while the window is hidden, so returning shows
-  // them as they were instead of building them again.
   const mounted = active && shown;
-  const terminal = tabs.terminal;
+  const terminals = tabs.entries.filter(
+    (tab): tab is Extract<FileTab, { kind: "terminal" }> => tab.kind === "terminal",
+  );
+  const hasChangesTab = tabs.entries.some((tab) => tab.kind === "changes");
+  const isFilesKind =
+    selected?.kind === "explorer" ||
+    selected?.kind === "file" ||
+    selected?.kind === "revision" ||
+    selected?.kind === "application";
+
   return (
     <PanelShell
       id={panelId}
       name={viewLabel}
-      emptyLabel={viewLabel}
+      emptyLabel={emptyLabel}
       tabs={panelTabs}
       selectedId={fileTitle ? 0 : null}
       open={shown}
       active={active}
     >
-      {(focusContent) => (
+      {() => (
         <PreviewEditorContext value={previewEditor}>
-          {changesContent && (
-            <div className="file-panel-changes" hidden={view !== "changes"}>
+          {changesContent && hasChangesTab && (
+            <div className="file-panel-changes" hidden={selected?.kind !== "changes"}>
               {changesContent}
             </div>
           )}
-          {api && terminal && (
-            <div className="file-panel-terminal-slot" hidden={view !== "terminal"}>
-              <TerminalPanel
-                api={api}
-                target={terminal.target}
-                label={terminal.label}
-                visible={reading && view === "terminal"}
-              />
-            </div>
-          )}
-          {targetLabel && view === "files" && (
+          {terminals.map((terminalTab) => {
+            const isSelectedTerminal = selected?.id === terminalTab.id;
+            const resolvedTarget = terminalTab.target ?? terminalSource?.target ?? null;
+            return (
+              <div
+                key={terminalTab.id}
+                className="file-panel-terminal-slot"
+                hidden={!isSelectedTerminal}
+              >
+                {api && resolvedTarget ? (
+                  <TerminalPanel
+                    api={api}
+                    target={resolvedTarget}
+                    label={terminalTab.label}
+                    visible={reading && isSelectedTerminal}
+                  />
+                ) : isSelectedTerminal ? (
+                  <p className="file-panel-empty" role="status">
+                    {terminalSource?.unavailable ?? "No terminal is available for this chat."}
+                  </p>
+                ) : null}
+              </div>
+            );
+          })}
+          {targetLabel && isFilesKind && (
             <p className="file-target-label" role="note" aria-label="File target">
               Project files: {targetLabel}
             </p>
           )}
-          {disabled && view !== "chat" ? (
+          {!selected ? (
+            <SidecarNewTabPage
+              onPick={(choice) => act(sidecarChoiceAction(choice, terminalSource))}
+            />
+          ) : disabled && selected.kind !== "terminal" && selected.kind !== "recall" ? (
             <p className="file-panel-empty">Connect a database to use files.</p>
-          ) : view === "terminal" ? (
-            terminal ? null : (
-              <p className="file-panel-empty" role="status">
-                {terminalSource?.unavailable ?? "No terminal is available for this chat."}
-              </p>
-            )
-          ) : view === "recall" ? (
+          ) : selected.kind === "terminal" ? null : selected.kind === "recall" ? (
             mounted && api ? (
               recallSource ? (
                 <MemoryRecall
@@ -167,7 +186,7 @@ export function FilePanel({
                 <p role="status">Recall source history is unavailable.</p>
               )
             ) : null
-          ) : view === "changes" ? (
+          ) : selected.kind === "changes" ? (
             changesContent ? null : api && changedFiles ? (
               <ChangedFiles
                 api={api}
@@ -179,67 +198,57 @@ export function FilePanel({
             ) : changeReviews.length ? null : (
               <p className="file-panel-empty">No changes yet.</p>
             )
-          ) : view === "files" ? (
-            <FilesView
-              tabs={tabs}
-              onAction={(action) => {
-                focusContent();
-                act(action);
+          ) : selected.kind === "explorer" ? (
+            <FilesPage
+              browser={browser}
+              onOpenProject={onOpenProject}
+              active={active && shown}
+              hidden={hiddenFiles}
+              onHidden={setHiddenFiles}
+              onOpenFile={(path) => {
+                browser.selectFile(path);
+                act({ type: "file", path });
               }}
-            >
-              {!selected ? (
-                <FilesPage
-                  browser={browser}
-                  onOpenProject={onOpenProject}
-                  active={active && shown}
-                  hidden={hiddenFiles}
-                  onHidden={setHiddenFiles}
-                  onOpenFile={(path) => {
-                    browser.selectFile(path);
-                    act({ type: "file", path });
-                  }}
-                  opener={opener}
-                />
-              ) : selected.kind === "application" ? (
-                api && mounted ? (
-                  <ReviewPreviewPanel api={api} preview={selected.preview} />
-                ) : null
-              ) : selected.kind === "revision" ? (
-                selected.scope ? (
-                  api && mounted ? (
-                    <ReviewPreviewPanel
-                      api={api}
-                      preview={{
-                        scope: selected.scope,
-                        revisionId: selected.revisionId,
-                        title: selected.title,
-                        ...(selected.related ? { related: selected.related } : {}),
-                      }}
-                    />
-                  ) : null
-                ) : api && active && shown && selectedReview ? (
-                  <ReviewPanelLoader
-                    key={`${selected.reviewId}:${selected.revisionId}`}
-                    api={api}
-                    project={project}
-                    review={selectedReview}
-                    revisionId={selected.revisionId}
-                  />
-                ) : selectedReview ? null : (
-                  <p role="status">Revision unavailable.</p>
-                )
-              ) : active && shown && selected.source && api ? (
-                <ReviewFilePreview
-                  key={selected.id}
+              opener={opener}
+            />
+          ) : selected.kind === "application" ? (
+            api && mounted ? (
+              <ReviewPreviewPanel api={api} preview={selected.preview} />
+            ) : null
+          ) : selected.kind === "revision" ? (
+            selected.scope ? (
+              api && mounted ? (
+                <ReviewPreviewPanel
                   api={api}
-                  project={project}
-                  address={selected.source}
-                  viewState={views.current.get(selected.id)}
+                  preview={{
+                    scope: selected.scope,
+                    revisionId: selected.revisionId,
+                    title: selected.title,
+                    ...(selected.related ? { related: selected.related } : {}),
+                  }}
                 />
-              ) : active && shown ? (
-                <FileInspector browser={browser} viewState={views.current.get(selected.id)} />
-              ) : null}
-            </FilesView>
+              ) : null
+            ) : api && active && shown && selectedReview ? (
+              <ReviewPanelLoader
+                key={`${selected.reviewId}:${selected.revisionId}`}
+                api={api}
+                project={project}
+                review={selectedReview}
+                revisionId={selected.revisionId}
+              />
+            ) : selectedReview ? null : (
+              <p role="status">Revision unavailable.</p>
+            )
+          ) : active && shown && selected.source && api ? (
+            <ReviewFilePreview
+              key={selected.id}
+              api={api}
+              project={project}
+              address={selected.source}
+              viewState={views.current.get(selected.id)}
+            />
+          ) : active && shown ? (
+            <FileInspector browser={browser} viewState={views.current.get(selected.id)} />
           ) : null}
         </PreviewEditorContext>
       )}

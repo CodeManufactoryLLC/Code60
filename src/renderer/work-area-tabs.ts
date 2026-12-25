@@ -10,9 +10,7 @@ import {
   updateChatTabs,
 } from "./chat-tabs.js";
 import { type Conversation, conversationId } from "./chats.js";
-import type { ChatView, FileTabAction, FileTabs } from "./file-tabs.js";
 import { handleIconUrl, workOwnerIconUrl } from "./handle-icon.js";
-import type { TerminalSource } from "./terminal-source.js";
 
 /** Maps each agent chat or Work Owner id to its origami handle or Work Owner flag icon URL. */
 export function chatIconUrls(
@@ -203,22 +201,11 @@ export function workAreaActions({ tabs, shown, extra, blank, dispatch, open }: A
 }
 
 /**
- * Whose views the shown chat switches among: its project's when it shows project files, else
- * Relay's own. A chat with neither (no project) has no views, so its switcher is not shown.
+ * Whose Sidecar tabs the shown chat owns: its project's when it shows project files, else
+ * Relay's own. A chat with neither (no project) has no Sidecar.
  */
 export function chatViewsHost<T>(projectFiles: boolean, project: T, relay: T | undefined) {
   return projectFiles ? project : relay;
-}
-
-/** What picking a segment asks of the chat's views. The first Terminal opens its one terminal. */
-export function chatViewAction(
-  files: Pick<FileTabs, "terminal">,
-  terminal: TerminalSource | undefined,
-  view: ChatView,
-): FileTabAction {
-  return view === "terminal" && terminal?.target && !files.terminal
-    ? { type: "terminal", target: terminal.target, label: terminal.label }
-    : { type: "view", view };
 }
 
 /** Which tab the strip marks as filling the work area. */
