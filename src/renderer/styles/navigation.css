@@ -1040,12 +1040,19 @@
 /*
  * The sidebar responds at once: rows, hover fills, chevrons, group disclosures and
  * icons change without fades, slides or hover delays. !important in this earlier layer also
- * overrides Carbon's own side-nav transitions.
+ * overrides Carbon's own side-nav transitions, while allowing live working/pulse indicators
+ * (.agent-working-slot[data-working] and [data-pulse]) to animate.
  */
 .app-sidebar,
 .app-sidebar *,
 .app-sidebar *::before,
 .app-sidebar *::after {
   transition: none !important;
+}
+
+.app-sidebar,
+.app-sidebar :not(.agent-working-slot[data-working], [data-pulse]),
+.app-sidebar :not(.agent-working-slot[data-working])::before,
+.app-sidebar :not(.agent-working-slot[data-working])::after {
   animation: none !important;
 }

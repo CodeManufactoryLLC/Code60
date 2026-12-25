@@ -43,6 +43,7 @@ import { projectChatIdentity } from "./session-panel.js";
 import { shownPage } from "./tabs.js";
 import { selectedTerminalSource, type TerminalSource } from "./terminal-source.js";
 import {
+  chatIconUrls,
   chatMode,
   chatViewAction,
   chatViewsHost,
@@ -362,8 +363,9 @@ export function ChatWorkspace({
         workArea.tabs,
         conversations(allChats ?? [], navigationRuns, selectedHistoryId),
         workingChatIds(allChats ?? [], navigationRuns),
+        chatIconUrls(allChats ?? [], navigationRuns, snapshot?.customAgents ?? []),
       ),
-    [workArea.tabs, allChats, navigationRuns, selectedHistoryId],
+    [workArea.tabs, allChats, navigationRuns, selectedHistoryId, snapshot?.customAgents],
   );
   const tabDocuments = extra?.tabs ?? noDocuments;
   const tabActions = workAreaActions({
@@ -390,6 +392,11 @@ export function ChatWorkspace({
     selectedId: selectedHistoryId,
     home,
   });
+  const chatEventsByRun = state?.chatEventsByRun;
+  const eventsByRun = useMemo(
+    () => ({ ...transcripts.events, ...chatEventsByRun }),
+    [transcripts.events, chatEventsByRun],
+  );
   return (
     <div className="chat-workspace-body">
       {!inSidebar && (
@@ -402,7 +409,7 @@ export function ChatWorkspace({
           customAgents={snapshot?.customAgents ?? []}
           selectedId={home ? undefined : selectedHistoryId}
           database={database}
-          eventsByRun={{ ...transcripts.events, ...state?.chatEventsByRun }}
+          eventsByRun={eventsByRun}
           busy={busy}
           navigation={navigation}
           onOpenProject={openProjectFolder}

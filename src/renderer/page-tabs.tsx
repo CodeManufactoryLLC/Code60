@@ -2,6 +2,7 @@ import { Misuse } from "@carbon/icons-react";
 import { Button, Header, HeaderName, SkipToContent } from "@carbon/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ApplicationClient, HeaderMetrics } from "../bridge/index.js";
+import code60Logo from "./agent-logos/code60.svg";
 import { AlertBellButton, AlertPopover, type HeaderAlertsProps } from "./alert-bell.js";
 import type { Theme } from "./appearance.js";
 import { ASK_DRAWER_ID } from "./ask-drawer-model.js";
@@ -372,46 +373,6 @@ export function PageTabBar({
         <HeaderReadings read={readMetrics} projects={projectCount} worktrees={worktreeCount} />
         <div className="product-utilities">
           <Button
-            // Its page takes its name from this button, as the other pages do from their icons.
-            id={sidebarPageElementId("projects")}
-            size="md"
-            kind="ghost"
-            aria-current={shownRow(tabs, settingsSection) === "projects" ? "page" : undefined}
-            disabled={!pageAvailable("projects", database)}
-            onClick={() => onSelect("projects")}
-            title="Projects"
-            aria-label="Projects"
-          >
-            <Icon name="folder" className="commands-icon" />
-          </Button>
-          <Button
-            // Its page takes its name from this button, as the other pages do from their icons.
-            id={sidebarPageElementId("search")}
-            size="md"
-            kind="ghost"
-            aria-current={tabs.active === "search" ? "page" : undefined}
-            disabled={!pageAvailable("search", database)}
-            onClick={() => onSelect("search")}
-            title="Search"
-            aria-label="Search"
-          >
-            <Icon name="search" className="commands-icon" />
-          </Button>
-          {ask && (
-            <Button
-              size="md"
-              kind="ghost"
-              onClick={ask.onToggle}
-              aria-expanded={ask.open}
-              aria-controls={ask.open ? ASK_DRAWER_ID : undefined}
-              aria-keyshortcuts={shortcutAria(keymap, "ask.toggle")}
-              title={shortcutTitle(keymap, "Ask", "ask.toggle")}
-              aria-label="Ask"
-            >
-              <Icon name="chat" className="commands-icon" />
-            </Button>
-          )}
-          <Button
             size="md"
             kind="ghost"
             onClick={commands}
@@ -421,31 +382,6 @@ export function PageTabBar({
             aria-label="Commands"
           >
             <Icon name="terminal" className="commands-icon" />
-          </Button>
-          <Button
-            size="md"
-            kind="ghost"
-            aria-haspopup="dialog"
-            onClick={() => setUtilities(true)}
-            title="Workspace"
-            aria-label="Workspace"
-          >
-            <Icon name="settings--adjust" className="commands-icon" />
-          </Button>
-          <Button
-            id={sidebarPageElementId("settings")}
-            size="md"
-            kind="ghost"
-            aria-current={settingsMark}
-            onClick={() => {
-              // It opens the Settings page on its list of destinations.
-              onSettingsSectionSelect(null);
-              onSelect("settings");
-            }}
-            title="Settings"
-            aria-label="Settings"
-          >
-            <Icon name="settings" className="commands-icon" />
           </Button>
           {alerts && (
             <AlertBellButton
@@ -466,6 +402,88 @@ export function PageTabBar({
           onClose={() => setAlertsOpen(false)}
         />
       )}
+      <nav id="activity-bar" className="product-activity-bar" aria-label="Activity bar">
+        <div className="product-activity-bar-top">
+          <Button
+            size="md"
+            kind="ghost"
+            className="activity-bar-button activity-bar-relay"
+            data-activity-item="relay"
+            onClick={() => {
+              if (ask) ask.onToggle();
+              else onSelect("chat");
+            }}
+            aria-expanded={ask ? ask.open : undefined}
+            aria-controls={ask?.open ? ASK_DRAWER_ID : undefined}
+            aria-keyshortcuts={ask ? shortcutAria(keymap, "ask.toggle") : undefined}
+            title={ask ? shortcutTitle(keymap, "Relay", "ask.toggle") : "Relay"}
+            aria-label={ask ? "Ask" : "Relay"}
+          >
+            <img src={code60Logo} alt="" aria-hidden="true" className="activity-bar-logo" />
+          </Button>
+          <Button
+            // Its page takes its name from this button, as the other pages do from their icons.
+            id={sidebarPageElementId("projects")}
+            size="md"
+            kind="ghost"
+            className="activity-bar-button"
+            data-activity-item="projects"
+            aria-current={shownRow(tabs, settingsSection) === "projects" ? "page" : undefined}
+            disabled={!pageAvailable("projects", database)}
+            onClick={() => onSelect("projects")}
+            title="Projects"
+            aria-label="Projects"
+          >
+            <Icon name="folder" className="activity-bar-icon" />
+          </Button>
+          <Button
+            // Its page takes its name from this button, as the other pages do from their icons.
+            id={sidebarPageElementId("search")}
+            size="md"
+            kind="ghost"
+            className="activity-bar-button"
+            data-activity-item="search"
+            aria-current={tabs.active === "search" ? "page" : undefined}
+            disabled={!pageAvailable("search", database)}
+            onClick={() => onSelect("search")}
+            title="Search"
+            aria-label="Search"
+          >
+            <Icon name="search" className="activity-bar-icon" />
+          </Button>
+        </div>
+        <div className="product-activity-bar-bottom">
+          <Button
+            size="md"
+            kind="ghost"
+            className="activity-bar-button"
+            data-activity-item="workspace"
+            aria-haspopup="dialog"
+            onClick={() => setUtilities(true)}
+            title="Workspace"
+            aria-label="Workspace"
+          >
+            <Icon name="settings--adjust" className="activity-bar-icon" />
+          </Button>
+          <Button
+            id={sidebarPageElementId("settings")}
+            size="md"
+            kind="ghost"
+            className="activity-bar-button"
+            data-activity-item="settings"
+            aria-current={settingsMark}
+            onClick={() => {
+              // It opens the Settings page on its list of destinations.
+              onSettingsSectionSelect(null);
+              onSelect("settings");
+            }}
+            title="Settings"
+            aria-label="Settings"
+          >
+            <Icon name="settings" className="activity-bar-icon" />
+          </Button>
+        </div>
+      </nav>
       {utilities && (
         <Modal
           passive

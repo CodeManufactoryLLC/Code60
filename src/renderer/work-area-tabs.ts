@@ -1,5 +1,5 @@
-import { useEffect, useReducer, useRef } from "react";
-import type { DesktopRun, OrchestrationChat } from "../bridge/index.js";
+import { useLayoutEffect, useReducer, useRef } from "react";
+import type { CustomAgentSummary, DesktopRun, OrchestrationChat } from "../bridge/index.js";
 import type { StripChat, StripSelection } from "./chat-tab-strip.js";
 import {
   type ChatTabAction,
@@ -11,20 +11,58 @@ import {
 } from "./chat-tabs.js";
 import { type Conversation, conversationId } from "./chats.js";
 import type { ChatView, FileTabAction, FileTabs } from "./file-tabs.js";
+import { handleIconUrl, workOwnerIconUrl } from "./handle-icon.js";
 import type { TerminalSource } from "./terminal-source.js";
+
+/** Maps each agent chat or Work Owner id to its origami handle or Work Owner flag icon URL. */
+export function chatIconUrls(
+  chats: readonly OrchestrationChat[],
+  runs: readonly DesktopRun[],
+  customAgents: readonly CustomAgentSummary[] = [],
+): Map<string, string> {
+  const icons = new Map<string, string>();
+  const assistantHandles = new Map(
+    customAgents.flatMap((agent) => (agent.handle ? [[agent.id, agent.handle] as const] : [])),
+  );
+  for (const chat of chats) {
+    const id = conversationId(chat);
+    if (!id) continue;
+    if (chat.campaign && !chat.customAgentId) {
+      if (workOwnerIconUrl) icons.set(id, workOwnerIconUrl);
+    } else if (chat.customAgentId) {
+      const handle = assistantHandles.get(chat.customAgentId);
+      const url = handle && handleIconUrl(handle);
+      if (url) icons.set(id, url);
+    } else if (chat.handle) {
+      const url = handleIconUrl(chat.handle);
+      if (url) icons.set(id, url);
+    }
+  }
+  for (const run of runs) {
+    if (icons.has(run.record.id) || !run.record.handle) continue;
+    const url = handleIconUrl(run.record.handle);
+    if (url) icons.set(run.record.id, url);
+  }
+  return icons;
+}
 
 /** The open chat tabs as the strip lists them; a chat without a known name is just "Chat". */
 export function stripChats(
   tabs: ChatTabs,
   list: readonly Conversation[],
   working?: ReadonlySet<string>,
+  icons?: ReadonlyMap<string, string>,
 ): StripChat[] {
   const labels = new Map(list.map(({ id, label }) => [id, label]));
-  return tabs.entries.map((tab) => ({
-    ...tab,
-    label: labels.get(tab.id) ?? "Chat",
-    ...(working ? { working: working.has(tab.id) } : {}),
-  }));
+  return tabs.entries.map((tab) => {
+    const iconUrl = icons?.get(tab.id);
+    return {
+      ...tab,
+      label: labels.get(tab.id) ?? "Chat",
+      ...(working ? { working: working.has(tab.id) } : {}),
+      ...(iconUrl ? { iconUrl } : {}),
+    };
+  });
 }
 
 /** Conversation ids whose run is starting or taking a turn. */
@@ -209,16 +247,21 @@ export function useWorkAreaTabs({
   /** The chat lists have loaded, so a missing chat is really gone. */
   ready: boolean;
 }) {
-  const [tabs, dispatch] = useReducer(updateChatTabs, emptyChatTabs);
+  const [tabs, dispatch] = useReducer(
+    updateChatTabs,
+    shown !== undefined
+      ? updateChatTabs(emptyChatTabs, { type: "show", id: shown })
+      : emptyChatTabs,
+  );
   const intent = useRef<TabIntent | undefined>(undefined);
-  const last = useRef<string | undefined>(undefined);
-  useEffect(() => {
+  const last = useRef<string | undefined>(shown);
+  useLayoutEffect(() => {
     if (shown === undefined) return;
     dispatch({ type: "show", id: shown, from: last.current, how: intent.current });
     intent.current = undefined;
     last.current = shown;
   }, [shown]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (ready) dispatch({ type: "prune", known: new Set(known.split("\n")), shown });
   }, [ready, known, shown]);
   return {

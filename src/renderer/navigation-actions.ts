@@ -117,6 +117,20 @@ export function createNavigationActions(
         : undefined;
     // The chat a `new` made, which this window then shows.
     let created: ShownChat;
+    // Relay and already-open Custom Assistant chats require no backend work: switching
+    // synchronously avoids flipping `busy` (which blinks header Back/Forward) or yielding a frame.
+    if (request.type === "show" && opened?.kind === "relay") {
+      if (pending) return Promise.resolve(false);
+      const expectation = stayOnPage
+        ? undefined
+        : before.onNavigate?.({ kind: "conversation", id: request.id });
+      before.selectWorker(undefined, null);
+      before.showChat?.(shownChatKey(opened));
+      reveal({ kind: "conversation", id: request.id });
+      if (!stayOnPage) before.onPage("chat");
+      expectation?.[0](true);
+      return Promise.resolve(true);
+    }
     return run(
       async () => {
         if (request.type === "show") {
@@ -172,7 +186,16 @@ export function createNavigationActions(
     const stayOnPage = options?.stayOnPage === true;
     const context = read();
     switch (target.kind) {
-      case "custom-agent":
+      case "custom-agent": {
+        const existing = context.chats.find(
+          (chat) =>
+            chat.kind === "relay" &&
+            chat.customAgentId === target.id &&
+            !chat.archived &&
+            conversationId(chat) !== undefined,
+        );
+        const existingId = existing && conversationId(existing);
+        if (existingId) return chatAction({ type: "show", id: existingId }, options);
         return run(
           async () => {
             if (!context.api.customAgent) throw new Error("Custom assistants are unavailable");
@@ -186,9 +209,10 @@ export function createNavigationActions(
           },
           false,
           () => true,
-          true,
+          false,
           stayOnPage ? undefined : target,
         );
+      }
       case "page":
         ++serial;
         // Settings, and the retired pages it took over, open on its list of destinations.

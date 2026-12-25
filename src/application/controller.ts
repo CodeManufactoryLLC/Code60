@@ -1076,6 +1076,7 @@ export class ApplicationHost {
       codebaseSessionResources: (path) => this.codebase.workerResources(path, this.connectors),
       exclusive: (operation) => this.exclusive(operation),
       changed: (projectId) => (projectId === undefined ? this.changed() : this.changed(projectId)),
+      flushChanged: () => this.flushChanges(),
       assignHandle: () => assignAgentHandle(this.projectHost, this.relay),
     });
     this.chats = new HostChats({
@@ -1128,6 +1129,7 @@ export class ApplicationHost {
       // Shutdown waits for these, so an unaccepted image's rollback is saved before exit.
       settleImage: (operation) => this.exclusive(operation, true),
       changed: (projectId) => (projectId === undefined ? this.changed() : this.changed(projectId)),
+      flushChanged: () => this.flushChanges(),
     });
     const folderExists = (path: string) =>
       stat(path).then(
@@ -1376,44 +1378,51 @@ export class ApplicationHost {
     if (owner && !owner.closed) owner.state.detailRevision++;
     this.revision += 1;
     if (this.timer !== undefined) return;
-    this.timer = setTimeout(() => {
+    this.timer = setTimeout(() => this.flushChanges(), 40);
+  }
+
+  /** Publishes any pending revision immediately so human actions do not lag behind their HTTP reply. */
+  private flushChanges(): void {
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer);
       this.timer = undefined;
-      // A change while building these frames schedules another frame; label both with
-      // the revision captured here so its predecessor matches what listeners received.
-      const revision = this.revision;
-      const previousRevision = this.publishedRevision;
-      // Warnings are pushed from many places; each publish keeps only the newest.
-      for (const { state } of this.projectHost.all())
-        state.warnings.splice(0, state.warnings.length - MAX_PROJECT_WARNINGS);
-      this.details.publish(revision);
-      const snapshot = this.listeners.size
-        ? { ...this.snapshot(false), revision, previousRevision }
-        : undefined;
-      const summary = this.summaryListeners.size
-        ? { ...this.snapshot(false, true), revision, previousRevision }
-        : undefined;
-      this.publishedRevision = revision;
-      for (const runtime of this.projectHost.all()) {
-        runtime.state.pending = [];
-        for (const session of runtime.state.conversations.sessions) session.chatPending = [];
+    }
+    if (this.closing || this.revision === this.publishedRevision) return;
+    // A change while building these frames schedules another frame; label both with
+    // the revision captured here so its predecessor matches what listeners received.
+    const revision = this.revision;
+    const previousRevision = this.publishedRevision;
+    // Warnings are pushed from many places; each publish keeps only the newest.
+    for (const { state } of this.projectHost.all())
+      state.warnings.splice(0, state.warnings.length - MAX_PROJECT_WARNINGS);
+    this.details.publish(revision);
+    const snapshot = this.listeners.size
+      ? { ...this.snapshot(false), revision, previousRevision }
+      : undefined;
+    const summary = this.summaryListeners.size
+      ? { ...this.snapshot(false, true), revision, previousRevision }
+      : undefined;
+    this.publishedRevision = revision;
+    for (const runtime of this.projectHost.all()) {
+      runtime.state.pending = [];
+      for (const session of runtime.state.conversations.sessions) session.chatPending = [];
+    }
+    if (snapshot)
+      for (const listener of this.listeners) {
+        try {
+          listener(snapshot);
+        } catch {
+          this.listeners.delete(listener);
+        }
       }
-      if (snapshot)
-        for (const listener of this.listeners) {
-          try {
-            listener(snapshot);
-          } catch {
-            this.listeners.delete(listener);
-          }
+    if (summary)
+      for (const listener of this.summaryListeners) {
+        try {
+          listener(summary);
+        } catch {
+          this.summaryListeners.delete(listener);
         }
-      if (summary)
-        for (const listener of this.summaryListeners) {
-          try {
-            listener(summary);
-          } catch {
-            this.summaryListeners.delete(listener);
-          }
-        }
-    }, 40);
+      }
   }
 
   private queueAction<T>(operation: () => Promise<T>): Promise<T> {

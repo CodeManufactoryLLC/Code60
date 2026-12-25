@@ -68,6 +68,51 @@ export function historyRowProps(item: ChatHistoryItem) {
   };
 }
 
+// Stable action lists keep Lit's HistoryPanelItem from re-rendering its Shadow DOM on every parent render.
+const noopAction = () => {};
+const NO_ITEM_ACTIONS: {
+  text: string;
+  delete?: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}[] = [];
+const MANAGE_ITEM_ACTIONS = {
+  enabled: [
+    { text: "Rename", disabled: false, onClick: noopAction },
+    { text: "Archive", delete: true, disabled: false, onClick: noopAction },
+  ],
+  disabled: [
+    { text: "Rename", disabled: true, onClick: noopAction },
+    { text: "Archive", delete: true, disabled: true, onClick: noopAction },
+  ],
+};
+const ASSISTANT_ACTIVE_ACTIONS = {
+  enabled: [
+    { text: "Edit", disabled: false, onClick: noopAction },
+    { text: "Archive", delete: true, disabled: false, onClick: noopAction },
+  ],
+  disabled: [
+    { text: "Edit", disabled: true, onClick: noopAction },
+    { text: "Archive", delete: true, disabled: true, onClick: noopAction },
+  ],
+};
+const ASSISTANT_ARCHIVED_ACTIONS = {
+  enabled: [{ text: "Restore", disabled: false, onClick: noopAction }],
+  disabled: [{ text: "Restore", disabled: true, onClick: noopAction }],
+};
+
+function panelItemActions(
+  canManage: boolean,
+  forAssistant: readonly AssistantAction[],
+  manageDisabled: boolean,
+  assistantDisabled: boolean,
+) {
+  if (canManage) return manageDisabled ? MANAGE_ITEM_ACTIONS.disabled : MANAGE_ITEM_ACTIONS.enabled;
+  if (forAssistant.length === 0) return NO_ITEM_ACTIONS;
+  const set = forAssistant[0] === "Restore" ? ASSISTANT_ARCHIVED_ACTIONS : ASSISTANT_ACTIVE_ACTIONS;
+  return assistantDisabled ? set.disabled : set.enabled;
+}
+
 export interface CarbonChatHistoryProps {
   sections: readonly ChatHistorySection[];
   collapsedGroups: ReadonlySet<string>;
@@ -162,26 +207,12 @@ export default function CarbonChatHistory({
     assistants ? assistantActions(item) : [];
   const renderPanelItem = (item: ChatHistoryItem) => {
     const forAssistant = assistantMenu(item);
-    const actions = item.canManage
-      ? [
-          {
-            text: "Rename",
-            disabled: navigation.pending,
-            onClick: () => {},
-          },
-          {
-            text: "Archive",
-            delete: true,
-            disabled: navigation.pending,
-            onClick: () => {},
-          },
-        ]
-      : forAssistant.map((action) => ({
-          text: action,
-          ...(action === "Archive" ? { delete: true } : {}),
-          disabled: navigation.pending || !!assistants?.pending,
-          onClick: () => {},
-        }));
+    const actions = panelItemActions(
+      item.canManage,
+      forAssistant,
+      navigation.pending,
+      navigation.pending || !!assistants?.pending,
+    );
     const baseElementId =
       item.kind === "custom-agent" && item.id.startsWith("custom-agent:")
         ? item.id

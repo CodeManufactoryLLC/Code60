@@ -71,15 +71,33 @@ export interface ChatHistoryRailBox {
   available: number | undefined;
 }
 
+interface MeasuredContainer {
+  getBoundingClientRect(): { left?: number; right?: number; width: number };
+  parentElement?: MeasuredContainer | null;
+}
+
 interface MeasuredElement {
   getBoundingClientRect(): { left: number; width: number };
-  parentElement: { getBoundingClientRect(): { width: number } } | null;
+  parentElement: MeasuredContainer | null;
+  closest?(selector: string): MeasuredContainer | null;
 }
 
 /** Measures the rendered column, or null before it mounts. */
 export function chatHistoryRailBox(rail: MeasuredElement | null): ChatHistoryRailBox | null {
   if (!rail) return null;
   const box = rail.getBoundingClientRect();
+  // Inside the app sidebar, rail.parentElement is the sidebar wrapper (whose width equals the
+  // rail's own width). Measure the workspace container instead so dragging can widen the sidebar.
+  const sidebarParent = rail.closest?.(".app-sidebar")?.parentElement;
+  if (sidebarParent) {
+    const container = sidebarParent.getBoundingClientRect();
+    const right = container.right ?? (container.left ?? 0) + container.width;
+    return {
+      left: box.left,
+      width: box.width,
+      available: right - box.left,
+    };
+  }
   return {
     left: box.left,
     width: box.width,

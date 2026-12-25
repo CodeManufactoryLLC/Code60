@@ -50,30 +50,41 @@ $pulse: 2s;
     display: flex;
     flex-direction: column;
     gap: space.$spacing-03;
-    padding: 0 space.$spacing-03 space.$spacing-05;
+    padding: 0 0 space.$spacing-05;
     border-block-end: 1px solid var(--cds-border-subtle-01);
 
     > .cds--btn {
       align-self: flex-start;
+      margin-inline: space.$spacing-03;
     }
   }
 
   .campaign-card {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-inline-size: 0;
-    // Without a shadow, a hairline keeps the card's edge where its fill matches the page.
-    border: 1px solid var(--cds-border-subtle-01);
-    border-radius: $card-radius;
+    border: 0;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+    border-radius: 0;
     background: var(--cds-layer-01);
+
+    // Same 3px theme-colored strip as the main content area, edge-to-edge across the sidebar.
+    &::before {
+      content: '';
+      display: block;
+      flex: 0 0 auto;
+      block-size: 3px;
+      background: var(--cds-border-interactive);
+    }
   }
 
-  // A highlight follows the card's corners. The card itself does not clip, as a tab's tooltip can
-  // reach past its edge.
+  // Full-width square header spanning the left sidebar. The card itself does not clip, as a tab's
+  // tooltip can reach past its edge.
   .campaign-card-header {
     display: flex;
     align-items: center;
-    border-radius: $card-radius;
+    border-radius: 0;
     overflow: clip;
 
     // The name and the chevron light up as one.
@@ -206,8 +217,8 @@ $pulse: 2s;
   // fills at a fixed size per icon.
   .carbon-app :is(.campaign-card .campaign-card-tabs, .chat-view-switcher .chat-view-tabs) {
     &.cds--content-switcher {
-      inline-size: auto;
-      margin: space.$spacing-01 space.$spacing-04 0;
+      inline-size: 100%;
+      margin: 0;
       border: 0;
       border-radius: 0;
       // Lets an icon's tooltip show below it.
@@ -287,10 +298,12 @@ $pulse: 2s;
   }
 
   .campaign-card-panel {
-    border-end-start-radius: $card-radius;
-    border-end-end-radius: $card-radius;
-    overflow: clip;
-    padding-block-start: space.$spacing-03;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+    block-size: 16rem;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
   }
 
   .campaign-rows,
@@ -457,6 +470,19 @@ $pulse: 2s;
   }
 
   // One line above the Work Owner's chat, beside the button that opens the files panel.
+  // The 3px theme strip marks standalone campaign headers (e.g. Campaign Home) full-width.
+  // When inside .chat-view-header, chat-tabs.scss draws the strip across the entire header row.
+  .carbon-app .campaign-heading {
+    position: relative;
+  }
+  .carbon-app :not(.chat-view-header) > .campaign-heading::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    block-size: 3px;
+    background: var(--cds-border-interactive);
+    pointer-events: none;
+  }
   .carbon-app .campaign-heading .content-page-heading {
     min-block-size: 3rem;
     padding: space.$spacing-03 3.5rem space.$spacing-03 space.$spacing-05;

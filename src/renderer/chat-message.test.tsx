@@ -56,6 +56,57 @@ describe("shared chat presentation", () => {
     expect(sameMessage(row("A reply"), row("A reply grows"))).toBe(false);
     expect(sameMessage(row("A reply"), row("A reply", { className: "search-match" }))).toBe(false);
     expect(sameMessage(row("A reply", { visible: true }), row("A reply"))).toBe(false);
+
+    // Fresh prompt/action elements with identical type and props still skip re-rendering.
+    const onClick = vi.fn();
+    const commands = [{ id: "1", name: "review", title: "Review", body: "" }];
+    expect(
+      sameMessage(
+        row("$review", {
+          prompt: <mark title="cmd">{commands[0]?.name}</mark>,
+          actions: (
+            <button type="button" disabled={false} onClick={onClick}>
+              Undo
+            </button>
+          ),
+        }),
+        row("$review", {
+          prompt: <mark title="cmd">{commands[0]?.name}</mark>,
+          actions: (
+            <button type="button" disabled={false} onClick={onClick}>
+              Undo
+            </button>
+          ),
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      sameMessage(
+        row("$review", {
+          actions: (
+            <button type="button" disabled={false} onClick={onClick}>
+              Undo
+            </button>
+          ),
+        }),
+        row("$review", {
+          actions: (
+            <button type="button" disabled={true} onClick={onClick}>
+              Undo
+            </button>
+          ),
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      sameMessage(
+        row("$review", { prompt: <mark>a</mark> }),
+        row("$review", { prompt: <span>a</span> }),
+      ),
+    ).toBe(false);
+    expect(
+      sameMessage(row("$review", { prompt: <mark>a</mark> }), row("$review", { prompt: "a" })),
+    ).toBe(false);
   });
   it("omits Copy and time while a prompt is only a local echo", () => {
     const html = renderToStaticMarkup(

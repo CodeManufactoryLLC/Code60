@@ -6,6 +6,8 @@ export interface StripChat {
   label: string;
   kept: boolean;
   working?: boolean | undefined;
+  /** Origami figure or Work Owner flag URL; replaces the generic chat icon when present. */
+  iconUrl?: string | undefined;
 }
 
 export interface StripDocument {
@@ -151,7 +153,11 @@ export function ChatTabStrip({
                   data-working={chat.working ? "" : undefined}
                   aria-hidden="true"
                 />
-                <Icon name="chat" />
+                {chat.iconUrl ? (
+                  <img className="chat-tab-icon" src={chat.iconUrl} alt="" width={16} height={16} />
+                ) : (
+                  <Icon name="chat" />
+                )}
                 <span className="chat-tab-label">{chat.label}</span>
               </button>
               {chats.length > 1 && (
