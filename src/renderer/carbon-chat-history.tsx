@@ -14,6 +14,7 @@ import type { OpenProject } from "../bridge/index.js";
 import { activityAttributes, activityTooltip } from "./agent-activity.js";
 import { agentLogoPartProps } from "./agent-logo.js";
 import { Button as AppButton } from "./carbon/button.js";
+import { stillHistoryShadowRoots } from "./carbon/history-shadow-styles.js";
 import {
   type AssistantAction,
   type AssistantManager,
@@ -35,6 +36,9 @@ import { itemAttributes, useItemSource } from "./item-commands.js";
 import { Modal } from "./modal.js";
 import type { NavigationActions } from "./navigation-actions.js";
 import { pathLabel } from "./path-label.js";
+
+// Before any row renders, so every history shadow root changes without transitions (UX-2.1.5).
+stillHistoryShadowRoots();
 
 /**
  * Project chats, subagent workers, and Custom Assistants with a handle display their origami
@@ -245,7 +249,9 @@ export default function CarbonChatHistory({
         }}
         onRenameCancel={() => setRenamingId(null)}
       >
-        {actions.length === 0 && <span slot="actions" hidden />}
+        {actions.length === 0 && (
+          <span slot="actions" className="chat-history-actions-placeholder" aria-hidden="true" />
+        )}
       </HistoryPanelItem>
     );
   };

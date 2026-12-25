@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { filesRow, showExplorer, showView } from "./fixtures/browser-actions.js";
+import { filesRow, openSystemPage, showExplorer, showView } from "./fixtures/browser-actions.js";
 import {
   browserApp,
   createDatabase,
@@ -253,6 +253,300 @@ test("browser: chats open as tabs and each chat switches its own views", async (
     await expect(strip.locator("[data-chat-tab]")).toHaveCount(1);
     await expect(chats.nth(0)).toHaveAttribute("selected", "");
     await page.screenshot({ path: test.info().outputPath("after-close.png") });
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: chat history rows hold still through hover, selection and scrolling", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const repo = join(fixture.directory, "alpha");
+    await mkdir(repo, { recursive: true });
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    await writeFile(join(repo, "one.txt"), "one text\n");
+    execFileSync("git", ["add", "."], { cwd: repo });
+    commitFixture(repo);
+    const { page } = await fixture.open();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "alpha");
+    const sessions = 9;
+    for (let index = 0; index < sessions; index += 1) await newProjectSession(page, "alpha");
+    const chats = page.locator(
+      'cds-aichat-history-panel-menu[data-history-group="alpha"] cds-aichat-history-panel-item',
+    );
+    await expect(chats).toHaveCount(sessions + 1);
+
+    // Rows, the panel and the menus inside them never fade (UX-2.1.5), here or in the chat.
+    const durations = await page.evaluate(() => {
+      const found: string[] = [];
+      // Each element, and everything inside its shadow root, recursively. Loading spinners and
+      // working diamonds are left out, as the CSS rule leaves them out.
+      const check = (element: Element) => {
+        if (element.matches(".chat-loading, [data-working]")) return;
+        const { transitionDuration } = getComputedStyle(element);
+        if (transitionDuration.split(",").some((value) => Number.parseFloat(value) > 0)) {
+          found.push(`${element.tagName.toLowerCase()}.${element.getAttribute("class") ?? ""}`);
+        }
+        if (element.shadowRoot)
+          for (const inner of element.shadowRoot.querySelectorAll("*")) check(inner);
+      };
+      for (const surface of document.querySelectorAll(
+        ".chat-history-rail, .chat-conversations, .chat-surface",
+      )) {
+        const walker = document.createTreeWalker(surface, NodeFilter.SHOW_ELEMENT, {
+          acceptNode: (node) =>
+            (node as Element).matches(".chat-loading, [data-working]")
+              ? NodeFilter.FILTER_REJECT
+              : NodeFilter.FILTER_ACCEPT,
+        });
+        for (let node: Node | null = walker.currentNode; node; node = walker.nextNode()) {
+          check(node as Element);
+        }
+      }
+      return found;
+    });
+    expect(durations).toEqual([]);
+
+    // A label long enough to truncate shows any change in the width it is given.
+    const label = (index: number) =>
+      chats.nth(index).evaluate((element) => {
+        const name = element.shadowRoot?.querySelector('[part="name"]');
+        if (!name) throw new Error("history row has no name part");
+        const box = name.getBoundingClientRect();
+        // To the half pixel, so subpixel layout differences between runs do not count as moves.
+        const half = (value: number) => Math.round(value * 2) / 2;
+        return {
+          x: half(box.x),
+          width: half(box.width),
+          right: half(box.right),
+          weight: getComputedStyle(name).fontWeight,
+        };
+      });
+    const longName = "A chat whose title runs well past the width of the history rail, twice over";
+    const row = chats.nth(1);
+    await row.hover();
+    await row.locator("cds-overflow-menu").click();
+    await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+    const input = row.locator("cds-aichat-history-panel-item-input input");
+    await input.fill(longName);
+    await input.press("Enter");
+    await expect(row).toHaveAttribute("name", longName);
+    await page.mouse.move(1400, 880);
+    const resting = await label(1);
+    expect(resting.weight).toBe("400");
+    await row.hover();
+    expect(await label(1)).toEqual(resting);
+    await row.click();
+    await expect(row).toHaveAttribute("selected", "");
+    // The current row keeps its weight, so its label does not widen or truncate elsewhere.
+    expect(await label(1)).toEqual(resting);
+    await page.mouse.move(1400, 880);
+    expect(await label(1)).toEqual(resting);
+
+    // While any chat action is pending a row's actions drop out and React puts a placeholder in
+    // their slot. It is the overflow menu's size, so the label keeps its width either way.
+    const menuWidth = await row.evaluate(
+      (element) =>
+        element.shadowRoot?.querySelector("cds-overflow-menu")?.getBoundingClientRect().width,
+    );
+    expect(menuWidth).toBeGreaterThan(0);
+    expect(resting.right).toBeLessThan(
+      await row.evaluate((element) => element.getBoundingClientRect().right - 16),
+    );
+    await row.evaluate(async (element) => {
+      const placeholder = document.createElement("span");
+      placeholder.slot = "actions";
+      placeholder.className = "chat-history-actions-placeholder";
+      element.append(placeholder);
+      await new Promise(requestAnimationFrame);
+    });
+    expect(await label(1)).toEqual(resting);
+    await row.evaluate((element) => element.querySelector('[slot="actions"]')?.remove());
+
+    // The history reserves its scrollbar's space, so rows keep their width once the list scrolls.
+    const content = page.locator(".chat-history-rail cds-aichat-history-content");
+    await expect(content).toHaveCSS("scrollbar-gutter", "stable");
+    const rowWidth = () =>
+      chats
+        .first()
+        .evaluate((element) => Math.round(element.getBoundingClientRect().width * 2) / 2);
+    const roomy = await rowWidth();
+    await page.setViewportSize({ width: 1440, height: 420 });
+    await expect
+      .poll(() => content.evaluate((element) => element.scrollHeight > element.clientHeight))
+      .toBe(true);
+    expect(await rowWidth()).toBe(roomy);
+
+    // The rings are gone, so a keyboard-focused menu item shows focus with a fill instead.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.mouse.move(1400, 880);
+    const focusedItem = () =>
+      page.evaluate(() => {
+        let active = document.activeElement;
+        while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+        const item =
+          active?.closest("cds-overflow-menu-item") ??
+          (active?.getRootNode() as ShadowRoot | undefined)?.host?.closest(
+            "cds-overflow-menu-item",
+          );
+        return item?.textContent?.trim() ?? null;
+      });
+    const itemFill = (name: string) =>
+      page.getByRole("menuitem", { name, exact: true }).evaluate((item) => {
+        const button = item.shadowRoot?.querySelector(".cds--overflow-menu-options__btn");
+        if (!button) throw new Error("menu item has no button");
+        return getComputedStyle(button).backgroundColor;
+      });
+    const openMenuByKeyboard = async () => {
+      // The row first, then Tab to its menu (shown while the row holds focus), as a keyboard
+      // user gets there.
+      await row.locator("button.cds--side-nav__link").focus();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Enter");
+      await expect.poll(focusedItem).toBe("Rename");
+    };
+    // Each item, Rename and the danger Archive, is filled differently while it holds keyboard
+    // focus from when it rests (the other one focused, nothing hovered).
+    await openMenuByKeyboard();
+    const renameFocused = await itemFill("Rename");
+    const archiveResting = await itemFill("Archive");
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(focusedItem).toBe("Archive");
+    const archiveFocused = await itemFill("Archive");
+    const renameResting = await itemFill("Rename");
+    expect(renameFocused).not.toBe(renameResting);
+    expect(archiveFocused).not.toBe(archiveResting);
+    await page.keyboard.press("Escape");
+
+    // Light and dark previews: a selected row, a hovered row, and the list scrolled.
+    const rail = page.locator(".chat-history-rail");
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      await chats.nth(3).hover();
+      await rail.screenshot({ path: test.info().outputPath(`gh1083-history-${colorScheme}.png`) });
+      await page.setViewportSize({ width: 1440, height: 420 });
+      await content.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+      await chats.last().hover();
+      await rail.screenshot({ path: test.info().outputPath(`gh1083-scrolled-${colorScheme}.png`) });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.mouse.move(1400, 880);
+      await openMenuByKeyboard();
+      const menu = await page
+        .getByRole("menuitem", { name: "Rename", exact: true })
+        .evaluate((item) => {
+          const box = (item.parentElement ?? item).getBoundingClientRect();
+          return { x: box.x, y: box.y, width: box.width, height: box.height };
+        });
+      const railBox = await rail.boundingBox();
+      if (!railBox) throw new Error("history rail has no box");
+      await page.screenshot({
+        path: test.info().outputPath(`gh1083-keyboard-focus-${colorScheme}.png`),
+        clip: {
+          x: railBox.x,
+          y: Math.max(0, menu.y - 120),
+          width: Math.max(railBox.width, menu.x + menu.width - railBox.x) + 16,
+          height: menu.height + 200,
+        },
+      });
+      await page.keyboard.press("Escape");
+    }
+
+    // A closed dropdown shows keyboard focus too: its field fills and its bottom border, already
+    // there, takes the interactive color. The Health Check filter is a Carbon Dropdown.
+    await openSystemPage(page, "Health Check");
+    const dropdown = page.locator(".health-toolbar-filter .cds--list-box").first();
+    const field = dropdown.locator(".cds--list-box__field");
+    await expect(field).toBeVisible();
+    await page.mouse.move(1400, 880);
+    const look = () =>
+      dropdown.evaluate(async (element) => {
+        // Carbon's own list-box transitions (outside the chat surfaces) settle before reading.
+        await Promise.all(element.getAnimations({ subtree: true }).map((each) => each.finished));
+        const style = getComputedStyle(element);
+        const box = element.getBoundingClientRect();
+        const label = element.querySelector(".cds--list-box__label")?.getBoundingClientRect();
+        if (!label) throw new Error("dropdown has no label");
+        const half = (value: number) => Math.round(value * 2) / 2;
+        return {
+          fill: style.backgroundColor,
+          border: `${style.borderBlockEndWidth} ${style.borderBlockEndColor}`,
+          width: half(box.width),
+          height: half(box.height),
+          labelX: half(label.x),
+          labelY: half(label.y),
+          labelHeight: half(label.height),
+          fieldHeight: half(
+            element.querySelector(".cds--list-box__field")?.getBoundingClientRect().height ?? 0,
+          ),
+        };
+      });
+    const isFocused = () => field.evaluate((element) => element === document.activeElement);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      await page.getByRole("searchbox", { name: "Filter health checks" }).focus();
+      const resting = await look();
+      // Tab from the filter field, as a keyboard user reaches the dropdown.
+      for (let step = 0; step < 6 && !(await isFocused()); step += 1) {
+        await page.keyboard.press("Tab");
+      }
+      expect(await isFocused()).toBe(true);
+      const focused = await look();
+      expect(focused.fill).not.toBe(resting.fill);
+      expect(focused.border).not.toBe(resting.border);
+      expect(focused.border).toMatch(/^2px /);
+      // The box keeps its size and its label does not move. The thicker border takes 1px from the
+      // box's content and the field grows 1px past it (100% + 2px instead of Carbon's 100% + 1px),
+      // so on screen the field keeps exactly its resting height and still reaches the bottom.
+      const { fill: _fill, border: _border, fieldHeight, ...place } = focused;
+      const {
+        fill: _restingFill,
+        border: _restingBorder,
+        fieldHeight: restingFieldHeight,
+        ...restingPlace
+      } = resting;
+      expect(place).toEqual(restingPlace);
+      expect(fieldHeight).toBe(restingFieldHeight);
+      const toolbar = await page.locator(".health-toolbar-filter").first().boundingBox();
+      if (!toolbar) throw new Error("health check filter has no box");
+      await page.screenshot({
+        path: test.info().outputPath(`gh1083-dropdown-focus-${colorScheme}.png`),
+        clip: {
+          x: Math.max(0, toolbar.x - 240),
+          y: Math.max(0, toolbar.y - 24),
+          width: toolbar.width + 280,
+          height: toolbar.height + 48,
+        },
+      });
+      await page.keyboard.press("Escape");
+      // Open, from the keyboard, the dropdown keeps Carbon's own border and field height.
+      await field.focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(dropdown).toHaveClass(/cds--list-box--expanded/);
+      const open = await look();
+      expect(open.border).toMatch(/^1px /);
+      expect(open.fieldHeight).toBe(restingFieldHeight);
+      await page.keyboard.press("Escape");
+      await expect(dropdown).not.toHaveClass(/cds--list-box--expanded/);
+      // A pointer focus (arriving from elsewhere by mouse, click to open, click to close, pointer
+      // moved away) shows no cue at all.
+      await page.getByRole("heading", { name: "System health", exact: true }).click();
+      expect(await isFocused()).toBe(false);
+      await field.click();
+      await expect(dropdown).toHaveClass(/cds--list-box--expanded/);
+      await field.click();
+      await expect(dropdown).not.toHaveClass(/cds--list-box--expanded/);
+      await page.mouse.move(1400, 880);
+      expect(await isFocused()).toBe(true);
+      expect(await look()).toEqual(resting);
+    }
   } finally {
     await fixture.close();
   }
