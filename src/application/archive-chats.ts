@@ -325,15 +325,12 @@ export class ArchiveChats {
       stillDeletable();
       const removed: string[] = [];
       if (await this.ports.folderExists(project)) {
-        // The cleanup reports each picked worker it could not remove once; the rest went.
-        let picked = 0;
-        const left = await this.ports.workers(project, (record) => {
-          const owned = workers.owned(record);
-          if (owned) picked++;
-          return owned;
-        });
-        notRemoved.push(...left);
-        const gone = picked - left.length;
+        let gone = 0;
+        notRemoved.push(
+          ...(await this.ports.workers(project, workers.owned, () => {
+            gone++;
+          })),
+        );
         if (gone > 0)
           removed.push(`the worktrees of ${gone === 1 ? "1 worker" : `${gone} workers`}`);
       } else if (workers.listed.size)

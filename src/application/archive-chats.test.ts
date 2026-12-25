@@ -122,7 +122,7 @@ describe("archived chats of a project that is not loaded", () => {
     expect((await readdir(join(root, "chats"))).sort()).toEqual([`${kept.directoryId}.json`]);
     expect(await readdir(root)).not.toContain(chat.directoryId);
     expect(await readdir(root)).toContain(kept.directoryId);
-    expect(workers).toHaveBeenCalledWith(project, expect.any(Function));
+    expect(workers).toHaveBeenCalledWith(project, expect.any(Function), expect.any(Function));
     expect(p.endSchedules).toHaveBeenCalledWith(chat.directoryId);
     // Its mailbox and the memories only it kept go; the memory key is its own folder.
     expect(p.forgetMail).toHaveBeenCalledWith(`chat:${chat.runId}`);
@@ -445,9 +445,10 @@ describe("a campaign restored while its chat is being deleted (#1112 review)", (
   it("says what already went when the campaign is restored while its data goes (#1123)", async () => {
     const made = await live({
       // Two workers in the project: one is this chat's and goes, the other is not picked.
-      workers: vi.fn(async (_project, owned) => {
+      workers: vi.fn(async (_project, owned, removed) => {
         const mine = workerRun("w-1", `chat:${made.chat.runId}`);
         expect([mine, workerRun("w-2", "chat:someone-else")].map(owned)).toEqual([true, false]);
+        removed?.(mine);
         return [];
       }),
       forgetMail: vi.fn(async () => {
@@ -468,9 +469,14 @@ describe("a campaign restored while its chat is being deleted (#1112 review)", (
     const { root } = await onDisk(project, chat);
     let archived = true;
     const { ports: p } = ports({
-      workers: vi.fn(async (_project, owned) => {
-        for (const id of ["w-1", "w-2", "w-3"]) owned(workerRun(id, `chat:${chat.runId}`));
-        return ["Worker w-3 in shop: busy"];
+      // Four of its workers: two lose their worktree, one had none left, one is busy.
+      workers: vi.fn(async (_project, owned, removed) => {
+        for (const id of ["w-1", "w-2", "w-3", "w-4"]) {
+          const run = workerRun(id, `chat:${chat.runId}`);
+          owned(run);
+          if (id === "w-1" || id === "w-2") removed?.(run);
+        }
+        return ["Worker w-4 in shop: busy"];
       }),
       endSchedules: vi.fn(async () => {
         throw new Error("down");
