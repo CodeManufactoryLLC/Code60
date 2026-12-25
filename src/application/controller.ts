@@ -441,7 +441,7 @@ export class ApplicationHost {
   }
 
   private createConversations(): ConversationCoordinator {
-    const conversations: ConversationCoordinator = new ConversationCoordinator({
+    return new ConversationCoordinator({
       openReview: (session, runId) => reviewNeedsWorker(this.reviews, session, runId),
       heldUntil: ({ campaign }) => this.plugins.campaigns.heldUntil(campaign?.id),
       workerEnded: (session, runId) => this.chats.workerEnded(session, runId),
@@ -459,7 +459,6 @@ export class ApplicationHost {
         return session.chat.reply(run.id, text, origin, deliveredText, images);
       },
     });
-    return conversations;
   }
 
   private get reviews(): ReviewStore | undefined {
