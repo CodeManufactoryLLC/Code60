@@ -469,11 +469,17 @@ test("browser: chat history rows hold still through hover, selection and scrolli
       dropdown.evaluate((element) => {
         const style = getComputedStyle(element);
         const box = element.getBoundingClientRect();
+        const label = element.querySelector(".cds--list-box__label")?.getBoundingClientRect();
+        if (!label) throw new Error("dropdown has no label");
+        const half = (value: number) => Math.round(value * 2) / 2;
         return {
           fill: style.backgroundColor,
-          border: style.borderBlockEndColor,
-          width: Math.round(box.width * 2) / 2,
-          height: Math.round(box.height * 2) / 2,
+          border: `${style.borderBlockEndWidth} ${style.borderBlockEndColor}`,
+          width: half(box.width),
+          height: half(box.height),
+          labelX: half(label.x),
+          labelY: half(label.y),
+          labelHeight: half(label.height),
         };
       });
     const isFocused = () => field.evaluate((element) => element === document.activeElement);
@@ -490,10 +496,11 @@ test("browser: chat history rows hold still through hover, selection and scrolli
       const focused = await look();
       expect(focused.fill).not.toBe(resting.fill);
       expect(focused.border).not.toBe(resting.border);
-      expect({ width: focused.width, height: focused.height }).toEqual({
-        width: resting.width,
-        height: resting.height,
-      });
+      expect(focused.border).toMatch(/^2px /);
+      // The field keeps its size and its label does not move.
+      const { fill: _fill, border: _border, ...place } = focused;
+      const { fill: _restingFill, border: _restingBorder, ...restingPlace } = resting;
+      expect(place).toEqual(restingPlace);
       const toolbar = await page.locator(".health-toolbar-filter").first().boundingBox();
       if (!toolbar) throw new Error("health check filter has no box");
       await page.screenshot({
