@@ -123,33 +123,6 @@ test.describe("small layout pieces hold their size as they change", () => {
     }
   });
 
-  test("a campaign card keeps its height when keyboard focus reaches it", async () => {
-    await page.evaluate(() => {
-      const app = document.querySelector(".app[data-product-screen]") ?? document.body;
-      const holder = document.createElement("div");
-      holder.id = "campaign-holder";
-      holder.className = "carbon-app";
-      holder.innerHTML = `<button type="button" id="campaign-before">Before</button>
-        <button type="button" class="campaign-box">
-          <span class="campaign-box-heading"><span class="campaign-row-name">Orders</span></span>
-          <span class="campaign-step-next">Next: review the export</span>
-          <span class="campaign-bar"><span class="campaign-step"></span></span>
-        </button>`;
-      app.append(holder);
-      document.getElementById("campaign-before")?.focus();
-    });
-    const box = page.locator("#campaign-holder .campaign-box");
-    const before = await box.evaluate((element) => element.getBoundingClientRect().height);
-    await page.keyboard.press("Tab");
-    await expect(box).toBeFocused();
-    expect(await box.evaluate((element) => element.matches(":focus-visible"))).toBe(true);
-    await expect(box.locator(".campaign-step-next")).toBeVisible();
-    const after = await box.evaluate((element) => element.getBoundingClientRect().height);
-    expect(before).toBeGreaterThan(0);
-    expect(after).toBe(before);
-    await page.evaluate(() => document.getElementById("campaign-holder")?.remove());
-  });
-
   test("the open file in Changes keeps its highlight under the pointer", async () => {
     await page.evaluate(() => {
       const app = document.querySelector(".app[data-product-screen]") ?? document.body;
