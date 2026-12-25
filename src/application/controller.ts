@@ -1717,12 +1717,7 @@ export class ApplicationHost {
     });
   }
 
-  /**
-   * Forgets a project after the same confirmation Forget asks for elsewhere. A loaded project
-   * takes the Forget path itself, so its work stops and it unloads; an unloaded one has nothing
-   * running and is only removed from the history. Its folder and run records are not touched.
-   * Resolves false when declined.
-   */
+  /** Forgets a project once confirmed (false if declined); a loaded one stops and unloads. */
   removeProject(path: string, databaseEpoch?: number): Promise<boolean> {
     return this.lifecycleWrite(databaseEpoch, async () => {
       const database = this.requireDatabase();
@@ -1995,23 +1990,15 @@ export class ApplicationHost {
   projectAction(value: ProjectAction): Promise<void> {
     const parsed = parseProjectAction(value);
     if (parsed.type === "index-chats") return this.indexChats(parsed.projectId);
-    const request = { ...parsed, type: parsed.type };
-    const owner = this.projectHost.byId(request.projectId);
+    const { type } = parsed;
+    const owner = this.projectHost.byId(parsed.projectId);
     return this.projectHost
-      .run(owner, () =>
-        this.exclusive(async () => void (await this.actOnProject(owner, request.type))),
-      )
+      .run(owner, () => this.exclusive(async () => void (await this.actOnProject(owner, type))))
       .finally(() => this.authentication?.recheckOwners());
   }
 
-  /**
-   * Confirms, then stops a loaded project's work and, for "remove", unloads and forgets it.
-   * Runs in the project's scope inside `exclusive`. Resolves false when declined.
-   */
-  private async actOnProject(
-    owner: ProjectOwner,
-    type: "remove" | "stop-folder",
-  ): Promise<boolean> {
+  /** Once confirmed, stops a loaded project's work; "remove" also unloads and forgets it. */
+  private async actOnProject(owner: ProjectOwner, type: "remove" | "stop-folder") {
     if (!this.workspace) throw new Error("This project is no longer open");
     const folder = this.workspace.dir;
     if (!(await this.dialogs.confirm(...projectActionConfirmation(type, folder)))) return false;
