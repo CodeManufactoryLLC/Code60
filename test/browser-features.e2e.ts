@@ -1081,7 +1081,10 @@ test("browser: reads a search result in place under the query and recovers from 
     await start(page, fixture.directory);
     await openSearch(page);
     await expect(page.getByRole("heading", { name: "No projects in this database" })).toBeVisible();
-    await page.getByRole("button", { name: "Add Project", exact: true }).click();
+    await page
+      .getByRole("main", { name: "Search" })
+      .getByRole("button", { name: "Add Project", exact: true })
+      .click();
     // It opens the folder tree directly.
     await expect(page.getByRole("dialog", { name: "Choose folder", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
