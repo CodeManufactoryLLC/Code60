@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -102,6 +102,7 @@ describe("OpenWithService", () => {
     expect(await open.open(root, ["gone", "a.txt", "notes"], { kind: "default" })).toEqual({
       cancelled: false,
       app: null,
+      runnable: [],
       failures: [
         { path: "gone", reason: "missing" },
         { path: "notes", reason: "failed" },
@@ -139,6 +140,45 @@ describe("OpenWithService", () => {
     });
   });
 
+  it("opens nothing that runs as a program until the person confirms", async () => {
+    await writeFile(join(root, "run.sh"), "echo hi");
+    await writeFile(join(root, "build"), "#!/bin/sh");
+    await chmod(join(root, "build"), 0o755);
+    await mkdir(join(root, "Tool.app"));
+    const tool = join(root, "Tool.app");
+    const { host, open } = service({
+      apps: {
+        [join(root, "run.sh")]: { apps: [zed], defaultApp: zed.id },
+        [tool]: { apps: [{ id: tool, name: "Tool" }], defaultApp: tool },
+      },
+    });
+    const paths = ["a.txt", "run.sh", "build", "notes"];
+    expect(await open.open(root, paths, { kind: "default" })).toEqual({
+      cancelled: false,
+      app: null,
+      failures: [],
+      runnable: ["run.sh", "build"],
+    });
+    expect(host.opened).toEqual([]);
+    expect(await open.open(root, paths, { kind: "default" }, true)).toMatchObject({
+      failures: [],
+      runnable: [],
+    });
+    expect(host.opened.map((entry) => entry.path)).toEqual(paths.map((path) => join(root, path)));
+    // A plain file opens without a question; so does a script in an app the person chose.
+    host.opened.length = 0;
+    expect((await open.open(root, ["a.txt"], { kind: "default" })).runnable).toEqual([]);
+    expect((await open.open(root, ["run.sh"], { kind: "app", id: zed.id })).runnable).toEqual([]);
+    expect(host.opened).toEqual([
+      { path: join(root, "a.txt"), app: null },
+      { path: join(root, "run.sh"), app: zed.id },
+    ]);
+    // Opening an app in itself runs it.
+    expect((await open.open(root, ["Tool.app"], { kind: "app", id: `${tool}/` })).runnable).toEqual(
+      ["Tool.app"],
+    );
+  });
+
   it("opens in an offered app, never one the system did not offer", async () => {
     const a = join(root, "a.txt");
     const b = join(root, "notes", "b.md");
@@ -152,6 +192,7 @@ describe("OpenWithService", () => {
     expect(await open.open(root, ["a.txt", "notes/b.md"], { kind: "app", id: zed.id })).toEqual({
       cancelled: false,
       app: "Zed",
+      runnable: [],
       failures: [{ path: "notes/b.md", reason: "failed" }],
     });
     expect(host.opened).toEqual([{ path: a, app: zed.id }]);
@@ -164,6 +205,7 @@ describe("OpenWithService", () => {
     expect(await open.open(root, ["gone"], { kind: "app", id: zed.id })).toEqual({
       cancelled: false,
       app: null,
+      runnable: [],
       failures: [{ path: "gone", reason: "missing" }],
     });
   });
@@ -174,6 +216,7 @@ describe("OpenWithService", () => {
     expect(await picked.open.open(root, ["a.txt", "notes"], { kind: "other" })).toEqual({
       cancelled: false,
       app: "Zed",
+      runnable: [],
       failures: [],
     });
     expect(picked.host.opened).toEqual([
@@ -185,6 +228,7 @@ describe("OpenWithService", () => {
       cancelled: true,
       app: null,
       failures: [],
+      runnable: [],
     });
     expect(cancelled.host.opened).toEqual([]);
   });
@@ -208,6 +252,7 @@ describe("OpenWithService", () => {
     expect(await open.open(root, ["a.txt", "notes/b.md", "notes"], { kind: "other" })).toEqual({
       cancelled: false,
       app: null,
+      runnable: [],
       failures: [{ path: "notes/b.md", reason: "failed" }],
     });
     expect(asked).toHaveLength(3);
@@ -218,6 +263,7 @@ describe("OpenWithService", () => {
     expect(await failing.open(root, ["a.txt"], { kind: "other" })).toEqual({
       cancelled: false,
       app: null,
+      runnable: [],
       failures: [{ path: "a.txt", reason: "failed" }],
     });
   });

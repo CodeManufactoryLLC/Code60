@@ -72,6 +72,8 @@ export function commonApps(lists: readonly AppsForPath[]): Omit<OpenWithApps, "o
   return { apps: [...apps.splice(index, 1), ...apps], defaultApp };
 }
 
+const pathKey = (host: HostPlatform, path: string) => host.pathKey(path.replace(/[\\/]+$/, ""));
+
 const unavailable = () => new Error("Open with is not available on this computer.");
 
 /**
@@ -114,6 +116,7 @@ export class OpenWithService {
     root: string,
     paths: readonly string[],
     choice: OpenWithChoice,
+    confirmed = false,
   ): Promise<OpenWithOutcome> {
     paths = parseValue(openWithPathsSchema, paths);
     choice = parseValue(openWithChoiceSchema, choice);
@@ -133,6 +136,8 @@ export class OpenWithService {
     const each = async (open: (target: string) => Promise<void>) => {
       for (const item of items) {
         // Checked again just before the system opens it: an earlier app may have taken a while.
+        // This narrows, but cannot close, the race in which the item is swapped for a link
+        // after this check and before the system opens the path.
         let target: string;
         try {
           target = await treeItem(base, item.path);
@@ -152,7 +157,20 @@ export class OpenWithService {
       cancelled,
       app,
       failures: failures.sort((a, b) => paths.indexOf(a.path) - paths.indexOf(b.path)),
+      runnable: [],
     });
+    // Opening a program, installer or script in its default app, or in itself, runs it: that
+    // waits until the person confirms. Nothing opens until then, not even the other items.
+    if (!confirmed && (choice.kind === "default" || choice.kind === "app")) {
+      const runnable: string[] = [];
+      for (const item of items)
+        if (
+          (choice.kind === "default" || pathKey(host, choice.id) === pathKey(host, item.target)) &&
+          host.runsAsProgram(item.target, await stat(item.target))
+        )
+          runnable.push(item.path);
+      if (runnable.length) return { cancelled: false, app: null, failures: [], runnable };
+    }
     if (choice.kind === "default") {
       await each((target) => host.openPath(target));
       return outcome(null);

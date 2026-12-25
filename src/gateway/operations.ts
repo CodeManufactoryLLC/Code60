@@ -287,8 +287,13 @@ export function applicationOperations(
     files: (context) => controller.polling.setFileContext(context),
     "open-with-apps": async ({ paths, ...target }) =>
       controller.openWith.apps(await controller.polling.fileRoot(target), paths),
-    "open-with": async ({ paths, choice, ...target }) =>
-      controller.openWith.open(await controller.polling.fileRoot(target), paths, choice),
+    "open-with": async ({ paths, choice, confirmed, ...target }) =>
+      controller.openWith.open(
+        await controller.polling.fileRoot(target),
+        paths,
+        choice,
+        confirmed === true,
+      ),
     poll: ({ keys, ...identity }) => controller.polling.poll(keys, identity),
     "poll-settings": (settings) => controller.polling.setPollSettings(settings),
     "poll-paused": (paused) => controller.polling.setPollingPaused(paused),

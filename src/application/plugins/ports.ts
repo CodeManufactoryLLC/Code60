@@ -35,6 +35,11 @@ export interface PluginHostPorts {
    */
   openWith?: {
     apps(root: string, paths: readonly string[]): Promise<OpenWithApps>;
-    open(root: string, paths: readonly string[], choice: OpenWithChoice): Promise<OpenWithOutcome>;
+    open(
+      root: string,
+      paths: readonly string[],
+      choice: OpenWithChoice,
+      confirmed: boolean,
+    ): Promise<OpenWithOutcome>;
   };
 }

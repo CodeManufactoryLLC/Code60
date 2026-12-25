@@ -63,6 +63,11 @@ export const openWithOutcomeSchema = z.strictObject({
   /** The app the items were opened in; null for each item's own default app. */
   app: z.string().nullable(),
   failures: z.array(openWithFailureSchema).max(OPEN_WITH_ITEM_LIMIT),
+  /**
+   * Items that would run as programs, when the person has not confirmed that yet. Nothing was
+   * opened: the browser asks, and sends the request again with `confirmed`.
+   */
+  runnable: z.array(treePathSchema).max(OPEN_WITH_ITEM_LIMIT),
 });
 export type OpenWithOutcome = z.infer<typeof openWithOutcomeSchema>;
 
@@ -74,7 +79,13 @@ const chatTargetFields = {
   paths: openWithPathsSchema,
 };
 const chatAppsSchema = z.strictObject(chatTargetFields);
-const chatOpenSchema = z.strictObject({ ...chatTargetFields, choice: openWithChoiceSchema });
+/** The person confirmed that items which run as programs may run. */
+export const openWithConfirmedSchema = z.literal(true).optional();
+const chatOpenSchema = z.strictObject({
+  ...chatTargetFields,
+  choice: openWithChoiceSchema,
+  confirmed: openWithConfirmedSchema,
+});
 export type OpenWithAppsRequest = z.infer<typeof chatAppsSchema>;
 export type OpenWithRequest = z.infer<typeof chatOpenSchema>;
 export const parseOpenWithAppsRequest = (value: unknown): OpenWithAppsRequest =>

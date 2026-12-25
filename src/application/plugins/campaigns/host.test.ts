@@ -366,7 +366,7 @@ describe("workspace files and agreement", () => {
   });
 
   it("opens workspace items through the application, inside the campaign's folder", async () => {
-    const outcome = { cancelled: false, app: null, failures: [] };
+    const outcome = { cancelled: false, app: null, failures: [], runnable: [] };
     const openWith = {
       apps: vi.fn().mockResolvedValue({ apps: [], defaultApp: null, other: true }),
       open: vi.fn().mockResolvedValue(outcome),
@@ -382,7 +382,9 @@ describe("workspace files and agreement", () => {
     expect(openWith.apps).toHaveBeenCalledWith(root, ["campaign.md"]);
     const choice = { kind: "app", id: "/Zed.app" };
     expect(await call("openWith", { paths: ["inbox", "campaign.md"], choice })).toEqual(outcome);
-    expect(openWith.open).toHaveBeenCalledWith(root, ["inbox", "campaign.md"], choice);
+    expect(openWith.open).toHaveBeenCalledWith(root, ["inbox", "campaign.md"], choice, false);
+    await call("openWith", { paths: ["campaign.md"], choice, confirmed: true });
+    expect(openWith.open).toHaveBeenLastCalledWith(root, ["campaign.md"], choice, true);
     for (const paths of [[], ["../escape.md"], ["/etc/passwd"]])
       await expect(call("openWith", { paths, choice })).rejects.toThrow();
     const bare = await started("Plain");

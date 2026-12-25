@@ -621,7 +621,8 @@ export class HostCampaigns {
 
   /** Opens items of the campaign's workspace in an app, or each in its default app. */
   openWithItems(request: CampaignOpenWithRequest): Promise<OpenWithOutcome> {
-    return this.opener().open(this.root(this.read(request)), request.paths, request.choice);
+    const root = this.root(this.read(request));
+    return this.opener().open(root, request.paths, request.choice, request.confirmed === true);
   }
 
   readFile(request: ReadCampaignFile): CampaignFile {

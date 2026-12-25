@@ -14,6 +14,7 @@ import {
 import {
   openWithAppsSchema,
   openWithChoiceSchema,
+  openWithConfirmedSchema,
   openWithOutcomeSchema,
   openWithPathsSchema,
 } from "../open-with.js";
@@ -81,6 +82,7 @@ const openWithRequestSchema = z.strictObject({
   ...one,
   paths: openWithPathsSchema,
   choice: openWithChoiceSchema,
+  confirmed: openWithConfirmedSchema,
 });
 const answerSchema = z.strictObject({
   ...one,
