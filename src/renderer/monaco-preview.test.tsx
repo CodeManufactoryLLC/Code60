@@ -9,6 +9,8 @@ const hooks = vi.hoisted(() => ({
   index: 0,
   context: null as unknown,
   container: undefined as unknown,
+  // False stands for the first paint: layout effects have run, passive ones not yet.
+  passive: true,
 }));
 const monaco = vi.hoisted(() => {
   const state = {
@@ -84,14 +86,19 @@ vi.mock("react", async (original) => {
       return state.value;
     },
     useEffect: (effect: () => unknown, dependencies: DependencyList) => {
-      const state = slot();
-      const before = state.dependencies;
-      if (before && dependencies.every((value, index) => Object.is(value, before[index]))) return;
-      if (typeof state.cleanup === "function") state.cleanup();
-      state.dependencies = dependencies;
-      state.cleanup = effect();
+      if (hooks.passive) run(effect, dependencies);
+      else slot();
     },
+    useLayoutEffect: run,
   };
+  function run(effect: () => unknown, dependencies: DependencyList) {
+    const state = slot();
+    const before = state.dependencies;
+    if (before && dependencies.every((value, index) => Object.is(value, before[index]))) return;
+    if (typeof state.cleanup === "function") state.cleanup();
+    state.dependencies = dependencies;
+    state.cleanup = effect();
+  }
 });
 
 class FakeElement {
@@ -124,6 +131,7 @@ beforeEach(() => {
   hooks.slots = [];
   hooks.context = null;
   hooks.container = container;
+  hooks.passive = true;
   monaco.state.editors.length = 0;
   monaco.state.models.length = 0;
   vi.stubGlobal("document", { createElement: () => new FakeElement() });
@@ -162,4 +170,32 @@ it("borrows its panel's editor, keeps it alive and tells two sources of a path a
   expect(monaco.state.models.map((model) => model.text)).toEqual(["now", "then"]);
   expect(editor.scroll).toBe(12);
   expect(viewState.current).toBeNull();
+});
+
+it("puts the editor and its document in place before the first paint", () => {
+  hooks.context = new PreviewEditorHost();
+  hooks.passive = false;
+  render({ text: "one", path: "a.ts" });
+  const { editor, element } = onlyEditor();
+  expect(element.parent).toBe(container);
+  expect(editor.model).toMatchObject({ text: "one" });
+});
+
+it("swaps the model in the mounted editor on a file switch and keeps each file's scroll", () => {
+  hooks.context = new PreviewEditorHost();
+  const first = { current: null };
+  const second = { current: null };
+  render({ text: "a", path: "a.ts", viewState: first });
+  const { editor, element } = onlyEditor();
+  editor.scroll = 25;
+  render({ text: "b", path: "b.ts", viewState: second });
+  expect(element.parent).toBe(container);
+  expect(editor.model).toMatchObject({ text: "b" });
+  expect(first.current).toEqual({ scroll: 25 });
+  editor.scroll = 7;
+  render({ text: "a", path: "a.ts", viewState: first });
+  expect(editor.model).toMatchObject({ text: "a" });
+  expect(editor.scroll).toBe(25);
+  expect(second.current).toEqual({ scroll: 7 });
+  expect(monaco.state.editors).toHaveLength(1);
 });

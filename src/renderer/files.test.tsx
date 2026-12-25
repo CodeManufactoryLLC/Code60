@@ -196,9 +196,21 @@ describe("FilesPage", () => {
         ],
       }),
     );
-    expect(problems).toContain("Loading files…");
+    expect(problems).not.toContain("Loading files…");
     expect(problems).toContain("/: Permission denied");
     expect(problems).toContain("big: Folder listing limit reached.");
     expect(page(browser({ directories: [listing("", [])] }))).toContain("No files.");
+    const first = page(browser({ loading: true, files: null, directories: [] }));
+    expect(first).toContain("Loading files…");
+    expect(first).not.toContain("No files.");
+  });
+
+  it("keeps the listed rows in place, with no status row above them, while a poll refreshes", () => {
+    const settled = page(browser());
+    const polling = page(browser({ loading: true }));
+    expect(polling).toBe(settled);
+    expect(polling).not.toContain('role="status"');
+    const empty = browser({ directories: [listing("", [])] });
+    expect(page({ ...empty, loading: true })).toBe(page(empty));
   });
 });

@@ -42,6 +42,8 @@ export class RecallRecords {
   private version = 0;
   private wanted: string[] = [];
   private active = false;
+  private hidden = false;
+  private missed = false;
   private queue: ReadQueue;
   constructor(private api: Api) {
     let queue = queues.get(api);
@@ -59,6 +61,18 @@ export class RecallRecords {
   private publish() {
     this.state = new Map(this.records);
     for (const listener of this.listeners) listener();
+  }
+  /** A memory changed: reload now, or once the view shows again if it is hidden. */
+  changed(ids: readonly string[]) {
+    if (this.hidden) this.missed = true;
+    else this.load(ids, true);
+  }
+  /** While hidden, changes wait; showing again reloads once if any arrived meanwhile. */
+  setHidden(hidden: boolean, ids: readonly string[]) {
+    this.hidden = hidden;
+    if (hidden || !this.missed) return;
+    this.missed = false;
+    this.load(ids, true);
   }
   stop() {
     this.active = false;

@@ -132,7 +132,16 @@ export function RecallGroup({
 }
 
 /** Mounted only for the selected, visible tab; owner keys prevent cross-chat state reuse. */
-export function MemoryRecall({ api, source }: { api: ApplicationClient; source: RecallSource }) {
+export function MemoryRecall({
+  api,
+  source,
+  visible = true,
+}: {
+  api: ApplicationClient;
+  source: RecallSource;
+  /** False while the window is hidden: memory changes wait until it shows again. */
+  visible?: boolean;
+}) {
   const [model] = useState(() => new RecallRecords(api));
   const records = useSyncExternalStore(model.subscribe, model.snapshot, model.snapshot);
   const history = useMemo(
@@ -152,11 +161,11 @@ export function MemoryRecall({ api, source }: { api: ApplicationClient; source: 
   useEffect(() => {
     void model.load(JSON.parse(ids) as string[]);
   }, [model, ids]);
+  useLayoutEffect(() => {
+    model.setHidden(!visible, JSON.parse(ids) as string[]);
+  }, [model, visible, ids]);
   useLayoutEffect(
-    () =>
-      api.onMemoryChanged(() => {
-        void model.load(JSON.parse(ids) as string[], true);
-      }),
+    () => api.onMemoryChanged(() => model.changed(JSON.parse(ids) as string[])),
     [api, model, ids],
   );
   const unavailable = [...records.values()].some((value) => "unavailable" in value);

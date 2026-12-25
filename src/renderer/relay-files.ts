@@ -5,6 +5,7 @@ import {
   type DetailRequest,
   type DetailScope,
   detailScopeKey,
+  type FileDirectory,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { useConnectionState } from "./connection-state.js";
@@ -13,6 +14,8 @@ import { errorMessage } from "./error-message.js";
 import { FileBrowserState, useKeptPreview } from "./file-browser-state.js";
 import type { FileBrowser } from "./files.js";
 import type { ShownSnapshot } from "./shown-view.js";
+
+const emptyDirectories: FileDirectory[] = [];
 
 export function relayFileRoots(snapshot: ShownSnapshot | undefined) {
   const relay =
@@ -173,6 +176,11 @@ export function useRelayFiles(
     }) === requestJson;
   const polling = payload?.filePolling;
   const kept = useKeptPreview(owner, preview, active && matching ? files?.preview : null);
+  // A tab or panel switch ends the stream; the tree keeps its last rows until the next frame.
+  const listed = files?.directories;
+  useEffect(() => {
+    if (listed) owner.keepDirectories(listed);
+  }, [owner, listed]);
   return {
     subscriptionId: requestId,
     root,
@@ -182,7 +190,7 @@ export function useRelayFiles(
     expanded: state.expanded,
     setExpanded: owner.setExpanded,
     files: active && matching ? files : null,
-    directories: files?.directories ?? [],
+    directories: listed ?? owner.keptDirectories() ?? emptyDirectories,
     roots: relayFileRoots(snapshot),
     setRoot,
     selectFile: owner.selectFile,

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ApplicationClient, Review, ReviewContent } from "../bridge/index.js";
-import { attachDiffSelection, ReviewPanel } from "./review-panel.js";
+import { attachDiffSelection, ReviewPanel, shownDiffFile } from "./review-panel.js";
 
 const read = vi.hoisted(() => vi.fn());
 vi.mock("./review-content.js", () => ({ useReviewFile: read }));
@@ -207,4 +207,14 @@ it("asks for the chat when a selection has no open chat to go to", () => {
       end: 2,
     }),
   ).toEqual({ text: "Open the chat to attach this", tone: "error" });
+});
+
+it("attaches a selection only to the file on screen, and to none while the next file loads", () => {
+  const next = { ...file, key: "worker:next.ts", path: "next.ts" };
+  const files = [file, next];
+  // The old diff stays on screen while next.ts loads: nothing may be attached under next.ts.
+  expect(shownDiffFile(files, { fileKey: file.key }, true)).toBeUndefined();
+  expect(shownDiffFile(files, { fileKey: next.key }, false)).toBe(next);
+  expect(shownDiffFile(files, { fileKey: file.key }, false)).toBe(file);
+  expect(shownDiffFile(files, undefined, false)).toBeUndefined();
 });
