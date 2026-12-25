@@ -1,6 +1,6 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { type ITheme, Terminal } from "@xterm/xterm";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   type ApplicationClient,
   abbreviateTerminalPath,
@@ -11,6 +11,7 @@ import {
 import { errorMessage } from "./error-message.js";
 import { Icon } from "./icons.js";
 import { isAppShortcut, shortcutPlatform, useKeymap } from "./keymap.js";
+import { observeAppearance } from "./table-appearance.js";
 
 function readTerminalTheme(): ITheme {
   const root = document.documentElement;
@@ -264,8 +265,9 @@ export function TerminalPanel({
   const [generation, setGeneration] = useState(0);
   const [phase, setPhase] = useState<TerminalPhase>({ state: "connecting" });
 
+  // Layout effects open and fit the terminal before the browser paints it at a stale size.
   // biome-ignore lint/correctness/useExhaustiveDependencies: target is pinned per tab; generation triggers explicit restarts.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const container = hostRef.current;
     if (!container) return;
     if (
@@ -377,15 +379,11 @@ export function TerminalPanel({
       }));
     });
 
-    const themeObserver = new MutationObserver(() => {
+    const stopAppearance = observeAppearance(document.documentElement, () => {
       if (!disposed) {
         terminal.options.theme = readTerminalTheme();
         terminal.options.fontFamily = readMonoFont();
       }
-    });
-    themeObserver.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["data-color-scheme", "data-theme", "data-signals", "style", "class"],
     });
 
     void api
@@ -430,7 +428,7 @@ export function TerminalPanel({
       disposed = true;
       pendingWrite = "";
       container.removeEventListener("mousedown", focusOnPointerDown);
-      themeObserver.disconnect();
+      stopAppearance();
       unsubscribeEvents();
       output.close();
       dataDisposable.dispose();
@@ -443,7 +441,7 @@ export function TerminalPanel({
     };
   }, [api, generation]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const container = hostRef.current;
     if (!visible || !container) return;
     let frame = 0;
@@ -474,7 +472,8 @@ export function TerminalPanel({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(syncSize);
     };
-    schedule();
+    // Fit now, so a terminal that becomes visible is first painted at its real size.
+    syncSize();
     const observer = new ResizeObserver(schedule);
     observer.observe(container);
     return () => {
