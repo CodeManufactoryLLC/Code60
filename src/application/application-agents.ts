@@ -577,6 +577,7 @@ export class ApplicationAgents {
           // An archived assistant runs no schedules; restoring it does not bring them back.
           if (request.type === "archive") {
             await this.scheduleHub?.endAll({ kind: "assistant", id: request.id });
+            await this.campaignOf(request.id)?.ended("the assistant was archived");
             // Its waiting mail is passed along its chain instead of being left behind.
             this.mailHooks?.closed?.(`assistant:${request.id}`);
           }

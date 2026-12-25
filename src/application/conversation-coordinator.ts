@@ -276,6 +276,8 @@ interface CoordinationDeps {
    * campaign's daily limit starts again. A person's message never waits for it.
    */
   heldUntil?(session: ChatSession): number | undefined;
+  /** A worker the chat started has ended, so whatever it owned is let go. */
+  workerEnded?(session: ChatSession, runId: string): void;
   /** Time for the stall watch and held turns; tests pass a fake one. */
   timerClock?: TimerClock;
 }
@@ -1044,6 +1046,7 @@ export class ConversationCoordinator {
     const ended = !ACTIVE_STATUSES.has(event.status);
     const turnEnded = event.status === "idle" ? event.reason?.startsWith("turn ") === true : ended;
     const exited = ended && event.reason === "the agent exited while idle";
+    if (ended) this.deps.workerEnded?.(session, event.runId);
     if (!(turnEnded && turn > worker.reportedTurn) && !exited) {
       // An ended worker with nothing to report may already be released.
       if (ended) this.releaseEnded();

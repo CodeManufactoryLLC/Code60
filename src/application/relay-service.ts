@@ -3440,6 +3440,7 @@ export class RelayService {
   }
   private workerRetired(worker: ExecutionWorker): void {
     this.stalls.forget(worker.id);
+    void this.campaign?.workerEnded(worker.id);
     // A reconnect already cleared this generation's entries.
     if (worker.owner.generation !== this.generation || this.closing) return;
     this.retiring.add(worker.id);

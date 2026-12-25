@@ -7361,6 +7361,52 @@ describe("orchestrated workers over ACP", {
       await expect(open()).rejects.toThrow("archived");
     });
 
+    it("lets a Work Owner's claims go when its subagent ends and when its chat is archived", async () => {
+      const { identity } = await taskFixture(Buffer.from("after\n"), "automatic");
+      const id = randomUUID();
+      await campaignFolders();
+      await controller.plugins.invoke("campaigns", "create", { ...shown(), id, title: "Export" });
+      await chatAction({ type: "new", projectId: shown().projectId, campaign: { id } });
+      await vi.waitFor(() => expect(shownChat().run?.status).toBe("idle"));
+      const owner = shownChat().run?.id as string;
+      await chatAction({ type: "send", id: owner, text: "Build the export" });
+      await vi.waitFor(() => expect(chatStatus()).toBe("idle"));
+      const call = caller();
+      const { scope } = (await call("code60_get_context")).body.result;
+      const made = await call("code60_tasks", { action: "create", task: { title: "Export" } });
+      const task = (made.body.result as unknown as { task: { id: string } }).task.id;
+      const read = async () => {
+        const [summary] = await controller.plugins.invoke("campaigns", "listAll", {
+          databaseEpoch: identity.databaseEpoch,
+        });
+        return summary?.tasks.find((entry) => entry.task.id === task)?.task;
+      };
+      const claimed = await call("code60_tasks", { action: "claim", id: task });
+      expect(claimed.body.result).toMatchObject({
+        claimed: true,
+        task: { owner: { kind: "work_owner" } },
+      });
+      const started = await call("code60_dispatch_agent", {
+        ...{ scope, requestId: "export", prompt: "HANG export", campaignTask: task },
+      });
+      const worker = started.body.result.runId as string;
+      const assigned = await call("code60_tasks", {
+        ...{ action: "assign", id: task, owner: `worker:${worker}` },
+      });
+      expect(assigned.status, assigned.body.error).toBe(200);
+      expect((await read())?.owner).toMatchObject({ kind: "worker", id: worker });
+      await vi.waitFor(() => expect(session(worker)?.turnActive).toBe(true));
+      expect((await call("code60_stop_agent", { scope, runId: worker })).status).toBe(200);
+      await vi.waitFor(async () => expect((await read())?.owner).toBeUndefined());
+      expect((await read())?.notes).toContain("no longer owns this task: its run ended.");
+      await call("code60_tasks", { action: "claim", id: task });
+      await chatAction({ type: "archive", id: owner });
+      await vi.waitFor(async () => expect((await read())?.owner).toBeUndefined());
+      expect((await read())?.notes?.split("\n\n").at(-1)).toBe(
+        "Work Owner no longer owns this task: its chat was archived.",
+      );
+    });
+
     it("gives no conversation a separate working tree", async () => {
       const { call } = await taskFixture(undefined, "chat");
       expect((await call("code60_get_context")).body.result).not.toHaveProperty("worktree");

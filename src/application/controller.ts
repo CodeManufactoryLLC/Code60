@@ -444,6 +444,7 @@ export class ApplicationHost {
     const conversations: ConversationCoordinator = new ConversationCoordinator({
       openReview: (session, runId) => reviewNeedsWorker(this.reviews, session, runId),
       heldUntil: ({ campaign }) => this.plugins.campaigns.heldUntil(campaign?.id),
+      workerEnded: (session, runId) => this.chats.workerEnded(session, runId),
       directory: () => this.workspace?.dir,
       view: (id) => this.runs.liveView(id),
       closing: () => this.closing,
