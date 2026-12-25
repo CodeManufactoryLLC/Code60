@@ -378,6 +378,7 @@ describe("deleting a chat of a loaded project", () => {
 });
 
 describe("a campaign restored while its chat is being deleted (#1112 review)", () => {
+  const workerRun = (id: string, ownerAddress: string) => ({ id, ownerAddress }) as RunRecord;
   /** An open campaign chat, loaded, as a campaign's delete takes it. */
   async function live(over: Partial<ArchiveChatPorts> = {}) {
     const campaign = randomUUID();
@@ -439,6 +440,55 @@ describe("a campaign restored while its chat is being deleted (#1112 review)", (
     );
     expect(await readdir(join(made.root, "chats"))).toEqual([`${made.chat.directoryId}.json`]);
     expect(made.forget).not.toHaveBeenCalled();
+  });
+
+  it("says what already went when the campaign is restored while its data goes (#1123)", async () => {
+    const made = await live({
+      // Two workers in the project: one is this chat's and goes, the other is not picked.
+      workers: vi.fn(async (_project, owned) => {
+        const mine = workerRun("w-1", `chat:${made.chat.runId}`);
+        expect([mine, workerRun("w-2", "chat:someone-else")].map(owned)).toEqual([true, false]);
+        return [];
+      }),
+      forgetMail: vi.fn(async () => {
+        throw new Error("mail is down");
+      }),
+      forgetMemory: vi.fn(async () => made.restore()),
+    });
+    await expect(made.chats.delete(project, made.chat.directoryId, made.scope)).rejects.toThrow(
+      /^Its campaign was restored, so this chat stays\. Already removed from this chat: the worktrees of 1 worker, its schedules and its memories\.$/,
+    );
+    expect(await readdir(join(made.root, "chats"))).toEqual([`${made.chat.directoryId}.json`]);
+    expect(await made.chats.gone(project, made.chat.directoryId)).toBe(false);
+  });
+
+  it("counts only the workers whose worktree went in that message (#1123)", async () => {
+    const campaign = randomUUID();
+    const chat = saved({ title: "Owner", archived: false, campaign: { id: campaign } });
+    const { root } = await onDisk(project, chat);
+    let archived = true;
+    const { ports: p } = ports({
+      workers: vi.fn(async (_project, owned) => {
+        for (const id of ["w-1", "w-2", "w-3"]) owned(workerRun(id, `chat:${chat.runId}`));
+        return ["Worker w-3 in shop: busy"];
+      }),
+      endSchedules: vi.fn(async () => {
+        throw new Error("down");
+      }),
+      forgetMemory: vi.fn(async () => {
+        archived = false;
+        return 0;
+      }),
+    });
+    await expect(
+      new ArchiveChats(p).delete(project, chat.directoryId, {
+        id: campaign,
+        archived: () => archived,
+      }),
+    ).rejects.toThrow(
+      /^Its campaign was restored, so this chat stays\. Already removed from this chat: the worktrees of 2 workers, its mailbox and its memories\.$/,
+    );
+    expect(await readdir(join(root, "chats"))).toEqual([`${chat.directoryId}.json`]);
   });
 
   it("keeps a loaded chat that is itself restored while its agent stops", async () => {

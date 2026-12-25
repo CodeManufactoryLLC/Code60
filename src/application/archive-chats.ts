@@ -59,6 +59,17 @@ const nameOf = (title: string | undefined, campaign: unknown) =>
 
 const NOT_FOUND = "This chat is no longer in the archive.";
 
+/** `cause`, saying what of the chat already went for good before it stopped the delete. */
+function withRemoved(cause: unknown, removed: readonly string[]): unknown {
+  if (!removed.length) return cause;
+  const reason = cause instanceof Error ? cause.message : String(cause);
+  const list =
+    removed.length === 1
+      ? removed[0]
+      : `${removed.slice(0, -1).join(", ")} and ${removed[removed.length - 1]}`;
+  return new Error(`${reason.replace(/\.?$/, ".")} Already removed from this chat: ${list}.`);
+}
+
 /** What a saved chat is once it is restored: open, with no archive time and no legacy origin. */
 export function restoredSaved(saved: SavedChat): SavedChat {
   const { spec: _spec, workflow: _workflow, archivedAt: _at, ...rest } = saved;
@@ -258,6 +269,13 @@ export class ArchiveChats {
     return found?.runId;
   }
 
+  /** Whether a chat's saved record is gone, so it is deleted for good. */
+  async gone(project: string, directoryId: string): Promise<boolean> {
+    return !(await this.store(project)
+      .holds(directoryId)
+      .catch(() => true));
+  }
+
   /** The archived chats of a campaign, to delete with it. */
   async ofCampaign(project: string, campaignId: string): Promise<string[]> {
     const owner = this.live(project);
@@ -291,7 +309,8 @@ export class ArchiveChats {
      * Everything but the chat's record and folder, then those; their removal is returned.
      * `stillDeletable` asks again, right before the first removal and right before the record
      * goes, whether the chat (or its campaign, for a campaign's delete) is still archived: a
-     * restore outside the archive's own queue may have come in during the awaits.
+     * restore outside the archive's own queue may have come in during the awaits. No order
+     * closes that gap, so a delete stopped there says what of the chat already went.
      */
     const removeData = async (
       workers: ReturnType<typeof chatWorkers>,
@@ -299,24 +318,53 @@ export class ArchiveChats {
       stillDeletable: () => void,
     ) => {
       stillDeletable();
-      if (await this.ports.folderExists(project))
-        notRemoved.push(...(await this.ports.workers(project, workers.owned)));
-      else if (workers.listed.size)
+      const removed: string[] = [];
+      if (await this.ports.folderExists(project)) {
+        // The cleanup reports each picked worker it could not remove once; the rest went.
+        let picked = 0;
+        const left = await this.ports.workers(project, (record) => {
+          const owned = workers.owned(record);
+          if (owned) picked++;
+          return owned;
+        });
+        notRemoved.push(...left);
+        const gone = picked - left.length;
+        if (gone > 0)
+          removed.push(`the worktrees of ${gone === 1 ? "1 worker" : `${gone} workers`}`);
+      } else if (workers.listed.size)
         notRemoved.push(
           `The worktrees of its workers in ${basename(project)} were left: the project folder is missing.`,
         );
-      await this.ports.endSchedules(directoryId).catch(() => {
-        notRemoved.push("The chat's schedules could not be ended.");
-      });
-      await this.ports.forgetMail(`chat:${workers.runId}`).catch(() => {
-        notRemoved.push("The chat's mailbox could not be removed.");
-      });
-      await this.ports.forgetMemory(join(store.root, directoryId)).catch(() => {
-        notRemoved.push("The memories only this chat kept could not be removed.");
-      });
+      const step = async (work: () => Promise<unknown>, what: string, failed: string) => {
+        try {
+          await work();
+          removed.push(what);
+        } catch {
+          notRemoved.push(failed);
+        }
+      };
+      await step(
+        () => this.ports.endSchedules(directoryId),
+        "its schedules",
+        "The chat's schedules could not be ended.",
+      );
+      await step(
+        () => this.ports.forgetMail(`chat:${workers.runId}`),
+        "its mailbox",
+        "The chat's mailbox could not be removed.",
+      );
+      await step(
+        () => this.ports.forgetMemory(join(store.root, directoryId)),
+        "its memories",
+        "The memories only this chat kept could not be removed.",
+      );
       // Usage records stay: they are aggregate accounting history of what was spent, not the
       // chat's own data, and totals for past days must not change when a chat is deleted.
-      stillDeletable();
+      try {
+        stillDeletable();
+      } catch (cause) {
+        throw withRemoved(cause, removed);
+      }
       notRemoved.push(...(await remove(directoryId)));
     };
     const owner = this.live(project);
