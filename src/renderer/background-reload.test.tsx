@@ -2,7 +2,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RefreshAction } from "./refresh-action.js";
 
-type Slot = { value?: unknown; dependencies?: readonly unknown[] };
+type Slot = { value?: unknown; dependencies?: readonly unknown[] | undefined };
 const hooks = vi.hoisted(() => {
   const state = {
     slots: [] as Slot[],
