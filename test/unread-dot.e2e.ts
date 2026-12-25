@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { openSettingsPage } from "./fixtures/browser-actions.js";
 import {
   browserApp,
   createDatabase,
@@ -204,6 +205,25 @@ test("browser: chat history rows show an unread dot until the chat is opened", a
       Object.defineProperty(document, "hasFocus", { configurable: true, value: () => true });
       window.dispatchEvent(new Event("focus"));
     });
+    await expect(second).not.toHaveAttribute("data-unread");
+
+    // A reply that lands while another page shows lights the sidebar row beside that page
+    // (REQ-002), though Chats last showed that chat.
+    await send(page, [{ sleep: 1500 }, { message: "Reply while on Settings" }]);
+    await openSettingsPage(page, "Notifications");
+    await expect(page.locator("#panel-chat")).toBeHidden();
+    await expect(second).toHaveAttribute("data-unread", "", { timeout: PROCESS_CONDITION_WAIT_MS });
+    await history.screenshot({ path: shots("other-page-light") });
+    // Mission Control keeps its own history, where the row lights the same way, and opening the
+    // chat in its drawer clears the dot (REQ-008).
+    await openSettingsPage(page, "Mission Control");
+    await expect(page.locator(".mission-control-page")).toBeVisible();
+    const secondId = await second.getAttribute("data-conversation-id");
+    const drawerRow = page.locator(`#mc-conversation-${secondId}`);
+    await expect(drawerRow).toHaveAttribute("data-unread", "");
+    await drawerRow.click();
+    await expect(drawerRow).toHaveAttribute("selected", "");
+    await expect(drawerRow).not.toHaveAttribute("data-unread");
     await expect(second).not.toHaveAttribute("data-unread");
 
     // The first chat's dot stays across a restart until it is opened (REQ-006). The records live
