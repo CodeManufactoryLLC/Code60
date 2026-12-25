@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
+  chooseProject,
   createDatabase,
   onboard,
   openNavigation,
@@ -33,7 +34,9 @@ test("browser: Projects shows one project at a time in tabs and opens its chats"
     let projects = await openProjects();
     // Without a project the page offers to open one, and has no tabs.
     await expect(projects.getByText("No projects yet", { exact: true })).toBeVisible();
-    await expect(projects.getByRole("button", { name: "Add Project", exact: true })).toBeVisible();
+    await expect(
+      projects.getByRole("button", { name: "Select Project", exact: true }),
+    ).toBeVisible();
     await expect(projects.getByRole("tab")).toHaveCount(0);
 
     await openProject(page, fixture.directory, "page-one");
@@ -81,11 +84,9 @@ test("browser: Projects shows one project at a time in tabs and opens its chats"
     // The tab stays as the project changes.
     await openProject(page, fixture.directory, "page-two");
     projects = await openProjects();
-    const picker = page
-      .getByRole("tabpanel", { name: "Projects", exact: true })
-      .getByLabel("Project", { exact: true });
+    const panel = page.getByRole("tabpanel", { name: "Projects", exact: true });
     for (const label of ["page-one", "page-two"]) {
-      await picker.selectOption({ label });
+      await chooseProject(page, panel, label);
       await expect(tab("Issues")).toHaveAttribute("aria-selected", "true");
     }
 

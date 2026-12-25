@@ -18,7 +18,10 @@ function makeContext(
   const fileAction = vi.fn();
   const connection = {
     connectDatabase: vi.fn(),
+    openProjects: vi.fn(),
     openProjectFolder: vi.fn(),
+    addProject: vi.fn(),
+    loadProject: vi.fn(),
     openRecentProject: vi.fn(),
     removeRecentProject: vi.fn(),
     clearRecentProjects: vi.fn(),
@@ -73,13 +76,13 @@ describe("appCommands routes to the chat's view switcher", () => {
 });
 
 describe("appCommands project and database commands", () => {
-  it("opens the folder tree directly, even while runs are active", () => {
+  it("opens the Project Selector, even while runs are active", () => {
     const { find, connection } = makeContext({ active: true, knownProjects: [] });
     const open = find("project.open");
-    expect(open).toMatchObject({ label: "Add project", disabled: false });
+    expect(open).toMatchObject({ label: "Open project", disabled: false });
     expect(open?.reason).toBeUndefined();
     open?.run();
-    expect(connection.openProjectFolder).toHaveBeenCalledOnce();
+    expect(connection.openProjects).toHaveBeenCalledOnce();
   });
 
   it("starts a new agent session in any known project, with none shown", () => {

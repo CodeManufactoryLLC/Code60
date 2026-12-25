@@ -73,7 +73,7 @@ type ChatWorkspaceProps = Pick<
   | "transcripts"
   | "openReview"
   | "busy"
-  | "openProjectFolder"
+  | "openProjects"
   | "connectDatabase"
   | "notify"
   | "fileAction"
@@ -93,7 +93,7 @@ export function ChatWorkspace({
   transcripts,
   openReview,
   busy,
-  openProjectFolder,
+  openProjects,
   connectDatabase,
   notify,
   fileAction,
@@ -116,7 +116,6 @@ export function ChatWorkspace({
     conversationOpens,
     shown: tabs.active === "chat" && !splash,
     assistants,
-    onOpenProject: openProjectFolder,
     notify,
   });
   const fileRoot = fileBrowser.root;
@@ -431,7 +430,7 @@ export function ChatWorkspace({
           eventsByRun={eventsByRun}
           busy={busy}
           navigation={navigation}
-          onOpenProject={openProjectFolder}
+          onOpenProject={openProjects}
           onConnectDatabase={connectDatabase}
           {...historyOwned}
         />
@@ -678,7 +677,7 @@ export function ChatWorkspace({
               opener={fileOpener}
               open={filesAvailable && !documentView}
               active={!splash && conversationActive && projectFiles}
-              onOpenProject={openProjectFolder}
+              onOpenProject={openProjects}
             />
           </RetainedProjectPanels>
         </section>

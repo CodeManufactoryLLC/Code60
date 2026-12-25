@@ -165,7 +165,7 @@ function Workspace() {
     transcripts: workspace.transcripts,
     openReview: vi.fn(),
     busy: false,
-    openProjectFolder: vi.fn(),
+    openProjects: vi.fn(),
     connectDatabase: vi.fn(),
     notify: vi.fn(),
     fileAction: vi.fn(),

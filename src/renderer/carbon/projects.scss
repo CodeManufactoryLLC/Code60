@@ -37,12 +37,8 @@
     color: var(--cds-text-secondary);
   }
 
-  // A project's pull requests and issues: titled Carbon tables, one after another.
-  .project-github {
-    display: flex;
-    flex-direction: column;
-    gap: space.$spacing-07;
-
+  .project-github,
+  .project-selector-location {
     .github-link {
       color: var(--cds-link-primary);
       text-decoration: none;
@@ -57,6 +53,13 @@
         outline-offset: 1px;
       }
     }
+  }
+
+  // A project's pull requests and issues: titled Carbon tables, one after another.
+  .project-github {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-07;
 
     .github-checks {
       display: inline-flex;
@@ -111,9 +114,163 @@
     gap: space.$spacing-05;
   }
 
-  .projects-path {
+  // Opens the Project Selector, from every place a project is selected.
+  .cds--btn.select-project {
+    flex: 0 0 auto;
+    align-items: center;
+    gap: space.$spacing-03;
+    padding-inline: space.$spacing-05;
+  }
+
+  // Where a form or page names its project, beside the button that selects another.
+  .project-picker {
+    min-inline-size: 0;
+
+    > .cds--label {
+      display: block;
+    }
+  }
+
+  .project-picker-value {
+    @include type.type-style('body-compact-01');
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-05;
+    min-inline-size: 0;
+  }
+
+  .project-picker-name,
+  .project-selector-name {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .project-chats-closed {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: space.$spacing-05;
+  }
+
+  // The Project Selector. The dialog's body is its one scroll, with the search held at the top.
+  .project-selector-bar {
+    position: sticky;
+    // Covers the body's own top padding, where a scrolled row would show above the search.
+    inset-block-start: calc(-1 * #{space.$spacing-03});
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: space.$spacing-03;
+    margin-block-start: calc(-1 * #{space.$spacing-03});
+    padding-block-start: space.$spacing-03;
+    padding-block-end: space.$spacing-05;
+    // The dialog's own surface; inside it, layer means the next one up.
+    background: var(--cds-layer-01);
+
+    > .cds--search {
+      flex: 1 1 14rem;
+      inline-size: auto;
+      min-inline-size: 0;
+    }
+  }
+
+  .project-selector-list {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-03;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .project-selector-row {
+    position: relative;
+
+    > label {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: space.$spacing-03 space.$spacing-05;
+      align-items: baseline;
+      padding: space.$spacing-05;
+      border: 1px solid var(--cds-border-subtle);
+      background: var(--cds-field);
+      cursor: pointer;
+
+      &:hover {
+        background: var(--cds-field-hover);
+      }
+
+      &:has(:checked) {
+        border-color: var(--cds-border-inverse);
+        box-shadow: inset 0 0 0 1px var(--cds-border-inverse);
+      }
+
+      &:has(:focus-visible) {
+        outline: 2px solid var(--cds-focus);
+        outline-offset: 1px;
+      }
+    }
+
+    // Beside the name, outside the label, so pressing it never selects the project.
+    > .project-selector-forget {
+      position: absolute;
+      inset-block-start: space.$spacing-03;
+      inset-inline-end: space.$spacing-03;
+    }
+  }
+
+  .project-selector-title {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: baseline;
+    gap: space.$spacing-03;
+    min-inline-size: 0;
+    padding-inline-end: space.$spacing-07;
+  }
+
+  .project-selector-name {
+    @include type.type-style('heading-compact-02');
+  }
+
+  .project-selector-age,
+  .project-selector-campaigns {
     @include type.type-style('label-01');
-    margin: space.$spacing-02 0 0;
+    flex: none;
+    color: var(--cds-text-secondary);
+    white-space: nowrap;
+  }
+
+  .project-selector-location {
+    @include type.type-style('code-01');
+    display: flex;
+    min-inline-size: 0;
+    font-family: var(--mono);
+    color: var(--cds-text-secondary);
+    white-space: pre;
+  }
+
+  // Beside plain text of nearly the same color, only the underline says it is a link.
+  .project-selector-location .github-link {
+    text-decoration: underline;
+  }
+
+  // A path too long for its row loses its start, as its end names the project. The box runs
+  // right to left so the ellipsis falls on the left; the path inside still reads left to right.
+  .project-selector-path {
+    min-inline-size: 0;
+    overflow: hidden;
+    direction: rtl;
+    text-overflow: ellipsis;
+  }
+
+  .project-selector-campaigns {
+    grid-column: 2;
+  }
+
+  .project-selector-empty {
+    margin: 0;
     color: var(--cds-text-secondary);
   }
 }

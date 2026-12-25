@@ -124,6 +124,7 @@ const one: GithubRepositories = {
     },
   ],
   otherProjects: 0,
+  noRemote: [],
 };
 const several: GithubRepositories = {
   databaseEpoch: 1,
@@ -138,6 +139,7 @@ const several: GithubRepositories = {
     ...one.repositories,
   ],
   otherProjects: 1,
+  noRemote: [],
 };
 const render = (view: Partial<GithubView>, dialog: GithubDialog = null, writes = false) =>
   renderToStaticMarkup(
@@ -490,7 +492,7 @@ it("states every repository state, read failure and listing failure in fixed tex
     expect(html).not.toContain("<table");
   }
   const none = shown({
-    repositories: { databaseEpoch: 1, repositories: [], otherProjects: 2 },
+    repositories: { databaseEpoch: 1, repositories: [], otherProjects: 2, noRemote: [] },
     selected: null,
     overview: null,
   });

@@ -40,15 +40,7 @@ export function NewSession(props: {
       busy={props.busy}
       error={props.error}
       onClose={props.onClose}
-      projectPicker={
-        <ProjectPicker
-          projects={props.projects}
-          project={project}
-          inline={false}
-          className="new-session-project"
-          onChoose={setChosenProject}
-        />
-      }
+      projectPicker={<ProjectPicker project={project} inline={false} onChoose={setChosenProject} />}
       startDisabled={!project}
       onStart={async (request) => {
         if (!project) return;

@@ -350,7 +350,7 @@ export function MissionControlPage({
             }}
             busy={chatContext.busy}
             navigation={chatContext.navigation}
-            onOpenProject={chatContext.openProjectFolder}
+            onOpenProject={chatContext.openProjects}
             onConnectDatabase={chatContext.connectDatabase}
             stayOnPage
             idPrefix="mc-"

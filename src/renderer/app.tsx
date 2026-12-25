@@ -59,6 +59,7 @@ import type { Command } from "./overlays.js";
 import { CommandPalette, type ToastMessage, Toasts, type ToastTone, Tooltips } from "./overlays.js";
 import { PageTabBar } from "./page-tabs.js";
 import { useProjectConnection } from "./project-connection.js";
+import { type ProjectRequest, ProjectSelectorContext } from "./project-selector.js";
 import { useProjectWorkspace } from "./project-workspace.js";
 import { useProviderManagement } from "./provider-management.js";
 import { resumeFallback, useResumeDestination } from "./resume-destination.js";
@@ -256,9 +257,23 @@ export function App({
     onShowChat: showChat,
     onOpenConversation: countOpen,
   });
+  // The Project Selector belongs to the database it was opened for.
+  const [projectRequest, setProjectRequest] = useState<{
+    database: string;
+    request: ProjectRequest;
+  }>();
+  const selectProject = useCallback(
+    (request: ProjectRequest = {}) => {
+      if (!database) return;
+      setError("");
+      setProjectRequest({ database, request });
+    },
+    [database],
+  );
   // App-wide failures are reported where the user is: an error toast, unless the start screen or
   // a project dialog is showing, which display the error themselves.
-  const appDialogOpen = Boolean(project.setup);
+  const shownRequest = projectRequest?.database === database ? projectRequest?.request : undefined;
+  const appDialogOpen = Boolean(project.setup || shownRequest);
   useErrorToast(error, setError, splash || appDialogOpen, notify);
   const { scope, selected, setSelected, setSetup, setWorktreeMenu, setPollMenu, setMenu } = project;
   const databaseLoaded = snapshot !== undefined;
@@ -365,7 +380,7 @@ export function App({
   const databaseAttempt = (operation: () => Promise<unknown>) =>
     attempt(operation, databaseScope.capture());
   const act = (action: Action) => projectAttempt(() => api.action(action));
-  const connection = useProjectConnection({
+  const projectConnection = useProjectConnection({
     api,
     state,
     busy,
@@ -374,10 +389,13 @@ export function App({
     accept,
     setError,
     orchestratorConfigured,
+    errorInPlace: Boolean(shownRequest),
     enterApp,
     showChat: showOnChats(showChat, selectPage),
   });
-  const { connectDatabase, openProjectFolder } = connection;
+  const openProjects = () => selectProject();
+  const connection = { ...projectConnection, openProjects };
+  const { connectDatabase } = connection;
   // The chat history is the left sidebar beside every page, open until the person hides it.
   const sidebar = useAppSidebar({
     splash,
@@ -712,7 +730,8 @@ export function App({
           orchestratorConfigured={orchestratorConfigured}
           setTabs={setTabs}
           setError={setError}
-          openProjectFolder={openProjectFolder}
+          openProjects={openProjects}
+          loadProject={connection.loadProject}
           connectDatabase={connectDatabase}
           attempt={databaseAttempt}
           notify={notify}
@@ -761,6 +780,12 @@ export function App({
         updates={updates}
         updateNotice={updateNotice}
         openUpdates={openUpdates}
+        connection={connection}
+        projectRequest={shownRequest}
+        onProjectRequestDone={() => {
+          setProjectRequest(undefined);
+          setError("");
+        }}
       />
     </div>
   );
@@ -772,9 +797,11 @@ export function App({
             <OpenPageContext.Provider value={openPage}>
               <OpenChatContext.Provider value={openChatContext}>
                 <ShowChatContext.Provider value={showChat}>
-                  <SidebarHistoryContext.Provider value={splash ? null : sidebar.store}>
-                    {content}
-                  </SidebarHistoryContext.Provider>
+                  <ProjectSelectorContext.Provider value={selectProject}>
+                    <SidebarHistoryContext.Provider value={splash ? null : sidebar.store}>
+                      {content}
+                    </SidebarHistoryContext.Provider>
+                  </ProjectSelectorContext.Provider>
                 </ShowChatContext.Provider>
               </OpenChatContext.Provider>
             </OpenPageContext.Provider>

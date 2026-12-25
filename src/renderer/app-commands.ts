@@ -22,7 +22,7 @@ type CommandContext = Pick<
   | "attempt"
   | "notify"
 > & {
-  connection: ReturnType<typeof useProjectConnection>;
+  connection: ReturnType<typeof useProjectConnection> & { openProjects(): void };
   snapshot: ShownSnapshot | undefined;
   database: string | null;
   run: DesktopRun | undefined;
@@ -106,12 +106,12 @@ export function appCommands({
     },
     {
       id: "project.open",
-      label: "Add project",
+      label: "Open project",
       group: "Project",
       icon: "document",
       disabled: projectReason !== undefined,
       ...(projectReason ? { reason: projectReason } : {}),
-      run: connection.openProjectFolder,
+      run: connection.openProjects,
     },
     // Every stored project, most recently opened first.
     ...recent.flatMap(({ path }, index): Command[] => [

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, type Page, test } from "@playwright/test";
 import { loadedProjects, storedProjects } from "../src/bridge/index.js";
-import { openMcpServers, openSettingsPage } from "./fixtures/browser-actions.js";
+import { chooseProject, openMcpServers, openSettingsPage } from "./fixtures/browser-actions.js";
 import { browserApp, createDatabase, onboard, openProject } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 import {
@@ -98,10 +98,8 @@ test("browser: the GitHub page and project MCP configuration work for stored pro
     // Project MCP configuration: both projects are offered, and one is edited without loading it.
     await openMcpServers(page);
     await page.getByRole("tab", { name: "Project", exact: true }).click();
-    const project = page.getByRole("combobox", { name: "Project", exact: true });
-    await expect(project.getByRole("option")).toHaveText(["alpha", "beta"]);
-    await project.selectOption({ label: "beta" });
     const panel = page.locator("#panel-mcp-servers");
+    await chooseProject(page, panel, "beta");
     await expect(panel.getByText("No servers.", { exact: true })).toBeVisible();
     await expect(panel.getByText(/open a project/i)).toHaveCount(0);
     await panel.getByRole("button", { name: "Actions", exact: true }).click();

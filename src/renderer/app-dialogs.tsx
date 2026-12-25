@@ -3,6 +3,8 @@ import type { AppPagesProps } from "./app-page-props.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Modal } from "./modal.js";
 import { pluginProjects, storedProjectId } from "./plugins/index.js";
+import type { ProjectRequest } from "./project-selector.js";
+import { ProjectSelectorDialog } from "./project-selector-dialog.js";
 import { NewSession } from "./run-dialogs.js";
 import type { useUpdateNotice } from "./updates.js";
 
@@ -12,6 +14,10 @@ type DialogProps = Pick<
 > & {
   updateNotice: ReturnType<typeof useUpdateNotice>;
   openUpdates(): void;
+  connection: Parameters<typeof ProjectSelectorDialog>[0]["connection"];
+  /** The Project Selector's request, while it is open. */
+  projectRequest: ProjectRequest | undefined;
+  onProjectRequestDone(): void;
 };
 export function AppDialogs({
   api,
@@ -24,6 +30,9 @@ export function AppDialogs({
   updates,
   updateNotice,
   openUpdates,
+  connection,
+  projectRequest,
+  onProjectRequestDone,
 }: DialogProps) {
   const snapshot = state?.snapshot;
   const { setup, setSetup, setSelected } = project;
@@ -79,6 +88,18 @@ export function AppDialogs({
               notify("Agents started.");
             });
           }}
+        />
+      )}
+      {/* After New Session, which can open it, so it stands in front. */}
+      {projectRequest && snapshot && (
+        <ProjectSelectorDialog
+          api={api}
+          snapshot={snapshot}
+          request={projectRequest}
+          connection={connection}
+          busy={busy}
+          error={error}
+          onClose={onProjectRequestDone}
         />
       )}
     </>

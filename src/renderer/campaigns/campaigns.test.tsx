@@ -568,19 +568,18 @@ it("offers answers only on a question that shows a file", () => {
   expect(card()).not.toContain("Approve");
 });
 
-it("asks for a project folder when none is open", () => {
+it("offers the project field when no project is known", () => {
   const html = renderToStaticMarkup(
     <CreateCampaignDialog
       projects={[]}
       initialProject={undefined}
       defaults={{ autonomy: "pull_request", dailyMinutes: null }}
       onCreate={vi.fn()}
-      onOpenProject={noop}
       onClose={noop}
     />,
   );
-  expect(html).toContain("Add Project");
-  expect(html).not.toContain("Open Project");
+  expect(html).toContain("Select Project");
+  expect(html).toContain("What do you want to do?");
 });
 
 describe("Campaign Home", () => {

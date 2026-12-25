@@ -31,6 +31,7 @@ import { Modal } from "./modal.js";
 import type { PreviewViewState } from "./monaco-preview.js";
 import { PageTitle } from "./page-title.js";
 import { pathLabel } from "./path-label.js";
+import { SelectProjectButton } from "./select-project-button.js";
 import type { ShownSnapshot } from "./shown-view.js";
 import { useTreeOpenMenu } from "./tree-open-menu.js";
 import type { TreeOpener } from "./tree-open-model.js";
@@ -230,9 +231,7 @@ export function FilesPage({
       </header>
       {!browser.root && (
         <div className="files-status">
-          <AppButton type="button" onClick={onOpenProject}>
-            Add Project
-          </AppButton>
+          <SelectProjectButton onClick={onOpenProject} />
         </div>
       )}
       {browser.error && <ErrorNotice message={browser.error} />}

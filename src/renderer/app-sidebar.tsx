@@ -319,7 +319,7 @@ interface SidebarInputs {
   database: string | null;
   busy: boolean;
   navigation: NavigationActions;
-  connection: { openProjectFolder(): void; connectDatabase(mode: DatabaseMode): void };
+  connection: { openProjects(): void; connectDatabase(mode: DatabaseMode): void };
   page: Pick<Document, "activeElement" | "getElementById">;
   onSelect(id: PageId): void;
   onSettingsSectionSelect(id: SettingsSectionId | null): void;
@@ -338,7 +338,7 @@ export function useAppSidebar(inputs: SidebarInputs) {
   latest.current = inputs;
   const actions = useMemo(
     () => ({
-      onOpenProject: () => latest.current.connection.openProjectFolder(),
+      onOpenProject: () => latest.current.connection.openProjects(),
       onConnectDatabase: (mode: DatabaseMode) => latest.current.connection.connectDatabase(mode),
     }),
     [],

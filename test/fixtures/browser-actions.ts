@@ -181,8 +181,10 @@ export async function openProject(page: Page, directory: string, name: string) {
   if (loadedProjects(snapshot).length > 0) {
     const newChat = page.getByRole("dialog", { name: "New chat", exact: true });
     await expect(newChat).toBeVisible();
-    await newChat.getByRole("button", { name: "Add Project", exact: true }).click();
+    await newChat.getByRole("button", { name: "Select Project", exact: true }).click();
   }
+  const selector = page.getByRole("dialog", { name: "Projects", exact: true });
+  await selector.getByRole("button", { name: "New Project", exact: true }).click();
   const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
   await expect(chooser).toBeVisible();
   await expect(chooser.getByRole("tree")).toBeVisible();
@@ -203,6 +205,19 @@ export async function openProject(page: Page, directory: string, name: string) {
       );
     })
     .toBe(true);
+}
+
+/** Chooses a project by folder name in a page, through the Project Selector. */
+export async function chooseProject(page: Page, within: Locator, name: string) {
+  await within.getByRole("button", { name: "Select Project", exact: true }).click();
+  const selector = page.getByRole("dialog", { name: "Projects", exact: true });
+  await selector.getByRole("searchbox", { name: "Search projects", exact: true }).fill(name);
+  await selector.getByRole("radio", { name: new RegExp(`^${name}\\b`) }).check({ force: true });
+  await selector.getByRole("button", { name: "Select", exact: true }).click();
+  await expect(selector).toHaveCount(0);
+  await expect(
+    within.getByRole("button", { name: "Select Project", exact: true }),
+  ).toHaveAccessibleDescription(name);
 }
 
 export async function newProjectSession(page: Page, name: string) {

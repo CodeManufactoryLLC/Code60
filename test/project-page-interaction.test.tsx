@@ -24,6 +24,7 @@ import {
   useProjectGithub,
 } from "../src/renderer/plugins/projects-page/project-github.js";
 import { ProjectsPage } from "../src/renderer/plugins/projects-page/projects-page.js";
+import { SelectProjectButton } from "../src/renderer/select-project-button.js";
 import { elements } from "./support/hook-harness.js";
 
 const harness = () => {
@@ -80,6 +81,7 @@ describe("the Projects page", () => {
     );
     const open = vi.fn();
     const openProject = vi.fn();
+    const loadProject = vi.fn();
     const snapshot = { databaseEpoch: 1, knownProjects: projects } as unknown as Snapshot;
     let active = true;
     let tree: Node[] = [];
@@ -92,6 +94,7 @@ describe("the Projects page", () => {
             github: withGithub ? (github as unknown as ProjectGithubApi) : undefined,
             chats: { list, open },
             onOpenProject: openProject,
+            onLoadProject: loadProject,
           }),
         ),
       );
@@ -113,11 +116,11 @@ describe("the Projects page", () => {
       list,
       open,
       openProject,
+      loadProject,
       load,
       find,
       tabNames,
       tree: () => tree,
-      bar: () => elements(find(PageTitle)?.actionBarItems),
       picker: () =>
         elements(find(PageTitle)?.actionBarItems).find((node) => node.type === ProjectPicker)
           ?.props,
@@ -142,9 +145,10 @@ describe("the Projects page", () => {
     expect(page.tabNames()).toEqual(["Pull requests", "Issues", "Chats"]);
     expect(page.selected()).toBe("Chats");
     expect(page.picker()).toMatchObject({ project: { id: api } });
-    expect(page.picker()?.projects).toHaveLength(3);
-    // The first project is not open, so it has no chats to list.
+    // The first project is not open, so it has no chats to list, and can be opened there.
     expect(page.find(ProjectChats)?.chats).toBeUndefined();
+    call(page.find(ProjectChats), "onLoad");
+    expect(page.loadProject).toHaveBeenCalledExactlyOnceWith("/code/api");
 
     call(page.picker(), "onChoose", app);
     await page.load();
@@ -190,7 +194,7 @@ describe("the Projects page", () => {
     expect(page.github.read).toHaveBeenCalledTimes(4);
   });
 
-  it("has only Chats without GitHub, and names a lone project instead of offering a menu", async () => {
+  it("has only Chats without GitHub, and names a lone project", async () => {
     const page = setup({
       github: false,
       projects: [known(app, "/code/app", { active: true })],
@@ -198,8 +202,7 @@ describe("the Projects page", () => {
     await page.load();
     expect(page.tabNames()).toEqual(["Chats"]);
     expect(page.selected()).toBe("Chats");
-    const path = page.bar().find((node) => node.props.className === "projects-path");
-    expect(path?.props).toMatchObject({ title: "/code/app", children: "app" });
+    expect(page.picker()).toMatchObject({ project: { id: app, path: "/code/app" } });
   });
 
   it("offers Ask its project while shown, and nothing after leaving", async () => {
@@ -224,8 +227,7 @@ describe("the Projects page", () => {
     const page = setup({ projects: [] });
     await page.load();
     expect(page.tabNames()).toEqual([]);
-    const button = page.tree().find((node) => text(node) === "Add Project" && node.props.onClick);
-    call(button?.props, "onClick");
+    call(page.find(SelectProjectButton), "onClick");
     expect(page.openProject).toHaveBeenCalledOnce();
     expect(page.github.read).not.toHaveBeenCalled();
   });

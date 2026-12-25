@@ -205,6 +205,7 @@ describe("a project's Chats tab", () => {
           { id: "c2", title: "Fix login" },
         ]}
         onOpen={() => {}}
+        onLoad={() => {}}
       />,
     );
     expect(html).toContain("Chat 1");
@@ -215,12 +216,12 @@ describe("a project's Chats tab", () => {
     expect(html).toContain(">Chat<");
     expect(html.indexOf("Chat 1")).toBeLessThan(html.indexOf("Fix login"));
     expect(html).toContain("<button");
-    expect(renderToStaticMarkup(<ProjectChats chats={[]} onOpen={() => {}} />)).toContain(
-      "No chats yet",
-    );
-    expect(renderToStaticMarkup(<ProjectChats chats={undefined} onOpen={() => {}} />)).toContain(
-      "This project is not open",
-    );
+    expect(
+      renderToStaticMarkup(<ProjectChats chats={[]} onOpen={() => {}} onLoad={() => {}} />),
+    ).toContain("No chats yet");
+    expect(
+      renderToStaticMarkup(<ProjectChats chats={undefined} onOpen={() => {}} onLoad={() => {}} />),
+    ).toContain("This project is not open");
   });
 
   it("opens duplicate titles by the ID of the activated row", () => {
@@ -231,6 +232,7 @@ describe("a project's Chats tab", () => {
         { id: "c2", title: "Same title" },
       ],
       onOpen,
+      onLoad: vi.fn(),
     });
     // TableContainer → Table → TableBody → rows → cell → native Carbon button.
     const rows = tree.props.children.props.children[1].props.children;
