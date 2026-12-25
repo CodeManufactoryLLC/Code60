@@ -56,6 +56,7 @@ import { MissionControlTrendsPanel, WINDOW_LABELS } from "./mission-control-tren
 import { MissionControlWorkbench } from "./mission-control-workbench.js";
 import { addPanelActions } from "./mission-control-workbench-actions.js";
 import { TerminalPanel } from "./terminal-panel.js";
+import { openChats, usePublishOpenChat } from "./unread-tracker.js";
 import { useDocumentVisible } from "./use-document-visible.js";
 
 const MissionControlMonacoPanel = lazy(() => import("./mission-control-monaco-panel.js"));
@@ -308,6 +309,13 @@ export function MissionControlPage({
   const chatDatabase = chatContext?.project.scope.database ?? null;
   const selectedHistoryId =
     chatContext && (chatContext.workerId ?? (chatSnapshot && conversationId(chatSnapshot.chat)));
+  // The drawer's chat is open while it shows, as the unread dots count it.
+  usePublishOpenChat(
+    openChats.drawer,
+    active && chatDrawerOpen && !chatContext?.navigation.projectPending
+      ? (selectedHistoryId ?? undefined)
+      : undefined,
+  );
 
   return (
     <main

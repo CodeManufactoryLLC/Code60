@@ -42,7 +42,7 @@ import type { ReviewPreview } from "./review-actions.js";
 import { projectChatIdentity } from "./session-panel.js";
 import { shownPage } from "./tabs.js";
 import { selectedTerminalSource, type TerminalSource } from "./terminal-source.js";
-import { UnreadTracker } from "./unread-tracker.js";
+import { openChats as openChatSources, usePublishOpenChat } from "./unread-tracker.js";
 import {
   chatIconUrls,
   chatMode,
@@ -61,7 +61,6 @@ import { WorkerChat } from "./worker-chat.js";
 const message = errorMessage;
 const noFileTabs = emptyFileTabs();
 const noDocuments: readonly never[] = [];
-const noChats: readonly never[] = [];
 type ChatWorkspaceProps = Pick<
   AppPagesProps,
   | "api"
@@ -395,11 +394,12 @@ export function ChatWorkspace({
     home,
   });
   // The chat open now, as the unread dots count it: shown in the chat area, not under a document.
-  const openChatId =
-    chatShown && !documentView && !navigation.projectPending ? selectedHistoryId : undefined;
+  usePublishOpenChat(
+    openChatSources.chats,
+    chatShown && !documentView && !navigation.projectPending ? selectedHistoryId : undefined,
+  );
   return (
     <div className="chat-workspace-body">
-      <UnreadTracker chats={allChats ?? noChats} openId={openChatId} />
       {!inSidebar && (
         <ChatHistoryPanel
           chatOpen={tabs.active === "chat"}
