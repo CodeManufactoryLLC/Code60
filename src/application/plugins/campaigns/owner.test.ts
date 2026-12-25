@@ -205,6 +205,17 @@ describe("a campaign task's owner", () => {
     ).toMatchObject({ kind: "worker", id: "claude-2" });
   });
 
+  it("makes room for an agent's note on a full task the same way", async () => {
+    const { work, bug, task, read } = await campaign();
+    const full = `${"o".repeat(10_000)}\n\n${"p".repeat(9_998)}`;
+    const { digest } = await read();
+    await work({ action: "update", id: task, expected: digest, changes: { notes: full } });
+    const noted = await bug({ action: "note", id: task, note: "Refunds over 30 days fail." });
+    expect(noted.task.notes?.length).toBeLessThanOrEqual(20_000);
+    expect(noted.task.notes?.startsWith("p")).toBe(true);
+    expect(noted.task.notes?.endsWith("\n\nRefunds over 30 days fail.")).toBe(true);
+  });
+
   it("makes room for an owner's note by trimming the oldest notes", async () => {
     const { work, bug, task, read } = await campaign();
     const old = `${"o".repeat(9_000)}\n\n${"p".repeat(9_000)}`;

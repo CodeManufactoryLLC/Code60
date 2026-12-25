@@ -61,6 +61,7 @@ import type { PluginHostPorts } from "../ports.js";
 import { AWAY_MS, newsSince } from "./brief.js";
 import { CampaignDeliveries, type CampaignDelivery } from "./delivery.js";
 import {
+  addNote,
   applyChanges,
   campaignFolder,
   campaignFolderName,
@@ -836,10 +837,7 @@ export class HostCampaigns {
             ? applyChanges(args.changes)
             : args.action === "mark"
               ? markSteps(args.steps, args.done ?? true)
-              : (task) =>
-                  applyChanges({ notes: [task.notes, args.note].filter(Boolean).join("\n\n") })(
-                    task,
-                  ),
+              : addNote(args.note),
         );
       const saved = this.ownChange(record, scope, args.id, change, args.action !== "update");
       const owner = before.task.owner;

@@ -204,6 +204,12 @@ function withNote(notes: string | undefined, line: string): string {
   return kept ? `${kept}\n\n${added}` : added;
 }
 
+/** Appends `line` to the notes, trimming the oldest notes when they would pass the limit. */
+export const addNote =
+  (line: string) =>
+  (task: CampaignTaskFile): CampaignTaskFile =>
+    changed(task, { notes: withNote(task.notes, line) });
+
 /** Sets or clears the owner, and notes why when `note` is given. */
 export const setOwner =
   (owner: CampaignTaskOwner | undefined, note?: string) =>
