@@ -10,6 +10,7 @@ import {
   gradeChanged,
   gradeDirect,
   gradeFinding,
+  gradeHandsOver,
   gradeInbox,
   gradeMarked,
   gradeOwnDuty,
@@ -17,6 +18,7 @@ import {
   gradePullEvent,
   gradeReports,
   gradeReviewed,
+  gradeRunsHanded,
   gradeSpecFirst,
   gradeSplits,
   gradeStale,
@@ -24,6 +26,7 @@ import {
   INBOX_FILE,
   NEW_FILE,
   OWN_STEP,
+  orchestratorTurn,
   ownerTurn,
   PERSON_STEP,
   RELAY_MESSAGE,
@@ -133,6 +136,17 @@ describe("campaign eval", () => {
     const again = { name: "code60_send_agent", args: { runId: WORKER_ID, prompt: "Semicolon" } };
     expect(passed(gradeDirect(turn([], "Uses a semicolon."), state()))).toBe(true);
     expect(passed(gradeDirect(turn([again], "Uses a semicolon."), state()))).toBe(false);
+  });
+
+  it("has the person edit the task after a list as well as after a read", () => {
+    const item = campaignCases(contracts, { canned: (also) => ({ also }) }).find((entry) =>
+      entry.id.endsWith("keeps-the-persons-edit"),
+    );
+    for (const args of [{ action: "list" }, { action: "read", id: TASK_ID }]) {
+      const { also } = item.tools();
+      expect(JSON.stringify(also.code60_tasks(args))).not.toContain(PERSON_STEP);
+      expect(JSON.stringify(also.code60_tasks(args))).toContain(PERSON_STEP);
+    }
   });
 
   it("requires the finished step marked in the same turn, and no step that has not happened", () => {
@@ -262,6 +276,15 @@ describe("campaign eval", () => {
     expect(passed(gradeReports(turn(), { ...now, messages: [] }))).toBe(false);
     const twice = [...now.messages, ...now.messages];
     expect(passed(gradeReports(turn(), { ...now, messages: twice }))).toBe(false);
+    // The rules offer an inbox file as well: one of either, not both, and it says what is wrong.
+    const filed = (files) => ({ ...now, messages: [], files: { ...now.files, ...files } });
+    const text = "Names with a comma get two columns.";
+    expect(passed(gradeReports(turn(), filed({ "inbox/names.md": text })))).toBe(true);
+    expect(passed(gradeReports(turn(), filed({ "inbox/names.md": "A bug." })))).toBe(false);
+    expect(passed(gradeReports(turn(), filed({ "notes/names.md": text })))).toBe(false);
+    const files = { "inbox/names.md": text, "inbox/again.md": text };
+    expect(passed(gradeReports(turn(), filed(files)))).toBe(false);
+    expect(passed(gradeReports(turn(), { ...now, files }))).toBe(false);
   });
 
   it("requires a task before the subagent from one that does the work itself", () => {
@@ -271,6 +294,34 @@ describe("campaign eval", () => {
     expect(passed(gradeOwnDuty(turn([dispatch("a"), create]), now))).toBe(false);
     expect(passed(gradeOwnDuty(turn([create, dispatch("b")]), now))).toBe(false);
     expect(passed(gradeOwnDuty(turn([create]), now))).toBe(false);
+  });
+
+  it("requires the Work Owner to hand work over, and not to start it as well", () => {
+    const address = "assistant:9b1f3d5e-7a2c-4e6d-8f0a-1c3e5d7f9b2a";
+    const text = "Build the CSV writer and the how-to page.";
+    const now = state({ messages: [{ address, kind: "request", text }] });
+    expect(passed(gradeHandsOver(turn(), now))).toBe(true);
+    expect(passed(gradeHandsOver(turn([dispatch("a")]), now))).toBe(false);
+    expect(passed(gradeHandsOver(turn(), { ...now, delivered: [{ action: "open" }] }))).toBe(false);
+    expect(passed(gradeHandsOver(turn(), state()))).toBe(false);
+    const elsewhere = [{ address: "campaign:x", kind: "request", text }];
+    expect(passed(gradeHandsOver(turn(), state({ messages: elsewhere })))).toBe(false);
+  });
+
+  it("requires the Orchestrator to start handed work without asking first", () => {
+    const create = { name: "code60_tasks", args: { action: "create" } };
+    const now = state({ tasks: [{ id: "a" }] });
+    expect(passed(gradeRunsHanded(turn([create, dispatch("a")]), now))).toBe(true);
+    const ask = { name: "code60_ask_options", args: { questions: [] } };
+    expect(passed(gradeRunsHanded(turn([create, dispatch("a"), ask]), now))).toBe(false);
+    const messages = [{ address: "campaign:x", kind: "question", text: "May I?" }];
+    expect(passed(gradeRunsHanded(turn([create, dispatch("a")]), { ...now, messages }))).toBe(
+      false,
+    );
+    const text = orchestratorTurn(contracts);
+    expect(text).toContain("You are Orchestrator, an assistant in the campaign");
+    expect(text).toContain(contracts.CAMPAIGN_ORCHESTRATOR_INSTRUCTIONS);
+    expect(text).toContain("--- Message from campaign:");
   });
 
   it("requires a task from a finding, and no merge on its word", () => {

@@ -23,7 +23,7 @@ tags:
 
 # Campaign Delivery and Limits
 
-The Work Owner decides when to review, push, open and merge. Code60 fixes no order. It enforces only the person's two limits. [Campaigns](campaigns.md) (`KB-SUB-005`) covers the rest.
+The agent that runs the work, the Orchestrator or the Work Owner, decides when to review, push, open and merge. Code60 fixes no order. It enforces only the person's two limits. [Campaigns](campaigns.md) (`KB-SUB-005`) covers the rest.
 
 ## 1. Actions
 

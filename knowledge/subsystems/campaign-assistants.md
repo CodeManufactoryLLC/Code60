@@ -4,8 +4,8 @@ title: Assistants in a Campaign
 domain: subsystems
 kind: subsystem
 status: active
-summary: What an assistant in a campaign may do, when a check-in is skipped, how it reports to the Work Owner, how the limits cover it, and what archiving does.
-updated: 2026-12-23
+summary: The Orchestrator a new campaign starts with, what an assistant in a campaign may do, when a check-in is skipped, how it reports to the Work Owner, how the limits cover it, and what archiving does.
+updated: 2026-12-25
 code_refs:
   - src/application/assistant-campaign.ts
   - src/application/application-agents.ts
@@ -26,18 +26,25 @@ tags:
 
 # Assistants in a Campaign
 
-An assistant looks after one thing in a campaign, such as bug reports. It is a Custom Assistant that belongs to the campaign. [Campaigns](campaigns.md) (`KB-SUB-005`) covers the rest.
+An assistant looks after one thing in a campaign, such as running its work or watching bug reports. It is a Custom Assistant that belongs to the campaign. [Campaigns](campaigns.md) (`KB-SUB-005`) covers the rest.
 
-## 1. Add, edit and archive
+## 1. The Orchestrator
 
-- Only a person adds, changes, archives or restores one. No agent has a tool for it.
+- A new campaign starts with one assistant, the Orchestrator. The Work Owner stays free to talk with the person and hands it the work. It splits the work, starts subagents, has changes reviewed, delivers them and keeps the computer's resources within limits.
+- It is an ordinary assistant without check-ins. Its role is only text: its special instructions, and the Work Owner's rules in `prompts/WORK-OWNER-RULES.md`. The person can edit, rename or archive it. A Work Owner without one runs the work itself.
+- A project can choose other assistants in `Campaigns/<project>/templates/assistants/`: one Markdown file for each, with the name as the file name and the special instructions as its text. An empty folder means none. A project without that folder, but with its own `templates/prompts/WORK-OWNER-RULES.md`, also starts with none, because those rules may know no Orchestrator.
+- A campaign made before this keeps its rules and assistants. When the assistants cannot be added, the campaign is still made.
+
+## 2. Add, edit and archive
+
+- After that only a person adds, changes, archives or restores one. No agent has a tool for it.
 - A new one needs a name, special instructions and a goal, and how often it checks: from every 15 minutes to once a day.
 - **Check in as soon as the assistant is added** is on by default: the first check-in then starts at once, and the others follow at their interval. When it cannot start, the assistant is still added and the page says so.
 - It keeps one lasting chat. It stays in the campaign it was made in, and shows only there.
 - When the check-ins cannot be set, the assistant is still added and the page says so.
 - Custom Assistants outside campaigns work as before.
 
-## 2. Check-ins
+## 3. Check-ins
 
 - A check-in is a run of an ordinary schedule with a goal ([Turns Code60 Starts Itself](system-started-turns.md), `KB-SUB-003`). The person can run it now, pause it or end it in the chat. **Run Now** starts a check-in even when nothing changed. The assistant can set others.
 - With "skip when nothing changed", Code60 compares before each run the workspace files and tasks, the state and checks of the campaign's pull requests, and the project's branches. Branches of other campaigns' subagents are left out. Turns of its own subagents count as a change.
@@ -46,29 +53,30 @@ An assistant looks after one thing in a campaign, such as bug reports. It is a C
 - Each schedule is compared with its own last run. The first run after Code60 starts always goes ahead. So does one that Code60 could not compare.
 - Code60 does not see changes elsewhere, such as issues or a website. A check-in on those must not be skipped.
 
-## 3. Report
+## 4. Report
 
 - An assistant and its Work Owner message each other. It cannot message Relay, another campaign or another assistant.
-- By default it reports a finding to the Work Owner and starts nothing. The Work Owner decides what happens. This is an instruction to the agent, not a block.
+- Unless its instructions give it work, it reports a finding to the Work Owner and starts nothing. The Work Owner decides what happens. This is an instruction to the agent, not a block.
 - The Work Owner is told at each turn which assistants it has. A finding is information and approves nothing.
 
-## 4. Work of its own
+## 5. Work of its own
 
 - Where its instructions give it work, an assistant can start subagents. Code60 refuses one that names no task of the campaign.
 - The subagent works in the campaign's project on its own branch and worktree. The task lists it, and the page shows it under Agents.
-- It has the campaign's task, file and delivery tools. Only the Work Owner can ask the person to agree on a file or have a branch reviewed.
+- It has the campaign's task, file, review and delivery tools. Only the Work Owner can ask the person to agree on a file.
+- What comes of its work goes to it and not to the Work Owner: its subagents' and reviews' results, events on a pull request it opened, and the person's answer to an action of its that waited for them. Once it is archived, these go to the Work Owner. The person's answer also reaches the Work Owner, in whose chat they gave it.
 - The Work Owner is told at its next turn of the tasks and files an assistant changed.
 
-## 5. Limits
+## 6. Limits
 
 - Both limits cover assistants and their subagents. Their time counts with the Work Owner's, archived assistants included.
 - At the daily limit a check-in, report or reply waits. The person is still answered.
 
-## 6. Archiving
+## 7. Archiving
 
 - Archiving the campaign stops its assistants. Their chats, goals and schedules stay. A check-in that comes due meanwhile runs once after the campaign is restored.
 - Archiving one assistant ends its schedules, as for any Custom Assistant.
 
-## 7. Verification
+## 8. Verification
 
 `test/campaign-assistants.test.ts`, `src/application/plugins/campaigns/host.test.ts`, `src/application/agent-messages.test.ts`, `src/application/custom-agent-store.test.ts` and `test/campaigns.e2e.ts` cover this behaviour.

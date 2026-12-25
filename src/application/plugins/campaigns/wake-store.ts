@@ -33,23 +33,29 @@ export function wakeStore(store: PluginStore, campaign: string) {
             path,
             version,
           ),
-    add: (id: string, text: string, at: string) =>
+    /** `assistant` is the one it is for; absent for the Work Owner. */
+    add: (id: string, text: string, at: string, assistant?: string) =>
       store.run(
-        "INSERT INTO code60_campaign_updates (id, campaign_id, text, created_at) " +
-          "VALUES (?, ?, ?, ?)",
+        "INSERT INTO code60_campaign_updates (id, campaign_id, text, created_at, assistant_id) " +
+          "VALUES (?, ?, ?, ?, ?)",
         id,
         campaign,
         text,
         at,
+        assistant ?? null,
       ),
     updates: () =>
       store
         .all(
-          "SELECT id, text FROM code60_campaign_updates WHERE campaign_id = ? " +
+          "SELECT id, text, assistant_id FROM code60_campaign_updates WHERE campaign_id = ? " +
             "ORDER BY created_at, rowid",
           campaign,
         )
-        .map((row) => ({ id: String(row.id), text: String(row.text) })),
+        .map((row) => ({
+          id: String(row.id),
+          text: String(row.text),
+          ...(typeof row.assistant_id === "string" ? { assistant: row.assistant_id } : {}),
+        })),
     sent: (id: string) => store.run("DELETE FROM code60_campaign_updates WHERE id = ?", id),
   };
 }
