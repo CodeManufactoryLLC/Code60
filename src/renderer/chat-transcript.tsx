@@ -12,6 +12,7 @@ import { PendingApprovals } from "./pending-approvals.js";
 import { keptScrollTop, nearTop } from "./relay-scrollback.js";
 import { SavedMessage } from "./saved-message.js";
 import { DeliveredTextContext } from "./sent-message.js";
+import { createRowSettler, resizeObserve } from "./settled-rows.js";
 import { useStickToBottom } from "./stick-to-bottom.js";
 import type { Block } from "./transcript.js";
 
@@ -33,6 +34,27 @@ const conversation = new Set<TimelineItem["kind"]>([
   "revision",
   "saved",
 ]);
+
+/**
+ * Whether a row's content no longer changes, so it may be skipped while off-screen. The newest
+ * conversation row may still be streaming, and current state (status, approvals, notices) and
+ * rows that load or change later (images, revisions) are never skipped.
+ */
+export function finishedRow(item: TimelineItem, newest: boolean): boolean {
+  if (newest) return false;
+  switch (item.kind) {
+    case "prompt":
+      return !item.pending;
+    case "steps":
+      return !item.live;
+    case "reply":
+    case "note":
+    case "saved":
+      return true;
+    default:
+      return false;
+  }
+}
 
 export interface ChatTranscriptProps {
   /** Scopes the remembered reading position and open disclosures. */
@@ -107,6 +129,16 @@ export function ChatTranscript({
   copied.current = onCopied;
   const notifyCopied = useCallback(() => copied.current?.(), []);
   const list = useRef<HTMLDivElement | null>(null);
+  // Off-screen finished rows skip layout and paint, so a streamed chunk costs the same in a long
+  // conversation; see settled-rows.ts for why nothing moves.
+  const [settler] = useState(() =>
+    typeof ResizeObserver === "function" ? createRowSettler(resizeObserve) : undefined,
+  );
+  useLayoutEffect(() => {
+    settler?.list(list.current);
+    return () => settler?.disconnect();
+  }, [settler]);
+  useLayoutEffect(() => settler?.update());
   // Hidden conversations stay mounted for their drafts; their rows render on the first active frame.
   const [visited, setVisited] = useState(active);
   if (active && !visited) setVisited(true);
@@ -200,6 +232,8 @@ export function ChatTranscript({
       return next;
     });
   };
+  // Rows from the newest conversation row on may still change.
+  const newest = items.findLastIndex((item) => conversation.has(item.kind));
   const matched = (index: number | undefined) =>
     target !== undefined && index === target.eventIndex;
   const row = (item: TimelineItem): ReactNode => {
@@ -357,15 +391,17 @@ export function ChatTranscript({
             )}
             {!items.some((item) => conversation.has(item.kind)) && empty}
             {shown &&
-              items.map((item) => {
+              items.map((item, position) => {
                 const content = row(item);
                 return content ? (
                   <div
                     className="chat-row"
                     key={item.id}
+                    ref={settler?.row}
                     data-kind={item.kind}
                     data-row={item.id}
                     data-pending={(item.kind === "prompt" && item.pending) || undefined}
+                    data-finished={finishedRow(item, position >= newest) || undefined}
                   >
                     {content}
                   </div>
