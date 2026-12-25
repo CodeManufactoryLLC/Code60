@@ -218,35 +218,40 @@ export function UsagePage({
     [range, providerFilter, surfaceFilter, confidenceFilter],
   );
 
-  const loadData = useCallback(async () => {
-    if (!api.usageReport || !api.usageTurns) {
-      setError("Usage monitoring is unavailable in this backend.");
-      return;
-    }
-    const seq = ++requestSeq.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const [nextReport, nextTurns] = await Promise.all([
-        api.usageReport(queryBase),
-        api.usageTurns({
-          ...queryBase,
-          ...(turnScope ? { sessionId: turnScope.id } : {}),
-          limit: TURN_PAGE_SIZE,
-          offset: turnOffset,
-        }),
-      ]);
-      if (seq !== requestSeq.current) return;
-      setReport(nextReport);
-      setTurnPage(nextTurns);
-      setLastCheckedAt(Date.now());
-    } catch (cause) {
-      if (seq !== requestSeq.current) return;
-      setError(errorMessage(cause, "Could not load usage report."));
-    } finally {
-      if (seq === requestSeq.current) setLoading(false);
-    }
-  }, [api, queryBase, turnScope, turnOffset]);
+  // A background read (a turn changed the usage) keeps the controls still: only a read the
+  // person asked for, or a new filter, shows as busy.
+  const loadData = useCallback(
+    async (background = false) => {
+      if (!api.usageReport || !api.usageTurns) {
+        setError("Usage monitoring is unavailable in this backend.");
+        return;
+      }
+      const seq = ++requestSeq.current;
+      if (!background) setLoading(true);
+      setError(null);
+      try {
+        const [nextReport, nextTurns] = await Promise.all([
+          api.usageReport(queryBase),
+          api.usageTurns({
+            ...queryBase,
+            ...(turnScope ? { sessionId: turnScope.id } : {}),
+            limit: TURN_PAGE_SIZE,
+            offset: turnOffset,
+          }),
+        ]);
+        if (seq !== requestSeq.current) return;
+        setReport(nextReport);
+        setTurnPage(nextTurns);
+        setLastCheckedAt(Date.now());
+      } catch (cause) {
+        if (seq !== requestSeq.current) return;
+        setError(errorMessage(cause, "Could not load usage report."));
+      } finally {
+        if (seq === requestSeq.current) setLoading(false);
+      }
+    },
+    [api, queryBase, turnScope, turnOffset],
+  );
 
   useEffect(() => {
     if (!active) return;
@@ -256,7 +261,7 @@ export function UsagePage({
   useEffect(() => {
     if (!active || !visible || !api.onUsageChanged) return;
     return api.onUsageChanged(() => {
-      void loadData();
+      void loadData(true);
     });
   }, [active, visible, api, loadData]);
 
