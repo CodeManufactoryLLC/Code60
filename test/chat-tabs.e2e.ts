@@ -257,3 +257,131 @@ test("browser: chats open as tabs and each chat switches its own views", async (
     await fixture.close();
   }
 });
+
+test("browser: chat history rows hold still through hover, selection and scrolling", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const repo = join(fixture.directory, "alpha");
+    await mkdir(repo, { recursive: true });
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    await writeFile(join(repo, "one.txt"), "one text\n");
+    execFileSync("git", ["add", "."], { cwd: repo });
+    commitFixture(repo);
+    const { page } = await fixture.open();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "alpha");
+    const sessions = 9;
+    for (let index = 0; index < sessions; index += 1) await newProjectSession(page, "alpha");
+    const chats = page.locator(
+      'cds-aichat-history-panel-menu[data-history-group="alpha"] cds-aichat-history-panel-item',
+    );
+    await expect(chats).toHaveCount(sessions + 1);
+
+    // Rows, the panel and the menus inside them never fade (UX-2.1.5), here or in the chat.
+    const durations = await page.evaluate(() => {
+      const found: string[] = [];
+      // Each element, and everything inside its shadow root, recursively.
+      const check = (element: Element) => {
+        const { transitionDuration } = getComputedStyle(element);
+        if (transitionDuration.split(",").some((value) => Number.parseFloat(value) > 0)) {
+          found.push(`${element.tagName.toLowerCase()}.${element.getAttribute("class") ?? ""}`);
+        }
+        if (element.shadowRoot)
+          for (const inner of element.shadowRoot.querySelectorAll("*")) check(inner);
+      };
+      for (const surface of document.querySelectorAll(
+        ".chat-history-rail, .chat-conversations, .chat-surface",
+      )) {
+        for (const element of [surface, ...surface.querySelectorAll("*")]) check(element);
+      }
+      return found;
+    });
+    expect(durations).toEqual([]);
+
+    // A label long enough to truncate shows any change in the width it is given.
+    const label = (index: number) =>
+      chats.nth(index).evaluate((element) => {
+        const name = element.shadowRoot?.querySelector('[part="name"]');
+        if (!name) throw new Error("history row has no name part");
+        const box = name.getBoundingClientRect();
+        return {
+          x: box.x,
+          width: box.width,
+          right: box.right,
+          weight: getComputedStyle(name).fontWeight,
+        };
+      });
+    const longName = "A chat whose title runs well past the width of the history rail, twice over";
+    const row = chats.nth(1);
+    await row.hover();
+    await row.locator("cds-overflow-menu").click();
+    await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+    const input = row.locator("cds-aichat-history-panel-item-input input");
+    await input.fill(longName);
+    await input.press("Enter");
+    await expect(row).toHaveAttribute("name", longName);
+    await page.mouse.move(1400, 880);
+    const resting = await label(1);
+    expect(resting.weight).toBe("400");
+    await row.hover();
+    expect(await label(1)).toEqual(resting);
+    await row.click();
+    await expect(row).toHaveAttribute("selected", "");
+    // The current row keeps its weight, so its label does not widen or truncate elsewhere.
+    expect(await label(1)).toEqual(resting);
+    await page.mouse.move(1400, 880);
+    expect(await label(1)).toEqual(resting);
+
+    // While any chat action is pending a row's actions drop out and React puts a placeholder in
+    // their slot. It is the overflow menu's size, so the label keeps its width either way.
+    const menuWidth = await row.evaluate(
+      (element) =>
+        element.shadowRoot?.querySelector("cds-overflow-menu")?.getBoundingClientRect().width,
+    );
+    expect(menuWidth).toBeGreaterThan(0);
+    expect(resting.right).toBeLessThan(
+      await row.evaluate((element) => element.getBoundingClientRect().right - 16),
+    );
+    await row.evaluate(async (element) => {
+      const placeholder = document.createElement("span");
+      placeholder.slot = "actions";
+      placeholder.className = "chat-history-actions-placeholder";
+      element.append(placeholder);
+      await new Promise(requestAnimationFrame);
+    });
+    expect(await label(1)).toEqual(resting);
+    await row.evaluate((element) => element.querySelector('[slot="actions"]')?.remove());
+
+    // The history reserves its scrollbar's space, so rows keep their width once the list scrolls.
+    const content = page.locator(".chat-history-rail cds-aichat-history-content");
+    await expect(content).toHaveCSS("scrollbar-gutter", "stable");
+    const rowWidth = () =>
+      chats.first().evaluate((element) => element.getBoundingClientRect().width);
+    const roomy = await rowWidth();
+    await page.setViewportSize({ width: 1440, height: 420 });
+    await expect
+      .poll(() => content.evaluate((element) => element.scrollHeight > element.clientHeight))
+      .toBe(true);
+    expect(await rowWidth()).toBe(roomy);
+
+    // Light and dark previews: a selected row, a hovered row, and the list scrolled.
+    const rail = page.locator(".chat-history-rail");
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      await chats.nth(3).hover();
+      await rail.screenshot({ path: test.info().outputPath(`gh1083-history-${colorScheme}.png`) });
+      await page.setViewportSize({ width: 1440, height: 420 });
+      await content.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+      await chats.last().hover();
+      await rail.screenshot({ path: test.info().outputPath(`gh1083-scrolled-${colorScheme}.png`) });
+    }
+  } finally {
+    await fixture.close();
+  }
+});

@@ -782,3 +782,22 @@
   margin: 0;
   gap: 0;
 }
+
+/*
+ * Chat content never animates (UX-2.1.5): the conversation card, every chat surface, a campaign's
+ * brief and the chat history change at once. Upstream Carbon gives buttons, tags, accordions,
+ * tree toggles and option cards short transitions (and accordions an @starting-style entry);
+ * !important in this earlier layer overrides them. Loading spinners and working diamonds run on
+ * animations, which stay; they are left out here too so nothing they draw is held still.
+ * The history's Carbon web components get the same rule inside their shadow roots
+ * (carbon/history-shadow-styles.ts).
+ */
+:is(.chat-conversations, .chat-surface, .campaign-brief, .chat-history-rail),
+:is(.chat-conversations, .chat-surface, .campaign-brief, .chat-history-rail)
+  :not(.chat-loading, .chat-loading *, [data-working], [data-working] *),
+:is(.chat-conversations, .chat-surface, .campaign-brief, .chat-history-rail)
+  :not(.chat-loading, .chat-loading *, [data-working], [data-working] *)::before,
+:is(.chat-conversations, .chat-surface, .campaign-brief, .chat-history-rail)
+  :not(.chat-loading, .chat-loading *, [data-working], [data-working] *)::after {
+  transition: none !important;
+}

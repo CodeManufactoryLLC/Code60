@@ -663,6 +663,9 @@ $activity-bar-width: 3rem;
       &::part(name) {
         position: relative;
         padding-inline-start: 2.25rem;
+        // Carbon bolds the current row's label (400 to 600), which widens it and moves where it
+        // truncates. The fill and the leading bar already mark the current row.
+        font-weight: var(--cds-body-compact-01-font-weight, 400);
       }
       &:is([data-agent], [data-handle-icon])::part(name)::before {
         content: '';
@@ -699,6 +702,15 @@ $activity-bar-width: 3rem;
         }
       }
       &::part(date) { padding-inline-start: 2.25rem; }
+      // A row with no actions fills Carbon's actions slot with this placeholder, the size of the
+      // overflow menu it replaces, so a label keeps its width while actions come and go (they
+      // drop out while any chat action is pending).
+      > .chat-history-actions-placeholder {
+        display: block;
+        flex: none;
+        inline-size: 2rem;
+        block-size: 2rem;
+      }
       // Same per-provider contrast treatment as `.agent-logo-*` in settings.css.
       &[data-agent='droid'] { --icon-base-filter: invert(1); }
     }
@@ -1623,7 +1635,19 @@ $activity-bar-width: 3rem;
   }
   // Carbon's own vertical scroll areas reserve their scrollbar's space too, so content keeps its
   // width when it grows tall enough to scroll (test/scroll-gutter.test.ts checks the app's own rules).
-  .carbon-app :is(.cds--modal-content, .cds--dialog-content, .cds--data-table--sticky-header, .cds--header-panel--expanded, .cds--tile-content__below-the-fold) {
+  .carbon-app :is(
+      .cds--modal-content,
+      .cds--modal-header,
+      .cds--dialog-content,
+      .cds--data-table--sticky-header,
+      .cds--header-panel--expanded,
+      .cds--tile-content__below-the-fold,
+      .cds--menu,
+      .cds--dropdown-list,
+      .cds--snippet--multi .cds--snippet-container,
+      .cds--tabs--vertical .cds--tab--list,
+      .cds--tabs--vertical ~ .cds--tab-content
+    ) {
     scrollbar-gutter: stable;
   }
   // The left sidebar is the chat history, beside every page (`app-sidebar.tsx`). It stays open
@@ -2277,11 +2301,38 @@ $activity-bar-width: 3rem;
     .cds--accordion__heading:is(:focus, :focus-visible, :active),
     .cds--table-expand__button:is(:focus, :focus-visible, :active),
     .cds--slider__thumb:is(:focus, :focus-visible, :active),
-    .cds--tag__close-icon:is(:focus, :focus-visible, :active) {
+    .cds--tag__close-icon:is(:focus, :focus-visible, :active),
+    // These draw focus with a ring Carbon does not take from --cds-focus (a danger menu item's
+    // 3px inset in the background color), or with an outline on an element the lists above miss.
+    .cds--menu:focus,
+    .cds--menu-item:is(:focus, :focus-visible),
+    .cds--menu-item--danger:is(:focus, :focus-visible),
+    .cds--tile:is(:focus, :focus-visible, :active),
+    .cds--tabs__nav-item:is(:focus, :focus-visible, :active),
+    .cds--dropdown-link:is(:focus, :focus-visible),
+    .cds--dropdown--focused,
+    .cds--modal-container:is(:focus, :focus-visible),
+    .cds--modal-content:is(:focus, :focus-visible),
+    .cds--tab-content:is(:focus, :focus-visible) {
       outline: none;
       outline-width: 0;
       outline-color: transparent;
       box-shadow: none;
+    }
+
+    // A focused number input outlines its stepper buttons with a 2px focus border and a 4px
+    // inset; keep their resting border so the field keeps its size and shows no ring.
+    .cds--number
+      input:is([type='number'], [type='text']):focus
+      ~ .cds--number__controls
+      .cds--number__control-btn,
+    .cds--number
+      input:is([type='number'], [type='text']):focus
+      ~ .cds--number__controls
+      .cds--number__control-btn:last-of-type:hover {
+      border-color: transparent;
+      box-shadow: none;
+      outline: none;
     }
 
     .cds--btn:is(
