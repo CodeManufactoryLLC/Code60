@@ -173,6 +173,7 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
   title,
   description,
   emptyMessage,
+  loading = false,
   scope,
   onRetainedQuery,
   selectable = true,
@@ -205,6 +206,11 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
   title?: string;
   description?: string;
   emptyMessage?: string;
+  /**
+   * The rows are being read. With no rows yet the body stays blank rather than saying the table
+   * is empty; rows already shown stay while a new read is under way.
+   */
+  loading?: boolean;
   scope?: ReactNode;
   onRetainedQuery?(query: RetainedTableQuery): void;
   selectable?: boolean;
@@ -526,6 +532,7 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
       )}
       <div
         hidden={showEmptyMessage}
+        aria-busy={loading || undefined}
         ref={container}
         className="carbon-table-scroll"
         style={
@@ -674,9 +681,11 @@ function TableContent<Row extends { id: string }, Key extends keyof Row & string
             {!visible.length && (
               <TableRow>
                 <TableCell colSpan={columns.length + Number(selectable) + Number(!!onActions)}>
-                  {query || Object.keys(filters).length || activeFilter
-                    ? "No rows match these filters."
-                    : "No rows yet."}
+                  {loading
+                    ? null
+                    : query || Object.keys(filters).length || activeFilter
+                      ? "No rows match these filters."
+                      : "No rows yet."}
                 </TableCell>
               </TableRow>
             )}

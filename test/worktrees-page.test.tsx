@@ -63,6 +63,12 @@ describe("Worktrees page", () => {
     expect([page.has(PageTitle), page.has(DataTable)]).toEqual([true, false]);
   });
 
+  it("asks for nothing before the app's state arrives", () => {
+    const page = render({ waiting: true });
+    expect(page.notes).toEqual([]);
+    expect(page.has(DataTable)).toBe(false);
+  });
+
   it("names projects still being read and those that are not Git repositories", () => {
     const page = render({ loaded: 3, pending: ["beta"], plain: ["gamma"], rows: [row] });
     expect(page.notes).toEqual([

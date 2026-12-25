@@ -33,6 +33,8 @@ export class LogViewer {
   private invalidated = false;
   /** A page request was cut off by leaving Logs, so the shown page may not match the cursors. */
   private interrupted = false;
+  /** The shown page was read for an earlier filter or project; it stays until a new one arrives. */
+  private stale = false;
   private context = "";
   constructor(private readonly api: Pick<ApplicationClient, "queryLogs">) {}
   snapshot = () => this.state;
@@ -53,7 +55,9 @@ export class LogViewer {
     if (
       active &&
       !this.state.pending &&
-      (!this.state.page || (!this.state.paused && this.state.newRecords && this.canFollow()))
+      (!this.state.page ||
+        this.stale ||
+        (!this.state.paused && this.state.newRecords && this.canFollow()))
     )
       void this.refresh();
     if (!active) {
@@ -72,7 +76,8 @@ export class LogViewer {
     this.context = context;
     this.generation++;
     this.cursors = [undefined];
-    this.update({ page: undefined, pending: false, pageNumber: 1, hasPrevious: false });
+    this.stale = true;
+    this.update({ pending: false, pageNumber: 1, hasPrevious: false });
   }
   select(record: LogRecord | undefined): void {
     this.update({ selected: record });
@@ -83,8 +88,8 @@ export class LogViewer {
     this.query = next;
     this.cursors = [undefined];
     this.generation++;
+    this.stale = true;
     this.update({
-      page: undefined,
       pending: false,
       pageNumber: 1,
       hasPrevious: false,
@@ -140,6 +145,7 @@ export class LogViewer {
         ...(this.cursors.at(-1) ? { cursor: this.cursors.at(-1) as string } : {}),
       });
       if (generation !== this.generation) return;
+      this.stale = false;
       this.update({
         page,
         pending: false,

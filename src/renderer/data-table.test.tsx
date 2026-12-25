@@ -147,3 +147,30 @@ it("activates a row only for Enter on the row itself, not on a control inside it
   expect(activatesRow({ key: "Enter", onRow: false, fromControl: false })).toBe(false);
   expect(activatesRow({ key: "Enter", onRow: true, fromControl: true })).toBe(false);
 });
+
+const emptyTable = (loading?: boolean) =>
+  renderToStaticMarkup(
+    <DataTable
+      tableId="logs"
+      rows={[] as { id: string; label: string }[]}
+      columns={[{ key: "label", title: "Label", width: 180 }]}
+      initialSort="label"
+      display={(row, key) => row[key]}
+      selected={undefined}
+      onSelect={() => {}}
+      {...(loading === undefined ? {} : { loading })}
+      lines={{ horizontal: true, vertical: false, heading: true }}
+      density="medium"
+      fit
+      textStyles={defaultTextStyles}
+    />,
+  );
+it("says a table is empty only once its rows have been read", () => {
+  const reading = emptyTable(true);
+  expect(reading).not.toContain("No rows yet.");
+  expect(reading).toContain('aria-busy="true"');
+  const read = emptyTable(false);
+  expect(read).toContain("No rows yet.");
+  expect(read).not.toContain("aria-busy");
+  expect(emptyTable()).toContain("No rows yet.");
+});

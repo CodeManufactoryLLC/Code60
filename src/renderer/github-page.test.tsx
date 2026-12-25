@@ -797,3 +797,24 @@ it("tells the user what GitHub receives before they connect, and how to disconne
   // Once connected, the page has Disconnect under Actions instead.
   expect(shown()).not.toContain("sharing-notice");
 });
+
+it("keeps the shown lists while another picked repository is read", () => {
+  const html = shown({ repositories: several, selected: "acme/api", refreshing: true }, null, true);
+  expect(html).toContain("Reading repository…");
+  expect(html).toContain("Open pull requests");
+  expect(html).not.toContain("No open pull requests");
+  // Its rows belong to the repository being replaced, so they take no changes meanwhile.
+  const menu = (markup: string) =>
+    markup.match(/<button[^>]*aria-label="Actions for #7"[^>]*>/)?.[0];
+  expect(menu(html)).toMatch(/disabled/);
+  expect(menu(shown({ repositories: several }, null, true))).not.toMatch(/disabled/);
+});
+
+it("takes no changes on kept rows while a read moves the selection to none", () => {
+  const menu = (markup: string) =>
+    markup.match(/<button[^>]*aria-label="Actions for #7"[^>]*>/)?.[0];
+  // The selection moved to none and the read is still running: the rows are about to go.
+  expect(menu(shown({ selected: null, refreshing: true }, null, true))).toMatch(/disabled/);
+  // With no listing at all (an older backend) the rows on show stay usable once read.
+  expect(menu(shown({ repositories: null, selected: null }, null, true))).not.toMatch(/disabled/);
+});
