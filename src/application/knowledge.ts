@@ -30,6 +30,8 @@ export type KnowledgeCaller =
       databaseEpoch: number;
       chatId: string;
       generation: number;
+      /** The chat is a campaign's Work Owner, so it is offered the campaign's tools. */
+      workOwner?: true;
     };
 export interface Customization {
   id: string;
@@ -370,9 +372,13 @@ export class DesktopKnowledge {
     }
     const references = capabilityReferences(cap.id);
     const callable = new Set(
-      mcpToolsForRole(caller.kind === "relay" ? (caller.assistant ?? "relay") : caller.kind).map(
-        (tool) => tool.name,
-      ),
+      mcpToolsForRole(
+        caller.kind === "relay"
+          ? (caller.assistant ?? "relay")
+          : caller.workOwner
+            ? "work-owner"
+            : "project",
+      ).map((tool) => tool.name),
     );
     return {
       ...cap,

@@ -729,6 +729,17 @@ it("describes campaigns by Git readiness and never offers specs, plans or workfl
   expect(campaigns).toMatchObject({ availability: { status: "available" } });
   expect(campaigns?.tools).toContain("code60_list_campaigns");
   expect(campaigns?.tools).not.toContain("code60_deliver");
+  // A project chat is offered a campaign's tools only as that campaign's Work Owner (#1121).
+  const tools = async (caller: KnowledgeCaller) =>
+    (
+      result(
+        await setup().knowledge.call("code60_get_capabilities", { query: "Campaigns" }, caller),
+      ).entries as { id: string; tools: string[] }[]
+    ).find(({ id }) => id === "campaigns")?.tools;
+  expect(await tools(project)).not.toContain("code60_tasks");
+  expect(await tools({ ...project, workOwner: true })).toEqual(
+    expect.arrayContaining(["code60_tasks", "code60_deliver", "code60_review"]),
+  );
   expect(await entries("Campaigns", false)).toContainEqual(
     expect.objectContaining({
       id: "campaigns",

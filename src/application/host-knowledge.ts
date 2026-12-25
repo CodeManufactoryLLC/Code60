@@ -141,6 +141,7 @@ export class HostKnowledge {
       databaseEpoch: owner.epoch,
       chatId: session.run.id,
       generation: session.chatGeneration,
+      ...(session.campaign ? { workOwner: true as const } : {}),
     };
   }
 
