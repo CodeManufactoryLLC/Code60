@@ -358,97 +358,119 @@ describe("MCP servers when a save started in the old scope finishes after the sw
     rows: labels.map((label) => row(target, label)),
   });
 
-  it.each([
+  const outcomes = [
     ["succeeds", () => ({ status: "saved", transactionId: "t", revisions: {} })],
     ["fails with a conflict", () => Promise.reject(new Error("revision conflict"))],
     ["fails with another error", () => Promise.reject(new Error("disk full"))],
-  ])("leaves the new scope's page unchanged when the save %s", async (_name, outcome) => {
-    const projectRead = deferredReads(readOf(project, "Project docs", "Other"));
-    const finishSave: (() => void)[] = [];
-    const mcpSave = vi.fn(
-      () =>
-        new Promise((resolve, reject) => {
-          finishSave.push(() => {
-            try {
-              resolve(outcome());
-            } catch (cause) {
-              reject(cause);
-            }
-          });
-        }),
-    );
-    const api = {
-      mcpTargets: async () => ({
-        targets: [
-          { address: user, label: "User" },
-          { address: project, label: "alpha" },
-        ],
-        templates: [],
-        unavailableProjects: 0,
-      }),
-      mcpRead: vi.fn(async (address: { scope: string }) =>
-        address.scope === "user" ? readOf(user, "User docs") : projectRead.read(),
-      ),
-      mcpSave,
-      onMcpChanged: () => () => {},
-    } as unknown as Parameters<typeof McpServersPage>[0]["api"];
-    vi.stubGlobal("document", {
-      visibilityState: "visible",
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    });
-    try {
-      let scope = "user";
-      const render = mount(() =>
-        McpServersPage({
-          api,
-          active: true,
-          contextKey: "db",
-          configuration: { scope, select: () => {}, reload: () => {} },
-          ...({} as Pick<TableOptions, "lines" | "density" | "fit" | "textStyles">),
-        }),
+  ] as const;
+  // Either the scope moves to the project, or the database behind the page changes while the
+  // scope stays "user".
+  const switches = ["scope", "context"] as const;
+  it.each(
+    switches.flatMap((change) =>
+      outcomes.map(([name, outcome]) => [change, name, outcome] as const),
+    ),
+  )(
+    "leaves the page unchanged after a %s switch when the save %s",
+    async (change, _name, outcome) => {
+      const nextRead = deferredReads(
+        readOf(change === "scope" ? project : user, "Project docs", "Other"),
       );
-      const table = () =>
-        find(render(), DataTable) as
-          | ReactElement<Props & { selected?: string; onSelect(id: string): void }>
-          | undefined;
-      render();
-      await vi.waitFor(() => expect(table()?.props.rows).toHaveLength(1));
-      // Add a server in User scope and save it; the save stays in flight.
-      const add = table()?.props as { pagePrimaryAction?: { run(): void } } | undefined;
-      add?.pagePrimaryAction?.run();
-      const onSave = findWhere(render(), (props) => typeof props.onSave === "function")?.props
-        .onSave as ((document: unknown) => void) | undefined;
-      onSave?.({ version: 1, servers: { added: { command: "x" } } });
-      await vi.waitFor(() => expect(mcpSave).toHaveBeenCalledOnce());
-      // Switch to the project, let its rows arrive and pick a row there.
-      scope = project.targetId;
-      render();
-      await vi.waitFor(() => expect(projectRead.pending).toHaveLength(1));
-      projectRead.pending[0]?.();
-      await vi.waitFor(() => expect(table()?.props.rows).toHaveLength(2));
-      table()?.props.onSelect("Other");
-      expect(table()?.props.selected).toBe("Other");
-      // Now the User save finishes.
-      finishSave[0]?.();
-      await vi.waitFor(() =>
-        expect(findWhere(render(), (props) => props.busy === true)).toBe(undefined),
+      const finishSave: (() => void)[] = [];
+      const mcpSave = vi.fn(
+        () =>
+          new Promise((resolve, reject) => {
+            finishSave.push(() => {
+              try {
+                resolve(outcome());
+              } catch (cause) {
+                reject(cause);
+              }
+            });
+          }),
       );
-      for (let pass = 0; pass < 10; pass++) {
+      // The first User read is the page before the switch; every later read is the new page's.
+      const mcpRead = vi.fn(async (address: { scope: string }) =>
+        address.scope === "user" && mcpRead.mock.calls.length === 1
+          ? readOf(user, "User docs")
+          : nextRead.read(),
+      );
+      const api = {
+        mcpTargets: async () => ({
+          targets: [
+            { address: user, label: "User" },
+            { address: project, label: "alpha" },
+          ],
+          templates: [],
+          unavailableProjects: 0,
+        }),
+        mcpRead,
+        mcpSave,
+        onMcpChanged: () => () => {},
+      } as unknown as Parameters<typeof McpServersPage>[0]["api"];
+      vi.stubGlobal("document", {
+        visibilityState: "visible",
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      });
+      try {
+        let scope = "user";
+        let contextKey = "db";
+        const render = mount(() =>
+          McpServersPage({
+            api,
+            active: true,
+            contextKey,
+            configuration: { scope, select: () => {}, reload: () => {} },
+            ...({} as Pick<TableOptions, "lines" | "density" | "fit" | "textStyles">),
+          }),
+        );
+        const table = () =>
+          find(render(), DataTable) as
+            | ReactElement<Props & { selected?: string; onSelect(id: string): void }>
+            | undefined;
         render();
-        await Promise.resolve();
+        await vi.waitFor(() => expect(table()?.props.rows).toHaveLength(1));
+        // Add a server in User scope and save it; the save stays in flight.
+        const add = (table()?.props as { pagePrimaryAction?: { run(): void } } | undefined)
+          ?.pagePrimaryAction;
+        if (!add) throw new Error("The Add server action is missing.");
+        add.run();
+        const onSave = findWhere(render(), (props) => typeof props.onSave === "function")?.props
+          .onSave as ((document: unknown) => void) | undefined;
+        if (!onSave) throw new Error("The server editor is not open.");
+        onSave({ version: 1, servers: { added: { command: "x" } } });
+        await vi.waitFor(() => expect(mcpSave).toHaveBeenCalledOnce());
+        // Switch, let the new rows arrive and pick a row there.
+        if (change === "scope") scope = project.targetId;
+        else contextKey = "other-db";
+        render();
+        await vi.waitFor(() => expect(nextRead.pending).toHaveLength(1));
+        nextRead.pending[0]?.();
+        await vi.waitFor(() => expect(table()?.props.rows).toHaveLength(2));
+        table()?.props.onSelect("Other");
+        expect(table()?.props.selected).toBe("Other");
+        // Now the save started before the switch finishes.
+        finishSave[0]?.();
+        await vi.waitFor(() =>
+          expect(findWhere(render(), (props) => props.busy === true)).toBe(undefined),
+        );
+        for (let pass = 0; pass < 10; pass++) {
+          render();
+          await Promise.resolve();
+        }
+        expect(table()?.props.rows).toEqual([
+          expect.objectContaining({ label: "Project docs" }),
+          expect.objectContaining({ label: "Other" }),
+        ]);
+        expect(table()?.props.selected).toBe("Other");
+        expect(findWhere(render(), (props) => typeof props.message === "string")).toBeUndefined();
+        expect(api.mcpRead).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.unstubAllGlobals();
       }
-      expect(table()?.props.rows).toEqual([
-        expect.objectContaining({ label: "Project docs" }),
-        expect.objectContaining({ label: "Other" }),
-      ]);
-      expect(table()?.props.selected).toBe("Other");
-      expect(findWhere(render(), (props) => typeof props.message === "string")).toBeUndefined();
-      expect(api.mcpRead).toHaveBeenCalledTimes(2);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
+    },
+  );
 });
 
 describe("Logs on first open", () => {

@@ -208,9 +208,13 @@ export function McpServersPage({
     Boolean(read.pendingRecovery.length);
   async function save(value: Editor, document: NonNullable<McpManagementRead["document"]>) {
     if (pending.current) return;
-    // The page outlives a scope change, so once the scope moves on, a save started here must not
-    // touch the new scope's selection, editor, rows or error.
+    // The page outlives a scope or database change, so once either moves on, a save started here
+    // must not touch the new page's selection, editor, rows or error. Switching away and back to
+    // the same scope and database before the save finishes applies its result: that is intended,
+    // since the page then shows the configuration the save was for.
     const started = scope;
+    const context = contextKey;
+    const moved = () => started !== currentScope.current || context !== ownerContext.current;
     pending.current = true;
     setBusy(true);
     setError("");
@@ -221,7 +225,7 @@ export function McpServersPage({
     };
     try {
       const result = await api.mcpSave({ ...payload, requestId: requestId(payload) });
-      if (started !== currentScope.current) return;
+      if (moved()) return;
       if (result.status === "recovery-required") {
         setError("Configuration recovery is required.");
       } else {
@@ -236,7 +240,7 @@ export function McpServersPage({
       }
       await refresh();
     } catch (cause) {
-      if (started !== currentScope.current) return;
+      if (moved()) return;
       if (cause instanceof Error && cause.message.includes("conflict")) setRead(undefined);
       setError(message(cause));
     } finally {
