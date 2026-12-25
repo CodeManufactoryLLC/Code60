@@ -181,7 +181,7 @@ export async function openProject(page: Page, directory: string, name: string) {
   if (loadedProjects(snapshot).length > 0) {
     const newChat = page.getByRole("dialog", { name: "New chat", exact: true });
     await expect(newChat).toBeVisible();
-    await newChat.getByRole("button", { name: "Open Project Folder", exact: true }).click();
+    await newChat.getByRole("button", { name: "Add Project", exact: true }).click();
   }
   const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
   await expect(chooser).toBeVisible();

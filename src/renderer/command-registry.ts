@@ -134,7 +134,7 @@ const project: CommandDefinition[] = [
   },
   {
     command: "project.open",
-    title: "Open project",
+    title: "Add project",
     group: "Project",
     scope: "global",
     keys: ["Mod+O"],

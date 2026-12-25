@@ -33,7 +33,7 @@ test("browser: Projects shows one project at a time in tabs and opens its chats"
     let projects = await openProjects();
     // Without a project the page offers to open one, and has no tabs.
     await expect(projects.getByText("No projects yet", { exact: true })).toBeVisible();
-    await expect(projects.getByRole("button", { name: "Open Project", exact: true })).toBeVisible();
+    await expect(projects.getByRole("button", { name: "Add Project", exact: true })).toBeVisible();
     await expect(projects.getByRole("tab")).toHaveCount(0);
 
     await openProject(page, fixture.directory, "page-one");

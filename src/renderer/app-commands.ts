@@ -106,7 +106,7 @@ export function appCommands({
     },
     {
       id: "project.open",
-      label: "Open project",
+      label: "Add project",
       group: "Project",
       icon: "document",
       disabled: projectReason !== undefined,

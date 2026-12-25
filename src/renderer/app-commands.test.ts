@@ -76,7 +76,7 @@ describe("appCommands project and database commands", () => {
   it("opens the folder tree directly, even while runs are active", () => {
     const { find, connection } = makeContext({ active: true, knownProjects: [] });
     const open = find("project.open");
-    expect(open).toMatchObject({ label: "Open project", disabled: false });
+    expect(open).toMatchObject({ label: "Add project", disabled: false });
     expect(open?.reason).toBeUndefined();
     open?.run();
     expect(connection.openProjectFolder).toHaveBeenCalledOnce();

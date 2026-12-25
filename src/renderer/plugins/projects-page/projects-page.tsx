@@ -56,7 +56,7 @@ export function ProjectsPage({
         <section className="welcome">
           <p>No projects yet</p>
           <Button variant="primary" onClick={onOpenProject}>
-            Open Project
+            Add Project
           </Button>
         </section>
       </main>
