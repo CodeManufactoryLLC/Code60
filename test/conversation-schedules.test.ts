@@ -6,7 +6,7 @@ import {
   type ChatMail,
   ConversationCoordinator,
 } from "../src/application/conversation-coordinator.js";
-import { ScheduleHub } from "../src/application/conversation-schedules.js";
+import { ScheduleHub, scheduleRunIds } from "../src/application/conversation-schedules.js";
 import {
   GOALS_FILE_FORMAT,
   goalDraft,
@@ -591,6 +591,75 @@ describe.skipIf(!sqliteAvailable())("a waiting run posted before a restart (#111
     await chat.turnEnds();
     expect(t.rows("delivered")).toBe(0);
     await resumesOnce(t, next, chat);
+  });
+
+  it("drops it at delivery when it was paused while the mailbox could not be reached", async () => {
+    const t = await postedBeforeRestart();
+    // The mailbox had not started when the person paused it, so nothing settled the message.
+    const next = await launch(t.mailStore, t.saved, false);
+    await next.hub.setEnabled(t.id, false);
+    expect(t.rows("waiting")).toBe(1);
+    // The project opens: right before delivery the scheduler says the run no longer waits.
+    const chat = openChat(next.hub, t.mailStore);
+    await settle();
+    await chat.turnEnds();
+    expect(t.rows("waiting")).toBe(0);
+    expect(t.rows("settled")).toBe(1);
+    expect(t.rows("delivered")).toBe(0);
+    await resumesOnce(t, next, chat);
+  });
+
+  it("drops it at delivery when it was ended while the mailbox could not be reached", async () => {
+    const t = await postedBeforeRestart();
+    const next = await launch(t.mailStore, t.saved, false);
+    await next.hub.end(t.id);
+    const chat = openChat(next.hub, t.mailStore);
+    await settle();
+    await chat.turnEnds();
+    expect(t.rows("waiting")).toBe(0);
+    expect(t.rows("delivered")).toBe(0);
+    expect(await next.hub.list()).toEqual([]);
+  });
+
+  it("posts again the runs still due that a dropped message also carried", async () => {
+    const mailStore = openMailboxStore(join(mailRoot, "mail.sqlite"), { exists: () => true });
+    store = mailStore;
+    const first = await launch(mailStore);
+    const before = openChat(first.hub, mailStore);
+    const ids: string[] = [];
+    for (const name of ["Check the deploy", "Check the logs"]) {
+      const set = (await before.schedules.call("code60_set_schedule", reminder(name), {
+        now: clock(),
+      })) as { schedule: { scheduleId: string } };
+      ids.push(set.schedule.scheduleId);
+    }
+    now += 61_000;
+    await first.scheduler.tick();
+    await settle();
+    expect(mailStore.list("chat:chat", ["waiting"])).toHaveLength(1);
+    await first.scheduler.stop();
+    const next = await launch(mailStore, first.store.state, false);
+    await next.hub.setEnabled(ids[0] ?? "", false);
+    const chat = openChat(next.hub, mailStore);
+    await settle();
+    await chat.turnEnds();
+    // The message carrying both is dropped; the run still due goes alone, and once only.
+    await chat.turnEnds();
+    const runs = (state: "waiting" | "delivered" | "settled") =>
+      mailStore.list("chat:chat", [state]).map((row) => scheduleRunIds(row.text));
+    expect(runs("settled")).toEqual([ids]);
+    expect(runs("delivered")).toEqual([[ids[1]]]);
+    expect(runs("waiting")).toEqual([]);
+    await chat.turnEnds();
+    expect(runs("delivered")).toHaveLength(1);
+  });
+
+  it("delivers it as before when the scheduler cannot be asked", async () => {
+    const t = await postedBeforeRestart();
+    // Code60 restarted and the scheduler has not started yet.
+    const chat = openChat(new ScheduleHub(), t.mailStore);
+    await chat.turnEnds();
+    expect(t.rows("delivered")).toBe(1);
   });
 
   it("settles it when ended after the project opens, before the chat posts again", async () => {

@@ -6,6 +6,7 @@ import {
   type parseMailAddress,
 } from "../bridge/index.js";
 import type { ChatMail, ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
+import { isScheduleRunMail, scheduleRunIds } from "./conversation-schedules.js";
 import { pickChatMail } from "./mail/chat-mail.js";
 import { isBriefMail } from "./mail/post.js";
 import type { MailReceiverResult } from "./mailbox.js";
@@ -68,12 +69,13 @@ export class ChatMailReceivers<Project extends ChatMailProject = ChatMailProject
   constructor(private readonly ports: ChatMailPorts<Project>) {}
 
   /** What stands behind a `chat:` address right now. */
-  receiver(address: MailAddress, parsed: ChatAddress): MailReceiverResult {
+  async receiver(address: MailAddress, parsed: ChatAddress): Promise<MailReceiverResult> {
     if (this.gone.has(address)) return "gone";
     const found = this.find(parsed);
     // A chat's mailbox is known only while its project is loaded, so this is tried again.
     if (!found) return { unreachable: PROJECT_NOT_OPEN };
     const { project, session } = found;
+    await this.dropStaleRuns(address, session);
     const conversations = project.state.conversations;
     return {
       free: () => !project.closed && conversations.mailFree(session),
@@ -90,6 +92,30 @@ export class ChatMailReceivers<Project extends ChatMailProject = ChatMailProject
           this.ports.run(project, () => conversations.sendMail(session, this.label(address), text)),
         ),
     };
+  }
+
+  /**
+   * Asks the scheduler, right before delivery, whether each waiting `schedule.run` message still
+   * carries runs that wait: one with a run of a schedule paused or ended since is settled, so it
+   * never goes, and the runs still due are posted again. Unread, the mail goes as before.
+   */
+  private async dropStaleRuns(address: MailAddress, session: ChatSession): Promise<void> {
+    const schedules = session.schedules;
+    const rows = this.ports.list(address, ["waiting"]).filter(isScheduleRunMail);
+    if (!schedules || !rows.length) return;
+    let waiting: Set<string>;
+    try {
+      waiting = new Set((await schedules.inbox()).runs.map((run) => run.scheduleId));
+    } catch {
+      return;
+    }
+    let dropped = false;
+    for (const row of rows)
+      if (scheduleRunIds(row.text).some((id) => !waiting.has(id))) {
+        this.ports.settle(row.id);
+        dropped = true;
+      }
+    if (dropped) schedules.onDue?.();
   }
 
   asked(session: ChatSession): boolean {

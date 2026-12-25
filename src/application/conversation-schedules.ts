@@ -20,7 +20,11 @@ export interface ScheduleMail {
   settle(id: string): unknown;
 }
 
-const SCHEDULE_RUN_LINE = /^- Schedule (sched-[0-9a-f]{8}) "/gm;
+/**
+ * A run's first line in `renderScheduleRun`, told from a notice's line about the same schedule
+ * (`renderScheduleChanged`) by the "Each run" line that follows it.
+ */
+const SCHEDULE_RUN_LINE = /^- Schedule (sched-[0-9a-f]{8}) "[^\n]*\n {2}Each run: /gm;
 
 /** Whether a mailbox message is a `schedule.run` message Code60 posted for the runs of a chat. */
 export const isScheduleRunMail = (row: Pick<MailRecord, "from" | "key">): boolean =>

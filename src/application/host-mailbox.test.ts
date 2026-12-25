@@ -358,18 +358,27 @@ describe.skipIf(!sqliteAvailable())("host mailbox", () => {
     // Before the mailbox starts, nothing can be read or settled, and nothing throws.
     expect(() => hub.withdrawn({ kind: "chat", id: "chat-1" }, "sched-0000abcd")).not.toThrow();
     mailbox.start();
-    const run = (id: string) => `A schedule run came due.\n- Schedule ${id} "Check" (once), due.`;
+    const run = (id: string) =>
+      `A schedule run came due.\n- Schedule ${id} "Check" (once), due.\n  Each run: Check.`;
     const schedule = (to: MailAddress, id: string, key = `schedule:${id}`) =>
       mailbox.post(post(to, { from: "code60", key, text: run(id) }));
     const paused = schedule(CHAT, "sched-0000abcd");
     const other = schedule(CHAT, "sched-1111abcd");
+    // A notice about the paused schedule, carrying only another schedule's run, still goes.
+    const told = mailbox.post(
+      post(CHAT, {
+        from: "code60",
+        key: "schedule:told",
+        text: `- Schedule sched-0000abcd "Check": paused at 09:00.\n\n${run("sched-2222abcd")}`,
+      }),
+    );
     const relayRun = schedule("relay", "sched-0000abcd", "schedule:relay");
     const notSchedule = schedule(OWNER, "sched-0000abcd", "feedback:sched-0000abcd");
     // Relay and the assistants read their runs when their turn starts: only a chat's is settled.
     hub.withdrawn({ kind: "relay" }, "sched-0000abcd");
-    expect(mailbox.list(CHAT, ["waiting"])).toHaveLength(2);
+    expect(mailbox.list(CHAT, ["waiting"])).toHaveLength(3);
     hub.withdrawn({ kind: "chat", id: "chat-1" }, "sched-0000abcd");
-    expect(mailbox.list(CHAT, ["waiting"]).map((row) => row.id)).toEqual([other.id]);
+    expect(mailbox.list(CHAT, ["waiting"]).map((row) => row.id)).toEqual([other.id, told.id]);
     expect(mailbox.list(CHAT, ["settled"]).map((row) => row.id)).toEqual([paused.id]);
     expect(mailbox.list("relay", ["waiting"]).map((row) => row.id)).toEqual([relayRun.id]);
     expect(mailbox.list(OWNER, ["waiting"]).map((row) => row.id)).toEqual([notSchedule.id]);
