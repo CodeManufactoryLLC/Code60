@@ -466,7 +466,9 @@ test("browser: chat history rows hold still through hover, selection and scrolli
     await expect(field).toBeVisible();
     await page.mouse.move(1400, 880);
     const look = () =>
-      dropdown.evaluate((element) => {
+      dropdown.evaluate(async (element) => {
+        // Carbon's own list-box transitions (outside the chat surfaces) settle before reading.
+        await Promise.all(element.getAnimations({ subtree: true }).map((each) => each.finished));
         const style = getComputedStyle(element);
         const box = element.getBoundingClientRect();
         const label = element.querySelector(".cds--list-box__label")?.getBoundingClientRect();
@@ -480,6 +482,9 @@ test("browser: chat history rows hold still through hover, selection and scrolli
           labelX: half(label.x),
           labelY: half(label.y),
           labelHeight: half(label.height),
+          fieldHeight: half(
+            element.querySelector(".cds--list-box__field")?.getBoundingClientRect().height ?? 0,
+          ),
         };
       });
     const isFocused = () => field.evaluate((element) => element === document.activeElement);
@@ -497,10 +502,18 @@ test("browser: chat history rows hold still through hover, selection and scrolli
       expect(focused.fill).not.toBe(resting.fill);
       expect(focused.border).not.toBe(resting.border);
       expect(focused.border).toMatch(/^2px /);
-      // The field keeps its size and its label does not move.
-      const { fill: _fill, border: _border, ...place } = focused;
-      const { fill: _restingFill, border: _restingBorder, ...restingPlace } = resting;
+      // The box keeps its size and its label does not move. The thicker border takes 1px from the
+      // box's content and the field grows 1px past it (100% + 2px instead of Carbon's 100% + 1px),
+      // so on screen the field keeps exactly its resting height and still reaches the bottom.
+      const { fill: _fill, border: _border, fieldHeight, ...place } = focused;
+      const {
+        fill: _restingFill,
+        border: _restingBorder,
+        fieldHeight: restingFieldHeight,
+        ...restingPlace
+      } = resting;
       expect(place).toEqual(restingPlace);
+      expect(fieldHeight).toBe(restingFieldHeight);
       const toolbar = await page.locator(".health-toolbar-filter").first().boundingBox();
       if (!toolbar) throw new Error("health check filter has no box");
       await page.screenshot({
@@ -512,6 +525,27 @@ test("browser: chat history rows hold still through hover, selection and scrolli
           height: toolbar.height + 48,
         },
       });
+      await page.keyboard.press("Escape");
+      // Open, from the keyboard, the dropdown keeps Carbon's own border and field height.
+      await field.focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(dropdown).toHaveClass(/cds--list-box--expanded/);
+      const open = await look();
+      expect(open.border).toMatch(/^1px /);
+      expect(open.fieldHeight).toBe(restingFieldHeight);
+      await page.keyboard.press("Escape");
+      await expect(dropdown).not.toHaveClass(/cds--list-box--expanded/);
+      // A pointer focus (arriving from elsewhere by mouse, click to open, click to close, pointer
+      // moved away) shows no cue at all.
+      await page.getByRole("heading", { name: "System health", exact: true }).click();
+      expect(await isFocused()).toBe(false);
+      await field.click();
+      await expect(dropdown).toHaveClass(/cds--list-box--expanded/);
+      await field.click();
+      await expect(dropdown).not.toHaveClass(/cds--list-box--expanded/);
+      await page.mouse.move(1400, 880);
+      expect(await isFocused()).toBe(true);
+      expect(await look()).toEqual(resting);
     }
   } finally {
     await fixture.close();

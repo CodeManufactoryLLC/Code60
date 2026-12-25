@@ -2325,17 +2325,20 @@ $activity-bar-width: 3rem;
     //   selected tab is the one a keyboard user is on).
     .cds--menu-item:not(.cds--menu-item--danger, .cds--menu-item--disabled):focus-visible,
     .cds--dropdown-link:focus-visible,
-    .cds--dropdown--focused,
     .cds--tile:is(.cds--tile--clickable, .cds--tile--selectable, .cds--tile--expandable):focus-visible,
     .cds--tabs__nav-item:not(.cds--tabs__nav-item--disabled):focus-visible {
       background-color: var(--cds-layer-hover);
     }
 
-    // A closed dropdown: its field takes the field hover fill and its bottom border grows from 1px
-    // to 2px in the interactive color. The box keeps its fixed height, so the border takes 1px from
-    // the content; the field (Carbon makes it 1px taller than that content, to sit over the 1px
-    // border) grows 1px more, so its centered label stays exactly where it was.
-    .cds--list-box:not(.cds--list-box--disabled):has(.cds--list-box__field:focus-visible) {
+    // A closed dropdown under keyboard focus: its field takes the field hover fill and its bottom
+    // border grows from 1px to 2px in the interactive color. The box keeps its fixed height, so the
+    // border takes 1px from the content; the field (Carbon makes it 1px taller than that content,
+    // to sit over the 1px border) grows 1px more, so its centered label stays exactly where it was.
+    // Carbon's .cds--dropdown--focused also marks a pointer focus, so only :focus-visible counts,
+    // and an open dropdown (.cds--list-box--expanded) keeps Carbon's own look.
+    .cds--list-box:not(.cds--list-box--disabled, .cds--list-box--expanded):has(
+        .cds--list-box__field:focus-visible
+      ) {
       background-color: var(--cds-field-hover);
       border-block-end: 2px solid var(--cds-border-interactive);
       > .cds--list-box__field {
