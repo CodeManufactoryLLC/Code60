@@ -40,18 +40,22 @@ export type TabAction = { type: "open" | "select" | "close"; id: PageId };
 export function updateTabs(state: PageTabs, action: TabAction): PageTabs {
   const asked = action.id;
   action = { ...action, id: resolvePage(action.id) };
-  const requested = asked === action.id ? {} : { requested: asked };
+  const requested = asked === action.id ? undefined : asked;
+  const unchanged = state.active === action.id && state.requested === requested;
+  const suffix = requested === undefined ? {} : { requested };
   switch (action.type) {
-    case "open":
+    case "open": {
+      const has = state.open.includes(action.id);
+      if (has && unchanged) return state;
       return {
-        open: state.open.includes(action.id) ? state.open : [...state.open, action.id],
+        open: has ? state.open : [...state.open, action.id],
         active: action.id,
-        ...requested,
+        ...suffix,
       };
+    }
     case "select":
-      return state.open.includes(action.id)
-        ? { open: state.open, active: action.id, ...requested }
-        : state;
+      if (!state.open.includes(action.id) || unchanged) return state;
+      return { open: state.open, active: action.id, ...suffix };
     case "close":
       return state;
   }

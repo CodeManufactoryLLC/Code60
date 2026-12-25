@@ -370,3 +370,30 @@ it("opens an unopened Custom Assistant non-blockingly so navigation controls sta
   expect(await opening).toBe(true);
   expect(context.showChat).toHaveBeenCalledWith("relay:new-assistant");
 });
+
+it("does not cancel conversation switching when tabs is re-derived with the same page", async () => {
+  const { actions, context } = fixture();
+  context.tabs = { ...initialTabs, active: "chat" };
+  context.showChat = vi.fn();
+  const gate = deferred();
+  vi.mocked(context.api.orchestrationChatAction).mockImplementationOnce(() =>
+    gate.promise.then(() => undefined),
+  );
+  const switching = actions.open({ kind: "conversation", id: "chat" });
+  // Simulate a re-render producing a fresh PageTabs object for the same active page.
+  context.tabs = { ...context.tabs };
+  gate.resolve();
+  expect(await switching).toBe(true);
+  expect(context.showChat).toHaveBeenCalledExactlyOnceWith("a:chat");
+
+  // Actually navigating to a different page still cancels the in-flight switch.
+  const second = deferred();
+  vi.mocked(context.api.orchestrationChatAction).mockImplementationOnce(() =>
+    second.promise.then(() => undefined),
+  );
+  const cancelled = actions.open({ kind: "conversation", id: "chat" });
+  context.tabs = { ...context.tabs, active: "settings" };
+  second.resolve();
+  expect(await cancelled).toBe(false);
+  expect(context.showChat).toHaveBeenCalledTimes(1);
+});

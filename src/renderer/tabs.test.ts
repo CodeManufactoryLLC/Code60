@@ -46,7 +46,8 @@ describe("page tabs", () => {
     const settings = updateTabs(initialTabs, { type: "open", id: "settings" });
     expect(settings.open).toBe(initialTabs.open);
     expect(settings.active).toBe("settings");
-    expect(updateTabs(settings, { type: "open", id: "settings" })).toEqual(settings);
+    expect(updateTabs(settings, { type: "open", id: "settings" })).toBe(settings);
+    expect(updateTabs(settings, { type: "select", id: "settings" })).toBe(settings);
     expect(updateTabs(settings, { type: "close", id: "settings" })).toBe(settings);
     expect(updateTabs(settings, { type: "select", id: "chat" })).toEqual(initialTabs);
   });

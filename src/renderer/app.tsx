@@ -110,8 +110,9 @@ export function App({
   const { state: appState, accept } = useDesktopSnapshot(transport, backgroundFailure);
   const [detailWorkerId, setDetailWorkerId] = useState<string>();
   const [ownTabs, setTabs] = useState(initialTabs);
+  const appDatabase = appState?.snapshot.database ?? null;
   // Home opens Chats once a database is connected (`openedPage`).
-  const tabs = openedTabs(ownTabs, appState?.snapshot.database ?? null);
+  const tabs = useMemo(() => openedTabs(ownTabs, appDatabase), [ownTabs, appDatabase]);
   const projectNavigationPending = useRef(false);
   // The chat this window shows is its own choice, not a selection held by the backend.
   const [shownChatKey, setShownChat] = useState<ShownChat>();

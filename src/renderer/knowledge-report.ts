@@ -14,7 +14,8 @@ import type { PageId, SettingsSectionId } from "./navigation.js";
 type View = KnowledgeReport["view"];
 type ReportedTab = Extract<View, { kind: "panel" }>["tabs"][number];
 
-// One renderer generation per active connection epoch; reconnect/reload resets both sides.
+// One renderer generation per active connection epoch; reconnect without detach keeps the same
+// backend renderer and its sequence high-water marks, so `sequence` stays monotonic.
 let renderer: Promise<string | null> | undefined;
 let sequence = 0;
 let lastEpoch = 0;
@@ -23,7 +24,6 @@ function syncEpoch(epoch: number): void {
   if (epoch === lastEpoch) return;
   lastEpoch = epoch;
   renderer = undefined;
-  sequence = 0;
 }
 
 /** Presentation-only metadata. Main validates and ignores it for authority. */
@@ -40,10 +40,7 @@ function report(api: ApplicationClient | undefined, view: View): void {
     .catch(() => {
       // A stale owner or renderer generation means the main process already discarded this view.
       // Clear cached renderer so subsequent reports fetch the rotated generation cleanly.
-      if (renderer === activeRenderer) {
-        renderer = undefined;
-        sequence = 0;
-      }
+      if (renderer === activeRenderer) renderer = undefined;
     });
 }
 

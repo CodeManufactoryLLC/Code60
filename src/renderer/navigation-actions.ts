@@ -72,8 +72,10 @@ export function createNavigationActions(
     const ticket = ++serial;
     const owner = scope();
     const destination = read().tabs;
+    const sameTabs = (tabs: PageTabs) =>
+      tabs.active === destination.active && tabs.requested === destination.requested;
     const current = () =>
-      ticket === serial && owner === scope() && read().tabs === destination && valid();
+      ticket === serial && owner === scope() && sameTabs(read().tabs) && valid();
     const expectation = target ? read().onNavigate?.(target) : undefined;
     let succeeded = false;
     status(true, "", projectPending, blocking);
