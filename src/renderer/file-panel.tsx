@@ -153,7 +153,12 @@ export function FilePanel({
           ) : view === "recall" ? (
             mounted && api ? (
               recallSource ? (
-                <MemoryRecall key={recallSource.owner} api={api} source={recallSource} />
+                <MemoryRecall
+                  key={recallSource.owner}
+                  api={api}
+                  source={recallSource}
+                  visible={visible}
+                />
               ) : (
                 <p role="status">Recall source history is unavailable.</p>
               )
