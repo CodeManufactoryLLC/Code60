@@ -6,6 +6,8 @@ import {
   GITHUB_PULL_REMARKS_QUERY,
   GITHUB_PULL_STATE_COUNTS_QUERY,
   GITHUB_PULL_STATE_QUERY,
+  GITHUB_PULL_STATUS_QUERY,
+  GITHUB_PULL_STATUSES_QUERY,
   octokitGithub,
 } from "../src/application/github-octokit.js";
 import { GITHUB_COMMIT_CHECK_NAME } from "../src/contracts/index.js";
@@ -99,6 +101,8 @@ describe("the fixed GraphQL documents of pull requests", () => {
       GITHUB_PULL_STATE_QUERY,
       GITHUB_PULL_STATE_COUNTS_QUERY,
       GITHUB_PULL_REMARKS_QUERY,
+      GITHUB_PULL_STATUS_QUERY,
+      GITHUB_PULL_STATUSES_QUERY,
     ]) {
       expect(query.trimStart().startsWith("query ")).toBe(true);
       expect(query).not.toMatch(/\bmutation\b/);

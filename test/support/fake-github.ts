@@ -3,6 +3,8 @@ import {
   GITHUB_OVERVIEW_QUERY,
   GITHUB_PULL_REMARKS_QUERY,
   GITHUB_PULL_STATE_QUERY,
+  GITHUB_PULL_STATUS_QUERY,
+  GITHUB_PULL_STATUSES_QUERY,
 } from "../../src/application/github-octokit.js";
 import type { CredentialStorePort } from "../../src/platform/index.js";
 
@@ -150,6 +152,48 @@ async function graphqlOverview(
 }
 
 /**
+ * A pull request's review state and mergeability as GitHub's GraphQL API answers them, from a
+ * REST fixture: its `graphql` field holds the node's own fields (unknown mergeability and no
+ * reviews when absent), and its `compare` field what comparing its base with its branch gives.
+ */
+const statusNode = (pull: Json) => ({
+  number: pull.number,
+  headRefOid: pull.head.sha,
+  mergeable: "UNKNOWN",
+  mergeStateStatus: "UNKNOWN",
+  reviewDecision: null,
+  latestOpinionatedReviews: { nodes: [] },
+  reviewRequests: { nodes: [] },
+  ...pull.graphql,
+});
+
+/** GitHub's answer to the pull request status queries, built from the fake's REST routes. */
+async function graphqlStatus(
+  query: string,
+  variables: Json,
+  call: (path: string) => Promise<Response>,
+): Promise<Response> {
+  const base = `/repos/${variables.owner}/${variables.name}`;
+  const answer = await call(
+    query === GITHUB_PULL_STATUS_QUERY ? `${base}/pulls/${variables.number}` : `${base}/pulls`,
+  );
+  if (answer.status !== 200) return json({ errors: [{ type: "NOT_FOUND", path: ["repository"] }] });
+  const value = (await answer.json()) as Json;
+  if (query === GITHUB_PULL_STATUSES_QUERY)
+    return json({
+      data: { repository: { pullRequests: { nodes: (value as Json[]).map(statusNode) } } },
+    });
+  return json({
+    data: {
+      repository: {
+        pullRequest: statusNode(value),
+        ref: { compare: value.compare ?? null },
+      },
+    },
+  });
+}
+
+/**
  * The GitHub API as the integration's only replaced boundary (TEST-1.1.1). REST routes are
  * keyed by path without the query, and an unknown path answers 404 as GitHub does. `POST
  * /graphql` answers the overview query from those REST routes unless a test routes it itself.
@@ -178,8 +222,12 @@ export function fakeGithub(validToken: string, routes: Record<string, Route> = {
       const route = state.routes[target.pathname];
       return route ? route({ url: target, token }) : json({ message: "Not Found" }, 404);
     };
-    if (method === "POST" && url.pathname === "/graphql" && !state.routes["/graphql"])
+    if (method === "POST" && url.pathname === "/graphql" && !state.routes["/graphql"]) {
+      const { query, variables } = JSON.parse(body ?? "{}") as { query?: string; variables: Json };
+      if (query === GITHUB_PULL_STATUS_QUERY || query === GITHUB_PULL_STATUSES_QUERY)
+        return graphqlStatus(query, variables, call);
       return graphqlOverview(body ?? "{}", call);
+    }
     return call(url.href);
   };
   return { network, requests, state };
@@ -189,6 +237,8 @@ const FIXED_READS: readonly string[] = [
   GITHUB_OVERVIEW_QUERY,
   GITHUB_PULL_STATE_QUERY,
   GITHUB_PULL_REMARKS_QUERY,
+  GITHUB_PULL_STATUS_QUERY,
+  GITHUB_PULL_STATUSES_QUERY,
 ];
 
 /** A REST `GET`, or one of the fixed read queries posted to `/graphql`. */

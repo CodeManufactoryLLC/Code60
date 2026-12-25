@@ -23,6 +23,8 @@ export const GITHUB_LIMITS = {
   comment: 65_536,
   /** GitHub Actions runs of one commit that one rerun looks at. */
   workflowRuns: 100,
+  /** Reviewers one list of a pull request's review state names. */
+  reviewers: 20,
 } as const;
 
 /** Manage the GitHub connection. No response carries a token. */
@@ -159,6 +161,35 @@ export interface GithubPullRequest {
   head: string;
   /** Null when checks were not read for this pull request. */
   checks: GithubChecks | null;
+}
+/**
+ * What a pull request's reviewers said, by login, and who is still asked. Logins and team names
+ * come from GitHub accounts: untrusted data like titles.
+ */
+export interface GithubPullReviews {
+  /** GitHub's verdict under the base branch's rules; null when GitHub gives none. */
+  decision: "approved" | "changes_requested" | "review_required" | null;
+  /** Each reviewer whose latest verdict approves. */
+  approvedBy: string[];
+  /** Each reviewer whose latest verdict asks for changes. */
+  changesRequestedBy: string[];
+  /** Pending review requests: a login, or a team as "org/slug". */
+  requested: string[];
+}
+/**
+ * Whether GitHub would merge the pull request now. `unknown` whenever GitHub has not computed it
+ * or gave a value Code60 does not know; it is never reported as `clean`.
+ */
+export type GithubMergeState = "clean" | "behind" | "blocked" | "conflicting" | "unknown";
+/** A pull request's review state and mergeability as an agent tool returns them. */
+export interface GithubPullStatus {
+  /** Null when GitHub's review state was not read. */
+  reviews: GithubPullReviews | null;
+  /** Null until GitHub has computed it. */
+  mergeable: boolean | null;
+  mergeState: GithubMergeState;
+  /** Commits the branch is behind its base; null when GitHub did not report it. */
+  behindBy: number | null;
 }
 export interface GithubIssue {
   number: number;
