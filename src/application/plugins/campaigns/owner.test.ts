@@ -338,10 +338,12 @@ describe("a campaign task's owner", () => {
     await plugins.campaigns.linkAgent(scope, task, { id: "claude-1" });
     await work({ action: "assign", id: task, owner: "worker:claude-1" });
     live.delete("claude-1");
-    const write = vi
-      .fn<typeof ports.write>()
-      .mockRejectedValueOnce(new Error("The database instance changed."))
-      .mockImplementation((_epoch, operation) => operation());
+    let refused = false;
+    const write: typeof ports.write = (epoch, operation) => {
+      if (refused) return ports.write(epoch, operation);
+      refused = true;
+      return Promise.reject(new Error("The database instance changed."));
+    };
     const restarted = new HostPlugins({ ...ports, write });
     const warned = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
     onTestFinished(() => warned.mockRestore());
