@@ -377,6 +377,117 @@ describe("deleting a chat of a loaded project", () => {
   });
 });
 
+describe("a campaign restored while its chat is being deleted (#1112 review)", () => {
+  /** An open campaign chat, loaded, as a campaign's delete takes it. */
+  async function live(over: Partial<ArchiveChatPorts> = {}) {
+    const campaign = randomUUID();
+    const chat = saved({ title: "Owner", archived: false, campaign: { id: campaign } });
+    const { root } = await onDisk(project, chat);
+    const value = new ChatSession(1);
+    value.archived = false;
+    value.campaign = { id: campaign } as ChatSession["campaign"];
+    value.saved = chat;
+    value.chatDirectory = join(root, chat.directoryId);
+    value.historyRun = { id: chat.runId } as ChatSession["historyRun"];
+    const forget = vi.fn();
+    const owner = {
+      closed: false,
+      state: { chatRegistryLoaded: true, conversations: { sessions: [value], forget } },
+    };
+    const { ports: p, workers } = ports({
+      projects: { find: () => owner as never, run: (_owner, operation) => operation() },
+      ...over,
+    });
+    let archived = true;
+    const scope = { id: campaign, archived: () => archived };
+    const restore = () => {
+      archived = false;
+    };
+    return {
+      chat,
+      root,
+      session: value,
+      forget,
+      p,
+      workers,
+      scope,
+      restore,
+      chats: new ArchiveChats(p),
+    };
+  }
+
+  it("keeps a loaded chat when the campaign is restored while its agent stops", async () => {
+    const made = await live({ disposeChat: vi.fn(async () => made.restore()) });
+    const { chat, root, session, forget, workers, scope, chats, p } = made;
+    const directory = session.chatDirectory;
+    await expect(chats.delete(project, chat.directoryId, scope)).rejects.toThrow(
+      "Its campaign was restored, so this chat stays.",
+    );
+    expect(workers).not.toHaveBeenCalled();
+    expect(p.endSchedules).not.toHaveBeenCalled();
+    expect(p.forgetMail).not.toHaveBeenCalled();
+    expect(p.forgetMemory).not.toHaveBeenCalled();
+    expect(await readdir(join(root, "chats"))).toEqual([`${chat.directoryId}.json`]);
+    expect(forget).not.toHaveBeenCalled();
+    expect(session.chatDirectory).toBe(directory);
+  });
+
+  it("keeps a loaded chat's record when the campaign is restored while its data goes", async () => {
+    const made = await live({ forgetMemory: vi.fn(async () => made.restore()) });
+    await expect(made.chats.delete(project, made.chat.directoryId, made.scope)).rejects.toThrow(
+      "Its campaign was restored, so this chat stays.",
+    );
+    expect(await readdir(join(made.root, "chats"))).toEqual([`${made.chat.directoryId}.json`]);
+    expect(made.forget).not.toHaveBeenCalled();
+  });
+
+  it("keeps a loaded chat that is itself restored while its agent stops", async () => {
+    const chat = saved({ title: "Plain" });
+    const { root } = await onDisk(project, chat);
+    const value = new ChatSession(1);
+    value.archived = true;
+    value.saved = chat;
+    value.chatDirectory = join(root, chat.directoryId);
+    value.historyRun = { id: chat.runId } as ChatSession["historyRun"];
+    const owner = {
+      closed: false,
+      state: { chatRegistryLoaded: true, conversations: { sessions: [value], forget: vi.fn() } },
+    };
+    const { ports: p, workers } = ports({
+      projects: { find: () => owner as never, run: (_owner, operation) => operation() },
+      disposeChat: vi.fn(async () => {
+        value.archived = false;
+      }),
+    });
+    await expect(new ArchiveChats(p).delete(project, chat.directoryId)).rejects.toThrow(
+      "Archive this chat before deleting it.",
+    );
+    expect(workers).not.toHaveBeenCalled();
+    expect(await readdir(join(root, "chats"))).toEqual([`${chat.directoryId}.json`]);
+  });
+
+  it("keeps a saved chat's record when the campaign is restored while its workers go", async () => {
+    const campaign = randomUUID();
+    const chat = saved({ title: "Owner", archived: false, campaign: { id: campaign } });
+    const { root } = await onDisk(project, chat);
+    let archived = true;
+    const { ports: p } = ports({
+      workers: vi.fn(async () => {
+        archived = false;
+        return [];
+      }),
+    });
+    await expect(
+      new ArchiveChats(p).delete(project, chat.directoryId, {
+        id: campaign,
+        archived: () => archived,
+      }),
+    ).rejects.toThrow("Its campaign was restored, so this chat stays.");
+    expect(await readdir(join(root, "chats"))).toEqual([`${chat.directoryId}.json`]);
+    expect(await readdir(root)).toContain(chat.directoryId);
+  });
+});
+
 describe("the workers a chat owns", () => {
   const run = (id: string, ownerAddress?: string) =>
     ({ id, ...(ownerAddress ? { ownerAddress } : {}) }) as RunRecord;

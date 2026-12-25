@@ -7,6 +7,7 @@ import {
   type ArchiveSource,
   type ArchiveSourcePorts,
   archiveSources,
+  deletedText,
   HostArchive,
   sortArchived,
 } from "./host-archive.js";
@@ -380,6 +381,15 @@ describe("restoring both when the item fails", () => {
   });
 });
 
+it("says what a stopped campaign delete already took", () => {
+  expect(deletedText(0, [])).toBe("");
+  expect(deletedText(1, [])).toBe("Already deleted for good: 1 chat.");
+  expect(deletedText(3, ["A", "B"])).toBe(
+    "Already deleted for good: 3 chats and the assistants A, B.",
+  );
+  expect(deletedText(0, ["A"])).toBe("Already deleted for good: the assistant A.");
+});
+
 describe("the three kinds' sources", () => {
   const agent = (over: Partial<CustomAgentSummary>): CustomAgentSummary => ({
     id: randomUUID(),
@@ -588,10 +598,36 @@ describe("the three kinds' sources", () => {
         made.record.archived = false;
         return [];
       });
-      await expect(made.campaign.delete(campaignEntry(), 1)).rejects.toThrow("was restored");
+      await expect(made.campaign.delete(campaignEntry(), 1)).rejects.toThrow(
+        "This campaign was restored, so it and its chats and assistants stay. Already deleted for good: 1 chat.",
+      );
       expect(made.chats.delete).toHaveBeenCalledTimes(1);
       expect(made.assistants.remove).not.toHaveBeenCalled();
       expect(made.campaigns.remove).not.toHaveBeenCalled();
+    });
+
+    it("names the chats and assistants it took when a child refuses partway", async () => {
+      const made = sources();
+      const other = agent({ campaign: campaignId, archived: false, name: "Second" });
+      made.assistants.allSummaries.mockResolvedValue([made.own, other]);
+      made.assistants.remove.mockImplementation(async (id: string) => {
+        if (id === other.id) throw new Error("Its campaign was restored, so this assistant stays");
+        return [];
+      });
+      await expect(made.campaign.delete(campaignEntry(), 1)).rejects.toThrow(
+        "Its campaign was restored, so this assistant stays. Already deleted for good: 2 chats and the assistant Own.",
+      );
+      expect(made.campaigns.remove).not.toHaveBeenCalled();
+    });
+
+    it("passes a failure through as it was when nothing went yet", async () => {
+      const made = sources();
+      made.chats.delete.mockRejectedValueOnce(
+        new Error("Its campaign was restored, so this chat stays."),
+      );
+      await expect(made.campaign.delete(campaignEntry(), 1)).rejects.toThrow(
+        /^Its campaign was restored, so this chat stays\.$/,
+      );
     });
 
     it("hands its children a scope that turns false once restored, and throws when stale", async () => {

@@ -369,3 +369,29 @@ it("lets a campaign's delete take an assistant only while that campaign is archi
   expect((await host.allSummaries()).map((agent) => agent.id)).toContain(a.id);
   expect(await host.remove(a.id, { id: "c1", archived: () => true })).toEqual([]);
 });
+it("keeps an assistant whose campaign is restored after its runtime stops, or before it goes", async () => {
+  const a = await define("A");
+  await open(a);
+  await host.manage({ type: "archive", id: a.id, revision: 1 });
+  // Restored while the runtime stopped: asked again before its schedules end.
+  const afterStop = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+  await expect(host.remove(a.id, { id: "c1", archived: afterStop })).rejects.toThrow(
+    "Its campaign was restored, so this assistant stays.",
+  );
+  expect(afterStop).toHaveBeenCalledTimes(2);
+  expect((await host.allSummaries()).map((agent) => agent.id)).toContain(a.id);
+  // Restored while its schedules ended: asked again before its store entry goes.
+  const beforeStore = vi
+    .fn()
+    .mockReturnValueOnce(true)
+    .mockReturnValueOnce(true)
+    .mockReturnValue(false);
+  await expect(host.remove(a.id, { id: "c1", archived: beforeStore })).rejects.toThrow(
+    "Its campaign was restored, so this assistant stays.",
+  );
+  expect(beforeStore).toHaveBeenCalledTimes(3);
+  expect((await host.allSummaries()).map((agent) => agent.id)).toContain(a.id);
+  await expect(
+    readFile(join(root, "code60/custom-agents", a.id, "state.json")),
+  ).resolves.toBeDefined();
+});
