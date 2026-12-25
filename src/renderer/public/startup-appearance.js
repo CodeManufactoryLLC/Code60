@@ -1,7 +1,7 @@
 // Runs in the page head, before its first paint, so a saved Dark theme never shows a light frame.
 // The module bundle loads after this paints; main.tsx then applies the rest of the saved
 // appearance and the hooks in app-preferences.ts own it. Keep in step with parseTheme and
-// resolvedColorScheme in appearance.ts (src/renderer/appearance.test.ts checks this).
+// resolvedColorScheme in appearance.ts (test/startup-appearance.test.ts checks this).
 // Any failure falls back to System, and the page still gets its carbon-app class.
 (() => {
   const root = document.documentElement;
