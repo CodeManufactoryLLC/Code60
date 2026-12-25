@@ -17,7 +17,11 @@ import {
   goalDraft,
   migrateSavedGoals,
 } from "../src/application/goal-migration.js";
-import { ChatMailReceivers, chatMailAddresses } from "../src/application/mailbox-chat-receiver.js";
+import {
+  ChatMailReceivers,
+  chatMailAddresses,
+  SCHEDULE_INBOX_TIMEOUT_MS,
+} from "../src/application/mailbox-chat-receiver.js";
 import { type MailboxStore, openMailboxStore } from "../src/application/mailbox-store.js";
 import { sqliteAvailable } from "../src/application/projects.js";
 import { type AutomationState, SCHEDULE_LIMITS } from "../src/contracts/index.js";
@@ -481,7 +485,7 @@ describe.skipIf(!sqliteAvailable())("a waiting run posted before a restart (#111
     const hub = new ScheduleHub();
     if (mailbox)
       hub.mail = {
-        sent: (from) => mailStore.sent(from),
+        waiting: (from, keyPrefix) => mailStore.waitingKeyed(from, keyPrefix),
         settle: (id) => mailStore.settle(id),
       };
     const attached = attachMemoryScheduler(hub, clock, saved);
@@ -520,25 +524,34 @@ describe.skipIf(!sqliteAvailable())("a waiting run posted before a restart (#111
     session.chat = { runs: () => [chatRun] } as Orchestrator;
     const schedules = hub.for(CHAT);
     coordinator.bindSchedules(session, schedules);
+    let kicks = 0;
     const receivers = new ChatMailReceivers({
       projects: () => [{ closed: false, state: { conversations: coordinator } }],
       run: (_project, operation) => operation(),
       list: (address, states) => mailStore.list(address, states),
       post: (post) => mailStore.insert(post),
       settle: (target) => mailStore.settle(target),
-      kick: () => {},
+      kick: () => {
+        kicks += 1;
+      },
       closed: async () => {},
       label: () => "Code60",
     });
-    /** The chat is free: the mailbox looks at what waits and delivers it. */
+    /** The chat is free: the mailbox looks at what waits and delivers the batch the chat picks. */
     const turnEnds = async () => {
-      await receivers.receiver("chat:chat", { kind: "chat", runId: "chat" });
-      const batch = mailStore.takeBatch("chat:chat");
+      const looking = receivers.receiver("chat:chat", { kind: "chat", runId: "chat" });
+      await vi.advanceTimersByTimeAsync(SCHEDULE_INBOX_TIMEOUT_MS);
+      const receiver = await looking;
+      const ids =
+        typeof receiver === "object" && "pick" in receiver
+          ? receiver.pick?.(mailStore.list("chat:chat", ["waiting"]))
+          : undefined;
+      const batch = ids?.length === 0 ? undefined : mailStore.takeBatch("chat:chat", ids);
       if (batch) mailStore.markDelivered(batch.id);
       coordinator.scheduleUpdates();
       await settle();
     };
-    return { coordinator, schedules, turnEnds };
+    return { coordinator, schedules, turnEnds, kicks: () => kicks };
   }
 
   /** A first launch posts a one-time schedule's run while the chat is busy, then Code60 stops. */
@@ -837,13 +850,125 @@ describe.skipIf(!sqliteAvailable())("a waiting run posted before a restart (#111
     expect(t.delivered()).toEqual([[t.ids[1]]]);
   });
 
-  it("delivers it as before when the scheduler cannot be asked", async () => {
+  it("delivers a message that names its schedules when the scheduler cannot be asked", async () => {
     const t = await postedBeforeRestart();
     // Code60 restarted and the scheduler has not started yet.
     const chat = openChat(new ScheduleHub(), t.mailStore);
     await chat.turnEnds();
     expect(t.rows("delivered")).toBe(1);
   });
+
+  /** The run's message as an earlier Code60 keyed it, by a digest that names no schedules. */
+  function asLegacy(t: Awaited<ReturnType<typeof postedBeforeRestart>>) {
+    const [row] = t.mailStore.list("chat:chat", ["waiting"]);
+    if (!row) throw new Error("No run waits");
+    const runs = t.saved.schedules.flatMap((entry) =>
+      entry.pending
+        ? [{ scheduleId: entry.id, dueAt: entry.pending.dueAt, merged: entry.pending.merged }]
+        : [],
+    );
+    t.mailStore.forget("chat:chat");
+    const { from, to, kind, trust, text } = row;
+    return t.mailStore.insert({ from, to, kind, trust, text, key: legacyScheduleMailKey(runs) });
+  }
+
+  it("never delivers an earlier Code60's message for a schedule paused before a restart (#1124)", async () => {
+    const t = await postedBeforeRestart();
+    const legacy = asLegacy(t);
+    // Its key names no schedule, so pausing it in the next launch leaves it waiting.
+    const second = await launch(t.mailStore, t.saved);
+    await second.hub.setEnabled(t.id, false);
+    expect(t.rows("waiting")).toBe(1);
+    await second.scheduler.stop();
+    // Code60 restarts and the chat is free before the scheduler starts: the message is held.
+    const hub = new ScheduleHub();
+    const chat = openChat(hub, t.mailStore);
+    await chat.turnEnds();
+    await chat.turnEnds();
+    expect(t.rows("delivered")).toBe(0);
+    expect(t.rows("waiting")).toBe(1);
+    // The scheduler starts and says the run no longer waits: the message is settled, never sent.
+    const kicked = chat.kicks();
+    const third = { hub, ...attachMemoryScheduler(hub, clock, second.store.state) };
+    await third.scheduler.initialize();
+    expect(chat.kicks()).toBeGreaterThan(kicked);
+    await chat.turnEnds();
+    expect(t.mailStore.get(legacy.id)?.state).toBe("settled");
+    expect(t.rows("delivered")).toBe(0);
+    await resumesOnce(t, third, chat);
+  });
+
+  it("delivers the runs of an earlier Code60's message once, under the key that names them", async () => {
+    const t = await postedBeforeRestart();
+    const legacy = asLegacy(t);
+    const next = await launch(t.mailStore, t.saved);
+    const chat = openChat(next.hub, t.mailStore);
+    await settle();
+    for (let turn = 0; turn < 3; turn++) await chat.turnEnds();
+    expect(t.mailStore.get(legacy.id)?.state).toBe("settled");
+    expect(t.delivered()).toEqual([[t.id]]);
+    expect(await next.hub.list()).toEqual([]);
+  });
+
+  it("delivers a run merged since a restart once, with its newer count (#1124)", async () => {
+    const mailStore = openMailboxStore(join(mailRoot, "mail.sqlite"), { exists: () => true });
+    store = mailStore;
+    const first = await launch(mailStore);
+    const before = openChat(first.hub, mailStore);
+    const poll = { name: "Poll", brief: "Poll the queue", everyMinutes: 5 };
+    const set = (await before.schedules.call("code60_set_schedule", poll, { now: clock() })) as {
+      schedule: { scheduleId: string };
+    };
+    const id = set.schedule.scheduleId;
+    now += 5 * 60_000 + 1_000;
+    await first.scheduler.tick();
+    await settle();
+    expect(mailStore.list("chat:chat", ["waiting"])).toHaveLength(1);
+    await first.scheduler.stop();
+    const next = await launch(mailStore, first.store.state);
+    const chat = openChat(next.hub, mailStore);
+    await settle();
+    // The next occurrence merges into the run while the message from before the restart waits.
+    now += 5 * 60_000;
+    await next.scheduler.tick();
+    await settle();
+    for (let turn = 0; turn < 3; turn++) await chat.turnEnds();
+    const delivered = mailStore.list("chat:chat", ["delivered"]);
+    expect(delivered.map((row) => scheduleMailRuns(row.key))).toEqual([[id]]);
+    expect(mailStore.list("chat:chat", ["waiting"])).toEqual([]);
+    // The scheduler heard of the merged run, so nothing of it waits to go again.
+    expect((await next.hub.list()).map((entry) => entry.pending)).toEqual([undefined]);
+  });
+
+  for (const legacyKey of [true, false])
+    it(`gives up on a slow scheduler and ${legacyKey ? "holds an earlier Code60's" : "delivers the"} message`, async () => {
+      const t = await postedBeforeRestart();
+      const legacy = legacyKey ? asLegacy(t) : undefined;
+      const next = await launch(t.mailStore, t.saved);
+      const chat = openChat(next.hub, t.mailStore);
+      const inbox = chat.schedules.inbox.bind(chat.schedules);
+      const answers: (() => void)[] = [];
+      // The scheduler is slow to say what waits, though it already posted the run (#1124).
+      await settle();
+      chat.schedules.inbox = () =>
+        new Promise((resolve) => {
+          answers.push(() => resolve(inbox()));
+        });
+      await chat.turnEnds();
+      // A message that names its schedules goes: a pause would have settled it by its key.
+      expect(t.delivered()).toEqual([[t.id]]);
+      if (!legacy) return;
+      // One that names none waits, and goes no further, until the scheduler answers.
+      expect(t.mailStore.get(legacy.id)?.state).toBe("waiting");
+      chat.schedules.inbox = inbox;
+      const kicked = chat.kicks();
+      for (const answer of answers.splice(0)) answer();
+      await settle();
+      expect(chat.kicks()).toBeGreaterThan(kicked);
+      await chat.turnEnds();
+      expect(t.mailStore.get(legacy.id)?.state).toBe("settled");
+      expect(t.delivered()).toEqual([[t.id]]);
+    });
 
   it("settles it when ended after the project opens, before the chat posts again", async () => {
     const t = await postedBeforeRestart();

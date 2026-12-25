@@ -89,7 +89,7 @@ export class HostMailbox {
     // A paused or ended schedule's waiting run is withdrawn from here, chat open or not (#1113).
     if (relay.schedules)
       relay.schedules.mail = {
-        sent: (from) => this.sent(from),
+        waiting: (from, keyPrefix) => this.waitingKeyed(from, keyPrefix),
         settle: (id) => this.settle(id),
       };
   }
@@ -178,9 +178,9 @@ export class HostMailbox {
     this.service?.kick(address);
   }
 
-  /** Every message one sender posted that is not settled yet; throws while the mailbox is off. */
-  sent(from: MailSender): MailRecord[] {
-    return this.require().sent(from);
+  /** The waiting messages one sender posted whose key starts with `keyPrefix`; throws while off. */
+  waitingKeyed(from: MailSender, keyPrefix: string): MailRecord[] {
+    return this.require().waitingKeyed(from, keyPrefix);
   }
 
   private kickText(address: string): void {

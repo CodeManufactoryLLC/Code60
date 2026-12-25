@@ -15,16 +15,19 @@ import {
 } from "../bridge/index.js";
 import type { MailRecord } from "./mailbox-store.js";
 
+/** What the sender key of every `schedule.run` message starts with. */
+const SCHEDULE_MAIL_PREFIX = "schedule:";
+
 /** The durable mailbox as the hub reaches it, to withdraw a run's message for a chat not open. */
 export interface ScheduleMail {
-  /** Every message the sender posted that is not settled yet; may throw while the mailbox is off. */
-  sent(from: "code60"): MailRecord[];
+  /** The sender's waiting messages whose key starts with the prefix; may throw while off. */
+  waiting(from: "code60", keyPrefix: typeof SCHEDULE_MAIL_PREFIX): MailRecord[];
   settle(id: string): unknown;
 }
 
 /** Whether a mailbox message is a `schedule.run` message Code60 posted for the runs of a chat. */
 export const isScheduleRunMail = (row: Pick<MailRecord, "from" | "key">): boolean =>
-  row.from === "code60" && !!row.key?.startsWith("schedule:");
+  row.from === "code60" && !!row.key?.startsWith(SCHEDULE_MAIL_PREFIX);
 
 type KeyedRun = Pick<ScheduleInbox["runs"][number], "scheduleId" | "dueAt" | "merged">;
 
@@ -127,6 +130,13 @@ export class ScheduleHub implements ScheduleSignals {
     else this.waiting.push(work);
   }
 
+  /** Runs `work` once the scheduler is attached; false, running nothing, when it already is. */
+  afterAttach(work: () => void): boolean {
+    if (this.service) return false;
+    this.waiting.push(work);
+    return true;
+  }
+
   /** The scheduler could not start: schedule tools say why. */
   fail(reason: string): void {
     this.unavailable = reason;
@@ -169,9 +179,9 @@ export class ScheduleHub implements ScheduleSignals {
   private settleWaiting(scheduleId: string, address: string | undefined): boolean {
     let settled = false;
     try {
-      for (const row of this.mail?.sent("code60") ?? [])
+      // Only waiting schedule messages are read, never the rest of Code60's mail.
+      for (const row of this.mail?.waiting("code60", SCHEDULE_MAIL_PREFIX) ?? [])
         if (
-          row.state === "waiting" &&
           row.to.startsWith("chat:") &&
           (address === undefined || row.to === address) &&
           isScheduleRunMail(row) &&
@@ -288,6 +298,11 @@ export class ConversationSchedules {
       return;
     }
     this.onChange?.();
+  }
+
+  /** Runs `work` once the scheduler is attached; false, running nothing, when it already is. */
+  afterAttach(work: () => void): boolean {
+    return this.hub.afterAttach(work);
   }
 
   inbox(): Promise<ScheduleInbox> {
