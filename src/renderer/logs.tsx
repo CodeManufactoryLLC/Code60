@@ -190,6 +190,7 @@ export function LogsPage({
         tableId="logs"
         workspace="app-diagnostics"
         rows={page?.records ?? []}
+        loading={state.pending || (!page && !state.error)}
         columns={columns}
         display={display}
         initialSort="timestamp"
