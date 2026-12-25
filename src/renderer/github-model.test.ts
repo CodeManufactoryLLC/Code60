@@ -844,3 +844,41 @@ it("cancels a waiting sign-in, and asks for memory consent as a token does", asy
   expect(calls.at(-1)).toEqual({ action: "cancel-sign-in" });
   expect(last().connection).not.toHaveProperty("signIn");
 });
+
+it("keeps the lists on show while another repository is read", async () => {
+  const { model, world, last } = backend();
+  await model.load();
+  const slow = gate(ready("acme", "api", { checkedAt: 2 }));
+  world.overviews.push(slow.reply);
+  const picking = model.select("acme/api");
+  await settle();
+  expect(last()).toMatchObject({
+    selected: "acme/api",
+    refreshing: true,
+    overview: { state: "ready", repository: { name: "Widgets" } },
+  });
+  slow.release();
+  await picking;
+  expect(last()).toMatchObject({ selected: "acme/api", overview: { repository: { name: "api" } } });
+});
+
+it("keeps the lists on show when a closed project moves the selection", async () => {
+  const { model, world, last } = backend();
+  await model.load();
+  await model.select("acme/api");
+  world.repositories = {
+    ...twoRepositories(),
+    repositories: twoRepositories().repositories.slice(0, 1),
+  };
+  const slow = gate(ready("acme", "Widgets", { checkedAt: 3 }));
+  world.overviews.push(slow.reply);
+  const reading = model.refresh();
+  await settle();
+  expect(last()).toMatchObject({
+    selected: "acme/widgets",
+    overview: { repository: { name: "api" } },
+  });
+  slow.release();
+  await reading;
+  expect(last()).toMatchObject({ overview: { repository: { name: "Widgets" } } });
+});

@@ -250,12 +250,8 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       const selected = target ? githubRepositoryKey(target.repository) : null;
       // A pick whose projects have all closed no longer holds.
       if (chosen !== selected) chosen = null;
-      set({
-        repositories,
-        selected,
-        listError: "",
-        ...(selected === view.selected ? {} : { overview: null }),
-      });
+      // A changed selection keeps the lists on show until the new repository's arrive.
+      set({ repositories, selected, listError: "" });
       return repositories;
     } catch (cause) {
       if (token === sequence)
@@ -409,7 +405,8 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
         return;
       chosen = key;
       const token = ++sequence;
-      set({ selected: key, overview: null, refreshing: true, error: "" });
+      // The lists on show stay until the picked repository's arrive.
+      set({ selected: key, refreshing: true, error: "" });
       await overview(token, repositories, true);
     },
     disconnect: () => change({ action: "disconnect" }),
