@@ -79,8 +79,6 @@ export const taskOwnerAddressSchema = z
     /^(?:work_owner|(?:assistant|worker):[a-z0-9][a-z0-9-]{0,63})$/,
     "name work_owner, assistant:<id> or worker:<run id>",
   );
-export const taskOwnerAddress = ({ kind, id }: CampaignTaskOwnerRef): string =>
-  kind === "work_owner" ? kind : `${kind}:${id}`;
 export function parseTaskOwnerAddress(address: string): CampaignTaskOwnerRef {
   const [kind, id] = address.split(":") as [CampaignTaskOwnerKind, string | undefined];
   return id === undefined ? { kind } : { kind, id };

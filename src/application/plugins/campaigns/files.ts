@@ -189,7 +189,7 @@ export const applyChanges = (changes: CampaignTaskChanges) => (task: CampaignTas
   changed(task, changes);
 
 /** The notes with `line` added. A line that would not fit is left out rather than lose any. */
-export function withNote(notes: string | undefined, line: string): string | undefined {
+function withNote(notes: string | undefined, line: string): string | undefined {
   const next = [notes, line].filter(Boolean).join("\n\n");
   return next.length > CAMPAIGN_LIMITS.notes ? notes : next;
 }

@@ -417,7 +417,6 @@ export {
   sameTaskOwner,
   searchEvidenceExcerpt,
   searchKeywords,
-  taskOwnerAddress,
   taskOwnerLabel,
   taskProgress,
   timeReached,
