@@ -20,12 +20,17 @@ const sectionFocusProps = {
   },
 };
 
-const FooterTarget = createContext<HTMLElement | null>(null);
+/** The editor footer, `null` until it mounts, or `undefined` outside an editor modal. */
+const FooterTarget = createContext<HTMLElement | null | undefined>(undefined);
 
-/** Keep editor-owned validation beside its form while rendering actions in the modal footer. */
+/**
+ * Keep editor-owned validation beside its form while rendering actions in the modal footer. Until
+ * the footer mounts, the actions wait rather than mount in the body and move (#1087).
+ */
 export function ModalActions({ children }: { children: ReactNode }) {
   const target = useContext(FooterTarget);
-  return target ? createPortal(children, target) : children;
+  if (target === undefined) return children;
+  return target ? createPortal(children, target) : null;
 }
 
 /** Backend-owned decisions keep their existing callbacks and busy refusal. */

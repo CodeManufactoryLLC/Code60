@@ -291,3 +291,63 @@ test("the Code60 Agent's key row keeps its height from Checking to key entry", a
     await fixture.close();
   }
 });
+
+test("a dialog opens in its final place, fully shown, with focus already inside", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page } = await fixture.open();
+    await onboard(page);
+    await record(page, () => {
+      const dialog = document.querySelector<HTMLDialogElement>(".code60-modal dialog");
+      if (!dialog?.matches(":modal")) return null;
+      const box = dialog.getBoundingClientRect();
+      return {
+        box: [box.x, box.y, box.width, box.height].map(Math.round).join(" "),
+        opacity: getComputedStyle(dialog).opacity,
+        backdrop: getComputedStyle(dialog, "::backdrop").opacity,
+        focus: dialog.contains(document.activeElement)
+          ? (document.activeElement?.getAttribute("role") ?? document.activeElement?.tagName)
+          : null,
+      };
+    });
+    await page.getByRole("button", { name: "Commands", exact: true }).click();
+    const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
+    await expect(palette.getByRole("combobox")).toBeFocused();
+    await settle(page, () => true, 30);
+    const shown = (await frames<{ box: string; opacity: string; backdrop: string }>(page)).filter(
+      Boolean,
+    );
+    expect(shown.length).toBeGreaterThan(10);
+    // Every painted frame is the settled one: no slide, no fade of the dialog or its backdrop.
+    expect(new Set(shown.map((frame) => JSON.stringify(frame)))).toEqual(
+      new Set([JSON.stringify({ ...shown.at(-1), opacity: "1", backdrop: "1" })]),
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("the connection status stays put from connecting to connected", async ({ browser }) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page } = await fixture.open();
+    const wizard = page.locator(".agent-setup-dialog");
+    await expect(wizard.getByRole("button", { name: "Claude", exact: true })).toBeVisible();
+    await record(page, () => {
+      const status = document.querySelector(".agent-setup-dialog .agent-connection-status");
+      const text = status?.textContent ?? "";
+      return text ? { text, top: Math.round(status?.getBoundingClientRect().top ?? 0) } : null;
+    });
+    await wizard.getByRole("button", { name: "Claude", exact: true }).click();
+    await expect(wizard.getByRole("status")).toHaveText("Claude connected");
+    await settle(page, () => true, 10);
+    const shown = (await frames<{ text: string; top: number }>(page)).filter(Boolean);
+    expect(shown.at(-1)?.text).toBe("Claude connected");
+    expect(shown.some((frame) => frame.text !== "Claude connected")).toBe(true);
+    expect(new Set(shown.map((frame) => frame.top))).toEqual(new Set([shown.at(-1)?.top]));
+  } finally {
+    await fixture.close();
+  }
+});

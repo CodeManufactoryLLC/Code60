@@ -672,13 +672,16 @@ export function AgentSetupWizard({
                 )}
               </section>
             )}
-            {busy && (
-              <ProgressBar
-                hideLabel
-                label={
-                  session?.phase === "detecting" ? "Detecting provider" : "Connecting provider"
-                }
-              />
+            {/* Once connected the bar stays as hidden space, so the status under it holds still. */}
+            {(busy || success) && (
+              <div className="agent-connection-progress" data-idle={!busy || undefined}>
+                <ProgressBar
+                  hideLabel
+                  label={
+                    session?.phase === "detecting" ? "Detecting provider" : "Connecting provider"
+                  }
+                />
+              </div>
             )}
             <p
               className="agent-connection-status"

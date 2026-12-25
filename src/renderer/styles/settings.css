@@ -561,12 +561,17 @@ button.settings-group-reset {
   text-align: center;
 }
 
-.agent-connection-status[data-busy="true"]:not(:empty) {
+.agent-connection-status:not(:empty) {
+  margin-block-start: 1rem;
+}
+
+/* Under the progress bar, or the space it leaves once connected, so the status never moves. */
+.agent-connection-progress + .agent-connection-status:not(:empty) {
   margin-block-start: 3rem;
 }
 
-.agent-connection-status:not([data-busy="true"]):not(:empty) {
-  margin-block-start: 1rem;
+.agent-connection-progress[data-idle] {
+  visibility: hidden;
 }
 
 .agent-connection progress {

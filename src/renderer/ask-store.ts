@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { ChatPage } from "../bridge/index.js";
 
 /** What the shown page tells the one assistant: what the person is looking at. */
@@ -66,14 +66,17 @@ export function askPageKey(page: AskPage): string {
   return JSON.stringify([page.label, page.page]);
 }
 
-/** Offers `page` to the Ask drawer while `active`, again only when what it shows changes. */
+/**
+ * Offers `page` to the Ask drawer while `active`, again only when what it shows changes. The offer
+ * is a layout effect, so the drawer's page bar changes in the frame the page first paints (#1087).
+ */
 export function useAskPage(page: AskPage | undefined, active: boolean): void {
   const store = useAskStore();
   const latest = useRef(page);
   latest.current = page;
   const key = page && active ? askPageKey(page) : "";
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for the page it describes.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const current = latest.current;
     if (!store || !key || !current) return;
     return store.offer(current);
