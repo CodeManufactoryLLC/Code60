@@ -63,13 +63,11 @@ const menuItems = (menu: unknown) => {
 function opener(change: Partial<TreeOpener> = {}): TreeOpener {
   return {
     openWith: true,
-    apps: vi
-      .fn()
-      .mockResolvedValue({
-        apps: [{ id: "/Zed.app", name: "Zed" }],
-        defaultApp: null,
-        other: true,
-      }),
+    apps: vi.fn().mockResolvedValue({
+      apps: [{ id: "/Zed.app", name: "Zed" }],
+      defaultApp: null,
+      other: true,
+    }),
     open: vi.fn().mockResolvedValue({ cancelled: false, app: "Zed", failures: [] }),
     fail: vi.fn(),
     ...change,
