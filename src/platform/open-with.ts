@@ -265,7 +265,7 @@ const extension = (path: string) => /\.[^./\\]+$/.exec(path)?.[0].toLowerCase() 
  * command scripts, PowerShell, Windows Script Host, installers, HTML applications, shortcuts
  * and other launchers.
  */
-export const WINDOWS_RUNNABLE = new Set([
+const WINDOWS_RUNNABLE = new Set([
   ".exe",
   ".com",
   ".scr",
@@ -302,7 +302,7 @@ export const WINDOWS_RUNNABLE = new Set([
  * Types macOS runs when they are opened: applications and installers, and scripts Terminal
  * runs. Any file with an execute bit counts too.
  */
-export const DARWIN_RUNNABLE = new Set([
+const DARWIN_RUNNABLE = new Set([
   ".app",
   ".command",
   ".sh",
@@ -320,7 +320,7 @@ export const DARWIN_RUNNABLE = new Set([
 ]);
 
 /** Linux: desktop launchers, AppImages and shell scripts, and any file with an execute bit. */
-export const LINUX_RUNNABLE = new Set([".desktop", ".appimage", ".sh", ".run", ".jar"]);
+const LINUX_RUNNABLE = new Set([".desktop", ".appimage", ".sh", ".run", ".jar"]);
 
 /**
  * Whether opening the item in its default program runs it as a program. A folder counts only on
