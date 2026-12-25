@@ -122,6 +122,7 @@ import { ContainerPreview, type PreviewListener } from "./preview.js";
 import { publicErrorMessage } from "./public-error.js";
 import { computeNextRoots, inspectWorkspaceRoots } from "./roots.js";
 import { RunDeltaStreams } from "./run-deltas.js";
+import { schedulerHealthStatus } from "./scheduler-health.js";
 import { Sessions, sameSecret } from "./sessions.js";
 import { readGatewaySettings, writeGatewaySettings } from "./settings.js";
 import { type LanPublisher, WebServerBeta } from "./web-server.js";
@@ -569,34 +570,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     }),
     appSnapshot: () => application.snapshot(false, true),
     workload: () => application.snapshots.workload(),
-    schedulerStatus: async (signal) => {
-      let recentLowDiskCount = 0;
-      let recentFailedCount = 0;
-      if (scheduler && !signal?.aborted) {
-        try {
-          const history = await scheduler.request({ action: "history", limit: 20 });
-          const executions = Array.isArray(history)
-            ? (history as Array<{ status: string; reason: string | null }>)
-            : [];
-          for (const item of executions) {
-            if (item.reason === "low_disk") recentLowDiskCount++;
-            if (item.status === "failed" || item.status === "interrupted") recentFailedCount++;
-          }
-        } catch {
-          /* Best-effort execution rollup only. */
-        }
-      }
-      signal?.throwIfAborted();
-      return {
-        status: {
-          nativeState: scheduler ? ("running" as const) : ("unavailable" as const),
-          service: scheduler?.scheduler.status() ?? null,
-        },
-        error: schedulerError,
-        recentLowDiskCount,
-        recentFailedCount,
-      };
-    },
+    schedulerStatus: (signal) => schedulerHealthStatus(scheduler, schedulerError, signal),
     providers: () => application.health.providers(),
     refreshPath: (signal) => application.health.refreshPath(signal),
     detectProvider: (id, signal) => application.health.detectProvider(id, signal),
