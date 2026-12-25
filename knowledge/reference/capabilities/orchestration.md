@@ -41,7 +41,7 @@ Schema version: 1
 - ID: `custom-agents`
 - Status: shipped
 - Purpose: Create personas: application-wide assistants with special instructions, Relay's tools and one persistent conversation each. One can also belong to a campaign.
-- Access: Sidebar → Chats → Custom Assistants → New Assistant; assistant row → Actions → Edit or Archive; Archived Assistants → row → Restore
+- Access: Sidebar → Chats → Custom Assistants → New Assistant; assistant row → Actions → Edit or Archive; Settings → Archive → row → Restore
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Archiving requires browser confirmation, stops only the assistant and preserves history.

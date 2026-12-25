@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import { isOwnerAddress, type OwnerAddress } from "../bridge/index.js";
+import { setArchived } from "./chat-saved.js";
 import type { ChatMail, ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
 import type { HostChatsPorts } from "./host-chats.js";
 import { BRIEF_MAIL, isBriefMail, postAutomatic } from "./mail/post.js";
@@ -21,7 +22,7 @@ export async function reopenOwner(
 ): Promise<ChatSession | undefined> {
   const owner = campaignOwner(conversations.sessions, id);
   if (!owner) return undefined;
-  owner.archived = false;
+  setArchived(owner, false);
   await save(owner);
   conversations.current = owner;
   return owner;
@@ -165,7 +166,7 @@ export function campaignChats(
             const { conversations } = ports.projects.current.state;
             const session = campaignOwner(conversations.sessions, id);
             if (!session) return;
-            session.archived = true;
+            setArchived(session, true);
             await chats.saveChat(session);
             conversations.pause(session);
             const stopped = await Promise.allSettled([

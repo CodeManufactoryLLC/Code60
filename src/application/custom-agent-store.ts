@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readdir } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import {
@@ -22,19 +22,23 @@ const entrySchema = customAgentSchema
   .omit({ instructions: true })
   .extend({ definition: z.string().uuid() });
 /**
- * Format 3 adds an assistant's campaign; it is written only once one has it. Format 2 was never
- * released and named it a workstream.
+ * Format 3 adds an assistant's campaign; it is written only once one has it. Format 4 adds when an
+ * archived assistant was archived, written only once one has that. Format 2 was never released and
+ * named a campaign a workstream.
  */
-const FORMATS = [1, 2, 3] as const;
+const FORMATS = [1, 2, 3, 4] as const;
 const schema = z
   .strictObject({
     format: z.literal(FORMATS),
     agents: z.array(z.preprocess(withCampaignKey, entrySchema)).max(64),
   })
   .refine((s) => new Set(s.agents.map((a) => a.id)).size === s.agents.length);
-const newerSchema = z.looseObject({ format: z.number().int().gt(3) });
+const newerSchema = z.looseObject({ format: z.number().int().gt(4) });
 const definitionSchema = customAgentSchema.pick({ name: true, instructions: true });
 const LIMIT = 65_536;
+/** The lowest format that holds these assistants. */
+const formatOf = (agents: readonly z.infer<typeof entrySchema>[]) =>
+  agents.some((a) => a.archivedAt) ? 4 : agents.some((a) => a.campaign) ? 3 : 1;
 const DEFINITION_LIMIT = 256 * 1024;
 
 /** A compact locked catalog references immutable definitions, read only on demand. */
@@ -106,6 +110,7 @@ export class CustomAgentStore {
       id: id ?? randomUUID(),
       revision: (previous?.revision ?? 0) + 1,
       archived: previous?.archived ?? false,
+      ...(previous?.archivedAt ? { archivedAt: previous.archivedAt } : {}),
       ...(campaign ? { campaign } : {}),
       handle,
     });
@@ -125,9 +130,37 @@ export class CustomAgentStore {
     await this.commit(next);
     return agent;
   }
-  async archive(id: string, revision: number, archived: boolean) {
-    const previous = this.entry(id, revision);
-    await this.commit(this.next({ ...previous, archived, revision: previous.revision + 1 }));
+  async archive(id: string, revision: number, archived: boolean, at = new Date().toISOString()) {
+    const { archivedAt: _, ...previous } = this.entry(id, revision);
+    await this.commit(
+      this.next({
+        ...previous,
+        archived,
+        ...(archived ? { archivedAt: at } : {}),
+        revision: previous.revision + 1,
+      }),
+    );
+  }
+  /**
+   * Removes an archived assistant from the catalog for good, and the definition it uses. Earlier
+   * definitions are not named by the catalog, so they stay. An assistant of `campaign` goes with
+   * that campaign whether or not it is archived. Returns what could not be removed.
+   */
+  async remove(id: string, campaign?: string): Promise<string[]> {
+    const entry = this.entry(id);
+    if (!entry.archived && (campaign === undefined || entry.campaign !== campaign))
+      throw new Error("Archive this assistant before deleting it.");
+    const agents = this.state.agents.filter((agent) => agent.id !== id);
+    await this.commit(schema.parse({ format: formatOf(agents), agents }));
+    const notRemoved: string[] = [];
+    for (const path of [
+      join(this.root, "definitions", `${entry.definition}.json`),
+      join(this.root, entry.id),
+    ])
+      await rm(path, { recursive: true, force: true }).catch(() =>
+        notRemoved.push(`Some of ${entry.name}'s saved files could not be removed.`),
+      );
+    return notRemoved;
   }
   private usedHandles(): AssistantHandle[] {
     return this.state.agents.flatMap((agent) => (agent.handle ? [agent.handle] : []));
@@ -148,7 +181,7 @@ export class CustomAgentStore {
     const agents = this.state.agents.some((a) => a.id === agent.id)
       ? this.state.agents.map((a) => (a.id === agent.id ? agent : a))
       : [...this.state.agents, agent];
-    return schema.parse({ format: agents.some((a) => a.campaign) ? 3 : 1, agents });
+    return schema.parse({ format: formatOf(agents), agents });
   }
   private async commit(next: z.infer<typeof schema>) {
     await writeRelayState(join(this.root, "agents.json"), next, this.stored, LIMIT);

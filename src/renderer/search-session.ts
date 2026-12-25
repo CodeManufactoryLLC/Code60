@@ -57,7 +57,6 @@ export interface SearchSessionPorts {
 }
 
 export const noProviderOverview = "No provider connected.";
-export const archivedNotice = "Archived (read-only)";
 export const initialSearchState: SearchState = {
   view: { scope: "all", sort: "relevance" },
   submitted: null,
@@ -273,8 +272,7 @@ export class SearchSession {
         sourceId: source.id,
       });
       if (this.active !== id || !target) return;
-      if (target.archived) this.set({ notice: archivedNotice });
-      else this.ports.onOpen(target);
+      this.ports.onOpen(target);
     } catch (error) {
       if (this.active === id) this.set({ sourceError: errorMessage(error) });
     } finally {

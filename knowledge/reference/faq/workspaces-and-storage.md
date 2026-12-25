@@ -56,7 +56,7 @@ In the campaign's own folder, under `.code60_workspace/Campaigns/` beside the co
 - **Tasks:** Each task is one file, `tasks/<id>/task.json`. The Work Owner and you can both change it.
 - **Other files:** `campaign.md` describes the work. The Work Owner adds notes and other files as it needs them. **Workspace** in the campaign's row opens them.
 - **Prompts:** The `prompts` folder holds what Code60 tells the Work Owner, its assistants and the independent reviewer. You and the Work Owner can change these files.
-- **Archive:** An archived campaign keeps its files, tasks and branches.
+- **Archive:** An archived campaign keeps its files, tasks and branches. Settings, Archive restores it, or deletes it with its workspace folder, its chats and assistants, and its workers' worktrees and local branches. Nothing on GitHub changes.
 - **Project tasks:** The **Projects** page has no task list. It shows pull requests, issues and chats.
 
 ## Data and Storage

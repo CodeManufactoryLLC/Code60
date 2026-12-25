@@ -343,9 +343,9 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     kind: "store",
     scheme: "format",
     public: false,
-    sources: [source("src/application/custom-agent-store.ts", "FORMATS = [1, 2, 3]")],
+    sources: [source("src/application/custom-agent-store.ts", "FORMATS = [1, 2, 3, 4]")],
     mismatch:
-      "Format 1 is read as it is; format 3, written once an assistant belongs to a campaign, adds it. Format 2, never released, called a campaign a workstream and is read as format 3. A newer format is refused and left unchanged.",
+      "Format 1 is read as it is; format 3, written once an assistant belongs to a campaign, adds it. Format 4, written once an archived assistant has its archive time, adds that. Format 2, never released, called a campaign a workstream and is read as format 3. A newer format is refused and left unchanged.",
   },
   {
     id: "mcp-configuration",
@@ -502,11 +502,11 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     scheme: "format",
     public: false,
     sources: [
-      source("src/bridge/task-context.ts", "format: z.literal([1, 2])"),
+      source("src/bridge/task-context.ts", "format: z.literal([1, 2, 3])"),
       source("src/application/chat-checkpoints.ts", "format: z.literal([1, 2])"),
     ],
     mismatch:
-      "Format 2 carries queued images or private checkpoint blob references. Read format 1, preserve unknown formats.",
+      "Format 2 carries queued images or private checkpoint blob references. Chat format 3 adds when an archived chat was archived. Read formats 1 and 2, preserve unknown formats.",
   },
   {
     id: "relay-queue",

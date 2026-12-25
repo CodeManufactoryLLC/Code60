@@ -460,6 +460,7 @@ export const pages = [
 export const settingsSections = [
   { id: "about", label: "About", icon: "app-info" },
   { id: "appearance", label: "Appearance", icon: "app-color-palette" },
+  { id: "archive", label: "Archive", icon: "app-archive" },
   { id: "auto-approve", label: "Auto-Approve", icon: "app-security" },
   { id: "keyboard-shortcuts", label: "Keyboard Shortcuts", icon: "app-keyboard" },
   { id: "memory", label: "Memory", icon: "app-bookshelf" },

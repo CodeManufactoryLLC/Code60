@@ -248,6 +248,17 @@ export class MemoryService {
     await Promise.allSettled(jobs.map((job) => job.done));
     this.changed();
   }
+  /**
+   * A project chat was deleted: the memories only it kept go, with their evidence. Memory that
+   * is off has nothing stored to remove. Returns how many memories went.
+   */
+  async forgetChat(directory: string): Promise<number> {
+    if (!this.active) return 0;
+    const removed = await this.call<number>("forget-chat", directory);
+    this.revision++;
+    this.changed();
+    return removed;
+  }
   attach(
     deps: CoreDeps,
     role: "relay" | "project" | "worker",

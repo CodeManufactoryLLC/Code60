@@ -749,3 +749,39 @@ describe.skipIf(!sqliteFtsAvailable())("private application memory", () => {
     await setMode(join(dir, "memory", "memory.sqlite"), 0o600);
   });
 });
+
+describe.skipIf(!sqliteFtsAvailable())("a deleted chat's memories", () => {
+  it("go when only that chat kept them; project, shared and other chats' memories stay", () => {
+    const gone = join(dir, "chats", "gone");
+    const texts = () =>
+      store
+        .browse({})
+        .records.map((record) => record.text)
+        .sort();
+    // Two branches of the deleted chat keep memories of their own.
+    const own = store.register(`${gone}:branch:0`, "Chat", null);
+    publish(own.id, source(own.id, "Use Redis for the cache."));
+    const rewound = store.register(`${gone}:branch:1`, "Chat", null);
+    publish(rewound.id, source(rewound.id, "Cache keys expire hourly."));
+    // The same chat also learned something for its project, and one memory was shared.
+    const project = store.register(`${gone}:branch:2`, "Chat", dir);
+    publish(project.id, source(project.id, "The project deploys on Fridays."));
+    const shared = store.register(`${gone}:branch:3`, "Chat", null);
+    const promoted = publish(shared.id, source(shared.id, "Prefer small pull requests."));
+    store.action({ type: "promote", id: promoted.id, revision: promoted.revision });
+    // Another chat, even one whose folder name starts the same, keeps its own.
+    const other = store.register(`${gone}-2:branch:0`, "Chat", null);
+    publish(other.id, source(other.id, "The other chat uses Postgres."));
+    expect(texts()).toHaveLength(5);
+
+    expect(store.forgetChat(gone)).toBe(2);
+    expect(texts()).toEqual([
+      "Prefer small pull requests.",
+      "The other chat uses Postgres.",
+      "The project deploys on Fridays.",
+    ]);
+    // The sources only the gone memories cited go; those the remaining ones cite stay.
+    expect(countRows("sources")).toBe(3);
+    expect(store.forgetChat(gone)).toBe(0);
+  });
+});

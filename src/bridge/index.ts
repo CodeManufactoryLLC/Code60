@@ -129,6 +129,7 @@ export {
   withCommandKeys,
 } from "../contracts/index.js";
 export * from "./alerts.js";
+export * from "./archive.js";
 export * from "./automation.js";
 export type {
   ChatDelivery,
@@ -751,6 +752,14 @@ export interface ApplicationClient {
   customAgent?(
     request: import("./custom-agents.js").CustomAgentRequest,
   ): Promise<import("./custom-agents.js").CustomAgentResponse>;
+  /** Every archived item, from every known project (Settings, Archive). */
+  archiveList?(): Promise<import("./archive.js").ArchiveList>;
+  archiveRestore?(
+    request: import("./archive.js").ArchiveRestoreRequest,
+  ): Promise<import("./archive.js").ArchiveRestored>;
+  archiveDelete?(
+    request: import("./archive.js").ArchiveDeleteRequest,
+  ): Promise<import("./archive.js").ArchiveDeleted>;
   automation(request: import("./automation.js").AutomationUiRequest): Promise<unknown>;
   onAutomationChanged(listener: () => void): () => void;
   openTerminal?(

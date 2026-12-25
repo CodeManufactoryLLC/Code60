@@ -42,7 +42,7 @@ export type ChatIntegration = z.infer<typeof chatIntegrationSchema>;
 
 export const savedChatSchema = z
   .strictObject({
-    format: z.literal([1, 2]),
+    format: z.literal([1, 2, 3]),
     directoryId: z.string().uuid(),
     runId: runIdSchema,
     provider: z.string().min(1).max(128),
@@ -51,6 +51,8 @@ export const savedChatSchema = z
     /** Who set `title`. Absent in chats saved before titles recorded their source. */
     titleSource: z.enum(["person", "agent", "fallback"]).optional(),
     archived: z.boolean(),
+    /** Format 3: when the chat was archived, in milliseconds since the epoch. */
+    archivedAt: z.number().nonnegative().optional(),
     selectedAt: z.number().nonnegative(),
     tactic: legacy,
     tasks: z.array(taskContextSchema).max(1_000),
@@ -83,7 +85,10 @@ export const savedChatSchema = z
     queue: z.array(queuedMessageSchema).max(MAX_QUEUED_MESSAGES).optional(),
   })
   .refine(
-    (chat) => chat.format === (chat.queue?.some((item) => item.images?.length) ? 2 : 1),
+    // The lowest format that holds the chat: 3 with an archive time, 2 with queued images.
+    (chat) =>
+      chat.format ===
+      (chat.archivedAt !== undefined ? 3 : chat.queue?.some((item) => item.images?.length) ? 2 : 1),
     "Unexpected saved chat format",
   );
 export type SavedChat = z.infer<typeof savedChatSchema>;

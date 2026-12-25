@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { dirname } from "node:path";
+import { rmSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   type AllCampaignsRequest,
   type AnswerCampaign,
@@ -128,6 +129,12 @@ export interface ActiveCampaign {
   /** Its pull requests, newest first, as Code60 last read them. */
   pulls: Pick<CampaignPull, "number" | "title" | "base" | "state" | "updatedAt">[];
   assistants: { id: string; name: string }[];
+}
+
+/** Whether `child` is strictly inside `parent`. */
+function inside(parent: string, child: string): boolean {
+  const path = relative(resolve(parent), resolve(child));
+  return path !== "" && !isAbsolute(path) && path !== ".." && !path.startsWith(`..${sep}`);
 }
 
 /** The start of the local day `at` is in, and of the next one. */
@@ -419,6 +426,60 @@ export class HostCampaigns {
       for (const result of stopped) if (result.status === "rejected") throw result.reason;
     }
     return summary;
+  }
+
+  /** Every campaign of a known project, archived or not, for the Archive page. */
+  records(): (Pick<CampaignRecord, "id" | "project" | "title" | "archived" | "archivedAt"> & {
+    projectId: string;
+  })[] {
+    const known = new Map(this.ports.knownProjects().map(({ id, path }) => [path, id]));
+    return this.store()
+      .all()
+      .flatMap(({ id, project, title, archived, archivedAt }) => {
+        const projectId = known.get(project);
+        return projectId
+          ? [{ id, project, projectId, title, archived, ...(archivedAt ? { archivedAt } : {}) }]
+          : [];
+      });
+  }
+
+  /**
+   * Deletes an archived campaign for good: its rows and its workspace folder (tasks, specs, notes,
+   * inbox). Nothing on GitHub is touched. Returns what could not be removed.
+   */
+  remove(request: { projectId: string; databaseEpoch: number; id: string }): Promise<string[]> {
+    return this.write(request, (project) => {
+      const record = this.record(project, request.id);
+      if (!record.archived) throw new Error("Archive this campaign before deleting it.");
+      let folder: string | undefined;
+      try {
+        folder = this.root(record);
+      } catch {
+        // Its folder is gone already, or the database moved: there is no folder to remove.
+      }
+      const storage = this.ports.storage();
+      storage.transaction(() => this.store().remove(record.id));
+      this.unreachable.delete(record.id);
+      if (!folder) return [];
+      // Only the campaign's own folder, inside the Campaigns folder and never the project.
+      const campaigns =
+        storage.capabilityRoot && join(dirname(storage.capabilityRoot), "Campaigns");
+      if (
+        !campaigns ||
+        !inside(campaigns, folder) ||
+        inside(folder, project) ||
+        inside(project, folder)
+      )
+        return [
+          `The folder of ${record.title} was left in place: it is not where Code60 keeps campaigns.`,
+        ];
+      try {
+        rmSync(folder, { recursive: true, force: true });
+        return [];
+      } catch {
+        return [`The folder of ${record.title} could not be removed: ${folder}`];
+      }
+    });
   }
 
   /** The limits a new campaign starts with. */

@@ -33,7 +33,7 @@ const record = (id: string, path: string, extra: Partial<RunRecord> = {}): RunRe
   ...extra,
 });
 
-it("reads workers and archived project conversations without reconciling or initializing storage", async () => {
+it("reads workers and saved project conversations without reconciling or initializing storage", async () => {
   const project = join(root, "project");
   await mkdir(project);
   const deps = defaultDeps();
@@ -76,10 +76,10 @@ it("reads workers and archived project conversations without reconciling or init
   const chat: SavedChat = {
     format: 1,
     directoryId: randomUUID(),
-    runId: "archived-chat",
+    runId: "saved-chat",
     provider: "claude",
     commandHash: "a".repeat(64),
-    archived: true,
+    archived: false,
     selectedAt: 1,
     tasks: [],
     title: "Archived title",
@@ -93,7 +93,7 @@ it("reads workers and archived project conversations without reconciling or init
     type: "prompt",
     runId: chat.runId,
     at: "2026-01-01",
-    text: "needle archived request",
+    text: "needle saved request",
     turn: 1,
   });
   const before = await readFile(join(runs, "same-run/run.json"));
@@ -174,4 +174,79 @@ it("respects cancellation before reading project history", async () => {
       () => {},
     ),
   ).rejects.toThrow();
+});
+
+it("leaves archived chats and their workers out of Search (REQ-016)", async () => {
+  const project = join(root, "project");
+  await mkdir(project);
+  const deps = defaultDeps();
+  deps.git.repoInfo = async () => {
+    throw new Error("Not a Git repository");
+  };
+  const env = { XDG_STATE_HOME: join(root, "state") };
+  const database = join(root, "db.sqlite");
+  const runs = createRecordStore(deps.fs, directoryRunsDir(env.XDG_STATE_HOME, project));
+  const chatStore = new ChatStore(projectChatRoot(database, project));
+  const saveChat = async (runId: string, archived: boolean, workers: string[] = []) => {
+    const chat: SavedChat = {
+      format: 1,
+      directoryId: randomUUID(),
+      runId,
+      provider: "claude",
+      commandHash: "a".repeat(64),
+      archived,
+      selectedAt: 1,
+      tasks: workers.length
+        ? [
+            {
+              id: randomUUID(),
+              title: "t",
+              turn: 1,
+              project,
+              planIds: [],
+              workers: workers.map((id) => ({ runId: id, turn: 1 })),
+            },
+          ]
+        : [],
+    };
+    await chatStore.save(chat);
+    const directory = join(chatStore.root, chat.directoryId);
+    const chatRuns = createRecordStore(deps.fs, join(directory, ".code60", "runs"));
+    await chatRuns.save(record(runId, directory));
+    await chatRuns.appendEvent({
+      type: "prompt",
+      runId,
+      at: "2026-01-01",
+      text: `needle in ${runId}`,
+      turn: 1,
+    });
+  };
+  const worker = async (id: string, extra: Partial<RunRecord> = {}) => {
+    await runs.save(record(id, project, extra));
+    await runs.appendEvent({ type: "message", runId: id, at: "2026-01-01", text: `needle ${id}` });
+  };
+  await saveChat("archived-chat", true, ["listed-worker", "open-worker"]);
+  await saveChat("open-chat", false);
+  await saveChat("archived-since", false);
+  // One names the archived chat as its owner, one only appears in its saved tasks.
+  await worker("owned-worker", { ownerAddress: "chat:archived-chat" });
+  await worker("listed-worker");
+  // A worker of an open chat stays, even when the archived chat once listed its id.
+  await worker("open-worker", { ownerAddress: "chat:open-chat" });
+  const sources: SearchEvidence[] = [];
+  // A chat archived in this run of Code60 is known by its live session.
+  const live = new Map([[project, [{ runId: "archived-since", events: [], archived: true }]]]);
+  await projectEvidenceReader(deps, env, database, live)(
+    project,
+    "needle",
+    false,
+    new AbortController().signal,
+    (s) => sources.push(s),
+    () => {},
+  );
+  const found = new Set(sources.map((s) => s.runId));
+  expect(found.has("open-chat")).toBe(true);
+  expect(found.has("open-worker")).toBe(true);
+  for (const hidden of ["archived-chat", "archived-since", "owned-worker", "listed-worker"])
+    expect(found.has(hidden)).toBe(false);
 });

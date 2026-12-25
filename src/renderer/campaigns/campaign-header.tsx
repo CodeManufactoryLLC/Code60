@@ -123,7 +123,7 @@ export function CampaignHeader({
             </>
           }
         >
-          <p>Its agents stop. Files, tasks and branches are kept, and you can reopen it.</p>
+          <p>Its agents stop. Files, tasks and branches are kept. Settings, Archive restores it.</p>
           {error && <ErrorNotice message={error} />}
         </Modal>
       )}

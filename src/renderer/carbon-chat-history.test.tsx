@@ -299,13 +299,12 @@ describe("chat history assistants", () => {
     ]);
   });
 
-  it("lists archived assistants to restore only where assistants are managed", () => {
-    expect(build(false).map((section) => section.kind)).not.toContain("archived-assistants");
-    const archived = build(true).find((section) => section.kind === "archived-assistants");
-    expect(archived?.title).toBe("Archived Assistants");
-    expect(archived?.items.map((item) => [item.id, item.label, item.assistant?.archived])).toEqual([
-      ["custom-agent:agent-archived", "Retired", true],
-    ]);
+  it("never lists archived assistants: only Settings, Archive does (REQ-016)", () => {
+    for (const manage of [false, true]) {
+      const ids = build(manage).flatMap((section) => section.items.map((item) => item.id));
+      expect(ids).not.toContain("custom-agent:agent-archived");
+      expect(build(manage).map((section) => section.title)).not.toContain("Archived Assistants");
+    }
   });
 
   it("keeps the assistants group, for New Assistant, while there are none", () => {
@@ -546,10 +545,10 @@ describe("Carbon chat history assistants", () => {
     expect(assistants.create).toHaveBeenCalledOnce();
     expect(
       tree.find((element) => element.props["data-history-group"] === "Archived Assistants"),
-    ).toBeDefined();
+    ).toBeUndefined();
   });
 
-  it("edits and archives an assistant, and restores an archived one, from its row", () => {
+  it("edits and archives an assistant from its row, and offers no Restore (REQ-015)", () => {
     const items = historyItems(render(true), "HistoryPanelItem");
     const reviewer = items.get("custom-run-1");
     expect(
@@ -563,16 +562,11 @@ describe("Carbon chat history assistants", () => {
       revision: 1,
       archived: false,
     });
-    const retired = items.get("custom-agent:agent-archived");
-    expect(
-      (retired?.actions as { text: string }[] | undefined)?.map((action) => action.text),
-    ).toEqual(["Restore"]);
-    (retired?.onSelected as (() => void) | undefined)?.();
-    expect(assistants.run).toHaveBeenLastCalledWith("Restore", {
-      id: "agent-archived",
-      revision: 1,
-      archived: true,
-    });
+    expect(items.has("custom-agent:agent-archived")).toBe(false);
+    for (const item of items.values())
+      expect(
+        ((item.actions as { text: string }[] | undefined) ?? []).map((action) => action.text),
+      ).not.toContain("Restore");
   });
 
   it("only opens assistants where they are not managed", () => {
@@ -614,9 +608,9 @@ describe("Carbon chat history assistants", () => {
     const second = historyItems(renderWith(false), "HistoryPanelItem");
     expect(second.get("chat-1")?.actions).toBe(first.get("chat-1")?.actions);
     expect(second.get("custom-run-1")?.actions).toBe(first.get("custom-run-1")?.actions);
-    expect(second.get("custom-agent:agent-archived")?.actions).toBe(
-      first.get("custom-agent:agent-archived")?.actions,
-    );
+    // An archived assistant has no row here at all: only Settings, Archive lists it (REQ-016).
+    expect(first.has("custom-agent:agent-archived")).toBe(false);
+    expect(second.has("custom-agent:agent-archived")).toBe(false);
     expect(second.get("relay-1")?.actions).toBe(first.get("relay-1")?.actions);
 
     const disabled = historyItems(renderWith(true), "HistoryPanelItem");
@@ -625,7 +619,11 @@ describe("Carbon chat history assistants", () => {
     expect(disabled.get("chat-1")?.actions).not.toBe(first.get("chat-1")?.actions);
     expect(firstDisabled("chat-1")).toBe(true);
     expect(firstDisabled("custom-run-1")).toBe(true);
-    expect(firstDisabled("custom-agent:agent-archived")).toBe(true);
+    expect(disabled.get("custom-run-1")?.actions).not.toBe(first.get("custom-run-1")?.actions);
+    // Disabled actions are stable too.
+    const again = historyItems(renderWith(true), "HistoryPanelItem");
+    expect(again.get("chat-1")?.actions).toBe(disabled.get("chat-1")?.actions);
+    expect(again.get("custom-run-1")?.actions).toBe(disabled.get("custom-run-1")?.actions);
   });
 });
 

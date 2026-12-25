@@ -60,6 +60,20 @@ async function readText(path: string, limit = MAX_BYTES): Promise<string> {
 
 /** Desktop metadata only. Saved task provenance never restores capabilities or queues. */
 export class ChatStore {
+  private static readonly shared = new Map<string, ChatStore>();
+  /**
+   * The one store of a chat root, shared by everyone in this process who reads or writes it: the
+   * loaded project, the chat index and Settings, Archive. Sharing it shares its write queue, so
+   * an archive restore or delete and a project load of the same root never interleave.
+   */
+  static at(root: string): ChatStore {
+    let store = ChatStore.shared.get(root);
+    if (!store) {
+      store = new ChatStore(root);
+      ChatStore.shared.set(root, store);
+    }
+    return store;
+  }
   private writes: Promise<unknown> = Promise.resolve();
   private readonly records: string;
   constructor(readonly root: string) {
@@ -117,31 +131,96 @@ export class ChatStore {
     return path;
   }
 
+  /** Runs one step after this store's earlier writes, and before its later ones. */
+  private queued<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.writes.then(work);
+    this.writes = result.catch(() => {});
+    return result;
+  }
+
   async save(value: SavedChat): Promise<void> {
     const record = parseValue(savedChatSchema, value);
     const data = JSON.stringify(record);
     if (Buffer.byteLength(data) > MAX_BYTES)
       return Promise.reject(new Error("Chat storage limit reached"));
-    const result = this.writes.then(async () => {
-      await this.directories();
-      const path = join(this.records, `${record.directoryId}.json`);
-      await regular(path);
-      const entries = await readdir(this.records);
-      if (
-        !entries.includes(`${record.directoryId}.json`) &&
-        entries.filter((name) => filename.test(name)).length >= MAX_CHATS
-      )
-        throw new Error("Saved chat limit reached");
-      const temporary = join(this.records, `${randomUUID()}.tmp`);
-      try {
-        await writePrivateFile(temporary, data, { flag: "wx", mode: PRIVATE_FILE_MODE });
-        await atomicReplace(temporary, path);
-      } finally {
-        await rm(temporary, { force: true });
-      }
-    });
-    this.writes = result.catch(() => {});
-    return result;
+    return this.queued(() => this.write(record.directoryId, data));
+  }
+
+  private async write(directoryId: string, data: string): Promise<void> {
+    await this.directories();
+    const path = join(this.records, `${directoryId}.json`);
+    await regular(path);
+    const entries = await readdir(this.records);
+    if (
+      !entries.includes(`${directoryId}.json`) &&
+      entries.filter((name) => filename.test(name)).length >= MAX_CHATS
+    )
+      throw new Error("Saved chat limit reached");
+    const temporary = join(this.records, `${randomUUID()}.tmp`);
+    try {
+      await writePrivateFile(temporary, data, { flag: "wx", mode: PRIVATE_FILE_MODE });
+      await atomicReplace(temporary, path);
+    } finally {
+      await rm(temporary, { force: true });
+    }
+  }
+
+  /**
+   * Deletes one saved chat for good: its record and its folder, which holds its transcript and
+   * run data. Only paths derived from the validated id inside this store are removed. Returns
+   * what could not be removed.
+   */
+  async remove(id: string): Promise<string[]> {
+    const directoryId = savedChatSchema.shape.directoryId.parse(id);
+    return this.queued(() => this.erase(directoryId));
+  }
+
+  private async erase(directoryId: string): Promise<string[]> {
+    await safeDirectory(this.root, true);
+    const notRemoved: string[] = [];
+    for (const [path, what] of [
+      [join(this.records, `${directoryId}.json`), "record"],
+      [join(this.root, directoryId), "transcript folder"],
+    ] as const)
+      await rm(path, { recursive: true, force: true }).catch(() => {
+        notRemoved.push(`The chat's ${what} could not be removed: ${path}`);
+      });
+    return notRemoved;
+  }
+
+  /**
+   * Runs `work` between this store's writes, so what it reads stays true until it writes: no
+   * other save or remove of this store runs in between. Its own reads and writes are not queued
+   * again, so they cannot wait for themselves.
+   */
+  exclusive<T>(
+    work: (store: {
+      load(): Promise<{ chats: SavedChat[]; errors: string[] }>;
+      save(value: SavedChat): Promise<void>;
+      remove(id: string): Promise<string[]>;
+    }) => Promise<T>,
+  ): Promise<T> {
+    return this.queued(() =>
+      work({
+        load: () => this.load(true),
+        save: async (value) => {
+          const record = parseValue(savedChatSchema, value);
+          const data = JSON.stringify(record);
+          if (Buffer.byteLength(data) > MAX_BYTES) throw new Error("Chat storage limit reached");
+          await this.write(record.directoryId, data);
+        },
+        remove: async (id) => this.erase(savedChatSchema.shape.directoryId.parse(id)),
+      }),
+    );
+  }
+
+  /** Whether the chat's record may still be on disk: only a missing file says it is gone. */
+  async holds(id: string): Promise<boolean> {
+    const directoryId = savedChatSchema.shape.directoryId.parse(id);
+    return lstat(join(this.records, `${directoryId}.json`)).then(
+      () => true,
+      (cause: NodeJS.ErrnoException) => cause.code !== "ENOENT",
+    );
   }
 
   /** Only core-derived names in one validated saved run; never exposed through IPC. */

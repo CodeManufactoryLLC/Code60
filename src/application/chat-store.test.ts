@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, mkdtemp, open, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { SavedChat } from "../bridge/index.js";
 import { hostPlatform, privateDirectory } from "../platform/index.js";
 import { ChatStore } from "./chat-store.js";
@@ -178,4 +178,63 @@ it("reserves read-only snapshots between pending and subsequent metadata writes"
   expect((await snapshot).chats[0]?.title).toBe("Before");
   await next;
   expect((await store.snapshot()).chats[0]?.title).toBe("After");
+});
+
+it("removes one chat's record and folder, and refuses any id that is not a chat's", async () => {
+  const { root, record, store } = await setup();
+  const kept = { ...record, directoryId: randomUUID(), runId: "chat-2" };
+  await store.save(record);
+  await store.save(kept);
+  for (const chat of [record, kept])
+    await mkdir(join(root, chat.directoryId, ".code60"), { recursive: true });
+  // A path, not a generated id, never reaches the filesystem.
+  await expect(store.remove("../state")).rejects.toThrow();
+  await expect(store.remove("chats")).rejects.toThrow();
+  expect(await store.remove(record.directoryId)).toEqual([]);
+  expect((await store.load()).chats.map((chat) => chat.runId)).toEqual(["chat-2"]);
+  await expect(lstat(join(root, record.directoryId))).rejects.toThrow();
+  expect((await lstat(join(root, kept.directoryId))).isDirectory()).toBe(true);
+  expect((await lstat(root)).isDirectory()).toBe(true);
+});
+
+it("saves an archived chat's archive time at format 3 and refuses a mismatched format", async () => {
+  const { record, store } = await setup();
+  await store.save({ ...record, archived: true, archivedAt: 5, format: 3 });
+  expect((await store.load()).chats[0]).toMatchObject({ format: 3, archivedAt: 5 });
+  await expect(store.save({ ...record, archived: true, archivedAt: 5 })).rejects.toThrow(
+    "Unexpected saved chat format",
+  );
+});
+
+it("holds its writes back while exclusive work reads and writes", async () => {
+  const { record, store } = await setup();
+  await store.save(record);
+  const order: string[] = [];
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const held = store.exclusive(async (own) => {
+    const [read] = (await own.load()).chats;
+    order.push(`read ${read?.title ?? "none"}`);
+    await gate;
+    await own.save({ ...record, title: "Exclusive" });
+    order.push("exclusive wrote");
+  });
+  // A save that arrives meanwhile waits until the exclusive work is done.
+  const later = store.save({ ...record, title: "Later" }).then(() => order.push("later wrote"));
+  await vi.waitFor(() => expect(order).toEqual(["read none"]));
+  release();
+  await Promise.all([held, later]);
+  expect(order).toEqual(["read none", "exclusive wrote", "later wrote"]);
+  expect((await store.load()).chats[0]?.title).toBe("Later");
+  expect(await store.holds(record.directoryId)).toBe(true);
+  await store.exclusive((own) => own.remove(record.directoryId));
+  expect(await store.holds(record.directoryId)).toBe(false);
+});
+
+it("shares one store, and so one write queue, per chat root", async () => {
+  const { root } = await setup();
+  expect(ChatStore.at(root)).toBe(ChatStore.at(root));
+  expect(ChatStore.at(join(root, "other"))).not.toBe(ChatStore.at(root));
 });

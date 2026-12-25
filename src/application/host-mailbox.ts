@@ -191,6 +191,11 @@ export class HostMailbox {
     return this.service?.closed(address) ?? Promise.resolve();
   }
 
+  /** A conversation was deleted: its waiting mail is passed on, then its mailbox goes. */
+  forget(address: MailAddress): Promise<number> {
+    return this.service?.forget(address) ?? Promise.resolve(0);
+  }
+
   /** Code60 began to shut down: mail of a turn it cuts short is sent again after the start. */
   shuttingDown(): void {
     this.service?.shuttingDown();

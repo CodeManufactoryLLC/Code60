@@ -432,6 +432,21 @@ describe.skipIf(!sqliteAvailable())("mailbox", () => {
     expect(alerts).toEqual([]);
   });
 
+  it("passes on a deleted chat's waiting mail, then removes its mailbox for good", async () => {
+    const chat = new FakeReceiver();
+    chat.busy = true;
+    receivers.set(CHAT, chat);
+    const { mailbox } = start();
+    const waiting = mailbox.post(post({ text: "still waiting" }));
+    await flush();
+    expect(await mailbox.forget(CHAT)).toBe(1);
+    expect(mailbox.list(CHAT)).toEqual([]);
+    expect(mailbox.get(waiting.id)).toBeUndefined();
+    // It was passed on before it went: the person was told, as for any ended conversation.
+    expect(alerts.map((alert) => alert.dedupeKey)).toEqual([mailAlertKey(waiting.id)]);
+    expect(chat.turns).toHaveLength(0);
+  });
+
   it("passes on the waiting mail of an ended conversation at once", async () => {
     const chat = new FakeReceiver();
     chat.busy = true;

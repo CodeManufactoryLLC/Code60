@@ -38,7 +38,7 @@ A campaign is a lasting body of work in one project. One agent, its Work Owner, 
 - A person creates a campaign with what they want to do, a project and the two limits. The limits start at the person's defaults.
 - The Work Owner is a project chat of its own, one per campaign. It names the campaign and fills in `campaign.md`. Code60 writes what the person asked for into that file when it creates the campaign, so the file is never empty and a first turn that fails cannot lose the request. A Work Owner that replaces one whose first turn failed is told to set the campaign up.
 - A person or the Work Owner can rename it. The folder keeps its first name.
-- Only a person archives a campaign. That closes the Work Owner and its assistants and stops their subagents. Files, tasks and branches stay. The person can open it again.
+- Only a person archives a campaign. That closes the Work Owner and its assistants and stops their subagents. Files, tasks and branches stay. An archived campaign leaves Chat History; the person restores or deletes it in Settings, Archive ([Archive](archive.md)).
 
 ## 2. Workspace and tasks
 

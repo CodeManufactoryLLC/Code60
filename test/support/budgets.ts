@@ -34,6 +34,11 @@ export const NAVIGATION_JOURNEY_BUDGET_MS = 15 * 60_000;
  */
 export const CAMPAIGN_JOURNEY_BUDGET_MS = 90_000;
 /**
+ * The Archive journey: three projects, a campaign and an assistant set up, then every restore and
+ * delete path, with light and dark screenshots when asked for.
+ */
+export const ARCHIVE_JOURNEY_BUDGET_MS = 240_000;
+/**
  * The File Explorer opening, scrolling or closing a folder of 2,000 entries (the backend's
  * per-folder listing cap), including the listing round trip. Generous so slow CI hosts pass;
  * the measured times are recorded as test annotations.

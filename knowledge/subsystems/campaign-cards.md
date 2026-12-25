@@ -31,7 +31,7 @@ Chat History shows each [campaign](campaigns.md) as a card above the other chats
 - A task's bar has a segment per step, or one bar past ten steps. A pull request's bar shows checks passed of all.
 - Choosing the card's name shows its Home in the chat's place: its agents, tasks with a bar for their finished steps, pull requests, and merges of the last 24 hours. Only the name does; creating or reopening one opens the Work Owner's chat.
 - **Work Owner** opens the chat, on the card and on Home. Home ends when any conversation is opened.
-- The trash icon on an assistant archives it. Archived assistants stay on the Assistants tab and can be restored.
+- The trash icon on an assistant archives it. An archived assistant leaves the Assistants tab; Settings, Archive restores or deletes it.
 
 ## 2. Quiet
 

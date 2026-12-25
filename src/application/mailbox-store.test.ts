@@ -427,3 +427,23 @@ describe.skipIf(!sqliteAvailable())("mailbox store", () => {
     expect(open().insert(post()).state).toBe("waiting");
   });
 });
+
+describe.skipIf(!sqliteAvailable())("forgetting a deleted chat's mailbox", () => {
+  it("removes every row addressed to it, with their tries, and nothing else", () => {
+    const store = open();
+    store.insert(post({ text: "to the gone chat" }));
+    store.insert(post({ text: "also for it", key: "k1" }));
+    store.insert(post({ to: OTHER, text: "for another chat" }));
+    // What the gone chat sent stays in its receiver's mailbox.
+    store.insert(post({ from: CHAT, to: OTHER, text: "sent by the gone chat" }));
+    const batch = store.takeBatch(CHAT);
+    if (!batch) throw new Error("No batch");
+    store.returnBatch(batch.id, "turn failed");
+    expect(store.tries(batch.rows[0]?.id ?? "")).toHaveLength(1);
+    expect(store.forget(CHAT)).toBe(2);
+    expect(store.list(CHAT)).toEqual([]);
+    expect(store.tries(batch.rows[0]?.id ?? "")).toEqual([]);
+    expect(texts(store.list(OTHER))).toEqual(["for another chat", "sent by the gone chat"]);
+    expect(store.forget(CHAT)).toBe(0);
+  });
+});

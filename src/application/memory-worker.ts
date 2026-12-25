@@ -275,6 +275,11 @@ async function dispatch(op: string, args: unknown[]) {
       return store.range(String(args[0]));
     case "rewind":
       return store.rewind(String(args[0]), Number(args[1]));
+    case "forget-chat": {
+      const removed = store.forgetChat(String(args[0]));
+      scheduleIndex();
+      return removed;
+    }
     case "publish": {
       const result = store.publish(
         String(args[0]),

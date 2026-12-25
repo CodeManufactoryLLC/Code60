@@ -17,6 +17,8 @@ export interface CampaignRecord {
   /** The folder's name inside the project's campaigns folder; it never changes. */
   folder: string;
   archived: boolean;
+  /** When it was archived; absent while it is not, and for campaigns archived before this was kept. */
+  archivedAt?: string;
   limits: CampaignLimits;
   createdAt: string;
   updatedAt: string;
@@ -55,14 +57,24 @@ export const CAMPAIGNS_MIGRATIONS: PluginMigrations = {
     { table: "code60_campaigns", name: "visited_at", type: "TEXT" },
     { table: "code60_campaigns", name: "brief", type: "TEXT" },
     { table: "code60_campaigns", name: "brief_at", type: "TEXT" },
+    { table: "code60_campaigns", name: "archived_at", type: "TEXT" },
     { table: "code60_campaign_pulls", name: "told", type: "TEXT" },
     { table: "code60_campaign_pulls", name: "merged_at", type: "TEXT" },
   ],
 };
 
+/** The tables whose rows belong to one campaign, by their `campaign_id`. */
+const CAMPAIGN_ROW_TABLES = [
+  "code60_campaign_questions",
+  "code60_campaign_actions",
+  "code60_campaign_pulls",
+  "code60_campaign_files",
+  "code60_campaign_updates",
+] as const;
+
 const COLUMNS =
   "id, project_path AS project, title, folder, archived, autonomy, daily_minutes, " +
-  "visited_at, brief, brief_at, created_at AS createdAt, updated_at AS updatedAt";
+  "visited_at, brief, brief_at, archived_at, created_at AS createdAt, updated_at AS updatedAt";
 const readLimits = (row: Record<string, unknown>): CampaignLimits => ({
   autonomy:
     row.autonomy === null
@@ -76,6 +88,9 @@ const readRecord = (row: Record<string, unknown>): CampaignRecord => ({
   title: String(row.title),
   folder: String(row.folder),
   archived: Number(row.archived) === 1,
+  ...(Number(row.archived) === 1 && row.archived_at !== null
+    ? { archivedAt: String(row.archived_at) }
+    : {}),
   limits: readLimits(row),
   createdAt: String(row.createdAt),
   updatedAt: String(row.updatedAt),
@@ -148,11 +163,18 @@ export function campaignStore(store: PluginStore) {
       ),
     archive: (id: string, archived: boolean, at: string) =>
       store.run(
-        "UPDATE code60_campaigns SET archived = ?, updated_at = ? WHERE id = ?",
+        "UPDATE code60_campaigns SET archived = ?, archived_at = ?, updated_at = ? WHERE id = ?",
         archived ? 1 : 0,
+        archived ? at : null,
         at,
         id,
       ),
+    /** Removes the campaign and every row that names it. GitHub is never asked. */
+    remove: (id: string) => {
+      for (const table of CAMPAIGN_ROW_TABLES)
+        store.run(`DELETE FROM ${table} WHERE campaign_id = ?`, id);
+      store.run("DELETE FROM code60_campaigns WHERE id = ?", id);
+    },
     touch: (id: string, at: string) =>
       store.run("UPDATE code60_campaigns SET updated_at = ? WHERE id = ?", at, id),
     /** The person was here at `at`. Never moves back. */

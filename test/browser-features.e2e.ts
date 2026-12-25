@@ -671,6 +671,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expect(settingsPage.locator(".navigation-destination")).toHaveText([
       "About",
       "Appearance",
+      "Archive",
       "Auto-Approve",
       "Auto-Refresh",
       "Codebase Index",

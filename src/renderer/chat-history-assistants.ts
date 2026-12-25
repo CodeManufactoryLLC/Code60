@@ -2,11 +2,11 @@ import type { CustomAgent, CustomAgentRequest } from "../bridge/index.js";
 import type { AssistantRef, ChatHistoryItem } from "./chat-history-model.js";
 
 /** What a Custom Assistant's row offers in its Chats history menu. */
-export type AssistantAction = "Edit" | "Archive" | "Restore";
+export type AssistantAction = "Edit" | "Archive";
 
 /**
  * Custom Assistants are created and changed from Chats: the history's Custom Assistants group
- * starts one, and each assistant's row edits, archives or restores it.
+ * starts one, and each assistant's row edits or archives it. Only Settings, Archive restores one.
  */
 export interface AssistantManager {
   /** An assistant action or editor is in flight; the history's assistant actions wait. */
@@ -19,8 +19,8 @@ export interface AssistantManager {
 
 /** The actions a history row offers for its assistant; none for other rows and workers. */
 export function assistantActions(item: ChatHistoryItem): AssistantAction[] {
-  if (item.kind !== "custom-agent" || !item.assistant) return [];
-  return item.assistant.archived ? ["Restore"] : ["Edit", "Archive"];
+  if (item.kind !== "custom-agent" || !item.assistant || item.assistant.archived) return [];
+  return ["Edit", "Archive"];
 }
 
 /** The request an assistant action sends. Edit reads the assistant first, for its editor. */
@@ -33,8 +33,6 @@ export function assistantRequest(
       return { type: "read", id: assistant.id };
     case "Archive":
       return { type: "archive", id: assistant.id, revision: assistant.revision };
-    case "Restore":
-      return { type: "restore", id: assistant.id, revision: assistant.revision };
   }
 }
 
@@ -43,7 +41,6 @@ export function assistantFailure(action: AssistantAction): string {
   return {
     Edit: "Could not open the assistant.",
     Archive: "Could not archive the assistant.",
-    Restore: "Could not restore the assistant.",
   }[action];
 }
 

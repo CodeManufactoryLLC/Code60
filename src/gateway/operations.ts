@@ -194,6 +194,9 @@ export function applicationOperations(
     "github-write": (request) => controller.githubPage.githubWrite(request),
     "github-projects": (request) => controller.githubPage.githubProjects(request),
     "custom-agent": (value) => controller.chats.customAgent(value),
+    "archive-list": () => controller.archive.list(),
+    "archive-restore": (request) => controller.archive.restore(request),
+    "archive-delete": (request) => controller.archive.delete(request),
 
     "logs-query": ({ project, ...query }) => {
       if (query.scope !== "current") return logs.query(query);

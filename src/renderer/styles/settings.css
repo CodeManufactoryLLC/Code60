@@ -814,3 +814,35 @@ button.settings-group-reset {
 .rules-settings-row .cds--form-item {
   max-width: 48rem;
 }
+
+/* Settings → Archive: the project filter and search sit side by side above the list. */
+.archive-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 1rem;
+  margin-block-end: 1rem;
+}
+.archive-project {
+  flex: 0 1 16rem;
+  min-width: 10rem;
+}
+.archive-search {
+  flex: 0 1 24rem;
+  min-width: 12rem;
+}
+.archive-name,
+.archive-detail {
+  display: block;
+}
+.archive-detail {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.archive-missing {
+  color: var(--cds-text-error, var(--muted));
+}
+.archive-left {
+  margin: 0.5rem 0 0;
+  padding-inline-start: 1.25rem;
+}

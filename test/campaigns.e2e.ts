@@ -9,12 +9,27 @@ import {
   onboard,
   openChat,
   openProject,
+  openSettingsPage,
 } from "./fixtures/browser-actions.js";
 import { browserApp } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 import { CAMPAIGN_JOURNEY_BUDGET_MS, PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
 import { fakeGithub, json, pullFixture, signedInKeychain } from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
+
+/** Restores an item from Settings, Archive, then opens it from the toast. */
+async function restoreFromArchive(page: import("@playwright/test").Page, name: string) {
+  await openSettingsPage(page, "Archive");
+  const archive = page.locator("section.archive-page");
+  await archive.getByRole("button", { name: `Actions for ${name}` }).click();
+  await page.getByRole("menuitem", { name: "Restore", exact: true }).click();
+  const toast = page
+    .getByRole("region", { name: "Notifications" })
+    .locator(".carbon-toast-owner")
+    .filter({ hasText: `Restored ${name}.` });
+  await toast.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(page.locator("#panel-chat")).toBeVisible();
+}
 
 /** Shows one of the tabs of the open campaign card. */
 const openTab = (list: Locator, name: string) =>
@@ -332,14 +347,14 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await ownerRow.click();
     await expect(again.getByText("Work has started on the export.")).toBeVisible();
 
-    // Archiving closes it; choosing it in Archived opens it again.
+    // Archiving closes it and takes it out of Chat History; Settings, Archive restores it.
     await again.getByRole("button", { name: "Actions", exact: true }).click();
     await again.getByRole("menuitem", { name: "Archive", exact: true }).click();
     const confirm = again.getByRole("dialog", { name: "Archive Orders export?" });
     await confirm.getByRole("button", { name: "Archive", exact: true }).click();
     await expect(tree.getByRole("button", { name: /^Write the export/ })).toHaveCount(0);
-    await tree.getByRole("button", { name: "Archived (1)", exact: true }).click();
-    await tree.getByRole("button", { name: "Orders export", exact: true }).click();
+    await expect(tree.getByRole("button", { name: /^Archived/ })).toHaveCount(0);
+    await restoreFromArchive(again, "Orders export");
     await expect(again.getByText("Work has started on the export.")).toBeVisible();
   } finally {
     await fixture.close();
@@ -578,17 +593,15 @@ test("browser: an assistant in a campaign checks by itself and its finding becom
     });
     await shot("3-reported");
 
-    // Archived in the campaign, and restored from there.
+    // Archived in the campaign, it leaves the card; Settings, Archive restores it.
     await page.getByRole("button", { name: "Actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Archive", exact: true }).click();
     const confirm = page.getByRole("dialog", { name: "Archive custom assistant?" });
     await confirm.getByRole("button", { name: "Archive assistant", exact: true }).click();
     await openTab(section, "Assistants");
-    const archived = row("Archived (1)");
-    await expect(archived).toBeVisible();
-    await archived.click();
-    await row(/^Bug Tracker/).click();
-    await expect(archived).toHaveCount(0);
+    await expect(row(/^Archived/)).toHaveCount(0);
+    await expect(row(/^Bug Tracker/)).toHaveCount(0);
+    await restoreFromArchive(page, "Bug Tracker");
     await openTab(section, "Chats");
     await row(/^Bug Tracker/).click();
     await expect(page.getByText("The Work Owner has it.")).toBeVisible();

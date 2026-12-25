@@ -13,9 +13,9 @@ const item = (change: Partial<ChatHistoryItem>) =>
 const ref = { id: "a", revision: 3, archived: false };
 
 describe("assistant actions", () => {
-  it("edits or archives an assistant, and restores an archived one", () => {
+  it("edits or archives an assistant, and offers nothing for an archived one (REQ-015)", () => {
     expect(assistantActions(item({ assistant: ref }))).toEqual(["Edit", "Archive"]);
-    expect(assistantActions(item({ assistant: { ...ref, archived: true } }))).toEqual(["Restore"]);
+    expect(assistantActions(item({ assistant: { ...ref, archived: true } }))).toEqual([]);
   });
 
   it("offers nothing on other rows", () => {
@@ -27,13 +27,11 @@ describe("assistant actions", () => {
   it("sends the request each action names, at the assistant's revision", () => {
     expect(assistantRequest("Edit", ref)).toEqual({ type: "read", id: "a" });
     expect(assistantRequest("Archive", ref)).toEqual({ type: "archive", id: "a", revision: 3 });
-    expect(assistantRequest("Restore", ref)).toEqual({ type: "restore", id: "a", revision: 3 });
   });
 
   it("names what failed", () => {
     expect(assistantFailure("Edit")).toBe("Could not open the assistant.");
     expect(assistantFailure("Archive")).toBe("Could not archive the assistant.");
-    expect(assistantFailure("Restore")).toBe("Could not restore the assistant.");
   });
 });
 

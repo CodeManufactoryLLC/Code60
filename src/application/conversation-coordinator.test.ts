@@ -857,3 +857,18 @@ describe("mail withdrawn when its conversation cannot take it", () => {
     expect(withdrawnWhenSpent({ from: "relay", to: SPEC })).toBe(true);
   });
 });
+
+it("forgets a deleted chat for good, and keeps a chat to show", () => {
+  const { coordinator, session } = harness();
+  const other = coordinator.create();
+  other.archived = true;
+  coordinator.current = session;
+  coordinator.forget(session);
+  expect(coordinator.sessions).toEqual([other]);
+  // No open chat is left, so a new one takes the deleted chat's place.
+  expect(coordinator.current).not.toBe(session);
+  expect(coordinator.sessions).toContain(coordinator.current);
+  const before = coordinator.sessions.length;
+  coordinator.forget(session);
+  expect(coordinator.sessions).toHaveLength(before);
+});

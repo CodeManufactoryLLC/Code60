@@ -20,6 +20,8 @@ export const customAgentSchema = z.strictObject({
   revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   ...fields,
   archived: z.boolean(),
+  /** When it was archived; absent while it is not archived, and on older archived ones. */
+  archivedAt: z.string().datetime().optional(),
   /** The campaign it belongs to; absent for one that works across projects. */
   campaign: z.string().uuid().optional(),
   /** Randomly generated origami handle using non-animal shapes; absent in older records. */
