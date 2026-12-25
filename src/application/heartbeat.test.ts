@@ -317,11 +317,14 @@ describe("HeartbeatService", () => {
      * A started service over the state and temp volumes, already paused by Heartbeat after one
      * maintain run on `initial`; null means unreadable. `run` sets new readings and runs again.
      */
-    async function pausedService(initial: Readings = { state: 1 * GiB, tmp: 1 * GiB }) {
+    async function pausedService(
+      initial: Readings = { state: 1 * GiB, tmp: 1 * GiB },
+      { schedulerPaused = false } = {},
+    ) {
       const env = await makeStateEnv();
       const ctl = {
         readings: initial,
-        pausedAll: false,
+        pausedAll: schedulerPaused,
         block: null as {
           reason: "leftover_agent";
           executionId: string | null;
@@ -356,6 +359,7 @@ describe("HeartbeatService", () => {
               startedAt: "2026-11-27T10:00:00.000Z",
               revision: 1,
               pausedAll: ctl.pausedAll,
+              ...(ctl.pausedAll && schedulerPaused ? { pausedFor: "low_disk" as const } : {}),
               block: ctl.block,
               activeExecutionId: null,
               activeExecutionIds: [],
@@ -369,8 +373,9 @@ describe("HeartbeatService", () => {
         }),
       );
       await service.start();
-      await service.handle({ action: "run", mode: "maintain" });
-      expect(pauseAll).toHaveBeenCalledTimes(1);
+      const first = await service.handle({ action: "run", mode: "maintain" });
+      expect(first.lowDiskPausedByHeartbeat).toBe(true);
+      expect(pauseAll).toHaveBeenCalledTimes(schedulerPaused ? 0 : 1);
       const run = async (readings: Readings) => {
         ctl.readings = readings;
         const snap = await service.handle({ action: "run", mode: "maintain" });
@@ -439,7 +444,7 @@ describe("HeartbeatService", () => {
       expect(h.resumeAll).not.toHaveBeenCalled();
       expect(held.snap.lowDiskPausedByHeartbeat).toBe(true);
       expect(held.disk?.summary).toBe(
-        "Scheduled Jobs stay paused. Free space could not be read on Code60 state volume, which was low when Scheduled Jobs were paused.",
+        "Scheduled Jobs stay paused. Free space could not be read on Code60 state volume, which Heartbeat has not yet seen back above 4 GiB.",
       );
       const resumed = await h.run({ state: 5 * GiB, tmp: 50 * GiB });
       expect(h.resumeAll).toHaveBeenCalledTimes(1);
@@ -494,12 +499,41 @@ describe("HeartbeatService", () => {
       const h = await pausedService();
       await h.service.stop();
       const { lowDiskPauseVolumeIds: _ids, ...older } = await h.saved();
+      expect(older).not.toHaveProperty("lowDiskPauseVolumeIds");
       await writeFile(h.statePath, JSON.stringify(older), { mode: 0o600 });
       const reopened = new HeartbeatService(makePorts(h.env));
       const snap = await reopened.handle({ action: "snapshot" });
       expect(snap.storageWarning).toBeNull();
       expect(snap.lowDiskPausedByHeartbeat).toBe(true);
+      // The next save writes the field, empty because the older build never recorded it.
+      await reopened.handle({ action: "updatePolicy", policy: snap.policy });
+      expect((await h.saved()).lowDiskPauseVolumeIds).toEqual([]);
       await reopened.stop();
+    });
+
+    it("keeps holding when a volume seen between 2 and 4 GiB during the pause becomes unreadable", async () => {
+      const h = await pausedService({ state: 1 * GiB, tmp: 20 * GiB });
+      await h.run({ state: 50 * GiB, tmp: 3 * GiB });
+      expect((await h.saved()).lowDiskPauseVolumeIds).toEqual(["state", "tmp"]);
+      const held = await h.run({ state: 50 * GiB, tmp: null });
+      expect(h.resumeAll).not.toHaveBeenCalled();
+      expect(held.snap.lowDiskPausedByHeartbeat).toBe(true);
+      expect(held.disk?.summary).toContain("could not be read on Temporary volume");
+      await h.run({ state: 50 * GiB, tmp: 5 * GiB });
+      expect(h.resumeAll).toHaveBeenCalledTimes(1);
+      await h.service.stop();
+    });
+
+    it("seeds the list from short and unreadable volumes when taking over a scheduler low-disk pause", async () => {
+      const h = await pausedService({ state: 3 * GiB, tmp: null }, { schedulerPaused: true });
+      expect((await h.saved()).lowDiskPauseVolumeIds).toEqual(["state", "tmp"]);
+      // The temp volume was unreadable at takeover, so it may be the full one.
+      const held = await h.run({ state: 50 * GiB, tmp: null });
+      expect(h.resumeAll).not.toHaveBeenCalled();
+      expect(held.snap.lowDiskPausedByHeartbeat).toBe(true);
+      await h.run({ state: 50 * GiB, tmp: 5 * GiB });
+      expect(h.resumeAll).toHaveBeenCalledTimes(1);
+      await h.service.stop();
     });
   });
 

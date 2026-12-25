@@ -137,8 +137,8 @@ const LOW_DISK_RESUME_TEXT = `${LOW_DISK_RESUME_BYTES / 1024 ** 3} GiB`;
 
 /**
  * Why Scheduled Jobs paused for low disk space have not resumed yet, in one or two sentences.
- * `heldBy` lists the unreadable volumes that were under the pause floor when Heartbeat held the
- * pause, so their space is still unconfirmed.
+ * `heldBy` lists the unreadable volumes Heartbeat must still see at or above the resume floor,
+ * so their space is unconfirmed.
  */
 function lowDiskHoldReason(
   known: readonly VolumeProbeResult[],
@@ -154,7 +154,7 @@ function lowDiskHoldReason(
     return unreadable ? `${low} ${unreadable}` : low;
   }
   if (heldBy.length > 0)
-    return `Free space could not be read on ${volumeLabelList(heldBy)}, which ${heldBy.length === 1 ? "was" : "were"} low when Scheduled Jobs were paused.`;
+    return `Free space could not be read on ${volumeLabelList(heldBy)}, which Heartbeat has not yet seen back above ${LOW_DISK_RESUME_TEXT}.`;
   return `Free space is back above ${LOW_DISK_RESUME_TEXT}; Heartbeat resumes them on its next maintenance run once the scheduler is not blocked.`;
 }
 
@@ -722,28 +722,42 @@ export class HeartbeatService {
             this.endLowDiskPause();
           // The scheduler pauses itself when a job runs out of disk space. Heartbeat takes that
           // pause over, so it ends the same way as its own once space is back.
+          // Volumes that must read at or above the resume floor before jobs may resume.
+          const shortVolumes = knownVolumes.filter(
+            (v) => (v.availableBytes ?? 0) < LOW_DISK_RESUME_BYTES,
+          );
+          // Heartbeat did not see what the scheduler paused for, so a volume already unreadable at
+          // takeover may be the full one and holds the pause too.
+          const takenOver =
+            mode === "maintain" &&
+            !this.state.lowDiskPausedByHeartbeat &&
+            sched?.pausedAll === true &&
+            sched.pausedFor === "low_disk";
           if (mode === "maintain" && sched?.pausedAll && sched.pausedFor === "low_disk")
             this.state.lowDiskPausedByHeartbeat = true;
-          // Remember every volume that was under the pause floor while the pause is Heartbeat's,
-          // and forget the ones no longer watched (a removed job's folder cannot hold it forever).
+          // While the pause is Heartbeat's, remember every volume seen under the resume floor, so
+          // one that then becomes unreadable keeps holding. Forget the ones no longer watched (a
+          // removed job's folder cannot hold the pause forever).
           if (this.state.lowDiskPausedByHeartbeat) {
             const watched = new Set(results.map((v) => v.id));
             this.state.lowDiskPauseVolumeIds = [
-              ...new Set([...this.state.lowDiskPauseVolumeIds, ...lowVolumes.map((v) => v.id)]),
+              ...new Set([
+                ...this.state.lowDiskPauseVolumeIds,
+                ...shortVolumes.map((v) => v.id),
+                ...(takenOver ? unknownVolumes.map((v) => v.id) : []),
+              ]),
             ]
               .filter((id) => watched.has(id))
               .slice(0, 256);
           }
           const triggers = new Set(this.state.lowDiskPauseVolumeIds);
-          // A volume that caused the pause and now cannot be read may still be full: keep holding.
+          // A volume seen short during the pause that now cannot be read may still be: keep holding.
           const heldBy = unknownVolumes.filter((v) => triggers.has(v.id));
           // Otherwise an unknown reading is not evidence of recovery, so resume needs at least one
           // known reading. It is not evidence of low space either, so an unreadable path that did
           // not cause the pause must not hold it forever: every known reading must clear the floor.
           const allAboveResume =
-            heldBy.length === 0 &&
-            knownVolumes.length > 0 &&
-            knownVolumes.every((v) => (v.availableBytes ?? 0) >= LOW_DISK_RESUME_BYTES);
+            heldBy.length === 0 && knownVolumes.length > 0 && shortVolumes.length === 0;
           const findings: HeartbeatFinding[] = [];
 
           if (lowVolumes.length > 0) {
@@ -756,7 +770,7 @@ export class HeartbeatService {
             if (canAutoPause) {
               await this.ports.scheduler.pauseAll();
               this.state.lowDiskPausedByHeartbeat = true;
-              this.state.lowDiskPauseVolumeIds = lowVolumes.map((v) => v.id).slice(0, 256);
+              this.state.lowDiskPauseVolumeIds = shortVolumes.map((v) => v.id).slice(0, 256);
               emitLog(this.ports.log, {
                 event: "heartbeat.self_heal",
                 operationId,
