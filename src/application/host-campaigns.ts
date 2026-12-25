@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
-import { isOwnerAddress, type OwnerAddress } from "../bridge/index.js";
+import { type CampaignTaskOwnerRef, isOwnerAddress, type OwnerAddress } from "../bridge/index.js";
+import { diagnosticMessage } from "../platform/index.js";
 import { setArchived } from "./chat-saved.js";
 import type { ChatMail, ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
 import type { HostChatsPorts } from "./host-chats.js";
@@ -97,6 +98,23 @@ export function withdrawBrief(session: ChatSession, conversations: ConversationC
   } catch {
     // A mailbox that cannot be used holds no brief, and must not keep the person from stopping.
   }
+}
+
+/** A campaign chat's agent or its worker ended: the tasks it owned have no owner now (REQ-006). */
+export function releaseOwner(
+  ports: Pick<HostChatsPorts, "campaigns" | "projects">,
+  session: ChatSession,
+  owner: CampaignTaskOwnerRef,
+  reason: string,
+): void {
+  const campaign = session.campaign?.id;
+  if (campaign === undefined) return;
+  void ports
+    .campaigns()
+    .ownerEnded(campaign, owner, reason, ports.projects.databaseEpoch)
+    .catch((error: unknown) =>
+      process.emitWarning(`Could not clear a task's owner: ${diagnosticMessage(error)}`),
+    );
 }
 
 /** Archiving a campaign closes its Work Owner and stops everything it started (REQ-1.6). */

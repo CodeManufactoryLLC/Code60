@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
-  CampaignTaskOwnerRef,
   ChatImage,
   ChatUndoResult,
   OrchestrationChatAction,
@@ -53,7 +52,13 @@ import type { ScheduleHub } from "./conversation-schedules.js";
 import type { DiffReads as DiffReadsType } from "./diff-reads.js";
 import type { HelperDirectory } from "./helper-directory.js";
 import { hostAgentMessages } from "./host-agent-messages.js";
-import { campaignChats, reopenOwner, takeDirectNotes, withdrawBrief } from "./host-campaigns.js";
+import {
+  campaignChats,
+  releaseOwner,
+  reopenOwner,
+  takeDirectNotes,
+  withdrawBrief,
+} from "./host-campaigns.js";
 import type { HostChatChanges } from "./host-chat-changes.js";
 import { sendChatMail } from "./host-chat-mail.js";
 import type { HostChatTools } from "./host-chat-tools.js";
@@ -439,18 +444,7 @@ export class HostChats {
 
   /** A Work Owner's worker ended: the tasks it owned have no owner now (REQ-006). */
   workerEnded(session: ChatSession, runId: string): void {
-    this.ownerEnded(session, { kind: "worker", id: runId }, "its run ended");
-  }
-
-  private ownerEnded(session: ChatSession, owner: CampaignTaskOwnerRef, reason: string): void {
-    const campaign = session.campaign?.id;
-    if (campaign === undefined) return;
-    void this.ports
-      .campaigns()
-      .ownerEnded(campaign, owner, reason, this.ports.projects.databaseEpoch)
-      .catch((error: unknown) =>
-        process.emitWarning(`Could not clear a task's owner: ${diagnosticMessage(error)}`),
-      );
+    releaseOwner(this.ports, session, { kind: "worker", id: runId }, "its run ended");
   }
 
   async closeMcpGateway(session: ChatSession): Promise<void> {
@@ -1411,7 +1405,7 @@ export class HostChats {
           Object.assign(session, { archived, archivedAt });
           throw cause;
         }
-        this.ownerEnded(session, { kind: "work_owner" }, "its chat was archived");
+        releaseOwner(this.ports, session, { kind: "work_owner" }, "its chat was archived");
         if (this.ports.projects.current.state.conversations.current === session) {
           const next = this.ports.projects.current.state.conversations.sessions.find(
             (entry) => !entry.archived,
