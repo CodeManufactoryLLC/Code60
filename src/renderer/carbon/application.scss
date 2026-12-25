@@ -717,15 +717,15 @@ $activity-bar-width: 3rem;
       // Same per-provider contrast treatment as `.agent-logo-*` in settings.css.
       &[data-agent='droid'] { --icon-base-filter: invert(1); }
     }
-    // The unread dot: after the label, before the row's actions, in the theme color. Every row
+    // The unread dot: after the label, before the row's actions, in the theme color. Only the
+    // history's own rows show it; search results never do (REQ-001). Every row
     // keeps its gutter whether or not a dot shows, so the dot coming and going moves nothing:
     // the label always stops short of it (REQ-011). It paints on the row itself, over Carbon's
     // shadow DOM button, and takes no pointer events.
-    .carbon-chat-history-shell :is(cds-aichat-history-panel-item, cds-aichat-history-search-item) {
+    .carbon-chat-history-shell cds-aichat-history-panel-item {
       --chat-history-unread-size: 0.5rem;
       --chat-history-unread-gutter: 1rem;
-      // What sits after the label at the row's end: a history row's actions slot (its overflow
-      // menu or the placeholder) is 2rem wide; a search result's button keeps 1rem of padding.
+      // The row's actions slot (its overflow menu or the placeholder) is 2rem wide at its end.
       --chat-history-unread-end: 2rem;
       &::part(name) { padding-inline-end: var(--chat-history-unread-gutter); }
       &[data-unread]::after {
@@ -744,9 +744,8 @@ $activity-bar-width: 3rem;
         }
       }
     }
-    .carbon-chat-history-shell cds-aichat-history-search-item { --chat-history-unread-end: 1rem; }
     // Monochrome draws the dot in its own highlight: the strongest ink, not the accent (REQ-010).
-    &[data-monochrome='on'] .carbon-chat-history-shell :is(cds-aichat-history-panel-item, cds-aichat-history-search-item)[data-unread]::after {
+    &[data-monochrome='on'] .carbon-chat-history-shell cds-aichat-history-panel-item[data-unread]::after {
       @media (forced-colors: none) { background-color: var(--cds-icon-primary); }
     }
     // Fixed-width leading slot for an agent's working diamond outside shadow DOM; reserving

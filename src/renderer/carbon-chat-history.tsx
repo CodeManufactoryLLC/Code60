@@ -64,17 +64,19 @@ function historyLogoProps(item: ChatHistoryItem) {
  * name. `data-unread` draws the dot (application.scss) and describes the row's button
  * (history-unread-description.ts).
  */
-export function historyRowProps(item: ChatHistoryItem) {
+export function historyRowProps(item: ChatHistoryItem, place: "history" | "search" = "history") {
+  // Only the history's own chat rows show the dot; a search result never does (REQ-001).
+  const unread = item.unread && place === "history";
   const logo = historyLogoProps(item);
   const handle = "data-tooltip" in logo ? logo["data-tooltip"] : undefined;
   const tooltip = activityTooltip(
     item.activity,
-    [item.unread ? UNREAD_DESCRIPTION : undefined, handle].filter(Boolean).join(" · ") || undefined,
+    [unread ? UNREAD_DESCRIPTION : undefined, handle].filter(Boolean).join(" · ") || undefined,
   );
   return {
     ...logo,
     ...activityAttributes(item.activity),
-    ...(item.unread ? { "data-unread": "" } : {}),
+    ...(unread ? { "data-unread": "" } : {}),
     ...(tooltip ? { "data-tooltip": tooltip } : {}),
   };
 }
@@ -305,7 +307,7 @@ export default function CarbonChatHistory({
                     <HistorySearchItem
                       key={item.id}
                       id={idPrefix ? `${idPrefix}${item.id}` : item.id}
-                      {...historyRowProps(item)}
+                      {...historyRowProps(item, "search")}
                       name={item.label}
                       date={item.groupLabel}
                       onSelected={() => activateItem(item)}

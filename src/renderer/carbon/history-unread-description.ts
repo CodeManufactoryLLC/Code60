@@ -7,11 +7,8 @@
  * does not render the element again.
  */
 
-/** The history rows that can show the dot. */
-export const UNREAD_ROW_ELEMENTS = [
-  "cds-aichat-history-panel-item",
-  "cds-aichat-history-search-item",
-] as const;
+/** The history rows that can show the dot; search results never do (REQ-001). */
+export const UNREAD_ROW_ELEMENTS = ["cds-aichat-history-panel-item"] as const;
 
 /** What a screen reader hears after the row's name while the dot shows. */
 export const UNREAD_DESCRIPTION = "Unread messages";

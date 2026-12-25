@@ -156,18 +156,25 @@ test("browser: chat history rows show an unread dot until the chat is opened", a
     await history.screenshot({ path: shots("forced-colors") });
     await page.emulateMedia({ forcedColors: "none" });
 
-    // A search result shows the dot too, with the same description.
+    // A search result never shows the dot or its description (REQ-001), and opening the chat
+    // from search clears its row's dot (REQ-008).
     const search = page.locator("cds-aichat-history-toolbar cds-search").locator("input");
     await search.fill(label);
     const result = page.locator("cds-aichat-history-search-item").first();
-    await expect(result).toHaveAttribute("data-unread", "");
-    expect((await dotColors(result)).dot).toBe(lit.dot);
-    await expect
-      .poll(async () => (await described()).map((button) => button.name.trim()))
-      .toContainEqual(expect.stringContaining(label));
+    await expect(result).toBeVisible();
+    await expect(result).not.toHaveAttribute("data-unread");
+    expect((await dotColors(result)).dot).toBe("rgba(0, 0, 0, 0)");
+    expect(await described()).toEqual([]);
     await history.screenshot({ path: shots("search-light") });
-    await search.fill("");
-    // Opening the chat clears it.
+    await result.click();
+    await history.getByRole("button", { name: "Clear search", exact: true }).click();
+    await expect(first).toHaveAttribute("selected", "");
+    await expect(first).not.toHaveAttribute("data-unread");
+    await second.click();
+    await expect(second).toHaveAttribute("selected", "");
+    await expect(first).not.toHaveAttribute("data-unread");
+
+    // Opening the chat from its row clears it too.
     await first.click();
     await expect(first).not.toHaveAttribute("data-unread");
     expect((await rowLayout(first)).row).toEqual(before.row);
@@ -202,6 +209,10 @@ test("browser: chat history rows show an unread dot until the chat is opened", a
     // The first chat's dot stays across a restart until it is opened (REQ-006). The records live
     // in this browser's local storage, which a restart keeps: the backend reuses its last port, so
     // the origin stays the same. The fixture opens a fresh browser, so it carries them over.
+    await expect(first).toHaveAttribute("data-unread", "");
+    const [litId, plainId] = await Promise.all(
+      [first, second].map((row) => row.getAttribute("data-conversation-id")),
+    );
     const saved = await page.evaluate(() => localStorage.getItem("code60.chatUnread"));
     expect(saved).toContain('"u":true');
     expect(saved).not.toContain("Background reply");
@@ -222,10 +233,13 @@ test("browser: chat history rows show an unread dot until the chat is opened", a
       'cds-aichat-history-panel-menu[data-history-group="alpha"] cds-aichat-history-panel-item',
     );
     await expect(again).toHaveCount(2, { timeout: PROCESS_CONDITION_WAIT_MS });
-    await expect(again.nth(0)).toHaveAttribute("data-unread", "");
-    await expect(again.nth(1)).not.toHaveAttribute("data-unread");
-    await again.nth(0).click();
-    await expect(again.nth(0)).not.toHaveAttribute("data-unread");
+    // Rows may be listed in another order after a restart, so each is found by its chat.
+    const litAgain = again.and(reopened.locator(`[data-conversation-id="${litId}"]`));
+    const plainAgain = again.and(reopened.locator(`[data-conversation-id="${plainId}"]`));
+    await expect(litAgain).toHaveAttribute("data-unread", "");
+    await expect(plainAgain).not.toHaveAttribute("data-unread");
+    await litAgain.click();
+    await expect(litAgain).not.toHaveAttribute("data-unread");
     expect(errors).toEqual([]);
   } finally {
     await fixture.close();

@@ -23,8 +23,7 @@ describe("chat history unread dot styles", () => {
     expect(blocks.length, selector).toBeGreaterThan(0);
     return blocks.join("\n");
   };
-  const item =
-    ".carbon-app .carbon-chat-history-shell :is(cds-aichat-history-panel-item, cds-aichat-history-search-item)";
+  const item = ".carbon-app .carbon-chat-history-shell cds-aichat-history-panel-item";
 
   it("reserves the dot's gutter on every row, so the dot appearing moves nothing (REQ-011)", () => {
     expect(rule(`${item}::part(name)`)).toContain(
@@ -41,10 +40,14 @@ describe("chat history unread dot styles", () => {
 
   it("draws the dot in Highlight under forced colors and in the strongest ink in monochrome (REQ-010)", () => {
     expect(css).toMatch(
-      /@media \(forced-colors: active\)\s*\{\s*\.carbon-app \.carbon-chat-history-shell :is\(cds-aichat-history-panel-item, cds-aichat-history-search-item\)\[data-unread\]::after\s*\{[^}]*forced-color-adjust: none;[^}]*background-color: Highlight;/,
+      /@media \(forced-colors: active\)\s*\{\s*\.carbon-app \.carbon-chat-history-shell cds-aichat-history-panel-item\[data-unread\]::after\s*\{[^}]*forced-color-adjust: none;[^}]*background-color: Highlight;/,
     );
     expect(css).toMatch(
-      /@media \(forced-colors: none\)\s*\{\s*\.carbon-app\[data-monochrome=on\] \.carbon-chat-history-shell :is\(cds-aichat-history-panel-item, cds-aichat-history-search-item\)\[data-unread\]::after\s*\{\s*background-color: var\(--cds-icon-primary\);/,
+      /@media \(forced-colors: none\)\s*\{\s*\.carbon-app\[data-monochrome=on\] \.carbon-chat-history-shell cds-aichat-history-panel-item\[data-unread\]::after\s*\{\s*background-color: var\(--cds-icon-primary\);/,
     );
+  });
+
+  it("never draws the dot on a search result (REQ-001)", () => {
+    expect(css).not.toMatch(/cds-aichat-history-search-item[^{]*\[data-unread\]/);
   });
 });

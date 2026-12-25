@@ -74,7 +74,9 @@ describe("unread row description", () => {
 
   it("keeps new and connected rows in step, on render and when only the attribute changes", async () => {
     const classes = new Map(UNREAD_ROW_ELEMENTS.map((name) => [name, rowClass()]));
-    const [panel, search] = UNREAD_ROW_ELEMENTS;
+    const [panel] = UNREAD_ROW_ELEMENTS;
+    // Search results are not rows that can show the dot (REQ-001).
+    expect(UNREAD_ROW_ELEMENTS).not.toContain("cds-aichat-history-search-item");
     const connected = row();
     connected.setUnread(true);
     const observers: (() => void)[] = [];
@@ -85,14 +87,10 @@ describe("unread row description", () => {
       stops.push(stop);
       return stop;
     });
-    let defineLater: ((value: CustomElementConstructor) => void) | undefined;
     const registry = {
       get: (name: string) =>
         name === panel ? (classes.get(panel) as unknown as CustomElementConstructor) : undefined,
-      whenDefined: () =>
-        new Promise<CustomElementConstructor>((resolve) => {
-          defineLater = resolve;
-        }),
+      whenDefined: () => new Promise<CustomElementConstructor>(() => {}),
     };
     const root = {
       querySelectorAll: (name: string) => (name === panel ? [connected] : []),
@@ -114,12 +112,27 @@ describe("unread row description", () => {
     // A second call controls nothing twice.
     describeUnreadRows(registry, root, observe);
     expect(connected.controllers).toHaveLength(1);
-    // The search item class is defined later.
-    defineLater?.(classes.get(search) as unknown as CustomElementConstructor);
-    await vi.waitFor(() => {
-      const later = classes.get(search)?.make();
-      expect(later?.controllers).toHaveLength(1);
-    });
     expect(describeUnreadRows(undefined)).toBe(0);
+  });
+
+  it("controls a row class defined later, and the rows it already upgraded", async () => {
+    const later = rowClass();
+    const upgraded = row();
+    upgraded.setUnread(true);
+    let define: ((value: CustomElementConstructor) => void) | undefined;
+    const registry = {
+      get: () => undefined,
+      whenDefined: () =>
+        new Promise<CustomElementConstructor>((resolve) => {
+          define = resolve;
+        }),
+    };
+    const root = { querySelectorAll: () => [upgraded] } as unknown as Document;
+    expect(describeUnreadRows(registry, root, () => undefined)).toBe(0);
+    define?.(later as unknown as CustomElementConstructor);
+    await vi.waitFor(() =>
+      expect(upgraded.button.getAttribute("aria-description")).toBe(UNREAD_DESCRIPTION),
+    );
+    expect(later.make().controllers).toHaveLength(1);
   });
 });
