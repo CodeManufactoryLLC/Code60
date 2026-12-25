@@ -98,7 +98,12 @@ export {
   hostPlatformFor,
   type StoppableProcess,
 } from "./host.js";
-export { createFakeHost, type FakeHost, type FakeHostOptions } from "./host-fake.js";
+export {
+  createFakeHost,
+  type FakeHost,
+  type FakeHostOpen,
+  type FakeHostOptions,
+} from "./host-fake.js";
 export {
   absoluteInstallationPath,
   createInstallationParents,
@@ -146,6 +151,12 @@ export {
   guardedFetch,
   registerPrivateListener,
 } from "./network-policy.js";
+export type {
+  AppsForPath,
+  InstalledApp,
+  OpenWithHost,
+  OtherApp,
+} from "./open-with.js";
 export { containedPath, samePath } from "./paths.js";
 export {
   acquireLockOwnerLease,

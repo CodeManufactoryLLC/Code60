@@ -175,6 +175,7 @@ export * from "./logs.js";
 export * from "./mailbox.js";
 export * from "./mission-control.js";
 export * from "./model-defaults.js";
+export * from "./open-with.js";
 export * from "./option-cards.js";
 export * from "./plugins/index.js";
 export type { ProjectRequestIdentity } from "./project-identity.js";
@@ -623,6 +624,8 @@ export interface Snapshot {
   /** Providers the person turned Code Mode off for. */
   codeModeOff?: import("./code-mode-settings.js").CodeModeOff;
   versions: Versions;
+  /** Whether this computer offers Open with (macOS and Windows do; Linux does not). */
+  openWith?: boolean;
   chats: OrchestrationChat[];
   orchestration: OrchestrationProvider;
   revision: number;
@@ -924,6 +927,14 @@ export interface ApplicationClient {
    */
   readShownImage(sha256: string): Promise<ShownImageRead | null>;
   setFileContext(context: FileContext | null): Promise<void>;
+  /** The apps that can open every named item of a chat's File Explorer. */
+  openWithApps(
+    request: import("./open-with.js").OpenWithAppsRequest,
+  ): Promise<import("./open-with.js").OpenWithApps>;
+  /** Opens items of a chat's File Explorer in an app, or each in its default app. */
+  openWith(
+    request: import("./open-with.js").OpenWithRequest,
+  ): Promise<import("./open-with.js").OpenWithOutcome>;
   orchestrationChatAction(request: OrchestrationChatAction): Promise<OrchestrationChatResult>;
   snapshot(): Promise<Snapshot>;
   /** Initial app state and gap recovery without transcript/file payloads. */

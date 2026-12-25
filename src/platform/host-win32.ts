@@ -4,6 +4,7 @@ import { stat } from "node:fs/promises";
 import { win32 } from "node:path";
 import type { EntryIdentity, HostPlatform, StoppableProcess } from "./host.js";
 import { win32OpenNoFollow } from "./open-no-follow.js";
+import { type HelperRunner, runsAsProgram, win32OpenPath, win32OpenWith } from "./open-with.js";
 import { replaceWithRetry } from "./private-directory.js";
 import { runWindowsHelper, runWindowsHelperAsync } from "./win32-helper.js";
 
@@ -113,6 +114,8 @@ export interface Win32System {
   stopTree(pid: number): void;
   /** Has the host helper report a running process's creation stamp. */
   identity(pid: number): Promise<string>;
+  /** Runs an Open or Open with operation of the host helper, which may wait on the person. */
+  openWith?: HelperRunner;
 }
 
 /** Parses `identity` output: a creation stamp, null for no running process, nothing else. */
@@ -145,6 +148,7 @@ const realSystem: Win32System = {
   inspect: (path) => runWindowsHelper(["inspect", path]),
   entry: (path, bigint) => lstatSync(path, { bigint, throwIfNoEntry: false }),
   identity: (pid) => runWindowsHelperAsync(["identity", String(pid)]),
+  openWith: (args, timeoutMs) => runWindowsHelperAsync(args, undefined, timeoutMs),
   stopTree: (pid) => {
     runWindowsHelper(["stop-tree", String(pid)]);
   },
@@ -207,6 +211,8 @@ export function win32Host(
   const cmd = win32.join(system32, "cmd.exe");
   const powershell = win32.join(system32, "WindowsPowerShell", "v1.0", "powershell.exe");
   let elevated: boolean | undefined;
+  const openWithHelper: HelperRunner =
+    system.openWith ?? (() => Promise.reject(new Error("Open with needs the Windows host helper")));
 
   // The helper accepts only local absolute paths; anything else is refused before it runs.
   const absolute = (path: string, what: string) => {
@@ -272,6 +278,16 @@ export function win32Host(
       file: win32.join(system32, "rundll32.exe"),
       args: ["url.dll,FileProtocolHandler", url],
     }),
+    // The helper is given only absolute paths, each as one argument.
+    openPath: (path) => win32OpenPath(openWithHelper)(absolute(path, "Open")),
+    openWith: {
+      apps: (paths) =>
+        win32OpenWith(openWithHelper).apps(paths.map((path) => absolute(path, "Open with"))),
+      open: (path, app) => win32OpenWith(openWithHelper).open(absolute(path, "Open with"), app),
+      other: (path) => win32OpenWith(openWithHelper).other(absolute(path, "Open with")),
+      otherOpensFolders: false,
+    },
+    runsAsProgram: (path, entry) => runsAsProgram("win32", path, entry),
     // Windows registers login items through the shell's own API; there is no file to write.
     autostartEntry: () => null,
     guardsUserFolders: false,

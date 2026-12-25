@@ -223,6 +223,78 @@ describe("CarbonTree clicks", () => {
   });
 });
 
+describe("CarbonTree Open, selection and row menus", () => {
+  it("double-click on a leaf calls onOpen when given, Enter still activates", () => {
+    const onOpen = vi.fn();
+    const { fire, on, props } = renderTree({ onOpen });
+    fire("onDoubleClick", on("a.ts"));
+    expect(onOpen).toHaveBeenCalledWith("src/a.ts");
+    expect(props.onActivate).not.toHaveBeenCalled();
+    fire("onDoubleClick", on("src"));
+    expect(props.onExpandedChange).toHaveBeenCalledWith(new Set(["docs"]));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    fire("onKeyDownCapture", on("a.ts", { key: "Enter" }));
+    expect(props.onActivate).toHaveBeenCalledWith("src/a.ts");
+  });
+
+  it("selects several rows with Ctrl or Command and one row with a plain click", () => {
+    const onChange = vi.fn();
+    const { view, dom, fire, on, props } = renderTree({
+      selected: "src/a.ts",
+      selection: { ids: ["src/a.ts", "README.md"], onChange },
+    });
+    expect(view.multiselect).toBe(true);
+    expect(view.selected).toEqual([dom("a.ts"), dom("README.md")]);
+    const select = view.onSelect as (ids: unknown) => void;
+    fire("onClickCapture", on("b.ts", { metaKey: true }));
+    select([dom("a.ts"), dom("README.md"), dom("b.ts")]);
+    expect(onChange).toHaveBeenLastCalledWith(["src/a.ts", "README.md", "src/b.ts"]);
+    fire("onClickCapture", on("b.ts", { ctrlKey: true }));
+    select([dom("a.ts"), dom("Show more")]);
+    expect(onChange).toHaveBeenLastCalledWith(["src/a.ts"]);
+    expect(props.onSelect).not.toHaveBeenCalled();
+    fire("onClickCapture", on("b.ts"));
+    select([dom("b.ts")]);
+    expect(onChange).toHaveBeenLastCalledWith(["src/b.ts"]);
+    expect(props.onSelect).toHaveBeenCalledWith("src/b.ts");
+    fire("onKeyDownCapture", on("a.ts", { key: "ArrowDown" }));
+    select([dom("a.ts")]);
+    expect(props.onSelect).toHaveBeenLastCalledWith("src/a.ts");
+    select([]);
+    expect(props.onSelect).toHaveBeenCalledTimes(2);
+    const single = renderTree({ selected: "src/a.ts", selection: { ids: [], onChange } });
+    expect(single.view.selected).toEqual([single.dom("a.ts")]);
+    expect(renderTree().view.multiselect).toBe(false);
+  });
+
+  it("opens a row menu at the pointer, or below the row from the keyboard", () => {
+    const onContextMenu = vi.fn();
+    const { fire, on } = renderTree({ onContextMenu });
+    const pointer = on("a.ts", { clientX: 40, clientY: 60 });
+    fire("onContextMenu", pointer);
+    expect(pointer.preventDefault).toHaveBeenCalled();
+    expect(onContextMenu).toHaveBeenLastCalledWith("src/a.ts", { x: 40, y: 60 });
+    const row = on("README.md", { clientX: 0, clientY: 0 });
+    const target = row.target as { closest(selector: string): unknown };
+    const element = target.closest('[role="treeitem"]') as Record<string, unknown>;
+    element.getBoundingClientRect = () => ({ left: 12, bottom: 30 });
+    fire("onContextMenu", row);
+    expect(onContextMenu).toHaveBeenLastCalledWith("README.md", { x: 12, y: 30 });
+    fire("onContextMenu", on("README.md"));
+    expect(onContextMenu).toHaveBeenLastCalledWith("README.md", { x: 0, y: 0 });
+    for (const name of ["link, Symbolic link", "Show more"]) {
+      const skipped = on(name, { clientX: 1, clientY: 1 });
+      fire("onContextMenu", skipped);
+      expect(skipped.preventDefault).not.toHaveBeenCalled();
+    }
+    expect(onContextMenu).toHaveBeenCalledTimes(3);
+    const none = renderTree();
+    const plain = none.on("a.ts", { clientX: 1, clientY: 1 });
+    none.fire("onContextMenu", plain);
+    expect(plain.preventDefault).not.toHaveBeenCalled();
+  });
+});
+
 describe("CarbonTree keys", () => {
   it("Enter activates an enabled leaf once and leaves branches to Carbon", () => {
     const { fire, on, props } = renderTree();

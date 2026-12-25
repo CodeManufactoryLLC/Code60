@@ -18,7 +18,13 @@ import {
   CAMPAIGN_SETUP_PENDING,
   type CampaignTask,
 } from "../../../bridge/index.js";
-import { HostPlugins, migratePlugins, PLUGIN_MIGRATIONS, sqliteStore } from "../index.js";
+import {
+  HostPlugins,
+  migratePlugins,
+  PLUGIN_MIGRATIONS,
+  type PluginHostPorts,
+  sqliteStore,
+} from "../index.js";
 
 const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 const identity = { projectId: randomUUID(), databaseEpoch: 1 };
@@ -33,7 +39,10 @@ beforeEach(async () => {
 });
 afterEach(() => rm(home, { recursive: true, force: true }));
 
-function open(root = join(home, "data", ".code60_workspace", "Capabilities")) {
+function open(
+  root = join(home, "data", ".code60_workspace", "Capabilities"),
+  extra: Partial<PluginHostPorts> = {},
+) {
   const db = new (sqlite().DatabaseSync)(":memory:");
   db.exec("CREATE TABLE code60_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
   const store = sqliteStore(db, root);
@@ -50,6 +59,7 @@ function open(root = join(home, "data", ".code60_workspace", "Capabilities")) {
     confirm: async () => true,
     now: () => new Date(start + clock++ * 1_000).toISOString(),
     changed: vi.fn(),
+    ...extra,
   });
   const wait = (hours: number) => {
     clock += hours * 3_600;
@@ -57,8 +67,8 @@ function open(root = join(home, "data", ".code60_workspace", "Capabilities")) {
   return { plugins, known, wait };
 }
 
-async function started(title = "Refunds") {
-  const { plugins, known, wait } = open();
+async function started(title = "Refunds", extra: Partial<PluginHostPorts> = {}) {
+  const { plugins, known, wait } = open(undefined, extra);
   const id = randomUUID();
   await plugins.invoke("campaigns", "create", { ...identity, id, title });
   const scope = { project, epoch: 1, campaignId: id };
@@ -353,6 +363,44 @@ describe("workspace files and agreement", () => {
       call("writeFile", { ...write, text: "C", expected: saved.digest }),
     ).rejects.toThrow();
     expect(await call("readFile", { path: "notes/a.md" })).toMatchObject({ text: "B" });
+  });
+
+  it("opens workspace items through the application, inside the campaign's folder", async () => {
+    const outcome = { cancelled: false, app: null, failures: [], runnable: [] };
+    const openWith = {
+      apps: vi.fn().mockResolvedValue({ apps: [], defaultApp: null, other: true }),
+      open: vi.fn().mockResolvedValue(outcome),
+    };
+    const { plugins, id, root } = await started("Refunds", { openWith });
+    const call = (method: string, input: object) =>
+      plugins.invoke("campaigns", method as never, { ...request(id), ...input } as never);
+    expect(await call("openWithApps", { paths: ["campaign.md"] })).toEqual({
+      apps: [],
+      defaultApp: null,
+      other: true,
+    });
+    expect(openWith.apps).toHaveBeenCalledWith(root, ["campaign.md"]);
+    const choice = { kind: "app", id: "/Zed.app" };
+    expect(await call("openWith", { paths: ["inbox", "campaign.md"], choice })).toEqual(outcome);
+    expect(openWith.open).toHaveBeenCalledWith(root, ["inbox", "campaign.md"], choice, false);
+    await call("openWith", { paths: ["campaign.md"], choice, confirmed: true });
+    expect(openWith.open).toHaveBeenLastCalledWith(root, ["campaign.md"], choice, true);
+    for (const paths of [[], ["../escape.md"], ["/etc/passwd"]])
+      await expect(call("openWith", { paths, choice })).rejects.toThrow();
+    const bare = await started("Plain");
+    await expect(
+      bare.plugins.invoke("campaigns", "openWithApps", {
+        ...request(bare.id),
+        paths: ["campaign.md"],
+      }),
+    ).rejects.toThrow("not available");
+    await expect(
+      bare.plugins.invoke("campaigns", "openWith", {
+        ...request(bare.id),
+        paths: ["campaign.md"],
+        choice: { kind: "default" },
+      }),
+    ).rejects.toThrow("not available");
   });
 
   it("lets the Work Owner read one task, list them and add a note", async () => {

@@ -2484,6 +2484,21 @@ describe("retained project runtimes", {
       }),
     ).rejects.toThrow("instance");
   });
+  it("opens File Explorer items only under the open project's own folder", async () => {
+    await prepareRelay();
+    const a = await project("a");
+    const b = await project("b");
+    const epoch = controller.snapshot().databaseEpoch as number;
+    const target = { projectId: a.id, databaseEpoch: epoch, root: a.path };
+    expect(await controller.polling.fileRoot(target)).toBe(a.path);
+    await expect(controller.polling.fileRoot({ ...target, root: b.path })).rejects.toThrow(
+      "not in the open project",
+    );
+    await expect(
+      controller.polling.fileRoot({ ...target, databaseEpoch: epoch + 1 }),
+    ).rejects.toThrow("database changed");
+    expect(controller.snapshot().openWith).toBe(process.platform !== "linux");
+  });
   it("rejects a pending file context after closing and reopening its identical path", async () => {
     await prepareRelay();
     const a = await project("a");

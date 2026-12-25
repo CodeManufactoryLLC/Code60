@@ -30,6 +30,7 @@ import {
   RUN_RECORD_FORMAT,
   type RunView,
 } from "../core/index.js";
+import { hostPlatform } from "../platform/index.js";
 import type { AgentSetup } from "./agent-setup.js";
 import type { ApplicationAgents as RelayRuntime } from "./application-agents.js";
 import { queueView } from "./chat-messages.js";
@@ -514,6 +515,7 @@ export class HostSnapshots {
         chromium: process.versions.chrome ?? null,
         node: process.versions.node,
       },
+      openWith: hostPlatform().openWith !== null,
       chats: [
         // Relay and each Custom Assistant.
         ...this.ports.relay

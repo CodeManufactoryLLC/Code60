@@ -383,11 +383,21 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "files",
     "Files",
-    "Browse files and bounded read-only previews in views owned by the individual chat or worker session. A tab strip over the conversation lists the chats open in the window. Each chat tied to a project or to Relay has an icon-only view switcher at the end of its header row: Chat, Changes, Files, Memory Recall and Terminal. A view fills the chat's area in its place and Chat brings the conversation back; each chat remembers its view while the app runs. The Files view has its own row of tabs: the File Explorer first, then each open file. A plain choice in the history reuses the one preview chat tab; a double-click keeps the tab, and a Ctrl, Command or middle click opens the chat in a new tab. New tab lists chats to open. Select a tree row with one click. Double-click or press Enter to open a file or toggle a folder; the chevron also toggles it.",
+    "Browse files and bounded read-only previews in views owned by the individual chat or worker session. A tab strip over the conversation lists the chats open in the window. Each chat tied to a project or to Relay has an icon-only view switcher at the end of its header row: Chat, Changes, Files, Memory Recall and Terminal. A view fills the chat's area in its place and Chat brings the conversation back; each chat remembers its view while the app runs. The Files view has its own row of tabs: the File Explorer first, then each open file. A plain choice in the history reuses the one preview chat tab; a double-click keeps the tab, and a Ctrl, Command or middle click opens the chat in a new tab. New tab lists chats to open. Select a tree row with one click. Press Enter to open a file's preview tab. In a project chat a double-click opens the file in its default app (see Open with); in Relay and Custom Assistant chats it opens the preview tab. Enter or a double-click toggles a folder, and so does the chevron.",
     "Chat → view switcher on the chat's header row → Files, Changes, Memory Recall or Terminal",
     "runtime",
     "read",
     "Views, file tabs, order and selection are independent per session, retained during navigation until project close or renderer reload. Chat tabs belong to the window and are not kept across a reload. One thing fills the work area at a time: a chat and a view are not shown side by side. Views that are not on show release file subscriptions and terminal reads. Chats without a project or Relay show no switcher. Archived reviews remain read-only in a reachable file tab. Arrow keys move between switcher segments and between tabs; Enter/Space chooses a tab. Delete closes the focused tab and Alt+Left/Right reorders it among its own kind; the Explorer stays first. Tabs cannot be dragged. Every file tab can be closed; the last chat tab cannot. Awareness can read only authorized open cached previews from the exact active file subscription, not arbitrary paths.",
+  ),
+  feature(
+    "open-with",
+    "Open and Open with",
+    "Open a file or folder from a project chat's File Explorer or a campaign's Workspace tab in a program installed on this computer. Right-click a row for Open (its default app) and Open with, which lists the apps the system says can open it, its default first and marked, and ends with Other… to choose any installed app. Ctrl or Command click selects several rows; a right-click on one of them applies to all, and Open with then lists only the apps every item shares. Double-click a file to open it in its default app.",
+    "Chat → Files → Explorer → right-click a row; campaign → Workspace tab → right-click a row",
+    "runtime",
+    "human-only",
+    "Only project chats' File Explorers and campaign Workspace tabs have Open and Open with: Relay and Custom Assistant chats have no row menu, and a double-click there still opens the read-only preview. Open with is offered on macOS (LaunchServices) and Windows (the shell's file associations); Linux has Open only. Other… on Windows shows the system's Open With dialog for each file and is left out when the selection holds a folder. Symbolic links and other trees, such as the folder and database choosers, have no menu. Picked apps are not remembered and default apps are never changed. A failure leaves the tree as it is: nothing is retried or opened in another app. Each item is checked again just before it opens, which narrows but cannot close the race in which it is swapped for a link in between. Items that run as programs: on Windows .exe, .com, .bat, .cmd, .ps1, .msi, .vbs, .js and other program, script, installer and shortcut types; on macOS .app, .command, .sh, .tool, .pkg and other bundle and script types, and any file with an execute bit; on Linux .desktop, .AppImage, .sh and executable files (the full lists are in src/platform/open-with.ts); the lists are best effort. The question guards against mistakes and is not a security boundary: the page's confirmation is trusted, and a page that holds a session can already use the Terminal and agents.",
+    "Each item must be inside the tree's root (the chat's project folder or worktree, or the campaign's folder), checked without following links, and an app must be one the system lists for every item or one the person picked in the system's chooser. Opening an item that runs as a program (an application, installer or script, judged by the backend from its type and, on macOS and Linux, its execute bits) in its default app, or in itself, first asks in a dialog naming it, with Cancel as the default; nothing opens until Run. So does an app picked in Other… that lies inside the tree's root, and Run then opens the picked app without showing the chooser again. Each failure, a moved or deleted item or an app that could not open it, has its own error toast.",
   ),
   feature(
     "commands",
@@ -1028,10 +1038,11 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
   {
     id: "plugins",
     kbId: "KB-REF-020",
-    title: "Capabilities: Campaigns and Projects",
-    summary: "Campaigns with their Work Owner, tasks and files, and the Projects page.",
-    tags: ["capabilities", "campaigns", "projects", "reference"],
-    capabilities: ["campaigns", "project-pages"],
+    title: "Capabilities: Campaigns, Projects and Open with",
+    summary:
+      "Campaigns with their Work Owner, tasks and files, the Projects page, and opening file tree items in installed apps.",
+    tags: ["capabilities", "campaigns", "projects", "open-with", "reference"],
+    capabilities: ["campaigns", "project-pages", "open-with"],
   },
 ];
 

@@ -161,6 +161,25 @@ export function describeHostContract(name: string, create: () => HostContractHar
       expect(command.file).not.toContain(url);
     });
 
+    it("offers Open with on macOS and Windows only, and Open everywhere", () => {
+      const { host } = use();
+      expect(typeof host.openPath).toBe("function");
+      expect(host.openWith === null).toBe(host.os === "linux");
+    });
+
+    it("tells which items run as programs when opened", () => {
+      const { host } = use();
+      const file = { mode: 0o644, isDirectory: () => false };
+      const folder = { mode: 0o755, isDirectory: () => true };
+      const script = host.os === "win32" ? "C:\\w\\setup.cmd" : "/w/run.sh";
+      const plain = host.os === "win32" ? "C:\\w\\notes.txt" : "/w/notes.txt";
+      expect(host.runsAsProgram(script, file)).toBe(true);
+      expect(host.runsAsProgram(plain, file)).toBe(false);
+      expect(host.runsAsProgram(plain.replace("notes.txt", "src"), folder)).toBe(false);
+      // POSIX judges the execute bits as well as the name; Windows ignores them.
+      expect(host.runsAsProgram(plain, { ...file, mode: 0o755 })).toBe(host.os !== "win32");
+    });
+
     it("runs a saved command line through its script shell as one argument", async () => {
       const { host, run } = use();
       const line = "npm run check && echo done";

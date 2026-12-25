@@ -301,6 +301,7 @@ export function CampaignCard({
   subagents,
   onSubagents,
   files,
+  opener,
   onOwner,
   onAgent,
   onAssistant,
@@ -490,6 +491,7 @@ export function CampaignCard({
               version={version}
               selected={selected?.kind === "file" ? selected.path : undefined}
               list={(path) => files(campaignId, path)}
+              opener={opener?.(campaignId)}
               onFile={(path) => onItem({ kind: "file", campaignId, path })}
             />
           )}

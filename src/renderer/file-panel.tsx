@@ -15,6 +15,7 @@ import { ReviewPanelLoader } from "./review-panel.js";
 import { ReviewPreviewPanel } from "./review-preview.js";
 import { TerminalPanel } from "./terminal-panel.js";
 import type { TerminalSource } from "./terminal-source.js";
+import type { TreeOpener } from "./tree-open-model.js";
 
 export function FilePanel({
   tabs,
@@ -35,6 +36,7 @@ export function FilePanel({
   recallSource,
   terminalSource,
   changedFiles: sharedChangedFiles,
+  opener,
 }: {
   tabs: FileTabs;
   onAction(action: FileTabAction): void;
@@ -56,6 +58,8 @@ export function FilePanel({
   terminalSource?: TerminalSource | undefined;
   /** The session's Changes store, shared with the chat's changes tag; otherwise the panel owns one. */
   changedFiles?: ChangedFilesStore | undefined;
+  /** Open and Open with for the File Explorer's rows; without it the rows have no menu. */
+  opener?: TreeOpener | undefined;
 }) {
   const view = tabs.view;
   // `open` lets the chat's views show at all; the chat's own view leaves its area to the chat.
@@ -194,6 +198,7 @@ export function FilePanel({
                     browser.selectFile(path);
                     act({ type: "file", path });
                   }}
+                  opener={opener}
                 />
               ) : selected.kind === "application" ? (
                 api && mounted ? (

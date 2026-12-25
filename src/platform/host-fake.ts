@@ -6,6 +6,7 @@ import {
   runningAdapter,
 } from "./host.js";
 import { GROUP_AND_OTHER_BITS, writableByOthers } from "./modes.js";
+import type { AppsForPath, OtherApp } from "./open-with.js";
 
 export interface FakeHostOptions {
   os?: AdapterOs;
@@ -27,6 +28,18 @@ export interface FakeHostOptions {
    * alone, when the leader is alive, with no start time or working directory.
    */
   groupMembers?: Record<number, readonly GroupMember[]>;
+  /** The programs reported for each path; a path not named here has none. */
+  apps?: Record<string, AppsForPath>;
+  /** Paths whose opening fails, each with the system's complaint. */
+  openFailures?: Record<string, string>;
+  /** What the person does in the system's program chooser; cancels unless given. */
+  otherApp?: OtherApp;
+}
+
+/** A file or folder the fake opened: in its default program when `app` is null. */
+export interface FakeHostOpen {
+  path: string;
+  app: string | null;
 }
 
 interface FakeHostStop {
@@ -43,6 +56,8 @@ export interface FakeHost extends HostPlatform {
   readonly groups: Set<number>;
   /** Every stop request, in order. */
   readonly stops: FakeHostStop[];
+  /** Every file or folder opened, in order. Failed opens are not recorded. */
+  readonly opened: FakeHostOpen[];
   /** Number of termination listeners currently registered. */
   terminationListeners(): number;
   /** Delivers a stop request as the user, a supervisor, or a closed terminal would. */
@@ -64,11 +79,30 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
   const stops: FakeHostStop[] = [];
   const listeners = new Set<{ listener: () => void; hangup: boolean }>();
   const agentGroup = (group: number) => Number.isSafeInteger(group) && group > 1;
+  const opened: FakeHostOpen[] = [];
+  const open = async (path: string, app: string | null) => {
+    const failure = options.openFailures?.[path];
+    if (failure !== undefined) throw new Error(failure);
+    opened.push({ path, app });
+  };
   return {
     ...real,
     processes,
     groups,
     stops,
+    opened,
+    openPath: (path) => open(path, null),
+    // Linux offers no Open with, as its adapter does not.
+    openWith:
+      real.openWith === null
+        ? null
+        : {
+            apps: async (paths) =>
+              paths.map((path) => options.apps?.[path] ?? { apps: [], defaultApp: null }),
+            open: (path, app) => open(path, app),
+            other: async () => options.otherApp ?? { kind: "cancelled" },
+            otherOpensFolders: real.openWith.otherOpensFolders,
+          },
     isSuperuser: () => user === 0,
     codePublisher: async (path) => options.publishers?.[path] ?? null,
     // Ownership is judged from the entry, POSIX-style, for every simulated operating system.

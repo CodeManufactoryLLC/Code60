@@ -19,6 +19,9 @@ export type PosixHostSpec = Pick<
   | "terminalShellArgs"
   | "toolDirectories"
   | "openCommand"
+  | "openPath"
+  | "openWith"
+  | "runsAsProgram"
   | "autostartEntry"
   | "guardsUserFolders"
 > & {

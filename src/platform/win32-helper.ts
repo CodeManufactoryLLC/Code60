@@ -73,7 +73,11 @@ export function runWindowsHelper(args: readonly string[], helper?: string): stri
 }
 
 /** {@link runWindowsHelper} without blocking the event loop while the helper runs. */
-export function runWindowsHelperAsync(args: readonly string[], helper?: string): Promise<string> {
+export function runWindowsHelperAsync(
+  args: readonly string[],
+  helper?: string,
+  timeoutMs: number = options.timeout,
+): Promise<string> {
   return new Promise((resolve, reject) => {
     let file: string;
     try {
@@ -82,7 +86,7 @@ export function runWindowsHelperAsync(args: readonly string[], helper?: string):
       reject(failure(error, undefined));
       return;
     }
-    execFile(file, [...args], options, (error, stdout, stderr) => {
+    execFile(file, [...args], { ...options, timeout: timeoutMs }, (error, stdout, stderr) => {
       if (error) reject(failure(error, stderr));
       else resolve(stdout);
     });

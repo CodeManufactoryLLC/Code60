@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, type Locator, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { loadedProjects } from "../src/bridge/index.js";
 import { filesRow, openChat, showExplorer } from "./fixtures/browser-actions.js";
 import {
@@ -244,7 +244,7 @@ test("browser: project Explorer selects, expands and reuses an owned preview", a
       await expect(preview).toContainText(`${name} project contents`);
       await showExplorer(page);
       await expect(folder).toHaveAttribute("aria-expanded", "true");
-      await entry.dblclick();
+      await entry.press("Enter");
       await expect(preview).toContainText(`${name} project contents`);
       await expect(tabsRow.getByRole("tab", { name: file, exact: true })).toHaveCount(1);
     }
@@ -493,6 +493,179 @@ test("browser: File Explorer stays responsive with a 2,000-entry folder", async 
     });
     for (const elapsed of [expand, scroll, collapse])
       expect(elapsed).toBeLessThan(FILE_TREE_LARGE_FOLDER_BUDGET_MS);
+  } finally {
+    await fixture.close();
+  }
+});
+
+/**
+ * Answers Open with requests in the page, so a test never starts a program on this computer.
+ * Listing apps reaches the backend, which asks the system and changes nothing. As the backend
+ * does, an unconfirmed Open of a script (here `.sh`) opens nothing and names it instead.
+ */
+async function stubOpening(page: Page, failures: { path: string; reason: string }[] = []) {
+  type Request = { paths: string[]; choice: { kind: string; id?: string }; confirmed?: true };
+  const opened: Request[] = [];
+  await page.route("**/api/operation", async (route) => {
+    const body = route.request().postDataJSON() as { operation?: string; value?: Request };
+    if (body.operation !== "open-with" || !body.value) return route.continue();
+    const { paths, choice, confirmed } = body.value;
+    opened.push({ paths, choice, ...(confirmed ? { confirmed } : {}) });
+    const runnable =
+      confirmed || choice.kind !== "default" ? [] : paths.filter((path) => path.endsWith(".sh"));
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        cancelled: false,
+        app: "TextEdit",
+        failures: runnable.length ? [] : failures.splice(0),
+        runnable,
+      }),
+    });
+  });
+  return { opened, fail: (path: string, reason = "missing") => failures.push({ path, reason }) };
+}
+
+test("browser: Explorer rows open in installed apps from a right-click menu", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const repo = join(fixture.directory, "apps");
+    await mkdir(join(repo, "src"), { recursive: true });
+    await writeFile(join(repo, "notes.txt"), "notes\n");
+    await writeFile(join(repo, "src", "main.txt"), "main\n");
+    await writeFile(join(repo, "run.sh"), "echo run\n");
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    commitFixture(repo);
+    const { page } = await fixture.open();
+    const stub = await stubOpening(page);
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "apps");
+    await newProjectSession(page, "apps");
+    const chat = page
+      .locator(
+        'cds-aichat-history-panel-menu[data-history-group="apps"] cds-aichat-history-panel-item',
+      )
+      .first();
+    await chat.click();
+    await showExplorer(page);
+    const explorer = page.getByRole("region", { name: "File Explorer", exact: true });
+    const tree = explorer.getByRole("tree");
+    const folder = tree.getByRole("treeitem", { name: "src", exact: true });
+    const notes = tree.getByRole("treeitem", { name: "notes.txt", exact: true });
+    const label = (item: Locator) => item.locator(".cds--tree-node__label").first();
+    const preview = page.getByRole("complementary", { name: "File preview" });
+    const toasts = page
+      .getByRole("region", { name: "Notifications" })
+      .locator(".carbon-toast-owner");
+    const menu = page.locator(".tree-open-menu");
+    const offered = (await page.evaluate(() => window.code60.snapshot())).openWith === true;
+    expect(offered).toBe(process.platform !== "linux");
+
+    // A double-click on a file opens it in its default app instead of a preview; on a folder it
+    // still expands it.
+    await label(notes).dblclick();
+    await expect.poll(() => stub.opened.length).toBe(1);
+    expect(stub.opened[0]).toEqual({ paths: ["notes.txt"], choice: { kind: "default" } });
+    await expect(preview).toHaveCount(0);
+    await label(folder).dblclick();
+    await expect(folder).toHaveAttribute("aria-expanded", "true");
+    expect(stub.opened).toHaveLength(1);
+
+    // Right-click: Open above Open with, whose apps come from the system.
+    await label(notes).click({ button: "right" });
+    await expect(menu).toBeVisible();
+    const open = menu.getByRole("menuitem", { name: "Open", exact: true });
+    await expect(open).toBeVisible();
+    const openWith = menu.getByRole("menuitem", { name: "Open with", exact: true });
+    if (offered) {
+      await openWith.hover();
+      const other = menu.getByRole("menuitem", { name: "Other…", exact: true });
+      await expect(other).toBeVisible();
+      const items = menu.locator('[role="menu"] [role^="menuitem"]');
+      await expect(items.first()).not.toHaveText("Finding apps…");
+      const first = await items.first().textContent();
+      // The default app, when the system has one for text files, is listed first and marked.
+      if ((await items.count()) > 1) expect(first).toMatch(/\(default\)$/);
+      await page.screenshot({ path: test.info().outputPath("open-with-submenu.png") });
+      await explorer.screenshot({ path: test.info().outputPath("open-with-explorer.png") });
+      if ((await items.count()) > 1) {
+        await items.first().click();
+        await expect(menu).toHaveCount(0);
+        await expect.poll(() => stub.opened.length).toBe(2);
+        expect(stub.opened[1]?.choice.kind).toBe("app");
+      } else await page.keyboard.press("Escape");
+    } else {
+      await expect(openWith).toHaveCount(0);
+      await page.keyboard.press("Escape");
+    }
+    await expect(menu).toHaveCount(0);
+
+    // Several selected: Open applies to each, and every failure has its own toast.
+    const main = tree.getByRole("treeitem", { name: "main.txt", exact: true });
+    await label(notes).click();
+    await label(main).click({ modifiers: ["ControlOrMeta"] });
+    await expect(notes).toHaveAttribute("aria-selected", "true");
+    await expect(main).toHaveAttribute("aria-selected", "true");
+    await label(main).click({ button: "right" });
+    await expect(page.getByRole("menu", { name: "2 selected items" })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("open-with-menu-selection.png") });
+    const before = stub.opened.length;
+    stub.fail("src/main.txt");
+    stub.fail("notes.txt", "failed");
+    await menu.getByRole("menuitem", { name: "Open", exact: true }).click();
+    await expect.poll(() => stub.opened.length).toBe(before + 1);
+    expect(stub.opened.at(-1)).toEqual({
+      paths: ["notes.txt", "src/main.txt"],
+      choice: { kind: "default" },
+    });
+    await expect(toasts.filter({ hasText: "“main.txt” was moved or deleted." })).toBeVisible();
+    await expect(
+      toasts.filter({ hasText: "Could not open “notes.txt” in TextEdit." }),
+    ).toBeVisible();
+    // The tree is left as it was.
+    await expect(main).toHaveAttribute("aria-selected", "true");
+    await expect(folder).toHaveAttribute("aria-expanded", "true");
+
+    // A script runs as a program: a double-click asks first, with Cancel as the default, and
+    // Cancel opens nothing.
+    const script = tree.getByRole("treeitem", { name: "run.sh", exact: true });
+    const ask = page.getByRole("dialog", { name: "Run “run.sh”?" });
+    const asked = stub.opened.length;
+    await label(script).dblclick();
+    await expect(ask).toBeVisible();
+    await expect(ask).toContainText("will run as a program on this computer");
+    await expect(ask.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+    await page.screenshot({ path: test.info().outputPath("open-run-confirmation.png") });
+    await ask.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(ask).toHaveCount(0);
+    expect(stub.opened.slice(asked)).toEqual([{ paths: ["run.sh"], choice: { kind: "default" } }]);
+    // Run opens it.
+    await label(script).dblclick();
+    await ask.getByRole("button", { name: "Run", exact: true }).click();
+    await expect(ask).toHaveCount(0);
+    await expect.poll(() => stub.opened.length).toBe(asked + 3);
+    expect(stub.opened.at(-1)).toEqual({
+      paths: ["run.sh"],
+      choice: { kind: "default" },
+      confirmed: true,
+    });
+    // Several selected with one script: one question naming it, then one Open for all.
+    await label(notes).click();
+    await label(script).click({ modifiers: ["ControlOrMeta"] });
+    await label(script).click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "Open", exact: true }).click();
+    await expect(ask).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await ask.getByRole("button", { name: "Run", exact: true }).click();
+    await expect.poll(() => stub.opened.length).toBe(asked + 5);
+    expect(stub.opened.at(-1)).toEqual({
+      paths: ["notes.txt", "run.sh"],
+      choice: { kind: "default" },
+      confirmed: true,
+    });
   } finally {
     await fixture.close();
   }

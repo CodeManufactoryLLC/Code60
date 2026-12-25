@@ -42,6 +42,7 @@ import type { ReviewPreview } from "./review-actions.js";
 import { projectChatIdentity } from "./session-panel.js";
 import { shownPage } from "./tabs.js";
 import { selectedTerminalSource, type TerminalSource } from "./terminal-source.js";
+import { projectTreeOpener } from "./tree-open-model.js";
 import {
   chatIconUrls,
   chatMode,
@@ -118,6 +119,24 @@ export function ChatWorkspace({
     onOpenProject: openProjectFolder,
     notify,
   });
+  const fileRoot = fileBrowser.root;
+  // Only a project chat: Relay and Custom Assistant chats keep their tree as it was (no menu,
+  // and a double-click opens the preview), as their File Explorer has no root to check.
+  const openerProject = snapshot?.chat.kind === "project" ? snapshot.projectId : null;
+  const openerEpoch = snapshot?.databaseEpoch;
+  const offersOpenWith = snapshot?.openWith === true;
+  const fileOpener = useMemo(
+    () =>
+      api && fileRoot && openerProject && openerEpoch !== undefined
+        ? projectTreeOpener(
+            api,
+            { projectId: openerProject, databaseEpoch: openerEpoch, root: fileRoot },
+            offersOpenWith,
+            (text) => notify(text, "error"),
+          )
+        : undefined,
+    [api, fileRoot, openerProject, openerEpoch, offersOpenWith, notify],
+  );
   // Campaign Home takes the conversation's place, so no chat or file panel is active under it.
   const home = campaigns.home !== null;
   const conversationActive = tabs.active === "chat" && !selectionPending && !home;
@@ -656,6 +675,7 @@ export function ChatWorkspace({
               tabs={currentFileTabs}
               onAction={fileAction}
               browser={fileBrowser}
+              opener={fileOpener}
               open={filesAvailable && !documentView}
               active={!splash && conversationActive && projectFiles}
               onOpenProject={openProjectFolder}

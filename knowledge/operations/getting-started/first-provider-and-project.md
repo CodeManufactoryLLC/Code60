@@ -88,4 +88,4 @@ Ask for the change in a chat, then inspect what its workers changed. Code60 merg
 
 - Select the changes tag above the message box (for example `3 files +40 −12`) to open the **Changes** tab.
 - Use message **Undo** to restore covered files and return the request unsent. Undo does not reverse external website effects.
-- In the chat File Explorer, click a row to select it, use the chevron or Left and Right to collapse or expand folders, and double-click or press Enter on a file to open its read-only preview tab.
+- In the chat File Explorer, click a row to select it, use the chevron or Left and Right to collapse or expand folders, and press Enter on a file to open its read-only preview tab. In a project chat, double-click a file to open it in its default app, or right-click a row for Open and Open with; Relay and Custom Assistant chats have no row menu, and a double-click there opens the preview tab.

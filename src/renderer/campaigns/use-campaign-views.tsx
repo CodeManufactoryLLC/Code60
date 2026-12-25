@@ -15,6 +15,7 @@ import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
 import type { NavigationActions } from "../navigation-actions.js";
 import type { ShownSnapshot } from "../shown-view.js";
+import { campaignTreeOpener } from "../tree-open-model.js";
 import { AssistantHeader } from "./campaign-assistant.js";
 import { CampaignBrief } from "./campaign-brief.js";
 import { CampaignConfirmations } from "./campaign-confirmations.js";
@@ -433,6 +434,14 @@ export function useCampaignViews({
             return target
               ? api.files({ ...identity(target), path })
               : Promise.reject(new Error("This campaign is not available."));
+          }}
+          opener={(id) => {
+            const target = find(id);
+            return target && epoch !== undefined
+              ? campaignTreeOpener(api, identity(target), snapshot?.openWith === true, (text) =>
+                  notify(text, "error"),
+                )
+              : undefined;
           }}
           onCreate={() => {
             if (epoch !== undefined) attempt(async () => setCreating(await api.defaults(epoch)));

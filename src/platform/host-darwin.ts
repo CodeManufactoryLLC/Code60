@@ -1,5 +1,6 @@
 import type { HostPlatform } from "./host.js";
 import { posixHost, toolOutput } from "./host-posix.js";
+import { darwinOpenPath, darwinOpenWith, runsAsProgram } from "./open-with.js";
 
 /**
  * Working directories from `lsof`, whose field output names each process (`p<pid>`) and then
@@ -46,6 +47,9 @@ export function darwinHost(arch: string): HostPlatform {
         "/sbin",
       ],
       openCommand: (url) => ({ file: "/usr/bin/open", args: [url] }),
+      openPath: darwinOpenPath(),
+      openWith: darwinOpenWith(),
+      runsAsProgram: (path, entry) => runsAsProgram("darwin", path, entry),
       // macOS registers login items through its own service; there is no file to write.
       autostartEntry: () => null,
       guardsUserFolders: true,
