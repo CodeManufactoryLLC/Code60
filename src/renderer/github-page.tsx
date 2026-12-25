@@ -649,7 +649,7 @@ function Repository({
     <div className="github-repository">
       {view.listError && (
         <Alert
-          title="Could not read the open projects"
+          title="Could not read the projects"
           subtitle={view.listError}
           action="Retry"
           onAction={onRefresh}
@@ -698,7 +698,7 @@ function Repository({
       )}
       {repositories && targets.length === 0 && repositories.otherProjects > 0 && (
         <p className="github-empty" role="status">
-          No open project has a github.com origin remote
+          No project has a github.com origin remote
         </p>
       )}
       {status && (
@@ -1083,7 +1083,7 @@ export function GithubPage({
     void model.load();
     return model.dispose;
   }, [model, active, contextKey]);
-  // While the page is showing and the tab is visible, quietly read the open project again.
+  // While the page is showing and the tab is visible, quietly read the repository again.
   useEffect(() => {
     if (!active || pollingPaused) return;
     return observeServiceStatusPolling(model.poll, () => githubPollIntervalMs);

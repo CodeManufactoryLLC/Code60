@@ -177,7 +177,7 @@ export function McpRecoveryPanel({
               <p>
                 Transaction {entry.transactionId}
                 {!entry.available &&
-                  ": Reopen all affected projects to review. Evidence is retained."}
+                  ": An affected project was forgotten or its folder moved. Add it again to review. Evidence is retained."}
               </p>
               <Button
                 type="button"

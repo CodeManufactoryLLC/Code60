@@ -75,7 +75,9 @@ describe("browser capability catalog", () => {
     expect(pages.find((page) => page.id === "mcp-servers")?.database).toBe(false);
     expect(mcp?.purpose).toContain("User and Project configuration tabs");
     expect(mcp?.purpose).toContain("Edit JSON");
-    expect(mcp?.limitations).toContain("requires a project and captured runtime/database identity");
+    expect(mcp?.limitations).toContain(
+      "requires a known project (loaded or not) and captured database identity",
+    );
     expect(mcp?.limitations).toContain("valid unpinned backup");
     expect(mcp?.limitations).toContain("Pending recovery blocks affected writes");
     expect(mcp?.limitations).toContain("User and this project");

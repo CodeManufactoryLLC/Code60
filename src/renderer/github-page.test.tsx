@@ -494,7 +494,7 @@ it("states every repository state, read failure and listing failure in fixed tex
     selected: null,
     overview: null,
   });
-  expect(none).toContain("No open project has a github.com origin remote");
+  expect(none).toContain("No project has a github.com origin remote");
   expect(none).not.toContain("<table");
 
   const failed = shown({ overview: { ...overview, state: "failed", problem: "rate-limited" } });
@@ -513,7 +513,7 @@ it("states every repository state, read failure and listing failure in fixed tex
     overview: null,
     listError: "Backend unavailable",
   });
-  expect(listing).toContain("Could not read the open projects");
+  expect(listing).toContain("Could not read the projects");
   expect(listing).toContain(">Retry<");
 
   const reading = shown({ overview: null, refreshing: true });

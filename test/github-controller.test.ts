@@ -232,6 +232,11 @@ async function projectsFixture() {
       return json([]);
     },
     "/repos/acme/api/issues": () => json([]),
+    "/repos/acme/gated/pulls": async () => {
+      await gate;
+      return json([]);
+    },
+    "/repos/acme/gated/issues": () => json([]),
   });
   const git = new FakeGit();
   const origins = new Map<string, string | null>();
@@ -241,6 +246,8 @@ async function projectsFixture() {
   });
   (git as CoreDeps["git"]).originUrl = async (cwd) => {
     calls.push(cwd);
+    // As Git does, a folder that is gone cannot be read.
+    await fs.access(cwd);
     return origins.get(cwd) ?? null;
   };
   const controller = new ApplicationHost(
@@ -280,6 +287,7 @@ async function projectsFixture() {
     dir,
     github,
     open,
+    origins,
     paths,
     calls,
     hold: () => {
@@ -292,13 +300,27 @@ async function projectsFixture() {
   };
 }
 
-it("lists the open projects' repositories locally and merges projects that share one", async () => {
+/** The stored ID the database keeps for the project whose runtime is `instanceId`. */
+const storedIdOf = (controller: ApplicationHost, instanceId: string) => {
+  const id = controller
+    .snapshot()
+    .knownProjects?.find((entry) => entry.instanceId === instanceId)?.id;
+  if (!id) throw new Error("Project is not stored");
+  return id;
+};
+
+it("lists every known project's repository locally, loaded or not, and merges projects that share one", async () => {
   const { controller, github, open } = await projectsFixture();
   const widgets = await open("widgets", "git@github.com:acme/widgets.git");
   const api = await open("api", "https://github.com/acme/api.git");
   const hotfix = await open("api-hotfix", "https://github.com/Acme/API");
   await open("notes", null);
   await open("mirror", "https://gitlab.com/acme/widgets.git");
+  const [widgetsId, apiId, hotfixId] = [widgets, api, hotfix].map((project) =>
+    storedIdOf(controller, project.id),
+  );
+  // Stored but not loaded: still listed, by its stored ID, and not loaded by the listing.
+  await controller.unloadProject(hotfix.id);
 
   const listed = await controller.githubPage.githubRepositories();
   expect(listed).toEqual({
@@ -307,13 +329,13 @@ it("lists the open projects' repositories locally and merges projects that share
       {
         repository: { owner: "acme", name: "api" },
         projects: [
-          { projectId: api.id, label: "api" },
-          { projectId: hotfix.id, label: "api-hotfix" },
+          { projectId: apiId, label: "api" },
+          { projectId: hotfixId, label: "api-hotfix" },
         ],
       },
       {
         repository: { owner: "acme", name: "widgets" },
-        projects: [{ projectId: widgets.id, label: "widgets" }],
+        projects: [{ projectId: widgetsId, label: "widgets" }],
       },
     ],
     otherProjects: 2,
@@ -321,6 +343,9 @@ it("lists the open projects' repositories locally and merges projects that share
   // Listing is local. Nothing is requested from GitHub and no path leaves the backend.
   expect(github.requests).toEqual([]);
   expect(JSON.stringify(listed)).not.toContain(tmpdir());
+  expect(loadedProjects(controller.snapshot()).map((project) => project.path)).not.toContain(
+    hotfix.path,
+  );
 });
 
 it("reads the repository of the open project a request names, not the one opened last", async () => {
@@ -349,7 +374,7 @@ it("reads the repository of the open project a request names, not the one opened
   expect(paths()).toEqual(["/graphql"]);
 });
 
-it("refuses an identity that is not a currently open project without asking GitHub", async () => {
+it("refuses an identity that is not a known project without asking GitHub, and reads an unloaded one", async () => {
   const { controller, github, open } = await projectsFixture();
   const widgets = await open("widgets", "git@github.com:acme/widgets.git");
   const databaseEpoch = controller.snapshot().databaseEpoch as number;
@@ -368,15 +393,23 @@ it("refuses an identity that is not a currently open project without asking GitH
       ?.id as string;
   const stored = storedId(widgets.id);
   await controller.unloadProject(widgets.id);
+  // The runtime ID ended with the runtime.
   await expect(
     controller.githubPage.githubOverview({ projectId: widgets.id, databaseEpoch }),
   ).rejects.toThrow(refused);
-  // A stored ID names a known project, but only an open one is read.
-  await expect(
-    controller.githubPage.githubOverview({ projectId: stored, databaseEpoch }),
-  ).rejects.toThrow("Open this project");
   expect(github.requests).toEqual([]);
-  expect((await controller.githubPage.githubRepositories()).repositories).toEqual([]);
+  // A stored ID names a known project, loaded or not: it is read from its stored folder and is
+  // not loaded for it.
+  expect(
+    await controller.githubPage.githubOverview({ projectId: stored, databaseEpoch }),
+  ).toMatchObject({ state: "ready", repository: { owner: "acme", name: "widgets" } });
+  expect(loadedProjects(controller.snapshot())).toEqual([]);
+  expect((await controller.githubPage.githubRepositories()).repositories).toEqual([
+    {
+      repository: { owner: "acme", name: "widgets" },
+      projects: [{ projectId: stored, label: "widgets" }],
+    },
+  ]);
   // Still live: a project opened afterwards is listed and readable.
   const reopened = await open("widgets-again", "git@github.com:acme/widgets.git");
   expect(reopened.id).not.toBe(widgets.id);
@@ -394,20 +427,33 @@ it("refuses an identity that is not a currently open project without asking GitH
   ).toEqual({ owner: "acme", name: "widgets" });
 });
 
-it("discards a read whose project closes or whose database is replaced before it answers", async () => {
+it("discards a read whose project is forgotten or whose database is replaced before it answers", async () => {
   const { controller, dir, open, hold } = await projectsFixture();
   const widgets = await open("widgets", "git@github.com:acme/widgets.git");
+  const stored = storedIdOf(controller, widgets.id);
   const databaseEpoch = controller.snapshot().databaseEpoch as number;
 
+  // Unloading changes nothing for a read by stored ID: the project and its folder are still known.
   let release = hold();
-  const closing = controller.githubPage.githubOverview({ projectId: widgets.id, databaseEpoch });
-  const closed = expect(closing).rejects.toThrow("no longer open");
+  const unloading = controller.githubPage.githubOverview({ projectId: stored, databaseEpoch });
   await controller.unloadProject(widgets.id);
   release();
-  await closed;
+  expect((await unloading).state).toBe("ready");
 
   // Another repository: a second read of acme/widgets would share the first one's answer.
-  const again = await open("api", "https://github.com/acme/api.git");
+  const tools = await open("tools", "https://github.com/acme/api.git");
+  release = hold();
+  const forgetting = controller.githubPage.githubOverview({
+    projectId: storedIdOf(controller, tools.id),
+    databaseEpoch,
+  });
+  const forgotten = expect(forgetting).rejects.toThrow("no longer open");
+  await controller.projectAction({ type: "remove", projectId: tools.id });
+  release();
+  await forgotten;
+
+  // A repository not read yet, for the same reason.
+  const again = await open("gated", "https://github.com/acme/gated.git");
   release = hold();
   const replacing = controller.githubPage.githubOverview({ projectId: again.id, databaseEpoch });
   const replaced = expect(replacing).rejects.toThrow("no longer open");
@@ -424,15 +470,6 @@ it("discards a read whose project closes or whose database is replaced before it
     otherProjects: 0,
   });
 });
-
-/** The stored ID the database keeps for the project whose runtime is `instanceId`. */
-const storedIdOf = (controller: ApplicationHost, instanceId: string) => {
-  const id = controller
-    .snapshot()
-    .knownProjects?.find((entry) => entry.instanceId === instanceId)?.id;
-  if (!id) throw new Error("Project is not stored");
-  return id;
-};
 
 it("reads known projects by stored ID whether or not they are open, each on its own", async () => {
   const { controller, dir, github, open, calls } = await projectsFixture();
@@ -557,4 +594,59 @@ it("writes to the repository of the open project a request names, and refuses an
     }),
   ).rejects.toThrow("no longer open");
   expect(paths()).toHaveLength(1);
+  // A stored project that is not loaded is written to by its stored ID, without loading it.
+  const stored = storedIdOf(controller, widgets.id);
+  await controller.unloadProject(widgets.id);
+  expect(
+    await controller.githubPage.githubWrite({ projectId: stored, databaseEpoch, write }),
+  ).toEqual({ done: true, problem: null, uncertain: false });
+  expect(paths()).toEqual([
+    "/repos/acme/widgets/issues/3/comments",
+    "/repos/acme/widgets/issues/3/comments",
+  ]);
+  expect(loadedProjects(controller.snapshot()).map((project) => project.path)).not.toContain(
+    widgets.path,
+  );
+});
+
+it("counts a stored project whose folder is gone among the projects without a repository", async () => {
+  const { controller, dir, open } = await projectsFixture();
+  const widgets = await open("widgets", "git@github.com:acme/widgets.git");
+  const gone = await open("gone", "https://github.com/acme/api.git");
+  await controller.unloadProject(gone.id);
+  await fs.rm(join(dir, "gone"), { recursive: true });
+  const listed = await controller.githubPage.githubRepositories();
+  expect(listed.repositories).toEqual([
+    {
+      repository: { owner: "acme", name: "widgets" },
+      projects: [{ projectId: storedIdOf(controller, widgets.id), label: "widgets" }],
+    },
+  ]);
+});
+
+it("offers a project once when its stored path is a symlink to the folder it loads from", async () => {
+  const { controller, dir, open, origins } = await projectsFixture();
+  const widgets = await open("widgets", "git@github.com:acme/widgets.git");
+  const stored = storedIdOf(controller, widgets.id);
+  await controller.unloadProject(widgets.id);
+  // The stored folder moves and a symlink takes its place: loading it loads the real folder,
+  // which the database then stores as well.
+  const real = join(dir, "widgets-real");
+  await fs.rename(widgets.path, real);
+  await fs.symlink(real, widgets.path);
+  origins.set(real, "git@github.com:acme/widgets.git");
+  await controller.open(widgets.path);
+  expect(controller.snapshot().knownProjects?.map((project) => project.path)).toEqual([
+    widgets.path,
+    real,
+  ]);
+  const listed = await controller.githubPage.githubRepositories();
+  // One project, under the stored ID it had before it loaded.
+  expect(listed.repositories).toEqual([
+    {
+      repository: { owner: "acme", name: "widgets" },
+      projects: [{ projectId: stored, label: "widgets-real" }],
+    },
+  ]);
+  expect(listed.otherProjects).toBe(0);
 });

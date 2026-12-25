@@ -114,11 +114,16 @@ describe("personal access tokens from earlier releases", () => {
 });
 
 describe("GithubService repositories", () => {
-  const listing = (origins: Record<string, string | null | Error>, token = false) => {
+  const listing = (
+    origins: Record<string, string | null | Error>,
+    token = false,
+    now?: () => number,
+  ) => {
     const github = fakeGithub(TOKEN, routes());
     const read: string[] = [];
     const service = new GithubService({
       ...(token ? { credentials: signedInKeychain(TOKEN).port } : {}),
+      ...(now ? { now } : {}),
       fetch: github.network,
       originUrl: async (directory) => {
         read.push(directory);
@@ -210,6 +215,31 @@ describe("GithubService repositories", () => {
       "p10",
       "p15",
     ]);
+  });
+  it("reuses each folder's remote for 30 seconds, so listing many projects again runs no Git", async () => {
+    let now = 1_000_000;
+    const origins = Object.fromEntries(
+      Array.from({ length: 40 }, (_, index) => [
+        `/p${index}`,
+        `https://github.com/acme/r${index}.git`,
+      ]),
+    );
+    const { service, read, projects } = listing(origins, false, () => now);
+    const first = await service.repositories(projects);
+    expect(read).toHaveLength(40);
+    // Listing again, alone or alongside another listing, reads nothing more.
+    const [second, third] = await Promise.all([
+      service.repositories(projects),
+      service.repositories(projects),
+    ]);
+    expect(second).toEqual(first);
+    expect(third).toEqual(first);
+    expect(read).toHaveLength(40);
+    // After 30 seconds each folder is read again, once.
+    now += 30_000;
+    await service.repositories(projects);
+    expect(read).toHaveLength(80);
+    expect(new Set(read.slice(40))).toEqual(new Set(Object.keys(origins)));
   });
 });
 

@@ -239,15 +239,15 @@ export interface GithubProjects {
 }
 
 /**
- * Names one open project by its opaque instance identity. The browser never sends a
- * path, URL, owner or repository name.
+ * Names one known project, loaded or not, by its stored ID (or a loaded project the database
+ * could not save by its runtime ID). The browser never sends a path, URL, owner or repository name.
  */
 const overviewRequest = z.strictObject({
   projectId: z.string().uuid(),
   databaseEpoch: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
 });
 export type GithubOverviewRequest = z.infer<typeof overviewRequest>;
-/** Absent: no project, only whether GitHub is connected. Present: one open project by opaque identity. */
+/** Absent: no project, only whether GitHub is connected. Present: one known project by opaque identity. */
 export const parseGithubOverviewRequest = (value: unknown): GithubOverviewRequest | null =>
   value == null ? null : overviewRequest.parse(value);
 
@@ -419,19 +419,19 @@ export interface GithubWriteResult {
   rerun?: number;
 }
 
-/** One github.com repository and the open projects whose `origin` names it. */
+/** One github.com repository and the known projects whose `origin` names it. */
 export interface GithubRepositoryTarget {
   repository: GithubRepository;
-  /** In the order the projects were opened; `label` is the project folder's name. */
+  /** Loaded projects first, then stored ones; `label` is the project folder's name. */
   projects: { projectId: string; label: string }[];
 }
-/** The open projects' repositories, read locally without any request to GitHub. */
+/** Every known project's repository, loaded or not, read locally without any request to GitHub. */
 export interface GithubRepositories {
   /** Sent back with a `projectId` to read one repository. */
   databaseEpoch: number;
   /** Sorted by owner and name, ignoring case. */
   repositories: GithubRepositoryTarget[];
-  /** Open projects without a github.com `origin` remote. */
+  /** Known projects without a github.com `origin` remote, or whose folder cannot be read. */
   otherProjects: number;
 }
 

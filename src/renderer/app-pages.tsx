@@ -2,7 +2,7 @@ import { Column, Grid } from "@carbon/react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectSearchOpened } from "../bridge/index.js";
-import { loadedProjects, recentProjects } from "../bridge/index.js";
+import { recentProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { useOpenRestored } from "./archive-open.js";
 import { ArchivePage } from "./archive-page.js";
@@ -47,6 +47,7 @@ import { hasPageHeader, pageWidth } from "./page-width.js";
 import { ALL_PROJECTS, ProjectFilter, ProjectsPage, projectGithubApi } from "./plugins/index.js";
 import { PollingControls, PollingPage, pollingView } from "./polling.js";
 import { projectChatsApi } from "./project-chats.js";
+import { projectPagesKey } from "./project-pages-key.js";
 import { PromptEditorPage } from "./prompt-editor.js";
 import { ProvidersPage } from "./providers-page.js";
 import { SchedulesPage } from "./schedules.js";
@@ -193,11 +194,7 @@ export function AppPages(props: AppPagesProps) {
     setSelected,
     openChat,
   ]);
-  // Pages that read per-project data reload when a project opens or closes or the database changes.
-  const projectsKey = JSON.stringify([
-    snapshot?.databaseEpoch,
-    loadedProjects(snapshot ?? {})?.map((p) => p.id),
-  ]);
+  const projectsKey = projectPagesKey(snapshot ?? null);
   const noDatabase = (
     <section className="welcome">
       <p>No database connected</p>

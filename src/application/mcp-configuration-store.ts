@@ -240,6 +240,15 @@ export class McpConfigurationStore {
   }
 
   /** Trusted backend registration only; canonical identity survives runtime replacement. */
+  /**
+   * The target ID `registerProject` would give the folder, without registering it: listing a
+   * project binds nothing until it is chosen.
+   */
+  projectTargetId(root: string): Promise<string> {
+    return this.run(async () =>
+      hash(`project:${JSON.stringify(await captureGuardedRoot(root, this.options.io))}`),
+    );
+  }
   registerProject(root: string, expectedTargetId?: string): Promise<string> {
     return this.run(async () => {
       const projectRoot = await captureGuardedRoot(root, this.options.io);

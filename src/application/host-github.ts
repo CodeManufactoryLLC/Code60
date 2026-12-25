@@ -15,6 +15,12 @@ import type { CoreDeps } from "../core/index.js";
 import { userErrorMessage } from "../platform/index.js";
 import type { GithubService } from "./github.js";
 import type { Projects } from "./host-project-state.js";
+import {
+  type ProjectFolder,
+  projectFolder,
+  projectFolders,
+  sameProjectFolder,
+} from "./project-folders.js";
 
 const STALE_DATABASE =
   "Could not read these projects from GitHub. The database changed: reopen this view and try again.";
@@ -51,43 +57,30 @@ export class HostGithub {
   }
 
   /**
-   * The open projects' github.com repositories for the GitHub page's switcher, read from each
-   * project's local `origin` remote without any request to GitHub.
+   * Every known project's github.com repository for the GitHub page's switcher, loaded or not,
+   * read from each project's local `origin` remote without any request to GitHub. Nothing is
+   * loaded: a stored project is named by its stored ID and read from its stored folder.
    */
   async githubRepositories(): Promise<GithubRepositories> {
-    // Capture the owners before the first await; the reads run outside the action queue.
+    // Capture the folders before the first await; the reads run outside the action queue.
     const databaseEpoch = this.ports.projects.databaseEpoch;
-    const owners = this.ports.projects
-      .all()
-      .flatMap((owner) =>
-        owner.key && owner.state.workspace && !owner.closed
-          ? [{ owner, directory: owner.state.workspace.dir }]
-          : [],
-      );
+    const folders = await projectFolders(this.ports.projects, this.ports.knownProjects());
     const { repositories, otherProjects } = await this.ports.githubService.repositories(
-      owners.map(({ owner, directory }) => ({
-        projectId: owner.id,
-        label: basename(directory),
-        directory,
-      })),
+      folders.map(({ projectId, root }) => ({ projectId, label: basename(root), directory: root })),
     );
     if (this.ports.projects.databaseEpoch !== databaseEpoch)
       throw new Error("This project or database instance is no longer open");
-    // A project closed during the read is not offered: its identity could no longer be read.
-    const open = new Set(
-      owners.flatMap(({ owner }) => {
-        try {
-          this.ports.projects.assertCurrent(owner);
-          return [owner.id];
-        } catch {
-          return [];
-        }
-      }),
+    // A project closed or forgotten during the read is not offered: it could no longer be read.
+    const kept = await Promise.all(
+      folders.map((folder) =>
+        sameProjectFolder(this.ports.projects, this.ports.knownProjects(), folder),
+      ),
     );
+    const still = new Set(folders.filter((_, index) => kept[index]).map((f) => f.projectId));
     return {
       databaseEpoch,
       repositories: repositories.flatMap((target) => {
-        const projects = target.projects.filter((project) => open.has(project.projectId));
+        const projects = target.projects.filter((project) => still.has(project.projectId));
         return projects.length ? [{ ...target, projects }] : [];
       }),
       otherProjects,
@@ -95,23 +88,20 @@ export class HostGithub {
   }
 
   /**
-   * Open pull requests and issues of one project's GitHub repository: the open project the
-   * request names by opaque identity, never by a path. Without a request there is
-   * no project to read, except the caller's own project scope.
+   * Open pull requests and issues of one project's GitHub repository: the known project the
+   * request names by its stored ID (loaded or not) or a loaded project's runtime ID, never by a
+   * path. Without a request there is no project to read.
    */
   async githubOverview(request: GithubOverviewRequest | null = null): Promise<GithubOverview> {
     // A read that names no project reads none: it reports only whether GitHub is connected.
     if (!request) return this.ports.githubService.overview(null);
-    const owner = this.ports.projects.byId(request.projectId);
-    const directory = owner.state.workspace?.dir;
-    // The application context (no project) shares the registry but is never a project.
-    if (owner.key === null || !directory || request.databaseEpoch !== owner.epoch)
-      throw new Error("This project or database instance is no longer open");
-    const overview = await this.ports.projects.run(owner, () =>
-      this.ports.githubService.overview(directory),
+    const folder = await projectFolder(this.ports.projects, this.ports.knownProjects(), request);
+    const overview = await this.inScope(folder, () =>
+      this.ports.githubService.overview(folder.root),
     );
-    // Closed or replaced during the read: the result no longer belongs to an open project.
-    this.ports.projects.assertCurrent(owner);
+    // Closed, forgotten or replaced during the read: the result no longer belongs to the project.
+    if (!(await sameProjectFolder(this.ports.projects, this.ports.knownProjects(), folder)))
+      throw new Error("This project or database instance is no longer open");
     return overview;
   }
 
@@ -146,18 +136,18 @@ export class HostGithub {
   }
 
   /**
-   * One change on the GitHub page to the repository of the open project the request names by
-   * opaque identity. Unlike a read, the result is returned even if the project closes
+   * One change on the GitHub page to the repository of the known project the request names by
+   * opaque identity, loaded or not. Unlike a read, the result is returned even if the project closes
    * meanwhile: the change may already be on GitHub.
    */
   async githubWrite(request: GithubWriteRequest): Promise<GithubWriteResult> {
-    const owner = this.ports.projects.byId(request.projectId);
-    const directory = owner.state.workspace?.dir;
-    if (owner.key === null || !directory || request.databaseEpoch !== owner.epoch)
-      throw new Error("This project or database instance is no longer open");
-    return this.ports.projects.run(owner, () =>
-      this.ports.githubService.write(directory, request.write),
-    );
+    const folder = await projectFolder(this.ports.projects, this.ports.knownProjects(), request);
+    return this.inScope(folder, () => this.ports.githubService.write(folder.root, request.write));
+  }
+
+  /** Runs in a loaded project's scope; a project that is not loaded needs none to be read. */
+  private inScope<T>(folder: ProjectFolder, operation: () => Promise<T>): Promise<T> {
+    return folder.owner ? this.ports.projects.run(folder.owner, operation) : operation();
   }
 
   /** The open project at `directory`; a project that closed gets nothing sent. */

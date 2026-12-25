@@ -272,6 +272,10 @@ const OVERVIEW_FRESH_MS = 15_000;
 const OVERVIEWS = 64;
 /** Projects one read across projects reads at the same time. */
 const PROJECT_BATCH = 8;
+/** How long the switcher reuses a folder's `origin` remote instead of running Git again. */
+const ORIGIN_FRESH_MS = 30_000;
+/** Folders whose `origin` remote the switcher remembers. */
+const ORIGINS = 512;
 
 type OverviewRead = Awaited<ReturnType<GithubPort["overview"]>>;
 
@@ -318,6 +322,14 @@ export class GithubService {
   private readonly overviews = new Map<
     string,
     { read: Promise<unknown>; finishedAt: number | null }
+  >();
+  /**
+   * The repository of each folder's `origin` remote the switcher read lately, in flight or
+   * finished, so listing many known projects again within `ORIGIN_FRESH_MS` runs no Git.
+   */
+  private readonly origins = new Map<
+    string,
+    { read: Promise<GithubRepository | null>; readAt: number }
   >();
   /** A rate limit GitHub reported for one token: no request is sent with it before `until`. */
   private paused: { token: string; until: number } | null = null;
@@ -628,8 +640,25 @@ export class GithubService {
     return parseGithubRemote(url) ?? "not-github";
   }
 
+  /** The folder's github.com repository for the switcher, reused for `ORIGIN_FRESH_MS`. */
+  private origin(directory: string, signal?: AbortSignal): Promise<GithubRepository | null> {
+    const known = this.origins.get(directory);
+    if (known && this.now() - known.readAt < ORIGIN_FRESH_MS)
+      return untilAborted(known.read, signal);
+    // The shared read has no caller's signal: one listing leaving does not cancel it for others.
+    const read = this.repository(directory).then(
+      (repository) => (typeof repository === "string" ? null : repository),
+      () => null,
+    );
+    this.origins.delete(directory);
+    this.origins.set(directory, { read, readAt: this.now() });
+    if (this.origins.size > ORIGINS)
+      this.origins.delete(this.origins.keys().next().value as string);
+    return untilAborted(read, signal);
+  }
+
   /**
-   * The github.com repositories of the given open projects, merged where projects share one
+   * The github.com repositories of the given known projects, merged where projects share one
    * (worktrees, second clones). Reads only each project's local `origin` URL: no token and no
    * request to GitHub. A project whose remote is missing, is not github.com or
    * cannot be read counts in `otherProjects`.
@@ -639,14 +668,14 @@ export class GithubService {
     signal?: AbortSignal,
   ): Promise<{ repositories: GithubRepositoryTarget[]; otherProjects: number }> {
     const found: (GithubRepository | null)[] = [];
-    // Bounded: up to 64 projects can be open, each read being one local git process.
-    for (let start = 0; start < projects.length; start += 8)
+    // Every known project is listed, so each folder's remote is one local git process, at most
+    // PROJECT_BATCH at a time, and is reused for ORIGIN_FRESH_MS: listing again soon runs none.
+    for (let start = 0; start < projects.length; start += PROJECT_BATCH)
       found.push(
         ...(await Promise.all(
-          projects.slice(start, start + 8).map(async ({ directory }) => {
-            const repository = await this.repository(directory, signal).catch(() => "no-remote");
-            return typeof repository === "string" ? null : repository;
-          }),
+          projects
+            .slice(start, start + PROJECT_BATCH)
+            .map(({ directory }) => this.origin(directory, signal)),
         )),
       );
     const merged = new Map<string, GithubRepositoryTarget>();
