@@ -60,6 +60,23 @@ describe("platform PTY", () => {
     await expect(writeWithBackpressure(stream, "after")).resolves.toBeUndefined();
   });
 
+  it("settles held input when the PTY ends with its stdin still open (#685)", async () => {
+    const stream = new Writable({ highWaterMark: 1, write() {} });
+    const ended = new AbortController();
+    let settled = false;
+    const holding = writeWithBackpressure(stream, "paste", ended.signal).then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    ended.abort();
+    await holding;
+    expect(stream.destroyed).toBe(false);
+    expect(stream.listenerCount("drain")).toBe(0);
+    expect(stream.listenerCount("close")).toBe(0);
+    await expect(writeWithBackpressure(stream, "after", ended.signal)).resolves.toBeUndefined();
+  });
+
   it("resolves macOS and Linux shells cleanly", () => {
     const mac = resolveUserShell({ SHELL: "/bin/zsh" }, hostPlatformFor("darwin"), {
       isExecutable: (path) => path === "/bin/zsh",
