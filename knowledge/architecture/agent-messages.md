@@ -58,7 +58,7 @@ A reader that does not know an envelope version drops the envelope and keeps the
 
 `src/core/senders.ts` names the sender of each automatic lane, so no lane is only "automatic":
 
-- Worker updates carry workers' words and are data only. So does a campaign event, such as a finished review, for the Work Owner.
+- Worker updates carry workers' words and are data only. So does a campaign event, such as a finished review, for the Work Owner or the assistant that asked.
 - A schedule run carries the agent's own earlier brief. Review feedback carries the person's words. An incident brief comes from the supervisor.
 - A message or reply one agent sends another (`agentMessageSender`, from `AgentMessages` in `src/application/agent-messages.ts`) is sent as the address Code60 stamped for the calling conversation, `relay` or `campaign:<id>`. The agent's words are data only, inside the catalogued `agent.message` or `agent.reply` wrapper.
 

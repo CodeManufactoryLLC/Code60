@@ -44,7 +44,7 @@ Put what should last, such as a rule for every contributor, in the repository.
 
 ### Campaigns that carry the work through
 
-A campaign is a lasting body of work in one project, led by one agent, its Work Owner. It agrees the details with you, keeps its tasks and files, starts subagents on their own branches, and brings the changes to pull requests. You can write to it, or to any subagent, at any time. You set how far it goes without asking: report only, up to a pull request, or merge. You can also limit its agent hours per day. Code60 is Apache 2.0 and runs entirely on your machine.
+A campaign is a lasting body of work in one project, led by one agent, its Work Owner. It agrees the details with you and stays free to talk. A second agent, the Orchestrator, starts subagents on their own branches and brings the changes to pull requests. You can write to it, or to any subagent, at any time. You set how far it goes without asking: report only, up to a pull request, or merge. You can also limit its agent hours per day. Code60 is Apache 2.0 and runs entirely on your machine.
 
 ### Bring your own key, or your own harness over ACP
 

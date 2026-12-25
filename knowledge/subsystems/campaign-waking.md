@@ -5,7 +5,7 @@ domain: subsystems
 kind: subsystem
 status: active
 summary: What starts a Work Owner's turn without the person (inbox files, pull request events), what it is told at its next turn, and how each update is sent exactly once.
-updated: 2026-12-22
+updated: 2026-12-25
 code_refs:
   - src/application/plugins/campaigns/wakeups.ts
   - src/application/plugins/campaigns/wake-store.ts
@@ -16,6 +16,7 @@ related:
   - KB-SUB-003
   - KB-SUB-004
   - KB-SUB-005
+  - KB-SUB-007
   - KB-ARCH-009
 tags:
   - campaigns
@@ -43,9 +44,10 @@ A Work Owner's turn starts for the person's message, a subagent's or review's re
 
 ## 3. Pull requests
 
-- It is told of new comments, submitted reviews with their comments on lines, checks that failed or all passed, a merge, a close, and a pull request that left the merge queue without being merged.
+- Events on a pull request that an assistant opened go to that assistant, such as the Orchestrator, while it is not archived ([Assistants in a Campaign](campaign-assistants.md), `KB-SUB-007`). All others go to the Work Owner.
+- The receiver is told of new comments, submitted reviews with their comments on lines, checks that failed or all passed, a merge, a close, and a pull request that left the merge queue without being merged.
 - Failed checks are told of once for each commit, and again when they fail after they ran again. That all checks passed is told of once for each commit, when two looks in a row agree, because quick checks can pass before GitHub lists the others. A pull request without checks, or in the merge queue, is left out.
-- What the Work Owner did itself is not news: its own merge, close and comments. A comment is its own when Code60 posted that text to that pull request. The person's comments from the same GitHub account do wake it.
+- What the campaign's agents did themselves is not news: their own merge, close and comments. A comment is their own when Code60 posted that text to that pull request. The person's comments from the same GitHub account do wake it.
 - One update carries at most 20 remarks, 4,000 characters each. Earlier ones are counted.
 - A pull request that cannot be read, for example offline, is read again a minute later.
 - What was already on a pull request when Code60 first kept this is taken as known.

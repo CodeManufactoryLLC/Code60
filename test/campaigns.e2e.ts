@@ -533,6 +533,11 @@ test("browser: an assistant in a campaign checks by itself and its finding becom
 
     // A name, instructions and a goal make one, and its chat opens.
     await openTab(section, "Assistants");
+    // A new campaign has its Orchestrator, with the usual actions.
+    const orchestrator = section.getByRole("group", { name: "Orchestrator", exact: true });
+    for (const name of ["Chat", "Edit", "Archive"])
+      await expect(orchestrator.getByRole("button", { name, exact: true })).toBeVisible();
+    await shot("0-orchestrator");
     await row("New Assistant").click();
     const editor = page.getByRole("dialog", { name: "Add Assistant" });
     const add = editor.getByRole("button", { name: "Add", exact: true });

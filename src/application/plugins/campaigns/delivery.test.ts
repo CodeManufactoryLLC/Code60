@@ -521,6 +521,87 @@ describe("the limit on how far agents go", () => {
   });
 });
 
+describe("what an assistant asked for", () => {
+  const ID = "9b1f3d5e-7a2c-4e6d-8f0a-1c3e5d7f9b2a";
+  /** A campaign with one assistant; `present` says whether it can still be told. */
+  async function assisted(autonomy?: CampaignAutonomy) {
+    const work = await started(autonomy);
+    const told: { key: string; text: string }[] = [];
+    const state = { present: true };
+    work.host().attachAssistants({
+      list: () => (state.present ? [{ id: ID, name: "Orchestrator" }] : []),
+      turns: () => ({ conversationIds: [], running: [] }),
+      limitsChanged: () => {},
+      archived: async () => {},
+      notify: async (_campaign, assistant, key, text) => {
+        if (!state.present || assistant !== ID) return false;
+        told.push({ key, text });
+        return true;
+      },
+    });
+    const tool = (name: string, args: unknown) =>
+      work.host().tool(name as never, args, { ...work.scope, assistantId: ID });
+    const open = () =>
+      tool("code60_deliver", { action: "open", branch: BRANCH, title: "Add", body: "B" });
+    return { ...work, told, state, byAssistant: { tool, open } };
+  }
+  const review = { branch: BRANCH, title: "Add", brief: "Check it" };
+
+  it("comes back to it as a review, and to the Work Owner once it is gone", async () => {
+    const work = await assisted();
+    expect(await work.byAssistant.tool("code60_review", review)).toMatchObject({
+      status: "started",
+    });
+    await vi.waitFor(() => expect(work.told).toHaveLength(1));
+    expect(work.told[0]?.text).toContain("approve");
+    expect(work.notify).not.toHaveBeenCalled();
+    work.state.present = false;
+    await work.byAssistant.tool("code60_review", review);
+    await vi.waitFor(() => expect(work.notify).toHaveBeenCalledTimes(1));
+    // The Work Owner's own review stays with it.
+    work.state.present = true;
+    await work.tool("code60_review", review);
+    await vi.waitFor(() => expect(work.notify).toHaveBeenCalledTimes(2));
+    expect(work.told).toHaveLength(1);
+  });
+
+  it("is told of events on the pull request it opened, even while no chat is open", async () => {
+    const work = await assisted("merge");
+    Object.assign(work.remote.checks, { state: "pending", pending: 1 });
+    await work.byAssistant.open();
+    await work.look();
+    work.chat.open = false;
+    Object.assign(work.remote.checks, { state: "failure", failed: 1, pending: 0 });
+    await work.look();
+    expect(work.told).toHaveLength(1);
+    expect(work.told[0]?.text).toContain("checks_failed");
+    await work.look();
+    expect(work.told).toHaveLength(1);
+    // Once it is gone, the Work Owner hears instead.
+    work.chat.open = true;
+    work.state.present = false;
+    work.remote.get(412).state = "closed";
+    await work.look();
+    expect(work.told).toHaveLength(1);
+    expect(work.woken).toHaveLength(1);
+  });
+
+  it("is told how the person answered, and what came of it", async () => {
+    const work = await assisted("report");
+    expect(await work.byAssistant.open()).toMatchObject({
+      status: "waiting",
+      note: expect.stringContaining("their answer arrives as an automatic message"),
+    });
+    await work.confirm(false);
+    await work.byAssistant.open();
+    expect(await work.confirm()).toContain("Confirmed:");
+    await vi.waitFor(() => expect(work.told).toHaveLength(2));
+    expect(work.told[0]?.text).toContain("The person declined");
+    expect(work.told[1]?.text).toContain("Opened pull request 412.");
+    expect(work.notify).not.toHaveBeenCalled();
+  });
+});
+
 describe("an interrupted delivery", () => {
   const opened = (work: Awaited<ReturnType<typeof started>>) =>
     work.remote.sent.filter((entry) => entry.startsWith("open"));

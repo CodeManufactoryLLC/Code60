@@ -4,6 +4,7 @@ import {
   CAMPAIGN_ASSISTANT_TEMPLATE,
   CAMPAIGN_BRIEF_TEMPLATE,
   CAMPAIGN_EVENT_TEMPLATE,
+  CAMPAIGN_ORCHESTRATOR_INSTRUCTIONS,
   CAMPAIGN_OWNER_RULES,
   CAMPAIGN_OWNER_TEMPLATE,
   CAMPAIGN_PROMPT_SEEDS,
@@ -42,12 +43,24 @@ it("sends the catalogued text while a campaign has no text of its own", () => {
   expect(renderChatRules({})).toBe("");
 });
 
+it("has the Work Owner hand work to an Orchestrator, and run it when there is none", () => {
+  expect(CAMPAIGN_OWNER_RULES).toContain(
+    "When one of your campaign's assistants is the Orchestrator, it runs the work",
+  );
+  expect(CAMPAIGN_OWNER_RULES).toContain(
+    "When no Orchestrator is among them, or there is no list, you run the work yourself.",
+  );
+  const text = renderCampaignAssistant(fields, CAMPAIGN_ORCHESTRATOR_INSTRUCTIONS);
+  expect(text).toContain("--- Special instructions ---\nYou are the Orchestrator.");
+  expect(text).toContain("Only the person approves.");
+});
+
 it("tells the Work Owner the inbox order and precedence, and assistants inbox versus send", () => {
   expect(CAMPAIGN_OWNER_RULES).toContain(
     "When several files are waiting in inbox/, deal with them in the order they arrived, oldest first. Take up a newer file before an older one only when the person asks you to.",
   );
   expect(CAMPAIGN_OWNER_RULES).toContain(
-    "When rules conflict, follow the person's message in this chat first, then these rules, then campaign.md, then updates from Code60.",
+    "When rules conflict, follow the person's message in this chat first, then these rules, then the Operating Contract, then campaign.md, then updates from Code60.",
   );
   expect(CAMPAIGN_ASSISTANT_RULES).toContain("write a file in inbox/ with code60_workspace");
   expect(CAMPAIGN_ASSISTANT_RULES).toContain(

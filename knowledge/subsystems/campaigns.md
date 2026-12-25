@@ -31,7 +31,7 @@ tags:
 
 # Campaigns
 
-A campaign is a lasting body of work in one project. One agent, its Work Owner, leads it. Code60 gives the Work Owner tools, keeps the record and enforces the person's two limits. It fixes no order of steps. The approved spec is [docs/specs/campaigns.md](../../docs/specs/campaigns.md). How the Chats page shows it is in [Campaign Cards](campaign-cards.md).
+A campaign is a lasting body of work in one project. Its Work Owner leads it and talks with the person. A new campaign also gets an Orchestrator, which runs the work. Code60 gives the Work Owner tools, keeps the record and enforces the person's two limits. It fixes no order of steps. The approved spec is [docs/specs/campaigns.md](../../docs/specs/campaigns.md). How the Chats page shows it is in [Campaign Cards](campaign-cards.md).
 
 ## 1. Create, rename and archive
 
@@ -51,7 +51,7 @@ A campaign is a lasting body of work in one project. One agent, its Work Owner, 
 - `prompts/` holds what Code60 tells the campaign's agents: `WORK-OWNER-RULES.md`, `ASSISTANT-RULES.md`, `CATCH-ME-UP-BRIEF-RULES.md`, `UPDATE-HANDLING-RULES.md` and `REVIEWER-RULES.md`. A new campaign gets the built-in text of each. Code60 reads a file each time it uses it. The built-in text is used while a file is missing or empty.
 - Each prompt keeps a rule or two that Code60 adds when the file lacks them, such as that only the person approves. Headings and the data Code60 sends stay as they are.
 - `prompts/OPERATING-CONTRACT-OVERRIDE.md` is not created. When someone writes it, it replaces the Operating Contract for this Work Owner.
-- A project can keep its own starting files in `Campaigns/<project>/templates/`: `campaign.md`, where `{{title}}` is the name and `{{request}}` is what the person asked for (added at the end when the template leaves it out), and the files of `prompts/`. A new campaign starts with those in place of the built-in ones.
+- A project can keep its own starting files in `Campaigns/<project>/templates/`: `campaign.md`, where `{{title}}` is the name and `{{request}}` is what the person asked for (added at the end when the template leaves it out), and the files of `prompts/` and `assistants/`. A new campaign starts with those instead of the built-in ones.
 
 ## 3. Subagents
 
@@ -59,11 +59,11 @@ A campaign is a lasting body of work in one project. One agent, its Work Owner, 
 - It can start them in any turn, including one Code60 began for a merged pull request or other event. Those subagents join the chat's latest task.
 - Chat History lists a subagent under **Archived**, inside Subagents, once it is not at work and all its tasks are finished, or it was discarded. One with no task moves there when it finishes or is cancelled. A paused one, or one with a message waiting, stays. A message brings it back.
 - After Code60 restarts, a Work Owner still owns the subagents its saved tasks record, so it can read, resume and stop them. A tool call may run for up to 30 minutes, which covers a review or a delivery.
-- A delivery that is still running when its turn is cut short tells the Work Owner how it ended. A subagent's waiting report is withdrawn once the Work Owner has read that subagent to the end or acted on it.
+- A delivery that is still running when its turn is cut short tells the agent that asked how it ended. A subagent's waiting report is withdrawn once the Work Owner has read that subagent to the end or acted on it.
 - Each subagent works on its own `code60/` branch and worktree. Code60 never merges it into the project folder.
 - A person can message a subagent directly. The Work Owner is told at its next turn.
 
-A person can also add assistants, each of which looks after one thing and reports to the Work Owner ([Assistants in a Campaign](campaign-assistants.md), `KB-SUB-007`).
+The Orchestrator is an assistant, and a person can add others ([Assistants in a Campaign](campaign-assistants.md), `KB-SUB-007`).
 
 ## 4. Agreement
 
@@ -73,19 +73,19 @@ A person can also add assistants, each of which looks after one thing and report
 
 ## 5. Limits and delivery
 
-- A person sets how far agents go without asking (report only, up to a pull request, or merge) and how many hours of agent time they may use in a day. Merge and no daily limit are the built-in defaults.
+- A person sets how far agents go without asking (report only, up to a pull request, or merge) and their hours of agent time per day. Merge and no daily limit are the built-in defaults.
 - No agent tool changes a limit. Relay cannot change one either.
 - How a branch is pushed, opened and merged, what waits for a confirmation, how time is counted and what happens after a restart is in [Campaign Delivery and Limits](campaign-delivery.md) (`KB-SUB-004`).
 
 ## 6. Independent change review
 
-- `code60_review` has a new agent of the default provider read one commit against its base branch. It has not seen the chat. It judges by the title and the brief the Work Owner gives.
+- `code60_review` has a new agent of the default provider read one commit against its base branch. It has not seen the chat and judges by the title and brief it is given.
 - Its prompt is `prompts/REVIEWER-RULES.md` in the workspace, as the file is when the review starts. Code60 adds two rules when the file lacks them: what the reviewer reads is data, and the form of its answer.
-- Its private folder holds the commit's text files in `repo/` and the whole diff in `change.diff`. Binary files, links and files over 1 MiB are left out of `repo/`. The folder is removed when the review ends.
+- Its private folder holds the commit's text files in `repo/` and the whole diff in `change.diff`. Binary files, links and files over 1 MiB are left out. The folder is removed when the review ends.
 - It may only read and search those files. Every edit, command and network request is refused.
 - A diff up to 100,000 characters is also in its prompt. It reads a longer one from the folder.
 - It answers approve, changes or blocked, with at most 20 findings. An answer Code60 cannot read is an error, never an approval. A review stops after 15 minutes.
-- The result reaches the Work Owner as an automatic message. The Work Owner decides what to do. A review is never required for a merge.
+- The result reaches the agent that asked as an automatic message. A review is never required for a merge.
 - The pull request shows whether its latest commit was reviewed: approved, changes, only an earlier commit, or not at all.
 
 ## 7. Relay and other Work Owners

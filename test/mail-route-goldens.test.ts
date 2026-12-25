@@ -255,6 +255,13 @@ function todaysRoutes(): Golden[] {
       sender: campaignEventSender(),
     },
     {
+      // The same, for the assistant of a campaign that asked for the review. Relay gets none.
+      route: "campaign.event",
+      to: "assistant:one",
+      text: renderCampaignEvent("Independent review of code60/a at commit 1: approve"),
+      sender: campaignEventSender(),
+    },
+    {
       // HostCampaigns.askBrief -> campaignChats.brief, for a campaign's Work Owner.
       route: "campaign.brief",
       to: "chat:run-1",
@@ -306,7 +313,9 @@ describe("automatic route goldens", () => {
     const sample = { relay: "relay", assistant: "relay", chat: "chat:run-1" };
     for (const route of MAIL_ROUTE_IDS)
       for (const kind of Object.keys(MAIL_ROUTES[route].receivers) as (keyof typeof sample)[])
-        expect(covered, `${route} to ${kind}`).toContain(`${route}@${sample[kind]}`);
+        expect(covered, `${route} to ${kind}`).toContain(
+          `${route}@${route === "campaign.event" && kind === "assistant" ? "assistant:one" : sample[kind]}`,
+        );
   });
 
   it("frames joined worker results exactly as today", () => {

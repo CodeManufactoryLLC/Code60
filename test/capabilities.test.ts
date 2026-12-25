@@ -559,13 +559,13 @@ describe("the tools of a campaign's agents", () => {
     expect(dispatchFor("assistant").schema.properties).not.toHaveProperty("campaignTask");
   });
 
-  it("give an assistant the campaign's tools, but not the Work Owner's questions and reviews", () => {
+  it("give an assistant the campaign's tools, but not the Work Owner's questions to the person", () => {
     const names = (role: Parameters<typeof mcpToolsForRole>[0]) =>
       mcpToolsForRole(role).map(({ name }) => name as string);
     const assistant = names("campaign-assistant");
-    for (const name of ["code60_tasks", "code60_workspace", "code60_deliver"])
+    for (const name of ["code60_tasks", "code60_workspace", "code60_deliver", "code60_review"])
       expect(assistant).toContain(name);
-    for (const name of ["code60_ask_person", "code60_review", "code60_list_campaigns"])
+    for (const name of ["code60_ask_person", "code60_list_campaigns"])
       expect(assistant).not.toContain(name);
     expect(names("assistant")).not.toContain("code60_tasks");
   });
@@ -601,8 +601,7 @@ describe("the tools of a campaign's agents", () => {
     expect(names("campaign-assistant")).toEqual(
       all.filter(
         (name) =>
-          assistant.includes(name) ||
-          ["code60_tasks", "code60_workspace", "code60_deliver"].includes(name),
+          assistant.includes(name) || (campaign.includes(name) && name !== "code60_ask_person"),
       ),
     );
   });

@@ -237,7 +237,6 @@ it("starts a subagent only for a task, on a branch of its own in the campaign's 
   expect(saved.task.agents?.map((agent) => agent.id)).toEqual([worker.runId]);
   // What only the Work Owner may do stays with it.
   await expect(tool("code60_ask_person", { question: "OK?" })).rejects.toThrow();
-  await expect(tool("code60_review", { branch: "main" })).rejects.toThrow();
 });
 
 it("owns what it claims until it is archived, and its subagent until that run ends", async () => {
@@ -332,6 +331,43 @@ it("stops with its campaign, keeps its history, and opens again after it", async
   await vi.waitFor(() => expect(agents.sessions[2]?.prompts).toHaveLength(1), wait);
   expect(agents.sessions[2]?.prompts[0]).toContain("Hello");
   expect(agents.sessions[2]?.prompts[0]).toContain(goal.statement);
+});
+
+it("gives a new campaign its Orchestrator once, which works when it is told of something", async () => {
+  const id = randomUUID();
+  const create = () => plugins.invoke("campaigns", "create", { ...identity, id, title: "Exports" });
+  await create();
+  await create();
+  const [made, ...more] = plugins.campaigns.assistants(id);
+  expect(more).toEqual([]);
+  expect(made?.name).toBe("Orchestrator");
+  // It has no check-ins, and nothing opens it until there is something for it.
+  expect(await hub.list()).toEqual([]);
+  expect(agents.sessions).toHaveLength(1);
+  const assistantId = made?.address.slice("assistant:".length) ?? "";
+  const scope = { project, epoch: 1, campaignId: id };
+  // An update about work it asked for opens it, as its own turn.
+  plugins.campaigns.attachDelivery({
+    tip: async () => ({ commit: "1".repeat(40), uncommitted: false }),
+    repository: async () => ({ defaultBranch: "main" }),
+    review: async () => ({ decision: "approve", summary: "Good.", findings: [] }),
+    turnTime: () => 0,
+  } as never);
+  await plugins.campaigns.tool(
+    "code60_review",
+    { branch: "code60/claude-1", title: "Add", brief: "Check it" },
+    { ...scope, assistantId },
+  );
+  await vi.waitFor(() => expect(session()?.prompts).toHaveLength(1), wait);
+  const [prompt = ""] = session().prompts;
+  expect(prompt).toContain("You are the Orchestrator.");
+  expect(prompt).toContain("--- Campaign update ---");
+  expect(prompt).toContain("Independent review of code60/claude-1");
+  // Archived, it is not made again, and the campaign goes on without it.
+  await vi.waitFor(() => expect(chatOf(assistantId)?.run?.status).toBe("idle"), wait);
+  await host.manage({ type: "archive", id: assistantId, revision: 1 });
+  await create();
+  expect(plugins.campaigns.assistants(id)).toEqual([]);
 });
 
 it("keeps campaign tools from an assistant outside a campaign", async () => {

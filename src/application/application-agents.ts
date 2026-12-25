@@ -18,6 +18,7 @@ import { AssistantCampaign, type AssistantCampaignPorts } from "./assistant-camp
 import type { CodebaseIndexService } from "./codebase-service.js";
 import type { ScheduleHub } from "./conversation-schedules.js";
 import { CustomAgentStore } from "./custom-agent-store.js";
+import { postAutomatic } from "./mail/post.js";
 import { relayMail } from "./mail/relay-mail.js";
 import type { MailRecord } from "./mailbox-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
@@ -168,6 +169,32 @@ export class ApplicationAgents {
     },
     runLive: (campaign, runId) =>
       this.members(campaign).some(({ id }) => this.agents.get(id)?.runLive(runId) === true),
+    start: (campaign, assistants) => {
+      const started = this.tail.then(async () => {
+        await this.load();
+        const store = this.store;
+        if (this.closing || !store) throw new Error("Custom assistants are unavailable");
+        if (this.members(campaign).length) return;
+        for (const assistant of assistants) await store.save({ ...assistant, campaign });
+        if (assistants.length) this.notify();
+      });
+      this.tail = started.catch(() => {});
+      return started;
+    },
+    notify: async (campaign, id, key, text) => {
+      try {
+        await this.load();
+        const mailbox = this.mailHooks?.mailbox;
+        if (this.closing || !mailbox) return false;
+        if (!this.members(campaign).some((agent) => agent.id === id && !agent.archived))
+          return false;
+        const post = { text, key: `campaign:${key}` };
+        postAutomatic("campaign.event", `assistant:${id}`, post, mailbox);
+        return true;
+      } catch {
+        return false;
+      }
+    },
     archived: (campaign) => {
       const closed = this.tail.then(async () => {
         const stopped = await Promise.allSettled(

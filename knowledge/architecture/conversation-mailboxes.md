@@ -88,7 +88,7 @@ Each automatic message is posted to `chat:<runId>` from `code60` with `postAutom
 
 A Work Owner gets everything that only reports (campaign events, mail from other conversations, worker results and stall notices, of any task) in one turn, at most 20 in the order they were accepted, as one batch when there is more than one route in it. Its turns can be long, so mail would otherwise pile up behind them. Requests (feedback, messages from other agents, schedule runs) still go one a turn.
 
-Each route's turn has its own text and sender. Only a Work Owner gets campaign events and messages from other agents. `postToOwner` in `src/application/host-campaigns.ts` finds its chat from the campaign's id.
+Each route's turn has its own text and sender. Of the chats, only a Work Owner gets campaign events and messages from other agents. An assistant in a campaign gets the events of what it asked for, one a turn. `postToOwner` in `src/application/host-campaigns.ts` finds its chat from the campaign's id.
 
 ## 6. Relay's and Custom Assistants' own mail
 

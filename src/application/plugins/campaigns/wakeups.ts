@@ -46,8 +46,17 @@ interface WakeHooks {
   ports: PluginHostPorts;
   /** The campaign's folder; throws when it is missing. */
   root(record: CampaignRecord): string;
-  /** Hands an update to the Work Owner's mailbox, opening its project. False without a chat. */
-  wake(projectId: string, record: CampaignRecord, id: string, text: string): Promise<boolean>;
+  /**
+   * Hands an update to the mailbox of the assistant it is for, and otherwise to the Work Owner's,
+   * opening its project. False without a chat.
+   */
+  wake(
+    projectId: string,
+    record: CampaignRecord,
+    id: string,
+    text: string,
+    assistant?: string,
+  ): Promise<boolean>;
 }
 
 /** Every file below `folder` with its version, leaving out `skip`. */
@@ -81,10 +90,15 @@ export class CampaignWakeups {
 
   constructor(private readonly hooks: WakeHooks) {}
 
-  /** Saves an update, inside a write. */
-  add(record: CampaignRecord, text: string): void {
+  /** Saves an update for one of its assistants or, without one, the Work Owner, inside a write. */
+  add(record: CampaignRecord, text: string, assistant?: string): void {
     const own = promptFile(() => this.hooks.root(record), CAMPAIGN_PROMPT_FILES.update);
-    this.store(record).add(randomUUID(), renderCampaignEvent(text, own), this.hooks.ports.now());
+    this.store(record).add(
+      randomUUID(),
+      renderCampaignEvent(text, own),
+      this.hooks.ports.now(),
+      assistant,
+    );
   }
 
   /** Looks at the inbox. A file is told of once it is the same in two looks. */
@@ -136,14 +150,20 @@ export class CampaignWakeups {
   async send(projectId: string, record: CampaignRecord, epoch: number): Promise<void> {
     const now = Date.parse(this.hooks.ports.now());
     if (now < (this.retryAt.get(record.id) ?? 0)) return;
-    for (const { id, text } of this.store(record).updates()) {
-      const sent = await this.hooks.wake(projectId, record, id, text).catch((error: unknown) => {
-        process.emitWarning(`Could not wake a Work Owner: ${diagnosticMessage(error)}`);
-        return false;
-      });
+    let stuck = false;
+    for (const { id, text, assistant } of this.store(record).updates()) {
+      // The Work Owner's go in order; an assistant's do not wait for them.
+      if (stuck && assistant === undefined) continue;
+      const sent = await this.hooks
+        .wake(projectId, record, id, text, assistant)
+        .catch((error: unknown) => {
+          process.emitWarning(`Could not wake a Work Owner: ${diagnosticMessage(error)}`);
+          return false;
+        });
       if (!sent) {
         this.retryAt.set(record.id, now + RETRY_MS);
-        return;
+        stuck = true;
+        continue;
       }
       await this.hooks.ports.write(epoch, async () => {
         this.store(record).sent(id);

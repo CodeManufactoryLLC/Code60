@@ -6,6 +6,8 @@ import {
   type AnswerCampaign,
   type ArchiveCampaign,
   type BriefCampaign,
+  CAMPAIGN_ASSISTANT_FOLDER,
+  CAMPAIGN_ASSISTANT_SEEDS,
   CAMPAIGN_FILE,
   CAMPAIGN_LIMITS,
   CAMPAIGN_PROMPT_FILES,
@@ -106,6 +108,19 @@ export interface CampaignAssistants {
   archived(campaignId: string): Promise<void>;
   /** Whether a subagent one of them started still runs. */
   runLive?(campaignId: string, runId: string): boolean;
+  /** Gives a new campaign the assistants it starts with. One that already had any keeps its own. */
+  start?(campaignId: string, assistants: readonly StartingAssistant[]): Promise<void>;
+  /**
+   * Sends one of them an automatic message at its next free turn. False when the campaign has no
+   * such assistant any more, or it cannot be reached.
+   */
+  notify?(campaignId: string, assistantId: string, key: string, text: string): Promise<boolean>;
+}
+
+/** An assistant a new campaign starts with. */
+export interface StartingAssistant {
+  name: string;
+  instructions: string;
 }
 
 /** The Work Owners' chats, as the open projects hold them. */
@@ -178,6 +193,38 @@ const NO_CHANGES: CampaignChanges = { files: [], tasks: [], removed: [] };
 const SEARCH_FILES = 2_000;
 const SEARCH_RESULTS = 50;
 
+const warnUntold = (error: unknown) =>
+  process.emitWarning(`Could not send a campaign update: ${diagnosticMessage(error)}`);
+
+/**
+ * The assistants a new campaign starts with: one for each Markdown file in the project's
+ * `templates/assistants/`, named after the file, and the file's text as its instructions. A project
+ * without that folder gets the built-in ones, unless it keeps Work Owner rules of its own: the
+ * built-in rules are what tell a Work Owner to work with them.
+ */
+function startingAssistants(campaigns: string): StartingAssistant[] {
+  const folder = `${CAMPAIGN_TEMPLATE_FOLDER}/${CAMPAIGN_ASSISTANT_FOLDER}`;
+  let files: ReturnType<typeof listCapabilityFiles>;
+  try {
+    files = listCapabilityFiles(campaigns, folder);
+  } catch {
+    const rules = `${CAMPAIGN_TEMPLATE_FOLDER}/${CAMPAIGN_PROMPT_FILES.owner}`;
+    if (promptFile(campaigns, rules)?.trim()) return [];
+    return Object.entries(CAMPAIGN_ASSISTANT_SEEDS).map(([name, instructions]) => ({
+      name,
+      instructions,
+    }));
+  }
+  return files
+    .filter(({ path, directory }) => !directory && /(?:^|\/)[^./][^/]*\.md$/i.test(path))
+    .map(({ path }) => ({
+      name: path.slice(path.lastIndexOf("/") + 1, -3).trim(),
+      instructions: promptFile(campaigns, path)?.trim() ?? "",
+    }))
+    .filter(({ name, instructions }) => name && instructions)
+    .sort((a, b) => (a.name < b.name ? -1 : 1));
+}
+
 /** Campaigns of every known project: records in the database, everything else in files. */
 export class HostCampaigns {
   /** Answers given on a card and not yet sent on by the browser. */
@@ -198,8 +245,9 @@ export class HostCampaigns {
     this.wakeups = new CampaignWakeups({
       ports,
       root: (record) => this.root(record),
-      wake: (projectId, { project, id }, key, text) =>
-        this.#chats?.wake(projectId, project, id, key, text) ?? Promise.resolve(false),
+      wake: async (projectId, record, key, text, assistant) =>
+        (await this.tell(record, key, text, assistant)) ||
+        ((await this.#chats?.wake(projectId, record.project, record.id, key, text)) ?? false),
     });
     this.deliveries = new CampaignDeliveries({
       ports,
@@ -217,17 +265,37 @@ export class HostCampaigns {
           (task.agents ?? []).map((agent) => `code60/${agent.id}`),
         ),
       link: (record, pull) => this.linkPull(record, pull),
-      notify: (record, key, text) =>
-        this.#chats?.notify(
-          record.project,
-          record.id,
-          key,
-          renderCampaignEvent(text, this.ownPrompt(record, CAMPAIGN_PROMPT_FILES.update)),
-        ),
-      wake: (record, text) => this.wakeups.add(record, text),
+      notify: (record, key, text, assistant) => {
+        const event = this.event(record, text);
+        const owner = () => this.#chats?.notify(record.project, record.id, key, event);
+        if (assistant === undefined) owner();
+        else
+          void this.tell(record, key, event, assistant)
+            .then((told) => told || owner())
+            .catch(warnUntold);
+      },
+      tell: (record, key, text, assistant) =>
+        void this.tell(record, key, this.event(record, text), assistant).catch(warnUntold),
+      wake: (record, text, assistant) => this.wakeups.add(record, text, assistant),
       conversationId: ({ project, id }) => this.#chats?.turns(project, id).conversationIds[0],
       reviewInstructions: (record) => this.ownPrompt(record, CHANGE_REVIEW_FILE),
     });
+  }
+
+  /** An update as its receiver reads it, by the campaign's own rules when it has any. */
+  private event(record: CampaignRecord, text: string): string {
+    return renderCampaignEvent(text, this.ownPrompt(record, CAMPAIGN_PROMPT_FILES.update));
+  }
+
+  /** Sends an update to the assistant it is for; false when there is none to take it. */
+  private async tell(
+    { id }: CampaignRecord,
+    key: string,
+    text: string,
+    assistant: string | undefined,
+  ): Promise<boolean> {
+    if (assistant === undefined) return false;
+    return (await this.#assistants?.notify?.(id, assistant, key, text)) ?? false;
   }
 
   /** The gateway provides Git, GitHub, the reviewer and the usage records once they exist. */
@@ -403,7 +471,23 @@ export class HostCampaigns {
       });
   }
 
-  create(request: CreateCampaign): Promise<CampaignSummary> {
+  async create(request: CreateCampaign): Promise<CampaignSummary> {
+    const summary = await this.insert(request);
+    // After the write, and also when a create is repeated: the first may have stopped before this.
+    if (!summary.archived)
+      try {
+        const root = this.root(this.record(this.ports.project(request), request.id));
+        await this.#assistants?.start?.(request.id, startingAssistants(dirname(root)));
+      } catch (error) {
+        // The campaign works without them: its Work Owner then runs the work itself.
+        process.emitWarning(
+          `A new campaign's assistants could not be added: ${diagnosticMessage(error)}`,
+        );
+      }
+    return summary;
+  }
+
+  private insert(request: CreateCampaign): Promise<CampaignSummary> {
     return this.write(request, (project, at) => {
       const store = this.store();
       const existing = store.get(request.id);
@@ -1313,7 +1397,7 @@ export class HostCampaigns {
   private deliveryScope(scope: CampaignToolScope) {
     const record = this.scoped(scope);
     if (record.archived) throw new Error("This campaign is archived.");
-    return { record, epoch: scope.epoch };
+    return { record, epoch: scope.epoch, assistantId: scope.assistantId };
   }
 
   private write<T>(

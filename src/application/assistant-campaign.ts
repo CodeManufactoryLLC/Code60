@@ -76,10 +76,10 @@ export class AssistantCampaign {
     return this.ports.campaigns().watched(this.scope(), scheduleId);
   }
 
-  tool(name: string, args: unknown): Promise<unknown> {
-    if (!isCampaignTool(name) || name === "code60_ask_person" || name === "code60_review")
+  tool(name: string, args: unknown, caller?: AbortSignal): Promise<unknown> {
+    if (!isCampaignTool(name) || name === "code60_ask_person")
       throw new Error("Only a campaign's Work Owner can use this tool.");
-    return this.ports.campaigns().tool(name, args, this.scope());
+    return this.ports.campaigns().tool(name, args, this.scope(), caller);
   }
 
   /** A GitHub change goes through the campaign's limit; undefined for another project's. */

@@ -14,6 +14,7 @@ import {
   CAMPAIGN_CHANGES_TEMPLATE,
   CAMPAIGN_DIRECT_TEMPLATE,
   CAMPAIGN_EVENT_TEMPLATE,
+  CAMPAIGN_ORCHESTRATOR_INSTRUCTIONS,
   CAMPAIGN_OWNER_TEMPLATE,
 } from "./campaign-prompts.js";
 import {
@@ -102,6 +103,7 @@ export const READONLY_PROMPT_IDS = [
   "contract.custom-assistant",
   "contract.campaign",
   "contract.campaign-assistant",
+  "contract.campaign-orchestrator",
   "context.desktop-awareness",
   "context.chat-state",
   "context.option-tools",
@@ -275,7 +277,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "contract.campaign",
     "contract",
     "Campaign rules",
-    "Added after the Operating Contract on every turn of a campaign's Work Owner, the one agent that decides how the campaign's work is done. A new campaign gets this text, without its first line, as prompts/WORK-OWNER-RULES.md in its workspace, and that file is used as it is then. The built-in text is used while the file is missing or empty, and the rules on asking with option cards and on who approves are added when the file does not have them. A file prompts/OPERATING-CONTRACT-OVERRIDE.md, when someone writes one, replaces the Operating Contract for that Work Owner.",
+    "Added after the Operating Contract on every turn of a campaign's Work Owner, the agent the person talks to. It hands the work to the campaign's Orchestrator, or runs it when there is none. A new campaign gets this text, without its first line, as prompts/WORK-OWNER-RULES.md in its workspace, and that file is used as it is then. The built-in text is used while the file is missing or empty, and the rules on asking with option cards and on who approves are added when the file does not have them. A file prompts/OPERATING-CONTRACT-OVERRIDE.md, when someone writes one, replaces the Operating Contract for that Work Owner.",
     "Campaign Work Owners",
     "The rules name Code60's own campaign tools and what Code60 does and does not do by itself.",
     CAMPAIGN_OWNER_TEMPLATE,
@@ -289,6 +291,15 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "The rules name Code60's own campaign tools; the person writes the special instructions in Chats.",
     CAMPAIGN_ASSISTANT_TEMPLATE,
     ["name", "title", "owner", "project"],
+  ),
+  readOnlyEntry(
+    "contract.campaign-orchestrator",
+    "contract",
+    "Orchestrator instructions",
+    "The special instructions of the Orchestrator, the assistant a new campaign starts with. They follow the campaign assistant rules, and the person can edit them like those of any assistant. A project whose templates folder has an assistants folder, or Work Owner rules of its own, starts its campaigns without it.",
+    "Orchestrators of new campaigns",
+    "They name Code60's own campaign tools and say what it does by itself; the copy a campaign got is edited in Chats.",
+    CAMPAIGN_ORCHESTRATOR_INSTRUCTIONS,
   ),
 
   // Handoff
