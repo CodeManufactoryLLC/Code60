@@ -1,7 +1,6 @@
-import type { EffectCallback } from "react";
+import { type EffectCallback, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { elements } from "../../test/support/hook-harness.js";
 import type { HealthSnapshot } from "../bridge/index.js";
 import { backendConnectionMessage } from "./browser-client.js";
 import { ErrorNotice } from "./error-notice.js";
@@ -43,6 +42,14 @@ vi.mock("react", async (original) => ({
   useMemo: <T,>(fn: () => T) => fn(),
   useId: () => "health-id",
 }));
+
+type Element = ReactElement<Record<string, unknown> & { children?: ReactNode }>;
+/** Every element in a rendered tree, in document order, without invoking child components. */
+function elements(node: ReactNode): Element[] {
+  if (Array.isArray(node)) return node.flatMap(elements);
+  if (!isValidElement<Element["props"]>(node)) return [];
+  return [node, ...elements(node.props.children)];
+}
 
 const copy = vi.hoisted(() => vi.fn(async (_text: string) => {}));
 vi.mock("./browser-platform.js", async (original) => ({
