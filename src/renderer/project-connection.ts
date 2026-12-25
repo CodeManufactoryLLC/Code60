@@ -166,8 +166,7 @@ export function useProjectConnection({
     if (busy || !database) return;
     void attempt(
       reported(async () => {
-        await api.removeProject(path);
-        notify(`Forgot ${pathLabel(path)}.`);
+        if (await api.removeProject(path)) notify(`Forgot ${pathLabel(path)}.`);
       }),
       databaseCurrent(),
     );

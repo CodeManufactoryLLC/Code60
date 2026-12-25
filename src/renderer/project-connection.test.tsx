@@ -44,7 +44,7 @@ function connection({
     connectDatabase: vi.fn(async () => true),
     chooseFolder: vi.fn(async (): Promise<string | null> => "p1"),
     openProject: vi.fn(async (_path: string) => "p1"),
-    removeProject: vi.fn(async () => {}),
+    removeProject: vi.fn(async () => true),
     clearProjects: vi.fn(async () => true),
     orchestrationChatAction: vi.fn(async () => {}),
     snapshot: vi.fn(async () => ({ revision: 1, ...(snapshots.shift() ?? latest.at(-1)) })),
@@ -264,7 +264,9 @@ describe("useProjectConnection", () => {
     expect(notify).toHaveBeenCalledWith("Forgot all projects.");
 
     const declined = connection();
+    declined.api.removeProject.mockResolvedValueOnce(false);
     declined.api.clearProjects.mockResolvedValueOnce(false);
+    declined.actions.removeRecentProject("/work/api");
     declined.actions.clearRecentProjects();
     await declined.done();
     expect(declined.notify).not.toHaveBeenCalled();

@@ -1717,16 +1717,20 @@ export class ApplicationHost {
     });
   }
 
-  /** Removes a project from the history. Its folder and run records are not touched. */
-  removeProject(path: string, databaseEpoch?: number): Promise<void> {
+  /** Forgets a project once confirmed (false if declined); a loaded one stops and unloads. */
+  removeProject(path: string, databaseEpoch?: number): Promise<boolean> {
     return this.lifecycleWrite(databaseEpoch, async () => {
       const database = this.requireDatabase();
       if (!this.projects.some((project) => project.path === path))
         throw new Error("This project is not in the database's history");
+      const loaded = this.projectHost.find(path);
+      if (loaded) return this.projectHost.run(loaded, () => this.actOnProject(loaded, "remove"));
+      if (!(await this.dialogs.confirm(...projectActionConfirmation("remove", path)))) return false;
       await this.search.clearSearch();
       database.remove(path);
       this.refreshProjects(database);
       this.changed();
+      return true;
     });
   }
 
@@ -1986,32 +1990,33 @@ export class ApplicationHost {
   projectAction(value: ProjectAction): Promise<void> {
     const parsed = parseProjectAction(value);
     if (parsed.type === "index-chats") return this.indexChats(parsed.projectId);
-    const request = { ...parsed, type: parsed.type };
-    const owner = this.projectHost.byId(request.projectId);
+    const { type } = parsed;
+    const owner = this.projectHost.byId(parsed.projectId);
     return this.projectHost
-      .run(owner, () =>
-        this.exclusive(async () => {
-          if (!this.workspace) throw new Error("This project is no longer open");
-          const folder = this.workspace.dir;
-          if (!(await this.dialogs.confirm(...projectActionConfirmation(request.type, folder))))
-            return;
-          const stopped = await Promise.allSettled([
-            this.stopProject(),
-            request.type === "stop-folder" ? this.relay.stopFolder(folder) : undefined,
-          ]);
-          if (stopped.some((result) => result.status === "rejected"))
-            throw new Error("Some project work could not be stopped. The project was kept open.");
-          if (request.type === "remove") await this.dropRuntime(owner, folder);
-          if (request.type === "remove" && this.database) {
-            await this.search.clearSearch();
-            this.database.remove(folder);
-            this.refreshProjects(this.database);
-          }
-          this.poller.invalidate(["history", "files", "worktrees"]);
-          this.changed();
-        }),
-      )
+      .run(owner, () => this.exclusive(async () => void (await this.actOnProject(owner, type))))
       .finally(() => this.authentication?.recheckOwners());
+  }
+
+  /** Once confirmed, stops a loaded project's work; "remove" also unloads and forgets it. */
+  private async actOnProject(owner: ProjectOwner, type: "remove" | "stop-folder") {
+    if (!this.workspace) throw new Error("This project is no longer open");
+    const folder = this.workspace.dir;
+    if (!(await this.dialogs.confirm(...projectActionConfirmation(type, folder)))) return false;
+    const stopped = await Promise.allSettled([
+      this.stopProject(),
+      type === "stop-folder" ? this.relay.stopFolder(folder) : undefined,
+    ]);
+    if (stopped.some((result) => result.status === "rejected"))
+      throw new Error("Some project work could not be stopped. The project was kept open.");
+    if (type === "remove") await this.dropRuntime(owner, folder);
+    if (type === "remove" && this.database) {
+      await this.search.clearSearch();
+      this.database.remove(folder);
+      this.refreshProjects(this.database);
+    }
+    this.poller.invalidate(["history", "files", "worktrees"]);
+    this.changed();
+    return true;
   }
 
   /**

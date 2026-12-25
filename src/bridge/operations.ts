@@ -276,7 +276,7 @@ export const OPERATIONS = {
   folder: op(withEpoch(none("Invalid request"))).returns<string | null>(),
   project: op(withEpoch((value) => parseProjectPath(value))).returns<string>(),
   "project-action": op(parseProjectAction).returns<void>(),
-  "project-remove": op(withEpoch((value) => parseProjectPath(value))).returns<void>(),
+  "project-remove": op(withEpoch((value) => parseProjectPath(value))).returns<boolean>(),
   "project-clear": op(withEpoch(none("Invalid request"))).returns<boolean>(),
   files: op((value) => parseFileContext(value)).returns<void>(),
   poll: op((value) => parsePollRequest(value)).returns<void>(),

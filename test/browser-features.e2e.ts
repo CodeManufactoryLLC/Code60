@@ -1670,11 +1670,22 @@ test("browser: Commands open, forget and forget all projects", async ({ browser 
     await openRepo.click();
     await expect.poll(openPaths).toContain(repo);
 
-    // Remove one project from the list without touching its folder.
+    // Forget asks first, as the New chat dialog does, and Cancel keeps the project.
     await search("Forget project");
     await palette.getByRole("option", { name: /^Forget project: second-project/ }).click();
+    const forget = page.getByRole("dialog", { name: "Forget project?", exact: true });
+    await forget.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(forget).toHaveCount(0);
+    expect(await recentCount()).toBe(2);
+    expect(await openPaths()).toContain(second);
+
+    // Confirming forgets the loaded project: it unloads and leaves the list, its folder untouched.
+    await search("Forget project");
+    await palette.getByRole("option", { name: /^Forget project: second-project/ }).click();
+    await forget.getByRole("button", { name: "Forget project", exact: true }).click();
     await expect(page.getByText("Forgot second-project.", { exact: true })).toBeVisible();
     await expect.poll(recentCount).toBe(1);
+    await expect.poll(openPaths).not.toContain(second);
 
     // Clearing asks first, and Cancel keeps the list.
     await search("Forget all");
