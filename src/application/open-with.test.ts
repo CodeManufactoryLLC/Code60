@@ -110,6 +110,35 @@ describe("OpenWithService", () => {
     expect(host.opened).toEqual([{ path: a, app: null }]);
   });
 
+  it("checks each item again just before it opens, so one replaced by a link is refused", async () => {
+    const a = join(root, "a.txt");
+    const host = createFakeHost({ os: "darwin" });
+    const open = new OpenWithService(() => ({
+      ...host,
+      // Opening the first item swaps the second for a link out of the root, then removes a third.
+      openPath: async (path) => {
+        await host.openPath(path);
+        if (path !== a) return;
+        await rm(join(root, "notes", "b.md"));
+        await symlink(join(outside, "secret.txt"), join(root, "notes", "b.md"));
+      },
+    }));
+    await expect(open.open(root, ["a.txt", "notes/b.md"], { kind: "default" })).rejects.toThrow(
+      "Symbolic links",
+    );
+    expect(host.opened).toEqual([{ path: a, app: null }]);
+    const again = new OpenWithService(() => ({
+      ...host,
+      openPath: async (path) => {
+        await host.openPath(path);
+        await rm(join(root, "notes"), { recursive: true });
+      },
+    }));
+    expect(await again.open(root, ["a.txt", "notes"], { kind: "default" })).toMatchObject({
+      failures: [{ path: "notes", reason: "missing" }],
+    });
+  });
+
   it("opens in an offered app, never one the system did not offer", async () => {
     const a = join(root, "a.txt");
     const b = join(root, "notes", "b.md");

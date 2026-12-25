@@ -132,8 +132,17 @@ export class OpenWithService {
     }
     const each = async (open: (target: string) => Promise<void>) => {
       for (const item of items) {
+        // Checked again just before the system opens it: an earlier app may have taken a while.
+        let target: string;
         try {
-          await open(item.target);
+          target = await treeItem(base, item.path);
+        } catch (error) {
+          if (!(error instanceof MissingItem)) throw error;
+          failures.push({ path: item.path, reason: "missing" });
+          continue;
+        }
+        try {
+          await open(target);
         } catch {
           failures.push({ path: item.path, reason: "failed" });
         }
