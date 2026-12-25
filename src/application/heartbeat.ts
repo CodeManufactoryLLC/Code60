@@ -121,9 +121,41 @@ function defaultPersistedState(now: Date): HeartbeatPersistedState {
     sequence: 0,
     anchor: now.toISOString(),
     lowDiskPausedByHeartbeat: false,
+    lowDiskPauseVolumeIds: [],
     policy: { ...DEFAULT_HEARTBEAT_POLICY },
     runs: [],
   };
+}
+
+function volumeLabelList(volumes: readonly VolumeProbeResult[]): string {
+  const labels = [...new Set(volumes.map((v) => v.label))];
+  const shown = labels.slice(0, 3).join(", ");
+  return labels.length > 3 ? `${shown} and ${labels.length - 3} more` : shown;
+}
+
+const LOW_DISK_RESUME_TEXT = `${LOW_DISK_RESUME_BYTES / 1024 ** 3} GiB`;
+
+/**
+ * Why Scheduled Jobs paused for low disk space have not resumed yet, in one or two sentences.
+ * `heldBy` lists the unreadable volumes Heartbeat must still see at or above the resume floor,
+ * so their space is unconfirmed.
+ */
+function lowDiskHoldReason(
+  known: readonly VolumeProbeResult[],
+  unknown: readonly VolumeProbeResult[],
+  heldBy: readonly VolumeProbeResult[] = [],
+): string {
+  const unreadable =
+    unknown.length > 0 ? `Free space could not be read on ${volumeLabelList(unknown)}.` : "";
+  if (known.length === 0) return unreadable || "No volume could be measured.";
+  const short = known.filter((v) => (v.availableBytes ?? 0) < LOW_DISK_RESUME_BYTES);
+  if (short.length > 0) {
+    const low = `${volumeLabelList(short)} ${short.length === 1 ? "has" : "have"} under ${LOW_DISK_RESUME_TEXT} free.`;
+    return unreadable ? `${low} ${unreadable}` : low;
+  }
+  if (heldBy.length > 0)
+    return `Free space could not be read on ${volumeLabelList(heldBy)}, which Heartbeat has not yet seen back above ${LOW_DISK_RESUME_TEXT}.`;
+  return `Free space is back above ${LOW_DISK_RESUME_TEXT}; Heartbeat resumes them on its next maintenance run once the scheduler is not blocked.`;
 }
 
 function healthCheckFixHint(check: HealthCheckItem): string {
@@ -205,6 +237,7 @@ function migrateLegacyState(raw: unknown, now: Date): HeartbeatPersistedState | 
     sequence: typeof candidate.sequence === "number" ? candidate.sequence : 0,
     anchor,
     lowDiskPausedByHeartbeat: Boolean(candidate.lowDiskPausedByHeartbeat),
+    lowDiskPauseVolumeIds: [],
     policy: parsedPolicy.success ? parsedPolicy.data : { ...DEFAULT_HEARTBEAT_POLICY },
     runs: [],
   };
@@ -274,6 +307,12 @@ export class HeartbeatService {
     if (this.activeFlight) {
       await this.activeFlight.catch(() => {});
     }
+  }
+
+  /** The low-disk pause is no longer Heartbeat's, so forget which volumes caused it. */
+  private endLowDiskPause(): void {
+    this.state.lowDiskPausedByHeartbeat = false;
+    this.state.lowDiskPauseVolumeIds = [];
   }
 
   /** Restarts scheduling after a Gateway quiesce that failed and kept serving. */
@@ -674,21 +713,51 @@ export class HeartbeatService {
               v.availableBytes >= LOW_DISK_PAUSE_BYTES &&
               v.availableBytes < LOW_DISK_WARNING_BYTES,
           );
-          // An unknown reading is not evidence of recovery: only confirmed readings may resume.
-          const allAboveResume =
-            results.length > 0 &&
-            results.every(
-              (v) => v.availableBytes !== null && v.availableBytes >= LOW_DISK_RESUME_BYTES,
-            );
+          const knownVolumes = results.filter((v) => v.availableBytes !== null);
+          const unknownVolumes = results.filter((v) => v.availableBytes === null);
           const sched = this.ports.scheduler.status();
           // Jobs resumed by hand since Heartbeat paused them: the pause is no longer Heartbeat's,
           // so a later pause by the user must not be undone automatically.
           if (this.state.lowDiskPausedByHeartbeat && sched !== null && !sched.pausedAll)
-            this.state.lowDiskPausedByHeartbeat = false;
+            this.endLowDiskPause();
           // The scheduler pauses itself when a job runs out of disk space. Heartbeat takes that
           // pause over, so it ends the same way as its own once space is back.
+          // Volumes that must read at or above the resume floor before jobs may resume.
+          const shortVolumes = knownVolumes.filter(
+            (v) => (v.availableBytes ?? 0) < LOW_DISK_RESUME_BYTES,
+          );
+          // Heartbeat did not see what the scheduler paused for, so a volume already unreadable at
+          // takeover may be the full one and holds the pause too.
+          const takenOver =
+            mode === "maintain" &&
+            !this.state.lowDiskPausedByHeartbeat &&
+            sched?.pausedAll === true &&
+            sched.pausedFor === "low_disk";
           if (mode === "maintain" && sched?.pausedAll && sched.pausedFor === "low_disk")
             this.state.lowDiskPausedByHeartbeat = true;
+          // While the pause is Heartbeat's, remember every volume seen under the resume floor, so
+          // one that then becomes unreadable keeps holding. Forget the ones no longer watched (a
+          // removed job's folder cannot hold the pause forever).
+          if (this.state.lowDiskPausedByHeartbeat) {
+            const watched = new Set(results.map((v) => v.id));
+            this.state.lowDiskPauseVolumeIds = [
+              ...new Set([
+                ...this.state.lowDiskPauseVolumeIds,
+                ...shortVolumes.map((v) => v.id),
+                ...(takenOver ? unknownVolumes.map((v) => v.id) : []),
+              ]),
+            ]
+              .filter((id) => watched.has(id))
+              .slice(0, 256);
+          }
+          const triggers = new Set(this.state.lowDiskPauseVolumeIds);
+          // A volume seen short during the pause that now cannot be read may still be: keep holding.
+          const heldBy = unknownVolumes.filter((v) => triggers.has(v.id));
+          // Otherwise an unknown reading is not evidence of recovery, so resume needs at least one
+          // known reading. It is not evidence of low space either, so an unreadable path that did
+          // not cause the pause must not hold it forever: every known reading must clear the floor.
+          const allAboveResume =
+            heldBy.length === 0 && knownVolumes.length > 0 && shortVolumes.length === 0;
           const findings: HeartbeatFinding[] = [];
 
           if (lowVolumes.length > 0) {
@@ -701,6 +770,7 @@ export class HeartbeatService {
             if (canAutoPause) {
               await this.ports.scheduler.pauseAll();
               this.state.lowDiskPausedByHeartbeat = true;
+              this.state.lowDiskPauseVolumeIds = shortVolumes.map((v) => v.id).slice(0, 256);
               emitLog(this.ports.log, {
                 event: "heartbeat.self_heal",
                 operationId,
@@ -757,7 +827,7 @@ export class HeartbeatService {
             sched.block === null
           ) {
             await this.ports.scheduler.resumeAll();
-            this.state.lowDiskPausedByHeartbeat = false;
+            this.endLowDiskPause();
             emitLog(this.ports.log, {
               event: "heartbeat.self_heal",
               operationId,
@@ -782,22 +852,51 @@ export class HeartbeatService {
             };
           }
 
+          const warnFindings: HeartbeatFinding[] = warnVolumes.map((v) => ({
+            code: "low_disk_warning" as const,
+            audience: "user" as const,
+            severity: "warning" as const,
+            title: `Disk space running low on ${v.label}`,
+            summary: `${v.label} has less than 10 GiB free space remaining.`,
+            howToFix:
+              "Reclaim space by removing unused worktrees or temporary files before space drops below 2 GiB.",
+            remediation: "user_action" as const,
+            targetLabel: v.label,
+            deepLink: { kind: "page", id: "health-check", label: "Open Health Check" },
+          }));
+
+          // Jobs Heartbeat paused are still paused: say why instead of calling headroom healthy.
+          if (this.state.lowDiskPausedByHeartbeat && sched?.pausedAll) {
+            const reason = lowDiskHoldReason(knownVolumes, unknownVolumes, heldBy);
+            return {
+              status: "warning",
+              summary: `Scheduled Jobs stay paused. ${reason}`.slice(0, 300),
+              findings: [
+                {
+                  code: "low_disk_warning",
+                  audience: "user",
+                  severity: "warning",
+                  title: "Scheduled Jobs still paused for low disk space",
+                  summary: reason.slice(0, 300),
+                  howToFix:
+                    knownVolumes.length === 0
+                      ? "Check that Code60 can read the listed folders, or remove the Scheduled Jobs that point at them, so Heartbeat can measure free space and resume."
+                      : `Free disk space above ${LOW_DISK_RESUME_TEXT} on every listed volume and make sure Code60 can read it, or resume Scheduled Jobs by hand.`,
+                  remediation: "user_action",
+                  ...(unknownVolumes.length > 0 ? { count: unknownVolumes.length } : {}),
+                  deepLink: { kind: "page", id: "health-check", label: "Open Health Check" },
+                },
+                ...warnFindings,
+              ],
+              deepLink: { kind: "page", id: "health-check", label: "Inspect Disk Space" },
+            };
+          }
+
           if (warnVolumes.length > 0) {
             return {
               status: "warning",
               summary: `${warnVolumes.length} volume${warnVolumes.length === 1 ? " has" : "s have"} under 10 GiB free.`,
-              findings: warnVolumes.map((v) => ({
-                code: "low_disk_warning" as const,
-                audience: "user" as const,
-                severity: "warning" as const,
-                title: `Disk space running low on ${v.label}`,
-                summary: `${v.label} has less than 10 GiB free space remaining.`,
-                howToFix:
-                  "Reclaim space by removing unused worktrees or temporary files before space drops below 2 GiB.",
-                remediation: "user_action" as const,
-                targetLabel: v.label,
-                deepLink: { kind: "page", id: "health-check", label: "Open Health Check" },
-              })),
+              findings: warnFindings,
             };
           }
 

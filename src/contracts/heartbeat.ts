@@ -341,6 +341,12 @@ export const heartbeatPersistedStateSchema = z.strictObject({
   sequence: z.number().int().min(0),
   anchor: isoInstant,
   lowDiskPausedByHeartbeat: z.boolean(),
+  /**
+   * Probe ids of the volumes Heartbeat must see at or above the resume floor before it lifts its
+   * low-disk pause: those read under that floor during the pause, plus those unreadable when it
+   * took over a pause the scheduler started.
+   */
+  lowDiskPauseVolumeIds: z.array(z.string().min(1).max(200)).max(256).default([]),
   policy: heartbeatPolicySchema,
   runs: z.array(heartbeatRunRecordSchema).max(HEARTBEAT_HISTORY_LIMIT),
 });
