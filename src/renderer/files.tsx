@@ -330,9 +330,11 @@ function FileTree({
     [browser.directories, expanded, hidden],
   );
   const issues = browser.directories.filter((dir) => dir.error || dir.truncated);
+  // A refresh keeps the rows on screen; the status shows only while nothing is listed yet.
+  const waiting = browser.loading && browser.directories.length === 0;
   return (
     <>
-      {browser.loading && (
+      {waiting && (
         <p className="files-status" role="status">
           Loading files…
         </p>
@@ -354,7 +356,7 @@ function FileTree({
         onActivate={onOpenFile}
         emptyLabel="Empty folder"
       />
-      {browser.files && !browser.loading && items.length === 0 && issues.length === 0 && (
+      {browser.directories.length > 0 && items.length === 0 && issues.length === 0 && (
         <p className="files-status">No files.</p>
       )}
     </>
