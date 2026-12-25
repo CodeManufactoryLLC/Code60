@@ -2,12 +2,20 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  type ChatMail,
+  ConversationCoordinator,
+} from "../src/application/conversation-coordinator.js";
 import { ScheduleHub } from "../src/application/conversation-schedules.js";
 import {
   GOALS_FILE_FORMAT,
   goalDraft,
   migrateSavedGoals,
 } from "../src/application/goal-migration.js";
+import { chatMailAddresses } from "../src/application/mailbox-chat-receiver.js";
+import { type MailboxStore, openMailboxStore } from "../src/application/mailbox-store.js";
+import { sqliteAvailable } from "../src/application/projects.js";
+import type { Orchestrator, RunView } from "../src/core/index.js";
 import { attachMemoryScheduler } from "./support/memory-scheduler.js";
 
 const START = Date.parse("2026-12-17T09:00:00.000Z");
@@ -306,5 +314,114 @@ describe("saved goals migration", () => {
       "Saved goals could not be read. The file was preserved.",
     );
     expect(await readdir(root)).toEqual(["goals.json"]);
+  });
+});
+
+/**
+ * A project chat whose schedule run waits in its mailbox while the chat is mid-turn, on the real
+ * scheduler and mailbox store (#1099): pausing or ending the schedule withdraws that message.
+ */
+describe.skipIf(!sqliteAvailable())("a paused or ended schedule's waiting run (#1099)", () => {
+  let mailRoot: string;
+  let store: MailboxStore | undefined;
+  beforeEach(async () => {
+    now = START;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    mailRoot = await mkdtemp(join(tmpdir(), "code60-schedule-mail-"));
+  });
+  afterEach(async () => {
+    vi.useRealTimers();
+    store?.close();
+    store = undefined;
+    await rm(mailRoot, { recursive: true, force: true });
+  });
+
+  async function waitingRun() {
+    const mailStore = openMailboxStore(join(mailRoot, "mail.sqlite"), { exists: () => true });
+    store = mailStore;
+    const mail: ChatMail = {
+      asked: () => false,
+      due: () => false,
+      kick: () => {},
+      closed: () => {},
+      post: (post) => mailStore.insert(post),
+      open: (session) =>
+        chatMailAddresses(session).flatMap((address) =>
+          mailStore.list(address, ["waiting", "in_turn"]),
+        ),
+      list: (address, states) => mailStore.list(address, states),
+      settle: (target) => {
+        mailStore.settle(target);
+      },
+    };
+    const hub = new ScheduleHub();
+    const { scheduler } = attachMemoryScheduler(hub, clock);
+    const coordinator = new ConversationCoordinator({
+      directory: () => "/project",
+      view: () => undefined,
+      closing: () => false,
+      changed: () => {},
+      formatUpdates: JSON.stringify,
+      deliver: () => Promise.resolve(true),
+      mail: () => mail,
+    });
+    // The chat is mid-turn, so the run's message waits in its mailbox.
+    const chatRun = { id: "chat", status: "running", stopping: false } as RunView;
+    const session = coordinator.current;
+    session.chat = { runs: () => [chatRun] } as Orchestrator;
+    const schedules = hub.for(CHAT);
+    coordinator.bindSchedules(session, schedules);
+    const set = (await schedules.call("code60_set_schedule", reminder("Check the deploy"), {
+      now: clock(),
+    })) as { schedule: { scheduleId: string } };
+    const settle = async () => {
+      for (let pass = 0; pass < 5; pass++) await vi.advanceTimersByTimeAsync(60);
+    };
+    now += 61_000;
+    await scheduler.tick();
+    await settle();
+    const rows = (state: "waiting" | "delivered" | "settled") =>
+      mailStore.list("chat:chat", [state]).length;
+    expect(rows("waiting")).toBe(1);
+    /** The chat's turn ends: the mailbox delivers what waits, and the coordinator hears it. */
+    const turnEnds = async () => {
+      const batch = mailStore.takeBatch("chat:chat");
+      if (batch) mailStore.markDelivered(batch.id);
+      coordinator.scheduleUpdates();
+      await settle();
+    };
+    return { id: set.schedule.scheduleId, hub, scheduler, schedules, rows, settle, turnEnds };
+  }
+
+  it("withdraws it on pause, so the paused schedule never runs and Resume runs it once", async () => {
+    const t = await waitingRun();
+    await t.schedules.setEnabled(t.id, false);
+    await t.settle();
+    expect(t.rows("waiting")).toBe(0);
+    expect(t.rows("settled")).toBe(1);
+    await t.turnEnds();
+    expect(t.rows("delivered")).toBe(0);
+    // Resumed later: the one-time schedule runs once, then ends.
+    now += 30 * 60_000;
+    await t.schedules.setEnabled(t.id, true);
+    await t.scheduler.tick();
+    await t.settle();
+    await t.turnEnds();
+    expect(t.rows("delivered")).toBe(1);
+    expect(await t.hub.list()).toEqual([]);
+    now += 60 * 60_000;
+    await t.scheduler.tick();
+    await t.turnEnds();
+    expect(t.rows("delivered")).toBe(1);
+  });
+
+  it("withdraws it when the person ends the schedule, so it never runs", async () => {
+    const t = await waitingRun();
+    await t.hub.end(t.id);
+    await t.settle();
+    expect(t.rows("waiting")).toBe(0);
+    await t.turnEnds();
+    expect(t.rows("delivered")).toBe(0);
+    expect(await t.hub.list()).toEqual([]);
   });
 });

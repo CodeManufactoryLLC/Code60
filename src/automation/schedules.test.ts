@@ -6,6 +6,7 @@ import {
   type ScheduleDraft,
   type ScheduleInbox,
   type ScheduleOwner,
+  type ScheduleRun,
   type ScheduleSummary,
 } from "../contracts/index.js";
 import { ActionRegistry } from "./handlers.js";
@@ -33,12 +34,18 @@ function setup(initial: AutomationState = emptyState()) {
   };
   const changed = vi.fn<(owner: ScheduleOwner, due: boolean) => void>();
   const workersBusy = vi.fn<(owner: ScheduleOwner) => boolean>(() => false);
+  const inFlight = vi.fn<(owner: ScheduleOwner, id: string) => ScheduleRun | undefined>();
+  const withdrawn = vi.fn<(owner: ScheduleOwner, id: string) => void>();
   const signals: ScheduleSignals & {
     changed: typeof changed;
     workersBusy: typeof workersBusy;
+    inFlight: typeof inFlight;
+    withdrawn: typeof withdrawn;
   } = {
     changed,
     workersBusy,
+    inFlight,
+    withdrawn,
   };
 
   const scheduler = new Scheduler(store, new ActionRegistry(), () => now, signals);
@@ -506,6 +513,71 @@ describe("conversation schedules", () => {
       expect((await t.inbox(chat)).runs.map((run) => run.name)).toEqual(["Last"]);
       expect(await deliverAll(t)).toHaveLength(1);
       // Its one run was delivered, so it ends instead of sitting enabled with nothing to run.
+      expect(await t.list(chat)).toEqual([]);
+    });
+
+    it("asks the owner to withdraw the message carrying the run (#1099)", async () => {
+      const { t, scheduleId } = await lastRunWaiting();
+      expect(t.signals.withdrawn).toHaveBeenCalledExactlyOnceWith(chat, scheduleId);
+      // Pausing again, or ending it with no run waiting, has nothing to withdraw.
+      await setEnabled(t, scheduleId, false);
+      await t.scheduler.request({ action: "scheduleEnd", id: scheduleId });
+      expect(t.signals.withdrawn).toHaveBeenCalledOnce();
+    });
+
+    it("asks the owner to withdraw the waiting run when the person ends the schedule (#1099)", async () => {
+      const t = setup();
+      const { scheduleId } = await t.create(chat, { name: "End", brief: "Go", when: every(1) });
+      t.advance(MINUTE);
+      await t.scheduler.tick();
+      await t.scheduler.request({ action: "scheduleEnd", id: scheduleId });
+      expect(t.signals.withdrawn).toHaveBeenCalledExactlyOnceWith(chat, scheduleId);
+    });
+
+    /** Pauses the schedule while the owner's turn carries its waiting run, then delivers it. */
+    const pauseInTurn = async (t: ReturnType<typeof setup>, scheduleId: string) => {
+      const [run] = (await t.inbox(chat)).runs;
+      expect(run).toBeDefined();
+      t.signals.inFlight.mockImplementation((_owner, id) => (id === scheduleId ? run : undefined));
+      await setEnabled(t, scheduleId, false);
+      expect(t.signals.withdrawn).not.toHaveBeenCalled();
+      const delivered = await deliverAll(t);
+      t.signals.inFlight.mockReset();
+      return delivered;
+    };
+
+    it("counts a run already in the owner's turn, so Resume never runs a one-time schedule again (#1099)", async () => {
+      const t = setup();
+      const at = "2026-12-17T10:01:00.000Z";
+      const { scheduleId } = await t.create(chat, {
+        name: "Once",
+        brief: "Go",
+        when: { type: "once", at },
+      });
+      t.advance(MINUTE);
+      await t.scheduler.tick();
+      expect(await pauseInTurn(t, scheduleId)).toHaveLength(1);
+      // It ran its one time, so it ends rather than waiting paused to run again.
+      expect(await t.list(chat)).toEqual([]);
+      await expect(setEnabled(t, scheduleId, true)).rejects.toThrow("Schedule not found");
+    });
+
+    it("runs a schedule set to run N times exactly N times when paused during a run (#1099)", async () => {
+      const t = setup();
+      const draft = { name: "Twice", brief: "Go", when: every(1), times: 2 };
+      const { scheduleId } = await t.create(chat, draft);
+      let runs = 0;
+      t.advance(MINUTE);
+      await t.scheduler.tick();
+      runs += (await pauseInTurn(t, scheduleId)).length;
+      expect(await t.list(chat)).toMatchObject([{ paused: true, runsLeft: 1 }]);
+      await setEnabled(t, scheduleId, true);
+      for (let minute = 0; minute < 5; minute++) {
+        t.advance(MINUTE);
+        await t.scheduler.tick();
+        runs += (await deliverAll(t)).length;
+      }
+      expect(runs).toBe(2);
       expect(await t.list(chat)).toEqual([]);
     });
 

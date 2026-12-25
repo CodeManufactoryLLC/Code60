@@ -387,6 +387,14 @@ export class ConversationCoordinator {
       this.scheduleUpdates();
     };
     schedules.onChange = () => this.deps.changed();
+    // A paused or ended schedule's run must not go: the message carrying it is withdrawn, and the
+    // runs still due are posted again.
+    schedules.onWithdraw = (scheduleId) => {
+      const sent = this.scheduleMail.get(schedules);
+      if (!sent?.delivery.inbox.runs.some((run) => run.scheduleId === scheduleId)) return;
+      this.withdrawMail(schedules);
+      this.scheduleUpdates();
+    };
   }
 
   /** Whether a run of the chat's schedules waits and may go: a person's Stop holds them. */
@@ -518,9 +526,12 @@ export class ConversationCoordinator {
 
   /** Withdraws a schedule message still waiting for the chat; its runs stay with the scheduler. */
   private withdrawScheduleMail(session: ChatSession): void {
-    const schedules = session.schedules;
-    const sent = schedules && this.scheduleMail.get(schedules);
-    if (!schedules || !sent) return;
+    if (session.schedules) this.withdrawMail(session.schedules);
+  }
+
+  private withdrawMail(schedules: ConversationSchedules): void {
+    const sent = this.scheduleMail.get(schedules);
+    if (!sent) return;
     try {
       const mail = this.deps.mail?.();
       const row = mail?.list(sent.to, ["waiting"]).find((entry) => entry.key === sent.key);
