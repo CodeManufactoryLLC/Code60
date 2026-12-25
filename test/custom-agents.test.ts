@@ -386,8 +386,9 @@ it("keeps an assistant whose campaign is restored after its runtime stops, or be
     .mockReturnValueOnce(true)
     .mockReturnValueOnce(true)
     .mockReturnValue(false);
+  // This host has a mailbox but no schedules: only what actually ended is named (#1123).
   await expect(host.remove(a.id, { id: "c1", archived: beforeStore })).rejects.toThrow(
-    /^Its campaign was restored, so this assistant stays\. Already ended for this assistant: its schedules and its mailbox\.$/,
+    /^Its campaign was restored, so this assistant stays\. Already ended for this assistant: its mailbox\.$/,
   );
   expect(beforeStore).toHaveBeenCalledTimes(3);
   expect((await host.allSummaries()).map((agent) => agent.id)).toContain(a.id);
