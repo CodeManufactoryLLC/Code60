@@ -421,12 +421,20 @@ describe("renderer SSE reconnect recovery (#374)", () => {
     expect(fail).not.toHaveBeenCalled();
   });
 
-  it("refetches the rotated renderer UUID and resets knowledge sequence on reconnect or rejection", async () => {
+  it("keeps knowledge sequence monotonic across reconnects whether or not the renderer UUID rotates", async () => {
     const reports: KnowledgeReport[] = [];
     let currentRenderer = "11111111-1111-4111-8111-111111111111";
+    const sequences = new Map<string, number>();
+    const rotateRenderer = (next: string) => {
+      currentRenderer = next;
+      sequences.clear();
+    };
     const knowledgeRenderer = vi.fn(async () => currentRenderer);
     const reportKnowledge = vi.fn(async (payload: KnowledgeReport) => {
       if (payload.renderer !== currentRenderer) throw new Error("Stale renderer generation");
+      const key = payload.view.kind === "navigation" ? "navigation" : payload.view.id;
+      if (payload.sequence <= (sequences.get(key) ?? -1)) throw new Error("Stale UI sequence");
+      sequences.set(key, payload.sequence);
       reports.push(payload);
     });
     const api = {
@@ -454,23 +462,32 @@ describe("renderer SSE reconnect recovery (#374)", () => {
     expect(reports.map((r) => r.renderer)).toEqual([currentRenderer, currentRenderer]);
     expect(knowledgeRenderer).toHaveBeenCalledTimes(1);
 
-    // Simulate Gateway session reconnect rotating the server-side renderer UUID.
-    currentRenderer = "22222222-2222-4222-8222-222222222222";
+    // Reconnect within the detach grace window keeps the same backend renderer UUID and its
+    // sequence high-water marks; monotonic sequences continue to be accepted without 400s.
     harness.connection = { connected: false, epoch: 10 };
     render("chat");
     harness.connection = { connected: true, epoch: 11 };
     render("chat");
     await vi.waitFor(() => expect(reports).toHaveLength(4));
     expect(knowledgeRenderer).toHaveBeenCalledTimes(2);
-    expect(reports.slice(2).map((r) => [r.renderer, r.sequence])).toEqual([
-      [currentRenderer, 1],
-      [currentRenderer, 2],
-    ]);
+    expect(reports[2]?.sequence).toBeGreaterThan(reports[0]?.sequence ?? 0);
+    expect(reports[3]?.sequence).toBeGreaterThan(reports[1]?.sequence ?? 0);
+
+    // Simulate Gateway session reconnect rotating the server-side renderer UUID.
+    rotateRenderer("22222222-2222-4222-8222-222222222222");
+    harness.connection = { connected: false, epoch: 11 };
+    render("chat");
+    harness.connection = { connected: true, epoch: 12 };
+    render("chat");
+    await vi.waitFor(() => expect(reports).toHaveLength(6));
+    expect(knowledgeRenderer).toHaveBeenCalledTimes(3);
+    expect(reports.slice(4).map((r) => r.renderer)).toEqual([currentRenderer, currentRenderer]);
+    expect(reports[5]?.sequence).toBeGreaterThan(reports[4]?.sequence ?? 0);
 
     // Even without an epoch bump, a rejected stale renderer self-heals on the next report.
-    currentRenderer = "33333333-3333-4333-8333-333333333333";
+    rotateRenderer("33333333-3333-4333-8333-333333333333");
     render("worktrees");
-    await vi.waitFor(() => expect(reportKnowledge).toHaveBeenCalledTimes(5));
+    await vi.waitFor(() => expect(reportKnowledge).toHaveBeenCalledTimes(7));
     render("chat");
     await vi.waitFor(() =>
       expect(
