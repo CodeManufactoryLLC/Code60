@@ -47,6 +47,15 @@ export const mcpWorkspaceFailure = (cause: unknown) => {
   return "MCP configuration storage is unavailable.";
 };
 const failure = mcpWorkspaceFailure;
+
+/**
+ * The Project tab has no project to configure. Until the targets are read nothing is known, so
+ * the tab does not ask for a project it may already have.
+ */
+export const mcpNoProjectOpen = (scope: string, targets: McpManagementTargets | undefined) =>
+  scope === "project" &&
+  targets !== undefined &&
+  !targets.targets.some((t) => t.address.scope === "project");
 export function McpWorkspace({
   api,
   active,
@@ -99,7 +108,7 @@ export function McpWorkspace({
   const target = targets?.targets.find((t) =>
     activeScope === "user" ? t.address.scope === "user" : t.address.targetId === activeScope,
   );
-  const noProjectOpen = scope === "project" && projectTargets.length === 0;
+  const noProjectOpen = mcpNoProjectOpen(scope, targets);
   const load = useCallback(
     async (clearError = false) => {
       if (!awake.current) return;
@@ -363,7 +372,7 @@ export function McpWorkspace({
       <PageTitle page="mcp-servers" />
       <p role="status">Open a project to configure project MCP servers.</p>
     </section>
-  ) : (
+  ) : activeScope === "project" ? null : (
     <>
       {scope !== "user" && projectTargets.length > 1 && (
         <div className="mcp-scope">
