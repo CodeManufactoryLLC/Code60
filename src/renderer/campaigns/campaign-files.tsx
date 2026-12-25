@@ -4,6 +4,8 @@ import type { CampaignFileEntry } from "../../bridge/index.js";
 import { CarbonTree, type TreeItem } from "../carbon/tree.js";
 import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
+import { useTreeOpenMenu } from "../tree-open-menu.js";
+import type { TreeOpener } from "../tree-open-model.js";
 import { fileName, workspaceEntries } from "./campaign-model.js";
 
 /**
@@ -34,6 +36,7 @@ export function WorkspaceFiles({
   selected,
   list,
   onFile,
+  opener,
 }: {
   active: boolean;
   /** Read listed folders again when this goes up. */
@@ -41,7 +44,10 @@ export function WorkspaceFiles({
   selected: string | undefined;
   list(path: string): Promise<CampaignFileEntry[]>;
   onFile(path: string): void;
+  /** Open and Open with for the rows; without it the rows have no menu. */
+  opener?: TreeOpener | undefined;
 }) {
+  const open = useTreeOpenMenu(opener);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [folders, setFolders] = useState<ReadonlyMap<string, readonly CampaignFileEntry[]>>(
     () => new Map(),
@@ -97,11 +103,15 @@ export function WorkspaceFiles({
               return next;
             });
           }}
+          onOpen={open.onOpen}
+          selection={open.selection}
+          onContextMenu={open.onContextMenu}
           emptyLabel="No files"
         />
       ) : (
         !failure && <p className="campaign-card-empty">{items ? "No files yet" : "Loading…"}</p>
       )}
+      {open.menu}
     </>
   );
 }

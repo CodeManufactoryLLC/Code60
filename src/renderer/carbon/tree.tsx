@@ -20,6 +20,16 @@ export interface TreeItem {
   more?: { label: string; onMore(): void } | undefined;
 }
 
+export interface TreeSelection {
+  ids: readonly string[];
+  onChange(ids: string[]): void;
+}
+
+export interface TreePoint {
+  x: number;
+  y: number;
+}
+
 export interface CarbonTreeProps {
   label: string;
   items: readonly TreeItem[];
@@ -33,6 +43,15 @@ export interface CarbonTreeProps {
   onSelect(id: string): void;
   /** A double-click or Enter on an enabled leaf. */
   onActivate?: ((id: string) => void) | undefined;
+  /** A double-click on an enabled leaf, when it does something other than Enter. */
+  onOpen?: ((id: string) => void) | undefined;
+  /**
+   * Several rows chosen at once: a Ctrl or Command click adds or removes a row, and a plain click
+   * chooses that row alone (and calls `onSelect`). Without it one row is selected at a time.
+   */
+  selection?: TreeSelection | undefined;
+  /** A right-click, or the menu key, on an enabled row; `point` is where its menu opens. */
+  onContextMenu?: ((id: string, point: TreePoint) => void) | undefined;
   /** Row for an expanded branch with no children; without it such a branch shows as a leaf. */
   emptyLabel?: string;
   /** Scroll to and focus this row once it has rendered. */
@@ -182,6 +201,7 @@ export function focusRow(id: string) {
 interface Closest {
   id?: string;
   closest(selector: string): Closest | null;
+  getBoundingClientRect?(): { left: number; bottom: number };
 }
 
 /** The parts of a DOM event the controller reads, so tests can drive it without a DOM. */
@@ -189,6 +209,8 @@ export interface TreeEvent extends Partial<TreeKey> {
   target: unknown;
   detail?: number;
   repeat?: boolean;
+  clientX?: number;
+  clientY?: number;
   preventDefault(): void;
   stopPropagation(): void;
 }
@@ -205,6 +227,8 @@ export interface TreeState {
   rows: ReadonlyMap<string, TreeRow>;
   onExpandedChange(next: Set<string>): void;
   onActivate?: ((id: string) => void) | undefined;
+  onOpen?: ((id: string) => void) | undefined;
+  onContextMenu?: ((id: string, point: TreePoint) => void) | undefined;
 }
 
 /**
@@ -220,6 +244,8 @@ export class TreeController {
     onExpandedChange: () => {},
   };
   private buffer: TypeAheadBuffer = { text: "", at: Number.NEGATIVE_INFINITY };
+  /** Whether the click being handled held Ctrl or Command, which adds to a selection. */
+  adding = false;
 
   constructor(
     private readonly now: () => number = () => performance.now(),
@@ -235,6 +261,7 @@ export class TreeController {
   }
 
   clickCapture = (event: TreeEvent) => {
+    this.adding = event.ctrlKey === true || event.metaKey === true;
     const row = this.find(event);
     if (!row) return;
     const intent = clickIntent({
@@ -258,10 +285,33 @@ export class TreeController {
     const { expanded, onExpandedChange, onActivate } = this.state;
     if (row.item.branch)
       onExpandedChange(toggled(expanded, row.item.id, !expanded.has(row.item.id)));
-    else onActivate?.(row.item.id);
+    else (this.state.onOpen ?? onActivate)?.(row.item.id);
   };
 
+  /** Opens the row's menu at the pointer, or below the row when the keyboard asked for it. */
+  contextMenu = (event: TreeEvent) => {
+    const row = this.find(event);
+    const show = this.state.onContextMenu;
+    if (!row || row.more || row.item.disabled || !show) return;
+    event.preventDefault();
+    let point = { x: event.clientX ?? 0, y: event.clientY ?? 0 };
+    if (point.x === 0 && point.y === 0) {
+      const box = (event.target as Closest).closest(ROW)?.getBoundingClientRect?.();
+      if (box) point = { x: box.left, y: box.bottom };
+    }
+    show(row.item.id, point);
+  };
+
+  /** The rows a tree selection names, from the document ids Carbon reports. */
+  chosen(ids: ReadonlyArray<string | number> | undefined): string[] {
+    return (ids ?? []).flatMap((id) => {
+      const row = this.state.rows.get(String(id));
+      return row && !row.more ? [row.item.id] : [];
+    });
+  }
+
   keyDownCapture = (event: TreeEvent) => {
+    this.adding = false;
     const row = this.find(event);
     if (!row || row.more || row.item.disabled) return;
     const { item } = row;
@@ -319,6 +369,9 @@ export function CarbonTree({
   selected,
   onSelect,
   onActivate,
+  onOpen,
+  selection,
+  onContextMenu,
   emptyLabel,
   reveal,
 }: CarbonTreeProps) {
@@ -381,9 +434,23 @@ export function CarbonTree({
     );
   }
   const nodes = items.map(render);
-  controller.state = { tree, items, expanded, rows, onExpandedChange, onActivate };
+  controller.state = {
+    tree,
+    items,
+    expanded,
+    rows,
+    onExpandedChange,
+    onActivate,
+    onOpen,
+    onContextMenu,
+  };
   useEffect(() => revealTreeNode(reveal && rowId(tree, reveal)), [reveal, tree]);
   const chosen = selected ? rowId(tree, selected) : undefined;
+  const shownSelection = selection?.ids.length
+    ? selection.ids.map((id) => rowId(tree, id))
+    : chosen
+      ? [chosen]
+      : [];
   return (
     <FeatureFlags flags={{ "enable-treeview-controllable": true }}>
       <TreeView
@@ -393,15 +460,21 @@ export function CarbonTree({
         className={["code60-tree", chevrons === "end" && "code60-tree--chevrons-end", className]
           .filter(Boolean)
           .join(" ")}
-        selected={chosen ? [chosen] : []}
+        multiselect={selection !== undefined}
+        selected={shownSelection}
         active={chosen ?? ""}
         onActivate={() => {}}
         onSelect={(ids: Array<string | number> | undefined) => {
-          const row = rows.get(String(ids?.[0]));
-          if (row && !row.more) onSelect(row.item.id);
+          const picked = controller.chosen(ids);
+          if (selection && controller.adding) return selection.onChange(picked);
+          const id = selection ? picked.at(-1) : picked[0];
+          if (id === undefined) return;
+          selection?.onChange([id]);
+          onSelect(id);
         }}
         onClickCapture={controller.clickCapture}
         onDoubleClick={controller.doubleClick}
+        onContextMenu={controller.contextMenu}
         onKeyDownCapture={controller.keyDownCapture}
       >
         {nodes}

@@ -21,6 +21,8 @@ export interface MenuActionItem {
   keys?: string | undefined;
   danger?: boolean | undefined;
   describedBy?: string | undefined;
+  /** A submenu, in groups split by dividers; pointing at the item or Right opens it. */
+  submenu?: readonly (readonly MenuActionItem[])[] | undefined;
   run(): void;
 }
 
@@ -55,6 +57,16 @@ function renderItem(item: MenuActionItem, onAfterRun?: () => void, keyPrefix = "
     },
   };
   const key = `${keyPrefix}${item.id ?? item.label}`;
+  if (item.submenu)
+    return (
+      <MenuItem
+        key={key}
+        label={item.label}
+        {...(icon ? { renderIcon: () => <Icon name={icon} /> } : {})}
+      >
+        {renderGroupedCarbonMenuItems(item.submenu, onAfterRun)}
+      </MenuItem>
+    );
   return item.checked === undefined ? (
     <MenuItem key={key} {...props} />
   ) : (

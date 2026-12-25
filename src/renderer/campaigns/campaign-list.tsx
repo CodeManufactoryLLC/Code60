@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CampaignFileEntry } from "../../bridge/index.js";
 import { Button } from "../carbon/button.js";
 import { ErrorNotice } from "../error-notice.js";
+import type { TreeOpener } from "../tree-open-model.js";
 import { CampaignCard, type CardTab } from "./campaign-card.js";
 import { Group } from "./campaign-group.js";
 import {
@@ -16,6 +17,8 @@ import {
 /** What choosing something in a campaign's card does. */
 export interface CampaignHandlers {
   files(campaignId: string, path: string): Promise<CampaignFileEntry[]>;
+  /** Open and Open with for a campaign's workspace files; without it they have no menu. */
+  opener?: ((campaignId: string) => TreeOpener | undefined) | undefined;
   /** Shows the campaign's Home. */
   onOpen(campaignId: string): void;
   /** Opens the Work Owner's chat, started first when the campaign has none yet. */

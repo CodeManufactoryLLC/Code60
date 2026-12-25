@@ -32,6 +32,8 @@ import type { PreviewViewState } from "./monaco-preview.js";
 import { PageTitle } from "./page-title.js";
 import { pathLabel } from "./path-label.js";
 import type { ShownSnapshot } from "./shown-view.js";
+import { useTreeOpenMenu } from "./tree-open-menu.js";
+import type { TreeOpener } from "./tree-open-model.js";
 
 const MonacoPreview = lazy(() => import("./monaco-preview.js"));
 const emptyDirectories: FileDirectory[] = [];
@@ -164,6 +166,7 @@ export function FilesPage({
   hidden,
   onHidden,
   onOpenFile,
+  opener,
 }: {
   browser: FileBrowser;
   onOpenProject(): void;
@@ -171,6 +174,8 @@ export function FilesPage({
   hidden: boolean;
   onHidden(value: boolean): void;
   onOpenFile(path: string): void;
+  /** Open and Open with for the tree's rows; without it the rows have no menu. */
+  opener?: TreeOpener | undefined;
 }) {
   const [settings, setSettings] = useState(false);
   // A project/page switch must never leave an unrelated modal over the next page.
@@ -237,6 +242,7 @@ export function FilesPage({
           browser={browser}
           hidden={hidden}
           onOpenFile={onOpenFile}
+          opener={opener}
         />
       )}
       {settings && active && (
@@ -319,11 +325,14 @@ function FileTree({
   browser,
   hidden,
   onOpenFile,
+  opener,
 }: {
   browser: FileBrowser;
   hidden: boolean;
   onOpenFile(path: string): void;
+  opener: TreeOpener | undefined;
 }) {
+  const open = useTreeOpenMenu(opener);
   const expanded = useMemo(() => new Set(browser.expanded), [browser.expanded]);
   const items = useMemo(
     () => fileTreeItems(browser.directories, expanded, hidden),
@@ -354,8 +363,12 @@ function FileTree({
         selected={browser.selectedFile}
         onSelect={browser.selectFile}
         onActivate={onOpenFile}
+        onOpen={open.onOpen}
+        selection={open.selection}
+        onContextMenu={open.onContextMenu}
         emptyLabel="Empty folder"
       />
+      {open.menu}
       {browser.directories.length > 0 && items.length === 0 && issues.length === 0 && (
         <p className="files-status">No files.</p>
       )}
