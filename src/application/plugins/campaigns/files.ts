@@ -7,7 +7,9 @@ import {
   type CampaignTask,
   type CampaignTaskChanges,
   type CampaignTaskFile,
+  type CampaignTaskOwner,
   campaignTaskFileSchema,
+  isFinishedTask,
   parseValue,
 } from "../../../bridge/index.js";
 import {
@@ -130,6 +132,8 @@ function changed(task: CampaignTaskFile, changes: CampaignTaskChanges): Campaign
   const next: CampaignTaskFile = { ...task };
   if (changes.title !== undefined) next.title = changes.title;
   if (changes.status !== undefined) next.status = changes.status;
+  // A finished task needs nobody responsible for it any more.
+  if (isFinishedTask(next.status)) delete next.owner;
   if (changes.notes !== undefined) next.notes = changes.notes;
   if (changes.files !== undefined)
     next.files = changes.files.map(
@@ -183,6 +187,25 @@ export function updateTask(
 
 export const applyChanges = (changes: CampaignTaskChanges) => (task: CampaignTaskFile) =>
   changed(task, changes);
+
+/** The notes with `line` added. A line that would not fit is left out rather than lose any. */
+export function withNote(notes: string | undefined, line: string): string | undefined {
+  const next = [notes, line].filter(Boolean).join("\n\n");
+  return next.length > CAMPAIGN_LIMITS.notes ? notes : next;
+}
+
+/** Sets or clears the owner, and notes why when `note` is given. */
+export const setOwner =
+  (owner: CampaignTaskOwner | undefined, note?: string) =>
+  (task: CampaignTaskFile): CampaignTaskFile => {
+    const { owner: _previous, ...rest } = task;
+    const notes = note === undefined ? task.notes : withNote(task.notes, note);
+    return parseValue(campaignTaskFileSchema, {
+      ...rest,
+      ...(notes === undefined ? {} : { notes }),
+      ...(owner ? { owner } : {}),
+    });
+  };
 
 /** Fills or clears the boxes of the steps with these numbers, counted from 1. */
 export const markSteps =

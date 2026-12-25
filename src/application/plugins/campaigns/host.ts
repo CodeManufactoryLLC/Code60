@@ -21,15 +21,20 @@ import {
   type CampaignPull,
   type CampaignSummary,
   type CampaignTask,
+  type CampaignTaskOwner,
+  type CampaignTaskOwnerRef,
   type CampaignTool,
+  type CampaignToolArgs,
   CHANGE_REVIEW_FILE,
   type ConfirmCampaignAction,
   type CreateCampaign,
   campaignTaskFileSchema,
   formatAddress,
   type GithubWrite,
+  isFinishedTask,
   type LimitCampaign,
   parseCampaignToolArgs,
+  parseTaskOwnerAddress,
   parseValue,
   type ReadCampaignFile,
   type RefreshCampaign,
@@ -39,6 +44,8 @@ import {
   renderCampaignEvent,
   renderCampaignFile,
   type SaveCampaignTask,
+  sameTaskOwner,
+  taskOwnerLabel,
   type VisitCampaign,
   type WriteCampaignFile,
 } from "../../../bridge/index.js";
@@ -63,6 +70,7 @@ import {
   present,
   promptFile,
   readTask,
+  setOwner,
   TASK_FILE,
   taskPath,
   updateTask,
@@ -130,6 +138,18 @@ export interface ActiveCampaign {
   pulls: Pick<CampaignPull, "number" | "title" | "base" | "state" | "updatedAt">[];
   assistants: { id: string; name: string }[];
 }
+
+type OwnerArgs = Extract<
+  CampaignToolArgs<"code60_tasks">,
+  { action: "claim" | "release" | "assign" }
+>;
+
+const FINISHED_OWNER =
+  "This task is done or cancelled, so nobody owns it. Change its status first if work goes on.";
+
+/** The agent that calls, as Code60 knows it from the session: never from a tool's arguments. */
+const callerOf = ({ assistantId }: CampaignToolScope): CampaignTaskOwnerRef =>
+  assistantId === undefined ? { kind: "work_owner" } : { kind: "assistant", id: assistantId };
 
 /** Whether `child` is strictly inside `parent`. */
 function inside(parent: string, child: string): boolean {
@@ -413,7 +433,9 @@ export class HostCampaigns {
 
   async archive(request: ArchiveCampaign): Promise<CampaignSummary> {
     const summary = await this.write(request, (project, at) => {
-      this.record(project, request.id);
+      const record = this.record(project, request.id);
+      // Its Work Owner and assistants stop, so none of them is responsible for a task any more.
+      if (request.archived) this.clearOwners(record, () => true, "the campaign was archived");
       this.store().archive(request.id, request.archived, at);
       return this.summary(this.record(project, request.id), request.projectId);
     });
@@ -774,38 +796,207 @@ export class HostCampaigns {
     const args = parseCampaignToolArgs("code60_tasks", value);
     if (args.action === "list" || args.action === "read") {
       const root = this.root(this.scoped(scope));
-      return args.action === "read" ? readTask(root, args.id) : listTasks(root);
+      if (args.action === "read") return readTask(root, args.id);
+      const all = listTasks(root);
+      if (args.owner === undefined) return all;
+      const wanted =
+        args.owner === "none"
+          ? undefined
+          : args.owner === "me"
+            ? callerOf(scope)
+            : parseTaskOwnerAddress(args.owner);
+      return {
+        ...all,
+        tasks: all.tasks.filter(({ task }) =>
+          wanted ? sameTaskOwner(task.owner, wanted) : !task.owner,
+        ),
+      };
     }
-    return this.toolWrite(scope, (record) => {
+    return this.toolWrite(scope, (record, at) => {
       const root = this.root(record);
-      if (args.action === "note" || args.action === "mark") {
-        // Neither needs a read first: each changes one part of the task as it is now.
-        const { digest } = readTask(root, args.id);
-        const change = () =>
-          updateTask(
-            root,
-            args.id,
-            digest,
-            args.action === "mark"
+      if (args.action === "claim" || args.action === "release" || args.action === "assign")
+        return this.ownerTool(record, scope, args, at);
+      if (args.action === "create") {
+        const saved = createTask(root, args.task, record.project);
+        this.own(record, scope, taskPath(saved.task.id));
+        return saved;
+      }
+      // Neither note nor mark needs a read first: each changes one part of the task as it is now.
+      const before = readTask(root, args.id);
+      const change = () =>
+        updateTask(
+          root,
+          args.id,
+          args.action === "update" ? args.expected : before.digest,
+          args.action === "update"
+            ? applyChanges(args.changes)
+            : args.action === "mark"
               ? markSteps(args.steps, args.done ?? true)
               : (task) =>
                   applyChanges({ notes: [task.notes, args.note].filter(Boolean).join("\n\n") })(
                     task,
                   ),
-          );
-        if (scope.assistantId === undefined)
-          return this.wakeups.keep(record, taskPath(args.id), change);
-        const changed = change();
-        this.own(record, scope, taskPath(args.id));
-        return changed;
-      }
-      const saved =
-        args.action === "create"
-          ? createTask(root, args.task, record.project)
-          : updateTask(root, args.id, args.expected, applyChanges(args.changes));
-      this.own(record, scope, taskPath(saved.task.id));
-      return saved;
+        );
+      const saved = this.ownChange(record, scope, args.id, change, args.action !== "update");
+      const owner = before.task.owner;
+      // Another agent's task is never locked: the change is saved, and the caller is told whose.
+      return args.action !== "note" && owner && !sameTaskOwner(owner, callerOf(scope))
+        ? {
+            ...saved,
+            warning: `${taskOwnerLabel(owner)} owns this task. Your change was saved; tell them when it affects their work.`,
+          }
+        : saved;
     });
+  }
+
+  /**
+   * Saves a change the caller made to one task. The Work Owner's note and mark are kept as its
+   * own, as their version is read just before; everything else is told the Work Owner.
+   */
+  private ownChange(
+    record: CampaignRecord,
+    scope: CampaignToolScope,
+    id: string,
+    change: () => CampaignTask,
+    keep = true,
+  ): CampaignTask {
+    if (keep && scope.assistantId === undefined)
+      return this.wakeups.keep(record, taskPath(id), change);
+    const saved = change();
+    this.own(record, scope, taskPath(id));
+    return saved;
+  }
+
+  /** The caller's own name, as Code60 knows it. */
+  private caller(record: CampaignRecord, scope: CampaignToolScope): CampaignTaskOwner {
+    const ref = callerOf(scope);
+    const name = this.#assistants?.list(record.id).find(({ id }) => id === ref.id)?.name;
+    return { ...ref, ...(name ? { label: name.slice(0, 200) } : {}) };
+  }
+
+  /** The owner an address names, when this campaign has such an agent. */
+  private ownerOf(record: CampaignRecord, address: string): CampaignTaskOwner {
+    const ref = parseTaskOwnerAddress(address);
+    if (ref.kind === "work_owner") return ref;
+    if (ref.kind === "assistant") {
+      const name = this.#assistants?.list(record.id).find(({ id }) => id === ref.id)?.name;
+      if (name === undefined) throw new Error(`This campaign has no assistant ${ref.id}.`);
+      return { ...ref, label: name.slice(0, 200) };
+    }
+    const link = this.tasks(record)
+      .flatMap(({ task }) => task.agents ?? [])
+      .find(({ id }) => id === ref.id);
+    if (!link)
+      throw new Error(
+        `No task of this campaign has subagent ${ref.id}. Assign a subagent started with campaignTask.`,
+      );
+    return { ...ref, ...(link.label ? { label: link.label } : {}) };
+  }
+
+  /** claim, release and assign (REQ-002 to REQ-005). Claiming never changes the status. */
+  private ownerTool(record: CampaignRecord, scope: CampaignToolScope, args: OwnerArgs, at: string) {
+    const root = this.root(record);
+    const saved = readTask(root, args.id);
+    const current = saved.task.owner;
+    const caller = callerOf(scope);
+    const save = (owner: CampaignTaskOwner | undefined, note?: string) =>
+      this.ownChange(record, scope, args.id, () =>
+        updateTask(root, args.id, saved.digest, setOwner(owner, note)),
+      );
+    const finished = isFinishedTask(saved.task.status);
+    if (args.action === "claim") {
+      if (current && !sameTaskOwner(current, caller))
+        return {
+          claimed: false,
+          owner: current,
+          note: `${taskOwnerLabel(current)} owns this task, so it was not claimed. Ask them, or the Work Owner, before you work on it.`,
+        };
+      if (current) return { claimed: true, ...saved };
+      if (finished) throw new Error(FINISHED_OWNER);
+      return { claimed: true, ...save({ ...this.caller(record, scope), since: at }) };
+    }
+    const work = scope.assistantId === undefined;
+    if (args.action === "release") {
+      if (!current) return { released: true, ...saved };
+      if (sameTaskOwner(current, caller)) return { released: true, ...save(undefined) };
+      if (!work)
+        return {
+          released: false,
+          owner: current,
+          note: `${taskOwnerLabel(current)} owns this task. Only its owner or the Work Owner can release it.`,
+        };
+      return {
+        released: true,
+        ...save(undefined, `The Work Owner released ${taskOwnerLabel(current)} from this task.`),
+      };
+    }
+    if (!work)
+      throw new Error(
+        "Only the Work Owner can assign a task. Claim or release a task for yourself instead.",
+      );
+    const next = args.owner === "none" ? undefined : this.ownerOf(record, args.owner);
+    if (next && finished) throw new Error(FINISHED_OWNER);
+    if (sameTaskOwner(current, next) || (!current && !next)) return saved;
+    const name = (owner: CampaignTaskOwner | undefined) =>
+      owner ? taskOwnerLabel(owner) : "nobody";
+    return save(
+      next && { ...next, since: at },
+      `The Work Owner changed this task's owner from ${name(current)} to ${name(next)}.`,
+    );
+  }
+
+  /**
+   * The agent that owned tasks ended or was removed: each of its claims is cleared at once, with
+   * a note on the task (REQ-006). Returns how many were cleared.
+   */
+  async ownerEnded(
+    campaignId: string,
+    owner: CampaignTaskOwnerRef,
+    reason: string,
+    epoch: number,
+  ): Promise<number> {
+    let record: CampaignRecord | undefined;
+    try {
+      this.ports.assertDatabase(epoch);
+      record = this.store().get(campaignId);
+    } catch {
+      // Without its database there are no tasks to clear now.
+      return 0;
+    }
+    if (!record || !this.tasks(record).some(({ task }) => sameTaskOwner(task.owner, owner)))
+      return 0;
+    return this.ports.write(epoch, async () => {
+      const now = this.store().get(campaignId);
+      const count = now ? this.clearOwners(now, (task) => sameTaskOwner(task, owner), reason) : 0;
+      if (count) this.ports.changed();
+      return count;
+    });
+  }
+
+  /** Clears the owners that match, each with a note saying why. One task's trouble skips it. */
+  private clearOwners(
+    record: CampaignRecord,
+    match: (owner: CampaignTaskOwner) => boolean,
+    reason: string,
+  ): number {
+    const owned = this.tasks(record).filter(({ task }) => task.owner && match(task.owner));
+    if (!owned.length) return 0;
+    const root = this.root(record);
+    let count = 0;
+    for (const { task, digest } of owned)
+      try {
+        const label = task.owner ? taskOwnerLabel(task.owner) : "Its owner";
+        updateTask(
+          root,
+          task.id,
+          digest,
+          setOwner(undefined, `${label} no longer owns this task: ${reason}.`),
+        );
+        count++;
+      } catch (error) {
+        process.emitWarning(`Could not clear a task's owner: ${diagnosticMessage(error)}`);
+      }
+    return count;
   }
 
   private async workspaceTool(value: unknown, scope: CampaignToolScope): Promise<unknown> {

@@ -50,6 +50,52 @@ export const campaignTaskId = z
   .regex(/^[a-z0-9][a-z0-9-]{0,79}$/, "use lowercase letters, digits and hyphens");
 const runId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 
+/** Who may own a task: the campaign's Work Owner, one of its assistants, or a subagent's run. */
+export const CAMPAIGN_TASK_OWNER_KINDS = ["work_owner", "assistant", "worker"] as const;
+export type CampaignTaskOwnerKind = (typeof CAMPAIGN_TASK_OWNER_KINDS)[number];
+/**
+ * The one agent responsible for a task. Code60 writes it from its own record of who calls,
+ * never from a tool's arguments. `id` is the assistant's or the run's; the Work Owner has none.
+ */
+export const campaignTaskOwnerSchema = z
+  .looseObject({
+    kind: z.enum(CAMPAIGN_TASK_OWNER_KINDS),
+    id: runId.optional(),
+    /** Its name when it took the task, for the person. */
+    label: z.string().max(200).optional(),
+    since: z.string().max(64).optional(),
+  })
+  .refine(
+    (owner) => (owner.kind === "work_owner") === (owner.id === undefined),
+    "only an assistant or a run owner has an id",
+  );
+export type CampaignTaskOwner = z.infer<typeof campaignTaskOwnerSchema>;
+export type CampaignTaskOwnerRef = Pick<CampaignTaskOwner, "kind" | "id">;
+
+/** How an agent names an owner in code60_tasks: `work_owner`, `assistant:<id>`, `worker:<run>`. */
+export const taskOwnerAddressSchema = z
+  .string()
+  .regex(
+    /^(?:work_owner|(?:assistant|worker):[a-z0-9][a-z0-9-]{0,63})$/,
+    "name work_owner, assistant:<id> or worker:<run id>",
+  );
+export const taskOwnerAddress = ({ kind, id }: CampaignTaskOwnerRef): string =>
+  kind === "work_owner" ? kind : `${kind}:${id}`;
+export function parseTaskOwnerAddress(address: string): CampaignTaskOwnerRef {
+  const [kind, id] = address.split(":") as [CampaignTaskOwnerKind, string | undefined];
+  return id === undefined ? { kind } : { kind, id };
+}
+export const sameTaskOwner = (
+  a: CampaignTaskOwnerRef | undefined,
+  b: CampaignTaskOwnerRef | undefined,
+): boolean => !!a && !!b && a.kind === b.kind && a.id === b.id;
+/** The owner's name for the person and for agents. */
+export function taskOwnerLabel(owner: CampaignTaskOwner): string {
+  if (owner.kind === "work_owner") return "Work Owner";
+  if (owner.label) return owner.label;
+  return owner.kind === "assistant" ? "An assistant" : `Subagent ${owner.id}`;
+}
+
 // Loose objects: a field Code60 does not know is kept when the file is written again.
 const step = z.looseObject({
   text: line(CAMPAIGN_LIMITS.step),
@@ -75,6 +121,8 @@ export const campaignTaskFileSchema = z.looseObject({
   files: z.array(fileLink).max(CAMPAIGN_LIMITS.links).optional(),
   pullRequests: z.array(pullRequestLink).max(CAMPAIGN_LIMITS.links).optional(),
   project: z.string().max(4_096).optional(),
+  /** Absent when no agent has taken the task. Cleared when it is done or cancelled. */
+  owner: campaignTaskOwnerSchema.optional(),
 });
 export type CampaignTaskFile = z.infer<typeof campaignTaskFileSchema>;
 
