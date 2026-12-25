@@ -393,8 +393,8 @@ export function App({
     enterApp,
     showChat: showOnChats(showChat, selectPage),
   });
-  const openProjects = () => selectProject();
-  const connection = { ...projectConnection, openProjects };
+  const openProjectSelector = () => selectProject();
+  const connection = { ...projectConnection, openProjectSelector };
   const { connectDatabase } = connection;
   // The chat history is the left sidebar beside every page, open until the person hides it.
   const sidebar = useAppSidebar({
@@ -732,7 +732,7 @@ export function App({
           orchestratorConfigured={orchestratorConfigured}
           setTabs={setTabs}
           setError={setError}
-          openProjects={openProjects}
+          openProjectSelector={openProjectSelector}
           loadProject={connection.loadProject}
           connectDatabase={connectDatabase}
           attempt={databaseAttempt}

@@ -322,7 +322,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Sidebar → Projects → choose a project → Pull requests, Issues or Chats",
     "database",
     "human-only",
-    "Shows one project, the first known until Select Project chooses another; the tab stays as the project changes. Pull requests lists open pull requests, then merged ones newest first. Issues lists open issues. Each title links to GitHub, and both are read only while shown. Chats lists the chats of open projects, and a row opens its chat; one not open offers Open. It changes nothing on GitHub.",
+    "Shows one project, the first known until Select Project chooses another; the tab stays. Pull requests lists open pull requests, then merged ones newest first. Issues lists open issues. Each title links to GitHub, and both are read only while shown. Chats lists the chats of open projects, and a row opens its chat; one not open offers Open. It changes nothing on GitHub.",
   ),
   feature(
     "workers",

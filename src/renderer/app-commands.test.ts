@@ -18,7 +18,7 @@ function makeContext(
   const fileAction = vi.fn();
   const connection = {
     connectDatabase: vi.fn(),
-    openProjects: vi.fn(),
+    openProjectSelector: vi.fn(),
     openProjectFolder: vi.fn(),
     addProject: vi.fn(),
     loadProject: vi.fn(),
@@ -82,7 +82,7 @@ describe("appCommands project and database commands", () => {
     expect(open).toMatchObject({ label: "Open project", disabled: false });
     expect(open?.reason).toBeUndefined();
     open?.run();
-    expect(connection.openProjects).toHaveBeenCalledOnce();
+    expect(connection.openProjectSelector).toHaveBeenCalledOnce();
   });
 
   it("starts a new agent session in any known project, with none shown", () => {

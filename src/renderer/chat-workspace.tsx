@@ -73,7 +73,7 @@ type ChatWorkspaceProps = Pick<
   | "transcripts"
   | "openReview"
   | "busy"
-  | "openProjects"
+  | "openProjectSelector"
   | "connectDatabase"
   | "notify"
   | "fileAction"
@@ -93,7 +93,7 @@ export function ChatWorkspace({
   transcripts,
   openReview,
   busy,
-  openProjects,
+  openProjectSelector,
   connectDatabase,
   notify,
   fileAction,
@@ -433,7 +433,7 @@ export function ChatWorkspace({
           eventsByRun={eventsByRun}
           busy={busy}
           navigation={navigation}
-          onOpenProject={openProjects}
+          onOpenProject={openProjectSelector}
           onConnectDatabase={connectDatabase}
           {...historyOwned}
         />
@@ -680,7 +680,7 @@ export function ChatWorkspace({
               opener={fileOpener}
               open={filesAvailable && !documentView}
               active={!splash && conversationActive && projectFiles}
-              onOpenProject={openProjects}
+              onOpenProject={openProjectSelector}
             />
           </RetainedProjectPanels>
         </section>

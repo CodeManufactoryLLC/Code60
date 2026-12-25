@@ -21,7 +21,7 @@ export type MissionControlChatContext = Pick<
   | "workerId"
   | "splash"
   | "busy"
-  | "openProjects"
+  | "openProjectSelector"
   | "connectDatabase"
   | "notify"
   | "openReview"

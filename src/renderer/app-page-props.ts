@@ -48,7 +48,7 @@ export interface AppPagesProps {
   setError(message: string): void;
   /** Opens the host folder tree and opens the chosen folder as a project. */
   /** Opens the Project Selector; the chosen project is shown in Chats. */
-  openProjects(): void;
+  openProjectSelector(): void;
   /** Opens a stored project and stays on the page shown. */
   loadProject(path: string): void;
   connectDatabase(mode: import("../bridge/index.js").DatabaseMode): void;

@@ -351,15 +351,15 @@ test("browser: New Project opens 3 sibling projects, the tree reopens at their p
     await openChat(page);
 
     // Empty Chats rail immediately exposes the Projects / Select Project CTA.
-    const openProjects = page.getByRole("button", { name: "Select Project", exact: true });
+    const openProjectSelector = page.getByRole("button", { name: "Select Project", exact: true });
     const newProject = page
       .getByRole("dialog", { name: "Projects", exact: true })
       .getByRole("button", { name: "New Project", exact: true });
     const addProject = async () => {
-      await openProjects.click();
+      await openProjectSelector.click();
       await newProject.click();
     };
-    await expect(openProjects).toBeVisible();
+    await expect(openProjectSelector).toBeVisible();
     await addProject();
 
     // New Project in the Project Selector opens the folder tree.

@@ -83,7 +83,7 @@ export function AppPages(props: AppPagesProps) {
     transcripts,
     setTabs,
     setError,
-    openProjects,
+    openProjectSelector,
     connectDatabase,
     attempt,
     notify,
@@ -354,7 +354,7 @@ export function AppPages(props: AppPagesProps) {
         relayAvailable={Boolean(builtinRelayId(snapshot?.chats ?? []))}
         onOpenRelay={props.openRelay}
         onOpenPage={(id) => void navigation.open({ kind: "page", id })}
-        {...(database ? { onOpenProject: openProjects } : {})}
+        {...(database ? { onOpenProject: openProjectSelector } : {})}
       />
     ),
     chat: <ChatWorkspace {...props} />,
@@ -472,7 +472,7 @@ export function AppPages(props: AppPagesProps) {
           active={!splash && tabs.active === "projects"}
           github={projectGithubApi(api)}
           chats={projectChatsApi(snapshot, (id) => openConversation?.(id))}
-          onOpenProject={openProjects}
+          onOpenProject={openProjectSelector}
           onLoadProject={props.loadProject}
         />
       ) : (
@@ -585,7 +585,7 @@ export function AppPages(props: AppPagesProps) {
           workerId: props.workerId,
           splash,
           busy,
-          openProjects,
+          openProjectSelector,
           connectDatabase,
           notify,
           openReview: props.openReview,
@@ -634,7 +634,7 @@ export function AppPages(props: AppPagesProps) {
           database={database}
           databaseEpoch={snapshot?.databaseEpoch ?? 0}
           hasProjects={recentProjects(snapshot ?? {}).length > 0}
-          onProjects={openProjects}
+          onProjects={openProjectSelector}
           onOpen={setSearchTarget}
           onOpenSettings={(section) => {
             props.setSettingsSection(section);

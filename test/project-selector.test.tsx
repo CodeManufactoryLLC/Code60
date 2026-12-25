@@ -14,12 +14,15 @@ vi.mock("react", async (original) => {
 });
 
 import { Modal } from "../src/renderer/modal.js";
+import { ProjectPicker } from "../src/renderer/plugins/projects.js";
 import {
   matchingProjects,
+  ProjectSelectorContext,
   readProjectFacts,
   selectorProjects,
 } from "../src/renderer/project-selector.js";
 import { ProjectSelector, ProjectSelectorDialog } from "../src/renderer/project-selector-dialog.js";
+import { SelectProjectButton } from "../src/renderer/select-project-button.js";
 import { elements } from "./support/hook-harness.js";
 
 const harness = () => {
@@ -38,6 +41,12 @@ const text = (node: unknown): string =>
       : node && typeof node === "object"
         ? text((node as Node).props?.children)
         : "";
+
+const call = (node: Node | undefined, name: string, ...args: unknown[]) => {
+  const handler = node?.props[name];
+  if (typeof handler !== "function") throw new Error(`No ${name}`);
+  handler(...args);
+};
 
 afterEach(() => {
   harness().unmount();
@@ -91,6 +100,10 @@ function setup(input: Partial<Parameters<typeof ProjectSelector>[0]> = {}) {
         preventDefault: () => {},
       }),
     main: () => one((node) => node.props.type === "submit"),
+    form: () => one((node) => node.type === "form"),
+    list: () => one((node) => node.type === "ul"),
+    searchbox: () => one((node) => node.props.labelText === "Search projects"),
+    add: () => one((node) => node.props.className === "project-selector-new"),
     label: (name: string) => one((node) => node.props["aria-label"] === name),
     text: () =>
       tree()
@@ -159,6 +172,58 @@ describe("the Project Selector", () => {
     expect(setup({ projects: [] }).text()).toBe("No projects yet");
   });
 
+  it("opens a row on a double click, but not one on its GitHub link", () => {
+    const selector = setup();
+    const row = elements(selector.rows()[0]);
+    call(
+      row.find((node) => node.type === "label"),
+      "onDoubleClick",
+    );
+    expect(selector.props.onSelect).toHaveBeenCalledExactlyOnceWith(web);
+    const stopPropagation = vi.fn();
+    call(
+      row.find((node) => node.type === "a"),
+      "onDoubleClick",
+      { stopPropagation },
+    );
+    expect(stopPropagation).toHaveBeenCalledOnce();
+  });
+
+  it("moves from the search to the selected project with the down arrow", () => {
+    const selector = setup();
+    const focus = vi.fn();
+    const querySelector = vi.fn(() => ({ focus }));
+    (selector.list().ref as { current: unknown }).current = { querySelector };
+    const press = (key: string) => {
+      const preventDefault = vi.fn();
+      (selector.searchbox().onKeyDown as (event: unknown) => void)({ key, preventDefault });
+      return preventDefault;
+    };
+    expect(press("a")).not.toHaveBeenCalled();
+    expect(focus).not.toHaveBeenCalled();
+    expect(press("ArrowDown")).toHaveBeenCalledOnce();
+    expect(querySelector).toHaveBeenCalledWith("input:checked");
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
+  it("keeps its height while a search narrows the list", () => {
+    const selector = setup();
+    const style = { minBlockSize: "" };
+    (selector.form().ref as { current: unknown }).current = { offsetHeight: 420, style };
+    selector.search("a");
+    expect(style.minBlockSize).toBe("420px");
+  });
+
+  it("adds a project with New Project, except while busy", () => {
+    const selector = setup();
+    (selector.add().onClick as () => void)();
+    expect(selector.props.onNew).toHaveBeenCalledOnce();
+    harness().unmount();
+    const busy = setup({ busy: true });
+    (busy.add().onClick as () => void)();
+    expect(busy.props.onNew).not.toHaveBeenCalled();
+  });
+
   it("forgets one project by name, and waits while busy", () => {
     const selector = setup();
     (selector.label("Forget api").onClick as () => void)();
@@ -204,6 +269,8 @@ describe("a request for the Project Selector", () => {
     props.onNew();
     expect(connection.openProjectFolder).toHaveBeenCalledWith(onClose);
     expect(onClose).toHaveBeenCalledTimes(2);
+    props.onForget(web);
+    expect(connection.removeRecentProject).toHaveBeenCalledExactlyOnceWith("/code/web-shop");
   });
 
   it("gives a field the chosen or added project, opening nothing", () => {
@@ -216,6 +283,29 @@ describe("a request for the Project Selector", () => {
     expect(onClose).toHaveBeenCalledTimes(2);
     expect(connection.openRecentProject).not.toHaveBeenCalled();
     expect(connection.openProjectFolder).not.toHaveBeenCalled();
+  });
+});
+
+describe("a field that needs a project", () => {
+  it("names the project and asks the Project Selector for another", () => {
+    const selectProject = vi.fn();
+    const context = ProjectSelectorContext as unknown as { _currentValue: unknown };
+    const outside = context._currentValue;
+    context._currentValue = selectProject;
+    try {
+      const onChoose = vi.fn();
+      const picker = elements(
+        harness().render(() => ProjectPicker({ project: api, inline: false, onChoose })),
+      );
+      const name = picker.find((node) => node.props.className === "project-picker-name");
+      expect([text(name), name?.props["data-tooltip"]]).toEqual(["api", "/code/api"]);
+      const button = picker.find((node) => node.type === SelectProjectButton);
+      expect(button?.props.describedBy).toBe(name?.props.id);
+      call(button, "onClick");
+      expect(selectProject).toHaveBeenCalledExactlyOnceWith({ selected: "api", onChoose });
+    } finally {
+      context._currentValue = outside;
+    }
   });
 });
 
