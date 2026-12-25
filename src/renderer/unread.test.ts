@@ -11,6 +11,7 @@ import {
   unreadKey,
   unreadRecordLimit,
   unreadStorageKey,
+  unreadUnlistedLimitMs,
   watchWindowAttention,
   windowAttentive,
 } from "./unread.js";
@@ -143,6 +144,18 @@ describe("unread dot model", () => {
     expect(nextRecord(fresh, first, { ...options, restored: false })?.u).toBe(true);
   });
 
+  it("starts a live chat first seen after its reply finished as unread, unless it is seen", () => {
+    const options = { seen: false, restored: false, now: 1 };
+    const replied = chatAttention(chat({ replies: { count: 1, lastTurn: 1, finishedTurn: 1 } }));
+    expect(nextRecord(undefined, replied, options)).toMatchObject({ r: 1, u: true });
+    const waiting = chatAttention(chat({ pending: ["p1"] }));
+    expect(nextRecord(undefined, waiting, options)?.u).toBe(true);
+    // Open in a focused window, it is seen at once.
+    expect(nextRecord(undefined, replied, { ...options, seen: true })?.u).toBe(false);
+    // The first launch with dots lights nothing, live chats included.
+    expect(nextRecord(undefined, replied, { ...options, baseline: true })?.u).toBe(false);
+  });
+
   it("never lowers its marks within an epoch, and counts again after an Undo or new generation", () => {
     const record: SeenRecord = { e: "0:0", r: 5, f: 0, w: [], u: false, t: 1 };
     const options = { seen: false, restored: true, now: 2 };
@@ -267,6 +280,62 @@ describe("unread store", () => {
     expect(saved()).toContain("new");
     expect(saved()).not.toContain("chat-0");
     expect(saved()).toContain(`chat-${unreadRecordLimit + 4}`);
+  });
+
+  it("lights a live chat that appears with a finished reply, but not on the first launch", () => {
+    const storage = memoryStorage();
+    const first = harness(storage);
+    // First launch: nothing saved yet, so every chat starts as seen.
+    first.show([replied(3)], undefined);
+    expect(first.store.unread("chat-a")).toBe(false);
+    // Later a chat appears whose first reply already finished, while another chat is open.
+    first.show([replied(3), replied(1, { id: "chat-b" })], "chat-a");
+    expect(first.store.unread("chat-b")).toBe(true);
+    // The same after a reload: the store is no longer new.
+    const second = harness(storage);
+    second.show([replied(3), replied(1, { id: "chat-b" }), replied(2, { id: "chat-c" })], "chat-c");
+    expect(second.store.unread("chat-c")).toBe(false);
+    expect(second.store.unread("chat-b")).toBe(true);
+  });
+
+  it("dismisses an archived chat's dot, so it does not come back when the chat is restored", () => {
+    const { store, show } = harness();
+    show([chat(), chat({ id: "chat-b" })], "chat-b");
+    show([replied(1), chat({ id: "chat-b" })], "chat-b");
+    expect(store.unread("chat-a")).toBe(true);
+    // Archived, its dot goes, and replies while archived count as seen.
+    show([replied(1, { archived: true }), chat({ id: "chat-b" })], "chat-b");
+    expect(store.unread("chat-a")).toBe(false);
+    show([replied(2, { archived: true }), chat({ id: "chat-b" })], "chat-b");
+    show([replied(2), chat({ id: "chat-b" })], "chat-b");
+    expect(store.unread("chat-a")).toBe(false);
+    // A new reply after it is restored lights it again.
+    show([replied(3), chat({ id: "chat-b" })], "chat-b");
+    expect(store.unread("chat-a")).toBe(true);
+  });
+
+  it("keeps a chat missing from the list for a while, then drops its record", () => {
+    const storage = memoryStorage();
+    let now = 1_000;
+    const store = new UnreadStore(
+      () => storage,
+      () => now,
+    );
+    const show = (chats: OrchestrationChat[]) => store.track(trackedChats(chats), undefined, true);
+    show([chat(), chat({ id: "chat-b" })]);
+    show([replied(1), chat({ id: "chat-b" })]);
+    expect(store.unread("chat-a")).toBe(true);
+    // Missing from the list (a restart still loading, another database): the dot waits.
+    now += 60_000;
+    show([chat({ id: "chat-b", replies: { count: 1, lastTurn: 1, failedTurn: 1 } })]);
+    expect(store.unread("chat-a")).toBe(true);
+    // Gone for longer than the limit: the record goes, and storage with it.
+    now += unreadUnlistedLimitMs + 1;
+    show([chat({ id: "chat-b", replies: { count: 2, lastTurn: 2, failedTurn: 2 } })]);
+    expect(store.unread("chat-a")).toBe(false);
+    expect(Object.keys(JSON.parse(storage.saved.get(unreadStorageKey) ?? "{}"))).toEqual([
+      "chat-b",
+    ]);
   });
 
   it("works for this page when storage is unavailable", () => {

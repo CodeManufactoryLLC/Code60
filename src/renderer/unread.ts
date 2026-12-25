@@ -42,6 +42,12 @@ export interface SeenRecord {
 export const unreadStorageKey = "code60.chatUnread";
 /** Records kept at most, beyond those of listed chats; the least recently changed go first. */
 export const unreadRecordLimit = 500;
+/**
+ * How long the record of a chat that is no longer listed is kept. Not at once: right after a
+ * restart, or while another database is connected, a chat can be missing from the list and still
+ * have a dot to show when it comes back.
+ */
+export const unreadUnlistedLimitMs = 30 * 24 * 60 * 60 * 1000;
 
 /**
  * Only chat rows show the dot: Relay and project chats. Custom Assistants, campaign chats and
@@ -90,15 +96,17 @@ function hasNew(attention: Attention, record: SeenRecord): boolean {
  * visible window. Returns the same record when nothing changed, and undefined when there is
  * nothing to keep yet.
  *
- * A chat with no record is taken as seen (no dot), so the first launch with this feature does
- * not light every chat: its marks start at what it has now. A chat restored after a restart may
- * not have read its saved history yet, so it gets no record while it shows nothing; a chat that
- * started in this session does, so its first reply earns the dot.
+ * A chat with no record:
+ * - on the first launch with this feature (`baseline`), starts as seen, so not every chat lights;
+ * - restored after a restart, starts as seen: it may not have read its saved history yet, so it
+ *   gets no record while it shows nothing, and what it then shows was there before;
+ * - started while the backend ran, starts unread when it already has a finished reply, a wait or
+ *   a failure: the person has not seen any of it.
  */
 export function nextRecord(
   record: SeenRecord | undefined,
   attention: Attention,
-  options: { seen: boolean; restored: boolean; now: number },
+  options: { seen: boolean; restored: boolean; now: number; baseline?: boolean },
 ): SeenRecord | undefined {
   // A chat whose saved history is still loading reports less than it had, so within one epoch
   // the marks never go down.
@@ -115,7 +123,11 @@ export function nextRecord(
     if (kept && !kept.u && !hasNew(attention, kept) && sameWaits(kept, attention)) return kept;
     return marks(false);
   }
-  if (!record) return quiet(attention) && options.restored ? undefined : marks(false);
+  if (!record) {
+    if (options.baseline) return marks(false);
+    if (options.restored) return quiet(attention) ? undefined : marks(false);
+    return marks(!quiet(attention));
+  }
   // Turn numbers started again: count from what the chat has now, keeping a dot it had.
   if (!kept) return marks(record.u);
   if (!hasNew(attention, kept)) return kept;
@@ -165,6 +177,8 @@ export interface TrackedChat {
   key: string;
   attention: Attention;
   restored: boolean;
+  /** Archived: out of the history, so whatever it has counts as seen. */
+  archived: boolean;
 }
 
 /** The chats to track, from a snapshot's chat list. */
@@ -173,7 +187,12 @@ export function trackedChats(chats: readonly OrchestrationChat[]): TrackedChat[]
   for (const chat of chats) {
     const key = unreadKey(chat);
     if (!key || !showsUnread(chat)) continue;
-    result.push({ key, attention: chatAttention(chat), restored: chat.restored === true });
+    result.push({
+      key,
+      attention: chatAttention(chat),
+      restored: chat.restored === true,
+      archived: chat.archived === true,
+    });
   }
   return result;
 }
@@ -184,6 +203,8 @@ export function trackedChats(chats: readonly OrchestrationChat[]): TrackedChat[]
  */
 export class UnreadStore {
   private records: Map<string, SeenRecord> | undefined;
+  /** Nothing was saved yet: the first chats this store sees start as seen. */
+  private baseline = false;
   private readonly listeners = new Set<() => void>();
   private revision = 0;
 
@@ -215,20 +236,33 @@ export class UnreadStore {
     const now = this.now();
     let changed = false;
     let dots = false;
+    const baseline = this.baseline;
+    if (chats.length > 0) this.baseline = false;
     for (const chat of chats) {
       const record = records.get(chat.key);
+      // An archived chat is out of the history: archiving it dismisses its dot, and what it gets
+      // while archived counts as seen, so no old dot comes back when it is restored.
       const next = nextRecord(record, chat.attention, {
-        seen: attentive && chat.key === open,
+        seen: chat.archived || (attentive && chat.key === open),
         restored: chat.restored,
         now,
+        baseline,
       });
       if (!next || next === record) continue;
       if (next.u !== (record?.u ?? false)) dots = true;
       records.set(chat.key, next);
       changed = true;
     }
+    // Records of chats no longer listed go once they are old.
+    const listed = new Set(chats.map((chat) => chat.key));
+    for (const [key, record] of records)
+      if (!listed.has(key) && now - record.t > unreadUnlistedLimitMs) {
+        records.delete(key);
+        changed = true;
+        if (record.u) dots = true;
+      }
     if (!changed) return;
-    this.save(records, new Set(chats.map((chat) => chat.key)));
+    this.save(records, listed);
     if (dots) {
       this.revision++;
       for (const listener of this.listeners) listener();
@@ -244,6 +278,7 @@ export class UnreadStore {
         // Without storage the dots last only as long as this page.
       }
       this.records = parseUnreadRecords(raw);
+      this.baseline = raw === null;
     }
     return this.records;
   }
