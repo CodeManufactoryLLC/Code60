@@ -126,11 +126,12 @@ function connected(root: QueryRoot, selector: string): Element[] {
  */
 function sweep(
   root: QueryRoot | undefined,
+  selector: string,
   sheet: CSSStyleSheet,
   later: (task: () => void) => void,
 ) {
   if (!root) return 0;
-  const hosts = connected(root, HISTORY_SHADOW_ELEMENTS.join(", ")).filter(
+  const hosts = connected(root, selector).filter(
     (element): element is Element & ControllerHost =>
       typeof (element as Partial<ControllerHost>).addController === "function",
   );
@@ -138,10 +139,26 @@ function sweep(
   return hosts.length;
 }
 
+let shared: CSSStyleSheet | undefined;
+
+/** The one transition-off sheet, made on first use and shared by every root and every call. */
+function stillSheet(makeSheet: () => CSSStyleSheet): CSSStyleSheet {
+  if (!shared) {
+    shared = makeSheet();
+    shared.replaceSync(HISTORY_SHADOW_CSS);
+  }
+  return shared;
+}
+
 /**
  * Turns transitions off inside the chat history's shadow roots: in elements created from now on
  * (classes already defined at once, the rest as they are defined) and in ones already connected
  * under `root`. Returns how many classes were changed at once.
+ *
+ * Nothing is missed in between: for a defined class the initializer is added before the sweep,
+ * synchronously, so no instance can be made between them. A class defined later upgrades the
+ * elements already in the page while it is defined, before its initializer can run, so those are
+ * swept when its definition is seen.
  */
 export function stillHistoryShadowRoots(
   registry: ElementRegistry | undefined = globalThis.customElements,
@@ -152,17 +169,24 @@ export function stillHistoryShadowRoots(
   root: QueryRoot | undefined = globalThis.document,
 ): number {
   if (!registry || !makeSheet) return 0;
-  const sheet = makeSheet();
-  sheet.replaceSync(HISTORY_SHADOW_CSS);
+  const sheet = stillSheet(makeSheet);
   let now = 0;
   for (const name of HISTORY_SHADOW_ELEMENTS) {
     const element = registry.get(name);
     if (element) {
       if (still(element, sheet, later)) now += 1;
     } else {
-      void registry.whenDefined(name).then((defined) => still(defined, sheet, later));
+      void registry.whenDefined(name).then((defined) => {
+        still(defined, sheet, later);
+        sweep(root, name, sheet, later);
+      });
     }
   }
-  sweep(root, sheet, later);
+  sweep(root, HISTORY_SHADOW_ELEMENTS.join(", "), sheet, later);
   return now;
+}
+
+/** Forgets the shared sheet, so a test can start from none. */
+export function resetHistoryShadowSheetForTests(): void {
+  shared = undefined;
 }

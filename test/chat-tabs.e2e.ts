@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { filesRow, showExplorer, showView } from "./fixtures/browser-actions.js";
+import { filesRow, openSystemPage, showExplorer, showView } from "./fixtures/browser-actions.js";
 import {
   browserApp,
   createDatabase,
@@ -410,11 +410,17 @@ test("browser: chat history rows hold still through hover, selection and scrolli
       await page.keyboard.press("Enter");
       await expect.poll(focusedItem).toBe("Rename");
     };
+    // Each item, Rename and the danger Archive, is filled differently while it holds keyboard
+    // focus from when it rests (the other one focused, nothing hovered).
     await openMenuByKeyboard();
-    const focusedFill = await itemFill("Rename");
+    const renameFocused = await itemFill("Rename");
+    const archiveResting = await itemFill("Archive");
     await page.keyboard.press("ArrowDown");
-    await expect.poll(focusedItem).not.toBe("Rename");
-    expect(await itemFill("Rename")).not.toBe(focusedFill);
+    await expect.poll(focusedItem).toBe("Archive");
+    const archiveFocused = await itemFill("Archive");
+    const renameResting = await itemFill("Rename");
+    expect(renameFocused).not.toBe(renameResting);
+    expect(archiveFocused).not.toBe(archiveResting);
     await page.keyboard.press("Escape");
 
     // Light and dark previews: a selected row, a hovered row, and the list scrolled.
@@ -450,6 +456,55 @@ test("browser: chat history rows hold still through hover, selection and scrolli
         },
       });
       await page.keyboard.press("Escape");
+    }
+
+    // A closed dropdown shows keyboard focus too: its field fills and its bottom border, already
+    // there, takes the interactive color. The Health Check filter is a Carbon Dropdown.
+    await openSystemPage(page, "Health Check");
+    const dropdown = page.locator(".health-toolbar-filter .cds--list-box").first();
+    const field = dropdown.locator(".cds--list-box__field");
+    await expect(field).toBeVisible();
+    await page.mouse.move(1400, 880);
+    const look = () =>
+      dropdown.evaluate((element) => {
+        const style = getComputedStyle(element);
+        const box = element.getBoundingClientRect();
+        return {
+          fill: style.backgroundColor,
+          border: style.borderBlockEndColor,
+          width: Math.round(box.width * 2) / 2,
+          height: Math.round(box.height * 2) / 2,
+        };
+      });
+    const isFocused = () => field.evaluate((element) => element === document.activeElement);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      await page.getByRole("searchbox", { name: "Filter health checks" }).focus();
+      const resting = await look();
+      // Tab from the filter field, as a keyboard user reaches the dropdown.
+      for (let step = 0; step < 6 && !(await isFocused()); step += 1) {
+        await page.keyboard.press("Tab");
+      }
+      expect(await isFocused()).toBe(true);
+      const focused = await look();
+      expect(focused.fill).not.toBe(resting.fill);
+      expect(focused.border).not.toBe(resting.border);
+      expect({ width: focused.width, height: focused.height }).toEqual({
+        width: resting.width,
+        height: resting.height,
+      });
+      const toolbar = await page.locator(".health-toolbar-filter").first().boundingBox();
+      if (!toolbar) throw new Error("health check filter has no box");
+      await page.screenshot({
+        path: test.info().outputPath(`gh1083-dropdown-focus-${colorScheme}.png`),
+        clip: {
+          x: Math.max(0, toolbar.x - 240),
+          y: Math.max(0, toolbar.y - 24),
+          width: toolbar.width + 280,
+          height: toolbar.height + 48,
+        },
+      });
     }
   } finally {
     await fixture.close();

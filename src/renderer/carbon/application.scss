@@ -2317,15 +2317,41 @@ $activity-bar-width: 3rem;
       box-shadow: none;
     }
 
-    // Without their rings these would show keyboard focus nowhere: Carbon fills them only on
-    // :hover. A keyboard-focused one takes the hover fill instead, which changes no size. A danger
-    // menu item keeps Carbon's own danger fill on focus.
+    // Without their rings these would show keyboard focus nowhere, so each gets a cue that changes
+    // no size. Controls Carbon fills only on :hover take the hover fill on :focus-visible:
+    // - menu items (a danger item keeps Carbon's own danger fill, which it sets on :focus too),
+    // - dropdown links, clickable, selectable and expandable tiles (a plain .cds--tile takes no
+    //   focus), and tab items, selected or not (automatic tabs select as focus moves, so the
+    //   selected tab is the one a keyboard user is on).
     .cds--menu-item:not(.cds--menu-item--danger, .cds--menu-item--disabled):focus-visible,
     .cds--dropdown-link:focus-visible,
+    .cds--dropdown--focused,
     .cds--tile:is(.cds--tile--clickable, .cds--tile--selectable, .cds--tile--expandable):focus-visible,
-    .cds--tabs__nav-item:not(.cds--tabs__nav-item--selected, .cds--tabs__nav-item--disabled):focus-visible {
+    .cds--tabs__nav-item:not(.cds--tabs__nav-item--disabled):focus-visible {
       background-color: var(--cds-layer-hover);
     }
+
+    // A closed dropdown: its field takes the field hover fill and its bottom border, already 1px,
+    // takes the interactive color.
+    .cds--list-box:not(.cds--list-box--disabled):has(.cds--list-box__field:focus-visible) {
+      background-color: var(--cds-field-hover);
+      border-block-end-color: var(--cds-border-interactive);
+    }
+
+    // Regions that take focus to scroll by keyboard (scrolling modal content, a tab panel) or that
+    // hold it when nothing inside can (a modal container) are too large to fill; they show the
+    // same 3px leading bar that marks a selected row, drawn inside their box.
+    .cds--modal-container:focus-visible,
+    .cds--modal-content:focus-visible,
+    .cds--tab-content:focus-visible {
+      box-shadow: inset 3px 0 0 var(--cds-border-interactive);
+    }
+
+    // No cue is needed for:
+    // - .cds--menu itself: Carbon focuses the open menu for one frame, then moves focus to its
+    //   first item (Menu's open effect), which shows the fill above.
+    // - number input steppers: Carbon renders them with tabindex -1, so they never take keyboard
+    //   focus; the field itself shows its caret, as every text field here does.
 
     // A focused number input outlines its stepper buttons with a 2px focus border and a 4px
     // inset; keep their resting border so the field keeps its size and shows no ring.

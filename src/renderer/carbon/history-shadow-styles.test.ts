@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   adoptStillSheet,
   HISTORY_SHADOW_CSS,
   HISTORY_SHADOW_ELEMENTS,
+  resetHistoryShadowSheetForTests,
   stillHistoryShadowRoots,
 } from "./history-shadow-styles.js";
 
@@ -69,6 +70,46 @@ const ours = (host: FakeHost) =>
   sheets(host).filter((entry) => (entry as FakeSheet).text === HISTORY_SHADOW_CSS);
 
 describe("history shadow styles", () => {
+  beforeEach(() => resetHistoryShadowSheetForTests());
+
+  it("makes one sheet, however often it is called, and shares it across classes", () => {
+    const make = vi.fn(sheet);
+    const first = elementClass();
+    const second = elementClass();
+    const fakes = registry(
+      new Map([
+        ["cds-aichat-history-panel-item", first],
+        ["cds-overflow-menu", second],
+      ]),
+    );
+    stillHistoryShadowRoots(fakes, make, () => {});
+    stillHistoryShadowRoots(fakes, make, () => {});
+    expect(make).toHaveBeenCalledTimes(1);
+    const one = first.create();
+    const two = second.create();
+    one.connect();
+    two.connect();
+    expect(ours(one)[0]).toBe(ours(two)[0]);
+  });
+
+  it("sweeps a class's elements already in the page once it is defined", async () => {
+    const fakes = registry(new Map());
+    const upgraded = Object.assign(new FakeHost(), {
+      matches: (selector: string) => selector === "cds-search",
+      shadowRoot: undefined,
+    });
+    const page = { querySelectorAll: () => [upgraded] };
+    stillHistoryShadowRoots(
+      fakes,
+      sheet,
+      () => {},
+      page as unknown as Parameters<typeof stillHistoryShadowRoots>[3],
+    );
+    // Not listed under the full selector, so the first sweep leaves it for its definition.
+    expect(upgraded.controllers).toHaveLength(0);
+    fakes.define("cds-search", elementClass());
+    await expect.poll(() => upgraded.controllers.length).toBe(1);
+  });
   it("turns transitions off, leaves animations, and fills a keyboard-focused menu item", () => {
     expect(HISTORY_SHADOW_CSS).toContain("*, *::before, *::after { transition: none !important; }");
     expect(HISTORY_SHADOW_CSS).not.toMatch(/animation/);
