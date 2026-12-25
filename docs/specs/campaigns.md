@@ -236,7 +236,7 @@ Everything else is up to the campaign. `campaign.md` is free text: purpose, how 
 
 | Tool | Used for |
 |---|---|
-| `code60_tasks` | List, read, create and update tasks, and append a note |
+| `code60_tasks` | List (by owner too), read, create and update tasks, append a note, and claim, release or (Work Owner only) assign a task's owner |
 | `code60_workspace` | Search, list, read, write and move workspace files |
 | `code60_ask_person` | Show a question, or a file with Approve, Disagree and Request changes |
 | Existing worker tools, with an optional task | Start, message, resume and stop subagents |

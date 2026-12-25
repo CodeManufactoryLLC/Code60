@@ -296,7 +296,7 @@ call.
 
 | Tool | What it does |
 | --- | --- |
-| `code60_tasks` | Lists, reads, creates and changes the campaign's tasks. |
+| `code60_tasks` | Lists, reads, creates and changes the campaign's tasks, and claims, releases or assigns a task's owner. |
 | `code60_workspace` | Lists, searches, reads, writes and moves the campaign's files, and names the campaign. |
 | `code60_ask_person` | Asks the person a question, or shows a file to approve, disagree with or change. |
 | `code60_deliver` | Pushes a branch, and opens, edits, updates or merges its pull request, within the person's limits. |
