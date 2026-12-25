@@ -2,7 +2,7 @@
 
 This page lists the protocols, coding-agent providers, platforms and tools Code60 works with, and how strongly each claim is backed. It describes Code60 `1.0.0-alpha.25`.
 
-Last verified: 2026-12-09.
+Last verified: 2026-12-25.
 
 ## Support tiers
 
@@ -46,7 +46,7 @@ All providers connect over ACP. "Pinned" means Code60 installs or launches that 
 | GitHub Copilot CLI | `1.0.114` | `copilot --acp --stdio` | 2 | Not yet verified | |
 | Factory Droid | `1.18.0` | `droid exec --output-format acp` | 2 | Not yet verified | |
 | OpenCode | `1.19.6` | `opencode acp` | 2 | Its own | |
-| Antigravity | `1.5.15` | `agy acp` | 2 | Not yet verified | |
+| Antigravity | `1.6.4` | `agy acp` | 2 | Not yet verified | |
 | Kiro | `3.5.0` | `kiro-cli acp` | 2 | Not yet verified | |
 | Any other ACP agent (custom launch command) | Not pinned | Your command | 3 | Off | Must answer ACP v1. |
 | Enterprise or self-hosted provider endpoints | Not pinned | Manual setup | 3 | Off | |

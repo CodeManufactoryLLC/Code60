@@ -20,7 +20,7 @@ writeFileSync(
 );
 const versions = {
   claude: "2.1.331",
-  antigravity: "1.5.15",
+  antigravity: "1.6.4",
   copilot: "1.0.114",
   droid: "1.18.0",
   kiro: "3.5.0",
