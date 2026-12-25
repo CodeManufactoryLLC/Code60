@@ -3267,3 +3267,67 @@ test("browser: agents show images inline in project and worker chats, enlarged b
     await fixture.close();
   }
 });
+
+test("browser: a cold start paints the saved theme before the app's script runs (#1084)", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser, ["--relay", "--session-info"], false);
+  try {
+    const setup = await fixture.open();
+    await start(setup.page, fixture.directory);
+    await setup.context.close();
+    const background = (page: Page) =>
+      page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+    for (const [saved, system, scheme, color] of [
+      ["dark", "light", "dark", "rgb(22, 22, 22)"],
+      ["light", "dark", "light", "rgb(255, 255, 255)"],
+      ["system", "dark", "dark", "rgb(22, 22, 22)"],
+    ] as const) {
+      const context = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        colorScheme: system,
+      });
+      try {
+        await context.addInitScript((theme) => localStorage.setItem("code60.theme", theme), saved);
+        // Hold the application's module, so the page shows only what its head painted.
+        let release = () => {};
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await context.route(/\/assets\/index-[^/]+\.js$/, async (route) => {
+          await held;
+          await route.continue();
+        });
+        const page = await context.newPage();
+        const loaded = page.goto(fixture.gateway.origin);
+        await page.waitForURL((url) => url.origin === fixture.gateway.origin, {
+          waitUntil: "commit",
+        });
+        await expect.poll(() => page.evaluate(() => document.readyState)).toBe("interactive");
+        await expect.poll(() => background(page)).toBe(color);
+        expect(await page.evaluate(() => document.documentElement.dataset.colorScheme)).toBe(
+          scheme,
+        );
+        expect(await page.locator("#root").evaluate((root) => root.childElementCount)).toBe(0);
+        if (saved === "dark")
+          await page.screenshot({ path: test.info().outputPath("first-frame-dark.png") });
+        release();
+        await loaded;
+        // The previous window kept control of the backend; this one takes it over.
+        const relay = page.getByRole("heading", { level: 1, name: "Relay" });
+        const takeOver = page.getByRole("button", { name: "Take control", exact: true });
+        await expect(relay.or(takeOver)).toBeVisible();
+        if (await takeOver.isVisible()) await takeOver.click();
+        await expect(relay).toBeVisible();
+        expect(await background(page)).toBe(color);
+        expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe(saved);
+        if (saved === "dark")
+          await page.screenshot({ path: test.info().outputPath("loaded-dark.png") });
+      } finally {
+        await context.close();
+      }
+    }
+  } finally {
+    await fixture.close();
+  }
+});

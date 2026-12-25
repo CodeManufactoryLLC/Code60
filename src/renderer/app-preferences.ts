@@ -5,6 +5,7 @@ import {
   parseAccentColor,
   parseTheme,
   parseTokenVisionColors,
+  resolvedColorScheme,
   type Theme,
   type TokenVisionColors,
 } from "./appearance.js";
@@ -19,6 +20,31 @@ import { parseChartTick } from "./ticker.js";
 import { defaultTextStyles, parseTextStyles, type TextStyles } from "./typography.js";
 
 const accentKey = "code60.accentColor";
+
+/**
+ * Puts the saved appearance on the document before React renders, so its first frame already has
+ * the saved theme, accent, text size and settings. The hooks below own them from then on.
+ */
+export function applySavedAppearance(
+  storage: Pick<Storage, "getItem">,
+  root: Pick<HTMLElement, "dataset"> & { style: Pick<CSSStyleDeclaration, "setProperty"> },
+  systemDark: boolean,
+): void {
+  const theme = parseTheme(storage.getItem("code60.theme"));
+  root.dataset.theme = theme;
+  root.dataset.colorScheme = resolvedColorScheme(theme, systemDark);
+  const accent = accentProperties(parseAccentColor(storage.getItem(accentKey)));
+  for (const [name, value] of Object.entries(accent)) root.style.setProperty(name, value);
+  const size = parseTextStyles(storage.getItem("code60.textStyles")).normalText.size;
+  if (size) root.style.setProperty("font-size", `${size}px`);
+  const colors = parseTokenVisionColors(storage.getItem("code60.tokenVisionColors"));
+  for (const mode of ["light", "dark"] as const) {
+    const color = colors[mode];
+    if (color) root.style.setProperty(`--token-vision-${mode}`, color);
+  }
+  root.dataset.tokenVision = storage.getItem("code60.tokenVision") === "on" ? "on" : "off";
+  root.dataset.signals = storage.getItem("code60.signals") === "on" ? "on" : "off";
+}
 
 export function useAppPreferences() {
   const [theme, setTheme] = useState<Theme>(() => parseTheme(localStorage.getItem("code60.theme")));
@@ -62,7 +88,7 @@ export function useAppPreferences() {
   const [tokenVision, setTokenVision] = useState(
     () => localStorage.getItem("code60.tokenVision") === "on",
   );
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.dataset.tokenVision = tokenVision ? "on" : "off";
     localStorage.setItem("code60.tokenVision", tokenVision ? "on" : "off");
   }, [tokenVision]);
@@ -104,13 +130,13 @@ export function useAppPreferences() {
     );
   }, [theme]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.style.fontSize = storedText.normalText.size
       ? `${storedText.normalText.size}px`
       : "";
   }, [storedText.normalText.size]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.dataset.signals = signals ? "on" : "off";
     localStorage.setItem("code60.signals", signals ? "on" : "off");
   }, [signals]);

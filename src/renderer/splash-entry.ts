@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Snapshot } from "../bridge/index.js";
 import { hasOrchestrationProvider } from "./snapshot-state.js";
 
@@ -7,7 +7,8 @@ export function useSplashEntry(snapshot: Snapshot | undefined) {
   const explicit = useRef(sessionStorage.getItem("code60.splashReturned") === "1");
   const [setupOpen, setSetupOpen] = useState(false);
   const configured = hasOrchestrationProvider(snapshot);
-  useEffect(() => {
+  // Before paint, so a configured start never shows the splash for a frame.
+  useLayoutEffect(() => {
     if (configured && !explicit.current && !setupOpen) setSplash(false);
   }, [configured, setupOpen]);
   return {
