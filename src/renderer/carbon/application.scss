@@ -34,31 +34,12 @@ $activity-bar-width: 3rem;
     @include carbon-layout.emit-layout-tokens();
     @include carbon-layer.emit-layer-tokens(1);
     --code60-white: #ffffff;
-    --code60-carbon-blue-100: #001141;
-    --code60-charcoal: #161616;
+    --code60-oxblood: #4a0404;
+    --code60-oxblood-deep: #2e0202;
+    --code60-oxblood-mid: #7a2e2e;
+    --code60-oxblood-tint: #f3e9e7;
     --code60-gray-10: #f4f4f4;
     --code60-gray-30: #c6c6c6;
-    --code60-pastel-red: #f69c95;
-    --code60-pastel-orange: #fccc9b;
-    --code60-pastel-yellow: #fdedb1;
-    --code60-pastel-green: #bceaa7;
-    --code60-pastel-blue: #9bcff7;
-    --code60-pastel-purple: #c2a8ee;
-    --code60-pastel-pink: #faa4cf;
-    --code60-pastel-brown: #d3a082;
-    --code60-pastel-gray: #c6cbce;
-    --code60-pastel-strip: linear-gradient(
-      90deg,
-      #f69c95 0% 11.111%,
-      #fccc9b 11.111% 22.222%,
-      #fdedb1 22.222% 33.333%,
-      #bceaa7 33.333% 44.444%,
-      #9bcff7 44.444% 55.556%,
-      #c2a8ee 55.556% 66.667%,
-      #faa4cf 66.667% 77.778%,
-      #d3a082 77.778% 88.889%,
-      #c6cbce 88.889% 100%
-    );
     --font: 'IBM Plex Sans', sans-serif;
     --bg: var(--cds-background);
     --workspace-background: var(--cds-background);
@@ -271,7 +252,7 @@ $activity-bar-width: 3rem;
       background-color: var(--cds-background);
     }
     .workspace-breadcrumbs.cds--header { position: relative; inset: auto; inline-size: auto; block-size: auto; min-block-size: 3rem; border: 0; border-block-end: 1px solid var(--cds-border-subtle-01); }
-    .sidebar.cds--side-nav { position: relative; inset: auto; inline-size: auto; max-inline-size: none; transform: none; block-size: auto; background: var(--cds-layer-01); }
+    .sidebar.cds--side-nav { position: relative; inset: auto; inline-size: auto; max-inline-size: none; transform: none; block-size: auto; background: var(--code60-gray-10); }
     .sidebar-navigation-card { border: 0; margin-block-end: 1rem; overflow: visible; background-color: transparent; }
     .sidebar-navigation-card {
       --card-header-fill: transparent;
@@ -689,10 +670,8 @@ $activity-bar-width: 3rem;
         inset-block-start: calc(50% - 0.21875rem);
         inline-size: 0.4375rem;
         block-size: 0.4375rem;
-        background-color: var(--code60-pastel-red);
-        animation:
-          agent-working-diamond 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite,
-          agent-working-rainbow 6.3s linear infinite;
+        background-color: var(--code60-oxblood);
+        animation: agent-working-diamond 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
         will-change: transform;
         @media (prefers-reduced-motion: reduce) {
           animation: none;
@@ -732,10 +711,8 @@ $activity-bar-width: 3rem;
         inset-block-start: 0.15625rem;
         inline-size: 0.4375rem;
         block-size: 0.4375rem;
-        background-color: var(--code60-pastel-red);
-        animation:
-          agent-working-diamond 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite,
-          agent-working-rainbow 6.3s linear infinite;
+        background-color: var(--code60-oxblood);
+        animation: agent-working-diamond 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
         will-change: transform;
         @media (prefers-reduced-motion: reduce) {
           animation: none;
@@ -763,16 +740,11 @@ $activity-bar-width: 3rem;
         transform: perspective(140px) rotateX(180deg) rotateY(180deg) rotate(45deg);
       }
     }
-    @keyframes agent-working-rainbow {
-      0%, 100% { background-color: var(--code60-pastel-red); }
-      11.111% { background-color: var(--code60-pastel-orange); }
-      22.222% { background-color: var(--code60-pastel-yellow); }
-      33.333% { background-color: var(--code60-pastel-green); }
-      44.444% { background-color: var(--code60-pastel-blue); }
-      55.556% { background-color: var(--code60-pastel-purple); }
-      66.667% { background-color: var(--code60-pastel-pink); }
-      77.778% { background-color: var(--code60-pastel-brown); }
-      88.889% { background-color: var(--code60-pastel-gray); }
+    &[data-color-scheme='dark'] {
+      .carbon-chat-history-shell [data-working]::part(name)::after,
+      .agent-working-slot[data-working]::before {
+        background-color: var(--code60-white);
+      }
     }
     &[data-color-scheme='dark'] .carbon-chat-history-shell {
       [data-agent='codex'], [data-agent='copilot'], [data-agent='opencode'], [data-agent='terminal'] {
@@ -864,6 +836,7 @@ $activity-bar-width: 3rem;
   .carbon-app[data-color-scheme='dark'] {
     @include theme.theme(themes.$g100);
     @include accent.theme(themes.$g100, $dark: true);
+    .sidebar.cds--side-nav { background: var(--cds-layer-01); }
   }
 
   // A pull request's state icon in GitHub's own colours (Primer's open, closed and done
@@ -948,19 +921,29 @@ $activity-bar-width: 3rem;
     background: var(--cds-background); color: var(--cds-text-primary);
   }
   // The full name is set as a single word, independent of the user's accent.
-  // Carbon Blue 100 on light, white on dark (Code60 Brand Guide, Edition 02).
+  // Edition 02 brand: oxblood on light, white on oxblood/dark, never black.
   .carbon-app .wordmark {
     font-family: 'IBM Plex Sans', sans-serif;
     font-weight: 600;
     letter-spacing: .00714em;
     text-transform: none;
     white-space: nowrap;
-    color: var(--code60-carbon-blue-100);
+    color: var(--code60-oxblood);
   }
   .carbon-app[data-color-scheme='dark'] .wordmark { color: var(--code60-white); }
   // Use the Carbon bot for the built-in agent wherever the product name is
-  // already displayed. The native title bar has no wordmark, so the cutout disc leads
-  // and holds on dark without a holding panel.
+  // already displayed. The native title bar has no wordmark, so the rounded-square cutout leads.
+  .carbon-app[data-color-scheme='dark'] {
+    .activity-bar-logo {
+      content: url('../agent-logos/code60-dark.svg');
+    }
+    &:not(:has(.wordmark)) {
+      .agent-logo-code60 { content: url('../agent-logos/code60-dark.svg'); }
+      .carbon-chat-history-shell [data-agent='code60']::part(name)::before {
+        background-image: url('../agent-logos/code60-dark.svg');
+      }
+    }
+  }
   .carbon-app:has(.wordmark) {
     .agent-logo-code60 { content: url('../icons/carbon/bot.svg'); }
     .carbon-chat-history-shell [data-agent='code60']::part(name)::before {
@@ -969,15 +952,6 @@ $activity-bar-width: 3rem;
     &[data-color-scheme='dark'] :is(.agent-logo-code60, [data-agent='code60']) {
       --icon-base-filter: invert(1);
     }
-  }
-  .carbon-app .splash-brand::before {
-    content: '';
-    position: fixed;
-    inset: 0 0 auto;
-    block-size: 4px;
-    background: var(--code60-pastel-strip);
-    pointer-events: none;
-    z-index: 3;
   }
   .carbon-app .splash-title { margin: 0; }
   .carbon-app .splash-brand { background: var(--cds-background); }
@@ -1387,13 +1361,23 @@ $activity-bar-width: 3rem;
     }
   }
   .carbon-app .product-header {
-    color:var(--cds-text-primary); background:var(--cds-background);
+    color: var(--code60-white);
+    background: var(--code60-oxblood);
+    border-block-end-color: var(--code60-oxblood-deep);
+    .wordmark,
+    .cds--header__name,
+    .cds--header__action {
+      color: var(--code60-white);
+      fill: var(--code60-white);
+    }
+    .cds--header__action:hover { background: rgba(255, 255, 255, 0.14); }
     .sidebar-history {position:static; translate:none; display:flex; justify-content:start; gap:0;}
-    .sidebar-history button, .product-utilities button {color:var(--cds-text-primary);background:transparent;}
-    :is(.sidebar-history, .product-utilities) button:disabled {opacity:.4;}
-    // Hover takes Carbon's ghost button fill, as the campaign card's tabs do; selected wins over it.
-    .product-utilities button:hover:not(:disabled):not([aria-current]) {background:var(--cds-background-hover);}
-    .product-utilities button[aria-current] {background:var(--cds-layer-selected-01);}
+    .sidebar-history button, .product-utilities button {color:var(--code60-white);background:transparent;}
+    :is(.sidebar-history, .product-utilities) button:disabled {opacity:.45;}
+    .sidebar-history button:hover:not(:disabled),
+    .product-utilities button:hover:not(:disabled):not([aria-current]) {background:rgba(255, 255, 255, 0.14);}
+    .product-utilities button[aria-current] {background:rgba(255, 255, 255, 0.22);}
+    :is([role="dialog"], [role="menu"], #header-alerts-panel) { color: var(--cds-text-primary); }
     .header-counts {
       display:flex;
       align-items:center;
@@ -1403,7 +1387,7 @@ $activity-bar-width: 3rem;
       scrollbar-width:none;
       app-region:no-drag;
       -webkit-app-region:no-drag;
-      color:var(--cds-text-secondary);
+      color:rgba(255, 255, 255, 0.85);
       font-size:.875rem;
       font-variant-numeric:tabular-nums;
       white-space:nowrap;

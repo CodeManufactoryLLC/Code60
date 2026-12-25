@@ -8,7 +8,6 @@ import {
   alignWorkingDiamonds,
   monitoredAgents,
   WORKING_ANIMATION,
-  WORKING_RAINBOW_ANIMATION,
   watchWorkingDiamonds,
 } from "./agent-activity.js";
 
@@ -67,7 +66,6 @@ describe("agent activity", () => {
       effect: { getTiming: () => ({ delay }) },
     });
     const late = makeAnimation(WORKING_ANIMATION, 12_345, 0);
-    const rainbow = makeAnimation(WORKING_RAINBOW_ANIMATION, 8_765, 0);
     const delayed = makeAnimation(WORKING_ANIMATION, 9_999, -400);
     const aligned = makeAnimation(WORKING_ANIMATION, 0, 0);
     const other = makeAnimation("other-animation", 5_000, 0);
@@ -77,12 +75,10 @@ describe("agent activity", () => {
       shadowRoot: { getAnimations: () => [shadowAnim] as unknown as Animation[] },
     };
     alignWorkingDiamonds({
-      getAnimations: () =>
-        [late, rainbow, delayed, aligned, other, plain] as unknown as Animation[],
+      getAnimations: () => [late, delayed, aligned, other, plain] as unknown as Animation[],
       querySelectorAll: () => [shadowHost] as unknown as NodeListOf<Element>,
     });
     expect(late.startTime).toBe(0);
-    expect(rainbow.startTime).toBe(0);
     expect(delayed.startTime).toBe(400);
     expect(aligned.startTime).toBe(0);
     expect(shadowAnim.startTime).toBe(0);
