@@ -225,10 +225,25 @@ describe("archived chats of a project that is not loaded", () => {
     await onDisk(project, owner, stranger);
     const chats = new ArchiveChats(ports().ports);
     expect(await chats.ofCampaign(project, campaign)).toEqual([owner.directoryId]);
-    await expect(chats.delete(project, stranger.directoryId, campaign)).rejects.toThrow(
+    const scope = { id: campaign, archived: () => true };
+    await expect(chats.delete(project, stranger.directoryId, scope)).rejects.toThrow(
       "Archive this chat",
     );
-    expect(await chats.delete(project, owner.directoryId, campaign)).toEqual([]);
+    expect(await chats.delete(project, owner.directoryId, scope)).toEqual([]);
+  });
+
+  it("keeps a campaign's chat once the campaign was restored, asking at the moment it goes", async () => {
+    const campaign = randomUUID();
+    const owner = saved({ archived: true, campaign: { id: campaign } });
+    const { root } = await onDisk(project, owner);
+    const { ports: p, workers } = ports();
+    const archived = vi.fn(() => false);
+    await expect(
+      new ArchiveChats(p).delete(project, owner.directoryId, { id: campaign, archived }),
+    ).rejects.toThrow("Its campaign was restored, so this chat stays.");
+    expect(archived).toHaveBeenCalled();
+    expect(await readdir(join(root, "chats"))).toEqual([`${owner.directoryId}.json`]);
+    expect(workers).not.toHaveBeenCalled();
   });
 
   it("leaves workers alone and says so when the project folder is missing", async () => {
