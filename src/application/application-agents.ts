@@ -413,7 +413,15 @@ export class ApplicationAgents {
       deletable();
       await this.scheduleHub?.endAll({ kind: "assistant", id });
       this.mailHooks?.closed?.(`assistant:${id}`);
-      deletable();
+      try {
+        deletable();
+      } catch (cause) {
+        // No order closes this gap: a restore that comes in now finds those already gone.
+        const reason = cause instanceof Error ? cause.message : String(cause);
+        throw new Error(
+          `${reason.replace(/\.?$/, ".")} Already ended for this assistant: its schedules and its mailbox.`,
+        );
+      }
       const notRemoved = await store.remove(id, campaign?.id);
       this.saved.delete(id);
       this.notify();
