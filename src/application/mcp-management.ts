@@ -38,11 +38,13 @@ export class McpManagement {
   private closed = false;
   private registrations: Promise<unknown> = Promise.resolve();
   private readonly projectPins = new Map<string, string>();
+  /** The folder of each project target the last listing offered; registered only when used. */
+  private readonly projectRoots = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
   constructor(
     private readonly stateRoot: string,
     private readonly userDirectory: string,
-    private readonly projects: () => Project[],
+    private readonly projects: () => Project[] | Promise<Project[]>,
   ) {}
   private storage() {
     if (this.closed) throw new McpStorageError("closed");
@@ -87,7 +89,7 @@ export class McpManagement {
         throw new McpStorageError("conflict");
     } else {
       if (
-        !this.projects().some(
+        !(await this.projects()).some(
           (project) =>
             project.projectId === address.projectId &&
             project.databaseEpoch === address.databaseEpoch,
@@ -110,7 +112,7 @@ export class McpManagement {
     if (!user.document || user.pendingRecovery.length) throw new McpStorageError("invalid");
     let project: McpRuntimeSnapshot["project"];
     if (root && (role === "project-chat" || role === "worker")) {
-      const owner = this.projects().find((project) => project.root === root);
+      const owner = (await this.projects()).find((project) => project.root === root);
       const pin =
         expectedProjectId ??
         (owner ? this.projectPins.get(`${owner.projectId}:${owner.databaseEpoch}`) : undefined);
@@ -133,7 +135,7 @@ export class McpManagement {
     if (!saved.document || saved.pendingRecovery.length) throw new McpStorageError("invalid");
     const owner =
       address.scope === "project"
-        ? this.projects().find(
+        ? (await this.projects()).find(
             (project) =>
               project.projectId === address.projectId &&
               project.databaseEpoch === address.databaseEpoch,
@@ -156,17 +158,19 @@ export class McpManagement {
     ];
     let unavailableProjects = 0;
     const seen = new Set<string>();
-    const projects = this.projects();
+    const projects = await this.projects();
     const key = (project: Project) => `${project.projectId}:${project.databaseEpoch}`;
     const live = new Set(projects.map(key));
     for (const pin of this.projectPins.keys()) if (!live.has(pin)) this.projectPins.delete(pin);
+    const roots = new Map<string, string>();
     for (const project of projects) {
       try {
-        const targetId = await store.registerProject(
-          project.root,
-          this.projectPins.get(key(project)),
-        );
+        // Listing binds nothing: a project's configuration is registered when it is used.
+        const targetId = await store.projectTargetId(project.root);
+        const pin = this.projectPins.get(key(project));
+        if (pin && pin !== targetId) throw new McpStorageError("conflict");
         this.projectPins.set(key(project), targetId);
+        if (!roots.has(targetId)) roots.set(targetId, project.root);
         if (seen.has(targetId)) continue;
         seen.add(targetId);
         targets.push({
@@ -182,6 +186,8 @@ export class McpManagement {
         unavailableProjects++;
       }
     }
+    this.projectRoots.clear();
+    for (const [targetId, root] of roots) this.projectRoots.set(targetId, root);
     return { targets, templates: structuredClone(MCP_CONNECTOR_TEMPLATES), unavailableProjects };
   }
   private async target(address: McpTargetAddress) {
@@ -195,6 +201,12 @@ export class McpManagement {
             t.address.databaseEpoch === address.databaseEpoch)),
     );
     if (!found) throw new McpStorageError("conflict");
+    if (address.scope === "project") {
+      const root = this.projectRoots.get(address.targetId);
+      if (!root) throw new McpStorageError("conflict");
+      // Refused if the folder is no longer the one listed under this target.
+      await (await this.storage()).registerProject(root, address.targetId);
+    }
     return found;
   }
   async read(address: McpTargetAddress): Promise<McpManagementRead> {
@@ -422,6 +434,7 @@ export class McpManagement {
         affectedProjects.push(target.label);
       } else if (userScopeAffected) {
         try {
+          await this.target(target.address);
           const local = await store.read(target.address.targetId);
           if (!local.document || !Object.hasOwn(local.document.servers, request.serverId))
             affectedProjects.push(target.label);
@@ -495,8 +508,15 @@ export class McpManagement {
           available: entry.targetIds.every((id) => targets.some((t) => t.address.targetId === id)),
         })),
       };
-    if (!pending.some((entry) => entry.transactionId === request.transactionId))
-      throw new McpStorageError("conflict");
+    const entry = pending.find((entry) => entry.transactionId === request.transactionId);
+    if (!entry) throw new McpStorageError("conflict");
+    // Every affected configuration must be a known project's (loaded or not) or User; each is
+    // registered before the review reads it.
+    for (const targetId of entry.targetIds) {
+      const target = targets.find((t) => t.address.targetId === targetId);
+      if (!target) throw new McpStorageError("conflict");
+      await this.target(target.address);
+    }
     const review = await store.previewRecovery(request.transactionId);
     const captured = review.targets.map(({ targetId, ...entry }) => {
       const target = targets.find((t) => t.address.targetId === targetId);

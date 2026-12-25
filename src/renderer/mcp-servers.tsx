@@ -140,7 +140,9 @@ export function McpServersPage({
       const target = list.targets.find((t) => inScope(t.address, scope));
       if (!target) {
         setRead(undefined);
-        setError("This project is no longer open. Select an available configuration.");
+        setError(
+          "This project was forgotten or its folder moved. Select an available configuration.",
+        );
         return;
       }
       const value = await api.mcpRead(target.address);
