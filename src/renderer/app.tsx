@@ -389,8 +389,6 @@ export function App({
     connection,
     page: document,
     runs: navigationRuns,
-    events: transcripts.events,
-    chatEvents: state?.chatEventsByRun,
     onSelect: selectPage,
     onSettingsSectionSelect: setSettingsSection,
   });

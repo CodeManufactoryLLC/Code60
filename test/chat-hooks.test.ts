@@ -22,6 +22,7 @@ import { usePendingPrompt } from "../src/renderer/pending-prompt.js";
 import { useShownView } from "../src/renderer/shown-view.js";
 import { applyUpdate } from "../src/renderer/snapshot-state.js";
 import { useStickToBottom } from "../src/renderer/stick-to-bottom.js";
+import type { UnreadStore } from "../src/renderer/unread.js";
 import { useWorkAreaTabs } from "../src/renderer/work-area-tabs.js";
 import { elements } from "./support/hook-harness.js";
 
@@ -316,38 +317,26 @@ describe("visual stability hooks", () => {
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:preview-1");
   });
 
-  it("skips scanning eventsByRun in ChatHistoryPanel when server reply summaries exist, and falls back when absent", () => {
-    const storage = new Map<string, string>();
-    vi.stubGlobal("sessionStorage", {
-      getItem: (key: string) => storage.get(key) ?? null,
-      setItem: (key: string, value: string) => storage.set(key, value),
-    });
+  it("marks the rows of chats the unread store holds, and no others", () => {
     const nav = { pending: false, error: "", open: vi.fn() } as unknown as NavigationActions;
-    const reply = (runId: string, turn: number): RunEvent =>
-      ({ runId, at: "2026-01-01", type: "turnEnd", turn, stopReason: "end_turn" }) as RunEvent;
-    const message = (runId: string): RunEvent =>
-      ({ runId, at: "2026-01-01", type: "message", text: "Hi" }) as RunEvent;
-
-    // A chat with a server `replies` summary should use it without scanning eventsByRun.
-    const summarized = {
-      kind: "project",
-      projectId: "p1",
-      run: { id: "c1", status: "idle", agent: "claude", pending: [] },
-      replies: { count: 2 },
-      workers: [],
-    } as unknown as OrchestrationChat;
-    const unsummarized = {
-      kind: "project",
-      projectId: "p1",
-      run: { id: "c2", status: "idle", agent: "claude", pending: [] },
-      workers: [],
-    } as unknown as OrchestrationChat;
-    const scannedEvents: RunEvent[] = [prompt(1), message("c2"), reply("c2", 1)];
-    const render = (chats: OrchestrationChat[], eventsByRun: Record<string, readonly RunEvent[]>) =>
+    const project = (id: string, extra: Partial<OrchestrationChat> = {}) =>
+      ({
+        kind: "project",
+        projectId: "p1",
+        run: { id, status: "idle", agent: "claude", pending: [] },
+        workers: [],
+        ...extra,
+      }) as unknown as OrchestrationChat;
+    const unread = new Set(["c1", "relay:r"]);
+    const store = {
+      subscribe: () => () => {},
+      version: () => 1,
+      unread: (key: string) => unread.has(key),
+    } as unknown as UnreadStore;
+    const render = (chats: OrchestrationChat[]) =>
       harness().render(() =>
         ChatHistoryPanel({
           chatOpen: true,
-          conversationVisible: true,
           chats,
           runs: [],
           loadedProjects: [
@@ -356,23 +345,28 @@ describe("visual stability hooks", () => {
           customAgents: [],
           selectedId: "other",
           database: "/db",
-          eventsByRun,
           navigation: nav,
           onOpenProject: vi.fn(),
           onConnectDatabase: vi.fn(),
+          unread: store,
         }),
       );
-
-    // With only summarized chats, even an entry in eventsByRun is skipped.
-    const tree1 = render([summarized], { c1: scannedEvents });
-    const sections1 = elements(tree1).find((node) => Array.isArray(node.props.sections))?.props
-      .sections as { items: { id: string; unread: number }[] }[];
-    expect(sections1.flatMap((s) => s.items).find((i) => i.id === "c1")?.unread).toBe(2);
-
-    // With an unsummarized chat, fallback scans its eventsByRun entry.
-    const tree2 = render([summarized, unsummarized], { c1: scannedEvents, c2: scannedEvents });
-    const sections2 = elements(tree2).find((node) => Array.isArray(node.props.sections))?.props
-      .sections as { items: { id: string; unread: number }[] }[];
-    expect(sections2.flatMap((s) => s.items).find((i) => i.id === "c2")?.unread).toBe(1);
+    const relay = {
+      kind: "relay",
+      conversationId: "r",
+      run: null,
+      workers: [],
+    } as unknown as OrchestrationChat;
+    const tree = render([relay, project("c1"), project("c2")]);
+    const sections = elements(tree).find((node) => Array.isArray(node.props.sections))?.props
+      .sections as { items: { id: string; label: string; unread: boolean }[] }[];
+    const items = sections.flatMap((section) => section.items);
+    expect(items.map((item) => [item.id, item.unread])).toEqual([
+      ["r", true],
+      ["c1", true],
+      ["c2", false],
+    ]);
+    // The dot replaces the old count in the label.
+    expect(items.map((item) => item.label).join()).not.toContain("unread");
   });
 });

@@ -337,17 +337,12 @@ export function MissionControlPage({
           <ChatHistoryPanel
             collapsible={{ open: historyOpen, onClose: () => setHistoryOpen(false) }}
             chatOpen={active && chatDrawerOpen}
-            conversationVisible={active && chatDrawerOpen && !chatContext.navigation.projectPending}
             chats={chatSnapshot?.chats ?? []}
             runs={chatContext.navigationRuns}
             loadedProjects={loadedProjects(chatSnapshot ?? {})}
             customAgents={chatSnapshot?.customAgents ?? []}
             selectedId={selectedHistoryId}
             database={chatDatabase}
-            eventsByRun={{
-              ...chatContext.transcripts.events,
-              ...chatContext.state?.chatEventsByRun,
-            }}
             busy={chatContext.busy}
             navigation={chatContext.navigation}
             onOpenProject={chatContext.openProjectFolder}

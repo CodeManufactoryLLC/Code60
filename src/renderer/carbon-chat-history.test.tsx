@@ -128,7 +128,7 @@ describe("chat history model", () => {
       chatOpen: true,
       database: "/db.sqlite",
       pending: false,
-      unreadById: { "relay-1": 2 },
+      unreadById: { "relay-1": true },
     });
 
     expect(sections.map((section) => section.title)).toEqual([
@@ -139,7 +139,7 @@ describe("chat history model", () => {
     ]);
 
     expect(sections[0]?.items.map((item) => [item.id, item.label, item.kind])).toEqual([
-      ["relay-1", "Relay (2 unread)", "relay"],
+      ["relay-1", "Relay", "relay"],
       ["relay-worker", "↳ Triage", "worker"],
     ]);
 

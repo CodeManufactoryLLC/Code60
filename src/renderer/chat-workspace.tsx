@@ -42,6 +42,7 @@ import type { ReviewPreview } from "./review-actions.js";
 import { projectChatIdentity } from "./session-panel.js";
 import { shownPage } from "./tabs.js";
 import { selectedTerminalSource, type TerminalSource } from "./terminal-source.js";
+import { UnreadTracker } from "./unread-tracker.js";
 import {
   chatIconUrls,
   chatMode,
@@ -60,6 +61,7 @@ import { WorkerChat } from "./worker-chat.js";
 const message = errorMessage;
 const noFileTabs = emptyFileTabs();
 const noDocuments: readonly never[] = [];
+const noChats: readonly never[] = [];
 type ChatWorkspaceProps = Pick<
   AppPagesProps,
   | "api"
@@ -392,24 +394,21 @@ export function ChatWorkspace({
     selectedId: selectedHistoryId,
     home,
   });
-  const chatEventsByRun = state?.chatEventsByRun;
-  const eventsByRun = useMemo(
-    () => ({ ...transcripts.events, ...chatEventsByRun }),
-    [transcripts.events, chatEventsByRun],
-  );
+  // The chat open now, as the unread dots count it: shown in the chat area, not under a document.
+  const openChatId =
+    chatShown && !documentView && !navigation.projectPending ? selectedHistoryId : undefined;
   return (
     <div className="chat-workspace-body">
+      <UnreadTracker chats={allChats ?? noChats} openId={openChatId} />
       {!inSidebar && (
         <ChatHistoryPanel
           chatOpen={tabs.active === "chat"}
-          conversationVisible={tabs.active === "chat" && !navigation.projectPending && !home}
           chats={snapshot?.chats ?? []}
           runs={navigationRuns}
           loadedProjects={loadedProjects(snapshot ?? {})}
           customAgents={snapshot?.customAgents ?? []}
           selectedId={home ? undefined : selectedHistoryId}
           database={database}
-          eventsByRun={eventsByRun}
           busy={busy}
           navigation={navigation}
           onOpenProject={openProjectFolder}

@@ -59,7 +59,6 @@ describe("the left sidebar", () => {
           loadedProjects: [],
           customAgents: [],
           database: "/db",
-          eventsByRun: {},
           busy: false,
           navigation: { pending: false, projectPending: false } as never,
           onOpenProject: () => {},
