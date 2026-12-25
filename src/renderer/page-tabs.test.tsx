@@ -152,9 +152,10 @@ describe("database connection navigation", () => {
     const page = Object.assign(new EventTarget(), { hidden: true });
     vi.stubGlobal("document", page);
     const sample = { workingAgents: 2, runningAgents: 4, diskUsedPercent: 71 };
+    const later = { ...sample, workingAgents: 3 };
     const readings: (HeaderMetrics | null)[] = [];
     const read = vi
-      .fn(async () => sample)
+      .fn(async () => later)
       .mockRejectedValueOnce(new Error("Disconnected"))
       .mockResolvedValueOnce(sample)
       .mockRejectedValueOnce(new Error("Disconnected"));
@@ -172,7 +173,7 @@ describe("database connection navigation", () => {
       expect(readings).toEqual([sample]);
       expect(read).toHaveBeenCalledTimes(3);
       await vi.advanceTimersToNextTimerAsync();
-      expect(readings).toEqual([sample, sample]);
+      expect(readings).toEqual([sample, later]);
       page.hidden = true;
       page.dispatchEvent(new Event("visibilitychange"));
       expect(vi.getTimerCount()).toBe(0);
@@ -180,7 +181,36 @@ describe("database connection navigation", () => {
       page.hidden = false;
       page.dispatchEvent(new Event("visibilitychange"));
       await vi.advanceTimersByTimeAsync(0);
-      expect(readings).toEqual([sample, sample]);
+      expect(readings).toEqual([sample, later]);
+    } finally {
+      stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports header readings only when what the header shows changes", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("document", Object.assign(new EventTarget(), { hidden: false }));
+    const sample = { workingAgents: 0, runningAgents: 1, diskUsedPercent: 71.1 };
+    const samples: (HeaderMetrics | null)[] = [
+      null,
+      null,
+      sample,
+      { ...sample },
+      // Still 71% in the header.
+      { ...sample, diskUsedPercent: 71.4 },
+      { ...sample, diskUsedPercent: 71.6 },
+      { ...sample, diskUsedPercent: 71.6, workingAgents: 1 },
+      null,
+    ];
+    const readings: (HeaderMetrics | null)[] = [];
+    const read = vi.fn(async () => samples[read.mock.calls.length - 1] ?? null);
+    const stop = pollHeaderMetrics(read, (value) => readings.push(value));
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      for (let index = 1; index < samples.length; index++) await vi.advanceTimersToNextTimerAsync();
+      expect(read).toHaveBeenCalledTimes(samples.length);
+      expect(readings).toEqual([null, samples[2], samples[5], samples[6], null]);
     } finally {
       stop();
       vi.useRealTimers();

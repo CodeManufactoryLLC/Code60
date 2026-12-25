@@ -25,12 +25,23 @@ import type { PageId, PageTabs, SettingsSectionId } from "./tabs.js";
 
 const HEADER_REFRESH_MS = 2_000;
 
+/** The disk reading as the header shows it: a whole percentage. */
+const diskShown = (metrics: HeaderMetrics | null) =>
+  metrics?.diskUsedPercent == null ? null : `${Math.round(metrics.diskUsedPercent)}%`;
+
+const sameReadings = (a: HeaderMetrics | null, b: HeaderMetrics | null) =>
+  a?.workingAgents === b?.workingAgents &&
+  a?.runningAgents === b?.runningAgents &&
+  diskShown(a) === diskShown(b);
+
+/** Reads the metrics while the page shows, and reports them when what the header shows changes. */
 export function pollHeaderMetrics(
   read: NonNullable<ApplicationClient["headerMetrics"]>,
   setMetrics: (metrics: HeaderMetrics | null) => void,
 ) {
   let live = true;
   let pending = false;
+  let shown: { value: HeaderMetrics | null } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const refresh = async () => {
     clearTimeout(timer);
@@ -43,7 +54,10 @@ export function pollHeaderMetrics(
     );
     pending = false;
     if (!live || document.hidden) return;
-    if (sample) setMetrics(sample.value);
+    if (sample && !(shown && sameReadings(shown.value, sample.value))) {
+      shown = sample;
+      setMetrics(sample.value);
+    }
     timer = setTimeout(refresh, HEADER_REFRESH_MS);
   };
   document.addEventListener("visibilitychange", refresh);
@@ -85,11 +99,7 @@ export function HeaderCounts({
       metrics && `${metrics.workingAgents}/${metrics.runningAgents}`,
     ],
     ["branch", "Number of worktrees", worktrees],
-    [
-      "database",
-      "Disk space used",
-      metrics?.diskUsedPercent == null ? null : `${Math.round(metrics.diskUsedPercent)}%`,
-    ],
+    ["database", "Disk space used", diskShown(metrics)],
     ["folder", "Number of projects", projects],
   ] as const;
   return (

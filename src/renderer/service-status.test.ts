@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_HEARTBEAT_POLICY,
   type HealthCheckItem,
@@ -7,11 +7,15 @@ import {
   type HeartbeatSnapshot,
 } from "../bridge/index.js";
 import {
+  DOT_REFRESH_MS,
   heartbeatDot,
   MEMORY_PROBE_EVERY,
   SERVICE_PROBE_MS,
+  type ServiceDot,
   type ServiceReadings,
   serviceDots,
+  unreachableDots,
+  watchServiceDots,
   watchServices,
 } from "./service-status.js";
 
@@ -83,10 +87,11 @@ describe("service dots", () => {
   });
 
   it("reads nothing as known while the backend is unreachable", () => {
-    const dots = serviceDots(
-      { health: health({ "scheduler-status": "healthy" }), heartbeat: heartbeat() },
-      NOW,
-      false,
+    const dots = unreachableDots(
+      serviceDots(
+        { health: health({ "scheduler-status": "healthy" }), heartbeat: heartbeat() },
+        NOW,
+      ),
     );
     expect(dots.every((dot) => dot.state === "unknown")).toBe(true);
     expect(dots[0]?.summary).toBe("Backend unreachable.");
@@ -243,5 +248,104 @@ describe("watchServices", () => {
       hidden: () => false,
     });
     expect(() => stop()).not.toThrow();
+  });
+});
+
+describe("watchServiceDots", () => {
+  const page = () => Object.assign(new EventTarget(), { hidden: false });
+  let document: ReturnType<typeof page>;
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
+    document = page();
+    vi.stubGlobal("document", document);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  /** A backend that, like the health service, publishes twice a probe before it answers. */
+  async function watching() {
+    let push: (snapshot: HealthSnapshot) => void = () => {};
+    let beat: (snapshot: HeartbeatSnapshot) => void = () => {};
+    let revision = 0;
+    let probes = 0;
+    let scheduler: HealthCheckItem["status"] = "healthy";
+    const snapshot = () =>
+      health({ "scheduler-status": scheduler, "memory-health": "healthy" }, ++revision);
+    const seen: ServiceDot[][] = [];
+    const stop = watchServiceDots(
+      {
+        healthCheck: async () => {
+          probes++;
+          push(snapshot());
+          const done = snapshot();
+          push(done);
+          return done;
+        },
+        onHealthChanged: (listener) => {
+          push = listener;
+          return () => {};
+        },
+        heartbeat: async () => heartbeat({ nextRunAt: at(10 * 60_000) }),
+        onHeartbeatChanged: (listener) => {
+          beat = listener;
+          return () => {};
+        },
+      },
+      (dots) => seen.push(dots),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    return {
+      seen,
+      stop,
+      probes: () => probes,
+      states: () => seen.at(-1)?.map((dot) => dot.state),
+      setScheduler: (status: HealthCheckItem["status"]) => {
+        scheduler = status;
+      },
+      beat: (patch: Partial<HeartbeatSnapshot>, at: number) => beat(heartbeat(patch, at)),
+    };
+  }
+
+  it("reports nothing for probes and ticks that repeat what the dots show", async () => {
+    const watch = await watching();
+    expect(watch.states()).toEqual(["up", "up", "up"]);
+    const [count, probes] = [watch.seen.length, watch.probes()];
+    await vi.advanceTimersByTimeAsync(3 * SERVICE_PROBE_MS);
+    expect(watch.probes()).toBe(probes + 3);
+    expect(watch.seen).toHaveLength(count);
+    watch.stop();
+  });
+
+  it("reports a service that stops, and one that comes back, once each", async () => {
+    const watch = await watching();
+    const count = watch.seen.length;
+    watch.setScheduler("error");
+    await vi.advanceTimersByTimeAsync(SERVICE_PROBE_MS);
+    expect(watch.states()).toEqual(["down", "up", "up"]);
+    expect(watch.seen).toHaveLength(count + 1);
+    watch.setScheduler("healthy");
+    await vi.advanceTimersByTimeAsync(SERVICE_PROBE_MS);
+    expect(watch.states()).toEqual(["up", "up", "up"]);
+    expect(watch.seen).toHaveLength(count + 2);
+    watch.stop();
+  });
+
+  it("turns a late heartbeat amber without news, and catches up when the page shows again", async () => {
+    const watch = await watching();
+    watch.beat({ nextRunAt: at(-2 * 60_000) }, 2);
+    expect(watch.states()?.[2]).toBe("up");
+    await vi.advanceTimersByTimeAsync(DOT_REFRESH_MS);
+    expect(watch.states()?.[2]).toBe("degraded");
+    document.hidden = true;
+    watch.beat({ nextRunAt: null }, 3);
+    await vi.advanceTimersByTimeAsync(DOT_REFRESH_MS);
+    expect(watch.states()?.[2]).toBe("degraded");
+    document.hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(watch.states()?.[2]).toBe("down");
+    watch.stop();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

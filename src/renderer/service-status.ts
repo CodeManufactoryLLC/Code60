@@ -5,7 +5,6 @@ import type {
   HealthSnapshot,
   HeartbeatSnapshot,
 } from "../bridge/index.js";
-import { useTicker } from "./ticker.js";
 
 /**
  * The navigation's service dots: one per background service that can stop while the backend
@@ -38,6 +37,8 @@ export const SERVICE_PROBE_MS = 60_000;
  * probed on every fifth tick to leave it asleep most of the time.
  */
 export const MEMORY_PROBE_EVERY = 5;
+/** How often the dots are worked out again without news, so a late heartbeat shows as late. */
+export const DOT_REFRESH_MS = 30_000;
 /** A heartbeat this late is overdue; one a whole interval late has stopped. */
 const HEARTBEAT_GRACE_MS = 2 * 60_000;
 
@@ -94,19 +95,22 @@ export function heartbeatDot(snapshot: HeartbeatSnapshot | null, now: number): S
   );
 }
 
-/** The dots in header order. Without a backend connection nothing here can be read. */
-export function serviceDots(
-  readings: ServiceReadings,
-  now: number,
-  connected = true,
-): ServiceDot[] {
-  const dots = [
+/** The dots in header order. */
+export function serviceDots(readings: ServiceReadings, now: number): ServiceDot[] {
+  return [
     ...CHECKS.map((entry) => checkDot(entry.id, entry.label, readings.health, entry.check)),
     heartbeatDot(readings.heartbeat, now),
   ];
-  if (connected) return dots;
-  return dots.map((dot) => ({ ...dot, state: "unknown", summary: "Backend unreachable." }));
 }
+
+/** Without a backend connection nothing the dots show can be read. */
+export const unreachableDots = (dots: readonly ServiceDot[]): ServiceDot[] =>
+  dots.map((dot) => ({ ...dot, state: "unknown", summary: "Backend unreachable." }));
+
+/** True when two sets of dots, always in the same order, look and read the same. */
+const sameDots = (a: readonly ServiceDot[], b: readonly ServiceDot[]) =>
+  a.length === b.length &&
+  a.every((dot, index) => dot.state === b[index]?.state && dot.summary === b[index]?.summary);
 
 export interface ServiceWatchPorts {
   setInterval(run: () => void, ms: number): unknown;
@@ -166,21 +170,52 @@ export function watchServices(
   };
 }
 
-/** The header's service dots, or none while disabled (the start screen). */
+/**
+ * Reports the dots only when one of them changes. A probe publishes several snapshots a minute
+ * that repeat what the dots show, and each report renders the whole app again.
+ */
+export function watchServiceDots(
+  api: ServiceApi,
+  onChange: (dots: ServiceDot[]) => void,
+  now: () => number = Date.now,
+): () => void {
+  let readings: ServiceReadings = { health: null, heartbeat: null };
+  let shown: ServiceDot[] | undefined;
+  const refresh = () => {
+    if (document.hidden) return;
+    const next = serviceDots(readings, now());
+    if (shown && sameDots(shown, next)) return;
+    shown = next;
+    onChange(next);
+  };
+  const stop = watchServices(api, (next) => {
+    readings = next;
+    refresh();
+  });
+  const timer = setInterval(refresh, DOT_REFRESH_MS);
+  document.addEventListener("visibilitychange", refresh);
+  return () => {
+    stop();
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", refresh);
+  };
+}
+
+/** The sidebar's service dots, or none while disabled (the start screen). */
 export function useServiceDots(
   api: ServiceApi,
   enabled: boolean,
   connected: boolean | undefined,
 ): ServiceDot[] {
-  const [readings, setReadings] = useState<ServiceReadings>({ health: null, heartbeat: null });
-  const watching = enabled && connected !== false;
+  const [dots, setDots] = useState(() => serviceDots({ health: null, heartbeat: null }, 0));
+  const reachable = connected !== false;
+  const watching = enabled && reachable;
   useEffect(() => {
     if (!watching) return;
-    return watchServices(api, setReadings);
+    return watchServiceDots(api, setDots);
   }, [api, watching]);
-  const now = useTicker(enabled, 30_000);
   return useMemo(
-    () => (enabled ? serviceDots(readings, now, connected !== false) : []),
-    [enabled, readings, now, connected],
+    () => (!enabled ? [] : reachable ? dots : unreachableDots(dots)),
+    [enabled, reachable, dots],
   );
 }
