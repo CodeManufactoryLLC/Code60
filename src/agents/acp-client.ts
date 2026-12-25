@@ -35,6 +35,7 @@ import {
 } from "../contracts/index.js";
 import { devTelemetry, telemetryPreview, userErrorMessage } from "../platform/index.js";
 import { ImageRedactor } from "./image-redaction.js";
+import { mapPlan } from "./plan.js";
 import { SessionStateTracker } from "./session-state.js";
 import type { AgentMcpServer } from "./types.js";
 import {
@@ -468,6 +469,8 @@ export function mapUpdate(
       compactions.set(update.compactionId, created);
       return compactionUpdate(update.compactionId, created);
     }
+    case "plan":
+      return mapPlan(update);
     case "agent_message_chunk":
     case "agent_thought_chunk": {
       if (update.content.type !== "text") return undefined;

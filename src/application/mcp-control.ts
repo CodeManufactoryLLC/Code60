@@ -222,6 +222,13 @@ export function workerTranscript(events: readonly RunEvent[]): WorkerEntry[] {
     if (event.type === "workflow") continue;
     // Code60's own record of a gateway call; the agent's report of the call is already listed.
     if (event.type === "code60Tool") continue;
+    if (event.type === "plan") {
+      // The agent's whole plan as it stood; each entry is untrusted agent text.
+      const lines = event.entries.map((entry) => `[${entry.status}] ${entry.content}`);
+      if (event.omitted) lines.push(`(${event.omitted} more)`);
+      raw.push({ at: event.at, type: "plan", text: lines.join("\n") });
+      continue;
+    }
     if (event.type === "permission") {
       const { runId: _runId, seq: _seq, options: _options, ...permission } = event;
       raw.push({ ...permission });

@@ -65,3 +65,31 @@ it("keeps worker transcript MCP attribution scalar and respects corrected calls"
   );
   expect(workerTranscript([{ ...tool, mcp: {} }])[0]).toMatchObject({ mcp: true });
 });
+
+it("lists a worker's plan as one text entry, with each status and the omitted count", () => {
+  expect(
+    workerTranscript([
+      {
+        runId: "r1",
+        at: "t",
+        seq: 1,
+        type: "plan",
+        entries: [
+          { content: "Read the issue", priority: "high", status: "completed" },
+          { content: "Write tests", priority: "medium", status: "in_progress" },
+        ],
+        omitted: 2,
+      },
+    ]),
+  ).toEqual([
+    {
+      index: 0,
+      at: "t",
+      type: "plan",
+      text: "[completed] Read the issue\n[in_progress] Write tests\n(2 more)",
+    },
+  ]);
+  expect(workerTranscript([{ runId: "r1", at: "t", type: "plan", entries: [] }])).toEqual([
+    { index: 0, at: "t", type: "plan", text: "" },
+  ]);
+});

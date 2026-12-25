@@ -90,12 +90,15 @@ describe("ACP client (in process)", () => {
     expect(raw.map((u) => u.update)).toEqual([
       "agent_message_chunk",
       "agent_thought_chunk",
-      "plan",
+      "available_commands_update",
       "tool_call",
       "tool_call_update",
       "tool_call",
     ]);
-    expect(JSON.parse(raw[2]?.payload ?? "")).toEqual({ sessionUpdate: "plan", entries: [] });
+    expect(JSON.parse(raw[2]?.payload ?? "")).toEqual({
+      sessionUpdate: "available_commands_update",
+      availableCommands: [],
+    });
     for (const update of raw) {
       expect(update.size).toBe(Buffer.byteLength(update.payload));
       expect(update.truncated).toBeUndefined();
@@ -131,6 +134,48 @@ describe("ACP client (in process)", () => {
         status: "completed",
       },
       { type: "toolCall", toolCallId: "t2", title: "Weird", kind: "other", status: "pending" },
+    ]);
+    session.close();
+  });
+
+  it("delivers each plan update over the real transport as a whole replacement", async () => {
+    const session = await openSession(createFakeAgent(), { cwd: "/tmp", agentName: "fake" });
+    const updates: AgentUpdate[] = [];
+    session.onUpdate((u) => updates.push(u));
+    await session.prompt(
+      steps(
+        { message: "Planning. " },
+        {
+          plan: [
+            { content: "Read the issue", priority: "high", status: "in_progress" },
+            { content: "Write tests", priority: "medium", status: "pending" },
+          ],
+        },
+        { message: "Still one reply." },
+        { plan: [{ content: "Read the issue", priority: "high", status: "completed" }] },
+        { plan: [] },
+      ),
+    );
+    expect(updates.filter((u) => u.type === "acp").map((u) => u.update)).toEqual([
+      "agent_message_chunk",
+      "plan",
+      "agent_message_chunk",
+      "plan",
+      "plan",
+    ]);
+    expect(updates.filter((u) => u.type === "plan")).toEqual([
+      {
+        type: "plan",
+        entries: [
+          { content: "Read the issue", priority: "high", status: "in_progress" },
+          { content: "Write tests", priority: "medium", status: "pending" },
+        ],
+      },
+      {
+        type: "plan",
+        entries: [{ content: "Read the issue", priority: "high", status: "completed" }],
+      },
+      { type: "plan", entries: [] },
     ]);
     session.close();
   });

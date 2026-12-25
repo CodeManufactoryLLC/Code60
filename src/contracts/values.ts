@@ -63,6 +63,19 @@ export const compactionStatusSchema = z.enum(["in_progress", "completed", "faile
 export type CompactionStatus = z.infer<typeof compactionStatusSchema>;
 /** Upper bounds, in characters, on agent-written notice and compaction text kept with a run. */
 export const AGENT_NOTICE_LIMITS = { title: 512, description: 4096, summary: 16_384 } as const;
+/** Where one entry of an agent's plan stands; an unknown status from the agent is `pending`. */
+export const planEntryStatusSchema = z.enum(["pending", "in_progress", "completed"]);
+/** How much one plan entry matters to the agent; an unknown priority is `medium`. */
+export const planEntryPrioritySchema = z.enum(["high", "medium", "low"]);
+/** Upper bounds on an agent's plan kept with a run: entries per plan, characters per entry. */
+export const AGENT_PLAN_LIMITS = { entries: 100, content: AGENT_NOTICE_LIMITS.title } as const;
+/** One entry of an agent's plan. The content is untrusted agent text, shown only as text. */
+export const agentPlanEntrySchema = z.object({
+  content: z.string().min(1).max(AGENT_PLAN_LIMITS.content),
+  priority: planEntryPrioritySchema,
+  status: planEntryStatusSchema,
+});
+export type AgentPlanEntry = z.infer<typeof agentPlanEntrySchema>;
 export const runIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 export const runStatusSchema = z.enum([
   "queued",

@@ -771,7 +771,10 @@ export function createFakeAgent(options = {}) {
           const { id, ...rest } = step.toolUpdate;
           await update({ sessionUpdate: "tool_call_update", toolCallId: id, ...rest });
         } else if (step.unknownUpdate) {
-          await update({ sessionUpdate: "plan", entries: [] });
+          // An update Code60 keeps only raw.
+          await update({ sessionUpdate: "available_commands_update", availableCommands: [] });
+        } else if (step.plan !== undefined) {
+          await update({ sessionUpdate: "plan", entries: step.plan });
         } else if (step.permission !== undefined) {
           const { id, title, kind, options: kinds, rawInput } = step.permission;
           const offered = kinds ?? ["allow_once", "allow_always", "reject_once", "reject_always"];
