@@ -4,6 +4,7 @@ import { darwinHost } from "./host-darwin.js";
 import { linuxHost } from "./host-linux.js";
 import { win32Host } from "./host-win32.js";
 import type { NoFollowOptions } from "./open-no-follow.js";
+import type { OpenWithHost } from "./open-with.js";
 
 /** Operating systems Code60 runs on, each with its own adapter. */
 export type HostOs = "darwin" | "linux" | "win32";
@@ -83,6 +84,16 @@ export interface HostPlatform {
   toolDirectories(home: string): readonly string[];
   /** The command that opens a URL in the user's default browser. */
   openCommand(url: string): ExecutableCommand;
+  /**
+   * Opens the file or folder at `path` in the program this system opens it with by default.
+   * Throws when the system could not start it.
+   */
+  openPath(path: string): Promise<void>;
+  /**
+   * Open with: the programs this system records as able to open an item, and opening it in one.
+   * Null where Code60 does not offer it (Linux, whose desktops keep no one such record).
+   */
+  readonly openWith: OpenWithHost | null;
   /**
    * The file that makes `command` start when the user logs in, or null when this operating system
    * registers login items through its own API instead of a file.

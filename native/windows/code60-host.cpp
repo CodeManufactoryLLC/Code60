@@ -27,6 +27,14 @@
 //                             Runs <shell> on a pseudo-console (ConPTY) in a kill-on-close Job
 //                             Object, with the POSIX PTY helper's protocol: stdin in, rendered
 //                             output on stdout, control lines on file descriptor 3.
+//   open-with-apps <path>     Prints {"apps":[{"id":"<program>","name":"<name>"}],
+//                             "defaultApp":"<program>"|null}: the programs the shell's association
+//                             handlers recommend for a file's type, or File Explorer for a folder.
+//   open-with <path> <program>
+//                             Opens <path> through the registered handler named <program>.
+//   open-with-other <path>    Shows the system's Open With dialog for a file, which opens it in the
+//                             program the person picks. Prints "opened" or "cancelled".
+//   open-default <path>       Opens <path> with the shell's default verb.
 //
 // "current" owner means the user, or the default owner this process's token gives new objects
 // (the administrators group on an elevated token), much as root owns what it creates on POSIX.
@@ -39,12 +47,22 @@
 #include <sddl.h>
 #include <io.h>
 #include <tlhelp32.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <shlwapi.h>
+#include <shobjidl.h>
 #include <algorithm>
 #include <cstdio>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
+
+#pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "shlwapi.lib")
+#pragma comment(lib, "uuid.lib")
 
 namespace {
 
@@ -799,6 +817,205 @@ int pty(int argc, wchar_t** argv) {
   ExitProcess(0);
 }
 
+// Open and Open with. The shell's association handlers are the system's record of which
+// installed programs open a file type; a folder opens in File Explorer.
+
+struct Com {
+  Com() {
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)))
+      throw std::runtime_error("Cannot start COM");
+  }
+  ~Com() { CoUninitialize(); }
+  Com(const Com&) = delete;
+  Com& operator=(const Com&) = delete;
+};
+
+template <typename T>
+struct Ref {
+  T* value = nullptr;
+  Ref() = default;
+  ~Ref() {
+    if (value) value->Release();
+  }
+  Ref(const Ref&) = delete;
+  Ref& operator=(const Ref&) = delete;
+  T** put() { return &value; }
+  T* operator->() const { return value; }
+};
+
+struct TaskText {
+  wchar_t* value = nullptr;
+  TaskText() = default;
+  ~TaskText() { CoTaskMemFree(value); }
+  TaskText(const TaskText&) = delete;
+  TaskText& operator=(const TaskText&) = delete;
+};
+
+void checked(HRESULT result, const char* operation) {
+  if (FAILED(result)) fail(operation, static_cast<DWORD>(result));
+}
+
+std::string utf8(const std::wstring& text) {
+  if (text.empty()) return {};
+  const int length = static_cast<int>(text.size());
+  const int size = WideCharToMultiByte(CP_UTF8, 0, text.data(), length, nullptr, 0, nullptr, nullptr);
+  if (size <= 0) fail("Cannot convert text");
+  std::string result(static_cast<size_t>(size), '\0');
+  if (WideCharToMultiByte(CP_UTF8, 0, text.data(), length, result.data(), size, nullptr, nullptr) !=
+      size)
+    fail("Cannot convert text");
+  return result;
+}
+
+std::string jsonString(const std::wstring& text) {
+  std::string result = "\"";
+  for (const char character : utf8(text)) {
+    const auto byte = static_cast<unsigned char>(character);
+    if (character == '"' || character == '\\') {
+      result += '\\';
+      result += character;
+    } else if (byte < 0x20) {
+      char escaped[8];
+      std::snprintf(escaped, sizeof(escaped), "\\u%04x", static_cast<unsigned>(byte));
+      result += escaped;
+    } else {
+      result += character;
+    }
+  }
+  return result + "\"";
+}
+
+bool sameText(const std::wstring& a, const std::wstring& b) {
+  return CompareStringOrdinal(a.c_str(), static_cast<int>(a.size()), b.c_str(),
+                              static_cast<int>(b.size()), TRUE) == CSTR_EQUAL;
+}
+
+// Whether the item is a folder; a missing item fails with its Windows error (2 or 3).
+bool isFolder(const std::wstring& path) {
+  const DWORD attributes = GetFileAttributesW(extended(path).c_str());
+  if (attributes == INVALID_FILE_ATTRIBUTES) fail("Cannot find the item");
+  return (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+}
+
+std::wstring explorerPath() {
+  wchar_t directory[MAX_PATH];
+  const UINT length = GetWindowsDirectoryW(directory, MAX_PATH);
+  if (!length || length >= MAX_PATH) fail("Cannot find File Explorer");
+  return std::wstring(directory, length) + L"\\explorer.exe";
+}
+
+struct Handler {
+  std::wstring id;
+  std::wstring name;
+};
+
+// The handlers registered for a file's type: recommended ones to list, or all to open with.
+std::vector<Handler> handlers(const std::wstring& path, ASSOC_FILTER filter,
+                              std::vector<std::unique_ptr<Ref<IAssocHandler>>>* keep) {
+  std::vector<Handler> found;
+  const wchar_t* extension = PathFindExtensionW(path.c_str());
+  if (!extension || !*extension) return found;
+  Ref<IEnumAssocHandlers> list;
+  if (FAILED(SHAssocEnumHandlers(extension, filter, list.put())) || !list.value) return found;
+  for (size_t count = 0; count < 256; ++count) {
+    IAssocHandler* raw = nullptr;
+    ULONG fetched = 0;
+    if (list->Next(1, &raw, &fetched) != S_OK || fetched != 1 || !raw) break;
+    auto handler = std::make_unique<Ref<IAssocHandler>>();
+    handler->value = raw;
+    TaskText id, name;
+    if (FAILED((*handler)->GetName(&id.value)) || !id.value ||
+        FAILED((*handler)->GetUIName(&name.value)) || !name.value)
+      continue;
+    found.push_back({id.value, name.value});
+    if (keep) keep->push_back(std::move(handler));
+  }
+  return found;
+}
+
+// Prints {"apps":[{"id":"...","name":"..."}],"defaultApp":"..."|null} for one item.
+void openWithApps(const std::wstring& input) {
+  const std::wstring path = localPath(input);
+  std::vector<Handler> apps;
+  std::wstring fallback;
+  if (isFolder(path)) {
+    fallback = explorerPath();
+    apps.push_back({fallback, L"File Explorer"});
+  } else {
+    apps = handlers(path, ASSOC_FILTER_RECOMMENDED, nullptr);
+    const wchar_t* extension = PathFindExtensionW(path.c_str());
+    wchar_t executable[MAX_PATH];
+    DWORD size = MAX_PATH;
+    if (extension && *extension &&
+        SUCCEEDED(AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN | ASSOCF_NOTRUNCATE,
+                                    ASSOCSTR_EXECUTABLE, extension, nullptr, executable, &size))) {
+      for (const Handler& app : apps)
+        if (sameText(app.id, executable)) fallback = app.id;
+    }
+  }
+  std::string output = "{\"apps\":[";
+  for (size_t i = 0; i < apps.size() && i < 64; ++i) {
+    if (i) output += ',';
+    output += "{\"id\":" + jsonString(apps[i].id) + ",\"name\":" + jsonString(apps[i].name) + "}";
+  }
+  output += "],\"defaultApp\":" + (fallback.empty() ? std::string("null") : jsonString(fallback));
+  write(GetStdHandle(STD_OUTPUT_HANDLE), output + "}\n");
+}
+
+// Opens the item with the shell's default verb, as a double-click in File Explorer does.
+void openDefault(const std::wstring& input) {
+  const std::wstring path = localPath(input);
+  isFolder(path);
+  SHELLEXECUTEINFOW info{};
+  info.cbSize = sizeof(info);
+  info.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+  info.lpFile = path.c_str();
+  info.nShow = SW_SHOWNORMAL;
+  if (!ShellExecuteExW(&info)) fail("The default app could not open the item");
+}
+
+// Opens the item through the registered handler whose name is <app>.
+void openWith(const std::wstring& input, const std::wstring& app) {
+  const std::wstring path = localPath(input);
+  if (isFolder(path)) {
+    if (!sameText(app, explorerPath()))
+      throw std::runtime_error("This app is not registered to open folders");
+    openDefault(path);
+    return;
+  }
+  std::vector<std::unique_ptr<Ref<IAssocHandler>>> kept;
+  const std::vector<Handler> found = handlers(path, ASSOC_FILTER_NONE, &kept);
+  for (size_t i = 0; i < found.size() && i < kept.size(); ++i) {
+    if (!sameText(found[i].id, app)) continue;
+    Ref<IShellItem> item;
+    checked(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(item.put())),
+            "Cannot find the item");
+    Ref<IDataObject> data;
+    checked(item->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(data.put())),
+            "Cannot prepare the item");
+    checked((*kept[i])->Invoke(data.value), "The app could not open the item");
+    return;
+  }
+  throw std::runtime_error("This app is not registered to open the item");
+}
+
+// Shows the system's Open With dialog, which opens the item in the program the person picks.
+// Prints "opened" or "cancelled". It never changes which program opens the type by default.
+void openWithOther(const std::wstring& input) {
+  const std::wstring path = localPath(input);
+  if (isFolder(path)) throw std::runtime_error("Other apps are offered for files only");
+  OPENASINFO info{};
+  info.pcszFile = path.c_str();
+  info.oaifInFlags = OAIF_EXEC | OAIF_HIDE_REGISTRATION;
+  const HRESULT result = SHOpenWithDialog(nullptr, &info);
+  if (result == HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
+    write(GetStdHandle(STD_OUTPUT_HANDLE), "\"cancelled\"\n");
+    return;
+  }
+  checked(result, "The chosen app could not open the item");
+  write(GetStdHandle(STD_OUTPUT_HANDLE), "\"opened\"\n");
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -811,6 +1028,18 @@ int wmain(int argc, wchar_t** argv) {
       inspect(argv[2]);
     } else if (operation == L"identity" && argc == 3) {
       identity(argv[2]);
+    } else if (operation == L"open-with-apps" && argc == 3) {
+      const Com com;
+      openWithApps(argv[2]);
+    } else if (operation == L"open-with" && argc == 4) {
+      const Com com;
+      openWith(argv[2], argv[3]);
+    } else if (operation == L"open-with-other" && argc == 3) {
+      const Com com;
+      openWithOther(argv[2]);
+    } else if (operation == L"open-default" && argc == 3) {
+      const Com com;
+      openDefault(argv[2]);
     } else if (operation == L"stop-tree" && argc == 3) {
       stopTree(argv[2]);
     } else if ((operation == L"mkdir-private" || operation == L"mkdir-private-new") && argc == 3) {

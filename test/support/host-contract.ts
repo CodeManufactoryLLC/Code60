@@ -161,6 +161,12 @@ export function describeHostContract(name: string, create: () => HostContractHar
       expect(command.file).not.toContain(url);
     });
 
+    it("offers Open with on macOS and Windows only, and Open everywhere", () => {
+      const { host } = use();
+      expect(typeof host.openPath).toBe("function");
+      expect(host.openWith === null).toBe(host.os === "linux");
+    });
+
     it("runs a saved command line through its script shell as one argument", async () => {
       const { host, run } = use();
       const line = "npm run check && echo done";

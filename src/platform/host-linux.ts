@@ -3,6 +3,7 @@ import { posix } from "node:path";
 import { xdgHome } from "./code60-paths.js";
 import type { HostPlatform } from "./host.js";
 import { posixHost } from "./host-posix.js";
+import { linuxOpenPath } from "./open-with.js";
 
 /**
  * One argument of a desktop entry `Exec` line (XDG Desktop Entry Specification): quoted, with the
@@ -41,6 +42,8 @@ export function linuxHost(arch: string): HostPlatform {
       terminalShellArgs: () => [],
       toolDirectories: () => ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"],
       openCommand: (url) => ({ file: "xdg-open", args: [url] }),
+      openPath: linuxOpenPath(),
+      openWith: null,
       autostartEntry: (env, command) => ({
         // Linux paths, whichever system this adapter is described on.
         path: posix.join(xdgHome(env, "XDG_CONFIG_HOME", posix), "autostart", "code60.desktop"),
