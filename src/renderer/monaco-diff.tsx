@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button as AppButton } from "./carbon/button.js";
 import { fileLanguage, monaco, useMonacoTheme } from "./monaco-runtime.js";
 import { monospaceFont } from "./typography.js";
 
 const views = new Map<string, monaco.editor.IDiffEditorViewState>();
+const diffHeight = (content: number) => Math.max(160, Math.min(480, content + 20));
 export default function MonacoDiff({
   original,
   modified,
@@ -34,7 +35,8 @@ export default function MonacoDiff({
     start: number;
     end: number;
   }>();
-  useEffect(() => {
+  // Layout effects build, fill and size the editor before the browser paints it.
+  useLayoutEffect(() => {
     if (!container.current) return;
     const instance = monaco.editor.createDiffEditor(container.current, {
       readOnly: true,
@@ -79,9 +81,7 @@ export default function MonacoDiff({
     instance.getModifiedEditor().updateOptions({ ariaLabel: modifiedLabel });
     const size = instance
       .getModifiedEditor()
-      .onDidContentSizeChange((event) =>
-        setHeight(Math.max(160, Math.min(480, event.contentHeight + 20))),
-      );
+      .onDidContentSizeChange((event) => setHeight(diffHeight(event.contentHeight)));
     return () => {
       size.dispose();
       for (const listener of selections) listener.dispose();
@@ -91,12 +91,13 @@ export default function MonacoDiff({
       editor.current = null;
     };
   }, [originalLabel, modifiedLabel]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const instance = editor.current;
     if (!instance) return;
     const before = monaco.editor.createModel(original, fileLanguage(path));
     const after = monaco.editor.createModel(modified, fileLanguage(path));
     instance.setModel({ original: before, modified: after });
+    setHeight(diffHeight(instance.getModifiedEditor().getContentHeight()));
     currentAddress.current = address;
     const view = views.get(address);
     if (view) instance.restoreViewState(view);
