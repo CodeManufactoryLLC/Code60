@@ -15,7 +15,7 @@ import { errorMessage } from "./error-message.js";
 export interface GithubView {
   /** Nothing yet, a failed status request, or the backend's answer. */
   connection: "loading" | "failed" | GithubConnectionState;
-  /** The open projects' repositories; null before the first listing or when it failed. */
+  /** The known projects' repositories; null before the first listing or when it failed. */
   repositories: GithubRepositories | null;
   /** The repository on show, as a lower-cased `owner/name` key; null when there is none. */
   selected: string | null;
@@ -26,7 +26,7 @@ export interface GithubView {
   pending: boolean;
   /** Why the last repository read failed. */
   error: string;
-  /** Why the open projects could not be listed. */
+  /** Why the projects could not be listed. */
   listError: string;
   /** Why the last connect or disconnect failed. */
   changeError: string;
@@ -43,7 +43,7 @@ export interface GithubWriteNotice {
   /** GitHub's own words for a refused change, redacted by the backend. */
   detail?: string;
 }
-/** How often the page reads the open project's repository again while it is showing. */
+/** How often the page reads the shown repository again while it is showing. */
 export const githubPollIntervalMs = 60_000;
 /** How often the page reads the connection while a sign-in waits for the user on GitHub. */
 export const githubSignInPollMs = 5_000;
@@ -131,7 +131,7 @@ export const githubListsStale = (
   githubRepositoryKey(shown) !== view.selected && (view.selected !== null || view.refreshing);
 
 /**
- * A repository's name for the switcher. The open projects are named only when that adds
+ * A repository's name for the switcher. Its projects are named only when that adds
  * something: several share the repository, or the folder is not called what the repository is.
  */
 export function githubRepositoryLabel(target: GithubRepositoryTarget): string {
@@ -214,7 +214,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
   let live = true;
   /** Bumped whenever a newer read supersedes the ones in flight; stale replies are dropped. */
   let sequence = 0;
-  /** The repository picked on the page. It lasts while one of its projects stays open. */
+  /** The repository picked on the page. It lasts while one of its projects stays known. */
   let chosen: string | null = null;
   let loaded = false;
   const set = (next: Partial<GithubView>) => {
@@ -223,7 +223,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
   };
   const message = errorMessage;
 
-  /** The identity the backend reads one repository by: an open project, never a path or name. */
+  /** The identity the backend reads one repository by: a known project, never a path or name. */
   const identity = (
     list: GithubRepositories,
     target: GithubRepositoryTarget,
@@ -250,7 +250,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
     }
   };
 
-  /** List the open projects' repositories (local, no GitHub request) and settle the selection. */
+  /** List the known projects' repositories (local, no GitHub request) and settle the selection. */
   const list = async (token: number): Promise<GithubRepositories | null | undefined> => {
     // An older backend has no listing: read the selected project, as the page always did.
     if (!api.githubRepositories) return null;
@@ -259,7 +259,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       if (token !== sequence) return undefined;
       const target = resolveGithubRepository(repositories, chosen);
       const selected = target ? githubRepositoryKey(target.repository) : null;
-      // A pick whose projects have all closed no longer holds.
+      // A pick whose projects have all been forgotten no longer holds.
       if (chosen !== selected) chosen = null;
       // A changed selection keeps the lists on show until the new repository's arrive.
       set({ repositories, selected, listError: "" });
@@ -271,7 +271,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
           selected: null,
           overview: null,
           refreshing: false,
-          listError: message(cause, "Could not read the open projects. Retry."),
+          listError: message(cause, "Could not read the projects. Retry."),
         });
       return undefined;
     }
@@ -286,7 +286,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
   ): Promise<void> => {
     if (!api.githubOverview) return set({ refreshing: false });
     const target = repositories ? resolveGithubRepository(repositories, chosen) : null;
-    // Projects are open but none has a GitHub repository: there is nothing to read.
+    // Projects are known but none has a GitHub repository: there is nothing to read.
     if (repositories && !target && repositories.otherProjects > 0)
       return set({ overview: null, refreshing: false, error: "" });
     const request = repositories && target ? identity(repositories, target) : undefined;
@@ -301,7 +301,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       if (token !== sequence) return;
       // A background read that fails leaves what is on show; the next one tries again.
       if (background) return;
-      // The project closed or the database changed since the listing: list again, once.
+      // The project was forgotten or the database changed since the listing: list again, once.
       if (retry && request) return again();
       return set({
         overview: null,
@@ -377,7 +377,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       if (await status(token)) await read(token);
     },
     /**
-     * Quietly read the open project's repository again, for a timer. It never shows progress,
+     * Quietly read the shown repository again, for a timer. It never shows progress,
      * keeps what is on screen when the read fails, and does nothing while another read or a
      * connection change is under way. Any action on the page supersedes it.
      */
@@ -396,7 +396,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
         if (token !== sequence) return;
         const target = resolveGithubRepository(repositories, chosen);
         const selected = target ? githubRepositoryKey(target.repository) : null;
-        // A project opened, closed or lost its remote: read the page again from the top.
+        // A project was added, forgotten or lost its remote: read the page again from the top.
         if (
           selected !== view.selected ||
           repositories.databaseEpoch !== view.repositories?.databaseEpoch
@@ -406,7 +406,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       }
       await overview(token, repositories, false, true);
     },
-    /** Show another open repository; the pick is kept while one of its projects stays open. */
+    /** Show another repository; the pick is kept while one of its projects stays known. */
     select: async (key: string) => {
       const repositories = view.repositories;
       if (!repositories || key === view.selected || view.pending) return;
@@ -462,7 +462,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       if (!request) {
         const notice: GithubWriteNotice = {
           kind: "error",
-          text: "Open the project in Code60 first",
+          text: "This repository no longer has a project in Code60. Refresh the page.",
         };
         set({ writeNotice: notice });
         return notice;

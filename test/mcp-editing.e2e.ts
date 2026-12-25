@@ -383,7 +383,9 @@ test("MCP JSON: invalid UTF-8 stays non-editable and a replaced project cannot r
     await rename(project, `${project}-old`);
     await mkdir(project);
     await jsonDialog.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(jsonDialog).toContainText("Reopen the project to continue.");
+    await expect(jsonDialog).toContainText(
+      "This project's folder was moved, replaced or forgotten. Choose a project again.",
+    );
     await expect(jsonDialog.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
     await expect(stat(file)).rejects.toThrow();
     expect(await readFile(join(`${project}-old`, ".code60/mcp.json"), "utf8")).toBe(

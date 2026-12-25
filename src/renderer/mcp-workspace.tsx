@@ -134,7 +134,9 @@ export function McpWorkspace({
         );
         if (!selected) {
           setOwnerLost(true);
-          setError("Reopen the project to continue.");
+          setError(
+            "This project's folder was moved, replaced or forgotten. Choose a project again.",
+          );
           return;
         }
         const value = await api.mcpReadText(selected.address);
@@ -370,7 +372,7 @@ export function McpWorkspace({
   const serversView = noProjectOpen ? (
     <section className="mcp-servers-page">
       <PageTitle page="mcp-servers" />
-      <p role="status">Open a project to configure project MCP servers.</p>
+      <p role="status">Add a project to configure project MCP servers.</p>
     </section>
   ) : activeScope === "project" ? null : (
     <>
@@ -726,7 +728,7 @@ export function McpWorkspace({
             Inherited definitions after reset: {reset.inheritedLabels.join(", ") || "None known"}.
             Enabled: {reset.remainingEnabled ?? "Unknown"}.
           </p>
-          <p>Open projects affected: {reset.affectedProjects.join(", ") || "None"}.</p>
+          <p>Projects affected: {reset.affectedProjects.join(", ") || "None"}.</p>
           {reset.blocked && <ErrorNotice message="Pending recovery blocks reset." />}
           {error && <ErrorNotice message={error} />}
         </Modal>

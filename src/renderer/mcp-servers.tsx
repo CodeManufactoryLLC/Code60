@@ -271,7 +271,9 @@ export function McpServersPage({
     <section className="mcp-servers-page">
       {error && !editor && !remove && !move && <ErrorNotice message={error} />}
       {targets?.unavailableProjects ? (
-        <p role="status">Some project configurations are unavailable.</p>
+        <p role="status">
+          Some projects' configurations could not be read. Check that their folders still exist.
+        </p>
       ) : null}
       {read && (!read.document || read.pendingRecovery.length > 0) && (
         <div>
@@ -635,8 +637,7 @@ export function McpServersPage({
               </p>
               {move.preview.reason && <p>{move.preview.reason}</p>}
               <p>
-                Potentially affected open projects:{" "}
-                {move.preview.affectedProjects.join(", ") || "None"}.
+                Potentially affected projects: {move.preview.affectedProjects.join(", ") || "None"}.
               </p>
               {move.preview.userScopeAffected && <p>Affects projects without overrides.</p>}
             </div>
