@@ -199,8 +199,16 @@ export function UsagePage({
   const [turnOffset, setTurnOffset] = useState(0);
   const [turnScope, setTurnScope] = useState<TurnScope | null>(null);
   // The scoped row as last seen in a report. The session list is capped, so a session can drop
-  // out of it while its turns still match: the totals then keep their last known values.
+  // out of it while its turns still match: the totals then keep their last known values. It lives
+  // exactly as long as the scope: set when a session is scoped, cleared with the scope. A filter
+  // change keeps it, as it keeps the scope; the next report that holds the row replaces it.
   const [scopeLastSeen, setScopeLastSeen] = useState<UsageHotspot | null>(null);
+  const scopeTo = (spot: UsageHotspot | null) => {
+    setTurnScope(
+      spot ? { key: spot.key, id: spot.sessionId, label: `Session ${spot.sessionId}` } : null,
+    );
+    setScopeLastSeen(spot);
+  };
   const [expandedTurns, setExpandedTurns] = useState<Record<string, boolean>>({});
   const [report, setReport] = useState<UsageReport | null>(null);
   const [turnPage, setTurnPage] = useState<UsageTurnPage | null>(null);
@@ -297,7 +305,7 @@ export function UsagePage({
       if (result.cleared) {
         onNotify?.(`Cleared ${formatNumber(result.deleted)} usage records`);
         setTurnOffset(0);
-        setTurnScope(null);
+        scopeTo(null);
         await loadData();
       }
     } catch (cause) {
@@ -308,12 +316,7 @@ export function UsagePage({
   };
 
   const inspectSession = (spot: UsageHotspot) => {
-    setTurnScope({
-      key: spot.key,
-      id: spot.sessionId,
-      label: `Session ${spot.sessionId}`,
-    });
-    setScopeLastSeen(spot);
+    scopeTo(spot);
     setTurnOffset(0);
     setTabIndex(3);
   };
@@ -801,7 +804,7 @@ export function UsagePage({
                     kind="ghost"
                     size="sm"
                     onClick={() => {
-                      setTurnScope(null);
+                      scopeTo(null);
                       setTurnOffset(0);
                     }}
                   >

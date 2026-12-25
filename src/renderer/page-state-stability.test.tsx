@@ -296,8 +296,12 @@ describe("Usage By Turn when a scoped session's usage changes", () => {
     const { render, reads, readsBefore } = await scopeSession([session(900)]);
     await vi.waitFor(() => expect(totalTokensShown(render())).toBe("900"));
     // Following the totals is not a new query: the newer report is read once.
-    await Promise.resolve(render());
-    render();
+    // Let any late read start and finish: each round renders (running effects) and then lets
+    // pending reads settle, so a refetch loop would add reads here.
+    for (let round = 0; round < 5; round += 1) {
+      render();
+      await new Promise((settle) => setImmediate(settle));
+    }
     expect(reads.mock.calls.length - readsBefore).toBe(1);
   });
 
