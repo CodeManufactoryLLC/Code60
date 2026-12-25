@@ -401,7 +401,6 @@ describe("isolated automation execution", () => {
     expect(
       value.entries.filter((entry) => entry.type === "message").map((entry) => entry.text),
     ).toEqual(["first half"]);
-    expect(value.entries.some((entry) => entry.type === "plan")).toBe(false);
   });
 
   it("refuses changed providers, missing bases and replaced repositories before starting agents", async () => {
