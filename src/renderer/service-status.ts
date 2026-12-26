@@ -207,7 +207,8 @@ export function useServiceDots(
   const watching = enabled && reachable;
   useEffect(() => {
     if (!watching) return;
-    return watchServiceDots(api, setDots);
+    // The first report after connecting often reads the same as the dots already shown.
+    return watchServiceDots(api, (next) => setDots((last) => keepSameDots(last, next)));
   }, [api, watching]);
   return useMemo(
     () => (!enabled ? [] : reachable ? dots : unreachableDots(dots)),
