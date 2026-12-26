@@ -732,7 +732,7 @@ export function ChatWorkspace({
                 changeReviews={changeReviews}
                 project={directory ?? ""}
                 targetLabel={
-                  project.explicitProjectFiles && snapshot?.chat.kind === "relay"
+                  project.explicitProjectFiles && snapshot?.chat.kind === "relay" && !assistantFiles
                     ? (directory ?? undefined)
                     : undefined
                 }

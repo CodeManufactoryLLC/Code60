@@ -677,6 +677,8 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
       await expect(explorer.getByText("Project: shop", { exact: true })).toBeVisible();
       await expect(tree.getByRole("treeitem", { name: "_blobs" })).toHaveCount(0);
       await expect(tree.getByRole("treeitem", { name: "runs" })).toHaveCount(0);
+      // As the Work Owner's: no note of a Relay target chosen by hand.
+      await expect(sidecar.getByRole("note", { name: "File target" })).toHaveCount(0);
     };
     const showWorkspace = async () => {
       await sidecar.getByRole("button", { name: "Open sidecar tab", exact: true }).click();
