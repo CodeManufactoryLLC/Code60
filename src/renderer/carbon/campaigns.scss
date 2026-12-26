@@ -323,7 +323,8 @@ $pulse: 1.6s;
     white-space: nowrap;
   }
 
-  // Too narrow for the words, the marker becomes a dot so the name keeps its room.
+  // Too narrow for the words, the marker becomes a small yellow square so the name keeps its
+  // room. (The round dot after a row's name is the unread mark, a different thing.)
   @container campaign (max-width: 15rem) {
     .campaign-attention {
       inline-size: 0.5rem;

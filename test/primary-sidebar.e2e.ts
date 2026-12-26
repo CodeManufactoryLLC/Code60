@@ -991,9 +991,15 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       );
     });
     expect(fits).toBe(true);
-    // There it is a dot, so the name keeps its room, and the header's tooltip says it in words.
-    const dot = waiting.locator(".campaign-attention");
-    expect(await dot.evaluate((node) => Math.round(node.getBoundingClientRect().width))).toBe(8);
+    // There it is a small square, so the name keeps its room, and the header's tooltip says it
+    // in words.
+    const square = waiting.locator(".campaign-attention");
+    expect(
+      await square.evaluate((node) => {
+        const { width, height } = node.getBoundingClientRect();
+        return [Math.round(width), Math.round(height), getComputedStyle(node).borderRadius];
+      }),
+    ).toEqual([8, 8, "0px"]);
     await expect(waiting.locator(".campaign-card-title")).toHaveAttribute("title", /\nNeeds you$/);
     await page.mouse.move(0, 0);
     for (const colorScheme of ["light", "dark"] as const) {
