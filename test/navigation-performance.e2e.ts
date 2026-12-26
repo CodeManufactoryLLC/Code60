@@ -423,10 +423,10 @@ test("browser: sidebar navigation stays within its performance baseline", async 
           .filter({ visible: true })
           .getByRole("tab", { name: previous.tab, exact: true });
         // Kept, the page's tab stays open beside the chat that Chats shows.
-        await pageTab.dblclick({ timeout: 10_000 });
+        await pageTab.dblclick();
         await page.locator("#activity-chats").click();
         await expect(history).toBeVisible();
-        await pageTab.click({ timeout: 10_000 });
+        await pageTab.click();
         await expect(page.locator(`#${previous.panel}`)).toBeVisible();
         await expect(history).toBeVisible();
       }
