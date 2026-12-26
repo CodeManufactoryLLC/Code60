@@ -33,6 +33,7 @@ import {
 import { hostPlatform } from "../platform/index.js";
 import type { AgentSetup } from "./agent-setup.js";
 import type { ApplicationAgents as RelayRuntime } from "./application-agents.js";
+import { assistantCardView } from "./assistant-changes.js";
 import { queueView } from "./chat-messages.js";
 import type { ChatSession } from "./conversation-coordinator.js";
 import type { DetailSubscriptions } from "./detail-subscriptions.js";
@@ -409,6 +410,9 @@ export class HostSnapshots {
       ...queueView(session, summary),
       ...(session.schedules?.list.length ? { schedules: session.schedules.list } : {}),
       ...optionCardView(session.workingState),
+      ...assistantCardView(
+        session.campaign ? this.ports.relay.changes.cards(`campaign:${session.campaign.id}`) : [],
+      ),
       activity: session.activity.snapshot(
         session.chat?.runs()[0] ?? null,
         session.chatError,

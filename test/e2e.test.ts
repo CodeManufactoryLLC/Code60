@@ -92,7 +92,9 @@ it("serves the Code60 MCP stdio protocol from a separate process", async () => {
       annotations: { readOnlyHint: boolean; destructiveHint: boolean };
     };
     const listed: Listed[] = responses.get(2).tools;
+    // The server's default role is a project chat's, which is not offered the assistant tools.
     expect(listed).toHaveLength(63);
+    expect(listed.map((tool) => tool.name)).not.toContain("code60_change_assistant");
     expect(listed.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "code60_github_pull_requests",

@@ -967,6 +967,7 @@ export class ApplicationHost {
     });
     this.chatTools = new HostChatTools({
       deps: this.deps,
+      assistants: () => this.relay,
       env: this.env,
       projects: this.projectHost,
       git: this.git,

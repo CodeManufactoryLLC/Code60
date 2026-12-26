@@ -16,6 +16,12 @@ import {
 import type { SessionResourceFactory } from "../core/index.js";
 import { code60Paths, diagnosticMessage } from "../platform/index.js";
 import { AssistantCampaign, type AssistantCampaignPorts } from "./assistant-campaign.js";
+import {
+  type AssistantCaller,
+  AssistantChanges,
+  type CallerDefaults,
+  callerKey,
+} from "./assistant-changes.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
 import type { ScheduleHub } from "./conversation-schedules.js";
 import { CustomAgentStore } from "./custom-agent-store.js";
@@ -81,6 +87,34 @@ export class ApplicationAgents {
   /** The conversation ids of campaign assistants that are not open, for their agent time. */
   private readonly saved = new Map<string, string>();
   private closing = false;
+  /** The assistant tools' cards, which wait for the person's Confirm. */
+  readonly changes = new AssistantChanges({
+    root: async () => {
+      await this.load();
+      if (!this.store) throw new Error("Custom assistants are unavailable");
+      return this.store.root;
+    },
+    summaries: () => this.summaries(),
+    get: async (id) => {
+      await this.load();
+      if (!this.store) throw new Error("Custom assistants are unavailable");
+      return this.store.get(id);
+    },
+    busy: (id) => this.busy(id),
+    providerOf: (id) => this.providerOf(id),
+    primaryProvider: () => this.provider,
+    providers: () => Object.keys(this.config?.agents ?? {}),
+    checkIn: (id) => this.checkIn(id),
+    campaigns: () => {
+      try {
+        return (this.campaigns?.campaigns().active() ?? []).map(({ id, title }) => ({ id, title }));
+      } catch {
+        return [];
+      }
+    },
+    apply: (request) => this.applyConfirmed(request),
+    changed: () => this.notify(),
+  });
   private providerTransition = false;
   private pendingSends = 0;
   private epoch = 0;
@@ -132,6 +166,30 @@ export class ApplicationAgents {
     );
     this.selected = this.relay;
     this.wireMail(this.relay, "relay");
+    this.relay.attachAssistantTools(this.assistantTools({ kind: "relay" }));
+  }
+
+  /** The assistant tools as one conversation calls them, with its cards and their answers. */
+  private assistantTools(caller: AssistantCaller) {
+    const key = callerKey(caller);
+    return {
+      call: (name: string, args: unknown, defaults: CallerDefaults) =>
+        name === "code60_list_assistants"
+          ? this.changes.list(caller, args)
+          : this.changes.change(caller, args, defaults),
+      cards: () => this.changes.cards(key),
+      answer: (cardId: string, confirmed: boolean) => this.changes.answer(key, cardId, confirmed),
+    };
+  }
+
+  /** A campaign Work Owner's call of an assistant tool; its campaign comes from its session. */
+  workOwnerAssistantTool(
+    campaignId: string,
+    name: string,
+    args: unknown,
+    defaults: CallerDefaults,
+  ) {
+    return this.assistantTools({ kind: "work-owner", campaignId }).call(name, args, defaults);
   }
 
   /** The schedules of every conversation, so the mailbox can withdraw a paused one's run. */
@@ -260,6 +318,13 @@ export class ApplicationAgents {
     if (this.incidents) runtime.attachIncidents(this.incidents);
     if (this.providerOrder) runtime.attachProviderOrder(this.providerOrder);
     if (this.projectTools) runtime.attachProjectTools(this.projectTools);
+    runtime.attachAssistantTools(
+      this.assistantTools({
+        kind: "assistant",
+        id: definition.id,
+        campaignId: definition.campaign,
+      }),
+    );
     this.wireMail(runtime, `assistant:${definition.id}`);
     return runtime;
   }
@@ -396,6 +461,11 @@ export class ApplicationAgents {
           }
         this.store = store;
         this.error = undefined;
+        // Cards that waited across a restart are shown again; a damaged file shows none.
+        void this.changes.load().then(
+          () => this.notify(),
+          () => undefined,
+        );
       })
       .catch((error) => {
         this.opening = undefined;

@@ -4,6 +4,7 @@ import {
   renderOptionsAnswer,
   renderOptionsSkipped,
 } from "../bridge/index.js";
+import { type AssistantChanges, answerInChat } from "./assistant-changes.js";
 import { CARD_CLOSED, type ChatStateLog } from "./chat-state-store.js";
 
 /** Cards whose answer is on its way, so a second click never sends it twice. */
@@ -39,6 +40,23 @@ export async function answerOptionCard<T>(
   } finally {
     answering.delete(card.id);
   }
+}
+
+/** The person's answer to either kind of card in a project chat: options, or an assistant change. */
+export function answerChatCard<T>(
+  request:
+    | { type: "answer-options"; cardId: string; answers?: readonly OptionAnswer[] | undefined }
+    | { type: "answer-assistant-change"; cardId: string; confirmed: boolean },
+  chat: {
+    session(): Parameters<typeof answerOptionCard>[1] extends { session(): infer S }
+      ? S & { campaign?: { id: string } | undefined }
+      : never;
+    changes: Pick<AssistantChanges, "answer">;
+    send(text: string): Promise<T>;
+  },
+): Promise<T> {
+  if (request.type === "answer-options") return answerOptionCard(request, chat);
+  return answerInChat(chat.changes, chat.session().campaign, request, chat.send);
 }
 
 /** The open cards as a chat's snapshot carries them: absent when there are none. */

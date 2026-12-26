@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isAssistantTool } from "./assistant-tools.js";
 import { isRelayOnlyTool } from "./comms-tools.js";
 import { DEBUG_LIMITS, DEBUG_STATE_FORMAT, parseDebugState } from "./debugger.js";
 import { INCIDENT_TOOLS, isIncidentTool, parseIncidentArgs } from "./incidents.js";
@@ -21,8 +22,11 @@ describe("incident tools", () => {
       expect(names("assistant")).toContain(tool);
       expect(names("project")).toContain(tool);
     }
-    // A Custom Assistant has exactly Relay's tools, except the list of campaigns.
-    expect(names("assistant")).toEqual(names("relay").filter((name) => !isRelayOnlyTool(name)));
+    // A Custom Assistant has exactly Relay's tools, except the list of campaigns and the tools
+    // that manage assistants.
+    expect(names("assistant")).toEqual(
+      names("relay").filter((name) => !isRelayOnlyTool(name) && !isAssistantTool(name)),
+    );
     expect(INCIDENT_TOOLS.every(isIncidentTool)).toBe(true);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "incident")).toHaveLength(
       INCIDENT_TOOLS.length,
