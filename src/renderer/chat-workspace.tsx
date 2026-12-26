@@ -43,6 +43,7 @@ import {
   type FileTabs,
   sidecarChoicesFor,
   updateFileTabs,
+  workspacePairAction,
 } from "./file-tabs.js";
 import { GitReadinessNotice, GitSetupDialog } from "./git-setup.js";
 import { selectedRecallSource } from "./memory-recall-source.js";
@@ -308,6 +309,11 @@ export function ChatWorkspace({
   // The window's tabs: open chats, then the shown chat's documents, which can fill the work area.
   const allChats = snapshot?.chats;
   const filesAvailable = projectFiles && !home;
+  // A campaign's Work Owner and assistants open the File Explorer and Workspace tabs together.
+  const sidecarAction =
+    filesAvailable && campaigns.workspace
+      ? (action: FileTabAction) => fileAction(workspacePairAction(action))
+      : fileAction;
   const workArea = mainTabs;
   // Only chats with a tab stay rendered, and only the shown one runs; the rest are paused.
   const openChats = useMemo(
@@ -370,7 +376,7 @@ export function ChatWorkspace({
     | undefined
   >(
     filesAvailable,
-    { files: currentFileTabs, act: fileAction, terminal: terminalSource },
+    { files: currentFileTabs, act: sidecarAction, terminal: terminalSource },
     relayPanel && {
       files: relayPanel.tabs,
       act: (action) => {
@@ -769,7 +775,7 @@ export function ChatWorkspace({
                 }
                 key={filePanel.identity}
                 tabs={currentFileTabs}
-                onAction={fileAction}
+                onAction={sidecarAction}
                 browser={fileBrowser}
                 opener={fileOpener}
                 workspace={

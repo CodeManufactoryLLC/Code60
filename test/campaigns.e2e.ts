@@ -679,13 +679,15 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
       await expect(tree.getByRole("treeitem", { name: "runs" })).toHaveCount(0);
       // As the Work Owner's: no note of a Relay target chosen by hand.
       await expect(sidecar.getByRole("note", { name: "File target" })).toHaveCount(0);
+      // The campaign's Workspace tab opens with it, beside it.
+      const tabs = filesRow(page).getByRole("tab");
+      await expect(tabs).toHaveText(["Explorer", "Workspace"]);
+      await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
     };
+    const workspaceTab = filesRow(page).getByRole("tab", { name: "Workspace", exact: true });
     const showWorkspace = async () => {
-      await sidecar.getByRole("button", { name: "Open sidecar tab", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Workspace", exact: true }).click();
-      await expect(
-        filesRow(page).getByRole("tab", { name: "Workspace", exact: true }),
-      ).toHaveAttribute("aria-selected", "true");
+      await workspaceTab.click();
+      await expect(workspaceTab).toHaveAttribute("aria-selected", "true");
       const tree = workspaceTree.getByRole("tree", { name: "Workspace files" });
       await expect(tree.getByRole("treeitem", { name: "campaign.md", exact: true })).toBeVisible();
       await expect(tree.getByRole("treeitem", { name: "inbox", exact: true })).toBeVisible();
@@ -738,6 +740,15 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
     await shot("assistant-file-explorer");
     tree = await showWorkspace();
     await shot("assistant-workspace");
+    // Closed, it stays closed; the + menu brings it back beside the Explorer.
+    await sidecar.getByRole("button", { name: "Close Workspace", exact: true }).click();
+    await expect(workspaceTab).toHaveCount(0);
+    await showExplorer(page);
+    await expect(workspaceTab).toHaveCount(0);
+    await sidecar.getByRole("button", { name: "Open sidecar tab", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Workspace", exact: true }).click();
+    await expect(filesRow(page).getByRole("tab")).toHaveText(["Explorer", "Workspace"]);
+    await expect(workspaceTab).toHaveAttribute("aria-selected", "true");
     await tree.getByRole("treeitem", { name: "inbox", exact: true }).click();
     await expect(tree.getByRole("treeitem", { name: "inbox", exact: true })).toHaveAttribute(
       "aria-selected",

@@ -77,10 +77,11 @@ export const emptyFileTabs = (): FileTabs => ({
 });
 
 export type FileTabAction =
-  /** Opens or focuses the single File Explorer tab. */
-  | { type: "browse" }
-  /** Opens or focuses the single Workspace tab. */
-  | { type: "workspace" }
+  /**
+   * Opens or focuses the single File Explorer or Workspace tab. With `pair`, a newly opened one
+   * brings the other beside it when it is not open: a campaign chat shows both together.
+   */
+  | { type: "browse" | "workspace"; pair?: true }
   /** Opens or focuses a campaign workspace file's tab. */
   | { type: "workspace-file"; path: string }
   /** Opens or focuses the single Changes or Memory Recall tab. */
@@ -227,11 +228,35 @@ export function updateFileTabs(state: FileTabs, action: FileTabAction): FileTabs
   }
   const tab = newTab(state.nextId, state.entries, action);
   if (!tab) return state;
+  if ((action.type === "browse" || action.type === "workspace") && action.pair)
+    return paired(state, tab);
   return {
     entries: [...state.entries, tab],
     active: tab.id,
     nextId: state.nextId + 1,
   };
+}
+
+/** A new Explorer or Workspace tab beside the other, which opens too if it is not open. */
+function paired(state: FileTabs, tab: FileTab): FileTabs {
+  const kind = tab.kind === "explorer" ? "workspace" : "explorer";
+  const partner = state.entries.find((entry) => entry.kind === kind);
+  const other: FileTab = partner ?? { id: state.nextId + 1, kind };
+  const pair = tab.kind === "explorer" ? [tab, other] : [other, tab];
+  const at = partner ? state.entries.indexOf(partner) : state.entries.length;
+  const rest = state.entries.filter((entry) => entry !== partner);
+  return {
+    entries: [...rest.slice(0, at), ...pair, ...rest.slice(at)],
+    active: tab.id,
+    nextId: state.nextId + (partner ? 1 : 2),
+  };
+}
+
+/** A Sidecar action of a campaign's Work Owner or assistant: Explorer and Workspace come as a pair. */
+export function workspacePairAction(action: FileTabAction): FileTabAction {
+  return action.type === "browse" || action.type === "workspace"
+    ? { ...action, pair: true }
+    : action;
 }
 
 export function activeSidecarTab(state: FileTabs): FileTab | undefined {
