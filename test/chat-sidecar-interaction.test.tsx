@@ -407,10 +407,20 @@ describe("Chat Sidecar Workspace tab", () => {
     expect(browser.files?.preview).toMatchObject({ path: "campaign.md", text: "# Plan" });
     expect(browser.directories.map(({ path }) => path)).toEqual(["", "notes"]);
 
-    // Another chat of the campaign keeps its own open folders; coming back finds them as left.
-    browser = harness.render(() => useWorkspaceFiles(workspace, true, null, "assistant"));
+    // Another chat of the campaign keeps its own open folders; coming back finds them as left
+    // while that chat's panel is kept.
+    const both = ["", "assistant"];
+    browser = harness.render(() => useWorkspaceFiles(workspace, true, null, "assistant", both));
     expect(browser.expanded).toEqual([]);
-    browser = harness.render(() => useWorkspaceFiles(workspace, true, "campaign.md"));
+    browser.setExpanded(["inbox"]);
+    browser = harness.render(() => useWorkspaceFiles(workspace, true, "campaign.md", "", both));
+    expect(browser.expanded).toEqual(["notes"]);
+    // A chat whose panel is gone keeps nothing; the shown chat keeps its own.
+    browser = harness.render(() => useWorkspaceFiles(workspace, true, "campaign.md", "", [""]));
+    expect(browser.expanded).toEqual(["notes"]);
+    browser = harness.render(() => useWorkspaceFiles(workspace, true, null, "assistant", both));
+    expect(browser.expanded).toEqual([]);
+    browser = harness.render(() => useWorkspaceFiles(workspace, true, "campaign.md", "", both));
     expect(browser.expanded).toEqual(["notes"]);
 
     // A change in the campaign reads it again; a hidden tab reads nothing.

@@ -69,29 +69,41 @@ export function shownFolders(expanded: readonly string[]): string[] {
  * A campaign's workspace as a `FileBrowser`, so the chat's File Explorer tree, settings and
  * preview show it as they show the project. Lists the shown folders while the tree shows, reads
  * the previewed file while it shows, and both again when the campaign changes. Each chat
- * (`chat`) keeps its own selection and open folders while the window is open, as its Explorer does.
+ * (`chat`) keeps its own selection and open folders while its Sidecar panel is kept
+ * (`retained`), as its Explorer does; the shown chat's are always kept.
  */
 export function useWorkspaceFiles(
   source: WorkspaceSource | undefined,
   active: boolean,
   preview: string | null,
   chat = "",
+  retained: readonly string[] = [],
 ): FileBrowser {
   const key = source ? JSON.stringify([chat, source.key]) : "";
-  const states = useRef(new Map<string, FileBrowserState>());
+  const states = useRef(new Map<string, { chat: string; state: FileBrowserState }>());
   const owner = useMemo(() => {
-    let state = states.current.get(key);
-    if (!state) {
-      state = new FileBrowserState(`workspace:${key}`);
-      state.activate();
-      states.current.set(key, state);
+    let entry = states.current.get(key);
+    if (!entry) {
+      entry = { chat, state: new FileBrowserState(`workspace:${key}`) };
+      entry.state.activate();
+      states.current.set(key, entry);
     }
-    return state;
-  }, [key]);
+    return entry.state;
+  }, [key, chat]);
+  // A chat whose panel is gone, or the chat on show's earlier campaign, keeps nothing.
+  const kept = JSON.stringify(retained);
+  useEffect(() => {
+    const keep = new Set(JSON.parse(kept) as string[]);
+    for (const [each, entry] of states.current)
+      if (each !== key && (entry.chat === chat || !keep.has(entry.chat))) {
+        entry.state.dispose();
+        states.current.delete(each);
+      }
+  }, [key, chat, kept]);
   useLayoutEffect(() => {
     const all = states.current;
     return () => {
-      for (const state of all.values()) state.dispose();
+      for (const { state } of all.values()) state.dispose();
       all.clear();
     };
   }, []);
@@ -152,11 +164,11 @@ export function useWorkspaceFiles(
   }, [enabled, preview, version, key]);
   const directories = listing?.key === key ? listing.directories : [];
   const shown = loaded?.key === key && loaded.preview.path === preview ? loaded.preview : null;
-  const kept = useKeptPreview(owner, preview, enabled ? shown : null);
+  const keptPreview = useKeptPreview(owner, preview, enabled ? shown : null);
   return {
     root: source?.key ?? null,
     preview,
-    kept,
+    kept: keptPreview,
     selectedFile: state.selected,
     expanded: state.expanded,
     setExpanded: owner.setExpanded,

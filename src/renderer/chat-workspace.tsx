@@ -435,6 +435,7 @@ export function ChatWorkspace({
       (workspaceTab?.kind === "workspace" || workspaceTab?.kind === "workspace-file"),
     workspaceTab?.kind === "workspace-file" ? workspaceTab.path : null,
     filePanel.identity,
+    retainedPanelIds,
   );
   const splitRef = useRef<HTMLDivElement>(null);
   const sidecarRatio = useSidecarSash(splitRef, sidecarShown);
