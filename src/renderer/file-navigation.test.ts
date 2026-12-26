@@ -82,7 +82,8 @@ describe("project-root file navigation", () => {
     expect(showsProjectFiles(state, undefined)).toBe(true);
     // Its workers keep their own files, as Relay's do.
     expect(showsProjectFiles(state, "relay-worker")).toBe(false);
-    // Until the assistants are known, it shows no files rather than its private folder.
+    // Until the assistants are known, it already takes the project file view, not Relay's, so its
+    // private folder never shows; that view stays empty until its campaign's project is shown.
     const { customAgents: _, ...pending } = state;
     expect(showsProjectFiles(pending as ShownSnapshot, undefined)).toBe(true);
     // A Custom Assistant of no campaign keeps Relay's own files.
