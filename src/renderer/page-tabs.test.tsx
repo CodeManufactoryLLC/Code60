@@ -25,6 +25,7 @@ function headerWithKeymap(
   ask?: { onShow(): void },
   worktreeCount?: number | null,
   sidebarView?: "chats" | "relay",
+  sidebar?: { hidden: boolean; shown?: boolean; onToggle(): void },
 ) {
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
   return renderToStaticMarkup(
@@ -33,6 +34,7 @@ function headerWithKeymap(
         ask={ask}
         worktreeCount={worktreeCount}
         sidebarView={sidebarView}
+        sidebar={sidebar}
         theme="system"
         onThemeChange={() => {}}
         tabs={initialTabs}
@@ -420,6 +422,22 @@ describe("database connection navigation", () => {
     const relay = headerWithKeymap("mac", emptyUserKeymap, ask, undefined, "relay");
     expect(relay).toMatch(/data-activity-item="relay"[^>]*aria-current="page"/);
     expect(relay).not.toMatch(/data-activity-item="chats"[^>]*aria-current/);
+    // Chosen but not on show (hidden, or Mission Control's own column), it marks nothing.
+    const toggle = () => {};
+    for (const sidebar of [
+      { hidden: true, shown: false, onToggle: toggle },
+      { hidden: false, shown: false, onToggle: toggle },
+    ])
+      expect(
+        headerWithKeymap("mac", emptyUserKeymap, ask, undefined, "relay", sidebar),
+      ).not.toMatch(/data-activity-item="relay"[^>]*aria-current/);
+    expect(
+      headerWithKeymap("mac", emptyUserKeymap, ask, undefined, "relay", {
+        hidden: false,
+        shown: true,
+        onToggle: toggle,
+      }),
+    ).toMatch(/data-activity-item="relay"[^>]*aria-current="page"/);
   });
   it("shows Relay in the sidebar from its icon, or the Chats page without one", () => {
     const onShow = vi.fn();

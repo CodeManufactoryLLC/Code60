@@ -753,7 +753,7 @@ export function App({
             }}
             commands={() => openPalette(null)}
             ask={{ onShow: relayView.show }}
-            sidebar={{ hidden: sidebar.hidden, onToggle: sidebar.toggle }}
+            sidebar={{ hidden: sidebar.hidden, shown: sidebar.shown, onToggle: sidebar.toggle }}
             sidecar={{
               open: sidecarOpen,
               available: sidecarAvailable,

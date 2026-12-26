@@ -37,25 +37,17 @@ const relay = {
 } as unknown as OrchestrationChat;
 const project = { kind: "project", projectId: "p", run: { id: "p-run" } } as OrchestrationChat;
 const api = {} as ApplicationClient;
-const state = (chats: OrchestrationChat[]) =>
-  ({
-    snapshot: {
-      chat: project,
-      chats,
-      runs: [],
-      reviews: [],
-      liveIds: [],
-      workers: [],
-      database: "/data/code60.sqlite",
-    },
-    chatEventsByRun: {},
-  }) as unknown as ShownState;
 const props = (chats: OrchestrationChat[], page: AskPage | undefined = undefined) => ({
   api,
-  state: state(chats),
+  chat: chats.find((chat) => chat.kind === "relay"),
+  events: [],
+  runs: [],
+  reviews: [],
+  providers: [],
   page,
   active: true,
   focusRequest: 0,
+  focusHandled: { current: 0 },
   onOpenInChats: () => {},
   onCopied: () => {},
 });
@@ -147,17 +139,24 @@ describe("openInChats", () => {
 });
 
 describe("focusOnRequest", () => {
-  it("moves focus only once Relay was asked for", () => {
+  it("moves focus once per request, and not again when the view mounts anew", () => {
     const textarea = { focus: vi.fn() };
     const root = { current: { querySelector: () => textarea } as unknown as HTMLElement };
+    const handled = { current: 0 };
     const runs: (() => void)[] = [];
     const later = (run: () => void) => {
       runs.push(run);
     };
-    expect(focusOnRequest(0, root, later)).toBeUndefined();
+    expect(focusOnRequest(0, handled, root, later)).toBeUndefined();
     expect(runs).toHaveLength(0);
-    expect(focusOnRequest(1, root, later)).toBeTypeOf("function");
+    expect(focusOnRequest(1, handled, root, later)).toBeTypeOf("function");
     runs[0]?.();
     expect(textarea.focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(handled.current).toBe(1);
+    // A remount with the same count is no new request.
+    expect(focusOnRequest(1, handled, root, later)).toBeUndefined();
+    expect(runs).toHaveLength(1);
+    expect(focusOnRequest(2, handled, root, later)).toBeTypeOf("function");
+    expect(runs).toHaveLength(2);
   });
 });

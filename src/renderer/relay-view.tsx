@@ -1,29 +1,39 @@
 import { Maximize } from "@carbon/icons-react";
 import { Button } from "@carbon/react";
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ApplicationClient } from "../bridge/index.js";
+import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
+import type {
+  ApplicationClient,
+  DesktopRun,
+  OrchestrationChat,
+  ReviewSummary,
+} from "../bridge/index.js";
+import type { RunEvent } from "../core/index.js";
 import type { AskPage } from "./ask-store.js";
 import { chatDraftKey } from "./chat-draft.js";
 import { ChatPage } from "./chat-page.js";
-import { chatEventKey, conversationTitle } from "./chats.js";
 import { errorMessage } from "./error-message.js";
-import {
-  askRelayChat,
-  connectedProviders,
-  focusRelayLater,
-  RELAY_VIEW_ID,
-} from "./relay-view-model.js";
-import type { ShownState } from "./shown-view.js";
+import { focusRelayLater, RELAY_VIEW_ID } from "./relay-view-model.js";
 
+/**
+ * What the Relay view shows: only Relay's own chat and what it reads, so a snapshot that changes
+ * nothing of Relay's leaves it as it was (`useRelayView`).
+ */
 export interface RelayViewProps {
   api: ApplicationClient;
-  state: ShownState | undefined;
+  /** The built-in Relay chat, titled; undefined until Relay is listed. */
+  chat: OrchestrationChat | undefined;
+  events: readonly RunEvent[];
+  runs: readonly DesktopRun[];
+  reviews: ReviewSummary[];
+  providers: readonly { id: string; name: string; logo: string }[];
   /** The page the person is looking at, sent with each Relay message. */
   page: AskPage | undefined;
   /** Whether the Primary Sidebar shows the view now; a hidden view stays mounted. */
   active: boolean;
   /** Goes up each time Relay is asked for (its icon, Mod+K, Commands): focus moves to it. */
   focusRequest: number;
+  /** The last request that moved focus; it outlives the view, so a remount takes no focus. */
+  focusHandled: { current: number };
   onOpenInChats(): void;
   onCopied(): void;
 }
@@ -49,15 +59,22 @@ export const openInChats =
   };
 
 /**
- * Each request after the first render moves focus to the message box, once the Primary Sidebar
- * has put the view in the page; the returned function cancels it.
+ * A request newer than the last one handled moves focus to the message box, once the Primary
+ * Sidebar has put the view in the page; the returned function cancels it. It counts as handled
+ * only once focus moves, so a cancelled attempt is tried again.
  */
 export const focusOnRequest = (
   focusRequest: number,
+  handled: { current: number },
   root: { current: HTMLElement | null },
   later: (run: () => void) => void = queueMicrotask,
 ): (() => void) | undefined =>
-  focusRequest ? focusRelayLater(() => root.current, later) : undefined;
+  focusRequest > handled.current
+    ? focusRelayLater(() => {
+        handled.current = focusRequest;
+        return root.current;
+      }, later)
+    : undefined;
 
 /** The Primary Sidebar's Relay view, as the app hands it over; nothing outside the app. */
 export function SidebarRelay() {
@@ -71,20 +88,24 @@ export function SidebarRelay() {
  */
 export function RelayView({
   api,
-  state,
+  chat,
+  events,
+  runs,
+  reviews,
+  providers,
   page,
   active,
   focusRequest,
+  focusHandled,
   onOpenInChats,
   onCopied,
 }: RelayViewProps) {
   const root = useRef<HTMLElement>(null);
-  const snapshot = state?.snapshot;
-  const chats = snapshot?.chats ?? [];
-  const chat = askRelayChat(chats);
   const [timerTarget, setTimerTarget] = useState<HTMLSpanElement | null>(null);
-  const providers = useMemo(() => connectedProviders(snapshot?.agentSetup), [snapshot?.agentSetup]);
-  useLayoutEffect(() => focusOnRequest(focusRequest, root), [focusRequest]);
+  useLayoutEffect(
+    () => focusOnRequest(focusRequest, focusHandled, root),
+    [focusRequest, focusHandled],
+  );
   return (
     <section ref={root} id={RELAY_VIEW_ID} className="relay-view" aria-label="Relay" tabIndex={-1}>
       <div className="relay-view-header">
@@ -107,13 +128,13 @@ export function RelayView({
       <ChatPage
         key={chatDraftKey(chat)}
         api={api}
-        chat={chat ? { ...chat, title: conversationTitle(chats, chat) } : undefined}
+        chat={chat}
         compact
         timerTarget={timerTarget}
-        events={chat ? (state?.chatEventsByRun[chatEventKey(chat)] ?? []) : []}
+        events={events}
         database={null}
-        runs={snapshot?.runs ?? []}
-        reviews={snapshot?.reviews ?? []}
+        runs={runs}
+        reviews={reviews}
         providers={providers}
         page={page}
         onRevisionPreview={() => onOpenInChats()}

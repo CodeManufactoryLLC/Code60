@@ -230,6 +230,30 @@ describe("the app's left sidebar", () => {
     expect(render(inputs({ onSelect, database: null })).view).toBe("relay");
   });
 
+  it("shows the Relay view on Mission Control when Relay is asked for there, until another page or view", () => {
+    const mission = { ...initialTabs, active: "mission-control" as const };
+    const onMission = inputs({ tabs: mission });
+    expect(render(onMission).shown).toBe(false);
+    render(onMission).selectView("relay");
+    const relay = render(onMission);
+    expect(relay.view).toBe("relay");
+    expect(relay.shown).toBe(true);
+    // Another view there hides it again, as Mission Control keeps its own column.
+    render(onMission).selectView("projects");
+    expect(render(onMission).shown).toBe(false);
+    render(onMission).selectView("relay");
+    expect(render(onMission).shown).toBe(true);
+    // Another page ends it: back on Mission Control, the sidebar stays out of the way.
+    render(inputs());
+    render(inputs());
+    render(onMission);
+    expect(render(onMission).shown).toBe(false);
+    // Asking for Relay on another page never shows the sidebar on Mission Control later.
+    render(inputs()).selectView("relay");
+    render(onMission);
+    expect(render(onMission).shown).toBe(false);
+  });
+
   it("follows newly opened campaign or normal chat targets without overriding manual activity-bar switches on an unchanged target", () => {
     const sidebar = render(inputs());
     sidebar.store.publish({

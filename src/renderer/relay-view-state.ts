@@ -1,9 +1,12 @@
 import { useMemo, useRef, useState } from "react";
 import type { ApplicationClient, OrchestrationChat } from "../bridge/index.js";
+import type { RunEvent } from "../core/index.js";
+import { sameJson, useStable } from "./app-sidebar.js";
 import type { AskPage } from "./ask-store.js";
+import { chatEventKey, conversationTitle } from "./chats.js";
 import type { PrimarySidebarViewId } from "./primary-sidebar-views.js";
 import { openInChats, type RelayViewProps } from "./relay-view.js";
-import { askRelayChat } from "./relay-view-model.js";
+import { askRelayChat, connectedProviders } from "./relay-view-model.js";
 import type { ShownState } from "./shown-view.js";
 
 /**
@@ -24,6 +27,15 @@ export const watchedRelay = (
   state: Pick<RelayViewState, "kept">,
   chats: readonly OrchestrationChat[],
 ): OrchestrationChat | undefined => (state.kept ? askRelayChat(chats) : undefined);
+
+const noChats: OrchestrationChat[] = [];
+const noEvents: RunEvent[] = [];
+const noRuns: RelayViewProps["runs"] = [];
+const noReviews: RelayViewProps["reviews"] = [];
+
+/** True when two event lists hold the same events: a transcript read often repeats them. */
+const sameItems = (a: readonly RunEvent[], b: readonly RunEvent[]) =>
+  a.length === b.length && a.every((event, index) => Object.is(event, b[index]));
 
 export interface RelayViewInputs {
   api: ApplicationClient;
@@ -49,14 +61,33 @@ export function useRelayView(relay: RelayViewState, inputs: RelayViewInputs) {
   if (sidebar.view === "relay" && !relay.kept) relay.setKept(true);
   const latest = useRef(inputs);
   latest.current = inputs;
+  const focusHandled = useRef(0);
   const active = sidebar.shown && sidebar.view === "relay";
+  // Only Relay's own chat and what it reads: a snapshot that repeats them, whatever else it
+  // changes, keeps the view's props, so a hidden Relay view does not render again.
+  const snapshot = state?.snapshot;
+  const chats = snapshot?.chats ?? noChats;
+  const found = askRelayChat(chats);
+  const chat = useStable(found && { ...found, title: conversationTitle(chats, found) }, sameJson);
+  const events = useStable(
+    (found && state?.chatEventsByRun[chatEventKey(found)]) || noEvents,
+    sameItems,
+  );
+  const runs = useStable(snapshot?.runs ?? noRuns, sameJson);
+  const reviews = useStable(snapshot?.reviews ?? noReviews, sameJson);
+  const providers = useStable(connectedProviders(snapshot?.agentSetup), sameJson);
   const props = useMemo<RelayViewProps>(
     () => ({
       api,
-      state,
+      chat,
+      events,
+      runs,
+      reviews,
+      providers,
       page,
       active,
       focusRequest: relay.focusRequest,
+      focusHandled,
       // It leaves the Relay view for Chat History, where Relay's row shows the tab it opens.
       onOpenInChats: () => {
         const now = latest.current;
@@ -64,7 +95,7 @@ export function useRelayView(relay: RelayViewState, inputs: RelayViewInputs) {
       },
       onCopied: () => latest.current.notify("Copied."),
     }),
-    [api, state, page, active, relay.focusRequest],
+    [api, chat, events, runs, reviews, providers, page, active, relay.focusRequest],
   );
   const show = () => {
     latest.current.sidebar.selectView("relay");

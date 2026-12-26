@@ -9,6 +9,7 @@ import {
   openCampaigns,
   openChat,
   openProject,
+  openSettingsPage,
 } from "./fixtures/browser-actions.js";
 import { browserApp } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
@@ -311,6 +312,28 @@ test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no
     await expect(relay).toBeHidden();
     await expect(drawers).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("relay-main-tab.png") });
+
+    // On Mission Control, which keeps its own column, asking for Relay shows the sidebar's Relay
+    // view on that page with focus in its message box, until another page opens.
+    await openSettingsPage(page, "Mission Control");
+    await expect(page.locator(".mission-control-workbench")).toBeVisible();
+    await expect(page.locator("#navigation-sidebar")).toBeHidden();
+    await expect(relayButton).not.toHaveAttribute("aria-current", "page");
+    await relayButton.click();
+    await expect(relay).toBeVisible();
+    await expect(page.locator(".mission-control-workbench")).toBeVisible();
+    await expect(composer).toBeFocused();
+    await expect(relayButton).toHaveAttribute("aria-current", "page");
+    await expect(drawers).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("relay-mission-control.png") });
+    await page.locator("#activity-chats").click();
+    await expect(history).toBeVisible();
+    await openSettingsPage(page, "Mission Control");
+    await expect(page.locator("#navigation-sidebar")).toBeHidden();
+    await page.getByRole("button", { name: "Commands", exact: true }).focus();
+    await page.keyboard.press("ControlOrMeta+KeyK");
+    await expect(relay).toBeVisible();
+    await expect(composer).toBeFocused();
   } finally {
     await fixture.close();
   }

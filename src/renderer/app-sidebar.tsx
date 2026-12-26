@@ -145,7 +145,7 @@ export function sameEvents(
 }
 
 /** True when two values serialize alike: a fresh snapshot often repeats the same chats and runs. */
-function sameJson(a: unknown, b: unknown) {
+export function sameJson(a: unknown, b: unknown) {
   return Object.is(a, b) || JSON.stringify(a) === JSON.stringify(b);
 }
 
@@ -153,7 +153,7 @@ function sameJson(a: unknown, b: unknown) {
  * Keeps the previous value while `equal` says nothing changed, so the sidebar's history does not
  * render again for a snapshot that repeats what it shows.
  */
-function useStable<T>(value: T, equal: (a: T, b: T) => boolean): T {
+export function useStable<T>(value: T, equal: (a: T, b: T) => boolean): T {
   const kept = useRef(value);
   if (!Object.is(kept.current, value) && !equal(kept.current, value)) kept.current = value;
   return kept.current;
@@ -448,6 +448,11 @@ export function useAppSidebar(inputs: SidebarInputs) {
   const { splash, tabs, snapshot } = inputs;
   const [hidden, setHidden] = useNavigationHidden();
   const [view, setView] = useState<PrimarySidebarViewId>("chats");
+  // Mission Control keeps its own column, but Relay asked for there shows the sidebar's Relay
+  // view on that page, until another page opens or another view is chosen.
+  const [relayOnMission, setRelayOnMission] = useState(false);
+  const onMission = tabs.active === "mission-control";
+  if (relayOnMission && (!onMission || view !== "relay")) setRelayOnMission(false);
   const store = useMemo(() => new SidebarHistoryStore(), []);
   const previousTarget = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -479,6 +484,7 @@ export function useAppSidebar(inputs: SidebarInputs) {
         latest.current.onSettingsSectionSelect(id),
       selectView: (next: PrimarySidebarViewId) => {
         setView(next);
+        setRelayOnMission(next === "relay" && latest.current.tabs.active === "mission-control");
         if (latestHidden.current) setHidden(false);
         // Projects and Relay change only the sidebar: neither opens a tab.
         if (next !== "projects" && next !== "relay") latest.current.onSelect("chat");
@@ -530,7 +536,7 @@ export function useAppSidebar(inputs: SidebarInputs) {
   return {
     hidden,
     view: shownSidebarView(view, inputs.database),
-    shown: !splash && !hidden && tabs.active !== "mission-control",
+    shown: !splash && !hidden && (!onMission || (relayOnMission && view === "relay")),
     toggle: () => toggleDockedNavigation(hidden, setHidden, inputs.page),
     store,
     history,

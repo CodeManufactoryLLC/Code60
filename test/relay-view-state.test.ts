@@ -76,6 +76,32 @@ describe("the Relay view's state", () => {
     expect(render(inputs()).relay.kept).toBe(true);
   });
 
+  it("keeps its props for a snapshot that changes nothing of Relay's", () => {
+    const relay = {
+      kind: "relay",
+      conversationId: "relay",
+      generation: 1,
+      run: { id: "relay-run" },
+    };
+    const other = { kind: "project", conversationId: "other", projectId: "p" };
+    const shownState = (otherTitle: string, events: unknown[] = []) =>
+      ({
+        snapshot: {
+          chats: [{ ...relay }, { ...other, title: otherTitle }],
+          runs: [],
+          reviews: [],
+          agentSetup: undefined,
+          workers: [{ id: otherTitle }],
+        },
+        chatEventsByRun: { "relay-run": events, "p:other-run": [{ otherTitle }] },
+      }) as never;
+    const first = render(inputs({ state: shownState("a") }));
+    expect(first.props.chat?.conversationId).toBe("relay");
+    expect(render(inputs({ state: shownState("b") })).props).toBe(first.props);
+    const relayEvent = { kind: "text" };
+    expect(render(inputs({ state: shownState("b", [relayEvent]) })).props).not.toBe(first.props);
+  });
+
   it("keeps its props while nothing it shows changes", () => {
     const first = render(inputs());
     expect(render(inputs()).props).toBe(first.props);

@@ -325,7 +325,7 @@ export function PageTabBar({
    * The left sidebar (the Primary Sidebar): whether the person hid it, and the header button that
    * hides and shows it. Only that button closes it.
    */
-  sidebar?: { hidden: boolean; onToggle(): void } | undefined;
+  sidebar?: { hidden: boolean; shown?: boolean | undefined; onToggle(): void } | undefined;
   /**
    * The right Chat Sidecar: whether it is open (default true), whether an active chat currently
    * supports it, and the header panel icon toggle in `.product-utilities`.
@@ -462,7 +462,9 @@ export function PageTabBar({
             kind="ghost"
             className="activity-bar-button activity-bar-relay"
             data-activity-item="relay"
-            aria-current={activeView === "relay" ? "page" : undefined}
+            aria-current={
+              activeView === "relay" && (sidebar?.shown ?? !sidebar?.hidden) ? "page" : undefined
+            }
             onClick={showRelay(ask, onSelect)}
             aria-keyshortcuts={ask ? shortcutAria(keymap, "ask.toggle") : undefined}
             title={ask ? shortcutTitle(keymap, "Relay", "ask.toggle") : "Relay"}

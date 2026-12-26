@@ -2339,6 +2339,19 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
         ),
       )
       .toBe(true);
+    // Escape inside the view is left to the page: the view stays, and so does focus.
+    const focusedBefore = await page.evaluate(() =>
+      document.activeElement?.getAttribute("aria-label"),
+    );
+    await page.keyboard.press("Escape");
+    await expect(ask).toBeVisible();
+    await expect(askButton).toHaveAttribute("aria-current", "page");
+    expect(
+      await page.evaluate(() => ({
+        inside: Boolean(document.getElementById("relay-view")?.contains(document.activeElement)),
+        label: document.activeElement?.getAttribute("aria-label"),
+      })),
+    ).toEqual({ inside: true, label: focusedBefore });
     const sheet = await page.evaluate(() => {
       const view = document.getElementById("relay-view");
       const grid = document.querySelector<HTMLElement>(".product-page-grid");
