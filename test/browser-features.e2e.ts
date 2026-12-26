@@ -697,6 +697,31 @@ test("browser: Carbon application navigation, appearance controls and retained d
       "Updates",
       "Usage",
     ]);
+    // The list's title and rows share one left edge and one width, and the row labels line up
+    // with the title's text, as the Settings page's own title and list once had to.
+    const layout = await settingsPage.evaluate((nav) => {
+      const textLeft = (element: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return range.getBoundingClientRect().left;
+      };
+      const title = nav.querySelector(".settings-sidebar-title");
+      const rows = [...nav.querySelectorAll(".navigation-destination")];
+      if (!title || rows.length === 0) return null;
+      const box = title.getBoundingClientRect();
+      return {
+        edges: rows.flatMap((row) => {
+          const own = row.getBoundingClientRect();
+          return [Math.round(own.left - box.left), Math.round(own.right - box.right)];
+        }),
+        text: Math.max(...rows.map((row) => Math.abs(textLeft(row) - textLeft(title)))),
+        below: (rows[0]?.getBoundingClientRect().top ?? 0) >= box.bottom - 0.5,
+      };
+    });
+    expect(layout).not.toBeNull();
+    expect(new Set(layout?.edges)).toEqual(new Set([0]));
+    expect(layout?.text).toBeLessThanOrEqual(1.5);
+    expect(layout?.below).toBe(true);
     await settingsPage.getByRole("button", { name: "Open System Prompts", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "System Prompts", level: 1, exact: true }),
