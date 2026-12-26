@@ -8,7 +8,7 @@ import {
   type DesktopRun,
   loadedProjects,
 } from "../../bridge/index.js";
-import type { AssistantAction, AssistantManager } from "../chat-history-assistants.js";
+import type { AssistantManager } from "../chat-history-assistants.js";
 import type { StripDocument } from "../chat-tab-strip.js";
 import { conversationId } from "../chats.js";
 import { errorMessage } from "../error-message.js";
@@ -99,8 +99,8 @@ export function classifyHistoryTarget(options: {
 
 /** The parts of the Chats page that belong to campaigns. */
 export interface CampaignParts {
-  /** Every campaign as a card, for the Campaigns history's search text. */
-  list(query: string): ReactNode;
+  /** Every campaign as an accordion, for the Campaigns history's search text and unread counts. */
+  list(query: string, unread?: Readonly<Record<string, number>>): ReactNode;
   /** Opens the Create Campaign dialog. */
   create(): void;
   /** Which sidebar history section the currently shown view belongs to, if resolved. */
@@ -296,11 +296,6 @@ export function useCampaignViews({
     void navigation.open({ kind: "conversation", id });
   };
 
-  const manage = (action: AssistantAction, id: string) => {
-    const agent = customAgents?.find((entry) => entry.id === id);
-    if (agent) assistants?.run(action, agent);
-  };
-
   const drafts = useRef(new Map<string, unknown>());
   // The tabs of the chat on show; under Home there is no tab strip to list them. A task or pull
   // request that cannot be read just now is left out until it can.
@@ -486,13 +481,13 @@ export function useCampaignViews({
   return {
     create,
     activeTarget,
-    list: (query) =>
+    list: (query, unread) =>
       connected ? (
         <CampaignList
           views={views}
           error={error}
-          version={version}
           query={query}
+          unread={unread}
           emptySearch={<p className="chat-history-empty">No matching campaigns.</p>}
           selected={
             activeItem ??
@@ -505,20 +500,6 @@ export function useCampaignViews({
                 : undefined)
           }
           disabled={navigation.pending || !!assistants?.pending}
-          files={(id, path) => {
-            const target = find(id);
-            return target
-              ? api.files({ ...identity(target), path })
-              : Promise.reject(new Error("This campaign is not available."));
-          }}
-          opener={(id) => {
-            const target = find(id);
-            return target && epoch !== undefined
-              ? campaignTreeOpener(api, identity(target), snapshot?.openWith === true, (text) =>
-                  notify(text, "error"),
-                )
-              : undefined;
-          }}
           onCreate={create}
           onOpen={(id) => {
             setHome({ id, over, opens: conversationOpens });
@@ -534,8 +515,6 @@ export function useCampaignViews({
               void navigation.open({ kind: "custom-agent", id: agent.id });
             })
           }
-          onEditAssistant={(id) => manage("Edit", id)}
-          onArchiveAssistant={(id) => manage("Archive", id)}
           onItem={open}
         />
       ) : null,

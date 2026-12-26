@@ -6,6 +6,17 @@
 
 $card-radius: 5px;
 
+// The deep navy of a campaign's Home banner, which its accordion's header shares.
+$banner: #0f2447;
+$on-banner: #ffffff;
+
+// The columns every row of a campaign's accordion shares: its loader, its icon, then its label.
+$row-inset: space.$spacing-04;
+$loader: 0.75rem;
+$icon: 1rem;
+$column-gap: space.$spacing-03;
+$label-start: calc(#{$row-inset} + #{$loader} + #{$icon} + 2 * #{$column-gap});
+
 // A chevron turns with the content it opens.
 @mixin turn {
   transition: transform motion.$duration-moderate-01 motion.motion(standard, productive);
@@ -68,49 +79,31 @@ $pulse: 1.6s;
     background: var(--cds-layer-01);
   }
 
-  // Full-width square header spanning the left sidebar. The card itself does not clip, as a tab's
-  // tooltip can reach past its edge.
-  .campaign-card-header {
+  // A row and the chevron or + at its right edge, which light up apart.
+  .campaign-line {
     display: flex;
-    align-items: center;
-    border-radius: 0;
-    overflow: clip;
+    align-items: stretch;
+    min-inline-size: 0;
 
-    // The name and the chevron light up as one.
-    &:has(> .campaign-card-title:is(:hover, :focus-visible, :active):not(:disabled)) {
-      background: var(--cds-layer-hover-01);
+    > .campaign-row {
+      flex: 1 1 auto;
     }
 
-    &:has(> .campaign-card-title[aria-current='true']) {
-      background: var(--cds-layer-selected-01);
+    > .campaign-row:has(+ .campaign-toggle) {
+      padding-inline-end: 0;
     }
   }
 
-  .carbon-app .campaign-card-header > .cds--btn svg {
-    @include turn;
-  }
-
-  .carbon-app .campaign-card-header > .cds--btn[aria-expanded='true'] svg {
-    transform: rotate(180deg);
-  }
-
-  // Every row, box and heading of a card is one plain button.
-  .carbon-app
-    :is(
-      .campaign-card-title,
-      .campaign-row,
-      .campaign-box,
-      .campaign-add,
-      .campaign-group-toggle
-    ) {
+  // Every row of an accordion, and the Quiet group's heading, is one plain button.
+  .carbon-app :is(.campaign-row, .campaign-group-toggle) {
     @include type.type-style('body-compact-01');
     display: flex;
     align-items: center;
-    gap: space.$spacing-03;
+    gap: $column-gap;
     inline-size: 100%;
     min-inline-size: 0;
     min-block-size: 2rem;
-    padding: space.$spacing-02 space.$spacing-04;
+    padding: space.$spacing-02 $row-inset;
     border: 0;
     border-radius: 0;
     margin: 0;
@@ -138,8 +131,87 @@ $pulse: 1.6s;
     }
   }
 
+  // The chevron that opens a campaign or an agent's subagents, and a section's +: both end at the
+  // row's right edge, where the counts of pull requests and tasks end too.
+  .carbon-app :is(.campaign-toggle, .campaign-section-add) {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: flex-end;
+    min-block-size: 2rem;
+    padding: 0 $row-inset 0 space.$spacing-03;
+    border: 0;
+    border-radius: 0;
+    margin: 0;
+    background: transparent;
+    color: var(--cds-icon-primary);
+    cursor: pointer;
+
+    > svg {
+      flex: none;
+      fill: currentColor;
+    }
+
+    &:is(:hover, :focus-visible):not(:disabled) {
+      background: var(--cds-layer-hover-01);
+    }
+
+    &:disabled {
+      color: var(--cds-icon-disabled);
+      cursor: not-allowed;
+    }
+  }
+
+  .carbon-app .campaign-toggle > svg {
+    @include turn;
+  }
+
+  .carbon-app .campaign-toggle[aria-expanded='true'] > svg {
+    transform: rotate(180deg);
+  }
+
+  // The campaign's own row: the blue of its Home banner, with light text, icons and loader.
+  .carbon-app .campaign-card-header {
+    background: $banner;
+    color: $on-banner;
+
+    > :is(.campaign-row, .campaign-toggle) {
+      color: $on-banner;
+
+      &:is(:hover, :focus-visible, :active):not(:disabled) {
+        background: color-mix(in srgb, $banner 82%, $on-banner);
+        color: $on-banner;
+      }
+
+      &:focus-visible {
+        outline: 2px solid $on-banner;
+        outline-offset: -2px;
+      }
+
+      &:disabled {
+        color: color-mix(in srgb, $on-banner 60%, $banner);
+      }
+    }
+
+    > .campaign-row {
+      @include type.type-style('heading-compact-01');
+      font-weight: 400;
+      min-block-size: 2.5rem;
+    }
+
+    // Home is shown: a light bar at the leading edge, so the row keeps the banner's own blue.
+    > .campaign-row[aria-current='true'] {
+      background: transparent;
+      box-shadow: inset 3px 0 0 $on-banner;
+    }
+
+    .agent-working-slot[data-working]::before {
+      background-color: $on-banner;
+    }
+  }
+
   // A card's or a group's content slides open and closed. While it moves it is clipped; open, it is
-  // not, so that a tab's tooltip can reach over the edge.
+  // not, so that a row's tooltip can reach over the edge.
   .campaign-reveal {
     display: grid;
     grid-template-rows: 0fr;
@@ -174,11 +246,14 @@ $pulse: 1.6s;
     }
   }
 
-  .carbon-app .campaign-card-title {
-    @include type.type-style('heading-compact-01');
-    font-weight: 400;
-    flex: 1;
-    min-block-size: 2.5rem;
+  .campaign-card-body {
+    display: flex;
+    flex-direction: column;
+    padding-block-end: space.$spacing-03;
+
+    > .cds--inline-notification {
+      margin: space.$spacing-03 $row-inset;
+    }
   }
 
   // A long name is cut off with an ellipsis; its count or state never is.
@@ -194,119 +269,42 @@ $pulse: 1.6s;
     flex: none;
   }
 
+  // In an accordion the name keeps only its own width, so the unread mark follows it and the
+  // detail goes to the right edge.
+  .campaign-card .campaign-row-name {
+    flex: 0 1 auto;
+  }
+
+  .campaign-card .campaign-row-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: $icon;
+    block-size: $icon;
+
+    > :is(svg, img) {
+      inline-size: $icon;
+      block-size: $icon;
+    }
+  }
+
+  .campaign-unread {
+    @include type.type-style('body-compact-01');
+    flex: none;
+    color: var(--cds-support-info);
+    font-weight: 700;
+  }
+
   .campaign-row-detail {
     @include type.type-style('helper-text-01');
     flex: none;
+    margin-inline-start: auto;
+    padding-inline-start: space.$spacing-03;
     color: var(--cds-text-secondary);
     font-variant-numeric: tabular-nums;
   }
 
-  // Shares the heading's line with the title, which keeps most of it.
-  .campaign-row-owner {
-    @include type.type-style('helper-text-01');
-    flex: 0 1 auto;
-    min-inline-size: 0;
-    max-inline-size: 40%;
-    overflow: hidden;
-    color: var(--cds-text-secondary);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  // Five icons share the card's width.
-  .carbon-app .campaign-card .campaign-card-tabs {
-    &.cds--content-switcher {
-      inline-size: 100%;
-      margin: 0;
-      border: 0;
-      border-radius: 0;
-      // Lets an icon's tooltip show below it.
-      overflow: visible;
-
-      > .cds--popover-container {
-        flex: 1;
-        min-inline-size: 0;
-        block-size: 100%;
-      }
-
-      .cds--tooltip-trigger__wrapper {
-        inline-size: 100%;
-        block-size: 100%;
-      }
-
-      .cds--content-switcher-btn {
-        justify-content: center;
-        inline-size: 100%;
-        min-inline-size: 0;
-        block-size: 100%;
-        min-block-size: 0;
-        // Only its fill marks a tab: no outline, no line between two, and square also while it has
-        // focus, when Carbon would round it.
-        border: 0;
-        border-radius: 0;
-        box-shadow: none;
-
-        &::before {
-          display: none;
-        }
-
-        &::after,
-        &:focus::after,
-        &:focus:hover::after {
-          border: 0;
-          border-radius: 0;
-        }
-
-        // The fills match the header's icon buttons (.product-utilities): Carbon's ghost button
-        // hover, and the header's selected fill. Carbon's own fills (layer-hover, and the inverse
-        // fill under the selected tab) are cleared so only these show.
-        background-color: transparent;
-
-        &::after,
-        &:focus::after,
-        &:focus:hover::after {
-          background-color: transparent;
-        }
-
-        .cds--content-switcher__icon,
-        svg {
-          fill: var(--cds-icon-primary);
-        }
-
-        @media (any-hover: hover) {
-          &:hover,
-          &:focus:hover {
-            background-color: var(--cds-background-hover);
-          }
-        }
-
-        &.cds--content-switcher--selected,
-        &.cds--content-switcher--selected:hover,
-        &.cds--content-switcher--selected:focus:hover {
-          background-color: var(--cds-layer-selected-01);
-          color: var(--cds-text-primary);
-        }
-      }
-    }
-  }
-
-  // Workspace files by name, as code. The app's other file trees keep the interface font.
-  .carbon-app .campaign-card-panel .code60-tree .cds--tree-node__label__text {
-    @include type.type-style('code-01');
-    font-family: var(--mono);
-  }
-
-  .campaign-card-panel {
-    border-end-start-radius: 0;
-    border-end-end-radius: 0;
-    block-size: 16rem;
-    overflow-x: hidden;
-    overflow-y: auto;
-    scrollbar-gutter: stable;
-  }
-
-  .campaign-rows,
-  .campaign-boxes {
+  .campaign-rows {
     display: flex;
     flex-direction: column;
     padding: 0;
@@ -314,35 +312,48 @@ $pulse: 1.6s;
     list-style: none;
   }
 
-  .campaign-boxes {
-    gap: space.$spacing-03;
-    padding: 0 space.$spacing-04 space.$spacing-04;
+  // A subagent sits under the agent that started it, in the same columns, with a guide beside it.
+  .campaign-agent[data-nested] > .campaign-line {
+    position: relative;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: calc(#{$row-inset} / 2);
+      inline-size: 1px;
+      background: var(--cds-border-subtle-01);
+      pointer-events: none;
+    }
   }
 
-  .carbon-app .campaign-box {
+  // A pull request or a task: its row over a bar that starts where the labels start.
+  .carbon-app .campaign-card .campaign-box {
     flex-direction: column;
     align-items: stretch;
-    gap: 0;
-    padding: 0;
+    gap: space.$spacing-02;
   }
 
   .campaign-box-heading {
     display: flex;
     align-items: center;
-    gap: space.$spacing-03;
+    gap: $column-gap;
     min-inline-size: 0;
-    padding: space.$spacing-02 space.$spacing-03;
 
     > svg {
       flex: none;
     }
   }
 
+  .campaign-card .campaign-bar {
+    margin-inline-start: calc(#{$loader} + #{$icon} + 2 * #{$column-gap});
+  }
+
   .campaign-bar {
     display: flex;
     // A track in place of an outline: the steps still to do read against the card.
     gap: 1px;
-    block-size: space.$spacing-03;
+    block-size: space.$spacing-02;
     background: var(--cds-layer-accent-01);
   }
 
@@ -390,23 +401,31 @@ $pulse: 1.6s;
   .campaign-box:focus-visible .campaign-step-next {
     @include type.type-style('helper-text-01');
     display: block;
-    padding: 0 space.$spacing-03 space.$spacing-02;
+    padding-inline-start: calc(#{$loader} + #{$icon} + 2 * #{$column-gap});
     overflow: hidden;
     color: var(--cds-text-secondary);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .carbon-app .campaign-add {
-    justify-content: center;
-  }
-
-  // The working slot, icon, name and actions share one centered row.
-  .campaign-assistant > div {
+  // A fixed label over each part, in the label column; it opens and closes nothing.
+  .campaign-section-heading {
     display: flex;
     align-items: center;
-    gap: space.$spacing-03;
-    padding-inline-start: space.$spacing-04;
+    min-block-size: 2rem;
+    padding-inline-start: $label-start;
+    margin-block-start: space.$spacing-03;
+  }
+
+  .campaign-section-label {
+    @include type.type-style('label-01');
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    margin: 0;
+    color: var(--cds-text-secondary);
+    font-weight: 600;
+    letter-spacing: 0.32px;
+    text-transform: uppercase;
   }
 
   .carbon-app .campaign-group-toggle {
@@ -422,7 +441,7 @@ $pulse: 1.6s;
     }
   }
 
-  // Quiet holds whole cards.
+  // Quiet holds whole accordions.
   .campaign-list > .campaign-group > .campaign-reveal > div {
     display: flex;
     flex-direction: column;
@@ -433,20 +452,9 @@ $pulse: 1.6s;
     }
   }
 
-  .campaign-card-footer {
-    display: flex;
-    justify-content: center;
-    padding: space.$spacing-02 space.$spacing-04;
-    margin-block-start: space.$spacing-03;
-
-    > .cds--form-item {
-      flex: none;
-    }
-  }
-
   .campaign-card-empty {
-    @include type.type-style('body-compact-01');
-    padding: space.$spacing-02 space.$spacing-04 space.$spacing-04;
+    @include type.type-style('helper-text-01');
+    padding: space.$spacing-02 $row-inset space.$spacing-02 $label-start;
     margin: 0;
     color: var(--cds-text-secondary);
   }
@@ -457,23 +465,17 @@ $pulse: 1.6s;
       border: 1px solid CanvasText;
     }
 
-    // Fills are not drawn here, so the boxes inside a card keep their outlines.
-    .carbon-app .campaign-card :is(.campaign-box, .campaign-assistant > div) {
-      border: 1px solid CanvasText;
+    // Nor is the header's blue, so a line keeps it apart from the rows under it.
+    .carbon-app .campaign-card-header {
+      border-block-end: 1px solid CanvasText;
     }
 
-    .carbon-app .campaign-card .campaign-add {
-      border: 1px dashed CanvasText;
+    .campaign-unread {
+      color: LinkText;
     }
 
     .campaign-bar {
       border-block-start: 1px solid CanvasText;
-    }
-
-    // As specific as the rule that clears Carbon's fill under the selected tab.
-    .carbon-app .campaign-card .campaign-card-tabs.cds--content-switcher .cds--content-switcher--selected::after {
-      background: Highlight;
-      forced-color-adjust: none;
     }
 
     .campaign-bar-fill,
@@ -713,7 +715,7 @@ $pulse: 1.6s;
     // ~30% narrower than 1in (68px = 4.25rem) left inset from the banner's leading edge.
     .campaign-home-banner-band {
       padding: 1.375rem space.$spacing-06 1.375rem 4.25rem;
-      background: #0f2447;
+      background: $banner;
 
       .campaign-home-banner-heading {
         display: flex;

@@ -1,44 +1,29 @@
-import {
-  Add,
-  Branch,
-  Chat,
-  ChevronDown,
-  Edit,
-  TaskEdit,
-  TrashCan,
-  Workspace,
-} from "@carbon/icons-react";
-import { Checkbox, ContentSwitcher, IconSwitch } from "@carbon/react";
+import { Add, Branch, ChevronDown, Flag, Orchestrate } from "@carbon/icons-react";
 import { type ReactNode, useId } from "react";
-import type {
-  AgentHandle,
-  AssistantHandle,
-  CampaignPull,
-  CampaignTaskFile,
-} from "../../bridge/index.js";
+import type { CampaignPull, CampaignTaskFile } from "../../bridge/index.js";
 import {
+  type AgentActivity,
   activityAttributes,
   activityLabel,
   activityTooltip,
   agentActivity,
 } from "../agent-activity.js";
-import { Button } from "../carbon/button.js";
-import { conversationId } from "../chats.js";
 import { ErrorNotice } from "../error-notice.js";
-import { handleIconUrl, workOwnerIconUrl } from "../handle-icon.js";
-import { WorkspaceFiles } from "./campaign-files.js";
-import { Group } from "./campaign-group.js";
+import { handleIconUrl } from "../handle-icon.js";
+import {
+  type AgentRowModel,
+  accordionModel,
+  shownChildren,
+  type UnreadCounts,
+} from "./campaign-accordion.js";
 import type { CampaignHandlers } from "./campaign-list.js";
 import {
-  type AgentView,
   type CampaignRow,
   type CampaignView,
   checkCounts,
   pullStatus,
   pullWorking,
   rowKey,
-  splitPulls,
-  splitTasks,
   stepMarks,
   taskOwnerText,
   taskPaused,
@@ -50,115 +35,199 @@ import { Reveal } from "./campaign-reveal.js";
 
 const STATE = { waiting: "Needs you", working: "Working", idle: undefined } as const;
 
-/** Two arrows around a gear: agents that come back to their work by themselves. */
-function AssistantsIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
-      <path d="M16,28A12.0134,12.0134,0,0,1,4,16H2A14.0158,14.0158,0,0,0,16,30Z" />
-      <path d="M12,8H7.0784A11.9843,11.9843,0,0,1,28,16h2A13.9778,13.9778,0,0,0,6,6.2344V2H4v8h8Z" />
-      <g fill="none" stroke="currentColor" strokeWidth="2">
-        <circle cx="24" cy="24" r="4" />
-        <path d="M24,17v3M24,28v3M17,24h3M28,24h3M19.05,19.05l2.12,2.12M26.83,26.83l2.12,2.12M19.05,28.95l2.12,-2.12M26.83,21.17l2.12,-2.12" />
-      </g>
-    </svg>
-  );
-}
+const named = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(", ");
 
-// In the order a person works: talk, see the work, its files, who helps, what comes out of it.
-const TABS = [
-  { id: "chats", label: "Chats", icon: <Chat /> },
-  { id: "tasks", label: "Tasks", icon: <TaskEdit /> },
-  { id: "workspace", label: "Workspace", icon: <Workspace /> },
-  { id: "assistants", label: "Assistants", icon: <AssistantsIcon /> },
-  { id: "pulls", label: "Pull Requests", icon: <Branch /> },
-] as const;
-export type CardTab = (typeof TABS)[number]["id"];
+/** The first column of every row: a loader that spins while its work runs. */
+const Loader = ({ activity }: { activity: AgentActivity }) => (
+  <span className="agent-working-slot" {...activityAttributes(activity)} aria-hidden="true" />
+);
 
-/** What one tab shows. The others stay in place, hidden, so they come back as they were left. */
-function Panel({
-  id,
-  tabsId,
-  shown,
-  children,
+/** The second column of every row, empty for a row without an icon so its label still lines up. */
+const Icon = ({ children }: { children?: ReactNode }) => (
+  <span className="campaign-row-icon" aria-hidden="true">
+    {children}
+  </span>
+);
+
+/** A row's name, then a blue mark while its chat has a reply the person has not read. */
+const Name = ({ label, unread = false }: { label: string; unread?: boolean | undefined }) => (
+  <>
+    <span className="campaign-row-name">{label}</span>
+    {unread && (
+      <span className="campaign-unread" aria-hidden="true">
+        !
+      </span>
+    )}
+  </>
+);
+
+/** The chevron at a row's right edge that opens and closes what is under it. */
+function Toggle({
+  open,
+  label,
+  controls,
+  onToggle,
 }: {
-  id: CardTab;
-  tabsId: string;
-  shown: CardTab;
-  children: ReactNode;
+  open: boolean;
+  label: string;
+  controls: string;
+  onToggle(open: boolean): void;
 }) {
   return (
-    <div
-      aria-labelledby={`${tabsId}-${id}`}
-      id={`${tabsId}-${id}-panel`}
-      role="tabpanel"
-      className="campaign-card-panel"
-      hidden={id !== shown}
+    <button
+      type="button"
+      className="campaign-toggle"
+      aria-label={`${open ? "Collapse" : "Expand"} ${label}`}
+      aria-expanded={open}
+      aria-controls={controls}
+      onClick={() => onToggle(!open)}
     >
-      {children}
-    </div>
+      <ChevronDown aria-hidden="true" />
+    </button>
   );
 }
 
-const named = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(", ");
+const agentIcon = (row: AgentRowModel) => {
+  if (row.kind === "owner") return <Flag />;
+  if (row.kind === "orchestrator") return <Orchestrate />;
+  const url = row.handle && handleIconUrl(row.handle);
+  return url ? <img src={url} alt="" width={16} height={16} /> : null;
+};
 
-function ChatRow({
-  label,
-  detail,
-  working = false,
-  monitoring = 0,
-  handle,
-  iconUrl,
+/** The Campaign Manager, an assistant or a subagent, with the subagents it started under it. */
+function AgentLine({
+  row,
   selected,
   disabled,
+  open,
+  onToggle,
   onOpen,
+  onChild,
+  nested = false,
 }: {
-  label: string;
-  detail: string | undefined;
-  working?: boolean | undefined;
-  /** Agents it dispatched that are at work: the diamond shows while it waits on them. */
-  monitoring?: number | undefined;
-  /** A subagent's or assistant's handle: its icon before the name, and its own name on hover. */
-  handle?: AgentHandle | AssistantHandle | undefined;
-  /** An icon before the name for a row without a handle. */
-  iconUrl?: string | undefined;
-  selected: boolean;
-  disabled?: boolean;
+  row: AgentRowModel;
+  selected: CampaignRow | undefined;
+  disabled: boolean;
+  open: boolean;
+  onToggle(open: boolean): void;
   onOpen(): void;
+  onChild(runId: string): void;
+  nested?: boolean;
 }) {
-  const icon = (handle && handleIconUrl(handle)) || iconUrl;
-  const activity = agentActivity(working, monitoring);
+  const listId = useId();
+  const activity = agentActivity(row.state === "working", row.monitoring);
+  const detail = STATE[row.state];
   // The detail already says Working; the tooltip names only what the row does not show.
   const unsaid = activityLabel(activity) === detail ? agentActivity(false, 0) : activity;
-  const tooltip = activityTooltip(unsaid, handle?.name);
+  const chosen = !!selected && !!row.row && rowKey(selected) === rowKey(row.row);
+  const children = shownChildren(row, open, selected);
+  return (
+    <li className="campaign-agent" data-kind={row.kind} data-nested={nested || undefined}>
+      <div className="campaign-line">
+        <button
+          type="button"
+          className="campaign-row"
+          data-tooltip={activityTooltip(unsaid, row.handle?.name)}
+          aria-label={named(row.label, detail, activityLabel(unsaid), row.unread && "Unread")}
+          aria-current={chosen || undefined}
+          disabled={disabled && row.kind !== "subagent"}
+          onClick={onOpen}
+        >
+          <Loader activity={activity} />
+          <Icon>{agentIcon(row)}</Icon>
+          <Name label={row.label} unread={row.unread} />
+          {detail && <span className="campaign-row-detail">{detail}</span>}
+        </button>
+        {row.children.length > 0 && (
+          <Toggle open={open} label={row.label} controls={listId} onToggle={onToggle} />
+        )}
+      </div>
+      {children.length > 0 && (
+        <ul className="campaign-rows" id={listId} aria-label={`Subagents of ${row.label}`}>
+          {children.map((child) => (
+            <AgentLine
+              key={child.key}
+              row={child}
+              selected={selected}
+              disabled={disabled}
+              open={false}
+              onToggle={() => {}}
+              onOpen={() => child.id && onChild(child.id)}
+              onChild={onChild}
+              nested
+            />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+/** A pull request: its number and title, checks passed of all, and a bar of them under it. */
+function PullLine({
+  pull,
+  working,
+  selected,
+  onOpen,
+}: {
+  pull: CampaignPull;
+  /** It is being worked on, so its loader spins and its bar pulses. */
+  working: boolean;
+  selected: boolean;
+  onOpen(): void;
+}) {
+  const checks = checkCounts(pull);
+  const pulse = usePulse(working, !checks?.passed);
+  const status = pullStatus(pull);
+  // The bar says that checks run; anything else is said in words.
+  const shown = status === "Open" || (checks && status === "Checks running") ? undefined : status;
+  const name = `#${pull.number} ${pull.title}`;
   return (
     <li>
       <button
         type="button"
-        className="campaign-row"
-        data-tooltip={tooltip}
-        aria-label={named(label, detail, activityLabel(unsaid))}
+        className="campaign-row campaign-box"
+        aria-label={named(
+          name,
+          status,
+          checks && `${checks.passed} of ${checks.total} checks passed`,
+        )}
         aria-current={selected || undefined}
-        disabled={disabled}
+        title={pull.title}
         onClick={onOpen}
       >
-        <span className="agent-working-slot" {...activityAttributes(activity)} aria-hidden="true" />
-        {icon && <img className="campaign-row-icon" src={icon} alt="" width={16} height={16} />}
-        <span className="campaign-row-name">{label}</span>
-        {detail && <span className="campaign-row-detail">{detail}</span>}
+        <span className="campaign-box-heading">
+          <Loader activity={agentActivity(working, 0)} />
+          <Icon>
+            <Branch />
+          </Icon>
+          <Name label={name} />
+          <span className="campaign-row-detail">
+            {[shown, checks && `${checks.passed}/${checks.total}`].filter(Boolean).join(" ")}
+          </span>
+        </span>
+        {checks && (
+          <span className="campaign-bar" {...pulse}>
+            <span
+              className="campaign-bar-fill"
+              style={{ inlineSize: `${(checks.passed / checks.total) * 100}%` }}
+            />
+          </span>
+        )}
       </button>
     </li>
   );
 }
 
-/** A task as a box: its name, steps done of all, and a segment for each step. */
-function TaskBox({
+/** A task: its title, status and steps done of all, and a segment for each step under it. */
+function TaskLine({
   task,
   working,
   selected,
   onOpen,
 }: {
   task: CampaignTaskFile;
-  /** It is being worked on, so its bar pulses. */
+  /** It is being worked on, so its loader spins and its bar pulses. */
   working: boolean;
   selected: boolean;
   onOpen(): void;
@@ -166,26 +235,22 @@ function TaskBox({
   const { boxes, count, share, next, spoken } = stepMarks(task);
   const pulse = usePulse(working, share === 0);
   const paused = taskPaused(task, working, share > 0);
-  const detail =
-    task.status === "blocked" ? "Blocked" : task.status === "cancelled" ? "Cancelled" : undefined;
+  const detail = task.status === "blocked" ? "Blocked" : undefined;
   const owner = taskOwnerText(task);
   return (
     <li>
       <button
         type="button"
-        className="campaign-box"
+        className="campaign-row campaign-box"
         aria-label={named(task.title, owner && `owned by ${owner}`, detail, spoken)}
         aria-current={selected || undefined}
+        title={owner ? `${task.title}\nOwner: ${owner}` : task.title}
         onClick={onOpen}
       >
         <span className="campaign-box-heading">
-          <span className="campaign-row-name">{task.title}</span>
-          {/* On the heading's one line, so a claim never moves the boxes below. */}
-          {owner && (
-            <span className="campaign-row-owner" title={`Owner: ${owner}`}>
-              {owner}
-            </span>
-          )}
+          <Loader activity={agentActivity(working, 0)} />
+          <Icon />
+          <Name label={task.title} />
           <span className="campaign-row-detail">{[detail, count].filter(Boolean).join(" ")}</span>
         </span>
         {/* Focus shows the words of the next step; hover names each segment. */}
@@ -212,367 +277,180 @@ function TaskBox({
   );
 }
 
-/** A pull request as a box: its number and title, and checks passed of all. */
-function PullBox({
-  pull,
-  working,
-  selected,
-  onOpen,
+/** A fixed label over a part of the campaign, with an Add action at its right when it has one. */
+function Section({
+  label,
+  add,
+  children,
 }: {
-  pull: CampaignPull;
-  /** It is being worked on, so its bar pulses. */
-  working: boolean;
-  selected: boolean;
-  onOpen(): void;
+  label: string;
+  add?: { label: string; disabled?: boolean; onAdd(): void } | undefined;
+  children: ReactNode;
 }) {
-  const checks = checkCounts(pull);
-  const pulse = usePulse(working, !checks?.passed);
-  const status = pullStatus(pull);
-  // The bar says that checks run; anything else is said in words.
-  const shown = status === "Open" || (checks && status === "Checks running") ? undefined : status;
+  const id = useId();
   return (
-    <li>
-      <button
-        type="button"
-        className="campaign-box"
-        aria-label={named(
-          `#${pull.number} ${pull.title}`,
-          status,
-          checks && `${checks.passed} of ${checks.total} checks passed`,
+    <section className="campaign-section" aria-labelledby={id}>
+      <div className="campaign-section-heading">
+        <h3 id={id} className="campaign-section-label">
+          {label}
+        </h3>
+        {add && (
+          <button
+            type="button"
+            className="campaign-section-add"
+            aria-label={add.label}
+            data-tooltip={add.label}
+            disabled={add.disabled}
+            onClick={add.onAdd}
+          >
+            <Add aria-hidden="true" />
+          </button>
         )}
-        aria-current={selected || undefined}
-        title={pull.title}
-        onClick={onOpen}
-      >
-        <span className="campaign-box-heading">
-          <Branch aria-hidden="true" />
-          <span className="campaign-row-name">{`#${pull.number} ${pull.title}`}</span>
-          <span className="campaign-row-detail">
-            {[shown, checks && `${checks.passed}/${checks.total}`].filter(Boolean).join(" ")}
-          </span>
-        </span>
-        {checks && (
-          <span className="campaign-bar" {...pulse}>
-            <span
-              className="campaign-bar-fill"
-              style={{ inlineSize: `${(checks.passed / checks.total) * 100}%` }}
-            />
-          </span>
-        )}
-      </button>
-    </li>
+      </div>
+      {children}
+    </section>
   );
 }
-
-function AddBox({ label, disabled, onAdd }: { label: string; disabled?: boolean; onAdd(): void }) {
-  return (
-    <li>
-      <button type="button" className="campaign-add" disabled={disabled} onClick={onAdd}>
-        <Add aria-hidden="true" />
-        {label}
-      </button>
-    </li>
-  );
-}
-
-const Rows = ({ children }: { children: ReactNode }) => (
-  <ul className="campaign-rows">{children}</ul>
-);
-const Boxes = ({ children }: { children: ReactNode }) => (
-  <ul className="campaign-boxes">{children}</ul>
-);
 
 export interface CampaignCardProps extends Omit<CampaignHandlers, "onOpen"> {
   view: CampaignView;
-  version: number;
   /** What of this campaign is shown now. */
   selected: CampaignRow | undefined;
   disabled: boolean;
+  /** Unread replies by conversation, for the mark after a row's name. */
+  unread?: UnreadCounts | undefined;
   open: boolean;
   onToggle(open: boolean): void;
+  /** Whether an agent row lists its subagents, by the row's key. */
+  rowOpen(key: string): boolean;
+  onRow(key: string, open: boolean): void;
   onOpen(): void;
-  tab: CardTab;
-  onTab(tab: CardTab): void;
-  subagents: boolean;
-  onSubagents(shown: boolean): void;
 }
 
-/** One campaign: its name over a tab each for chats, tasks, files, assistants and pull requests. */
+/**
+ * One campaign as an accordion: a header row that shows its Home, over its Campaign Manager, its
+ * assistants with the subagents they started, its open pull requests and its unfinished tasks.
+ */
 export function CampaignCard({
   view,
-  version,
   selected,
   disabled,
+  unread,
   open,
   onToggle,
+  rowOpen,
+  onRow,
   onOpen,
-  tab,
-  onTab,
-  subagents,
-  onSubagents,
-  files,
-  opener,
   onOwner,
   onAgent,
   onAssistant,
   onNewAssistant,
-  onEditAssistant,
-  onArchiveAssistant,
   onItem,
 }: CampaignCardProps) {
-  const checkbox = useId();
-  const tabsId = useId();
-  const { summary, owner, agents, assistants, waiting, held } = view;
+  const bodyId = useId();
+  const { summary, agents, waiting, held } = view;
   const campaignId = summary.id;
   const chosen = selected && rowKey(selected);
   const is = (row: CampaignRow) => chosen === rowKey(row);
   const detail = waiting ? STATE.waiting : held ? "Daily limit reached" : undefined;
-
-  const ownerId = owner && conversationId(owner);
-  const ownerView = agents.find(({ id }) => id === ownerId);
-  const isAgent = ({ id }: AgentView) => is({ kind: "agent", campaignId, runId: id });
-  // One that needs the person, or is shown now, is listed also while subagents are left out.
-  const workers = agents.filter(
-    (agent) => agent.id !== ownerId && (subagents || agent.state === "waiting" || isAgent(agent)),
-  );
-  const agentRow = (agent: AgentView) => (
-    <ChatRow
-      key={agent.id}
-      label={agent.label}
-      detail={STATE[agent.state]}
-      working={agent.state === "working"}
-      handle={agent.handle}
-      selected={isAgent(agent)}
-      onOpen={() => onAgent(agent.id)}
-    />
-  );
-  const over = workers.filter((agent) => agent.archived);
-  // Archived assistants are listed only in Settings, Archive (REQ-016).
-  const active = assistants.filter(({ agent }) => !agent.archived);
-  const tasks = splitTasks(summary);
+  const model = accordionModel(view, unread, selected);
   const atWork = workingRuns(agents);
   const taskFiles = summary.tasks.map(({ task }) => task);
-  const taskBox = (task: CampaignTaskFile) => (
-    <TaskBox
-      key={task.id}
-      task={task}
-      working={taskWorking(task, atWork)}
-      selected={is({ kind: "task", campaignId, taskId: task.id })}
-      onOpen={() => onItem({ kind: "task", campaignId, taskId: task.id })}
+  const agentLine = (row: AgentRowModel, onRowOpen: () => void) => (
+    <AgentLine
+      key={row.key}
+      row={row}
+      selected={selected}
+      disabled={disabled}
+      open={rowOpen(row.key)}
+      onToggle={(next) => onRow(row.key, next)}
+      onOpen={onRowOpen}
+      onChild={onAgent}
     />
   );
-  const pulls = splitPulls(summary.pullRequests);
-  const pullBox = (pull: CampaignPull) => (
-    <PullBox
-      key={`${pull.repository}#${pull.number}`}
-      pull={pull}
-      working={pullWorking(pull, taskFiles, atWork)}
-      selected={is({ kind: "pull", campaignId, number: pull.number })}
-      onOpen={() => onItem({ kind: "pull", campaignId, number: pull.number })}
-    />
-  );
-  const holds = (kind: "task" | "pull", rows: readonly { id?: string; number?: number }[]) =>
-    selected?.kind === kind &&
-    rows.some((row) =>
-      selected.kind === "task" ? row.id === selected.taskId : row.number === selected.number,
-    );
-
-  const panels = { tabsId, shown: tab };
 
   return (
     <article className="campaign-card" aria-label={summary.title}>
-      <div className="campaign-card-header">
+      <div className="campaign-line campaign-card-header">
         <button
           type="button"
-          className="campaign-card-title"
+          className="campaign-row campaign-card-title"
           aria-label={named(summary.title, detail)}
           aria-current={is({ kind: "campaign", campaignId }) || undefined}
           title={summary.title}
           disabled={disabled}
           onClick={onOpen}
         >
-          <span className="campaign-row-name">{summary.title}</span>
-          {detail && <span className="campaign-row-detail">{detail}</span>}
+          <Loader activity={agentActivity(model.active, 0)} />
+          <Icon>
+            <Flag />
+          </Icon>
+          <Name label={summary.title} />
         </button>
-        <Button
-          className="icon-button"
-          aria-label={open ? "Collapse" : "Expand"}
-          aria-expanded={open}
-          onClick={() => onToggle(!open)}
-        >
-          <ChevronDown />
-        </Button>
+        <Toggle open={open} label={summary.title} controls={bodyId} onToggle={onToggle} />
       </div>
       <Reveal open={open}>
-        <ContentSwitcher
-          aria-label={summary.title}
-          className="campaign-card-tabs"
-          size="sm"
-          selectedIndex={TABS.findIndex(({ id }) => id === tab)}
-          onChange={({ name }) => {
-            const next = TABS.find(({ id }) => id === name);
-            if (next) onTab(next.id);
-          }}
-        >
-          {TABS.map(({ id, label, icon }) => (
-            <IconSwitch
-              key={id}
-              id={`${tabsId}-${id}`}
-              aria-controls={`${tabsId}-${id}-panel`}
-              name={id}
-              text={label}
-              align="bottom"
-              enterDelayMs={400}
-            >
-              {icon}
-            </IconSwitch>
-          ))}
-        </ContentSwitcher>
-        <Panel id="chats" {...panels}>
-          <Rows>
-            <ChatRow
-              label="Work Owner"
-              iconUrl={workOwnerIconUrl}
-              detail={ownerView && STATE[ownerView.state]}
-              working={ownerView?.state === "working"}
-              monitoring={ownerView?.monitoring}
-              selected={!!ownerView && isAgent(ownerView)}
-              disabled={disabled}
-              onOpen={() => onOwner(campaignId)}
-            />
-            {active.map(({ agent, state, monitoring }) => (
-              <ChatRow
-                key={agent.id}
-                label={agent.name}
-                detail={STATE[state]}
-                working={state === "working"}
-                monitoring={monitoring}
-                handle={agent.handle}
-                selected={is({ kind: "assistant", campaignId, assistantId: agent.id })}
-                disabled={disabled}
-                onOpen={() => onAssistant(agent.id)}
-              />
-            ))}
-            {workers.filter((agent) => !agent.archived).map(agentRow)}
-          </Rows>
-          {over.length > 0 && (
-            <Group label="Archived" count={over.length} reveal={over.some(isAgent)}>
-              <Rows>{over.map(agentRow)}</Rows>
-            </Group>
-          )}
-          <div className="campaign-card-footer">
-            <Checkbox
-              id={checkbox}
-              labelText="Show Subagents"
-              checked={subagents}
-              onChange={(_event, { checked }) => onSubagents(checked)}
-            />
-          </div>
-        </Panel>
-        <Panel id="tasks" {...panels}>
-          <Boxes>
-            <AddBox label="New Task" onAdd={() => onItem({ kind: "new-task", campaignId })} />
-            {tasks.open.map(taskBox)}
-            {summary.unreadable.map(({ id, problem }) => (
-              <li key={id} className="campaign-box" title={problem}>
-                <span className="campaign-box-heading">
-                  <span className="campaign-row-name">{id}</span>
-                  <span className="campaign-row-detail">Unreadable</span>
-                </span>
-              </li>
-            ))}
-          </Boxes>
-          {tasks.finished.length > 0 && (
-            <Group
-              label="Finished"
-              count={tasks.finished.length}
-              reveal={holds("task", tasks.finished)}
-            >
-              <Boxes>{tasks.finished.map(taskBox)}</Boxes>
-            </Group>
-          )}
-        </Panel>
-        <Panel id="workspace" {...panels}>
-          {summary.problem ? (
-            <ErrorNotice message={summary.problem} />
-          ) : (
-            <WorkspaceFiles
-              active={open && tab === "workspace"}
-              version={version}
-              selected={selected?.kind === "file" ? selected.path : undefined}
-              list={(path) => files(campaignId, path)}
-              opener={opener?.(campaignId)}
-              onFile={(path) => onItem({ kind: "file", campaignId, path })}
-            />
-          )}
-        </Panel>
-        <Panel id="assistants" {...panels}>
-          <Boxes>
-            <AddBox
-              label="New Assistant"
-              disabled={disabled}
-              onAdd={() => onNewAssistant(campaignId)}
-            />
-            {active.map(({ agent, state, monitoring = 0 }) => {
-              const icon = agent.handle ? handleIconUrl(agent.handle) : undefined;
-              const activity = agentActivity(state === "working", monitoring);
-              return (
-                <li key={agent.id} className="campaign-assistant">
-                  {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields. */}
-                  <div
-                    role="group"
-                    aria-label={agent.name}
-                    data-tooltip={activityTooltip(activity, agent.handle?.name)}
-                  >
-                    <span
-                      className="agent-working-slot"
-                      {...activityAttributes(activity)}
-                      aria-hidden="true"
-                    />
-                    {/* Beside the working slot, not in it: the slot is narrower than the icon. */}
-                    {icon && (
-                      <img className="campaign-row-icon" src={icon} alt="" width={16} height={16} />
-                    )}
-                    <span className="campaign-row-name" title={agent.name}>
-                      {agent.name}
+        <div className="campaign-card-body" id={bodyId}>
+          {summary.problem && <ErrorNotice message={summary.problem} />}
+          <ul className="campaign-rows">{agentLine(model.manager, () => onOwner(campaignId))}</ul>
+          <Section
+            label="Assistants"
+            add={{ label: "New Assistant", disabled, onAdd: () => onNewAssistant(campaignId) }}
+          >
+            {model.assistants.length > 0 && (
+              <ul className="campaign-rows">
+                {model.assistants.map((row) => agentLine(row, () => row.id && onAssistant(row.id)))}
+              </ul>
+            )}
+          </Section>
+          <Section label="Pull Requests">
+            {model.pulls.length > 0 ? (
+              <ul className="campaign-rows">
+                {model.pulls.map((pull) => (
+                  <PullLine
+                    key={`${pull.repository}#${pull.number}`}
+                    pull={pull}
+                    working={pullWorking(pull, taskFiles, atWork)}
+                    selected={is({ kind: "pull", campaignId, number: pull.number })}
+                    onOpen={() => onItem({ kind: "pull", campaignId, number: pull.number })}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <p className="campaign-card-empty">No open pull requests</p>
+            )}
+          </Section>
+          <Section
+            label="Tasks"
+            add={{ label: "New Task", onAdd: () => onItem({ kind: "new-task", campaignId }) }}
+          >
+            {model.tasks.length + summary.unreadable.length > 0 ? (
+              <ul className="campaign-rows">
+                {model.tasks.map((task) => (
+                  <TaskLine
+                    key={task.id}
+                    task={task}
+                    working={taskWorking(task, atWork)}
+                    selected={is({ kind: "task", campaignId, taskId: task.id })}
+                    onOpen={() => onItem({ kind: "task", campaignId, taskId: task.id })}
+                  />
+                ))}
+                {summary.unreadable.map(({ id, problem }) => (
+                  <li key={id} className="campaign-row campaign-box" title={problem}>
+                    <span className="campaign-box-heading">
+                      <Loader activity={agentActivity(false, 0)} />
+                      <Icon />
+                      <Name label={id} />
+                      <span className="campaign-row-detail">Unreadable</span>
                     </span>
-                    {STATE[state] && <span className="campaign-row-detail">{STATE[state]}</span>}
-                    {(
-                      [
-                        ["Chat", <Chat key="chat" />, onAssistant],
-                        ["Edit", <Edit key="edit" />, onEditAssistant],
-                        ["Archive", <TrashCan key="archive" />, onArchiveAssistant],
-                      ] as const
-                    ).map(([label, iconNode, run]) => (
-                      <Button
-                        key={label}
-                        className="icon-button"
-                        aria-label={label}
-                        disabled={disabled}
-                        onClick={() => run(agent.id)}
-                      >
-                        {iconNode}
-                      </Button>
-                    ))}
-                  </div>
-                </li>
-              );
-            })}
-          </Boxes>
-        </Panel>
-        <Panel id="pulls" {...panels}>
-          {pulls.open.length > 0 && <Boxes>{pulls.open.map(pullBox)}</Boxes>}
-          {!pulls.open.length && (
-            <p className="campaign-card-empty">
-              {pulls.closed.length ? "No open pull requests" : "No pull requests yet"}
-            </p>
-          )}
-          {pulls.closed.length > 0 && (
-            <Group label="Closed" count={pulls.closed.length} reveal={holds("pull", pulls.closed)}>
-              <Boxes>{pulls.closed.map(pullBox)}</Boxes>
-            </Group>
-          )}
-        </Panel>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="campaign-card-empty">No open tasks</p>
+            )}
+          </Section>
+        </div>
       </Reveal>
     </article>
   );

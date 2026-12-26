@@ -1,10 +1,18 @@
 import { Add } from "@carbon/icons-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { CampaignFileEntry } from "../../bridge/index.js";
 import { Button } from "../carbon/button.js";
 import { ErrorNotice } from "../error-notice.js";
-import type { TreeOpener } from "../tree-open-model.js";
-import { CampaignCard, type CardTab } from "./campaign-card.js";
+import type { UnreadCounts } from "./campaign-accordion.js";
+import {
+  type AccordionState,
+  campaignOpen,
+  loadAccordionState,
+  rowOpen,
+  saveAccordionState,
+  setCampaignOpen,
+  setRowOpen,
+} from "./campaign-accordion-state.js";
+import { CampaignCard } from "./campaign-card.js";
 import { Group } from "./campaign-group.js";
 import {
   type CampaignItem,
@@ -14,11 +22,8 @@ import {
   matchingViews,
 } from "./campaign-model.js";
 
-/** What choosing something in a campaign's card does. */
+/** What choosing something in a campaign's accordion does. */
 export interface CampaignHandlers {
-  files(campaignId: string, path: string): Promise<CampaignFileEntry[]>;
-  /** Open and Open with for a campaign's workspace files; without it they have no menu. */
-  opener?: ((campaignId: string) => TreeOpener | undefined) | undefined;
   /** Shows the campaign's Home. */
   onOpen(campaignId: string): void;
   /** Opens the Work Owner's chat, started first when the campaign has none yet. */
@@ -26,17 +31,15 @@ export interface CampaignHandlers {
   onAgent(runId: string): void;
   onAssistant(assistantId: string): void;
   onNewAssistant(campaignId: string): void;
-  onEditAssistant(assistantId: string): void;
-  onArchiveAssistant(assistantId: string): void;
   onItem(item: CampaignItem): void;
 }
 
 export interface CampaignListProps extends CampaignHandlers {
   views: readonly CampaignView[] | undefined;
   error: string;
-  /** Read listed folders again when this goes up. */
-  version: number;
   query: string;
+  /** Unread replies by conversation, for the mark after a row's name. */
+  unread?: UnreadCounts | undefined;
   selected: CampaignRow | undefined;
   disabled: boolean;
   /** Shown when a non-empty search query matches no campaigns; defaults to nothing. */
@@ -44,29 +47,33 @@ export interface CampaignListProps extends CampaignHandlers {
   onCreate(): void;
 }
 
-const toggled = (now: ReadonlySet<string>, id: string, on: boolean) => {
-  const next = new Set(now);
-  if (on) next.add(id);
-  else next.delete(id);
-  return next;
-};
+/** What the person opened and closed, remembered across launches. */
+function useAccordionState() {
+  const [state, setState] = useState<AccordionState>(loadAccordionState);
+  const change = useCallback((next: (now: AccordionState) => AccordionState) => {
+    setState((now) => {
+      const after = next(now);
+      if (after !== now) saveAccordionState(after);
+      return after;
+    });
+  }, []);
+  return [state, change] as const;
+}
 
-/** Every campaign as a card, above the other chats. */
+/** Every campaign as an accordion, above the other chats. */
 export function CampaignList({
   views,
   error,
-  version,
   query,
+  unread,
   selected,
   disabled,
   emptySearch,
   onCreate,
   ...handlers
 }: CampaignListProps) {
-  // Kept here, so a card that moves in or out of Quiet stays as the person left it.
-  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
-  const [tabs, setTabs] = useState<ReadonlyMap<string, CardTab>>(() => new Map());
-  const [subagents, setSubagents] = useState<ReadonlySet<string>>(() => new Set());
+  // Kept here, so one that moves in or out of Quiet stays as the person left it.
+  const [accordion, change] = useAccordionState();
   const shown = useMemo(() => matchingViews(views ?? [], query), [views, query]);
   const shownId = selected && "campaignId" in selected ? selected.campaignId : undefined;
   const current = views?.find(({ summary }) => summary.id === shownId);
@@ -75,7 +82,10 @@ export function CampaignList({
   const [kept, setKept] = useState<string>();
   const keep = shownId && (!currentQuiet || kept === shownId) ? shownId : undefined;
   if (current && kept !== keep) setKept(keep);
-  const unfold = useCallback((id: string) => setOpened((now) => toggled(now, id, true)), []);
+  const unfold = useCallback(
+    (id: string) => change((now) => setCampaignOpen(now, id, true)),
+    [change],
+  );
   useEffect(() => {
     if (shownId) unfold(shownId);
   }, [shownId, unfold]);
@@ -93,19 +103,17 @@ export function CampaignList({
         key={id}
         {...handlers}
         view={view}
-        version={version}
         selected={shownId === id ? selected : undefined}
         disabled={disabled}
-        open={opened.has(id)}
-        onToggle={(open) => setOpened((now) => toggled(now, id, open))}
+        unread={unread}
+        open={campaignOpen(accordion, id)}
+        onToggle={(open) => change((now) => setCampaignOpen(now, id, open))}
+        rowOpen={(key) => rowOpen(accordion, id, key)}
+        onRow={(key, open) => change((now) => setRowOpen(now, id, key, open))}
         onOpen={() => {
           unfold(id);
           handlers.onOpen(id);
         }}
-        tab={tabs.get(id) ?? "chats"}
-        onTab={(tab) => setTabs((now) => new Map(now).set(id, tab))}
-        subagents={subagents.has(id)}
-        onSubagents={(on) => setSubagents((now) => toggled(now, id, on))}
       />
     );
   };

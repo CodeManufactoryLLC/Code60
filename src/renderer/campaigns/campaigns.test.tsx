@@ -10,8 +10,7 @@ import type {
 } from "../../bridge/index.js";
 import { generateAssistantHandle } from "../../bridge/index.js";
 import { workOwnerIconUrl } from "../handle-icon.js";
-import { CampaignCard, type CardTab } from "./campaign-card.js";
-import { fileItems } from "./campaign-files.js";
+import { CampaignCard } from "./campaign-card.js";
 import { CampaignHome } from "./campaign-home.js";
 import { CampaignList } from "./campaign-list.js";
 import {
@@ -55,41 +54,38 @@ const summary = (id: string, change: Partial<CampaignSummary> = {}) =>
 const asked = { id: "q", question: "Right?", path: "specs/a.md", digest: "d", askedAt: "" };
 const noop = () => {};
 const handlers = {
-  files: async () => [],
   onOwner: noop,
   onAgent: noop,
   onAssistant: noop,
   onNewAssistant: noop,
-  onEditAssistant: noop,
-  onArchiveAssistant: noop,
-  onRestoreAssistant: noop,
   onItem: noop,
 };
-/** One tab of a campaign's card, as the person sees it. */
+/** The parts of a campaign's accordion under its header, as the person sees them. */
+type Part = "agents" | "Assistants" | "Pull Requests" | "Tasks";
+/** One part of a campaign's accordion: its agents above the sections, or one section. */
 const cardTab = (
   view: CampaignView,
-  tab: CardTab,
-  props: Partial<Parameters<typeof CampaignCard>[0]> = {},
+  part: Part,
+  props: Partial<Parameters<typeof CampaignCard>[0]> & { subagents?: boolean } = {},
 ) => {
+  const { subagents = false, ...rest } = props;
   const html = renderToStaticMarkup(
     <CampaignCard
       {...handlers}
       view={view}
-      version={1}
       selected={undefined}
       disabled={false}
       open
       onToggle={noop}
+      rowOpen={() => subagents}
+      onRow={noop}
       onOpen={noop}
-      tab={tab}
-      onTab={noop}
-      subagents={false}
-      onSubagents={noop}
-      {...props}
+      {...rest}
     />,
   );
-  const [, ...panels] = html.split("<div aria-labelledby=");
-  return panels.find((panel) => !/^[^>]* hidden=""/.test(panel)) ?? "";
+  const [agents = "", ...sections] = html.split("<section");
+  if (part === "agents") return agents.slice(agents.indexOf('class="campaign-card-body"'));
+  return sections.find((each) => each.includes(`>${part}</h3>`)) ?? "";
 };
 const list = (views: readonly CampaignView[], query = "") =>
   renderToStaticMarkup(
@@ -97,7 +93,6 @@ const list = (views: readonly CampaignView[], query = "") =>
       {...handlers}
       views={views}
       error=""
-      version={0}
       query={query}
       selected={undefined}
       disabled={false}
@@ -135,16 +130,19 @@ describe("the campaign list", () => {
     expect(views[1]?.agents).toHaveLength(2);
     const [, one] = views;
     if (!one) throw new Error("no view");
-    // The Work Owner always has a row; the agents it started show on request.
-    expect(names(cardTab(one, "chats"))).toEqual(["Work Owner"]);
-    expect(names(cardTab(one, "chats", { subagents: true }))).toHaveLength(2);
+    // The Work Owner always has a row; the agents it started show when it is opened.
+    expect(names(cardTab(one, "agents"))).toEqual(["Campaign Manager"]);
+    expect(names(cardTab(one, "agents", { subagents: true }))).toHaveLength(2);
+    expect(cardTab(one, "agents")).toContain('aria-label="Expand Campaign Manager"');
     // One that is shown, or needs the person, is never left out.
     const selected = { kind: "agent", campaignId: "one", runId: "run-1" } as const;
-    expect(cardTab(one, "chats", { selected })).toContain('aria-current="true"');
+    expect(cardTab(one, "agents", { selected })).toContain('aria-current="true"');
     const asking = one.agents.map((agent) => ({ ...agent, state: "waiting" as const }));
-    expect(names(cardTab({ ...one, agents: asking }, "chats"))).toHaveLength(2);
-    // A campaign without a chat yet still offers its Work Owner.
-    expect(names(cardTab(views[0] as CampaignView, "chats"))).toEqual(["Work Owner"]);
+    expect(names(cardTab({ ...one, agents: asking }, "agents"))).toHaveLength(2);
+    // A campaign without a chat yet still offers its Work Owner, with nothing to open under it.
+    const none = cardTab(views[0] as CampaignView, "agents");
+    expect(names(none)).toEqual(["Campaign Manager"]);
+    expect(none).not.toContain("Expand Campaign Manager");
   });
 
   it("displays origami handle icons on subagents and a flag on the Work Owner", () => {
@@ -176,24 +174,29 @@ describe("the campaign list", () => {
     if (!view) throw new Error("no view");
     // The archived one is chosen, which opens its group.
     const selected = { kind: "agent", campaignId: "one", runId: "run-done" } as const;
-    const html = cardTab(view, "chats", { subagents: true, selected });
+    const html = cardTab(view, "agents", { subagents: true, selected });
     const row = (name: string) =>
       html.split("<button").find((each) => each.includes(`>${name}<`)) ?? "";
 
-    // Active and archived subagents both carry their origami icon and hover tooltip.
+    // The shown one, whose work is over, and the one at work both carry their origami icon and
+    // hover tooltip.
     expect(row("Test runner")).toContain('data-tooltip="humble-dragonfly"');
-    expect(row("Test runner")).toContain('class="campaign-row-icon"');
+    expect(row("Test runner")).toMatch(/class="campaign-row-icon" aria-hidden="true"><img/);
     expect(row("Docs writer")).toContain('data-tooltip="calm-fox"');
-    expect(row("Docs writer")).toContain('class="campaign-row-icon"');
+    expect(row("Docs writer")).toMatch(/class="campaign-row-icon" aria-hidden="true"><img/);
     expect(html).not.toContain(">humble-dragonfly<");
+    // Unshown, the one whose work is over drops off.
+    expect(names(cardTab(view, "agents", { subagents: true }))).toEqual([
+      "Campaign Manager",
+      "Test runner",
+    ]);
 
-    // The Work Owner shows its flag in the same place and has no handle name; its tooltip says
-    // it waits on the subagent at work.
-    expect(row("Work Owner")).toContain('data-tooltip="Monitoring 1 agent"');
+    // The Work Owner shows Carbon's flag in the same place and has no handle name; its tooltip
+    // says it waits on the subagent at work.
+    expect(row("Campaign Manager")).toContain('data-tooltip="Monitoring 1 agent"');
+    expect(row("Campaign Manager")).toMatch(/class="campaign-row-icon" aria-hidden="true"><svg/);
     expect(workOwnerIconUrl).toBeTruthy();
-    expect(row("Work Owner")).toContain('<img class="campaign-row-icon"');
-    // The flag's own drawing, not one of the handles.
-    expect(row("Work Owner")).toContain("4335");
+    expect(row("Campaign Manager")).not.toContain("<img");
   });
 
   it("finds a campaign by its name or by a task", () => {
@@ -245,20 +248,21 @@ describe("a campaign's card", () => {
       [agent("Tracker")],
     );
     expect(homeWaiting(open as CampaignView)).toMatchObject([{ label: "Tracker" }]);
-    const tab = cardTab(first as CampaignView, "assistants");
+    const tab = cardTab(first as CampaignView, "Assistants");
+    // The heading's + adds one; the heading itself is a fixed label, not a button.
+    expect(tab).toMatch(/<h3[^>]*class="campaign-section-label"[^>]*>Assistants<\/h3>/);
+    expect(tab).toContain('aria-label="New Assistant"');
     expect(tab.indexOf("New Assistant")).toBeLessThan(tab.indexOf("Tracker"));
     expect(names(tab)).toEqual(["Tracker"]);
-    for (const action of ["Chat", "Edit", "Archive"])
-      expect(tab).toContain(`aria-label="${action}"`);
     // Only Settings, Archive lists an archived assistant (REQ-016) and offers to restore it.
     expect(tab).not.toContain("Archived");
     expect(tab).not.toContain("Old");
     expect(tab).not.toContain("Restore");
-    expect(cardTab(first as CampaignView, "chats")).toContain('aria-label="Tracker, Needs you"');
+    expect(tab).toContain('aria-label="Tracker, Needs you"');
     expect(matchingViews(views, "else").map((view) => view.summary.id)).toEqual(["two"]);
   });
 
-  it("sets an assistant's origami icon beside its working slot, not inside it", () => {
+  it("sets each row's loader, icon and name in their own columns", () => {
     const tracker = {
       id: "Tracker",
       name: "Tracker",
@@ -267,15 +271,44 @@ describe("a campaign's card", () => {
       campaign: "one",
       handle: generateAssistantHandle([], () => 0),
     } as const;
-    const [view] = campaignViews([summary("one")], [], [], [tracker]);
-    const tab = cardTab(view as CampaignView, "assistants");
-    // The slot is narrower than the icon, so an icon inside it spills over the name.
-    expect(tab).toMatch(
-      /<span class="agent-working-slot"[^>]*><\/span><img class="campaign-row-icon"[^>]*\/><span class="campaign-row-name"/,
+    const orchestrator = { ...tracker, id: "o", name: "Orchestrator" };
+    const pull = { repository: "a/b", number: 4, title: "Fix", state: "open" };
+    const [view] = campaignViews(
+      [summary("one", { tasks: [task("t")], pullRequests: [pull] as never })],
+      [],
+      [],
+      [tracker, orchestrator],
     );
+    const html = renderToStaticMarkup(
+      <CampaignCard
+        {...handlers}
+        view={view as CampaignView}
+        selected={undefined}
+        disabled={false}
+        open
+        onToggle={noop}
+        rowOpen={() => false}
+        onRow={noop}
+        onOpen={noop}
+      />,
+    );
+    // Every row, the header too: the loader, then the icon (empty for a task), then the name.
+    // The slot is narrower than the icon, so an icon inside it would spill over the name.
+    const columns =
+      /<span class="agent-working-slot"[^>]*><\/span><span class="campaign-row-icon" aria-hidden="true">(<svg|<img|<\/span>)/g;
+    expect([...html.matchAll(columns)].map(([, icon]) => icon)).toEqual([
+      "<svg",
+      "<svg",
+      "<svg",
+      "<img",
+      "<svg",
+      "</span>",
+    ]);
+    // The Orchestrator comes first among the assistants.
+    expect(names(cardTab(view as CampaignView, "Assistants"))).toEqual(["Orchestrator", "Tracker"]);
   });
 
-  it("lists subagents whose work is over under Archived, and none that may need a look", () => {
+  it("drops subagents whose work is over, and none that may need a look", () => {
     const archived = (
       status: string,
       tasks: readonly CampaignTask["task"]["status"][],
@@ -296,13 +329,13 @@ describe("a campaign's card", () => {
         task(`t${index}`, { status: state, agents: [{ id: "run-1", label: "Writer" }] }),
       );
       const [view] = campaignViews([summary("one", { tasks: linked })], [owner], [run]);
-      // The Work Owner is never archived, and the subagent has one row in either place.
+      // The Work Owner is never archived; the subagent is listed only while its work goes on.
       expect(view?.agents.map(({ archived: over }) => over)).toEqual([
         undefined,
         expect.any(Boolean),
       ]);
-      const tab = cardTab(view as CampaignView, "chats", { subagents: true });
-      const over = tab.includes("Archived (1)");
+      const tab = cardTab(view as CampaignView, "agents", { subagents: true });
+      const over = view?.agents[1]?.archived === true;
       expect(names(tab)).toHaveLength(over ? 1 : 2);
       return over;
     };
@@ -343,17 +376,22 @@ describe("a campaign's card", () => {
       [],
       [],
     );
-    const tab = cardTab(view as CampaignView, "tasks");
+    const tab = cardTab(view as CampaignView, "Tasks");
+    // A done one drops off; there is no Finished group.
     expect(names(tab)).toEqual(["stuck", "t", "long", "x"]);
     expect(tab).toContain('aria-label="t, 1 of 2 steps done, next: Write"');
     expect(tab.match(/class="campaign-step"/g)).toHaveLength(2);
     expect(tab.match(/data-done/g)).toHaveLength(1);
     expect(tab).toContain("inline-size:25%");
     expect(tab).toContain('aria-label="stuck, Blocked"');
-    expect(tab).toContain("Finished (1)");
+    expect(tab).toContain(">Blocked<");
+    expect(tab).toContain(">1/2<");
+    expect(tab).not.toContain("Finished");
+    // The heading's + makes a new task.
+    expect(tab).toContain('aria-label="New Task"');
   });
 
-  it("names each task's owner on its heading line, and nothing for an unowned one", () => {
+  it("names each task's owner in its name and its tooltip, and nothing for an unowned one", () => {
     const bugs = { kind: "assistant", id: "bugs-1", label: "Bug Tracker" } as const;
     const [view] = campaignViews(
       [
@@ -369,19 +407,17 @@ describe("a campaign's card", () => {
       [],
       [],
     );
-    const tab = cardTab(view as CampaignView, "tasks");
-    expect(tab.match(/class="campaign-row-owner"/g)).toHaveLength(3);
-    expect(tab).toContain('title="Owner: Work Owner">Work Owner</span>');
-    expect(tab).toContain('title="Owner: Bug Tracker">Bug Tracker</span>');
-    expect(tab).toContain(">Subagent claude-7</span>");
+    const tab = cardTab(view as CampaignView, "Tasks");
+    // The row shows the title and the steps only, so a claim never moves it.
+    expect(tab).not.toContain("campaign-row-owner");
+    expect(tab).toContain('aria-label="mine, owned by Work Owner"');
+    expect(tab).toContain("Owner: Bug Tracker");
+    expect(tab).toContain('title="run&#x0A;Owner: Subagent claude-7"'.replace("&#x0A;", "\n"));
     expect(tab).toContain(
       'aria-label="theirs, owned by Bug Tracker, 0 of 1 steps done, next: Read"',
     );
     expect(tab).toContain('aria-label="free"');
-    // The owner sits inside the heading, beside the title, so a claim adds no line.
-    expect(tab).toMatch(
-      /campaign-box-heading"><span class="campaign-row-name">mine<\/span><span class="campaign-row-owner"/,
-    );
+    expect(tab).toContain('title="free"');
   });
 
   it("shows checks passed of all, and says in words what a bar cannot", () => {
@@ -408,22 +444,44 @@ describe("a campaign's card", () => {
       [],
       [],
     );
-    const tab = cardTab(view as CampaignView, "pulls");
+    const tab = cardTab(view as CampaignView, "Pull Requests");
+    // A merged one drops off; there is no Closed group.
     expect(names(tab)).toEqual(["#7 Change", "#8 Change"]);
     expect(tab).toContain('aria-label="#7 Change, Checks failed, 5 of 15 checks passed"');
     expect(tab).toContain(">Checks failed 5/15<");
     expect(tab).toContain(">3/4<");
-    expect(tab).toContain("Closed (1)");
+    expect(tab).not.toContain("Closed");
+    expect(tab).not.toContain("New ");
     const [none] = campaignViews([summary("one")], [], []);
-    expect(cardTab(none as CampaignView, "pulls")).toContain("No pull requests yet");
+    expect(cardTab(none as CampaignView, "Pull Requests")).toContain("No open pull requests");
+    expect(cardTab(none as CampaignView, "Tasks")).toContain("No open tasks");
   });
 
-  it("shows only its name, and what needs the person, while it is collapsed", () => {
+  it("starts open, and shows only its name and what needs the person while it is collapsed", () => {
     const [view] = campaignViews([summary("one", { questions: [asked] })], [], []);
     const html = list([view as CampaignView]);
     expect(html).toContain('aria-label="one, Needs you"');
-    expect(html).toContain('aria-label="Expand"');
+    expect(html).toContain('aria-label="Collapse one"');
+    expect(html).toContain(">Campaign Manager<");
     expect(html).not.toContain('role="tablist"');
+    const closed = cardTab(view as CampaignView, "agents", { open: false });
+    expect(closed).not.toContain("Campaign Manager");
+    const header = renderToStaticMarkup(
+      <CampaignCard
+        {...handlers}
+        view={view as CampaignView}
+        selected={undefined}
+        disabled={false}
+        open={false}
+        onToggle={noop}
+        rowOpen={() => false}
+        onRow={noop}
+        onOpen={noop}
+      />,
+    );
+    expect(header).toContain('aria-label="Expand one"');
+    expect(header).toContain('aria-expanded="false"');
+    expect(header).not.toContain("Campaign Manager");
   });
 
   it("puts a campaign with nothing going on in Quiet, and none that needs a look", () => {
@@ -453,26 +511,13 @@ describe("a campaign's card", () => {
     expect(list(views({ archived: true }))).not.toContain("Reopen");
   });
 
-  it("lists files and folders, with Loading for a folder not read yet", () => {
-    const folders = new Map([
-      [
-        "",
-        [
-          { path: "docs", directory: true, modified: "" },
-          { path: "notes.md", directory: false, modified: "" },
-        ],
-      ],
-      ["docs", [{ path: "docs/deep", directory: true, modified: "" }]],
-    ]);
-    const items = fileItems(folders);
-    expect(items?.map(({ id, label, branch }) => [id, label, branch])).toEqual([
-      ["docs", "docs", true],
-      ["notes.md", "notes.md", false],
-    ]);
-    expect(items?.[0]?.children?.[0]).toMatchObject({ label: "deep", children: undefined });
-    expect(fileItems(new Map())).toBeUndefined();
+  it("says when its folder cannot be read, and lists no workspace files", () => {
     const [view] = campaignViews([summary("one", { problem: "The folder is gone." })], [], []);
-    expect(cardTab(view as CampaignView, "workspace")).toContain("The folder is gone.");
+    const html = cardTab(view as CampaignView, "agents");
+    expect(html).toContain("The folder is gone.");
+    // Its Workspace tab beside the chat lists the files; the sidebar does not.
+    expect(html).not.toContain('role="tree"');
+    expect(html).not.toContain("Workspace");
   });
 
   it("leaves the tasks folder out of the workspace", () => {
@@ -481,6 +526,58 @@ describe("a campaign's card", () => {
       { path: "notes.md", directory: false, modified: "" },
     ];
     expect(workspaceEntries("", entries).map((entry) => entry.path)).toEqual(["notes.md"]);
+  });
+
+  it("marks a row with an unread reply after its name, and spins the loaders of work that runs", () => {
+    const owner = {
+      id: "chat-1",
+      run: { id: "chat-1", status: "idle", pending: [] },
+      campaign: { id: "one" },
+      workers: [],
+    } as unknown as OrchestrationChat;
+    const checks = { state: "pending", total: 4, failed: 0, pending: 1 };
+    const views = campaignViews(
+      [
+        summary("one", {
+          tasks: [task("going", { status: "in_progress" }), task("resting")],
+          pullRequests: [
+            { repository: "a/b", number: 3, title: "Checking", state: "open", checks },
+            { repository: "a/b", number: 4, title: "Settled", state: "open" },
+          ] as never,
+        }),
+      ],
+      [owner],
+      [],
+    );
+    const unread = renderToStaticMarkup(
+      <CampaignList
+        {...handlers}
+        views={views}
+        error=""
+        query=""
+        unread={{ "chat-1": 1 }}
+        selected={undefined}
+        disabled={false}
+        onCreate={noop}
+        onOpen={noop}
+      />,
+    );
+    expect(unread).toMatch(
+      /aria-label="Campaign Manager, Unread"[^>]*>.*?>Campaign Manager<\/span><span class="campaign-unread" aria-hidden="true">!<\/span>/,
+    );
+    const read = list(views);
+    expect(read).not.toContain("campaign-unread");
+    // The header spins while anything in the campaign runs; each pull request and task by itself.
+    const loader = (html: string, name: string) =>
+      /<span class="agent-working-slot"([^>]*)>/.exec(
+        html.split("<button").find((each) => each.includes(`>${name}<`)) ?? "",
+      )?.[1] ?? "";
+    expect(loader(read, "one")).toContain("data-working");
+    expect(loader(read, "#3 Checking")).toContain("data-working");
+    expect(loader(read, "#4 Settled")).not.toContain("data-working");
+    expect(loader(read, "going")).toContain("data-working");
+    expect(loader(read, "resting")).not.toContain("data-working");
+    expect(loader(read, "Campaign Manager")).not.toContain("data-working");
   });
 
   it("offers Create Campaign before there is one, and hides on a search without a match", () => {
@@ -795,9 +892,9 @@ describe("the Work Owner's activity diamond", () => {
     return made;
   };
   const ownerRow = (made: CampaignView) =>
-    cardTab(made, "chats")
+    cardTab(made, "agents")
       .split("<button")
-      .find((each) => each.includes(">Work Owner<")) ?? "";
+      .find((each) => each.includes(">Campaign Manager<")) ?? "";
   const homeRow = (made: CampaignView) =>
     renderToStaticMarkup(
       <CampaignHome
@@ -817,14 +914,14 @@ describe("the Work Owner's activity diamond", () => {
     expect(row).toContain('data-working=""');
     expect(row).toContain('data-activity="monitoring"');
     expect(row).toContain('data-tooltip="Monitoring 2 agents"');
-    expect(row).toContain('aria-label="Work Owner, Monitoring 2 agents"');
+    expect(row).toContain('aria-label="Campaign Manager, Monitoring 2 agents"');
   });
 
   it("is hidden once its agents end", () => {
     const row = ownerRow(view("idle", "finished", "cancelled"));
     expect(row).not.toContain("data-working");
     expect(row).not.toContain("data-tooltip");
-    expect(row).toContain('aria-label="Work Owner"');
+    expect(row).toContain('aria-label="Campaign Manager"');
   });
 
   it("says Working in its detail while its own turn runs, so the tooltip does not repeat it", () => {
@@ -867,7 +964,7 @@ describe("the Work Owner's activity diamond", () => {
     const [made] = campaignViews([summary("one")], [chat], [helper], [assistant]);
     if (!made) throw new Error("no view");
     const row =
-      cardTab(made, "chats")
+      cardTab(made, "Assistants")
         .split("<button")
         .find((each) => each.includes(">Reviewer<")) ?? "";
     expect(row).toContain('data-activity="monitoring"');

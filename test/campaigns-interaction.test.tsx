@@ -23,7 +23,6 @@ import { AssistantHeader, GoalFields } from "../src/renderer/campaigns/campaign-
 import { CampaignBrief } from "../src/renderer/campaigns/campaign-brief.js";
 import { CampaignCard } from "../src/renderer/campaigns/campaign-card.js";
 import { CampaignConfirmations } from "../src/renderer/campaigns/campaign-confirmations.js";
-import { WorkspaceFiles } from "../src/renderer/campaigns/campaign-files.js";
 import { Group } from "../src/renderer/campaigns/campaign-group.js";
 import { CampaignHeader } from "../src/renderer/campaigns/campaign-header.js";
 import { CampaignHome } from "../src/renderer/campaigns/campaign-home.js";
@@ -1050,7 +1049,7 @@ describe("coming back to a campaign", () => {
 describe("a campaign's assistants", () => {
   const agent = { id: "bugs", name: "Bug Tracker", revision: 1, archived: false, campaign: "w" };
 
-  it("opens one from its card, and adds, edits, archives and restores through the assistant editor", async () => {
+  it("opens one from its row and adds one, leaving Edit and Archive to its chat's header", async () => {
     const assistants = { pending: false, create: vi.fn(), createIn: vi.fn(), run: vi.fn() };
     const { show, navigation } = page([summary()], { assistants, customAgents: [agent] });
     call(cardList(await show()), "onAssistant", "bugs");
@@ -1060,13 +1059,10 @@ describe("a campaign's assistants", () => {
     expect(campaign).toBe("w");
     created({ id: "new" });
     expect(navigation.open).toHaveBeenLastCalledWith({ kind: "custom-agent", id: "new" });
-    for (const name of ["onEditAssistant", "onArchiveAssistant"])
-      call(cardList(await show()), name, "bugs");
-    expect(assistants.run.mock.calls).toEqual([
-      ["Edit", agent],
-      ["Archive", agent],
-    ]);
-    expect(cardList(await show()).props).not.toHaveProperty("onRestoreAssistant");
+    const props = cardList(await show()).props;
+    for (const name of ["onEditAssistant", "onArchiveAssistant", "onRestoreAssistant"])
+      expect(props).not.toHaveProperty(name);
+    expect(assistants.run).not.toHaveBeenCalled();
   });
 
   it("names the shown assistant above its chat, with Edit and Archive", async () => {
@@ -1195,26 +1191,24 @@ describe("a campaign's assistants", () => {
   });
 });
 
-describe("the cards", () => {
+describe("the accordions", () => {
   const handlers = () => ({
-    files: vi.fn(async () => []),
     onCreate: vi.fn(),
     onOpen: vi.fn(),
     onOwner: vi.fn(),
     onAgent: vi.fn(),
     onAssistant: vi.fn(),
     onNewAssistant: vi.fn(),
-    onEditAssistant: vi.fn(),
-    onArchiveAssistant: vi.fn(),
     onItem: vi.fn(),
   });
   const view = (change: Partial<CampaignSummary> = {}) => ({
     summary: summary(change),
-    owner: { id: "chat", run: { id: "owner" } } as never,
+    owner: { id: "owner", run: { id: "owner" }, workers: ["writer", "past"] } as never,
     agents: [
       { id: "owner", label: "Work Owner", state: "idle" as const },
       { id: "writer", label: "Writer", state: "idle" as const },
       { id: "past", label: "Past", state: "idle" as const, archived: true },
+      { id: "checker", label: "Checker", state: "idle" as const, startedBy: "bugs" },
     ],
     assistants: [
       { agent: { id: "bugs", name: "Bug Tracker", archived: false }, state: "idle" as const },
@@ -1223,27 +1217,29 @@ describe("the cards", () => {
     waiting: 0,
     held: false,
   });
-  /** Everything drawn, with this test's own small components run in place. */
+  /** Everything drawn, with this file's own small components run in place. */
   const drawn = (node: unknown): Node[] =>
     elements(node).flatMap((each) => {
       const own = typeof each.type === "function" ? each.type.name : "";
-      return /^(ChatRow|TaskBox|PullBox|AddBox|Rows|Boxes)$/.test(own)
+      return /^(AgentLine|PullLine|TaskLine|Section|Toggle|Name|Icon|Loader)$/.test(own)
         ? drawn((each.type as Fn)(each.props))
         : [each];
     });
-  const press = (node: unknown, label: string, at = 0) => {
-    const found = drawn(node).filter(
+  const pressable = (node: unknown, label: string) =>
+    drawn(node).filter(
       (each) =>
         each.props.onClick &&
         (words(each) === label ||
           words(each).startsWith(label) ||
           each.props["aria-label"] === label),
-    )[at];
+    );
+  const press = (node: unknown, label: string, at = 0) => {
+    const found = pressable(node, label)[at];
     if (!found) throw new Error(`No button ${label}`);
     call(found, "onClick");
   };
 
-  it("opens the shown campaign, and keeps each card's tab and subagents apart", async () => {
+  it("opens the shown campaign, starts every one open, and keeps each one's rows apart", async () => {
     const acts = handlers();
     const views = [
       view(),
@@ -1255,7 +1251,6 @@ describe("the cards", () => {
         CampaignList({
           views,
           error: "",
-          version: 1,
           query: "",
           selected: { kind: "campaign", campaignId: "w" },
           disabled: false,
@@ -1268,15 +1263,18 @@ describe("the cards", () => {
           each.type === CampaignCard &&
           (each.props.view as { summary: { id: string } }).summary.id === id,
       ) as Node;
-    expect((await card("w")).props).toMatchObject({ open: true, tab: "chats", subagents: false });
-    expect((await card("other")).props).toMatchObject({ open: false, selected: undefined });
-    call(await card("w"), "onTab", "tasks");
-    call(await card("w"), "onSubagents", true);
-    expect((await card("w")).props).toMatchObject({ tab: "tasks", subagents: true });
-    expect((await card("other")).props).toMatchObject({ tab: "chats", subagents: false });
-    call(await card("w"), "onToggle", false);
-    expect((await card("w")).props).toMatchObject({ open: false, tab: "tasks" });
-    // Its name shows Home and opens the card.
+    const isRowOpen = async (id: string, key: string) =>
+      ((await card(id)).props.rowOpen as (key: string) => boolean)(key);
+    expect((await card("w")).props).toMatchObject({ open: true });
+    expect((await card("other")).props).toMatchObject({ open: true, selected: undefined });
+    expect(await isRowOpen("w", "assistant:bugs")).toBe(false);
+    call(await card("w"), "onRow", "assistant:bugs", true);
+    expect(await isRowOpen("w", "assistant:bugs")).toBe(true);
+    expect(await isRowOpen("other", "assistant:bugs")).toBe(false);
+    call(await card("other"), "onToggle", false);
+    expect((await card("other")).props.open).toBe(false);
+    expect((await card("w")).props.open).toBe(true);
+    // Its name shows Home and opens it again.
     call(await card("other"), "onOpen");
     expect((await card("other")).props.open).toBe(true);
     expect(acts.onOpen).toHaveBeenCalledWith("other");
@@ -1287,88 +1285,63 @@ describe("the cards", () => {
     expect(() => press(listed, "Past work")).toThrow("No button Past work");
   });
 
-  it("sends each row, box and icon to its place", () => {
+  it("sends each row, chevron and + to its place", () => {
     const acts = handlers();
-    const card = { onOpen: vi.fn(), onToggle: vi.fn(), onTab: vi.fn(), onSubagents: vi.fn() };
+    const card = { onOpen: vi.fn(), onToggle: vi.fn(), onRow: vi.fn() };
     const pull = { repository: "acme/shop", number: 7, title: "Change", state: "open" };
     const output = harness().render(() =>
       CampaignCard({
         ...acts,
         ...card,
         view: view({ pullRequests: [pull] as never }),
-        version: 1,
         selected: undefined,
         disabled: false,
         open: true,
-        tab: "chats",
-        subagents: true,
+        rowOpen: () => true,
       }),
     );
     press(output, "Orders");
-    press(output, "Collapse");
-    press(output, "Work Owner");
+    press(output, "Collapse Orders");
+    press(output, "Campaign Manager");
+    press(output, "Collapse Campaign Manager");
     press(output, "Bug Tracker");
+    press(output, "Collapse Bug Tracker");
     press(output, "Writer");
-    press(output, "Past");
+    press(output, "Checker");
+    // The heading is a label: only its + does anything.
+    expect(pressable(output, "Assistants")).toEqual([]);
+    expect(pressable(output, "Tasks")).toEqual([]);
+    expect(pressable(output, "Pull Requests")).toEqual([]);
+    press(output, "New Assistant");
     press(output, "New Task");
     const [task] = drawn(output).filter((each) =>
       String(each.props["aria-label"]).startsWith("Write,"),
     );
     call(task as Node, "onClick");
-    press(output, "New Assistant");
-    for (const label of ["Chat", "Edit", "Archive"]) press(output, label);
-    // An archived assistant is not listed, so it offers no Restore (REQ-015, REQ-016).
+    // A subagent whose work is over, and an archived assistant, are not listed (REQ-016).
+    expect(() => press(output, "Past")).toThrow("No button Past");
     expect(() => press(output, "Old watcher")).toThrow("No button Old watcher");
-    press(output, "#7 Change");
+    // Edit and Archive live in the assistant's chat header, not in the sidebar.
+    expect(() => press(output, "Edit")).toThrow("No button Edit");
+    const [change] = drawn(output).filter((each) =>
+      String(each.props["aria-label"]).startsWith("#7 Change,"),
+    );
+    call(change as Node, "onClick");
     expect(card.onOpen).toHaveBeenCalledOnce();
     expect(card.onToggle).toHaveBeenCalledWith(false);
+    expect(card.onRow.mock.calls).toEqual([
+      ["owner", false],
+      ["assistant:bugs", false],
+    ]);
     expect(acts.onOwner).toHaveBeenCalledWith("w");
-    expect(acts.onAgent.mock.calls).toEqual([["writer"], ["past"]]);
-    expect(acts.onAssistant.mock.calls).toEqual([["bugs"], ["bugs"]]);
+    expect(acts.onAgent.mock.calls).toEqual([["writer"], ["checker"]]);
+    expect(acts.onAssistant.mock.calls).toEqual([["bugs"]]);
     expect(acts.onNewAssistant).toHaveBeenCalledWith("w");
-    expect(acts.onEditAssistant).toHaveBeenCalledWith("bugs");
-    expect(acts.onArchiveAssistant).toHaveBeenCalledWith("bugs");
     expect(acts.onItem.mock.calls).toEqual([
       [{ kind: "new-task", campaignId: "w" }],
       [{ kind: "task", campaignId: "w", taskId: "t" }],
       [{ kind: "pull", campaignId: "w", number: 7 }],
     ]);
-    const tabs = all(output).find((each) => each.props.selectedIndex !== undefined) as Node;
-    call(tabs, "onChange", { index: 4, name: "pulls" });
-    expect(card.onTab).toHaveBeenCalledWith("pulls");
-    const box = all(output).find((each) => each.props.labelText === "Show Subagents") as Node;
-    call(box, "onChange", {}, { checked: false });
-    expect(card.onSubagents).toHaveBeenCalledWith(false);
-    const files = all(output).find((each) => each.type === WorkspaceFiles) as Node;
-    call(files, "list", "docs");
-    expect(acts.files).toHaveBeenCalledWith("w", "docs");
-    call(files, "onFile", "a.md");
-    expect(acts.onItem).toHaveBeenLastCalledWith({ kind: "file", campaignId: "w", path: "a.md" });
-  });
-
-  it("reads files only while their tab is shown, a folder when it opens", async () => {
-    const list = vi.fn(async (path: string) => {
-      if (path) throw new Error("No access");
-      return [
-        { path: "specs", directory: true, modified: "" },
-        { path: "a.md", directory: false, modified: "" },
-      ];
-    });
-    const onFile = vi.fn();
-    let active = false;
-    const show = () =>
-      shown(() => WorkspaceFiles({ active, version: 1, selected: undefined, list, onFile }));
-    await show();
-    expect(list).not.toHaveBeenCalled();
-    active = true;
-    const carbon = async () => all(await show()).find((each) => each.props.onSelect) as Node;
-    call(await carbon(), "onSelect", "a.md");
-    expect(onFile).toHaveBeenCalledWith("a.md");
-    call(await carbon(), "onSelect", "specs");
-    expect(notices(await show())).toEqual(["No access."]);
-    expect(list.mock.calls.map(([path]) => path)).toEqual(["", "", "specs"]);
-    call(await carbon(), "onSelect", "specs");
-    expect(((await carbon()).props.expanded as Set<string>).size).toBe(0);
   });
 
   it("draws content when it first opens and keeps it, so it can slide closed", () => {

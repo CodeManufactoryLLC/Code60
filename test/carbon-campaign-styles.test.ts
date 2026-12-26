@@ -95,45 +95,65 @@ it("omits bold header bars and draws the tab bottom border everywhere except und
   ).toContain("min-block-size: 1.625rem");
 });
 
-it("fills the card's tabs as the header fills its icon buttons", () => {
-  expect(rule(".cds--content-switcher-btn.cds--content-switcher--selected")).toContain(
-    "background-color: var(--cds-layer-selected-01)",
+it("gives a campaign's header row the blue of its Home banner, with light text", () => {
+  const banner = /background: (#[0-9a-f]{6})/.exec(rule(".campaign-home-banner-band"))?.[1];
+  expect(banner).toBe("#0f2447");
+  const header = rule(".carbon-app .campaign-card-header", forced.rest);
+  expect(header).toContain(`background: ${banner}`);
+  expect(header).toContain("color: #ffffff");
+  // Home shown keeps the banner's blue and marks the leading edge instead.
+  const current = rule(".carbon-app .campaign-card-header > .campaign-row[aria-current=true]");
+  expect(current).toContain("background: transparent");
+  expect(current).toContain("box-shadow: inset 3px 0 0 #ffffff");
+  // Its loader turns light on the blue.
+  expect(rule(".campaign-card-header .agent-working-slot[data-working]::before")).toContain(
+    "background-color: #ffffff",
   );
-  expect(rule(".cds--content-switcher-btn:hover")).toContain(
-    "background-color: var(--cds-background-hover)",
-  );
-  // Carbon's inverse fill under the selected tab is cleared, and its icon keeps the text color.
-  expect(rule(".cds--content-switcher-btn::after")).toContain("background-color: transparent");
-  expect(rule(".cds--content-switcher-btn svg")).toContain("fill: var(--cds-icon-primary)");
-  // High contrast still marks the selected tab.
-  expect(css).toMatch(
-    /forced-colors: active[\s\S]*cds--content-switcher--selected::after\s*\{\s*background: Highlight/,
-  );
+  // The old tab strip is gone.
+  expect(css).not.toContain("campaign-card-tabs");
+  expect(css).not.toContain("cds--content-switcher");
 });
 
-it("draws no borders inside a campaign card, except in high contrast", () => {
+it("draws no borders inside a campaign's accordion, except in high contrast", () => {
   for (const inside of [
     ".campaign-box",
-    ".campaign-add",
+    ".campaign-line",
     ".campaign-bar",
     ".campaign-step",
-    ".campaign-assistant > div",
-    ".campaign-card-footer",
+    ".campaign-section-heading",
+    ".campaign-section-label",
   ])
     expect(rule(inside, forced.rest), inside).not.toMatch(/border[\w-]*:\s*1px/);
   // The bar keeps a track, so the steps still to do read against the card.
   expect(rule(".campaign-bar", forced.rest)).toContain("background: var(--cds-layer-accent-01)");
   expect(forced.blocks).toMatch(
-    /\.campaign-box, [^{]*\.campaign-assistant > div\)\s*\{\s*border: 1px solid CanvasText/,
+    /\.campaign-card-header\s*\{\s*border-block-end: 1px solid CanvasText/,
   );
-  expect(forced.blocks).toMatch(/\.campaign-add\s*\{\s*border: 1px dashed CanvasText/);
   expect(forced.blocks).toMatch(/\.campaign-bar\s*\{\s*border-block-start: 1px solid CanvasText/);
 });
 
-it("centers an assistant's icon with its name on one row", () => {
-  const row = rule(".campaign-assistant > div", forced.rest);
-  expect(row).toContain("align-items: center");
-  expect(row).toMatch(/gap: /);
+it("puts every row's loader, icon and label in shared columns, and the section labels with the labels", () => {
+  // The icon column has one fixed size, filled or empty.
+  const icon = rule(".campaign-card .campaign-row-icon");
+  expect(icon).toContain("inline-size: 1rem");
+  expect(icon).toContain("block-size: 1rem");
+  // Rows, toggles and section labels all start from the same inset, with the same gaps.
+  const row = rule(".campaign-group-toggle)", forced.rest);
+  expect(row).toContain("gap: 0.5rem");
+  expect(row).toContain("padding: 0.25rem 0.75rem");
+  expect(rule(".campaign-section-heading")).toContain(
+    "padding-inline-start: calc(0.75rem + 0.75rem + 1rem + 2 * 0.5rem)",
+  );
+  expect(rule(".campaign-card .campaign-bar")).toContain(
+    "margin-inline-start: calc(0.75rem + 1rem + 2 * 0.5rem)",
+  );
+  // The chevrons and the +s end where the counts do.
+  expect(rule(".campaign-section-add)")).toContain("padding: 0 0.75rem 0 0.5rem");
+  expect(rule(".campaign-row-detail")).toContain("margin-inline-start: auto");
+  // Section labels are small fixed labels.
+  const label = rule(".campaign-section-label");
+  expect(label).toContain("text-transform: uppercase");
+  expect(label).not.toContain("cursor");
 });
 
 it("frames the neutral app header with a 3px oxblood bottom border and gives the oxblood activity bar white glyphs in both themes", () => {
@@ -159,10 +179,6 @@ it("frames the neutral app header with a 3px oxblood bottom border and gives the
   expect(
     header(".carbon-app .product-activity-bar .activity-bar-button.cds--btn:hover:not(:disabled)"),
   ).toContain("color: var(--code60-white)");
-  // Card tabs keep Carbon's ghost button hover token.
-  expect(rule(".cds--content-switcher-btn:hover")).toContain(
-    "background-color: var(--cds-background-hover)",
-  );
 });
 
 /** The rules inside every media block that opens with `query`. */
