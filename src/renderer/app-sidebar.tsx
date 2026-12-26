@@ -39,6 +39,7 @@ import type { ServiceDot } from "./service-status.js";
 import { SettingsSidebar, settingsEntryOf, settingsOpening } from "./settings-sidebar.js";
 import type { ShownChat } from "./shown-view.js";
 import { type PageId, type PageTabs, type SettingsSectionId, shownPage } from "./tabs.js";
+import { sameJson, useStable } from "./use-stable.js";
 
 /**
  * What only Chats knows about its chat history: the chat it shows, whether Campaign Home stands
@@ -145,21 +146,6 @@ export function sameEvents(
       );
     })
   );
-}
-
-/** True when two values serialize alike: a fresh snapshot often repeats the same chats and runs. */
-export function sameJson(a: unknown, b: unknown) {
-  return Object.is(a, b) || JSON.stringify(a) === JSON.stringify(b);
-}
-
-/**
- * Keeps the previous value while `equal` says nothing changed, so the sidebar's history does not
- * render again for a snapshot that repeats what it shows.
- */
-export function useStable<T>(value: T, equal: (a: T, b: T) => boolean): T {
-  const kept = useRef(value);
-  if (!Object.is(kept.current, value) && !equal(kept.current, value)) kept.current = value;
-  return kept.current;
 }
 
 /** The campaign list Chats published last, rendered on its own so it alone follows Chats. */

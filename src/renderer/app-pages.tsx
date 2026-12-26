@@ -58,6 +58,7 @@ import {
   intendNext,
   runChat,
   searchResultReady,
+  shownProjectChat,
 } from "./search-open.js";
 import { historyView, sessionsView } from "./session-presentation.js";
 import { SessionsTable } from "./sessions.js";
@@ -165,7 +166,12 @@ export function AppPages(props: AppPagesProps) {
     if (
       !searchTarget ||
       !searchResultReady(searchTarget, snapshot, directory, searchShown, {
-        showProject: intendingShow(showProject, how, intendTab),
+        showProject: intendingShow(
+          showProject,
+          how,
+          intendTab,
+          shownProjectChat(snapshot?.chats ?? []),
+        ),
         setError,
         setTarget: setSearchTarget,
       })
@@ -190,11 +196,10 @@ export function AppPages(props: AppPagesProps) {
         void navigation.open({ kind: "conversation", id });
       } else {
         setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
-        intendingShow(
-          showProject,
-          how,
-          intendTab,
-        )(searchTarget.projectId).catch((cause: unknown) => setError(errorMessage(cause)));
+        // The project has no chat of its own, so the chat on show stays: the choice lapses.
+        showProject(searchTarget.projectId).catch((cause: unknown) =>
+          setError(errorMessage(cause)),
+        );
       }
     } else if (source.runId) {
       const shown = props.workerId ?? conversationId(snapshot.chat);

@@ -480,7 +480,7 @@ export function VectorSearchPage({
           </TabPanel>
 
           <TabPanel>
-            <div className="vector-search-section">
+            <div className="vector-search-section vector-search-query">
               <form className="vector-search-query-form" onSubmit={(e) => void handleSearch(e)}>
                 <Dropdown
                   id="vector-search-repo-select"

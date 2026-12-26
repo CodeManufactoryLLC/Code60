@@ -61,7 +61,7 @@ import { PageTabBar } from "./page-tabs.js";
 import { useProjectConnection } from "./project-connection.js";
 import { type ProjectRequest, ProjectSelectorContext } from "./project-selector.js";
 import { useProjectWorkspace } from "./project-workspace.js";
-import { useProjectPage } from "./projects-view.js";
+import { useListedProjectOpen, useProjectPage } from "./projects-view.js";
 import { useProviderManagement } from "./provider-management.js";
 import { RelayViewContext } from "./relay-view.js";
 import { useRelayView, useRelayViewState, watchedRelay } from "./relay-view-state.js";
@@ -71,6 +71,7 @@ import { useScopeLifetime } from "./scope-lifetime.js";
 import { useScopedDetails } from "./scoped-details.js";
 import { useServiceDots } from "./service-status.js";
 import { createSessionCommands } from "./session-commands.js";
+import { requestSettingsSection } from "./settings-request.js";
 import {
   shortcutCommands,
   visibleComposerInput,
@@ -245,11 +246,12 @@ export function App({
     setError("");
   };
   const updateNotice = useUpdateNotice(updates.state, !splash && !busy);
+  // Counts page requests, so the Primary Sidebar can follow a link to the page already on show.
+  const [pageRequests, setPageRequests] = useState(0);
+  const settingsRequest = { setSettingsSection, setPageRequests, setTabs };
   const openUpdates = () => {
-    setSettingsSection("updates");
     // A link, like selectPage: the sidebar shows the Settings list even if Updates already shows.
-    setPageRequests((count) => count + 1);
-    setTabs((current) => updateTabs(current, { type: "select", id: "settings" }));
+    requestSettingsSection(settingsRequest, "updates", "select");
     requestAnimationFrame(() =>
       document.getElementById("app-updates")?.scrollIntoView({ block: "center" }),
     );
@@ -340,8 +342,6 @@ export function App({
   // The Sessions page selects runs of any project.
   const run = navigationRuns.find((item) => item.record.id === selected);
   const navigationSelectedId = workerId ?? (snapshot && conversationId(snapshot.chat));
-  // Counts page requests, so the Primary Sidebar can follow a link to the page already on show.
-  const [pageRequests, setPageRequests] = useState(0);
   const selectPage = (id: import("./navigation.js").PageId) => {
     setPageRequests((count) => count + 1);
     setMenu(undefined);
@@ -372,6 +372,17 @@ export function App({
   const [blankTab, setBlankTab] = useState({ open: false, shown: false });
   // The Projects page shows one project at a time, and each project's page has a tab of its own.
   const projectPage = useProjectPage(snapshot, database);
+  // A project chosen before the snapshot lists it opens once listed, never the first one first,
+  // unless another page is on show by then.
+  const openProjectPage = useListedProjectOpen(
+    projectPage.projects,
+    database,
+    (id) => {
+      projectPage.choose(id);
+      selectPage("projects");
+    },
+    tabs.empty ? null : tabs.active,
+  );
   const pageTab = displayedPageTab(tabs, settingsSection, projectPage.shown);
   const allChats = snapshot?.chats;
   const knownChatIds = useMemo(
@@ -495,10 +506,7 @@ export function App({
     shownProject: projectPage.shown,
     onSelect: selectPage,
     onSettingsSectionSelect: setSettingsSection,
-    onProjectSelect: (id) => {
-      projectPage.choose(id);
-      selectPage("projects");
-    },
+    onProjectSelect: openProjectPage,
   });
   const relayView = useRelayView(relay, {
     api,
@@ -725,11 +733,7 @@ export function App({
         <ShortcutReference
           keymap={keymap}
           onClose={() => setShortcutsOpen(false)}
-          onCustomize={() => {
-            setSettingsSection("keyboard-shortcuts");
-            setPageRequests((count) => count + 1);
-            setTabs((current) => updateTabs(current, { type: "open", id: "settings" }));
-          }}
+          onCustomize={() => requestSettingsSection(settingsRequest, "keyboard-shortcuts", "open")}
         />
       )}
       <PendingShortcut chord={pendingShortcut} platform={keymap.platform} />

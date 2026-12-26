@@ -5,8 +5,8 @@ import type {
   HealthSnapshot,
   HeartbeatSnapshot,
 } from "../bridge/index.js";
-import { useStable } from "./app-sidebar.js";
 import { useTicker } from "./ticker.js";
+import { useStable } from "./use-stable.js";
 
 /**
  * The navigation's service dots: one per background service that can stop while the backend

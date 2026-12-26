@@ -33,6 +33,7 @@ type Api = Parameters<typeof useServiceDots>[0];
 const api = {} as Api;
 let harness: Harness;
 beforeEach(() => {
+  // A connected render starts `watchServices`, whose probe interval must never really fire.
   vi.useFakeTimers();
   harness = createHookHarness();
   runtime.current = harness;
@@ -62,5 +63,16 @@ describe("useServiceDots", () => {
     const again = render(true, false);
     expect(again).not.toBe(none);
     expect(again).toEqual(first);
+  });
+
+  it("hands on a new array when the dot count stays the same but one dot reads differently", () => {
+    const unreachable = render(true, false);
+    const reachable = render(true, true);
+    // The same dots, each one's state or summary now read from the (empty) readings.
+    expect(reachable).toHaveLength(unreachable.length);
+    expect(reachable).not.toBe(unreachable);
+    expect(reachable.map((dot) => dot.id)).toEqual(unreachable.map((dot) => dot.id));
+    expect(reachable.some((dot, index) => dot.summary !== unreachable[index]?.summary)).toBe(true);
+    expect(render(true, true)).toBe(reachable);
   });
 });
