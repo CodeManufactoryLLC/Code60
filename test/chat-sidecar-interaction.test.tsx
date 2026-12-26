@@ -37,6 +37,8 @@ vi.mock("../src/renderer/monaco-sash.js", () => ({
 }));
 
 import { AnchoredMenu } from "../src/renderer/anchored-menu.js";
+import type { WorkspaceSource } from "../src/renderer/campaigns/workspace-browser.js";
+import { useWorkspaceFiles } from "../src/renderer/campaigns/workspace-browser.js";
 import {
   ChatSidecarStrip,
   DEFAULT_SIDECAR_RATIO,
@@ -45,7 +47,7 @@ import {
 } from "../src/renderer/chat-sidecar.js";
 import { FilePanel } from "../src/renderer/file-panel.js";
 import { emptyFileTabs, type FileTabs, updateFileTabs } from "../src/renderer/file-tabs.js";
-import type { FileBrowser } from "../src/renderer/files.js";
+import { type FileBrowser, FileInspector, FilesPage } from "../src/renderer/files.js";
 import { RelayPanel } from "../src/renderer/relay-panel.js";
 import { createHookHarness, elements } from "./support/hook-harness.js";
 
@@ -349,5 +351,197 @@ describe("Chat Sidecar interactive behaviors", () => {
     const fallbackPanel = elements(fallbackTree).find((el) => el.type === FilePanel)!;
     (fallbackPanel.props.onAction as (action: { type: "changes" }) => void)({ type: "changes" });
     expect(setTabs).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Chat Sidecar Workspace tab", () => {
+  afterEach(() => {
+    runtime.current?.unmount();
+    vi.unstubAllGlobals();
+  });
+
+  const source = (overrides: Partial<WorkspaceSource> = {}): WorkspaceSource => ({
+    key: "2:campaign",
+    title: "Ship it",
+    version: 1,
+    list: vi.fn(async (path: string) =>
+      path === ""
+        ? [
+            { path: "notes", directory: true, modified: "" },
+            { path: "tasks", directory: true, modified: "" },
+            { path: "campaign.md", directory: false, modified: "" },
+          ]
+        : [{ path: "notes/plan.md", directory: false, modified: "" }],
+    ),
+    read: vi.fn(async (path: string) => ({ path, text: "# Plan", digest: "d", modified: "m" })),
+    ...overrides,
+  });
+
+  it("lists the workspace while its tree shows and reads a file while its tab shows", async () => {
+    const harness = runtime.current!;
+    const workspace = source();
+    let browser = harness.render(() => useWorkspaceFiles(workspace, true, null));
+    expect(browser.root).toBe("2:campaign");
+    expect(browser.roots).toEqual([{ path: "2:campaign", label: "Workspace: Ship it" }]);
+    expect(browser.loading).toBe(true);
+    await settle();
+    browser = harness.render(() => useWorkspaceFiles(workspace, true, null));
+    expect(browser.loading).toBe(false);
+    expect(browser.directories.map(({ path }) => path)).toEqual([""]);
+    expect(browser.directories[0]?.entries.map(({ name }) => name)).toEqual([
+      "notes",
+      "campaign.md",
+    ]);
+    browser.setExpanded(["notes"]);
+    harness.render(() => useWorkspaceFiles(workspace, true, null));
+    await settle();
+    browser = harness.render(() => useWorkspaceFiles(workspace, true, null));
+    expect(workspace.list).toHaveBeenLastCalledWith("notes");
+    expect(browser.directories.map(({ path }) => path)).toEqual(["", "notes"]);
+
+    // A file tab reads only that file, and keeps the folders listed.
+    browser = harness.render(() => useWorkspaceFiles(workspace, true, "campaign.md"));
+    await settle();
+    browser = harness.render(() => useWorkspaceFiles(workspace, true, "campaign.md"));
+    expect(workspace.read).toHaveBeenCalledWith("campaign.md");
+    expect(browser.files?.preview).toMatchObject({ path: "campaign.md", text: "# Plan" });
+    expect(browser.directories.map(({ path }) => path)).toEqual(["", "notes"]);
+
+    // Another chat of the campaign keeps its own open folders; coming back finds them as left
+    // while that chat's panel is kept.
+    const both = ["", "assistant"];
+    browser = harness.render(() => useWorkspaceFiles(workspace, true, null, "assistant", both));
+    expect(browser.expanded).toEqual([]);
+    browser.setExpanded(["inbox"]);
+    browser = harness.render(() => useWorkspaceFiles(workspace, true, "campaign.md", "", both));
+    expect(browser.expanded).toEqual(["notes"]);
+    // A chat whose panel is gone keeps nothing; the shown chat keeps its own.
+    browser = harness.render(() => useWorkspaceFiles(workspace, true, "campaign.md", "", [""]));
+    expect(browser.expanded).toEqual(["notes"]);
+    browser = harness.render(() => useWorkspaceFiles(workspace, true, null, "assistant", both));
+    expect(browser.expanded).toEqual([]);
+    browser = harness.render(() => useWorkspaceFiles(workspace, true, "campaign.md", "", both));
+    expect(browser.expanded).toEqual(["notes"]);
+
+    // A change in the campaign reads it again; a hidden tab reads nothing.
+    const reads = vi.mocked(workspace.read).mock.calls.length;
+    harness.render(() => useWorkspaceFiles({ ...workspace, version: 2 }, true, "campaign.md"));
+    await settle();
+    expect(workspace.read).toHaveBeenCalledTimes(reads + 1);
+    const lists = vi.mocked(workspace.list).mock.calls.length;
+    browser = harness.render(() => useWorkspaceFiles({ ...workspace, version: 3 }, false, null));
+    await settle();
+    expect(workspace.list).toHaveBeenCalledTimes(lists);
+    expect(browser.files).toBeNull();
+  });
+
+  it("shows why a folder or file cannot be read", async () => {
+    const harness = runtime.current!;
+    const workspace = source({
+      list: vi.fn(async () => {
+        throw new Error("The folder was moved or deleted.");
+      }),
+      read: vi.fn(async () => {
+        throw new Error("The file was moved or deleted.");
+      }),
+    });
+    harness.render(() => useWorkspaceFiles(workspace, true, null));
+    await settle();
+    let browser = harness.render(() => useWorkspaceFiles(workspace, true, null));
+    expect(browser.directories[0]).toMatchObject({
+      path: "",
+      entries: [],
+      error: "The folder was moved or deleted.",
+    });
+    harness.render(() => useWorkspaceFiles(workspace, true, "gone.md"));
+    await settle();
+    browser = harness.render(() => useWorkspaceFiles(workspace, true, "gone.md"));
+    expect(browser.files?.preview).toMatchObject({
+      path: "gone.md",
+      text: null,
+      error: "The file was moved or deleted.",
+    });
+  });
+
+  it("has no root without a campaign", () => {
+    const browser = runtime.current!.render(() => useWorkspaceFiles(undefined, true, null));
+    expect(browser).toMatchObject({ root: null, roots: [], files: null, loading: false });
+  });
+
+  it("shows the workspace tree, opens files as tabs and previews them", () => {
+    const harness = runtime.current!;
+    vi.stubGlobal("document", {
+      visibilityState: "visible",
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    const onAction = vi.fn();
+    const selectFile = vi.fn();
+    const workspaceBrowser = {
+      root: "2:campaign",
+      roots: [],
+      preview: null,
+      selectedFile: null,
+      expanded: [],
+      setExpanded: vi.fn(),
+      files: null,
+      directories: [],
+      selectFile,
+      error: "",
+      loading: false,
+      workspace: "workspace:2:campaign",
+    } satisfies FileBrowser;
+    const opener = { openWith: false, apps: vi.fn(), open: vi.fn(), fail: vi.fn() };
+    const projectBrowser = { ...workspaceBrowser, root: "/project" };
+    const panel = (tabs: FileTabs, workspace = true) =>
+      elements(
+        (
+          harness.render(() =>
+            FilePanel({
+              tabs,
+              onAction,
+              browser: projectBrowser,
+              open: true,
+              active: true,
+              onOpenProject: vi.fn(),
+              ...(workspace ? { workspace: { browser: workspaceBrowser, opener } } : {}),
+            }),
+          ).props.children as () => unknown
+        )(),
+      );
+    const newTab = panel(emptyFileTabs()).find((el) => el.type === SidecarNewTabPage)!;
+    expect((newTab.props.choices as { kind: string }[]).map(({ kind }) => kind)).toContain(
+      "workspace",
+    );
+    harness.unmount();
+    const plainNewTab = panel(emptyFileTabs(), false).find((el) => el.type === SidecarNewTabPage)!;
+    expect((plainNewTab.props.choices as { kind: string }[]).map(({ kind }) => kind)).not.toContain(
+      "workspace",
+    );
+
+    harness.unmount();
+    const tabs = updateFileTabs(updateFileTabs(emptyFileTabs(), { type: "browse" }), {
+      type: "workspace",
+    });
+    const page = panel(tabs).find((el) => el.type === FilesPage)!;
+    expect(page.props).toMatchObject({
+      browser: workspaceBrowser,
+      title: "Workspace",
+      treeLabel: "Workspace files",
+      opener,
+    });
+    (page.props.onOpenFile as (path: string) => void)("notes/plan.md");
+    expect(selectFile).toHaveBeenCalledWith("notes/plan.md");
+    expect(onAction).toHaveBeenCalledWith({ type: "workspace-file", path: "notes/plan.md" });
+
+    harness.unmount();
+    const fileTabs = updateFileTabs(tabs, { type: "workspace-file", path: "notes/plan.md" });
+    const inspector = panel(fileTabs).find((el) => el.type === FileInspector)!;
+    expect(inspector.props.browser).toBe(workspaceBrowser);
+
+    harness.unmount();
+    expect(JSON.stringify(panel(fileTabs, false).map((el) => el.props.children))).toContain(
+      "This campaign's workspace is not available now.",
+    );
   });
 });

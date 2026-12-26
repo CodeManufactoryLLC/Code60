@@ -6,8 +6,10 @@ import {
   fileTabViews,
   showsSidecarFiles,
   sidecarChoices,
+  sidecarChoicesFor,
   sidecarPanelLabel,
   updateFileTabs,
+  workspacePairAction,
 } from "./file-tabs.js";
 import { ProjectScope } from "./project-scope.js";
 
@@ -306,4 +308,94 @@ it("lists each open Sidecar tab with its label, title and icon", () => {
     ["one.txt", "src/one.txt", "document"],
     ["Revision 1", "Revision 1", "file--diff"],
   ]);
+});
+
+describe("Chat Sidecar Workspace tab", () => {
+  it("offers a Workspace tab beside the File Explorer only to a campaign's own chats", () => {
+    expect(sidecarChoicesFor(false)).toBe(sidecarChoices);
+    expect(sidecarChoicesFor(true).map(({ kind, label, icon }) => [kind, label, icon])).toEqual([
+      ["explorer", "File Explorer", "folder"],
+      ["workspace", "Workspace", "workspace"],
+      ["terminal", "Terminal", "terminal"],
+      ["changes", "Changes", "file--diff"],
+      ["recall", "Memory Recall", "book"],
+    ]);
+  });
+
+  it("keeps one Workspace tab and one tab per workspace file, apart from project files", () => {
+    let state = updateFileTabs(emptyFileTabs(), { type: "browse" });
+    state = updateFileTabs(state, { type: "workspace" });
+    expect(state.entries.map((tab) => tab.kind)).toEqual(["explorer", "workspace"]);
+    expect(updateFileTabs(state, { type: "workspace" })).toBe(state);
+    // The workspace is not the project: its tabs need no project file polling.
+    expect(showsSidecarFiles(state)).toBe(false);
+    expect(sidecarPanelLabel(state)).toEqual({ name: "Workspace", emptyLabel: "Workspace" });
+
+    state = updateFileTabs(state, { type: "file", path: "campaign.md" });
+    state = updateFileTabs(state, { type: "workspace-file", path: "campaign.md" });
+    state = updateFileTabs(state, { type: "workspace-file", path: "notes/campaign.md" });
+    expect(state.entries.map((tab) => tab.kind)).toEqual([
+      "explorer",
+      "workspace",
+      "file",
+      "workspace-file",
+      "workspace-file",
+    ]);
+    const again = updateFileTabs(state, { type: "workspace-file", path: "campaign.md" });
+    expect(again.entries).toBe(state.entries);
+    expect(again.active).toBe(4);
+    expect(showsSidecarFiles(again)).toBe(false);
+    expect(sidecarPanelLabel(again)).toEqual({
+      name: "Workspace",
+      emptyLabel: "Workspace",
+      fileTitle: "Workspace: campaign.md",
+    });
+    // Two workspace files of one name show their paths; the project file keeps its name.
+    expect(
+      fileTabViews(state.entries).map(({ label, title, icon }) => [label, title, icon]),
+    ).toEqual([
+      ["Explorer", "File Explorer", "folder"],
+      ["Workspace", "Workspace", "workspace"],
+      ["campaign.md", "campaign.md", "document"],
+      ["campaign.md", "Workspace: campaign.md", "document"],
+      ["notes/campaign.md", "Workspace: notes/campaign.md", "document"],
+    ]);
+  });
+
+  it("opens the File Explorer and Workspace together in a campaign chat, each still closable", () => {
+    const kinds = (tabs: ReturnType<typeof emptyFileTabs>) => tabs.entries.map(({ kind }) => kind);
+    expect(workspacePairAction({ type: "browse" })).toEqual({ type: "browse", pair: true });
+    expect(workspacePairAction({ type: "workspace" })).toEqual({ type: "workspace", pair: true });
+    expect(workspacePairAction({ type: "changes" })).toEqual({ type: "changes" });
+
+    // Choosing File Explorer brings the Workspace beside it; the Explorer stays on show.
+    let state = updateFileTabs(emptyFileTabs(), workspacePairAction({ type: "browse" }));
+    expect(state).toEqual({
+      entries: [
+        { id: 1, kind: "explorer" },
+        { id: 2, kind: "workspace" },
+      ],
+      active: 1,
+      nextId: 3,
+    });
+    // Closed, the Workspace stays closed while the Explorer is open; + brings it back.
+    state = updateFileTabs(state, { type: "close", id: 2 });
+    expect(kinds(updateFileTabs(state, workspacePairAction({ type: "browse" })))).toEqual([
+      "explorer",
+    ]);
+    state = updateFileTabs(state, { type: "terminal", target: null, label: "Chat" });
+    state = updateFileTabs(state, workspacePairAction({ type: "workspace" }));
+    expect(kinds(state)).toEqual(["explorer", "workspace", "terminal"]);
+    expect(activeSidecarTab(state)?.kind).toBe("workspace");
+
+    // Choosing Workspace first brings the Explorer before it.
+    state = updateFileTabs(emptyFileTabs(), { type: "changes" });
+    state = updateFileTabs(state, workspacePairAction({ type: "workspace" }));
+    expect(kinds(state)).toEqual(["changes", "explorer", "workspace"]);
+    expect(activeSidecarTab(state)?.kind).toBe("workspace");
+    expect(state.nextId).toBe(4);
+
+    // Other chats open the File Explorer alone.
+    expect(kinds(updateFileTabs(emptyFileTabs(), { type: "browse" }))).toEqual(["explorer"]);
+  });
 });

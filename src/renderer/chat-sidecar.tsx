@@ -33,6 +33,8 @@ export function sidecarChoiceAction(
   switch (choice) {
     case "explorer":
       return { type: "browse" };
+    case "workspace":
+      return { type: "workspace" };
     case "changes":
       return { type: "changes" };
     case "recall":
@@ -74,10 +76,13 @@ export function ChatSidecarStrip({
   tabs,
   onAction,
   onChooseNew,
+  choices = sidecarChoices,
 }: {
   tabs: FileTabs;
   onAction(action: FileTabAction): void;
   onChooseNew(choice: SidecarChoiceKind): void;
+  /** What the `+` menu offers; the shown chat's `sidecarChoicesFor`. */
+  choices?: typeof sidecarChoices;
 }) {
   const views = fileTabViews(tabs.entries);
   const [announcement, setAnnouncement] = useState("");
@@ -184,7 +189,7 @@ export function ChatSidecarStrip({
               label="Open sidecar tab"
               anchor={addRef.current}
               onClose={() => setMenu(null)}
-              items={sidecarChoices.map((choice) => ({
+              items={choices.map((choice) => ({
                 id: choice.kind,
                 label: choice.label,
                 icon: choice.icon,
@@ -208,12 +213,18 @@ export function ChatSidecarStrip({
  * Displayed inside the Chat Sidecar when no tabs have been opened yet (`tabs.entries.length === 0`).
  * Offers direct launch actions for File Explorer, Terminal, Changes, and Memory Recall.
  */
-export function SidecarNewTabPage({ onPick }: { onPick(choice: SidecarChoiceKind): void }) {
+export function SidecarNewTabPage({
+  onPick,
+  choices = sidecarChoices,
+}: {
+  onPick(choice: SidecarChoiceKind): void;
+  choices?: typeof sidecarChoices;
+}) {
   return (
     <div className="file-panel-empty chat-sidecar-new-tab">
       <div className="file-panel-empty-actions chat-sidecar-new-tab-actions">
         <h2 className="chat-blank-tab-title">New Tab</h2>
-        {sidecarChoices.map((choice) => (
+        {choices.map((choice) => (
           <AppButton
             key={choice.kind}
             type="button"

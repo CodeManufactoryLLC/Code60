@@ -168,6 +168,8 @@ export function FilesPage({
   onHidden,
   onOpenFile,
   opener,
+  title = "File Explorer",
+  treeLabel = "Project files",
 }: {
   browser: FileBrowser;
   onOpenProject(): void;
@@ -177,22 +179,25 @@ export function FilesPage({
   onOpenFile(path: string): void;
   /** Open and Open with for the tree's rows; without it the rows have no menu. */
   opener?: TreeOpener | undefined;
+  /** The heading, also naming the region and its settings: a campaign's Workspace reuses it. */
+  title?: string;
+  treeLabel?: string;
 }) {
   const [settings, setSettings] = useState(false);
   // A project/page switch must never leave an unrelated modal over the next page.
   // biome-ignore lint/correctness/useExhaustiveDependencies: workspace changes dismiss the modal.
   useEffect(() => setSettings(false), [browser.workspace, active]);
   return (
-    <section className="files-page" aria-label="File Explorer">
+    <section className="files-page" aria-label={title}>
       <header className="files-header">
         <div className="files-title">
           <PageTitle page="files" as="h2" breadcrumbs={false}>
-            File Explorer
+            {title}
           </PageTitle>
           <AppButton
             type="button"
             className="icon-button"
-            aria-label="File Explorer settings"
+            aria-label={`${title} settings`}
             data-tooltip="Settings"
             aria-haspopup="dialog"
             onClick={() => setSettings(true)}
@@ -242,20 +247,28 @@ export function FilesPage({
           hidden={hidden}
           onOpenFile={onOpenFile}
           opener={opener}
+          label={treeLabel}
         />
       )}
       {settings && active && (
-        <FileSettings hidden={hidden} onHidden={onHidden} onClose={() => setSettings(false)} />
+        <FileSettings
+          title={`${title} settings`}
+          hidden={hidden}
+          onHidden={onHidden}
+          onClose={() => setSettings(false)}
+        />
       )}
     </section>
   );
 }
 
 function FileSettings({
+  title,
   hidden,
   onHidden,
   onClose,
 }: {
+  title: string;
   hidden: boolean;
   onHidden(value: boolean): void;
   onClose(): void;
@@ -270,7 +283,7 @@ function FileSettings({
         </>
       }
       size="sm"
-      title="File Explorer settings"
+      title={title}
       busy={false}
       onClose={onClose}
       initialFocus="input"
@@ -325,11 +338,13 @@ function FileTree({
   hidden,
   onOpenFile,
   opener,
+  label,
 }: {
   browser: FileBrowser;
   hidden: boolean;
   onOpenFile(path: string): void;
   opener: TreeOpener | undefined;
+  label: string;
 }) {
   const open = useTreeOpenMenu(opener);
   const expanded = useMemo(() => new Set(browser.expanded), [browser.expanded]);
@@ -353,7 +368,7 @@ function FileTree({
         </p>
       ))}
       <CarbonTree
-        label="Project files"
+        label={label}
         className="code60-tree--scroll"
         size="xs"
         items={items}

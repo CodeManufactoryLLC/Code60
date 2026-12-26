@@ -8,6 +8,7 @@ import {
   type FileTab,
   type FileTabAction,
   type FileTabs,
+  sidecarChoicesFor,
   sidecarPanelLabel,
 } from "./file-tabs.js";
 import { type FileBrowser, FileInspector, FilesPage } from "./files.js";
@@ -43,6 +44,7 @@ export function FilePanel({
   terminalSource,
   changedFiles: sharedChangedFiles,
   opener,
+  workspace,
 }: {
   tabs: FileTabs;
   onAction(action: FileTabAction): void;
@@ -66,6 +68,8 @@ export function FilePanel({
   changedFiles?: ChangedFilesStore | undefined;
   /** Open and Open with for the File Explorer's rows; without it the rows have no menu. */
   opener?: TreeOpener | undefined;
+  /** A campaign's workspace, for its Work Owner and assistants: the Workspace tab and its files. */
+  workspace?: { browser: FileBrowser; opener?: TreeOpener | undefined } | undefined;
 }) {
   const shown = open;
   useKnowledgePanel(api, knowledgeOwner, {
@@ -83,6 +87,7 @@ export function FilePanel({
     return () => document.removeEventListener("visibilitychange", changed);
   }, []);
   const [hiddenFiles, setHiddenFiles] = useState(false);
+  const [hiddenWorkspace, setHiddenWorkspace] = useState(false);
   const views = useRef(new Map<number, { current: PreviewViewState | null }>());
   // File tabs share one editor: switching tabs swaps its model instead of building an editor.
   const [previewEditor] = useState(() => new PreviewEditorHost());
@@ -98,7 +103,10 @@ export function FilePanel({
   );
   useEffect(() => () => ownChangedFiles?.dispose(), [ownChangedFiles]);
   const changedFiles = sharedChangedFiles ?? ownChangedFiles;
-  if (selected?.kind === "file" && !views.current.has(selected.id))
+  if (
+    (selected?.kind === "file" || selected?.kind === "workspace-file") &&
+    !views.current.has(selected.id)
+  )
     views.current.set(selected.id, { current: null });
   useEffect(() => {
     for (const id of views.current.keys()) {
@@ -169,6 +177,7 @@ export function FilePanel({
           )}
           {!selected ? (
             <SidecarNewTabPage
+              choices={sidecarChoicesFor(!!workspace)}
               onPick={(choice) => act(sidecarChoiceAction(choice, terminalSource))}
             />
           ) : disabled && selected.kind !== "terminal" && selected.kind !== "recall" ? (
@@ -198,6 +207,32 @@ export function FilePanel({
             ) : changeReviews.length ? null : (
               <p className="file-panel-empty">No changes yet.</p>
             )
+          ) : selected.kind === "workspace" || selected.kind === "workspace-file" ? (
+            !workspace ? (
+              <p className="file-panel-empty" role="status">
+                This campaign's workspace is not available now.
+              </p>
+            ) : selected.kind === "workspace" ? (
+              <FilesPage
+                browser={workspace.browser}
+                title="Workspace"
+                treeLabel="Workspace files"
+                onOpenProject={onOpenProject}
+                active={active && shown}
+                hidden={hiddenWorkspace}
+                onHidden={setHiddenWorkspace}
+                onOpenFile={(path) => {
+                  workspace.browser.selectFile(path);
+                  act({ type: "workspace-file", path });
+                }}
+                opener={workspace.opener}
+              />
+            ) : active && shown ? (
+              <FileInspector
+                browser={workspace.browser}
+                viewState={views.current.get(selected.id)}
+              />
+            ) : null
           ) : selected.kind === "explorer" ? (
             <FilesPage
               browser={browser}

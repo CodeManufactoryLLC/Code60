@@ -186,6 +186,29 @@ describe("FilesPage", () => {
     expect(html).not.toContain("No files.");
   });
 
+  it("names its heading, region, tree and settings for a campaign's Workspace", () => {
+    const explorer = page(browser());
+    expect(explorer).toContain('aria-label="File Explorer"');
+    expect(explorer).toContain('aria-label="File Explorer settings"');
+    const html = renderToStaticMarkup(
+      <FilesPage
+        browser={browser({ roots: [{ path: "/project", label: "Workspace: Ship it" }] })}
+        title="Workspace"
+        treeLabel="Workspace files"
+        onOpenProject={vi.fn()}
+        hidden={false}
+        onHidden={vi.fn()}
+        onOpenFile={vi.fn()}
+      />,
+    );
+    expect(html).toContain('aria-label="Workspace"');
+    expect(html).toContain(">Workspace</span>");
+    expect(html).toContain('aria-label="Workspace settings"');
+    expect(html).toContain('aria-label="Workspace files"');
+    expect(html).toContain("Workspace: Ship it");
+    expect(html).not.toContain("File Explorer");
+  });
+
   it("shows listing problems, Loading files and No files", () => {
     const problems = page(
       browser({

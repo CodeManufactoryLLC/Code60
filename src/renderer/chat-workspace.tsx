@@ -12,6 +12,7 @@ import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { usePublishSidebarHistory } from "./app-sidebar.js";
 import { useCampaignViews } from "./campaigns/use-campaign-views.js";
+import { useWorkspaceFiles } from "./campaigns/workspace-browser.js";
 import { Surface as Card } from "./carbon/surfaces.js";
 import { ChangedFilesStores, conversationReviews } from "./changed-files.js";
 import { openChanges } from "./changes-tag.js";
@@ -33,11 +34,20 @@ import {
 } from "./chats.js";
 import { useAssistantManager } from "./custom-agents.js";
 import { errorMessage } from "./error-message.js";
-import { showsProjectFiles } from "./file-navigation.js";
+import { fileOpenerProject, showsProjectFiles } from "./file-navigation.js";
 import { FilePanel } from "./file-panel.js";
-import { emptyFileTabs, type FileTabAction, type FileTabs, updateFileTabs } from "./file-tabs.js";
+import {
+  activeSidecarTab,
+  emptyFileTabs,
+  type FileTabAction,
+  type FileTabs,
+  sidecarChoicesFor,
+  updateFileTabs,
+  workspacePairAction,
+} from "./file-tabs.js";
 import { GitReadinessNotice, GitSetupDialog } from "./git-setup.js";
 import { selectedRecallSource } from "./memory-recall-source.js";
+import { RelayChanges } from "./relay-changes.js";
 import { RelayPanel } from "./relay-panel.js";
 import { connectedProviders } from "./relay-view-model.js";
 import { RetainedProjectPanels } from "./retained-project-panels.js";
@@ -129,9 +139,9 @@ export function ChatWorkspace({
     notify,
   });
   const fileRoot = fileBrowser.root;
-  // Only a project chat: Relay and Custom Assistant chats keep their tree as it was (no menu,
-  // and a double-click opens the preview), as their File Explorer has no root to check.
-  const openerProject = snapshot?.chat.kind === "project" ? snapshot.projectId : null;
+  // A project chat or a campaign assistant, whose root is the project's: Relay and other Custom
+  // Assistant chats keep their tree as it was (no menu, and a double-click opens the preview).
+  const openerProject = fileOpenerProject(snapshot);
   const openerEpoch = snapshot?.databaseEpoch;
   const offersOpenWith = snapshot?.openWith === true;
   const fileOpener = useMemo(
@@ -231,6 +241,8 @@ export function ChatWorkspace({
   const projectFiles =
     showsProjectFiles(snapshot, workerId) ||
     (project.explicitProjectFiles === true && !relayWorkerActive);
+  // A campaign assistant browses its campaign's project; its other views stay its own.
+  const assistantFiles = relayActive && showsProjectFiles(snapshot, undefined);
   const needsGitCheck =
     conversationActive &&
     snapshot?.chat.kind !== "relay" &&
@@ -297,6 +309,11 @@ export function ChatWorkspace({
   // The window's tabs: open chats, then the shown chat's documents, which can fill the work area.
   const allChats = snapshot?.chats;
   const filesAvailable = projectFiles && !home;
+  // A campaign's Work Owner and assistants open the File Explorer and Workspace tabs together.
+  const sidecarAction =
+    filesAvailable && campaigns.workspace
+      ? (action: FileTabAction) => fileAction(workspacePairAction(action))
+      : fileAction;
   const workArea = mainTabs;
   // Only chats with a tab stay rendered, and only the shown one runs; the rest are paused.
   const openChats = useMemo(
@@ -359,7 +376,7 @@ export function ChatWorkspace({
     | undefined
   >(
     filesAvailable,
-    { files: currentFileTabs, act: fileAction, terminal: terminalSource },
+    { files: currentFileTabs, act: sidecarAction, terminal: terminalSource },
     relayPanel && {
       files: relayPanel.tabs,
       act: (action) => {
@@ -407,6 +424,19 @@ export function ChatWorkspace({
     onSidecarAvailableChange?.(sidecarAvailable);
   }, [onSidecarAvailableChange, sidecarAvailable]);
   const sidecarShown = sidecarAvailable && sidecarOpen;
+  // A campaign's Work Owner and assistants also browse its workspace, beside the project.
+  const workspaceSource = filesAvailable ? campaigns.workspace : undefined;
+  const workspaceTab = activeSidecarTab(currentFileTabs);
+  const workspaceBrowser = useWorkspaceFiles(
+    workspaceSource,
+    sidecarShown &&
+      !splash &&
+      conversationActive &&
+      (workspaceTab?.kind === "workspace" || workspaceTab?.kind === "workspace-file"),
+    workspaceTab?.kind === "workspace-file" ? workspaceTab.path : null,
+    filePanel.identity,
+    retainedPanelIds,
+  );
   const splitRef = useRef<HTMLDivElement>(null);
   const sidecarRatio = useSidecarSash(splitRef, sidecarShown);
   const tabDocuments = extra?.tabs ?? noDocuments;
@@ -692,6 +722,7 @@ export function ChatWorkspace({
           {host && (
             <ChatSidecarStrip
               tabs={host.files}
+              choices={sidecarChoicesFor(!!workspaceSource)}
               onAction={host.act}
               onChooseNew={(choice) => host.act(sidecarChoiceAction(choice, host.terminal))}
             />
@@ -708,24 +739,52 @@ export function ChatWorkspace({
                 changeReviews={changeReviews}
                 project={directory ?? ""}
                 targetLabel={
-                  project.explicitProjectFiles && snapshot?.chat.kind === "relay"
+                  project.explicitProjectFiles && snapshot?.chat.kind === "relay" && !assistantFiles
                     ? (directory ?? undefined)
                     : undefined
                 }
-                knowledgeOwner={
-                  snapshot?.projectId && snapshot.databaseEpoch !== undefined
-                    ? {
-                        kind: "project",
-                        projectId: snapshot.projectId,
-                        databaseEpoch: snapshot.databaseEpoch,
+                changesContent={
+                  assistantFiles ? (
+                    <RelayChanges
+                      api={api}
+                      snapshot={snapshot}
+                      active={
+                        sidecarShown &&
+                        !splash &&
+                        conversationActive &&
+                        activeSidecarTab(currentFileTabs)?.kind === "changes"
                       }
-                    : undefined
+                    />
+                  ) : undefined
+                }
+                knowledgeOwner={
+                  assistantFiles
+                    ? snapshot?.chat.conversationId && snapshot.chat.generation !== undefined
+                      ? {
+                          kind: "relay",
+                          conversationId: snapshot.chat.conversationId,
+                          generation: snapshot.chat.generation,
+                        }
+                      : undefined
+                    : snapshot?.projectId && snapshot.databaseEpoch !== undefined
+                      ? {
+                          kind: "project",
+                          projectId: snapshot.projectId,
+                          databaseEpoch: snapshot.databaseEpoch,
+                        }
+                      : undefined
                 }
                 key={filePanel.identity}
                 tabs={currentFileTabs}
-                onAction={fileAction}
+                onAction={sidecarAction}
                 browser={fileBrowser}
                 opener={fileOpener}
+                workspace={
+                  workspaceSource && {
+                    browser: workspaceBrowser,
+                    opener: workspaceSource.opener,
+                  }
+                }
                 open={sidecarShown && filesAvailable}
                 active={!splash && conversationActive && projectFiles}
                 onOpenProject={openProjectSelector}

@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { type FileContext, parseFileContext, type Snapshot } from "../bridge/index.js";
-import { prepareFileNavigation, sameFileContext, showsProjectFiles } from "./file-navigation.js";
+import {
+  fileOpenerProject,
+  prepareFileNavigation,
+  sameFileContext,
+  showsProjectFiles,
+} from "./file-navigation.js";
 import type { ShownSnapshot } from "./shown-view.js";
 
 const scope = { database: "/db", directory: "/project" };
@@ -61,6 +66,52 @@ describe("project-root file navigation", () => {
     expect(
       showsProjectFiles({ ...state, chat: { ...state.chat, kind: "project" } }, undefined),
     ).toBe(true);
+  });
+  it("shows a campaign assistant its campaign's project files, like its Work Owner", () => {
+    const campaign = "6f1d1a4e-6a0b-4d55-9b1e-6d5b8c3f0a11";
+    const state = {
+      chat: { kind: "relay", customAgentId: "helper", directory: "/private/helper" },
+      chats: [],
+      customAgents: [
+        { id: "helper", name: "Helper", campaign },
+        { id: "writer", name: "Writer" },
+      ],
+      runs: [{ record: { id: "relay-worker" }, relay: { targetId: "elsewhere" } }],
+    } as unknown as ShownSnapshot;
+    expect(showsProjectFiles(state, undefined)).toBe(true);
+    // Its workers keep their own files, as Relay's do.
+    expect(showsProjectFiles(state, "relay-worker")).toBe(false);
+    // Until the assistants are known, it shows no files rather than its private folder.
+    const { customAgents: _, ...pending } = state;
+    expect(showsProjectFiles(pending as ShownSnapshot, undefined)).toBe(true);
+    // A Custom Assistant of no campaign keeps Relay's own files.
+    expect(
+      showsProjectFiles({ ...state, chat: { ...state.chat, customAgentId: "writer" } }, undefined),
+    ).toBe(false);
+  });
+  it("offers Open and Open with in a campaign assistant's File Explorer, as in its Work Owner's", () => {
+    const campaign = "6f1d1a4e-6a0b-4d55-9b1e-6d5b8c3f0a11";
+    const owner = { kind: "project", projectId: "shop", campaign: { id: campaign } };
+    const state = {
+      chat: owner,
+      chats: [owner],
+      customAgents: [
+        { id: "helper", name: "Helper", campaign },
+        { id: "writer", name: "Writer" },
+      ],
+      projectId: "shop",
+    } as unknown as ShownSnapshot;
+    const assistant = { kind: "relay", customAgentId: "helper", directory: "/private/helper" };
+    const shown = (chat: object, projectId: string | null = "shop") =>
+      ({ ...state, chat, projectId }) as unknown as ShownSnapshot;
+    expect(fileOpenerProject(state)).toBe("shop");
+    expect(fileOpenerProject(shown(assistant))).toBe("shop");
+    // Never another project's root, nor Relay's or another assistant's private folder.
+    expect(fileOpenerProject(shown(assistant, "other"))).toBeNull();
+    expect(fileOpenerProject(shown(assistant, null))).toBeNull();
+    expect(fileOpenerProject(shown({ kind: "relay" }))).toBeNull();
+    expect(fileOpenerProject(shown({ kind: "relay", customAgentId: "writer" }))).toBeNull();
+    expect(fileOpenerProject(undefined)).toBeNull();
   });
   it("ignores legacy worktree roots without polling inventory", async () => {
     const latest = snapshot();

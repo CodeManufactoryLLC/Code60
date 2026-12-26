@@ -5,7 +5,7 @@ import type { ReviewAddress } from "./review-content.js";
 import { reviewScopeKey } from "./review-session.js";
 
 /** Primary chat-associated tab types offered on the Sidecar's New Tab page and `+` dropdown. */
-export type SidecarChoiceKind = "explorer" | "terminal" | "changes" | "recall";
+export type SidecarChoiceKind = "explorer" | "workspace" | "terminal" | "changes" | "recall";
 
 export const sidecarChoices: readonly {
   kind: SidecarChoiceKind;
@@ -19,13 +19,29 @@ export const sidecarChoices: readonly {
 ];
 
 /**
+ * The Sidecar's choices for one chat. A campaign's Work Owner and assistants also browse the
+ * campaign's workspace folder, in a Workspace tab beside the File Explorer.
+ */
+export function sidecarChoicesFor(workspace: boolean): typeof sidecarChoices {
+  if (!workspace) return sidecarChoices;
+  return sidecarChoices.flatMap((choice) =>
+    choice.kind === "explorer"
+      ? [choice, { kind: "workspace", label: "Workspace", icon: "workspace" } as const]
+      : [choice],
+  );
+}
+
+/**
  * A tab open in a chat's Sidecar:
- * - At most one each of `explorer`, `changes`, and `recall`.
+ * - At most one each of `explorer`, `workspace`, `changes`, and `recall`.
  * - One or more `terminal` tabs (each owning an independent PTY session).
  * - One or more associated `file`, `revision`, or `application` preview tabs (deduplicated by source).
+ * - One or more `workspace-file` tabs: files of the campaign's workspace, by relative path.
  */
 export type FileTab =
   | { id: number; kind: "explorer" }
+  | { id: number; kind: "workspace" }
+  | { id: number; kind: "workspace-file"; path: string }
   | { id: number; kind: "changes" }
   | { id: number; kind: "recall" }
   | {
@@ -61,8 +77,13 @@ export const emptyFileTabs = (): FileTabs => ({
 });
 
 export type FileTabAction =
-  /** Opens or focuses the single File Explorer tab. */
-  | { type: "browse" }
+  /**
+   * Opens or focuses the single File Explorer or Workspace tab. With `pair`, a newly opened one
+   * brings the other beside it when it is not open: a campaign chat shows both together.
+   */
+  | { type: "browse" | "workspace"; pair?: true }
+  /** Opens or focuses a campaign workspace file's tab. */
+  | { type: "workspace-file"; path: string }
   /** Opens or focuses the single Changes or Memory Recall tab. */
   | { type: "changes" | "recall" }
   /** Opens a new Terminal tab and focuses it. */
@@ -82,6 +103,9 @@ export type FileTabAction =
 
 function sameTab(tab: FileTab, action: FileTabAction): boolean {
   if (action.type === "browse") return tab.kind === "explorer";
+  if (action.type === "workspace") return tab.kind === "workspace";
+  if (action.type === "workspace-file")
+    return tab.kind === "workspace-file" && tab.path === action.path;
   if (action.type === "changes") return tab.kind === "changes";
   if (action.type === "recall") return tab.kind === "recall";
   if (action.type === "application")
@@ -126,6 +150,10 @@ function newTab(
   switch (action.type) {
     case "browse":
       return { id, kind: "explorer" };
+    case "workspace":
+      return { id, kind: "workspace" };
+    case "workspace-file":
+      return { id, kind: "workspace-file", path: action.path };
     case "changes":
       return { id, kind: "changes" };
     case "recall":
@@ -200,11 +228,35 @@ export function updateFileTabs(state: FileTabs, action: FileTabAction): FileTabs
   }
   const tab = newTab(state.nextId, state.entries, action);
   if (!tab) return state;
+  if ((action.type === "browse" || action.type === "workspace") && action.pair)
+    return paired(state, tab);
   return {
     entries: [...state.entries, tab],
     active: tab.id,
     nextId: state.nextId + 1,
   };
+}
+
+/** A new Explorer or Workspace tab beside the other, which opens too if it is not open. */
+function paired(state: FileTabs, tab: FileTab): FileTabs {
+  const kind = tab.kind === "explorer" ? "workspace" : "explorer";
+  const partner = state.entries.find((entry) => entry.kind === kind);
+  const other: FileTab = partner ?? { id: state.nextId + 1, kind };
+  const pair = tab.kind === "explorer" ? [tab, other] : [other, tab];
+  const at = partner ? state.entries.indexOf(partner) : state.entries.length;
+  const rest = state.entries.filter((entry) => entry !== partner);
+  return {
+    entries: [...rest.slice(0, at), ...pair, ...rest.slice(at)],
+    active: tab.id,
+    nextId: state.nextId + (partner ? 1 : 2),
+  };
+}
+
+/** A Sidecar action of a campaign's Work Owner or assistant: Explorer and Workspace come as a pair. */
+export function workspacePairAction(action: FileTabAction): FileTabAction {
+  return action.type === "browse" || action.type === "workspace"
+    ? { ...action, pair: true }
+    : action;
 }
 
 export function activeSidecarTab(state: FileTabs): FileTab | undefined {
@@ -222,6 +274,8 @@ export function fileTabLabel(tab: FileTab, entries: readonly FileTab[]): string 
   switch (tab.kind) {
     case "explorer":
       return "Explorer";
+    case "workspace":
+      return "Workspace";
     case "changes":
       return "Changes";
     case "recall":
@@ -242,6 +296,17 @@ export function fileTabLabel(tab: FileTab, entries: readonly FileTab[]): string 
         ? tab.path
         : name;
     }
+    case "workspace-file": {
+      const name = tab.path.split("/").at(-1) ?? tab.path;
+      return entries.some(
+        (other) =>
+          other.kind === "workspace-file" &&
+          other.id !== tab.id &&
+          other.path.split("/").at(-1) === name,
+      )
+        ? tab.path
+        : name;
+    }
   }
 }
 
@@ -257,6 +322,10 @@ export function fileTabViews(entries: readonly FileTab[]): {
     switch (tab.kind) {
       case "explorer":
         return { id: tab.id, label, title: "File Explorer", icon: "folder" };
+      case "workspace":
+        return { id: tab.id, label, title: "Workspace", icon: "workspace" };
+      case "workspace-file":
+        return { id: tab.id, label, title: `Workspace: ${tab.path}`, icon: "document" };
       case "changes":
         return { id: tab.id, label, title: "Changes", icon: "file--diff" };
       case "recall":
@@ -290,6 +359,12 @@ export function sidecarPanelLabel(tabs: FileTabs): {
   switch (active.kind) {
     case "explorer":
       return { name: "Files", emptyLabel: "Files" };
+    case "workspace":
+      return { name: "Workspace", emptyLabel: "Workspace" };
+    case "workspace-file": {
+      const fileTitle = fileTabViews(tabs.entries).find((entry) => entry.id === active.id)?.title;
+      return { name: "Workspace", emptyLabel: "Workspace", fileTitle };
+    }
     case "changes":
       return { name: "Changes", emptyLabel: "Changes" };
     case "recall":

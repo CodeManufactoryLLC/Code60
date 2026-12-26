@@ -1,6 +1,6 @@
 import type { ApplicationClient, FileContext, Snapshot } from "../bridge/index.js";
 import { loadedProjects } from "../bridge/index.js";
-import type { ShownSnapshot } from "./shown-view.js";
+import { campaignAssistantProject, type ShownSnapshot } from "./shown-view.js";
 
 export function sameFileContext(
   first: FileContext | null | undefined,
@@ -20,9 +20,12 @@ export function sameFileContext(
   );
 }
 
-/** Project workers retain their bound file view, independent of Relay's selection. */
+/**
+ * Project workers retain their bound file view, independent of Relay's selection. A campaign
+ * assistant browses its campaign's project, as its Work Owner does, never its private folder.
+ */
 export function showsProjectFiles(
-  snapshot: Pick<ShownSnapshot, "chat" | "runs"> | undefined,
+  snapshot: Pick<ShownSnapshot, "chat" | "runs" | "chats" | "customAgents"> | undefined,
   workerId: string | undefined,
 ): boolean {
   if (!snapshot) return false;
@@ -30,7 +33,10 @@ export function showsProjectFiles(
     const worker = snapshot.runs.find((run) => run.record.id === workerId);
     return !!worker && !worker.relay;
   }
-  return snapshot.chat.kind !== "relay";
+  return (
+    snapshot.chat.kind !== "relay" ||
+    campaignAssistantProject(snapshot, snapshot.chat) !== undefined
+  );
 }
 
 /** Legacy links always browse the project; discard navigation if its scope changed. */
@@ -54,4 +60,18 @@ export async function prepareFileNavigation(
   )
     return null;
   return latest;
+}
+
+/**
+ * The project whose folder the chat File Explorer's Open and Open with act in: a project chat's,
+ * and a campaign assistant's once its campaign's project is the one shown. Relay, its workers
+ * and other assistants browse no project root, so their rows have no menu.
+ */
+export function fileOpenerProject(
+  snapshot: Pick<ShownSnapshot, "chat" | "chats" | "customAgents" | "projectId"> | undefined,
+): string | null {
+  const projectId = snapshot?.projectId;
+  if (!snapshot || !projectId) return null;
+  if (snapshot.chat.kind !== "relay") return projectId;
+  return campaignAssistantProject(snapshot, snapshot.chat) === projectId ? projectId : null;
 }
