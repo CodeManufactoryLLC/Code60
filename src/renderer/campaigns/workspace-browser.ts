@@ -66,6 +66,18 @@ export function shownFolders(expanded: readonly string[]): string[] {
 }
 
 /**
+ * The list it is given, or the one it gave last time while that holds the same items in the same
+ * order, so an effect that depends on it runs again only when its items change.
+ */
+function useSameList(list: readonly string[]): readonly string[] {
+  const last = useRef(list);
+  const same =
+    last.current.length === list.length && last.current.every((each, at) => each === list[at]);
+  if (!same) last.current = list;
+  return last.current;
+}
+
+/**
  * A campaign's workspace as a `FileBrowser`, so the chat's File Explorer tree, settings and
  * preview show it as they show the project. Lists the shown folders while the tree shows, reads
  * the previewed file while it shows, and both again when the campaign changes. Each chat
@@ -91,9 +103,9 @@ export function useWorkspaceFiles(
     return entry.state;
   }, [key, chat]);
   // A chat whose panel is gone, or the chat on show's earlier campaign, keeps nothing.
-  const kept = JSON.stringify(retained);
+  const kept = useSameList(retained);
   useEffect(() => {
-    const keep = new Set(JSON.parse(kept) as string[]);
+    const keep = new Set(kept);
     for (const [each, entry] of states.current)
       if (each !== key && (entry.chat === chat || !keep.has(entry.chat))) {
         entry.state.dispose();
@@ -114,14 +126,14 @@ export function useWorkspaceFiles(
   const [loaded, setLoaded] = useState<{ key: string; preview: FilePreview }>();
   const version = source?.version ?? 0;
   const enabled = !!source && active;
-  const folders = JSON.stringify(shownFolders(state.expanded));
+  const folders = useSameList(shownFolders(state.expanded));
   useEffect(() => {
     void version;
     const current = latest.current;
     if (!enabled || preview !== null || !current) return;
     let alive = true;
     void Promise.all(
-      (JSON.parse(folders) as string[]).map(async (path): Promise<FileDirectory> => {
+      folders.map(async (path): Promise<FileDirectory> => {
         try {
           return workspaceDirectory(path, await current.list(path));
         } catch (cause) {
