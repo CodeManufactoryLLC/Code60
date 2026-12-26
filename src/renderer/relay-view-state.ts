@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ApplicationClient, OrchestrationChat } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 import { sameJson, useStable } from "./app-sidebar.js";
@@ -59,7 +59,13 @@ export interface RelayViewInputs {
  */
 export function useRelayView(relay: RelayViewState, inputs: RelayViewInputs) {
   const { api, state, page, sidebar } = inputs;
-  if (sidebar.view === "relay" && !relay.kept) relay.setKept(true);
+  // Once shown, the view stays mounted. The render that shows it already reads Relay's chat
+  // (`kept` below), so marking it here, after that render, never sets state during one.
+  const { setKept } = relay;
+  const showing = sidebar.view === "relay";
+  useEffect(() => {
+    if (showing) setKept(true);
+  }, [showing, setKept]);
   const latest = useRef(inputs);
   latest.current = inputs;
   const focusHandled = useRef(0);
@@ -67,7 +73,7 @@ export function useRelayView(relay: RelayViewState, inputs: RelayViewInputs) {
   // Only Relay's own chat and what it reads: a snapshot that repeats them, whatever else it
   // changes, keeps the view's props, so a hidden Relay view does not render again. Until the
   // view first shows, nothing is read or compared.
-  const kept = relay.kept || sidebar.view === "relay";
+  const kept = relay.kept || showing;
   const snapshot = kept ? state?.snapshot : undefined;
   const chats = snapshot?.chats ?? noChats;
   const found = askRelayChat(chats);

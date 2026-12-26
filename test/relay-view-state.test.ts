@@ -76,6 +76,30 @@ describe("the Relay view's state", () => {
     expect(render(inputs()).relay.kept).toBe(true);
   });
 
+  it("marks Relay's view kept after the render that first shows it, never during a render", () => {
+    let rendering = false;
+    const calls: boolean[] = [];
+    const sidebar = { view: "relay" as const, shown: true, selectView: vi.fn() };
+    const renderWatched = () =>
+      harness.render(() => {
+        rendering = true;
+        const relay = useRelayViewState();
+        const watched = {
+          ...relay,
+          setKept: (value: boolean) => {
+            calls.push(rendering);
+            relay.setKept(value);
+          },
+        };
+        const view = useRelayView(watched, inputs({ sidebar }));
+        rendering = false;
+        return { relay, ...view };
+      });
+    renderWatched();
+    expect(calls).toEqual([false]);
+    expect(renderWatched().relay.kept).toBe(true);
+  });
+
   it("keeps its props for a snapshot that changes nothing of Relay's", () => {
     const relay = {
       kind: "relay",
