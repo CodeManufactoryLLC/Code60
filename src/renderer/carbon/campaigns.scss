@@ -94,11 +94,21 @@ $pulse: 1.6s;
     }
   }
 
+  // The row on show fills its whole line, under its chevron too.
+  .carbon-app .campaign-line:not(.campaign-card-header):has(> .campaign-row[aria-current='true']) {
+    background: var(--cds-layer-selected-01);
+
+    > .campaign-row[aria-current='true']:not(:hover, :focus-visible, :active) {
+      background: transparent;
+    }
+  }
+
   // Every row of an accordion, and the Quiet group's heading, is one plain button.
   .carbon-app :is(.campaign-row, .campaign-group-toggle) {
     @include type.type-style('body-compact-01');
     display: flex;
     align-items: center;
+    justify-content: flex-start;
     gap: $column-gap;
     inline-size: 100%;
     min-inline-size: 0;
@@ -288,11 +298,16 @@ $pulse: 1.6s;
     }
   }
 
+  // Carbon's Blue 60, and Blue 40 on dark: this theme's info token is neutral, not blue.
   .campaign-unread {
     @include type.type-style('body-compact-01');
     flex: none;
-    color: var(--cds-support-info);
+    color: #0f62fe;
     font-weight: 700;
+  }
+
+  .carbon-app[data-color-scheme='dark'] .campaign-unread {
+    color: #78a9ff;
   }
 
   .campaign-row-detail {
