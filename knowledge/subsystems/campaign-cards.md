@@ -4,8 +4,8 @@ title: Campaign Cards
 domain: subsystems
 kind: subsystem
 status: active
-summary: How the Campaigns sidebar shows a campaign, with its card and tabs, its Home in the chat's place, and the Quiet group.
-updated: 2026-12-25
+summary: How the Campaigns sidebar shows a campaign as one accordion of its agents, pull requests and tasks, its Home in the chat's place, and the Quiet group.
+updated: 2026-12-26
 code_refs:
   - src/renderer/campaigns/campaign-list.tsx
   - src/renderer/campaigns/campaign-card.tsx
@@ -22,16 +22,19 @@ tags:
 
 # Campaign Cards
 
-The Campaigns sidebar (opened from the flag icon in the activity bar, separate from the normal Chat History) shows each [campaign](campaigns.md) as a card.
+The Campaigns sidebar (opened from the flag icon in the activity bar, separate from the normal Chat History) shows each [campaign](campaigns.md) as one accordion. It has no tabs.
 
-## 1. Card and Home
+## 1. Accordion and Home
 
-- The Campaigns sidebar shows each campaign as a card with a tab each for chats, tasks, workspace files, assistants and pull requests. The shown campaign's card opens by itself; the chevron collapses it. Cards and groups slide open and closed, at once when the system asks for reduced motion, and reopen as they were left.
-- Chats lists the Work Owner and the assistants. Show Subagents adds the subagents; one that needs the person, or is shown, is listed either way. A subagent has its origami icon, and its handle shows on hover.
-- A task's bar has a segment per step, or one bar past ten steps. A pull request's bar shows checks passed of all.
-- Choosing the card's name shows its Home in the chat's place: its agents, tasks with a bar for their finished steps, pull requests, and merges of the last 24 hours. Only the name does; creating or reopening one opens the Work Owner's chat.
-- **Work Owner** opens the chat, on the card and on Home. Home ends when any conversation is opened.
-- The trash icon on an assistant archives it. An archived assistant leaves the Assistants tab; Settings, Archive restores or deletes it.
+- The header row has the blue of the campaign's Home banner: a loader, the Flag icon, the name, and a chevron at the right edge. Its loader spins while anything in the campaign is at work. Choosing the name shows Home; the chevron folds the campaign.
+- Under it, in this order: **Campaign Manager** (the Work Owner's chat), then the fixed labels **Assistants**, **Pull Requests** and **Tasks**. The labels open and close nothing. Assistants has a + that adds an assistant; Tasks has a + that opens a new task.
+- The Orchestrator is the first assistant. A row whose agent started subagents has a chevron that lists them under it, each with its origami icon; one that needs the person, or is shown, is listed while the row is closed too.
+- Every row has a loader column, an icon column and a label column, at one left edge, with counts and chevrons at one right edge. A row's loader spins while its agent, pull request or task is at work. A row whose chat has an unread reply shows a blue `!` after its name until it is read.
+- Pull Requests lists the open ones with checks passed of all and a bar under the row. Tasks lists those not done or cancelled, blocked and under way first, with status and steps and a segment per step, or one bar past ten steps. There are no Show Subagents, Archived, Finished or Closed groups: finished subagents, done tasks and merged or closed pull requests drop off, and Home still lists them.
+- A campaign starts open and an agent row starts closed; both are remembered per campaign in local storage. The list has no length limit; the sidebar scrolls.
+- Workspace files are not listed in the sidebar. The chat's right-side Workspace tab lists them, and a task's or question's file link opens one over the chat.
+- Home, in the chat's place, shows its agents, tasks with a bar for their finished steps, pull requests, and merges of the last 24 hours. Only the name shows it; creating or reopening one opens the Work Owner's chat. **Work Owner** on Home, or the Campaign Manager row, opens the chat. Home ends when any conversation is opened.
+- An assistant's chat header has Edit and Archive. An archived assistant leaves the list; Settings, Archive restores or deletes it.
 
 ## 2. Quiet
 
@@ -40,4 +43,4 @@ The Campaigns sidebar (opened from the flag icon in the activity bar, separate f
 
 ## 3. Verification
 
-`src/renderer/campaigns/campaigns.test.tsx`, `test/campaigns-interaction.test.tsx` and `test/campaigns.e2e.ts` cover this behaviour.
+`src/renderer/campaigns/campaign-accordion.test.ts`, `src/renderer/campaigns/campaigns.test.tsx`, `test/campaigns-interaction.test.tsx`, `test/campaigns.e2e.ts` and `test/primary-sidebar.e2e.ts` cover this behaviour.
