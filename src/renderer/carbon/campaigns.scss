@@ -70,6 +70,7 @@ $pulse: 1.6s;
   }
 
   .campaign-card {
+    container: campaign / inline-size;
     position: relative;
     display: flex;
     flex-direction: column;
@@ -310,6 +311,33 @@ $pulse: 1.6s;
     color: #78a9ff;
   }
 
+  // On the campaign's header, before its chevron: it waits on the person, or its day is used up.
+  // Carbon's Yellow 30 with dark text reads on the banner's blue in both themes, and apart from the
+  // blue unread mark.
+  .campaign-attention {
+    @include type.type-style('label-01');
+    flex: none;
+    margin-inline-start: auto;
+    padding: 0 space.$spacing-02;
+    border-radius: 0.5rem;
+    background: #f1c21b;
+    color: #161616;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  // Too narrow for the words, the marker becomes a dot so the name keeps its room.
+  @container campaign (max-width: 15rem) {
+    .campaign-attention {
+      inline-size: 0.5rem;
+      block-size: 0.5rem;
+      padding: 0;
+      overflow: hidden;
+      border-radius: 50%;
+      font-size: 0;
+    }
+  }
+
   .campaign-row-detail {
     @include type.type-style('helper-text-01');
     flex: none;
@@ -487,6 +515,10 @@ $pulse: 1.6s;
 
     .campaign-unread {
       color: LinkText;
+    }
+
+    .campaign-attention {
+      border: 1px solid CanvasText;
     }
 
     .campaign-bar {

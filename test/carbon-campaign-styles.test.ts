@@ -224,3 +224,14 @@ it("stills pulsing bars for reduced motion and in high contrast", () => {
     expect(rule(".campaign-home-task[data-pulse]", still)).toContain("animation: none");
   }
 });
+
+it("marks a campaign that waits on the person with a yellow pill that becomes a dot when narrow", () => {
+  const pill = rule(".campaign-attention", forced.rest);
+  expect(pill).toContain("background: #f1c21b");
+  expect(pill).toContain("margin-inline-start: auto");
+  expect(rule(".campaign-card", forced.rest)).toContain("container: campaign/inline-size");
+  expect(css).toMatch(
+    /@container campaign \(max-width: 15rem\)\s*\{\s*\.campaign-attention\s*\{[^}]*inline-size: 0\.5rem/,
+  );
+  expect(forced.blocks).toMatch(/\.campaign-attention\s*\{\s*border: 1px solid CanvasText/);
+});

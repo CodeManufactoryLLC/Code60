@@ -25,8 +25,8 @@ import {
   pullWorking,
   rowKey,
   stepMarks,
-  taskOwnerText,
   taskAgentWorking,
+  taskOwnerText,
   taskPaused,
   taskWorking,
   workingRuns,
@@ -357,6 +357,8 @@ export function CampaignCard({
   const chosen = selected && rowKey(selected);
   const is = (row: CampaignRow) => chosen === rowKey(row);
   const detail = waiting ? STATE.waiting : held ? "Daily limit reached" : undefined;
+  // Seen also while the campaign is folded; the name says it in full.
+  const attention = waiting ? STATE.waiting : held ? "Limit" : undefined;
   const model = accordionModel(view, unread, selected);
   const atWork = workingRuns(agents);
   const taskFiles = summary.tasks.map(({ task }) => task);
@@ -381,7 +383,7 @@ export function CampaignCard({
           className="campaign-row campaign-card-title"
           aria-label={named(summary.title, detail)}
           aria-current={is({ kind: "campaign", campaignId }) || undefined}
-          title={summary.title}
+          title={detail ? `${summary.title}\n${detail}` : summary.title}
           disabled={disabled}
           onClick={onOpen}
         >
@@ -390,6 +392,11 @@ export function CampaignCard({
             <Flag />
           </Icon>
           <Name label={summary.title} />
+          {attention && (
+            <span className="campaign-attention" aria-hidden="true">
+              {attention}
+            </span>
+          )}
         </button>
         <Toggle open={open} label={summary.title} controls={bodyId} onToggle={onToggle} />
       </div>

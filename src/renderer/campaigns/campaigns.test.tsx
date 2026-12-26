@@ -484,6 +484,36 @@ describe("a campaign's card", () => {
     expect(header).not.toContain("Campaign Manager");
   });
 
+  it("shows on the header, before its chevron, that the campaign waits on the person or its day is used up", () => {
+    const header = (view: CampaignView) => {
+      const html = renderToStaticMarkup(
+        <CampaignCard
+          {...handlers}
+          view={view}
+          selected={undefined}
+          disabled={false}
+          open={false}
+          onToggle={noop}
+          rowOpen={() => false}
+          onRow={noop}
+          onOpen={noop}
+        />,
+      );
+      return html.slice(0, html.indexOf("campaign-reveal"));
+    };
+    const [asking] = campaignViews([summary("one", { questions: [asked] })], [], []);
+    const waits = header(asking as CampaignView);
+    expect(waits).toContain('aria-label="one, Needs you"');
+    expect(waits).toMatch(
+      /<span class="campaign-attention" aria-hidden="true">Needs you<\/span><\/button><button[^>]*class="campaign-toggle"/,
+    );
+    const [calm] = campaignViews([summary("one")], [], []);
+    const used = header({ ...(calm as CampaignView), held: true });
+    expect(used).toContain('aria-label="one, Daily limit reached"');
+    expect(used).toContain('<span class="campaign-attention" aria-hidden="true">Limit</span>');
+    expect(header(calm as CampaignView)).not.toContain("campaign-attention");
+  });
+
   it("puts a campaign with nothing going on in Quiet, and none that needs a look", () => {
     const done = task("t", { status: "done" });
     const views = (change: Partial<CampaignSummary>) =>

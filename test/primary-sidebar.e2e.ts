@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { loadedProjects } from "../src/bridge/index.js";
 import {
   createDatabase,
@@ -705,8 +705,24 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     const question = page.getByRole("region", { name: "Question from the Work Owner" });
+    await expect(question).toBeVisible();
+    // While it waits on the person, its header says so before the chevron, folded or not.
+    const attention = (scope: Locator) =>
+      scope.locator(".campaign-card-header .campaign-attention");
+    await expect(attention(section)).toHaveText("Needs you");
+    await row("Collapse Orders export").click();
+    await expect(attention(section)).toBeVisible();
+    await page.mouse.move(0, 0);
+    const marked = info.outputPath("campaign-accordion-needs-you-default-light.png");
+    await page.screenshot({ path: marked });
+    await info.attach("campaign-accordion-needs-you-default-light", {
+      path: marked,
+      contentType: "image/png",
+    });
+    await row("Expand Orders export").click();
     await question.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(question).toHaveCount(0);
+    await expect(attention(section)).toHaveCount(0);
     const card = section.locator(".campaign-card");
     const manager = row(/^Campaign Manager/);
     await expect(manager).toHaveAttribute("aria-current", "true");
@@ -861,6 +877,40 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       .toBeLessThan(200);
     await page.mouse.move(0, 0);
     await shots("narrowest");
+
+    // At the narrowest width the marker still fits inside the header, before its chevron.
+    await page.emulateMedia({ colorScheme: "light" });
+    await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    const waiting = section
+      .locator(".campaign-card")
+      .filter({ has: page.locator(".campaign-card-header .campaign-attention") });
+    await expect(waiting).toHaveCount(1);
+    const fits = await waiting.evaluate((node) => {
+      const header = node.querySelector(".campaign-card-header")?.getBoundingClientRect();
+      const mark = node.querySelector(".campaign-attention")?.getBoundingClientRect();
+      const toggle = node.querySelector(".campaign-card-header .campaign-toggle > svg");
+      const chevron = toggle?.getBoundingClientRect();
+      return (
+        !!header && !!mark && !!chevron && mark.left >= header.left && mark.right <= chevron.left
+      );
+    });
+    expect(fits).toBe(true);
+    // There it is a dot, so the name keeps its room, and the header's tooltip says it in words.
+    const dot = waiting.locator(".campaign-attention");
+    expect(await dot.evaluate((node) => Math.round(node.getBoundingClientRect().width))).toBe(8);
+    await expect(waiting.locator(".campaign-card-title")).toHaveAttribute("title", /\nNeeds you$/);
+    await page.mouse.move(0, 0);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      const name = `campaign-accordion-needs-you-narrowest-${colorScheme}`;
+      const path = info.outputPath(`${name}.png`);
+      await page.screenshot({ path });
+      await info.attach(name, { path, contentType: "image/png" });
+    }
   } finally {
     await fixture.close();
   }
