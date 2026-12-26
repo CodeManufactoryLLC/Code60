@@ -179,6 +179,9 @@ async function openProviders(page: Page) {
 
 /** Returns to Relay's chat tab from Chat History in the Primary Sidebar. */
 async function openRelay(page: Page) {
+  // On Mission Control the sidebar steps aside while its button still reads open; choosing the
+  // Chats view shows it there again.
+  await page.locator("#activity-chats").click();
   await openChat(page);
   await expect(page.getByRole("main", { name: "Relay", exact: true })).toBeVisible();
 }
