@@ -319,10 +319,10 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "project-pages",
     "Projects page",
     "Read one project's open and merged pull requests with their checks, its open issues, and its chats.",
-    "Sidebar → Projects → choose a project → Pull requests, Issues or Chats",
+    "Activity Bar → Projects → a project → Pull requests, Issues or Chats",
     "database",
     "human-only",
-    "Shows one project, the first known until Select Project chooses another; the tab stays. Pull requests lists open pull requests, then merged ones newest first. Issues lists open issues. Each title links to GitHub, and both are read only while shown. Chats lists the chats of open projects, and a row opens its chat; one not open offers Open. It changes nothing on GitHub.",
+    "Each project in the Projects view opens its own tab; links show the last chosen, else the first. Pull requests lists open pull requests, then merged ones newest first. Issues lists open issues. Each title links to GitHub, and both are read only while shown. Chats lists the chats of open projects, and a row opens its chat; one not open offers Open. It changes nothing on GitHub.",
   ),
   feature(
     "workers",

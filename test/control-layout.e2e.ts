@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, type Locator, type Page, type Route, test } from "@playwright/test";
 import {
   openChat,
+  openProjectPage,
   openSettings,
   openSettingsPage,
   showExplorer,
@@ -181,7 +182,7 @@ test("Carbon form widths and label spacing across pages and dialogs", async ({ b
     await click("New Assistant");
     await checkLayout(page, dialog, "Assistant", ["Name"]);
     await page.keyboard.press("Escape");
-    await page.locator("#tab-projects").click();
+    await openProjectPage(page, "layout");
     await checkLayout(page, panel, "Projects");
   } finally {
     await fixture.close();

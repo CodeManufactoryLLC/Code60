@@ -590,8 +590,10 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await dock.click();
     await expect(history).toBeVisible();
     // Choosing a destination leaves the sidebar open.
-    await page.locator("#tab-projects").click();
-    await expect(page.locator("#panel-projects")).toBeVisible();
+    // The Inbox is a page of its own, opened from View all in the Alerts.
+    await page.getByRole("button", { name: /^Alerts/ }).click();
+    await page.getByRole("button", { name: "View all", exact: true }).click();
+    await expect(page.locator("#panel-inbox")).toBeVisible();
     await expect(history).toBeVisible();
     await openSettings(page);
     await page.screenshot({
@@ -2397,7 +2399,7 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     const sidebar = page.locator("#navigation-sidebar");
     await openNavigation(page);
     // There is no navigation column: the chat history is the left sidebar, with the backend and
-    // service marks and the version at its foot. Projects opens from its icon in the header.
+    // service marks and the version at its foot. Projects shows its list from its Activity Bar icon.
     await expect(sidebar.locator("[role=tab]")).toHaveCount(0);
     await expect(sidebar.locator("[id^=nav-group-]")).toHaveCount(0);
     await expect(page.locator("#tab-chat, #tab-system")).toHaveCount(0);
@@ -2462,10 +2464,14 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
       ).toBeVisible();
     }
 
-    // Navigate away to Projects, then click Chats to open Relay + Carbon Chat History.
+    // Navigate away to the Inbox with the Projects list in the sidebar, then click Chats to open
+    // Relay + Carbon Chat History.
     await openNavigation(page);
     await projectsIcon.click();
-    await expect(page.locator("#panel-projects")).toBeVisible();
+    await expect(page.locator('#navigation-sidebar [aria-label="Projects list"]')).toBeVisible();
+    await page.getByRole("button", { name: /^Alerts/ }).click();
+    await page.getByRole("button", { name: "View all", exact: true }).click();
+    await expect(page.locator("#panel-inbox")).toBeVisible();
 
     await openChat(page);
     await expect(page.locator("#panel-chat")).toBeVisible();

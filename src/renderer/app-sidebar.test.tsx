@@ -91,6 +91,24 @@ describe("the left sidebar", () => {
     expect(disconnected).toContain('aria-label="Chat history"');
   });
 
+  it("shows the Projects view when the Activity Bar chose it, listing every project", () => {
+    const projects = {
+      list: [{ id: "p-1", path: "/work/alpha", active: false }],
+      shown: "p-1",
+      open: () => {},
+    };
+    const html = published({ database: "/db", view: "projects", projects });
+    expect(html).toContain('data-primary-sidebar="projects"');
+    expect(html).toContain('aria-label="Projects list"');
+    expect(html).toContain(">alpha</span>");
+    expect(html).not.toContain('aria-label="Chat history"');
+    // Without a list from the app the view is empty, and without a database Chats shows.
+    expect(published({ database: "/db", view: "projects" })).toContain("No projects yet");
+    expect(published({ database: null, view: "projects", projects })).toContain(
+      'data-primary-sidebar="chats"',
+    );
+  });
+
   it("shows the Search view when the Activity Bar chose it, with the field the app hands it", () => {
     const search = {
       key: "db",

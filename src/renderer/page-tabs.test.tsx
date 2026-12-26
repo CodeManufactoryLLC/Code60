@@ -51,7 +51,7 @@ function navigation(
   sidebarOpen = true,
   busy = false,
   history = { canGoBack: false, canGoForward: false },
-  historySection: "chats" | "campaigns" | "search" = "chats",
+  historySection: "chats" | "campaigns" | "projects" | "search" = "chats",
 ) {
   void expanded;
   void busy;
@@ -173,13 +173,27 @@ describe("database connection navigation", () => {
     expect(chatsButton(onProjects)).not.toContain("aria-current");
     expect(campaignsButton(onProjects)).not.toContain("aria-current");
   });
-  it("opens Projects from its header icon, which marks it while its page shows", () => {
+  it("shows the Projects view from its Activity Bar icon, which marks it while the view shows", () => {
     const button = (html: string) => html.match(/<button[^>]*id="tab-projects"[^>]*>/)?.[0];
-    const shown = navigation("/db", undefined, null, "projects");
+    const shown = navigation(
+      "/db",
+      undefined,
+      null,
+      "chat",
+      true,
+      true,
+      false,
+      undefined,
+      "projects",
+    );
     expect(button(shown)).toContain('aria-label="Projects"');
     expect(button(shown)).toContain('title="Projects"');
     expect(button(shown)).toContain("cds--btn--ghost");
     expect(button(shown)).toContain('aria-current="page"');
+    // It only changes the sidebar, so it is no page entry that opens a tab.
+    expect(button(shown)).not.toContain("data-page-tab-choice");
+    // The Projects page on show without the view (no sidebar) marks nothing.
+    expect(button(navigation("/db", undefined, null, "projects"))).not.toContain("aria-current");
     expect(button(navigation("/db"))).not.toContain("aria-current");
     expect(button(navigation(null))).toContain("disabled");
   });

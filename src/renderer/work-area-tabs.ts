@@ -50,13 +50,15 @@ export function chatIconUrls(
 
 /**
  * The open tabs as the strip lists them: a chat without a known name is just "Chat", and a page
- * tab is named for its page, or on Settings for its section, with the page's icon.
+ * tab is named for its page, on Settings for its section, and on Projects for its project
+ * (`pageLabels`, by tab key), with the page's icon.
  */
 export function stripTabs(
   tabs: MainTabs,
   list: readonly Conversation[],
   working?: ReadonlySet<string>,
   icons?: ReadonlyMap<string, string>,
+  pageLabels?: ReadonlyMap<string, string>,
 ): StripTab[] {
   const labels = new Map(list.map(({ id, label }) => [id, label]));
   return tabs.entries.map((tab) => {
@@ -64,7 +66,9 @@ export function stripTabs(
     if (page)
       return {
         ...tab,
-        label: page.section ? settingsLabels[page.section] : pageDefinitions[page.page].label,
+        label:
+          pageLabels?.get(tab.id) ??
+          (page.section ? settingsLabels[page.section] : pageDefinitions[page.page].label),
         icon: pageIcon(page.page),
       };
     const iconUrl = icons?.get(tab.id);
@@ -162,6 +166,10 @@ export interface MainTabArea {
   blank: BlankTab;
   /** The chat or page tab on show (`ActionContext.displayed`). */
   displayed: string | undefined;
+  /** The stored ID of the project the Projects page shows, which its tab is keyed by. */
+  project?: string | undefined;
+  /** Names for page tabs that their page alone does not name: a project's, by tab key. */
+  pageLabels?: ReadonlyMap<string, string> | undefined;
   showPage(key: string): void;
   showChats(): void;
   clear(): void;
@@ -311,6 +319,7 @@ export function useMainTabs({
   page,
   opens,
   known,
+  projects,
   ready,
 }: {
   shown: string | undefined;
@@ -322,6 +331,8 @@ export function useMainTabs({
   opens: number;
   /** `knownChats`, joined, so an unchanged set reruns nothing. */
   known: string;
+  /** Every Projects page tab there can be (`useProjectPage`), joined; absent, none is dropped. */
+  projects?: string | undefined;
   /** The chat lists have loaded, so a missing chat is really gone. */
   ready: boolean;
 }) {
@@ -352,8 +363,15 @@ export function useMainTabs({
     last.current = page;
   }, [page]);
   useLayoutEffect(() => {
-    if (ready) dispatch({ type: "prune", known: new Set(known.split("\n")), shown });
-  }, [ready, known, shown]);
+    if (!ready) return;
+    dispatch({
+      type: "prune",
+      known: new Set(known.split("\n")),
+      shown,
+      projects: projects === undefined ? undefined : new Set(projects.split("\n")),
+      page,
+    });
+  }, [ready, known, shown, projects, page]);
   const current = useRef({ chatOnShow, page });
   current.current = { chatOnShow, page };
   // A click on a page entry says how its tab opens; a double-click keeps the one already on show.

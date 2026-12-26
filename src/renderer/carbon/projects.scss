@@ -273,4 +273,94 @@
     margin: 0;
     color: var(--cds-text-secondary);
   }
+
+  // The Primary Sidebar's Projects view (`projects-view.tsx`): one list of projects, filling the
+  // rail and scrolling inside it, with Select Project in its header.
+  .projects-view {
+    @include type.type-style('body-01');
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    inline-size: 100%;
+    block-size: 100%;
+    min-block-size: 0;
+    min-inline-size: 0;
+    color: var(--cds-text-primary);
+  }
+
+  .projects-view-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: space.$spacing-03;
+    padding: space.$spacing-03 space.$spacing-03 space.$spacing-03 space.$spacing-05;
+  }
+
+  .projects-view-title {
+    @include type.type-style('heading-compact-01');
+    margin: 0;
+  }
+
+  .projects-view-empty {
+    margin: 0;
+    padding: space.$spacing-03 space.$spacing-05;
+    color: var(--cds-text-secondary);
+  }
+
+  .projects-view-list {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    margin: 0;
+    padding: 0 0 space.$spacing-03;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    list-style: none;
+  }
+
+  .projects-view-item {
+    @include type.type-style('body-compact-01');
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: space.$spacing-03;
+    inline-size: 100%;
+    min-block-size: 2rem;
+    padding: space.$spacing-02 space.$spacing-05;
+    border: 0;
+    border-inline-start: 3px solid transparent;
+    color: var(--cds-text-secondary);
+    background: transparent;
+    text-align: start;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--cds-text-primary);
+      background: var(--cds-layer-hover-01);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: -2px;
+    }
+
+    &[aria-current='page'] {
+      border-inline-start-color: var(--cds-border-interactive);
+      color: var(--cds-text-primary);
+      background: var(--cds-layer-selected-01);
+    }
+
+    > .carbon-icon {
+      flex: 0 0 auto;
+      inline-size: 1rem;
+      block-size: 1rem;
+      fill: currentColor;
+    }
+  }
+
+  .projects-view-name {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
