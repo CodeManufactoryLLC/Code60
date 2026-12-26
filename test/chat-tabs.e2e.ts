@@ -2,7 +2,13 @@ import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { filesRow, openSystemPage, showExplorer, showView } from "./fixtures/browser-actions.js";
+import {
+  filesRow,
+  openSettingsPage,
+  openSystemPage,
+  showExplorer,
+  showView,
+} from "./fixtures/browser-actions.js";
 import {
   browserApp,
   createDatabase,
@@ -629,6 +635,125 @@ test("browser: chat history rows hold still through hover, selection and scrolli
       expect(await isFocused()).toBe(true);
       expect(await look()).toEqual(resting);
     }
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: pages open as tabs beside chats, and closing every tab shows the default page", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const repo = join(fixture.directory, "alpha");
+    await mkdir(repo, { recursive: true });
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    await writeFile(join(repo, "one.txt"), "one text\n");
+    execFileSync("git", ["add", "."], { cwd: repo });
+    commitFixture(repo);
+    const { page } = await fixture.open();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "alpha");
+    const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
+    const tabs = strip.getByRole("tab");
+    const sidecar = page.locator("#chat-sidecar");
+    const composer = page.locator(".chat-conversations .chat-surface:visible");
+    const message = composer.getByRole("textbox", { name: "Message" });
+    await expect(tabs).toHaveCount(1);
+    const chatTab = tabs.first();
+    // Keep the chat's tab, so the page opened next takes a preview tab of its own.
+    await chatTab.dblclick();
+    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
+
+    // The chat's Sidecar has Explorer open, and its message box a draft.
+    await sidecar
+      .locator(".chat-sidecar-new-tab:visible")
+      .getByRole("button", { name: "File Explorer", exact: true })
+      .click();
+    const row = filesRow(page);
+    await expect(row.getByRole("tab", { name: "Explorer", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await message.fill("a draft that waits behind Settings");
+
+    // Settings, then Appearance from its list, open in the one preview tab beside the chat.
+    await openSettingsPage(page, "Appearance");
+    await expect(tabs).toHaveCount(2);
+    const appearance = strip.getByRole("tab", { name: "Appearance", exact: true });
+    await expect(appearance).toHaveAttribute("aria-selected", "true");
+    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(1);
+    await expect(page.locator("#panel-settings")).toBeVisible();
+    // A page tab on show hides the Chat Sidecar.
+    await expect(sidecar).toBeHidden();
+    await page.screenshot({ path: test.info().outputPath("main-tabs-appearance.png") });
+
+    // Back on the chat: its draft and its Sidecar tabs are as left.
+    await chatTab.click();
+    await expect(chatTab).toHaveAttribute("aria-selected", "true");
+    await expect(message).toHaveValue("a draft that waits behind Settings");
+    await expect(sidecar).toBeVisible();
+    await expect(row.getByRole("tab", { name: "Explorer", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await page.screenshot({ path: test.info().outputPath("main-tabs-chat-beside-page.png") });
+
+    // Kept, Appearance chosen again focuses its tab: no duplicate. Settings took the preview tab.
+    await appearance.dblclick();
+    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
+    await openSettingsPage(page, "Appearance");
+    await expect(tabs).toHaveCount(3);
+    await expect(appearance).toHaveAttribute("aria-selected", "true");
+    await strip.getByRole("button", { name: "Close Settings", exact: true }).click();
+    await expect(tabs).toHaveCount(2);
+
+    // Tabs cannot be dragged, and there is no split view.
+    for (const tab of await strip.locator(".chat-tab, .chat-tab-button").all())
+      expect(await tab.getAttribute("draggable")).not.toBe("true");
+    await expect(page.locator("#panel-chat")).toBeHidden();
+
+    // Every tab can be closed, the last one too; then the default page shows.
+    await strip.getByRole("button", { name: "Close Appearance", exact: true }).click();
+    await expect(tabs).toHaveCount(1);
+    await expect(chatTab).toHaveAttribute("aria-selected", "true");
+    const closeChat = strip.locator(".chat-tab-close");
+    await expect(closeChat).toHaveCount(1);
+    await closeChat.click();
+    await expect(tabs).toHaveCount(0);
+    const blank = page.getByRole("region", { name: "No tab open", exact: true });
+    await expect(blank).toBeVisible();
+    await expect(blank.locator(".main-default-title")).toHaveText("Code60");
+    await expect(blank.locator(".main-default-version")).toHaveText(/^\d+\.\d+\.\d+/);
+    await expect(sidecar).toBeHidden();
+    // "Code60" sits in the middle of the area, the version beneath it.
+    const area = await blank.boundingBox();
+    const title = await blank.locator(".main-default-title").boundingBox();
+    const version = await blank.locator(".main-default-version").boundingBox();
+    const middle = (box: typeof area) => (box?.x ?? 0) + (box?.width ?? 0) / 2;
+    expect(Math.abs(middle(title) - middle(area))).toBeLessThan(2);
+    expect(version?.y ?? 0).toBeGreaterThan(title?.y ?? 0);
+    await page.screenshot({ path: test.info().outputPath("main-tabs-default-page.png") });
+
+    // From the default page, a chat opens as a tab, its draft intact, and the page goes.
+    await page
+      .locator(
+        'cds-aichat-history-panel-menu[data-history-group="alpha"] cds-aichat-history-panel-item',
+      )
+      .first()
+      .click();
+    await expect(tabs).toHaveCount(1);
+    await expect(blank).toHaveCount(0);
+    await expect(message).toHaveValue("a draft that waits behind Settings");
+    await message.fill("");
+    // A Settings entry does too.
+    await strip.locator(".chat-tab-close").click();
+    await expect(blank).toBeVisible();
+    await openSettingsPage(page, "Appearance");
+    await expect(appearance).toHaveAttribute("aria-selected", "true");
+    await expect(blank).toHaveCount(0);
   } finally {
     await fixture.close();
   }

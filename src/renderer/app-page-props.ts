@@ -12,6 +12,7 @@ import type { ShownState } from "./shown-view.js";
 import type { PageTabs, SettingsSectionId } from "./tabs.js";
 import type { Transcripts } from "./transcripts.js";
 import type { useUpdates } from "./updates.js";
+import type { MainTabArea } from "./work-area-tabs.js";
 import type { KeptChat } from "./worker-chat-retention.js";
 
 export interface AppPagesProps {
@@ -31,6 +32,8 @@ export interface AppPagesProps {
   preferences: ReturnType<typeof useAppPreferences>;
   updates: ReturnType<typeof useUpdates>;
   tabs: PageTabs;
+  /** The Main Tab Area's chat and page tabs, which the strip lists over Chats and over pages. */
+  mainTabs: MainTabArea;
   settingsSection: SettingsSectionId | null;
   navigation: NavigationActions;
   navigationRuns: readonly DesktopRun[];

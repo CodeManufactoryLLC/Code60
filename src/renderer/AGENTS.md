@@ -307,7 +307,7 @@ keyboard controls, drafts and domain ownership. Never put authentication in link
   Project-instance state owns worker views, retained session panels, transcript caches,
   table selections, menus and project dialogs. Each chat or worker session owns
   its document tabs, selection and file reads; the window owns the open chat
-  tabs. Keep form/draft/scroll state local.
+  and page tabs. Keep form/draft/scroll state local.
 - Hiding a page/panel or returning to splash is activation, not disposal.
   Replacing today's single project disposes its scope. Use generation captures,
   not path equality alone, for delayed reads/actions, including A → B → A.
@@ -460,7 +460,7 @@ worker artwork disclosure and independent Rename/Archive targets without clippin
 
 - Search follows a web search page. One query box (Enter or the search button) searches conversations, memories, files, help (the capability catalog) and projects. Underlined result-type toggle buttons below it (All, Conversations, Memories, Files, Help, Projects, Thinking; plain buttons with `aria-pressed`, because Carbon Tabs observe their own size and re-render the hidden page during navigation) show counts; the tabs and query stay fixed while everything below scrolls as one 48rem column with no nested scroll areas. All leaves out Thinking. The column holds the result count with Sort beside it, the AI overview (long text clamped behind Show more, never scrolled), then the results. Each result shows its breadcrumb (type › project › label), a link-styled title that opens it, and a snippet with matched words in bold. A conversation is one result whose matches sit under it like site links, each opening that match; Show more expands any result's full text in place. Changing tab or sort rereads the submitted search without rescanning and collapses results. Help opens its page or Settings section and memories open Memories; opening an archived conversation explains it is read-only. Overview citations are inline links that expand and scroll to their result, or open evidence outside the list; overview failures stay separate from usable results. Never render generated markup or links. Start an overview even without literal matches and use relevant saved context for natural-language questions. Cancel stale requests and preserve page-switch state.
 
-- ChatTabStrip presents the open chats, any campaign documents and the New tab; `work-area-tabs.ts` decides what each choice does. ChatViewSwitcher picks the shown chat's view; PanelShell owns only the view area and its focus; FilePanel retains file identities, reads and preview state. Keep tab descriptors stable across unrelated streamed updates. Changes lists changed files, not revisions: one collapsed Carbon accordion row per path from each review's latest revision, showing the path with green +added and red −removed line counts. Opening a row mounts the full read-only inline diff for each worker version of that path; closed rows mount nothing. ChangedFilesStore reads revisions with line counts at most 4 at a time, only while the Changes view or a project chat showing its changes tag is visible, and keeps expanded rows across view switches. Revision tabs opened from chat stay deduplicated by review/revision identity. ReviewPanel/useReviewFile own pinned revision diffs and cancellable saved-file reads with local loading/errors and read Retry. Revision tabs show only the file list and read-only inline diff, without selectors, titles, counts, diff toolbar, review/worker/compare controls, capture, apply/undo or feedback actions. Show all captured files, including reviewed files, and leave empty revisions blank. Preserve pinned revisions and distinct same-path worker versions.
+- ChatTabStrip presents the open chat and page tabs, any campaign documents and the New tab; `chat-tabs.ts` holds the one tab model and `work-area-tabs.ts` decides what each choice does. ChatViewSwitcher picks the shown chat's view; PanelShell owns only the view area and its focus; FilePanel retains file identities, reads and preview state. Keep tab descriptors stable across unrelated streamed updates. Changes lists changed files, not revisions: one collapsed Carbon accordion row per path from each review's latest revision, showing the path with green +added and red −removed line counts. Opening a row mounts the full read-only inline diff for each worker version of that path; closed rows mount nothing. ChangedFilesStore reads revisions with line counts at most 4 at a time, only while the Changes view or a project chat showing its changes tag is visible, and keeps expanded rows across view switches. Revision tabs opened from chat stay deduplicated by review/revision identity. ReviewPanel/useReviewFile own pinned revision diffs and cancellable saved-file reads with local loading/errors and read Retry. Revision tabs show only the file list and read-only inline diff, without selectors, titles, counts, diff toolbar, review/worker/compare controls, capture, apply/undo or feedback actions. Show all captured files, including reviewed files, and leave empty revisions blank. Preserve pinned revisions and distinct same-path worker versions.
 
 - Chat owns guided Git setup with selectable files and bounded previews. Preserve conversation/drafts, require explicit initial-commit confirmation and explicit task continuation. Show failures and partial completion honestly; never replay dispatch or suggest Refresh can recover a non-isolated run baseline.
 
@@ -879,9 +879,14 @@ and Services page cards. Use the shared product shell and Carbon tables describe
 Retain existing fills, shadows, focus indicators, padding and borderless retained
 wrappers. This presentation change adds no capability or availability rule.
 
-The Chat work area has no panel toggle. Its first row is the tab strip
-(`chat-tab-strip.tsx`), 2.5rem high: the window's open chat tabs, a divider and
-any campaign documents, the New tab when open, then the New tab button. Its
+The Main Tab Area holds chats and pages as tabs in one strip (`chat-tab-strip.tsx`),
+2.5rem high: the window's open chat and page tabs, a divider and any campaign
+documents of the chat on show, the New tab when open, then the New tab button.
+Over Chats the chat workspace draws it in the Chat work area beside the Sidecar;
+over a page or the default page `page-tab-strip.tsx` draws the same tabs across the
+workspace. Navigation (the Settings list, palette, alerts, header icons, history)
+opens a tab rather than replacing the area; pages stay mounted with their state.
+The Chat work area has no panel toggle. Its first row is the strip. Its
 second row is the shown chat's header (`.chat-view-header`): a campaign or
 assistant heading with its Actions where there is one, and the view switcher
 (`chat-view-switcher.tsx`) right-aligned at its end. Keep the native window strip
@@ -918,17 +923,21 @@ draft, scroll and editor state as left. Each chat remembers its view in memory
 while the app runs, in its session panel (Relay: its relay panel). The Terminal
 view opens the chat's one terminal on first pick and keeps it mounted while
 hidden; without a target it says why.
-A chat tab is a preview tab (italic label) until it is kept: a plain choice in the
-history reuses the one preview tab, a double-click on the history item or the tab
-keeps it, and a Ctrl, Command or middle click opens the chat in a new kept tab.
-The last chat tab has no Close. A campaign document or the New tab fills the work
+A chat or page tab is a preview tab (italic label) until it is kept: a plain choice
+in the history or of a page entry (`data-page-tab-choice`) reuses the one preview
+tab, a double-click on the entry or the tab keeps it, and a Ctrl, Command or middle
+click opens it in a new kept tab. A destination with a tab is focused, never
+duplicated; each Settings section has its own tab. Every tab has a Close, the last
+too: with no tab open the area shows its default page (`main-default-page.tsx`,
+Code60 and the version, not a tab) and the Sidecar hides. Closing a chat's tab never
+stops or archives it. Tabs live in memory only. A campaign document or the New tab fills the work
 area under the strip in the chat's place (`data-document-view`); the chat stays
 mounted and keeps its view. The chat's tab, or any choice of a chat in the
 history, leaves them. While one is on show, mark its chat's tab as the owner. New
 tab opens (or shows) the window's one New tab (`chat-blank-tab.tsx`), which lists
 only chats not already in a tab, without eager reads; choosing one opens it in a
 kept tab. Arrow/Home/End move focus along the strip, Delete closes the focused tab, and
-Alt+Left/Right reorders it among its own kind, prevents browser navigation and
+Alt+Left/Right reorders it among its own kind (chats and pages, or documents), prevents browser navigation and
 announces the new position. Tabs cannot be dragged. Long labels ellipsize, with
 full titles in tooltips. The view area is a named region (`Files: main.ts`,
 `Changes`) rather than a tabpanel per tab. Keep all IDs, state, cached previews,

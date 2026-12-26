@@ -510,6 +510,7 @@ export function PageTabBar({
             kind="ghost"
             className="activity-bar-button"
             data-activity-item="projects"
+            data-page-tab-choice=""
             aria-current={shownRow(tabs, settingsSection) === "projects" ? "page" : undefined}
             disabled={!pageAvailable("projects", database)}
             onClick={() => onSelect("projects")}
@@ -525,6 +526,7 @@ export function PageTabBar({
             kind="ghost"
             className="activity-bar-button"
             data-activity-item="search"
+            data-page-tab-choice=""
             aria-current={tabs.active === "search" ? "page" : undefined}
             disabled={!pageAvailable("search", database)}
             onClick={() => onSelect("search")}
@@ -553,6 +555,7 @@ export function PageTabBar({
             kind="ghost"
             className="activity-bar-button"
             data-activity-item="settings"
+            data-page-tab-choice=""
             aria-current={settingsMark}
             onClick={() => {
               // It opens the Settings page on its list of destinations.

@@ -32,6 +32,7 @@ import { AppSidebar, SidebarHistoryContext, showOnChats, useAppSidebar } from ".
 import { AskDrawer, openInChats } from "./ask-drawer.js";
 import { askRelayChat } from "./ask-drawer-model.js";
 import { AskStore, AskStoreContext, useAskState } from "./ask-store.js";
+import { displayedPageTab, pageTabTarget } from "./chat-tabs.js";
 import { builtinRelayId, conversationId } from "./chats.js";
 import { definitionMap } from "./command-registry.js";
 import { bindDatabaseWrites } from "./database-api.js";
@@ -93,6 +94,7 @@ import { initialTabs, openedTabs, type SettingsSectionId, shownPage, updateTabs 
 import { selectedTerminalSource } from "./terminal-source.js";
 import { everyProjectHistory } from "./transcripts.js";
 import { useUpdateNotice, useUpdates } from "./updates.js";
+import { knownChats, type MainTabArea, useMainTabs } from "./work-area-tabs.js";
 
 export function App({
   api: transport,
@@ -355,6 +357,41 @@ export function App({
     showChat,
     onNavigate: (target) => history.expectTarget(target),
   });
+  // The Main Tab Area's tabs: the chats and pages open in this window, and its one New tab.
+  const [blankTab, setBlankTab] = useState({ open: false, shown: false });
+  const pageTab = displayedPageTab(tabs, settingsSection);
+  const allChats = snapshot?.chats;
+  const knownChatIds = useMemo(
+    () => [...knownChats(allChats ?? [], navigationRuns)].join("\n"),
+    [allChats, navigationRuns],
+  );
+  const mainTabs = useMainTabs({
+    shown: navigationSelectedId,
+    chatDisplayed: !tabs.empty && tabs.active === "chat" && !blankTab.shown,
+    page: pageTab,
+    opens: conversationOpens,
+    known: knownChatIds,
+    ready: snapshot !== undefined && !navigation.projectPending && !navigation.conversationPending,
+  });
+  // A page on show leaves the New tab, which only ever fills Chats.
+  useEffect(() => {
+    if (pageTab !== undefined)
+      setBlankTab((blank) => (blank.shown ? { ...blank, shown: false } : blank));
+  }, [pageTab]);
+  const mainTabArea: MainTabArea = {
+    ...mainTabs,
+    blank: { ...blankTab, set: setBlankTab },
+    displayed: tabs.empty ? undefined : (pageTab ?? navigationSelectedId),
+    showPage: (key) => {
+      const target = pageTabTarget(key);
+      if (!target) return;
+      setBlankTab((blank) => (blank.shown ? { ...blank, shown: false } : blank));
+      if (target.page === "settings") setSettingsSection(target.section);
+      selectPage(target.page);
+    },
+    showChats: () => selectPage("chat"),
+    clear: () => setTabs((current) => updateTabs(current, { type: "clear" })),
+  };
   const history = useHistoryNavigation({
     snapshot,
     tabs,
@@ -376,12 +413,12 @@ export function App({
   useLayoutEffect(() => {
     // Focus the shown page's sidebar row, or its panel, without waiting for another frame.
     // Leave focus free on the Chat tab so the active composer can receive it directly.
-    if (splash || tabs.active === "chat") return;
+    if (splash || tabs.active === "chat" || tabs.empty) return;
     // A Settings section, like any destination without a sidebar row, focuses its page.
     const id =
       settingsSection !== null && tabs.active === "settings" ? "" : sidebarPageElementId(shown);
     return focusNavigation(id && document.getElementById(id) ? id : `panel-${tabs.active}`);
-  }, [tabs.active, shown, settingsSection, splash]);
+  }, [tabs.active, tabs.empty, shown, settingsSection, splash]);
 
   // The keymap is shared by every window; reading it again on focus picks up another window's
   // changes. `keymapAttempt` retries after a failed read.
@@ -476,7 +513,7 @@ export function App({
   };
   const focusComposer = () => {
     const focus = () => visibleComposerInput(document)?.focus();
-    if (tabs.active === "chat") focus();
+    if (tabs.active === "chat" && !tabs.empty) focus();
     else {
       selectPage("chat");
       requestAnimationFrame(() => requestAnimationFrame(focus));
@@ -672,7 +709,7 @@ export function App({
         className="app-workspace"
         hidden={splash}
         inert={splash}
-        data-chat={!splash && tabs.active === "chat"}
+        data-chat={!splash && tabs.active === "chat" && !tabs.empty}
         data-ask-open={(!splash && askState.open) || undefined}
         data-sidebar-open={sidebar.shown || undefined}
       >
@@ -741,6 +778,7 @@ export function App({
           project={project}
           preferences={preferences}
           tabs={tabs}
+          mainTabs={mainTabArea}
           settingsSection={settingsSection}
           navigation={navigation}
           navigationRuns={navigationRuns}

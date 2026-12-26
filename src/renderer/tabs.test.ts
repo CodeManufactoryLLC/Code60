@@ -75,4 +75,17 @@ describe("page tabs", () => {
       expect(result.open).not.toContain("files");
     }
   });
+  it("shows no page once the last tab closes, until any page is chosen", () => {
+    const settings = updateTabs(initialTabs, { type: "open", id: "settings" });
+    const none = updateTabs(settings, { type: "clear" });
+    expect(none).toEqual({ open: initialTabs.open, active: "settings", empty: true });
+    expect(updateTabs(none, { type: "clear" })).toBe(none);
+    // Choosing the page that was on show brings it back as well as any other.
+    expect(updateTabs(none, { type: "select", id: "settings" })).toEqual(settings);
+    expect(updateTabs(none, { type: "open", id: "chat" })).toEqual(initialTabs);
+    expect(updateTabs(none, { type: "select", id: "system" })).toEqual({
+      ...settings,
+      requested: "system",
+    });
+  });
 });
