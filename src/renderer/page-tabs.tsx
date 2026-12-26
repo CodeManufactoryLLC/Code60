@@ -508,10 +508,13 @@ export function PageTabBar({
             kind="ghost"
             className="activity-bar-button"
             data-activity-item="projects"
-            data-page-tab-choice=""
-            aria-current={shownRow(tabs, settingsSection) === "projects" ? "page" : undefined}
+            aria-current={activeView === "projects" ? "page" : undefined}
             disabled={!pageAvailable("projects", database)}
-            onClick={() => onSelect("projects")}
+            onClick={() => {
+              // It shows the project list in the sidebar; choosing a project there opens its tab.
+              if (onSidebarViewSelect) onSidebarViewSelect("projects");
+              else onSelect("projects");
+            }}
             title="Projects"
             aria-label="Projects"
           >

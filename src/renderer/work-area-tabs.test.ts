@@ -93,6 +93,21 @@ it("names each open tab: a chat it cannot name is just Chat, a page has its name
   ]);
 });
 
+it("names a project's page tab for its project, and Projects while it has no name", () => {
+  const projectTabs: MainTabs = {
+    entries: [
+      { id: "page:projects:p-1", kind: "page", kept: true },
+      { id: "page:projects:p-2", kind: "page", kept: false },
+    ],
+  };
+  expect(
+    stripTabs(projectTabs, [], undefined, undefined, new Map([["page:projects:p-1", "alpha"]])),
+  ).toEqual([
+    { id: "page:projects:p-1", kind: "page", kept: true, label: "alpha", icon: "folder" },
+    { id: "page:projects:p-2", kind: "page", kept: false, label: "Projects", icon: "folder" },
+  ]);
+});
+
 it("resolves origami figures for agent chats and the flag for a campaign Work Owner", () => {
   const fox = { animal: "fox", color: "blue", name: "Blue Fox" } as const;
   const swan = { animal: "swan", color: "pink", name: "Pink Swan" } as const;

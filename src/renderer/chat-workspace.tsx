@@ -391,8 +391,16 @@ export function ChatWorkspace({
         conversations(allChats ?? [], navigationRuns, selectedHistoryId),
         workingChatIds(allChats ?? [], navigationRuns),
         chatIconUrls(allChats ?? [], navigationRuns, snapshot?.customAgents ?? []),
+        workArea.pageLabels,
       ),
-    [workArea.tabs, allChats, navigationRuns, selectedHistoryId, snapshot?.customAgents],
+    [
+      workArea.tabs,
+      allChats,
+      navigationRuns,
+      selectedHistoryId,
+      snapshot?.customAgents,
+      workArea.pageLabels,
+    ],
   );
   const sidecarAvailable = chatShown && !documentView && host !== undefined && tabChats.length > 0;
   useEffect(() => {

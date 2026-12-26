@@ -15,7 +15,6 @@ vi.mock("react", async (original) => {
 
 import { AskStore, AskStoreContext } from "../src/renderer/ask-store.js";
 import { PageTitle } from "../src/renderer/page-title.js";
-import { ProjectPicker } from "../src/renderer/plugins/projects.js";
 import { ProjectChats } from "../src/renderer/plugins/projects-page/project-chats.js";
 import {
   type ProjectGithubApi,
@@ -84,12 +83,15 @@ describe("the Projects page", () => {
     const loadProject = vi.fn();
     const snapshot = { databaseEpoch: 1, knownProjects: projects } as unknown as Snapshot;
     let active = true;
+    // The project its tab shows, chosen in the Primary Sidebar's Projects view.
+    let project: string | undefined;
     let tree: Node[] = [];
     const render = () => {
       tree = elements(
         harness().render(() =>
           ProjectsPage({
             snapshot,
+            project,
             active,
             github: withGithub ? (github as unknown as ProjectGithubApi) : undefined,
             chats: { list, open },
@@ -121,9 +123,16 @@ describe("the Projects page", () => {
       find,
       tabNames,
       tree: () => tree,
-      picker: () =>
-        elements(find(PageTitle)?.actionBarItems).find((node) => node.type === ProjectPicker)
-          ?.props,
+      /** The page's title, and the path its tooltip gives. */
+      title: () => {
+        const name = elements(find(PageTitle)?.children)[0]?.props;
+        return { name: text(name?.children), path: name?.["data-tooltip"] };
+      },
+      /** Shows another project's page, as its tab does. */
+      pick: async (id: string) => {
+        project = id;
+        return load();
+      },
       selected: () => tabNames()[tabs()?.selectedIndex as number],
       /** Chooses a tab by its name, as a click on it does. */
       choose: async (name: string) => {
@@ -138,20 +147,22 @@ describe("the Projects page", () => {
     };
   }
 
-  it("opens on Chats of the first known project, and keeps the tab as the project changes", async () => {
+  it("opens on Chats of the first known project, and shows the project its tab names", async () => {
     const page = setup();
     await page.load();
     expect(page.find(PageTitle)?.page).toBe("projects");
     expect(page.tabNames()).toEqual(["Pull requests", "Issues", "Chats"]);
     expect(page.selected()).toBe("Chats");
-    expect(page.picker()).toMatchObject({ project: { id: api } });
+    expect(page.title()).toEqual({ name: "api", path: "/code/api" });
+    // The list of projects lives in the sidebar, so the page offers no picker.
+    expect(page.find(SelectProjectButton)).toBeUndefined();
     // The first project is not open, so it has no chats to list, and can be opened there.
     expect(page.find(ProjectChats)?.chats).toBeUndefined();
     call(page.find(ProjectChats), "onLoad");
     expect(page.loadProject).toHaveBeenCalledExactlyOnceWith("/code/api");
 
-    call(page.picker(), "onChoose", app);
-    await page.load();
+    await page.pick(app);
+    expect(page.title().name).toBe("app");
     expect(page.selected()).toBe("Chats");
     expect(page.list).toHaveBeenLastCalledWith(app);
     expect(page.find(ProjectChats)?.chats).toEqual([{ id: "chat-1", title: "Chat 1" }]);
@@ -177,10 +188,11 @@ describe("the Projects page", () => {
     await page.choose("Issues");
     expect(page.github.read).toHaveBeenCalledTimes(1);
     expect(page.find(ProjectIssues)).toMatchObject({ name: "api", read: { state: "ready" } });
-    // Another project is read for itself, on the same tab.
-    call(page.picker(), "onChoose", app);
-    await page.load();
-    expect(page.selected()).toBe("Issues");
+    // Another project's page keeps a tab of its own, and is read for itself.
+    await page.pick(app);
+    expect(page.selected()).toBe("Chats");
+    expect(page.github.read).toHaveBeenCalledTimes(1);
+    await page.choose("Issues");
     expect(page.github.read).toHaveBeenLastCalledWith({ projectIds: [app], databaseEpoch: 1 });
     call(page.find(ProjectIssues), "onRetry");
     await page.load();
@@ -202,7 +214,7 @@ describe("the Projects page", () => {
     await page.load();
     expect(page.tabNames()).toEqual(["Chats"]);
     expect(page.selected()).toBe("Chats");
-    expect(page.picker()).toMatchObject({ project: { id: app, path: "/code/app" } });
+    expect(page.title()).toEqual({ name: "app", path: "/code/app" });
   });
 
   it("offers Ask its project while shown, and nothing after leaving", async () => {

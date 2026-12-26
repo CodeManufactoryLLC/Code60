@@ -475,6 +475,7 @@ export function AppPages(props: AppPagesProps) {
         <ProjectsPage
           key={databaseKey}
           snapshot={snapshot}
+          project={mainTabs.project}
           active={!splash && tabs.active === "projects"}
           github={projectGithubApi(api)}
           chats={projectChatsApi(snapshot, (id) => openConversation?.(id))}

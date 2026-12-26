@@ -42,8 +42,9 @@ export function PageTabStrip({
         conversations(chats, runs, selectedId),
         workingChatIds(chats, runs),
         chatIconUrls(chats, runs, customAgents),
+        mainTabs.pageLabels,
       ),
-    [mainTabs.tabs, chats, runs, selectedId, customAgents],
+    [mainTabs.tabs, chats, runs, selectedId, customAgents, mainTabs.pageLabels],
   );
   const actions = workAreaActions({
     tabs: mainTabs.tabs,

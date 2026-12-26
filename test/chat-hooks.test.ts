@@ -281,6 +281,28 @@ describe("visual stability hooks", () => {
     expect(page.tabs.entries).toEqual([{ id: "page:settings", kind: "page", kept: false }]);
   });
 
+  it("drops the tab of a project that is gone, once the chat lists have loaded", () => {
+    let input = {
+      shown: undefined as string | undefined,
+      chatDisplayed: false,
+      page: "page:projects:gone" as string | undefined,
+      opens: 0,
+      known: "",
+      projects: "page:projects:gone\npage:projects:p-1",
+      ready: true,
+    };
+    const render = () => harness().render(() => useMainTabs(input));
+    const shape = () => {
+      render();
+      return render().tabs.entries.map(({ id, kept }) => (kept ? id.toUpperCase() : id));
+    };
+    render().dispatch({ type: "keep", id: "page:projects:gone" });
+    expect(shape()).toEqual(["PAGE:PROJECTS:GONE"]);
+    // Its project is forgotten: the page shows the first project, and the old tab goes.
+    input = { ...input, page: "page:projects:p-1", projects: "page:projects:p-1" };
+    expect(shape()).toEqual(["page:projects:p-1"]);
+  });
+
   it("follows the chat or page on show with one strip of tabs, and reopens a closed chat", () => {
     const listeners = new Map<string, (event: Event) => void>();
     vi.stubGlobal("document", {

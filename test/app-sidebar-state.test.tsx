@@ -87,8 +87,11 @@ function inputs(overrides: Partial<Inputs> = {}): Inputs {
     navigation: { pending: false, projectPending: false } as unknown as Inputs["navigation"],
     connection: { openProjectSelector: vi.fn(), connectDatabase: vi.fn() },
     page: page().document,
+    projects: [],
+    shownProject: undefined,
     onSelect: vi.fn(),
     onSettingsSectionSelect: vi.fn(),
+    onProjectSelect: vi.fn(),
     ...overrides,
   };
 }
@@ -173,6 +176,46 @@ describe("the app's left sidebar", () => {
 
     const disconnected = render(inputs({ database: null }));
     expect(disconnected.view).toBe("chats");
+  });
+
+  it("shows the Projects view without opening a tab, and on its own whenever the Projects page shows", () => {
+    const onSelect = vi.fn();
+    const alpha = { id: "p-1", path: "/work/alpha", active: false };
+    const chats = inputs({ onSelect, projects: [alpha], shownProject: "p-1" });
+    const initial = render(chats);
+    // Off the Projects page, no project's page is on show.
+    expect(initial.projects.list).toEqual([alpha]);
+    expect(initial.projects.shown).toBeUndefined();
+    initial.toggle();
+    expect(render(chats).hidden).toBe(true);
+    render(chats).selectView("projects");
+    const projects = render(chats);
+    expect(projects.view).toBe("projects");
+    expect(projects.hidden).toBe(false);
+    expect(onSelect).not.toHaveBeenCalled();
+    // A repeat of the same list keeps the view's inputs.
+    expect(
+      render(inputs({ onSelect, projects: [{ ...alpha }], shownProject: "p-1" })).projects,
+    ).toBe(projects.projects);
+    // Choosing a project asks the latest app render to show its page.
+    const onProjectSelect = vi.fn();
+    render(inputs({ onSelect, projects: [alpha], onProjectSelect }));
+    projects.projects.open("p-1");
+    expect(onProjectSelect).toHaveBeenCalledWith("p-1");
+
+    // Back on Chat History, a link that opens the Projects page shows the Projects view again.
+    render(chats).selectView("chats");
+    expect(render(chats).view).toBe("chats");
+    const onPage = inputs({
+      onSelect,
+      projects: [alpha],
+      shownProject: "p-1",
+      tabs: { ...initialTabs, active: "projects" },
+    });
+    render(onPage);
+    const shown = render(onPage);
+    expect(shown.view).toBe("projects");
+    expect(shown.projects.shown).toBe("p-1");
   });
 
   it("follows newly opened campaign or normal chat targets without overriding manual activity-bar switches on an unchanged target", () => {

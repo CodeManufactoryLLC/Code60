@@ -149,11 +149,13 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await expect(home).toHaveCount(0);
     await expect(message).toBeVisible();
 
-    // An open from outside the Chats page ends Home too: the sidebar stays beside Projects.
+    // An open from outside the Chats page ends Home too: the sidebar stays beside the Inbox.
     await section.getByText("Orders export", { exact: true }).first().click();
     await expect(home).toBeVisible();
-    await page.locator("#tab-projects").click();
-    await expect(page.locator("#panel-projects")).toBeVisible();
+    // The Inbox is a page of its own, opened from View all in the Alerts.
+    await page.getByRole("button", { name: /^Alerts/ }).click();
+    await page.getByRole("button", { name: "View all", exact: true }).click();
+    await expect(page.locator("#panel-inbox")).toBeVisible();
     await expect(section).toBeVisible();
     await row(/^Work Owner/).click();
     await expect(page.locator("#panel-chat")).toBeVisible();
