@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ProjectSelectorContext } from "./project-selector.js";
 import {
+  ListedProjectOpener,
   ProjectsList,
   ProjectsView,
   projectTabLabels,
@@ -88,5 +89,53 @@ describe("the Primary Sidebar's Projects view", () => {
         ["page:projects:p-2", "beta"],
       ]),
     );
+  });
+
+  it("opens a project chosen before the snapshot lists it only once it is listed", () => {
+    const open = vi.fn();
+    const opener = new ListedProjectOpener(open);
+    // A listed project opens at once.
+    opener.request("p-2", [alpha, beta], "db", "chat");
+    expect(open).toHaveBeenLastCalledWith("p-2");
+    // A project just added in the Project Selector is not listed yet: opening it now would show
+    // the first project's page until the snapshot lists it, so the choice waits instead.
+    opener.request("p-new", [alpha, beta], "db", "chat");
+    expect(open).toHaveBeenCalledTimes(1);
+    opener.listed([alpha, beta], "db", "chat");
+    expect(open).toHaveBeenCalledTimes(1);
+    opener.listed([alpha, beta, { id: "p-new", path: "/work/new", active: false }], "db", "chat");
+    expect(open).toHaveBeenLastCalledWith("p-new");
+    // It opens once: later snapshots that still list it open nothing more.
+    opener.listed([alpha, beta, { id: "p-new", path: "/work/new", active: false }], "db", "chat");
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops a waiting project choice for another database or a later choice", () => {
+    const open = vi.fn();
+    const opener = new ListedProjectOpener(open);
+    opener.request("p-new", [alpha], "db", "chat");
+    opener.listed([alpha, { id: "p-new", path: "/n", active: false }], "other", "chat");
+    opener.listed([alpha, { id: "p-new", path: "/n", active: false }], "db", "chat");
+    expect(open).not.toHaveBeenCalled();
+    opener.request("p-late", [alpha], "db", "chat");
+    opener.request("p-1", [alpha], "db", "chat");
+    opener.listed([alpha, { id: "p-late", path: "/l", active: false }], "db", "chat");
+    expect(open.mock.calls).toEqual([["p-1"]]);
+  });
+
+  it("drops a waiting project choice once another page is on show, so it never pulls the user back", () => {
+    const open = vi.fn();
+    const opener = new ListedProjectOpener(open);
+    const listed = [alpha, { id: "p-new", path: "/n", active: false }];
+    // Chosen while Chats showed, then Settings was opened before the snapshot listed it.
+    opener.request("p-new", [alpha], "db", "chat");
+    opener.listed([alpha], "db", "settings");
+    opener.listed(listed, "db", "settings");
+    opener.listed(listed, "db", "chat");
+    expect(open).not.toHaveBeenCalled();
+    // Still on the page it was chosen from, it opens as before.
+    opener.request("p-new", [alpha], "db", "chat");
+    opener.listed(listed, "db", "chat");
+    expect(open).toHaveBeenCalledWith("p-new");
   });
 });

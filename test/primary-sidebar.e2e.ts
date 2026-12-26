@@ -536,6 +536,43 @@ test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no
     await expect(relay.locator(".event.prompt")).toHaveCount(1);
     await composer.fill("A draft kept for later");
     await page.screenshot({ path: info.outputPath("relay-view.png") });
+    // At the narrowest sidebar the message box's controls still fit beside each other.
+    await page.getByRole("separator", { name: "Resize sidebar", exact: true }).press("Home");
+    await page.screenshot({ path: info.outputPath("relay-view-narrow.png") });
+    const crowding = await relay.locator(".chat-composer").evaluate((box) => {
+      const outer = box.getBoundingClientRect();
+      const controls = [
+        ...box.querySelectorAll<HTMLElement>(".chat-composer-actions :is(button, [role='button'])"),
+      ]
+        .map((control) => ({
+          name: control.getAttribute("aria-label") ?? control.textContent?.trim() ?? "",
+          rect: control.getBoundingClientRect(),
+        }))
+        .filter(({ rect }) => rect.width > 0 && rect.height > 0);
+      const overlap = (a: DOMRect, b: DOMRect) =>
+        Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 &&
+        Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+      return {
+        count: controls.length,
+        outside: controls
+          .filter(
+            ({ rect }) =>
+              rect.left < outer.left - 0.5 ||
+              rect.right > outer.right + 0.5 ||
+              rect.top < outer.top - 0.5 ||
+              rect.bottom > outer.bottom + 0.5,
+          )
+          .map(({ name }) => name),
+        overlapping: controls.flatMap((a, index) =>
+          controls
+            .slice(index + 1)
+            .filter((b) => overlap(a.rect, b.rect))
+            .map((b) => `${a.name} / ${b.name}`),
+        ),
+      };
+    });
+    expect(crowding.count).toBeGreaterThan(1);
+    expect(crowding).toEqual({ count: crowding.count, outside: [], overlapping: [] });
     await page.locator("#activity-chats").click();
     await expect(history).toBeVisible();
     await expect(relay).toBeHidden();

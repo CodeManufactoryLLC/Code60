@@ -1858,6 +1858,20 @@ $activity-bar-width: 3rem;
         min-block-size: 2.5rem;
         padding-inline: space.$spacing-05;
       }
+      // A disabled entry's reason, as helper text under its name.
+      .settings-sidebar .settings-sidebar-reason {
+        @include type.type-style('helper-text-01');
+        margin: 0;
+        padding: 0 space.$spacing-05 space.$spacing-03;
+        color: var(--cds-text-helper);
+      }
+      .settings-sidebar .navigation-list-row:has(> .settings-sidebar-reason) {
+        flex-direction: column;
+        align-items: stretch;
+        > .navigation-destination {
+          min-block-size: 2rem;
+        }
+      }
       .settings-sidebar .navigation-destination[aria-current='page'] {
         background: var(--cds-layer-selected-01);
         color: var(--cds-text-primary);

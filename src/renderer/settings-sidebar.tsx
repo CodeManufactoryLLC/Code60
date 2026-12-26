@@ -55,23 +55,33 @@ export function SettingsSidebarList({ database, shown, onOpen }: SettingsSidebar
     <nav className="settings-sidebar" aria-label="Settings">
       <h2 className="settings-sidebar-title">Settings</h2>
       <ul className="navigation-list">
-        {hubChildren("settings", database).map((entry) => (
-          <li key={entry.id} className="navigation-list-row">
-            <button
-              type="button"
-              className="navigation-destination cds--btn cds--btn--lg cds--layout--size-lg cds--btn--ghost"
-              data-feature={entry.id}
-              data-page-tab-choice=""
-              aria-label={`Open ${entry.label}`}
-              aria-current={entry.id === shown ? "page" : undefined}
-              disabled={!entry.available}
-              title={entry.available ? undefined : (entry.reason ?? "No database")}
-              onClick={() => onOpen(entry.target)}
-            >
-              {entry.label}
-            </button>
-          </li>
-        ))}
+        {hubChildren("settings", database).map((entry) => {
+          // A disabled entry says why beneath its name, and is described by that text.
+          const reason = entry.available ? undefined : (entry.reason ?? "No database");
+          const reasonId = reason && `settings-sidebar-reason-${entry.id}`;
+          return (
+            <li key={entry.id} className="navigation-list-row">
+              <button
+                type="button"
+                className="navigation-destination cds--btn cds--btn--lg cds--layout--size-lg cds--btn--ghost"
+                data-feature={entry.id}
+                data-page-tab-choice=""
+                aria-label={`Open ${entry.label}`}
+                aria-current={entry.id === shown ? "page" : undefined}
+                aria-describedby={reasonId}
+                disabled={!entry.available}
+                onClick={() => onOpen(entry.target)}
+              >
+                {entry.label}
+              </button>
+              {reason && (
+                <p id={reasonId} className="settings-sidebar-reason">
+                  {reason}
+                </p>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </nav>
   );

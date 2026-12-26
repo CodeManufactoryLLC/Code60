@@ -72,6 +72,28 @@ describe("the Settings view of the Primary Sidebar", () => {
     },
   );
 
+  it("shows why an entry is disabled as visible text the entry is described by", () => {
+    const html = renderToStaticMarkup(
+      <SettingsSidebar database={null} shown={undefined} onOpen={() => {}} />,
+    );
+    for (const id of ["commands", "prompts"]) {
+      const button = html.match(new RegExp(`<button[^>]*data-feature="${id}"[^>]*>`))?.[0] ?? "";
+      expect(button).toContain(`aria-describedby="settings-sidebar-reason-${id}"`);
+      expect(button).not.toContain("title=");
+      expect(html).toMatch(
+        new RegExp(
+          `<p[^>]*id="settings-sidebar-reason-${id}"[^>]*>Connect to a database first</p>`,
+        ),
+      );
+    }
+    // An entry that can open has no reason.
+    expect(html).not.toContain('aria-describedby="settings-sidebar-reason-about"');
+    const connected = renderToStaticMarkup(
+      <SettingsSidebar database="/database.sqlite" shown={undefined} onOpen={() => {}} />,
+    );
+    expect(connected).not.toContain("settings-sidebar-reason");
+  });
+
   it("marks the entry whose page shows", () => {
     const html = renderToStaticMarkup(
       <SettingsSidebar database="/db" shown="appearance" onOpen={() => {}} />,
@@ -84,10 +106,11 @@ describe("the Settings view of the Primary Sidebar", () => {
   it("opens each destination by its section or page target", () => {
     const onOpen = vi.fn();
     const view = SettingsSidebarList({ database: "/db", shown: undefined, onOpen });
-    type Row = { props: { children: { props: { onClick(): void; "data-feature": string } } } };
+    type Button = { props: { onClick(): void; "data-feature": string } };
+    type Row = { props: { children: [Button, unknown] } };
     const [, list] = view.props.children as [unknown, { props: { children: Row[] } }];
     const rows = list.props.children;
-    for (const row of rows) row.props.children.props.onClick();
+    for (const row of rows) row.props.children[0].props.onClick();
     expect(onOpen).toHaveBeenCalledTimes(rows.length);
     expect(onOpen).toHaveBeenCalledWith({ kind: "settings", id: "appearance" });
     expect(onOpen).toHaveBeenCalledWith({ kind: "page", id: "github" });
