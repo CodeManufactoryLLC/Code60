@@ -343,9 +343,9 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     kind: "store",
     scheme: "format",
     public: false,
-    sources: [source("src/application/custom-agent-store.ts", "FORMATS = [1, 2, 3, 4]")],
+    sources: [source("src/application/custom-agent-store.ts", "FORMATS = [1, 2, 3, 4, 5]")],
     mismatch:
-      "Format 1 is read as it is; format 3, written once an assistant belongs to a campaign, adds it. Format 4, written once an archived assistant has its archive time, adds that. Format 2, never released, called a campaign a workstream and is read as format 3. A newer format is refused and left unchanged.",
+      "Format 1 is read as it is; format 3, written once an assistant belongs to a campaign, adds it. Format 4, written once an archived assistant has its archive time, adds that. Format 5, written once an assistant is paused or has its own model, adds those. Format 2, never released, called a campaign a workstream and is read as format 3. A newer format is refused and left unchanged.",
   },
   {
     id: "mcp-configuration",

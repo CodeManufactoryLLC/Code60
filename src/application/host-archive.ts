@@ -305,6 +305,21 @@ export function deletedText(chats: number, assistants: readonly string[]): strin
 
 const iso = (ms: number | undefined) => (ms ? new Date(ms).toISOString() : null);
 
+/** Removes the workers an assistant dispatched, in every known project whose folder is there. */
+export function assistantWorkerCleanup(
+  ports: Pick<ArchiveSourcePorts, "knownProjects" | "folderExists" | "workers">,
+): (id: string) => Promise<string[]> {
+  return async (id) => {
+    const notRemoved: string[] = [];
+    for (const { path } of ports.knownProjects())
+      if (await ports.folderExists(path))
+        notRemoved.push(
+          ...(await ports.workers(path, (record) => record.ownerAddress === `assistant:${id}`)),
+        );
+    return notRemoved;
+  };
+}
+
 /** The sources of the three kinds Code60 archives today: chats, campaigns and assistants. */
 export function archiveSources(ports: ArchiveSourcePorts): ArchiveSource[] {
   const storedId = (project: string | null) => {
@@ -326,16 +341,7 @@ export function archiveSources(ports: ArchiveSourcePorts): ArchiveSource[] {
     databaseEpoch: databaseEpoch(epoch),
     id: entry.id,
   });
-  /** The workers an assistant dispatched, in every known project whose folder is there. */
-  const assistantWorkers = async (id: string) => {
-    const notRemoved: string[] = [];
-    for (const { path } of ports.knownProjects())
-      if (await ports.folderExists(path))
-        notRemoved.push(
-          ...(await ports.workers(path, (record) => record.ownerAddress === `assistant:${id}`)),
-        );
-    return notRemoved;
-  };
+  const assistantWorkers = assistantWorkerCleanup(ports);
   const removeAssistant = async (id: string, campaign?: CampaignScope) => [
     ...(await ports.assistants.remove(id, campaign)),
     ...(await assistantWorkers(id)),

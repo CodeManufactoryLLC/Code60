@@ -23,22 +23,29 @@ const entrySchema = customAgentSchema
   .extend({ definition: z.string().uuid() });
 /**
  * Format 3 adds an assistant's campaign; it is written only once one has it. Format 4 adds when an
- * archived assistant was archived, written only once one has that. Format 2 was never released and
- * named a campaign a workstream.
+ * archived assistant was archived, written only once one has that. Format 5 adds that one is
+ * paused and the model it starts with, written only once one has either. Format 2
+ * was never released and named a campaign a workstream.
  */
-const FORMATS = [1, 2, 3, 4] as const;
+const FORMATS = [1, 2, 3, 4, 5] as const;
 const schema = z
   .strictObject({
     format: z.literal(FORMATS),
     agents: z.array(z.preprocess(withCampaignKey, entrySchema)).max(64),
   })
   .refine((s) => new Set(s.agents.map((a) => a.id)).size === s.agents.length);
-const newerSchema = z.looseObject({ format: z.number().int().gt(4) });
+const newerSchema = z.looseObject({ format: z.number().int().gt(5) });
 const definitionSchema = customAgentSchema.pick({ name: true, instructions: true });
 const LIMIT = 65_536;
 /** The lowest format that holds these assistants. */
 const formatOf = (agents: readonly z.infer<typeof entrySchema>[]) =>
-  agents.some((a) => a.archivedAt) ? 4 : agents.some((a) => a.campaign) ? 3 : 1;
+  agents.some((a) => a.paused || a.model)
+    ? 5
+    : agents.some((a) => a.archivedAt)
+      ? 4
+      : agents.some((a) => a.campaign)
+        ? 3
+        : 1;
 const DEFINITION_LIMIT = 256 * 1024;
 
 /** A compact locked catalog references immutable definitions, read only on demand. */
@@ -95,8 +102,9 @@ export class CustomAgentStore {
       throw new Error("Custom assistant definition changed. Existing data was preserved.");
     return { ...content, ...agent };
   }
+  /** A provider or model left out of `value` is the default; a paused one stays paused. */
   async save(
-    value: Pick<CustomAgent, "name" | "instructions" | "campaign">,
+    value: Pick<CustomAgent, "name" | "instructions" | "campaign" | "model">,
     id?: string,
     revision?: number,
   ) {
@@ -113,6 +121,8 @@ export class CustomAgentStore {
       ...(previous?.archivedAt ? { archivedAt: previous.archivedAt } : {}),
       ...(campaign ? { campaign } : {}),
       handle,
+      ...(previous?.paused ? { paused: previous.paused } : {}),
+      ...(value.model ? { model: value.model } : {}),
     });
     const { instructions, ...summary } = agent;
     const definition = randomUUID();
@@ -141,14 +151,26 @@ export class CustomAgentStore {
       }),
     );
   }
+  /** Pauses or resumes one: paused, its schedules do not run and it takes no messages. */
+  async setPaused(id: string, revision: number, paused: CustomAgent["paused"]) {
+    const { paused: _, ...previous } = this.entry(id, revision);
+    const next = { ...previous, ...(paused ? { paused } : {}) };
+    await this.commit(this.next({ ...next, revision: previous.revision + 1 }));
+    return this.get(id);
+  }
   /**
    * Removes an archived assistant from the catalog for good, and the definition it uses. Earlier
    * definitions are not named by the catalog, so they stay. An assistant of `campaign` goes with
    * that campaign whether or not it is archived. Returns what could not be removed.
    */
-  async remove(id: string, campaign?: string): Promise<string[]> {
+  async remove(id: string, campaign?: string | true): Promise<string[]> {
     const entry = this.entry(id);
-    if (!entry.archived && (campaign === undefined || entry.campaign !== campaign))
+    // True: the person deleted this one itself, archived or not.
+    if (
+      campaign !== true &&
+      !entry.archived &&
+      (campaign === undefined || entry.campaign !== campaign)
+    )
       throw new Error("Archive this assistant before deleting it.");
     const agents = this.state.agents.filter((agent) => agent.id !== id);
     await this.commit(schema.parse({ format: formatOf(agents), agents }));

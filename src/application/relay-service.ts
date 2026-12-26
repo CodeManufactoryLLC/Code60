@@ -473,7 +473,14 @@ export class RelayService {
       confirm: async () => false,
     },
     private readonly memory?: MemoryService,
-    private readonly identity?: { id: string; name: string; instructions: string; root: string },
+    private readonly identity?: {
+      id: string;
+      name: string;
+      instructions: string;
+      root: string;
+      /** The model a Custom Assistant starts with, chosen once its session offers it. */
+      model?: string | undefined;
+    },
     private readonly modelDefaults?: ModelDefaults,
     private readonly orchestrationAutoApproval: () => boolean = () => true,
     private readonly connectorResources?: (
@@ -1804,6 +1811,11 @@ export class RelayService {
     return count;
   }
 
+  /** The provider this conversation runs on now, once it has synced. */
+  get currentProvider(): string | undefined {
+    return this.provider;
+  }
+
   async sync(provider: string | undefined, config: Config | undefined): Promise<void> {
     if (this.closing) return;
     this.config = config
@@ -2132,6 +2144,7 @@ export class RelayService {
       this.disposers = [
         chat.onEvent((event) => this.event(event)),
         chat.onChange(() => {
+          if (chat) this.applyOwnModel(chat);
           this.changed();
           this.wakeMail();
         }),
@@ -2153,6 +2166,28 @@ export class RelayService {
       });
     }
     this.changed();
+  }
+
+  /** The session its own model was chosen for, so the person's later choice stands. */
+  private ownModelFor: string | undefined;
+
+  /**
+   * Chooses a Custom Assistant's own model once its new session is idle and offers it, the way
+   * the person's model menu does. One the provider does not offer leaves its current model.
+   */
+  private applyOwnModel(chat: Orchestrator): void {
+    const model = this.identity?.model;
+    const run = chat.runs()[0];
+    if (!model || !run || this.ownModelFor === run.id) return;
+    const settings = run.sessionState?.settings;
+    if (!settings?.confirmed || run.status !== "idle" || run.modeChanging) return;
+    this.ownModelFor = run.id;
+    const control = settings.controls.find((item) => item.category === "model");
+    if (!control || control.currentValue === model) return;
+    if (!control.options.some((option) => option.value === model)) return;
+    void chat
+      .setMode(run.id, { source: "config", configId: control.id, value: model })
+      .catch(() => undefined);
   }
 
   snapshot(summary = false): OrchestrationChat {
