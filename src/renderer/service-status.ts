@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   ApplicationClient,
   HealthCheckId,
@@ -179,8 +179,29 @@ export function useServiceDots(
     return watchServices(api, setReadings);
   }, [api, watching]);
   const now = useTicker(enabled, 30_000);
-  return useMemo(
-    () => (enabled ? serviceDots(readings, now, connected !== false) : []),
-    [enabled, readings, now, connected],
-  );
+  const last = useRef<ServiceDot[] | undefined>(undefined);
+  return useMemo(() => {
+    // A push or a tick that reads the same keeps the last array, so the sidebar's memoized
+    // marks render again only when a dot changes.
+    last.current = keepSameDots(
+      last.current,
+      enabled ? serviceDots(readings, now, connected !== false) : [],
+    );
+    return last.current;
+  }, [enabled, readings, now, connected]);
+}
+
+/** `previous` while every dot in `next` reads the same as it; otherwise `next`. */
+export function keepSameDots(previous: ServiceDot[] | undefined, next: ServiceDot[]): ServiceDot[] {
+  if (!previous || previous.length !== next.length) return next;
+  const same = next.every((dot, index) => {
+    const before = previous[index];
+    return (
+      before?.id === dot.id &&
+      before.label === dot.label &&
+      before.state === dot.state &&
+      before.summary === dot.summary
+    );
+  });
+  return same ? previous : next;
 }
