@@ -41,7 +41,7 @@ const help: ProjectSearchResult = {
   text: "Search all projects",
   at: "",
   project: null,
-  label: "Header → Search",
+  label: "Activity bar → Search",
   ref: "help:search",
 };
 const counts = {
@@ -431,7 +431,7 @@ describe("SearchResultsView", () => {
       overview: { status: "generating" },
       pageLoading: true,
     });
-    expect(helpMarkup).toContain("Help › Header → Search");
+    expect(helpMarkup).toContain("Help › Activity bar → Search");
     expect(helpMarkup).toContain("Writing an overview");
     // The overview being written holds a clamped overview's box, so the results stay put.
     expect(helpMarkup).toMatch(/class="search-overview-pending"><div[^>]*cds--inline-loading/);
