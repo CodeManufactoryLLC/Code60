@@ -344,7 +344,9 @@ export function useMainTabs({
         ? updateMainTabs(emptyMainTabs, { type: "show", id: page, kind: "page" })
         : emptyMainTabs,
   );
-  const intent = useRef<TabIntent | undefined>(undefined);
+  // What the next chat shown asks of its tab, and which chat it was asked for ("" for whichever
+  // shows next). A choice for another chat lapses, so it never carries over to a later one.
+  const intent = useRef<{ how: TabIntent; id: string } | undefined>(undefined);
   const pageIntent = useRef<TabIntent | undefined>(undefined);
   // The tab last on show, which a tab opened beside it follows.
   const last = useRef<string | undefined>(undefined);
@@ -352,7 +354,9 @@ export function useMainTabs({
   // biome-ignore lint/correctness/useExhaustiveDependencies: opens reruns the show of an open chat
   useLayoutEffect(() => {
     if (chatOnShow === undefined) return;
-    dispatch({ type: "show", id: chatOnShow, from: last.current, how: intent.current });
+    const asked = intent.current;
+    const how = asked && (asked.id === "" || asked.id === chatOnShow) ? asked.how : undefined;
+    dispatch({ type: "show", id: chatOnShow, from: last.current, how });
     intent.current = undefined;
     last.current = chatOnShow;
   }, [chatOnShow, opens]);
@@ -408,7 +412,7 @@ export function useMainTabs({
     /** A choice in the history: plain, kept, or in a new tab. The shown chat is kept at once. */
     intend: useCallback((how: TabIntent | undefined, id: string) => {
       if (how && id === current.current.chatOnShow) dispatch({ type: "keep", id });
-      else intent.current = how;
+      else intent.current = how && { how, id };
     }, []),
   };
 }

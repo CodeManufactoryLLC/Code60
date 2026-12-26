@@ -32,6 +32,7 @@ import {
   shownSidebarView,
 } from "./primary-sidebar-views.js";
 import { ProjectsView, type SidebarProjects } from "./projects-view.js";
+import { createFocusRequest, SearchView, type SearchViewProps } from "./search-page.js";
 import type { ServiceDot } from "./service-status.js";
 import type { ShownChat } from "./shown-view.js";
 import { type PageId, type PageTabs, type SettingsSectionId, shownPage } from "./tabs.js";
@@ -253,6 +254,12 @@ function OwnedHistory({
   );
 }
 
+/**
+ * The Search view in the sidebar renders again only when its own inputs change, not each time
+ * the sidebar does for another view (the chat history on a new snapshot, say).
+ */
+const SidebarSearchView = memo(SearchView);
+
 /** True once Chats has published its part of the history; re-renders only when that changes. */
 const published = (store: SidebarHistoryStore) => () => store.read() !== undefined;
 
@@ -263,11 +270,13 @@ const published = (store: SidebarHistoryStore) => () => store.read() !== undefin
 const SidebarViews = memo(function SidebarViews({
   history,
   projects,
+  search,
   view,
   database,
 }: {
   history: { store: SidebarHistoryStore; shared: SharedHistoryProps };
   projects: SidebarProjects;
+  search: SidebarSearch | undefined;
   view: PrimarySidebarViewId;
   database: string | null;
 }) {
@@ -279,8 +288,9 @@ const SidebarViews = memo(function SidebarViews({
         <SidebarHistory store={history.store} shared={history.shared} section={section} />
       ),
       projects: () => <ProjectsView projects={projects} />,
+      search: () => search && <SidebarSearchView key={search.key} {...search.props} />,
     }),
-    [history, projects],
+    [history, projects, search],
   );
   if (!ready) return null;
   return (
@@ -300,11 +310,18 @@ const SidebarViews = memo(function SidebarViews({
  */
 const noProjects: SidebarProjects = { list: [], shown: undefined, open: () => {} };
 
+/** The Search view's inputs; `key` names the database it searches, so a new one starts afresh. */
+export interface SidebarSearch {
+  key: string;
+  props: SearchViewProps;
+}
+
 export const AppSidebar = memo(function AppSidebar({
   hidden,
   view = "chats",
   history,
   projects = noProjects,
+  search,
   connected,
   services,
   appVersion,
@@ -319,6 +336,8 @@ export const AppSidebar = memo(function AppSidebar({
   history?: { store: SidebarHistoryStore; shared: SharedHistoryProps } | undefined;
   /** The Projects view's list, and what choosing a project does. */
   projects?: SidebarProjects | undefined;
+  /** The Search view's inputs, stable while what it shows is unchanged. */
+  search?: SidebarSearch | undefined;
   connected: boolean | undefined;
   services: readonly ServiceDot[];
   appVersion: string | undefined;
@@ -330,7 +349,13 @@ export const AppSidebar = memo(function AppSidebar({
     <div id={SIDEBAR_ID} className="app-sidebar" hidden={hidden}>
       <div className="app-sidebar-history">
         {history && (
-          <SidebarViews history={history} projects={projects} view={view} database={database} />
+          <SidebarViews
+            history={history}
+            projects={projects}
+            search={search}
+            view={view}
+            database={database}
+          />
         )}
       </div>
       {connected !== undefined && (
@@ -437,6 +462,20 @@ export function nextSectionForTarget(
   return { key: target.key, section: target.section };
 }
 
+/** The views that are sections of the chat history, which follow the chat on show. */
+const historyViews: readonly PrimarySidebarViewId[] = ["chats", "campaigns"];
+
+/**
+ * The view the sidebar shows once Chats shows another target: Search stays, so its results stay
+ * in the sidebar while they open; every other view follows the target to its history section.
+ */
+function viewForTarget(
+  current: PrimarySidebarViewId,
+  section: HistorySection,
+): PrimarySidebarViewId {
+  return current === "search" ? current : section;
+}
+
 /**
  * The app's left sidebar: whether the person hid it, the panel button's toggle, which Primary
  * Sidebar view the Activity Bar chose, whether it shows now (Mission Control keeps its own
@@ -446,13 +485,16 @@ export function useAppSidebar(inputs: SidebarInputs) {
   const { splash, tabs, snapshot } = inputs;
   const [hidden, setHidden] = useNavigationHidden();
   const [view, setView] = useState<PrimarySidebarViewId>("chats");
+  // Goes up each time Search is asked for, which puts the cursor in its field.
+  const [searchFocus] = useState(createFocusRequest);
   const store = useMemo(() => new SidebarHistoryStore(), []);
   const previousTarget = useRef<string | undefined>(undefined);
   useEffect(() => {
     const sync = () => {
       const next = nextSectionForTarget(previousTarget.current, store.read()?.activeTarget);
       previousTarget.current = next.key;
-      if (next.section) setView(next.section);
+      const section = next.section;
+      if (section) setView((current) => viewForTarget(current, section));
     };
     sync();
     return store.subscribe(sync);
@@ -475,15 +517,20 @@ export function useAppSidebar(inputs: SidebarInputs) {
       onSelect: (id: PageId) => latest.current.onSelect(id),
       onSettingsSectionSelect: (id: SettingsSectionId | null) =>
         latest.current.onSettingsSectionSelect(id),
+      /**
+       * Shows a view. Chat History and Campaigns show Chats with it; Search changes only the
+       * sidebar and puts the cursor in its field.
+       */
       selectView: (next: PrimarySidebarViewId) => {
         setView(next);
         if (latestHidden.current) setHidden(false);
-        // Projects is only a list of places to go: it changes the sidebar and opens no tab.
-        if (next !== "projects") latest.current.onSelect("chat");
+        // Projects and Search are lists of places to go: they change the sidebar and open no tab.
+        if (historyViews.includes(next)) latest.current.onSelect("chat");
+        if (next === "search") searchFocus.ask();
       },
       openProject: (id: string) => latest.current.onProjectSelect(id),
     }),
-    [setHidden],
+    [setHidden, searchFocus],
   );
   // A snapshot or transcript read that repeats what the history shows keeps its inputs as they
   // were, so the history renders again only for a real change.
@@ -528,6 +575,7 @@ export function useAppSidebar(inputs: SidebarInputs) {
   return {
     hidden,
     view: shownSidebarView(view, inputs.database),
+    searchFocus,
     shown: !splash && !hidden && tabs.active !== "mission-control",
     toggle: () => toggleDockedNavigation(hidden, setHidden, inputs.page),
     store,

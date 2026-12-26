@@ -197,7 +197,7 @@ test("search counts, results and a long overview arrive without moving or fading
       .locator("#activity-bar")
       .getByRole("button", { name: "Search", exact: true })
       .click();
-    const panel = page.locator("#panel-search");
+    const panel = page.locator("#search-view");
     const query = panel.getByRole("searchbox", { name: "Query", exact: true });
     await query.fill("cedar");
     await record(page, () => {
@@ -206,10 +206,10 @@ test("search counts, results and a long overview arrive without moving or fading
         return rect ? [rect.x, rect.y, rect.width, rect.height].map(Math.round).join(" ") : null;
       };
       return {
-        tabs: [...document.querySelectorAll("#panel-search .search-scope")].map(box).join(", "),
-        overview: box(document.querySelector("#panel-search .search-overview")),
-        pending: Boolean(document.querySelector("#panel-search .search-overview-pending")),
-        firstResult: box(document.querySelector("#panel-search .search-results > li")),
+        tabs: [...document.querySelectorAll("#search-view .search-scope")].map(box).join(", "),
+        overview: box(document.querySelector("#search-view .search-overview")),
+        pending: Boolean(document.querySelector("#search-view .search-overview-pending")),
+        firstResult: box(document.querySelector("#search-view .search-results > li")),
         // A result or the overview fading in; the loading spinner's turn is not a fade.
         fading: document.getAnimations().some((animation) => {
           const effect = animation.effect as KeyframeEffect | null;

@@ -15,6 +15,7 @@ import {
   type DesktopRun,
   emptyUserKeymap,
   loadedProjects,
+  recentProjects,
   storedProjects,
   type UserKeymap,
 } from "../bridge/index.js";
@@ -88,6 +89,7 @@ import {
   watchKeymap,
 } from "./shortcut-runner.js";
 import { ShowChatContext, type ShownChat, useShownView } from "./shown-view.js";
+import { useMainAreaTabs, useShowSidebarPage, useSidebarSearch } from "./sidebar-search.js";
 import { hasOrchestrationProvider } from "./snapshot-state.js";
 import { Splash } from "./splash.js";
 import { useSplashEntry } from "./splash-entry.js";
@@ -113,7 +115,9 @@ export function App({
   const backgroundFailure = useBackgroundFailure(setError);
   const { state: appState, accept } = useDesktopSnapshot(transport, backgroundFailure);
   const [detailWorkerId, setDetailWorkerId] = useState<string>();
-  const [ownTabs, setTabs] = useState(initialTabs);
+  // A page that is a Primary Sidebar view (Search) shows that view instead (below).
+  const mainArea = useMainAreaTabs(initialTabs);
+  const { tabs: ownTabs, setTabs } = mainArea;
   const appDatabase = appState?.snapshot.database ?? null;
   // Home opens Chats once a database is connected (`openedPage`).
   const tabs = useMemo(() => openedTabs(ownTabs, appDatabase), [ownTabs, appDatabase]);
@@ -310,7 +314,7 @@ export function App({
         ? current
         : updateTabs(current, { type: "select", id: "chat" }),
     );
-  }, [database, databaseLoaded]);
+  }, [database, databaseLoaded, setTabs]);
   const shown = shownPage(tabs);
   useKnowledgeNavigation(transport, {
     page: shown,
@@ -485,6 +489,21 @@ export function App({
       projectPage.choose(id);
       selectPage("projects");
     },
+  });
+  useShowSidebarPage(mainArea, sidebar.selectView);
+  // Search, in the Primary Sidebar: its results open as tabs in the Main Tab Area.
+  const search = useSidebarSearch({
+    api,
+    provider: snapshot?.orchestration.provider ?? null,
+    database,
+    databaseEpoch: snapshot?.databaseEpoch ?? 0,
+    databaseKey: JSON.stringify([database, state?.databaseGeneration ?? 0]),
+    hasProjects: recentProjects(snapshot ?? {}).length > 0,
+    mainTabs: mainTabArea,
+    focus: sidebar.searchFocus,
+    onProjects: openProjectSelector,
+    setSettingsSection,
+    setTabs,
   });
   const sessionCommands = (target: DesktopRun) =>
     createSessionCommands(target, {
@@ -778,6 +797,7 @@ export function App({
             view={sidebar.view}
             history={sidebar.history}
             projects={sidebar.projects}
+            search={search.sidebar}
             connected={connected}
             services={services}
             appVersion={snapshot?.versions.code60}
@@ -795,6 +815,7 @@ export function App({
           preferences={preferences}
           tabs={tabs}
           mainTabs={mainTabArea}
+          searchOpening={search.opening}
           settingsSection={settingsSection}
           navigation={navigation}
           navigationRuns={navigationRuns}
