@@ -22,7 +22,7 @@ import { usePendingPrompt } from "../src/renderer/pending-prompt.js";
 import { useShownView } from "../src/renderer/shown-view.js";
 import { applyUpdate } from "../src/renderer/snapshot-state.js";
 import { useStickToBottom } from "../src/renderer/stick-to-bottom.js";
-import { useWorkAreaTabs } from "../src/renderer/work-area-tabs.js";
+import { useMainTabs } from "../src/renderer/work-area-tabs.js";
 import { elements } from "./support/hook-harness.js";
 
 const harness = () => {
@@ -267,11 +267,88 @@ describe("visual stability hooks", () => {
     expect(render()?.snapshot.chat.conversationId).toBe("fresh-conv");
   });
 
-  it("initializes useWorkAreaTabs with the shown tab synchronously on the first render", () => {
+  it("initializes useMainTabs with the shown tab synchronously on the first render", () => {
+    const base = { opens: 0, known: "relay", ready: true };
     const result = harness().render(() =>
-      useWorkAreaTabs({ shown: "relay", known: "relay", ready: true }),
+      useMainTabs({ ...base, shown: "relay", chatDisplayed: true, page: undefined }),
     );
-    expect(result.tabs.entries).toEqual([{ id: "relay", kept: false }]);
+    expect(result.tabs.entries).toEqual([{ id: "relay", kind: "chat", kept: false }]);
+    harness().unmount();
+    // A page on show is the first tab when Chats is not.
+    const page = harness().render(() =>
+      useMainTabs({ ...base, shown: "relay", chatDisplayed: false, page: "page:settings" }),
+    );
+    expect(page.tabs.entries).toEqual([{ id: "page:settings", kind: "page", kept: false }]);
+  });
+
+  it("follows the chat or page on show with one strip of tabs, and reopens a closed chat", () => {
+    const listeners = new Map<string, (event: Event) => void>();
+    vi.stubGlobal("document", {
+      addEventListener: (type: string, listen: (event: Event) => void) =>
+        listeners.set(type, listen),
+      removeEventListener: (type: string) => listeners.delete(type),
+    });
+    let input = {
+      shown: "a" as string | undefined,
+      chatDisplayed: true,
+      page: undefined as string | undefined,
+      opens: 0,
+      known: "a\nb",
+      ready: true,
+    };
+    const render = () => harness().render(() => useMainTabs(input));
+    // Effects change state after a render; the next render returns it.
+    const shape = () => {
+      render();
+      return render().tabs.entries.map(({ id, kept }) => (kept ? id.toUpperCase() : id));
+    };
+    expect(shape()).toEqual(["a"]);
+    // A page on show takes the preview tab; a chat chosen to be kept takes it back.
+    input = { ...input, chatDisplayed: false, page: "page:settings" };
+    expect(shape()).toEqual(["page:settings"]);
+    render().intend("keep", "b");
+    input = { ...input, chatDisplayed: true, page: undefined, shown: "b", opens: 1 };
+    expect(shape()).toEqual(["B"]);
+    // A middle click on a page entry opens its page in a new kept tab.
+    const entry = {
+      getAttribute: (name: string) => (name === "data-page-tab-choice" ? "" : null),
+      hasAttribute: (name: string) => name === "data-page-tab-choice",
+      click: vi.fn(),
+    };
+    const click = (type: string, change: { button?: number; isTrusted?: boolean } = {}) =>
+      listeners.get(type)?.({
+        type,
+        button: 0,
+        metaKey: false,
+        ctrlKey: false,
+        isTrusted: true,
+        ...change,
+        composedPath: () => [entry],
+      } as unknown as Event);
+    click("auxclick", { button: 1 });
+    expect(entry.click).toHaveBeenCalledOnce();
+    // The click it makes is not a person's, so it changes nothing.
+    click("click", { isTrusted: false });
+    input = { ...input, chatDisplayed: false, page: "page:inbox" };
+    expect(shape()).toEqual(["B", "PAGE:INBOX"]);
+    // A double-click on the entry of the page on show keeps its tab.
+    click("click");
+    input = { ...input, page: "page:usage" };
+    expect(shape()).toEqual(["B", "PAGE:INBOX", "page:usage"]);
+    click("dblclick");
+    expect(shape()).toEqual(["B", "PAGE:INBOX", "PAGE:USAGE"]);
+    // With its tab closed, the chat on show comes back with a tab when it is opened again.
+    render().dispatch({ type: "close", id: "b" });
+    input = { ...input, chatDisplayed: true, page: undefined };
+    expect(shape()).toEqual(["PAGE:INBOX", "PAGE:USAGE", "b"]);
+    render().dispatch({ type: "close", id: "b" });
+    input = { ...input, opens: 2 };
+    expect(shape()).toEqual(["PAGE:INBOX", "PAGE:USAGE", "b"]);
+    // The shown chat is kept at once by a kept choice of it.
+    render().intend("keep", "b");
+    expect(shape()).toEqual(["PAGE:INBOX", "PAGE:USAGE", "B"]);
+    harness().unmount();
+    expect(listeners.size).toBe(0);
   });
 
   it("renders ChatTranscript rows on the first active frame instead of flashing blank", () => {

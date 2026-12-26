@@ -1,13 +1,17 @@
 import { type KeyboardEvent, useState } from "react";
 import { Icon, type IconName } from "./icons.js";
 
-export interface StripChat {
+/** A chat's or a page's tab (`chat-tabs.ts`). */
+export interface StripTab {
   id: string;
+  kind: "chat" | "page";
   label: string;
   kept: boolean;
   working?: boolean | undefined;
   /** Origami figure or Work Owner flag URL; replaces the generic chat icon when present. */
   iconUrl?: string | undefined;
+  /** A page tab's icon. */
+  icon?: IconName | undefined;
 }
 
 export interface StripDocument {
@@ -17,9 +21,9 @@ export interface StripDocument {
   icon: IconName;
 }
 
-/** Which tab fills the work area: a chat, a campaign's document, or the New tab. */
+/** Which tab fills the work area: a chat or page, a campaign's document, or the New tab. */
 export type StripSelection =
-  { kind: "chat"; id: string } | { kind: "document"; id: number } | { kind: "blank" };
+  { kind: "tab"; id: string } | { kind: "document"; id: number } | { kind: "blank" };
 
 /** The tab an arrow, Home or End key moves focus to, or undefined for any other key. */
 export function stripFocusTarget(key: string, index: number, count: number): number | undefined {
@@ -32,19 +36,20 @@ export function stripFocusTarget(key: string, index: number, count: number): num
 }
 
 /**
- * One row of tabs over the work area: the chats open in this window, then any campaign documents,
- * then the New tab when open. A chat's views are chosen in its own switcher, never here.
- * Presentation only; the owner holds every tab and decides what a choice does.
+ * One row of tabs over the Main Tab Area: the chats and pages open in this window, then any
+ * campaign documents, then the New tab when open. A chat's views are chosen in its own switcher,
+ * never here. Presentation only; the owner holds every tab and decides what a choice does.
+ * Every tab has a Close, the last one too. Tabs cannot be dragged.
  */
 export function ChatTabStrip({
-  chats,
+  tabs: entries,
   documents,
   selected,
   owner,
-  onChat,
-  onKeepChat,
-  onCloseChat,
-  onMoveChat,
+  onTab,
+  onKeepTab,
+  onCloseTab,
+  onMoveTab,
   onDocument,
   onCloseDocument,
   onMoveDocument,
@@ -53,15 +58,15 @@ export function ChatTabStrip({
   onCloseBlank,
   onNewTab,
 }: {
-  chats: readonly StripChat[];
+  tabs: readonly StripTab[];
   documents: readonly StripDocument[];
   selected: StripSelection | undefined;
   /** The chat the listed documents belong to; marked while one of them fills the work area. */
   owner?: string | undefined;
-  onChat(id: string): void;
-  onKeepChat(id: string): void;
-  onCloseChat(id: string): void;
-  onMoveChat(id: string, to: number): void;
+  onTab(id: string): void;
+  onKeepTab(id: string): void;
+  onCloseTab(id: string): void;
+  onMoveTab(id: string, to: number): void;
   onDocument(id: number): void;
   onCloseDocument(id: number): void;
   onMoveDocument(id: number, to: number): void;
@@ -72,24 +77,24 @@ export function ChatTabStrip({
   /** Opens the New tab, which lists chats to open. */
   onNewTab?: (() => void) | undefined;
 }) {
-  const isSelected = (kind: "chat" | "document", id: string | number) =>
+  const isSelected = (kind: "tab" | "document", id: string | number) =>
     selected?.kind === kind && selected.id === id;
   const focusedTab = (element: Element) => {
-    const chat = element.getAttribute("data-chat-tab");
-    const chatIndex = chats.findIndex((entry) => entry.id === chat);
-    if (chatIndex !== -1) return { kind: "chat" as const, id: chat as string, index: chatIndex };
+    const key = element.getAttribute("data-chat-tab") ?? element.getAttribute("data-page-tab");
+    const tabIndex = entries.findIndex((entry) => entry.id === key);
+    if (tabIndex !== -1) return { kind: "tab" as const, id: key as string, index: tabIndex };
     const document = element.getAttribute("data-document-tab");
     const index = documents.findIndex((entry) => String(entry.id) === document);
     const id = documents[index]?.id;
     return id === undefined ? undefined : { kind: "document" as const, id, index };
   };
   const [announcement, setAnnouncement] = useState("");
-  // Alt+Left/Right reorders a tab among its own kind: chats with chats, documents with documents.
+  // Alt+Left/Right reorders a tab among its own kind: chats and pages together, documents apart.
   const move = (tab: NonNullable<ReturnType<typeof focusedTab>>, by: number) => {
-    const count = tab.kind === "chat" ? chats.length : documents.length;
+    const count = tab.kind === "tab" ? entries.length : documents.length;
     const to = tab.index + by;
     if (to < 0 || to >= count) return;
-    if (tab.kind === "chat") onMoveChat(tab.id, to);
+    if (tab.kind === "tab") onMoveTab(tab.id, to);
     else onMoveDocument(tab.id, to);
     setAnnouncement(`Tab moved to position ${to + 1} of ${count}.`);
   };
@@ -100,7 +105,7 @@ export function ChatTabStrip({
     if (event.key === "Delete") {
       event.preventDefault();
       if (focused.getAttribute("data-blank-tab") !== null) onCloseBlank?.();
-      else if (tab?.kind === "chat" && chats.length > 1) onCloseChat(tab.id);
+      else if (tab?.kind === "tab") onCloseTab(tab.id);
       else if (tab?.kind === "document") onCloseDocument(tab.id);
       return;
     }
@@ -125,15 +130,15 @@ export function ChatTabStrip({
         aria-orientation="horizontal"
         onKeyDown={onKeyDown}
       >
-        {chats.map((chat) => {
-          const active = isSelected("chat", chat.id);
+        {entries.map((tab) => {
+          const active = isSelected("tab", tab.id);
           return (
             <div
-              key={`chat:${chat.id}`}
+              key={`${tab.kind}:${tab.id}`}
               className="chat-tab"
               data-selected={active || undefined}
-              data-owner={(!active && chat.id === owner) || undefined}
-              data-preview={!chat.kept || undefined}
+              data-owner={(!active && tab.id === owner) || undefined}
+              data-preview={!tab.kept || undefined}
             >
               <button
                 type="button"
@@ -141,36 +146,48 @@ export function ChatTabStrip({
                 className="chat-tab-button"
                 aria-selected={active}
                 tabIndex={active ? 0 : -1}
-                data-chat-tab={chat.id}
+                {...(tab.kind === "page"
+                  ? { "data-page-tab": tab.id }
+                  : { "data-chat-tab": tab.id })}
                 title={
-                  chat.kept ? chat.label : `${chat.label} (preview; double-click to keep this tab)`
+                  tab.kept ? tab.label : `${tab.label} (preview; double-click to keep this tab)`
                 }
-                onClick={() => onChat(chat.id)}
-                onDoubleClick={() => onKeepChat(chat.id)}
+                onClick={() => onTab(tab.id)}
+                onDoubleClick={() => onKeepTab(tab.id)}
               >
-                <span
-                  className="agent-working-slot"
-                  data-working={chat.working ? "" : undefined}
-                  aria-hidden="true"
-                />
-                {chat.iconUrl ? (
-                  <img className="chat-tab-icon" src={chat.iconUrl} alt="" width={16} height={16} />
+                {tab.kind === "page" ? (
+                  <Icon name={tab.icon ?? "document"} />
                 ) : (
-                  <Icon name="chat" />
+                  <>
+                    <span
+                      className="agent-working-slot"
+                      data-working={tab.working ? "" : undefined}
+                      aria-hidden="true"
+                    />
+                    {tab.iconUrl ? (
+                      <img
+                        className="chat-tab-icon"
+                        src={tab.iconUrl}
+                        alt=""
+                        width={16}
+                        height={16}
+                      />
+                    ) : (
+                      <Icon name="chat" />
+                    )}
+                  </>
                 )}
-                <span className="chat-tab-label">{chat.label}</span>
+                <span className="chat-tab-label">{tab.label}</span>
               </button>
-              {chats.length > 1 && (
-                <button
-                  type="button"
-                  className="chat-tab-close"
-                  aria-label={`Close ${chat.label}`}
-                  tabIndex={-1}
-                  onClick={() => onCloseChat(chat.id)}
-                >
-                  <Icon name="close" />
-                </button>
-              )}
+              <button
+                type="button"
+                className="chat-tab-close"
+                aria-label={`Close ${tab.label}`}
+                tabIndex={-1}
+                onClick={() => onCloseTab(tab.id)}
+              >
+                <Icon name="close" />
+              </button>
             </div>
           );
         })}

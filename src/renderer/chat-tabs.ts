@@ -1,31 +1,53 @@
+import {
+  isSettingsSection,
+  type PageId,
+  type RenderedPageId,
+  renderedPages,
+  resolvePage,
+  type SettingsSectionId,
+} from "./navigation.js";
+import type { PageTabs } from "./tabs.js";
+
 /**
- * The chats open as tabs in one window. A chat chosen with a plain click shows in the single
- * preview tab, replacing whichever chat was there; a kept tab stays until it is closed.
+ * The tabs of the Main Tab Area, in one strip: the chats open in the window and the pages opened
+ * beside them. A plain choice of either shows in the single preview tab, replacing whichever chat
+ * or page was there; a kept tab stays until it is closed. Every tab can be closed, the last too.
+ * Tabs live in memory only. Campaign documents and the New tab are listed after these, by others.
  */
-interface ChatTab {
-  /** The chat's history id: a conversation's or a worker's. */
+interface MainTab {
+  /** A chat's history id (a conversation's or a worker's), or a page's `pageTabKey`. */
   id: string;
+  kind: "chat" | "page";
   kept: boolean;
 }
 
-export interface ChatTabs {
-  entries: readonly ChatTab[];
+export interface MainTabs {
+  entries: readonly MainTab[];
 }
 
-export const emptyChatTabs: ChatTabs = { entries: [] };
+export const emptyMainTabs: MainTabs = { entries: [] };
 
-export type ChatTabAction =
-  /** A chat became the one shown. `how` is what the person asked for when choosing it. */
-  | { type: "show"; id: string; from?: string | undefined; how?: TabIntent | undefined }
+export type MainTabAction =
+  /**
+   * A chat or page became the one shown. `how` is what the person asked for when choosing it.
+   * `kind` defaults to a chat.
+   */
+  | {
+      type: "show";
+      id: string;
+      kind?: MainTab["kind"] | undefined;
+      from?: string | undefined;
+      how?: TabIntent | undefined;
+    }
   | { type: "keep" | "close"; id: string }
   | { type: "move"; id: string; to: number }
-  /** Drops tabs whose chats no longer exist, except the shown one. */
+  /** Drops tabs whose chats no longer exist, except the shown one. Page tabs always stay. */
   | { type: "prune"; known: ReadonlySet<string>; shown?: string | undefined };
 
-/** `keep`: keep the chosen chat's tab. `new`: open it beside the current tab, kept. */
+/** `keep`: keep the chosen tab. `new`: open it beside the current tab, kept. */
 export type TabIntent = "keep" | "new";
 
-export function updateChatTabs(state: ChatTabs, action: ChatTabAction): ChatTabs {
+export function updateMainTabs(state: MainTabs, action: MainTabAction): MainTabs {
   const { entries } = state;
   const index = "id" in action ? entries.findIndex((tab) => tab.id === action.id) : -1;
   const keep = (at: number) =>
@@ -35,7 +57,7 @@ export function updateChatTabs(state: ChatTabs, action: ChatTabAction): ChatTabs
   switch (action.type) {
     case "show": {
       if (index !== -1) return action.how ? keep(index) : state;
-      const tab = { id: action.id, kept: action.how !== undefined };
+      const tab = { id: action.id, kind: action.kind ?? "chat", kept: action.how !== undefined };
       const preview = entries.findIndex((entry) => !entry.kept);
       // Only "new" leaves the preview tab alone; a kept choice takes its place.
       if (preview !== -1 && action.how !== "new")
@@ -52,19 +74,75 @@ export function updateChatTabs(state: ChatTabs, action: ChatTabAction): ChatTabs
       const to = Math.max(0, Math.min(entries.length - 1, action.to));
       if (index === -1 || to === index) return state;
       const next = entries.filter((tab) => tab.id !== action.id);
-      next.splice(to, 0, entries[index] as ChatTab);
+      next.splice(to, 0, entries[index] as MainTab);
       return { entries: next };
     }
     case "prune": {
-      const next = entries.filter((tab) => tab.id === action.shown || action.known.has(tab.id));
+      const next = entries.filter(
+        (tab) => tab.kind === "page" || tab.id === action.shown || action.known.has(tab.id),
+      );
       return next.length === entries.length ? state : { entries: next };
     }
   }
 }
 
 /** The tab to show once `id` closes: the next one, else the one before it. */
-export function tabAfterClose(state: ChatTabs, id: string): string | undefined {
+export function tabAfterClose(state: MainTabs, id: string): string | undefined {
   const index = state.entries.findIndex((tab) => tab.id === id);
   if (index === -1) return undefined;
   return (state.entries[index + 1] ?? state.entries[index - 1])?.id;
+}
+
+const pagePrefix = "page:";
+const renderedIds: ReadonlySet<string> = new Set(renderedPages.map((page) => page.id));
+
+/**
+ * The tab a page id opens: the page that took it over for a retired id (`resolvePage`), and, on
+ * Settings, the section shown, so each Settings section can have a tab of its own.
+ */
+export function pageTabKey(id: PageId, section?: SettingsSectionId | null): string {
+  const page = resolvePage(id);
+  return page === "settings" && section ? `${pagePrefix}${page}:${section}` : pagePrefix + page;
+}
+
+/** The page and Settings section a page tab shows, or undefined for a chat's tab. */
+export function pageTabTarget(
+  key: string,
+): { page: RenderedPageId; section: SettingsSectionId | null } | undefined {
+  if (!key.startsWith(pagePrefix)) return undefined;
+  const [page = "", section] = key.slice(pagePrefix.length).split(":");
+  if (!renderedIds.has(page)) return undefined;
+  if (section !== undefined && (page !== "settings" || !isSettingsSection(section)))
+    return undefined;
+  return { page: page as RenderedPageId, section: section ?? null };
+}
+
+/** The page tab on show, or undefined while Chats fills the area or no tab is open. */
+export function displayedPageTab(
+  tabs: PageTabs,
+  section: SettingsSectionId | null,
+): string | undefined {
+  if (tabs.empty || tabs.active === "chat") return undefined;
+  return pageTabKey(tabs.active, section);
+}
+
+/**
+ * What a click on a page entry (marked `data-page-tab-choice`) asks of the tabs, as a chat's
+ * history item does: a double-click keeps the tab, a Ctrl, Command or middle click opens a new
+ * kept one, and a plain click asks for nothing. Only a middle click opens the page by itself.
+ */
+export function pageTabChoice(
+  event: Pick<MouseEvent, "type" | "button" | "metaKey" | "ctrlKey" | "composedPath">,
+): { how: TabIntent | undefined; open: boolean } | undefined {
+  const entry = event
+    .composedPath()
+    .some(
+      (node) =>
+        typeof (node as Element).getAttribute === "function" &&
+        (node as Element).getAttribute("data-page-tab-choice") !== null,
+    );
+  if (!entry) return undefined;
+  if (event.type === "dblclick") return { how: "keep", open: false };
+  if (event.type === "auxclick") return event.button === 1 ? { how: "new", open: true } : undefined;
+  return { how: event.metaKey || event.ctrlKey ? "new" : undefined, open: false };
 }

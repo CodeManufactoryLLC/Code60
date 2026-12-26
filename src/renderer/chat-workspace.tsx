@@ -50,10 +50,8 @@ import {
   chatIconUrls,
   chatMode,
   chatViewsHost,
-  knownChats,
-  stripChats,
   stripSelection,
-  useWorkAreaTabs,
+  stripTabs,
   withMember,
   workAreaActions,
   workingChatIds,
@@ -69,6 +67,7 @@ type ChatWorkspaceProps = Pick<
   | "state"
   | "project"
   | "tabs"
+  | "mainTabs"
   | "splash"
   | "workerId"
   | "fileBrowser"
@@ -93,6 +92,7 @@ export function ChatWorkspace({
   state,
   project,
   tabs,
+  mainTabs,
   splash,
   workerId,
   fileBrowser,
@@ -124,7 +124,7 @@ export function ChatWorkspace({
     workerId,
     navigation,
     conversationOpens,
-    shown: tabs.active === "chat" && !splash,
+    shown: tabs.active === "chat" && !tabs.empty && !splash,
     assistants,
     notify,
   });
@@ -148,7 +148,8 @@ export function ChatWorkspace({
   );
   // Campaign Home takes the conversation's place, so no chat or file panel is active under it.
   const home = campaigns.home !== null;
-  const conversationActive = tabs.active === "chat" && !selectionPending && !home;
+  const chatOnShow = tabs.active === "chat" && !tabs.empty;
+  const conversationActive = chatOnShow && !selectionPending && !home;
   const [revisionPreview, setRevisionPreview] = useState<{ id: number; preview: ReviewPreview }>();
   const {
     scope,
@@ -296,17 +297,10 @@ export function ChatWorkspace({
   // The window's tabs: open chats, then the shown chat's documents, which can fill the work area.
   const allChats = snapshot?.chats;
   const filesAvailable = projectFiles && !home;
-  const workArea = useWorkAreaTabs({
-    shown: selectedHistoryId,
-    known: useMemo(
-      () => [...knownChats(allChats ?? [], navigationRuns)].join("\n"),
-      [allChats, navigationRuns],
-    ),
-    ready: snapshot !== undefined && !selectionPending,
-  });
+  const workArea = mainTabs;
   // Only chats with a tab stay rendered, and only the shown one runs; the rest are paused.
   const openChats = useMemo(
-    () => new Set(workArea.tabs.entries.map((tab) => tab.id)),
+    () => new Set(workArea.tabs.entries.flatMap((tab) => (tab.kind === "chat" ? [tab.id] : []))),
     [workArea.tabs],
   );
   const [busyChats, setBusyChats] = useState<ReadonlySet<string>>(() => new Set());
@@ -382,10 +376,9 @@ export function ChatWorkspace({
       terminal: relayPanel.terminalSource,
     },
   );
-  const chatShown = tabs.active === "chat" && !splash && !home;
+  const chatShown = chatOnShow && !splash && !home;
   // The window's one New tab, listing chats to open.
-  const [blankState, setBlankState] = useState({ open: false, shown: false });
-  const blank = { ...blankState, set: setBlankState };
+  const { blank } = workArea;
   const blankShown = chatShown && blank.shown;
   // A campaign's document on show takes the work area from the chat and its Sidecar.
   const extra = home ? undefined : campaigns.documents;
@@ -393,7 +386,7 @@ export function ChatWorkspace({
   const documentView = chatShown && (campaignDocument || blankShown);
   const tabChats = useMemo(
     () =>
-      stripChats(
+      stripTabs(
         workArea.tabs,
         conversations(allChats ?? [], navigationRuns, selectedHistoryId),
         workingChatIds(allChats ?? [], navigationRuns),
@@ -412,10 +405,14 @@ export function ChatWorkspace({
   const tabActions = workAreaActions({
     tabs: workArea.tabs,
     shown: selectedHistoryId,
+    displayed: workArea.displayed,
     blank,
     extra,
     dispatch: workArea.dispatch,
     open: (id) => navigation.open({ kind: "conversation", id }),
+    showPage: workArea.showPage,
+    showChats: workArea.showChats,
+    clear: workArea.clear,
   });
   // Chats' own part of the chat history. The sidebar beside every page shows it; only where
   // there is no sidebar does Chats render the history itself.
@@ -445,8 +442,8 @@ export function ChatWorkspace({
       {!inSidebar && (
         <ChatHistoryPanel
           excludeCampaigns
-          chatOpen={tabs.active === "chat"}
-          conversationVisible={tabs.active === "chat" && !navigation.projectPending && !home}
+          chatOpen={chatOnShow}
+          conversationVisible={chatOnShow && !navigation.projectPending && !home}
           chats={snapshot?.chats ?? []}
           runs={navigationRuns}
           loadedProjects={loadedProjects(snapshot ?? {})}
@@ -474,20 +471,20 @@ export function ChatWorkspace({
         }
       >
         <Card className="chat-conversations" data-document-view={documentView || undefined}>
-          {chatShown && tabChats.length > 0 && (
+          {chatShown && (tabChats.length > 0 || blank.open) && (
             <ChatTabStrip
-              chats={tabChats}
+              tabs={tabChats}
               documents={tabDocuments}
               selected={stripSelection(
-                selectedHistoryId,
+                workArea.displayed,
                 documentView ? extra : undefined,
                 chatShown ? blank : undefined,
               )}
               owner={selectedHistoryId}
-              onChat={tabActions.openChat}
-              onKeepChat={tabActions.keepChat}
-              onCloseChat={tabActions.closeChat}
-              onMoveChat={tabActions.moveChat}
+              onTab={tabActions.openTab}
+              onKeepTab={tabActions.keepTab}
+              onCloseTab={tabActions.closeTab}
+              onMoveTab={tabActions.moveTab}
               onDocument={tabActions.openDocument}
               onCloseDocument={tabActions.closeDocument}
               onMoveDocument={tabActions.moveDocument}
@@ -560,7 +557,7 @@ export function ChatWorkspace({
                         : undefined
                     }
                     hidden={
-                      tabs.active !== "chat" ||
+                      !chatOnShow ||
                       home ||
                       !!workerId ||
                       !isSelectedConversation(chat, snapshot?.chat)
@@ -639,7 +636,7 @@ export function ChatWorkspace({
                         : (events ?? transcripts.events[id] ?? [])
                     }
                     active={current && !splash && conversationActive && workerId === id}
-                    hidden={!current || splash || home || tabs.active !== "chat" || workerId !== id}
+                    hidden={!current || splash || home || !chatOnShow || workerId !== id}
                     selectionPending={selectionPending}
                     request={chatRequest}
                     loading={
@@ -659,7 +656,7 @@ export function ChatWorkspace({
               </Fragment>
             );
           })}
-          {tabs.active === "chat" && campaigns.home}
+          {chatOnShow && campaigns.home}
           {documentView && campaignDocument && extra?.view}
           {blankShown && !campaignDocument && (
             <ChatBlankTab

@@ -971,6 +971,34 @@ $activity-bar-width: 3rem;
     }
   }
   .carbon-app .splash-title { margin: 0; }
+  .carbon-app .main-default-page {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    min-block-size: 0;
+  }
+  .carbon-app .main-default-lockup {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+  }
+  // The default page sets the name as the splash does, without the `wordmark` class, which
+  // swaps agent logos across the app while a wordmark is on screen.
+  .carbon-app .main-default-title {
+    margin: 0;
+    padding: 16px 24px 0;
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-size: min(64px, 16vw);
+    font-weight: 600;
+    letter-spacing: .00714em;
+    white-space: nowrap;
+    color: var(--code60-oxblood);
+  }
+  .carbon-app[data-color-scheme='dark'] .main-default-title { color: var(--code60-white); }
+  .carbon-app .main-default-version {
+    margin: 0;
+    color: var(--cds-text-secondary);
+  }
   .carbon-app .splash-brand { background: var(--cds-background); }
 }
 
@@ -989,11 +1017,28 @@ $activity-bar-width: 3rem;
     // The sidebar and the page share the workspace's row (the header is fixed above it).
     .app-workspace { display: flex; column-gap: 0; min-inline-size: 0; margin: 0; overflow: hidden; }
     .product-page-grid {height:100%; grid-template-rows:minmax(0,1fr);}
+    // Over a page or the default page, the Main Tab Area's strip takes the first row, across the
+    // whole workspace as it is over Chats.
+    .product-page-grid[data-main-tab-strip] {
+      grid-template-rows: auto minmax(0, 1fr);
+      > .page-panel { grid-row: 2; }
+    }
+    .main-tab-strip-row {
+      grid-row: 1;
+      grid-column: 1 / -1;
+      min-inline-size: 0;
+      margin-inline: 0;
+    }
     @media (width > 42rem) {
       .product-page-grid {
         // The column gutters supply the rest of each 96px (1in) workspace inset.
         padding-inline-start: calc(6rem - var(--cds-grid-gutter-start));
         padding-inline-end: calc(6rem - var(--cds-grid-gutter-end));
+      }
+      // The strip runs edge to edge past that inset, where it sits over Chats.
+      .main-tab-strip-row {
+        margin-inline-start: calc(var(--cds-grid-gutter-start) - 6rem);
+        margin-inline-end: calc(var(--cds-grid-gutter-end) - 6rem);
       }
     }
     --page-heading-inset: #{space.$spacing-06};
