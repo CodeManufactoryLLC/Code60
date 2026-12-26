@@ -77,9 +77,9 @@ const stateOf = (view: { status: string; pending: readonly unknown[] } | null | 
       ? "working"
       : "idle";
 
-/** A chat with an open card of questions waits on the person, though its agent is not paused. */
+/** A chat with an open card (questions, or an assistant change) waits on the person. */
 const chatState = (chat: OrchestrationChat | undefined): AgentView["state"] =>
-  chat?.optionCards?.length ? "waiting" : stateOf(chat?.run);
+  chat?.optionCards?.length || chat?.assistantCards?.length ? "waiting" : stateOf(chat?.run);
 
 /** A paused run waits to be resumed, so it is not over. */
 const GOING_ON: ReadonlySet<string> = new Set(["queued", "running", "waiting", "paused"]);
@@ -161,7 +161,7 @@ export function campaignViews(
         .filter(({ id }) => id !== ownerId)
         .reduce((sum, { id }) => sum + (byId.get(id)?.view?.pending.length ?? 0), 0);
     const cards = [...(owner ? [owner] : []), ...assistantChats].reduce(
-      (sum, chat) => sum + (chat.optionCards?.length ?? 0),
+      (sum, chat) => sum + (chat.optionCards?.length ?? 0) + (chat.assistantCards?.length ?? 0),
       0,
     );
     return {
