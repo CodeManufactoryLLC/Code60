@@ -71,6 +71,7 @@ import { useScopeLifetime } from "./scope-lifetime.js";
 import { useScopedDetails } from "./scoped-details.js";
 import { useServiceDots } from "./service-status.js";
 import { createSessionCommands } from "./session-commands.js";
+import { requestSettingsSection } from "./settings-request.js";
 import {
   shortcutCommands,
   visibleComposerInput,
@@ -246,10 +247,8 @@ export function App({
   };
   const updateNotice = useUpdateNotice(updates.state, !splash && !busy);
   const openUpdates = () => {
-    setSettingsSection("updates");
     // A link, like selectPage: the sidebar shows the Settings list even if Updates already shows.
-    setPageRequests((count) => count + 1);
-    setTabs((current) => updateTabs(current, { type: "select", id: "settings" }));
+    requestSettingsSection(settingsRequest, "updates", "select");
     requestAnimationFrame(() =>
       document.getElementById("app-updates")?.scrollIntoView({ block: "center" }),
     );
@@ -342,6 +341,7 @@ export function App({
   const navigationSelectedId = workerId ?? (snapshot && conversationId(snapshot.chat));
   // Counts page requests, so the Primary Sidebar can follow a link to the page already on show.
   const [pageRequests, setPageRequests] = useState(0);
+  const settingsRequest = { setSettingsSection, setPageRequests, setTabs };
   const selectPage = (id: import("./navigation.js").PageId) => {
     setPageRequests((count) => count + 1);
     setMenu(undefined);
@@ -727,11 +727,7 @@ export function App({
         <ShortcutReference
           keymap={keymap}
           onClose={() => setShortcutsOpen(false)}
-          onCustomize={() => {
-            setSettingsSection("keyboard-shortcuts");
-            setPageRequests((count) => count + 1);
-            setTabs((current) => updateTabs(current, { type: "open", id: "settings" }));
-          }}
+          onCustomize={() => requestSettingsSection(settingsRequest, "keyboard-shortcuts", "open")}
         />
       )}
       <PendingShortcut chord={pendingShortcut} platform={keymap.platform} />
