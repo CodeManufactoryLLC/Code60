@@ -45,10 +45,21 @@ export interface SupervisorOptions {
   restarts?: number;
   /** Grace period given to the backend process after it was asked to shut down. */
   stopGraceMs?: number;
+  /** How often a joined backend (one this shell did not start) is checked for liveness. */
+  watchMs?: number;
+  /** How many probes in a row a joined backend may miss before it counts as gone. */
+  watchMisses?: number;
   onChange?: (state: BackendState) => void;
 }
 
-const DEFAULTS = { startupMs: 60_000, pollMs: 100, restarts: 3, stopGraceMs: 15_000 };
+const DEFAULTS = {
+  startupMs: 60_000,
+  pollMs: 100,
+  restarts: 3,
+  stopGraceMs: 15_000,
+  watchMs: 5_000,
+  watchMisses: 3,
+};
 
 /**
  * Starts, watches and stops the one backend this shell owns. The shell
@@ -60,6 +71,8 @@ const DEFAULTS = { startupMs: 60_000, pollMs: 100, restarts: 3, stopGraceMs: 15_
 export class BackendSupervisor {
   #state: BackendState = { kind: "stopped" };
   #child: BackendProcess | undefined;
+  /** The current liveness watch of a joined backend; replaced or cleared to end it. */
+  #watch: object | undefined;
   #starting: Promise<string> | undefined;
   #stopping: Promise<void> | undefined;
   #restartsLeft: number;
@@ -102,10 +115,16 @@ export class BackendSupervisor {
 
   async #start(): Promise<string> {
     this.#set({ kind: "starting" });
+    this.#watch = undefined;
     try {
-      if ((await this.ports.runningBackend().catch(() => null)) !== null) {
+      const joined = await this.ports.runningBackend().catch(() => null);
+      if (joined !== null) {
         const origin = await this.ports.origin();
         this.#set({ kind: "ready", origin, owned: false });
+        // A joined backend has no exit to wait on, so the same probe that found it watches it.
+        const watch = {};
+        this.#watch = watch;
+        void this.#watchJoined(watch, joined.pid);
         return origin;
       }
       const child = await this.ports.spawn();
@@ -135,10 +154,32 @@ export class BackendSupervisor {
     }
   }
 
+  /**
+   * Probes a joined backend until it misses `watchMisses` probes in a row (or a different backend
+   * answers), then treats it as ended. A single missed probe resets on the next answer.
+   */
+  async #watchJoined(watch: object, pid: number): Promise<void> {
+    let misses = 0;
+    while (misses < this.#options.watchMisses) {
+      await this.ports.wait(this.#options.watchMs);
+      if (this.#watch !== watch || this.#stopping) return;
+      const running = await this.ports.runningBackend().catch(() => null);
+      if (this.#watch !== watch || this.#stopping) return;
+      misses = running?.pid === pid ? 0 : misses + 1;
+    }
+    this.#watch = undefined;
+    this.#restartOrFail();
+  }
+
   /** The owned backend ended without being asked to: restart it a bounded number of times. */
   #ended(child: BackendProcess): void {
     if (this.#child !== child || this.#stopping) return;
     this.#child = undefined;
+    this.#restartOrFail();
+  }
+
+  /** A backend in use ended: restart a bounded number of times, then fail so "Try again" shows. */
+  #restartOrFail(): void {
     if (this.#restartsLeft <= 0) {
       this.#set({ kind: "failed", reason: "The Code60 backend stopped unexpectedly." });
       return;
@@ -158,6 +199,7 @@ export class BackendSupervisor {
       await this.#starting?.catch(() => {});
       const child = this.#child;
       this.#child = undefined;
+      this.#watch = undefined;
       this.#set({ kind: "stopping" });
       try {
         if (child && !child.hasExited()) {
