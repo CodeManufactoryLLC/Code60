@@ -312,6 +312,31 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
     await expect(page.locator("#panel-system-manager")).toBeVisible();
     await expect(settings).toBeVisible();
     await expect(entry("Services")).toHaveAttribute("aria-current", "page");
+
+    // Settings with no section, opened from Commands, takes the preview tab and points at the
+    // Settings list, which the sidebar shows beside it. Its tab closes like any other.
+    await page.locator("#activity-chats").click();
+    await expect(chats.landmark).toBeVisible();
+    const before = await tabs.count();
+    await page.getByRole("button", { name: "Commands", exact: true }).click();
+    const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
+    await palette.getByRole("combobox").fill("Settings");
+    await palette
+      .getByRole("option", { name: /^Settings(\s|$)/ })
+      .first()
+      .click();
+    const settingsTab = strip.getByRole("tab", { name: "Settings", exact: true });
+    await expect(settingsTab).toHaveAttribute("aria-selected", "true");
+    await expect(preview.getByRole("tab", { name: "Settings", exact: true })).toHaveCount(1);
+    await expect(tabs).toHaveCount(before);
+    await expect(page.locator("#panel-settings .settings-list-note")).toHaveText(
+      "Choose a setting from the Settings list.",
+    );
+    await expect(settings).toBeVisible();
+    await expect(chats.landmark).toBeHidden();
+    await strip.getByRole("button", { name: "Close Settings", exact: true }).click();
+    await expect(settingsTab).toHaveCount(0);
+    await expect(tabs).toHaveCount(before - 1);
   } finally {
     await fixture.close();
   }
