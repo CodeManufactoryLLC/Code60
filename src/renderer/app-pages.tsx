@@ -9,7 +9,7 @@ import { autoApprovalSaver, githubAutoApprovalSaver } from "./auto-approve-setti
 import { Surface as Card } from "./carbon/surfaces.js";
 import { chatDraftKey, prefillChatDraft } from "./chat-draft.js";
 import { ChatWorkspace } from "./chat-workspace.js";
-import { builtinRelayId, conversationId } from "./chats.js";
+import { builtinRelayId, conversationId, projectChat } from "./chats.js";
 import { CommandsPage } from "./commands-page.js";
 import { ContainerPreviewPage } from "./container-preview.js";
 import { ContentHeaderSlot } from "./content-page-header.js";
@@ -165,7 +165,10 @@ export function AppPages(props: AppPagesProps) {
     if (
       !searchTarget ||
       !searchResultReady(searchTarget, snapshot, directory, searchShown, {
-        showProject: intendingShow(showProject, how, intendTab),
+        showProject: intendingShow(showProject, how, intendTab, (projectId, runId) => {
+          const chat = projectChat(snapshot?.chats ?? [], projectId, runId);
+          return chat && conversationId(chat);
+        }),
         setError,
         setTarget: setSearchTarget,
       })
@@ -190,11 +193,10 @@ export function AppPages(props: AppPagesProps) {
         void navigation.open({ kind: "conversation", id });
       } else {
         setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
-        intendingShow(
-          showProject,
-          how,
-          intendTab,
-        )(searchTarget.projectId).catch((cause: unknown) => setError(errorMessage(cause)));
+        // The project has no chat of its own, so the chat on show stays: the choice lapses.
+        showProject(searchTarget.projectId).catch((cause: unknown) =>
+          setError(errorMessage(cause)),
+        );
       }
     } else if (source.runId) {
       const shown = props.workerId ?? conversationId(snapshot.chat);

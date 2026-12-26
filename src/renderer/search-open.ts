@@ -78,18 +78,22 @@ export function runChat(runId: string, shown: string | undefined, shownRun: stri
 
 /**
  * The ports' `showProject`, saying first which tab the result asked for, so the project's chat
- * it shows takes that tab.
+ * it shows takes that tab. The choice names that chat (`chatFor`, as `showProject` picks it):
+ * a choice lapses with the open it was made for, so when the project shows no chat of its own
+ * (the chat on show stays as it was) the choice is dropped rather than left for the next chat.
  */
 export function intendingShow(
   showProject: SearchOpenPorts["showProject"],
   how: TabIntent | undefined,
   intend: Intend,
+  chatFor: (projectId: string, runId?: string) => string | undefined,
 ): SearchOpenPorts["showProject"] {
   return (...args) => {
-    intendNext(how, intend);
+    const id = how && chatFor(args[0], args[1]);
+    if (how && id) intend(how, id);
     // A project that cannot be shown shows no chat: its choice lapses rather than wait for one.
     return showProject(...args).catch((cause: unknown) => {
-      if (how) intend(undefined, "");
+      if (how && id) intend(undefined, "");
       throw cause;
     });
   };
@@ -98,7 +102,8 @@ export function intendingShow(
 /**
  * A file opens in its project's chat, which is on show: either it already was, so the chat on
  * show (`shown`) takes the tab asked for, or it was shown for the file (`asked`), and that show
- * took it already. A double-click that came after the chat showed still keeps its tab.
+ * took it already. A double-click that came after the chat showed still keeps its tab. With no
+ * chat on show there is no tab to take, so the choice lapses.
  */
 export function intendFile(
   how: TabIntent | undefined,
@@ -106,5 +111,5 @@ export function intendFile(
   shown: string | undefined,
   intend: Intend,
 ) {
-  if (how && (how === "keep" || !asked)) intend(how, shown ?? "");
+  if (how && shown !== undefined && (how === "keep" || !asked)) intend(how, shown);
 }
