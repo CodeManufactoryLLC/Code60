@@ -429,6 +429,8 @@ interface SidebarInputs {
   tabs: PageTabs;
   /** The Settings section on show, while Settings shows. */
   settingsSection?: SettingsSectionId | null | undefined;
+  /** Rises with each page request, so a link to the page already on show is noticed. */
+  pageRequests?: number | undefined;
   snapshot: DesktopSnapshot | undefined;
   runs: readonly DesktopRun[];
   events: ChatHistoryPanelProps["eventsByRun"];
@@ -529,7 +531,9 @@ export function useAppSidebar(inputs: SidebarInputs) {
   // A Settings page shown from anywhere (a link in Commands, an alert, Search, a status mark or a
   // retired page id) shows the Settings list beside it. Settings with no page of its own shows
   // only that list, so it also shows a hidden sidebar. A choice in the tab strip is not a link:
-  // it shows its tab and leaves the sidebar on the view it shows (`keepViewFor`).
+  // it shows its tab and leaves the sidebar on the view it shows (`keepViewFor`). Each page
+  // request runs this again, so a link to the Settings page already on show still shows the list,
+  // and a hold from the tab strip lasts only for the request it was made for.
   const section = inputs.settingsSection ?? null;
   const closed = splash || tabs.empty;
   const settingsShown = closed ? undefined : settingsEntryOf(tabs.active, section);
@@ -542,7 +546,7 @@ export function useAppSidebar(inputs: SidebarInputs) {
     if (settingsOpened === undefined || held === settingsOpened) return;
     setView("settings");
     if (settingsOpened === "settings" && latestHidden.current) setHidden(false);
-  }, [settingsOpened]);
+  }, [settingsOpened, inputs.pageRequests]);
   const settings = useMemo(
     () => ({ shown: settingsShown, onOpen: openers.openSetting }),
     [settingsShown, openers],

@@ -333,7 +333,10 @@ export function App({
   // The Sessions page selects runs of any project.
   const run = navigationRuns.find((item) => item.record.id === selected);
   const navigationSelectedId = workerId ?? (snapshot && conversationId(snapshot.chat));
+  // Counts page requests, so the Primary Sidebar can follow a link to the page already on show.
+  const [pageRequests, setPageRequests] = useState(0);
   const selectPage = (id: import("./navigation.js").PageId) => {
+    setPageRequests((count) => count + 1);
     setMenu(undefined);
     setPollMenu(undefined);
     setWorktreeMenu(undefined);
@@ -471,6 +474,7 @@ export function App({
     splash,
     tabs,
     settingsSection,
+    pageRequests,
     snapshot,
     database,
     busy,

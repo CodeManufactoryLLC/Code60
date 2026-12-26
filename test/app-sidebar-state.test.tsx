@@ -260,6 +260,26 @@ describe("the app's left sidebar", () => {
     expect(render(settings("text")).view).toBe("settings");
   });
 
+  it("lets a tab-strip choice of the Settings tab already on show hold the view only once", () => {
+    const appearance = (pageRequests: number) =>
+      inputs({
+        tabs: { ...initialTabs, active: "settings" },
+        settingsSection: "appearance",
+        pageRequests,
+      });
+    render(appearance(0));
+    expect(render(appearance(0)).view).toBe("settings");
+    render(appearance(0)).selectView("chats");
+    expect(render(appearance(0)).view).toBe("chats");
+    // The tab strip chooses the Appearance tab, which already shows: the sidebar stays.
+    render(appearance(0)).keepViewFor("settings", "appearance");
+    render(appearance(1));
+    expect(render(appearance(1)).view).toBe("chats");
+    // A link then opens the same Settings entry: the hold is spent, so the list shows.
+    render(appearance(2));
+    expect(render(appearance(2)).view).toBe("settings");
+  });
+
   it("shows a newly opened chat's history over the Settings view, but not the same chat again", () => {
     const sidebar = render(inputs());
     const show = (key: string, section: "chats" | "campaigns") =>
