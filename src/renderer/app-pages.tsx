@@ -9,7 +9,7 @@ import { autoApprovalSaver, githubAutoApprovalSaver } from "./auto-approve-setti
 import { Surface as Card } from "./carbon/surfaces.js";
 import { chatDraftKey, prefillChatDraft } from "./chat-draft.js";
 import { ChatWorkspace } from "./chat-workspace.js";
-import { builtinRelayId, conversationId, projectChat } from "./chats.js";
+import { builtinRelayId, conversationId } from "./chats.js";
 import { CommandsPage } from "./commands-page.js";
 import { ContainerPreviewPage } from "./container-preview.js";
 import { ContentHeaderSlot } from "./content-page-header.js";
@@ -58,6 +58,7 @@ import {
   intendNext,
   runChat,
   searchResultReady,
+  shownProjectChat,
 } from "./search-open.js";
 import { historyView, sessionsView } from "./session-presentation.js";
 import { SessionsTable } from "./sessions.js";
@@ -165,10 +166,12 @@ export function AppPages(props: AppPagesProps) {
     if (
       !searchTarget ||
       !searchResultReady(searchTarget, snapshot, directory, searchShown, {
-        showProject: intendingShow(showProject, how, intendTab, (projectId, runId) => {
-          const chat = projectChat(snapshot?.chats ?? [], projectId, runId);
-          return chat && conversationId(chat);
-        }),
+        showProject: intendingShow(
+          showProject,
+          how,
+          intendTab,
+          shownProjectChat(snapshot?.chats ?? []),
+        ),
         setError,
         setTarget: setSearchTarget,
       })

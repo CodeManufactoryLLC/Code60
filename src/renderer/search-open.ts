@@ -1,5 +1,6 @@
 import type { OrchestrationChat, ProjectSearchOpened } from "../bridge/index.js";
 import type { TabIntent } from "./chat-tabs.js";
+import { conversationId, projectChat } from "./chats.js";
 import { errorMessage } from "./error-message.js";
 
 /** The parts of the window's view that decide whether a search result can open yet. */
@@ -98,6 +99,14 @@ export function intendingShow(
     });
   };
 }
+
+/** `intendingShow`'s `chatFor` over the window's chats: the chat `showProject` shows, if any. */
+export const shownProjectChat =
+  (chats: readonly OrchestrationChat[]) =>
+  (projectId: string, runId?: string): string | undefined => {
+    const chat = projectChat(chats, projectId, runId);
+    return chat && conversationId(chat);
+  };
 
 /**
  * A file opens in its project's chat, which is on show: either it already was, so the chat on

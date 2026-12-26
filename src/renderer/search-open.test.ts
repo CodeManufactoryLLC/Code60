@@ -7,6 +7,7 @@ import {
   runChat,
   type SearchOpenView,
   searchResultReady,
+  shownProjectChat,
 } from "./search-open.js";
 
 const result = (
@@ -168,4 +169,22 @@ it("names the chat a shown project opens, so its choice never goes to another ch
   await intendingShow(show, "keep", intend, chatFor)("alpha", "run-1");
   expect(chatFor).toHaveBeenCalledWith("alpha", "run-1");
   expect(intend).toHaveBeenCalledWith("keep", "alpha-chat");
+});
+
+it("names the chat showing a project shows: the run's own chat, else none", () => {
+  const chat = (run: string, extra: object = {}) =>
+    ({
+      kind: "project",
+      projectId: "alpha",
+      archived: false,
+      run: { id: run, pending: [] },
+      ...extra,
+    }) as never;
+  const chats = [chat("run-1"), chat("run-2", { workers: ["worker-1"] })];
+  // A chat's history id is its run's.
+  expect(shownProjectChat(chats)("alpha", "run-1")).toBe("run-1");
+  expect(shownProjectChat(chats)("alpha", "worker-1")).toBe("run-2");
+  // A project with no chat the window can show shows none, so a choice for it lapses.
+  expect(shownProjectChat(chats)("beta")).toBeUndefined();
+  expect(shownProjectChat([chat("run-3", { archived: true })])("alpha")).toBeUndefined();
 });
