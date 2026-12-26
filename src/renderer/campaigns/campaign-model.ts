@@ -314,6 +314,27 @@ export function provisionalTitle(request: string): string {
   return `${cut.slice(0, cut.lastIndexOf(" ") > 20 ? cut.lastIndexOf(" ") : 60)}…`;
 }
 
+/**
+ * The campaign whose workspace the shown conversation browses in its Workspace tab: the one it
+ * is the Work Owner or an assistant of. Workers, project chats and Relay browse none.
+ */
+export function workspaceCampaign(
+  views: readonly Pick<CampaignView, "summary" | "assistants">[],
+  chat: Pick<OrchestrationChat, "kind" | "campaign" | "customAgentId"> | undefined,
+  workerId: string | undefined,
+): CampaignSummary | undefined {
+  if (!chat || workerId) return undefined;
+  if (chat.kind === "relay") {
+    const { customAgentId } = chat;
+    return customAgentId
+      ? views.find(({ assistants }) => assistants.some(({ agent }) => agent.id === customAgentId))
+          ?.summary
+      : undefined;
+  }
+  const id = chat.campaign?.id;
+  return id ? views.find(({ summary }) => summary.id === id)?.summary : undefined;
+}
+
 export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 /** Tasks have their own tab, so their files are not listed twice. */
 export const workspaceEntries = (path: string, entries: readonly CampaignFileEntry[]) =>

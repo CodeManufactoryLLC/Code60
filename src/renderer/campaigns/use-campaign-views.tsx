@@ -32,11 +32,13 @@ import {
   provisionalTitle,
   rowKey,
   updateCampaignTabs,
+  workspaceCampaign,
 } from "./campaign-model.js";
 import { PullView, TaskView, WorkspaceFileView } from "./campaign-panel.js";
 import { CampaignQuestions } from "./campaign-questions.js";
 import { campaignsApi, useCampaigns, usePullRefresh, useVisits } from "./campaigns-api.js";
 import { CreateCampaignDialog } from "./create-campaign.js";
+import type { WorkspaceSource } from "./workspace-browser.js";
 
 interface Context {
   api: ApplicationClient;
@@ -112,6 +114,8 @@ export interface CampaignParts {
   /** What is open as tabs from the shown chat's campaign; absent under Home. */
   documents: CampaignDocuments | undefined;
   dialog: ReactNode;
+  /** The shown Work Owner's or assistant's campaign workspace, for its Workspace tab. */
+  workspace: WorkspaceSource | undefined;
 }
 
 /** Tasks, Workspace files and pull requests in the strip, after the session's own documents. */
@@ -380,6 +384,33 @@ export function useCampaignViews({
       />
     );
   };
+  const workspaceOf = homeView
+    ? undefined
+    : workspaceCampaign(views ?? [], snapshot?.chat, workerId);
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
+  const openWith = snapshot?.openWith === true;
+  const workspaceId = workspaceOf?.id;
+  const workspaceProject = workspaceOf?.projectId;
+  const workspaceTitle = workspaceOf?.title;
+  // The tree's menu keeps one opener while the campaign stays; a refresh does not replace it.
+  const workspaceBase = useMemo(() => {
+    if (!workspaceId || !workspaceProject || epoch === undefined) return undefined;
+    const campaign = { projectId: workspaceProject, databaseEpoch: epoch, id: workspaceId };
+    return {
+      key: `${epoch}:${workspaceId}`,
+      list: (path: string) => api.files({ ...campaign, path }),
+      read: (path: string) => api.readFile({ ...campaign, path }),
+      opener: campaignTreeOpener(api, campaign, openWith, (text) =>
+        notifyRef.current(text, "error"),
+      ),
+    };
+  }, [api, epoch, workspaceId, workspaceProject, openWith]);
+  const workspace = useMemo(
+    (): WorkspaceSource | undefined =>
+      workspaceBase && { ...workspaceBase, title: workspaceTitle ?? "", version },
+    [workspaceBase, workspaceTitle, version],
+  );
   const documents: CampaignDocuments | undefined = chatSummary && {
     tabs: documentTabs,
     active: activeTab?.id ?? null,
@@ -578,6 +609,7 @@ export function useCampaignViews({
       />
     ) : null,
     documents,
+    workspace,
     dialog: creating ? (
       <CreateCampaignDialog
         projects={projects}

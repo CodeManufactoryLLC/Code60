@@ -12,6 +12,7 @@ import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { usePublishSidebarHistory } from "./app-sidebar.js";
 import { useCampaignViews } from "./campaigns/use-campaign-views.js";
+import { useWorkspaceFiles } from "./campaigns/workspace-browser.js";
 import { Surface as Card } from "./carbon/surfaces.js";
 import { ChangedFilesStores, conversationReviews } from "./changed-files.js";
 import { openChanges } from "./changes-tag.js";
@@ -40,6 +41,7 @@ import {
   emptyFileTabs,
   type FileTabAction,
   type FileTabs,
+  sidecarChoicesFor,
   updateFileTabs,
 } from "./file-tabs.js";
 import { GitReadinessNotice, GitSetupDialog } from "./git-setup.js";
@@ -416,6 +418,18 @@ export function ChatWorkspace({
     onSidecarAvailableChange?.(sidecarAvailable);
   }, [onSidecarAvailableChange, sidecarAvailable]);
   const sidecarShown = sidecarAvailable && sidecarOpen;
+  // A campaign's Work Owner and assistants also browse its workspace, beside the project.
+  const workspaceSource = filesAvailable ? campaigns.workspace : undefined;
+  const workspaceTab = activeSidecarTab(currentFileTabs);
+  const workspaceBrowser = useWorkspaceFiles(
+    workspaceSource,
+    sidecarShown &&
+      !splash &&
+      conversationActive &&
+      (workspaceTab?.kind === "workspace" || workspaceTab?.kind === "workspace-file"),
+    workspaceTab?.kind === "workspace-file" ? workspaceTab.path : null,
+    filePanel.identity,
+  );
   const splitRef = useRef<HTMLDivElement>(null);
   const sidecarRatio = useSidecarSash(splitRef, sidecarShown);
   const tabDocuments = extra?.tabs ?? noDocuments;
@@ -701,6 +715,7 @@ export function ChatWorkspace({
           {host && (
             <ChatSidecarStrip
               tabs={host.files}
+              choices={sidecarChoicesFor(!!workspaceSource)}
               onAction={host.act}
               onChooseNew={(choice) => host.act(sidecarChoiceAction(choice, host.terminal))}
             />
@@ -757,6 +772,12 @@ export function ChatWorkspace({
                 onAction={fileAction}
                 browser={fileBrowser}
                 opener={fileOpener}
+                workspace={
+                  workspaceSource && {
+                    browser: workspaceBrowser,
+                    opener: workspaceSource.opener,
+                  }
+                }
                 open={sidecarShown && filesAvailable}
                 active={!splash && conversationActive && projectFiles}
                 onOpenProject={openProjectSelector}

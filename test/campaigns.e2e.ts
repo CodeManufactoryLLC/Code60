@@ -5,12 +5,14 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, type Locator, test } from "@playwright/test";
 import {
   createDatabase,
+  filesRow,
   newProjectSession,
   onboard,
   openCampaigns,
   openChat,
   openProject,
   openSettingsPage,
+  showExplorer,
 } from "./fixtures/browser-actions.js";
 import { browserApp } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
@@ -621,6 +623,124 @@ test("browser: an assistant in a campaign checks by itself and its finding becom
     await openTab(section, "Chats");
     await row(/^Bug Tracker/).click();
     await expect(page.getByText("The Work Owner has it.")).toBeVisible();
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: a campaign's Work Owner and assistant browse the project and the campaign's workspace", async ({
+  browser,
+}, info) => {
+  const fixture = await browserApp(browser, ["--session-info", "--campaign", "--restore"]);
+  try {
+    const repo = join(fixture.directory, "shop");
+    await mkdir(join(repo, "src"), { recursive: true });
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    commitFixture(repo);
+    await writeFile(join(repo, "README.md"), "# Shop\n");
+    await writeFile(join(repo, "src", "orders.ts"), "export const orders = [];\n");
+    const { page } = await fixture.open();
+    const shot = async (name: string) => {
+      const path = info.outputPath(`${name}.png`);
+      await page.screenshot({ path });
+      await info.attach(name, { path, contentType: "image/png" });
+    };
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "shop");
+    const section = await openCampaigns(page);
+    const row = (name: string | RegExp) => section.getByRole("button", { name });
+    await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Create Campaign" });
+    await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(row(/^Orders export/)).toBeVisible();
+    // A file the person keeps out of sight, beside the campaign's own.
+    const workspace = execFileSync(
+      "find",
+      [fixture.directory, "-path", "*Campaigns*", "-type", "f", "-name", "campaign.md"],
+      { encoding: "utf8" },
+    )
+      .trim()
+      .replace(/\/campaign\.md$/, "");
+    await writeFile(join(workspace, ".draft.md"), "Not yet\n");
+
+    const sidecar = page.locator("#chat-sidecar");
+    const explorer = page.getByRole("region", { name: "File Explorer", exact: true });
+    const workspaceTree = sidecar.locator('section.files-page[aria-label="Workspace"]:visible');
+    const projectFiles = async () => {
+      await showExplorer(page);
+      const tree = explorer.getByRole("tree", { name: "Project files" });
+      await expect(tree.getByRole("treeitem", { name: "README.md", exact: true })).toBeVisible();
+      await expect(tree.getByRole("treeitem", { name: "src", exact: true })).toBeVisible();
+      // The project, never a private orchestration folder.
+      await expect(explorer.getByText("Project: shop", { exact: true })).toBeVisible();
+      await expect(tree.getByRole("treeitem", { name: "_blobs" })).toHaveCount(0);
+      await expect(tree.getByRole("treeitem", { name: "runs" })).toHaveCount(0);
+    };
+    const showWorkspace = async () => {
+      await sidecar.getByRole("button", { name: "Open sidecar tab", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Workspace", exact: true }).click();
+      await expect(
+        filesRow(page).getByRole("tab", { name: "Workspace", exact: true }),
+      ).toHaveAttribute("aria-selected", "true");
+      const tree = workspaceTree.getByRole("tree", { name: "Workspace files" });
+      await expect(tree.getByRole("treeitem", { name: "campaign.md", exact: true })).toBeVisible();
+      await expect(tree.getByRole("treeitem", { name: "inbox", exact: true })).toBeVisible();
+      // Tasks have their own tab; hidden files wait for Show hidden files.
+      await expect(tree.getByRole("treeitem", { name: "tasks", exact: true })).toHaveCount(0);
+      await expect(tree.getByRole("treeitem", { name: ".draft.md", exact: true })).toHaveCount(0);
+      return tree;
+    };
+
+    // The Work Owner browses the project, and its campaign's workspace beside it.
+    await projectFiles();
+    await shot("owner-file-explorer");
+    let tree = await showWorkspace();
+    await expect(workspaceTree.getByText(/^Workspace: /)).toBeVisible();
+    await shot("owner-workspace");
+    await workspaceTree.getByRole("button", { name: "Workspace settings", exact: true }).click();
+    const settings = page.getByRole("dialog", { name: "Workspace settings" });
+    await settings.getByText("Show hidden files", { exact: true }).click();
+    await settings.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(tree.getByRole("treeitem", { name: ".draft.md", exact: true })).toBeVisible();
+    // Its row offers Open; Enter opens the file as a tab with its preview, as in the Explorer.
+    const item = tree.getByRole("treeitem", { name: "campaign.md", exact: true });
+    const menu = page.locator(".tree-open-menu");
+    await item.locator(".cds--tree-node__label").first().click({ button: "right" });
+    await expect(menu.getByRole("menuitem", { name: "Open", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await item.locator(".cds--tree-node__label").first().click();
+    await page.keyboard.press("Enter");
+    await expect(
+      filesRow(page).getByRole("tab", { name: "campaign.md", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+    const preview = sidecar.getByRole("complementary", { name: "File preview" });
+    await expect(preview.getByText("campaign.md", { exact: true })).toBeVisible();
+    await expect(preview.locator(".monaco-editor")).toBeVisible();
+
+    // An assistant added to the campaign does the same.
+    await openTab(section, "Assistants");
+    await row("New Assistant").click();
+    const editor = page.getByRole("dialog", { name: "Add Assistant" });
+    await editor.getByLabel("Name", { exact: true }).fill("Bug Tracker");
+    await editor.getByLabel("Special instructions").fill("Watch the bug reports.");
+    await editor.getByLabel("Goal", { exact: true }).fill("No bug report waits a day");
+    await editor.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: "Bug Tracker", exact: true, level: 2 }),
+    ).toBeVisible();
+    await projectFiles();
+    await shot("assistant-file-explorer");
+    tree = await showWorkspace();
+    await shot("assistant-workspace");
+    await tree.getByRole("treeitem", { name: "inbox", exact: true }).click();
+    await expect(tree.getByRole("treeitem", { name: "inbox", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   } finally {
     await fixture.close();
   }

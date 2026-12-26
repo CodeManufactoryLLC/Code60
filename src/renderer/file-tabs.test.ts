@@ -6,6 +6,7 @@ import {
   fileTabViews,
   showsSidecarFiles,
   sidecarChoices,
+  sidecarChoicesFor,
   sidecarPanelLabel,
   updateFileTabs,
 } from "./file-tabs.js";
@@ -306,4 +307,57 @@ it("lists each open Sidecar tab with its label, title and icon", () => {
     ["one.txt", "src/one.txt", "document"],
     ["Revision 1", "Revision 1", "file--diff"],
   ]);
+});
+
+describe("Chat Sidecar Workspace tab", () => {
+  it("offers a Workspace tab beside the File Explorer only to a campaign's own chats", () => {
+    expect(sidecarChoicesFor(false)).toBe(sidecarChoices);
+    expect(sidecarChoicesFor(true).map(({ kind, label, icon }) => [kind, label, icon])).toEqual([
+      ["explorer", "File Explorer", "folder"],
+      ["workspace", "Workspace", "workspace"],
+      ["terminal", "Terminal", "terminal"],
+      ["changes", "Changes", "file--diff"],
+      ["recall", "Memory Recall", "book"],
+    ]);
+  });
+
+  it("keeps one Workspace tab and one tab per workspace file, apart from project files", () => {
+    let state = updateFileTabs(emptyFileTabs(), { type: "browse" });
+    state = updateFileTabs(state, { type: "workspace" });
+    expect(state.entries.map((tab) => tab.kind)).toEqual(["explorer", "workspace"]);
+    expect(updateFileTabs(state, { type: "workspace" })).toBe(state);
+    // The workspace is not the project: its tabs need no project file polling.
+    expect(showsSidecarFiles(state)).toBe(false);
+    expect(sidecarPanelLabel(state)).toEqual({ name: "Workspace", emptyLabel: "Workspace" });
+
+    state = updateFileTabs(state, { type: "file", path: "campaign.md" });
+    state = updateFileTabs(state, { type: "workspace-file", path: "campaign.md" });
+    state = updateFileTabs(state, { type: "workspace-file", path: "notes/campaign.md" });
+    expect(state.entries.map((tab) => tab.kind)).toEqual([
+      "explorer",
+      "workspace",
+      "file",
+      "workspace-file",
+      "workspace-file",
+    ]);
+    const again = updateFileTabs(state, { type: "workspace-file", path: "campaign.md" });
+    expect(again.entries).toBe(state.entries);
+    expect(again.active).toBe(4);
+    expect(showsSidecarFiles(again)).toBe(false);
+    expect(sidecarPanelLabel(again)).toEqual({
+      name: "Workspace",
+      emptyLabel: "Workspace",
+      fileTitle: "Workspace: campaign.md",
+    });
+    // Two workspace files of one name show their paths; the project file keeps its name.
+    expect(
+      fileTabViews(state.entries).map(({ label, title, icon }) => [label, title, icon]),
+    ).toEqual([
+      ["Explorer", "File Explorer", "folder"],
+      ["Workspace", "Workspace", "workspace"],
+      ["campaign.md", "campaign.md", "document"],
+      ["campaign.md", "Workspace: campaign.md", "document"],
+      ["notes/campaign.md", "Workspace: notes/campaign.md", "document"],
+    ]);
+  });
 });
