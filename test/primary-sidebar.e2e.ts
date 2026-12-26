@@ -673,10 +673,16 @@ const accordionColumns = (page: Page) =>
       [...card.querySelectorAll(selector)]
         .filter((node) => (node as HTMLElement).offsetParent !== null)
         .map((node) => Math.round(node.getBoundingClientRect().right));
+    // Subagent rows sit one column in, so each level keeps its own icon and label columns.
+    const top = ".campaign-row:not(.campaign-agent[data-nested] .campaign-row)";
+    const nested = ".campaign-agent[data-nested] .campaign-row";
     return {
       loaders: left(".campaign-row .agent-working-slot"),
-      icons: left(".campaign-row .campaign-row-icon"),
-      labels: left(".campaign-row .campaign-row-name"),
+      icons: left(`${top} .campaign-row-icon`),
+      labels: left(`${top} .campaign-row-name`),
+      arrows: left(`${nested} .campaign-row-arrow`),
+      nestedIcons: left(`${nested} .campaign-row-icon`),
+      nestedLabels: left(`${nested} .campaign-row-name`),
       sections: left(".campaign-section-label"),
       ends: [
         ...right(".campaign-row-detail"),
@@ -860,6 +866,13 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
         expect(new Set(xs).size, `${width} ${name}: ${xs.join(", ")}`).toBe(1);
       expect(columns.sections[0]).toBe(columns.labels[0]);
       expect(columns.loaders.length).toBeGreaterThanOrEqual(8);
+      // Both open agents list a subagent: the arrow stands in its parent's icon column, and the
+      // subagent's icon where its parent's name starts.
+      expect(columns.arrows).toHaveLength(2);
+      expect(columns.nestedIcons).toHaveLength(2);
+      expect(columns.arrows[0]).toBe(columns.icons[0]);
+      expect(columns.nestedIcons[0]).toBe(columns.labels[0]);
+      expect(columns.nestedLabels[0]).toBeGreaterThan(columns.labels[0] ?? 0);
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme });
         await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);

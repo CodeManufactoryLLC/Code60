@@ -353,19 +353,18 @@ $pulse: 1.6s;
     list-style: none;
   }
 
-  // A subagent sits under the agent that started it, in the same columns, with a guide beside it.
-  .campaign-agent[data-nested] > .campaign-line {
-    position: relative;
-
-    &::before {
-      content: '';
-      position: absolute;
-      inset-block: 0;
-      inset-inline-start: calc(#{$row-inset} / 2);
-      inline-size: 1px;
-      background: var(--cds-border-subtle-01);
-      pointer-events: none;
-    }
+  // A subagent sits under the agent that started it, one column in: its loader stays in the shared
+  // loader column, Chat History's arrow takes its parent's icon column, and its icon and name
+  // start where its parent's name does.
+  .campaign-row-arrow {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    inline-size: $icon;
+    block-size: $icon;
+    color: var(--cds-text-secondary);
+    line-height: 1;
   }
 
   // A pull request or a task: its row over a bar that starts where the labels start.

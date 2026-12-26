@@ -9,6 +9,7 @@ import type {
   OrchestrationChat,
 } from "../../bridge/index.js";
 import { generateAssistantHandle } from "../../bridge/index.js";
+import { SUBAGENT_ARROW } from "../chat-history-model.js";
 import { workOwnerIconUrl } from "../handle-icon.js";
 import { CampaignCard } from "./campaign-card.js";
 import { CampaignHome } from "./campaign-home.js";
@@ -185,6 +186,14 @@ describe("the campaign list", () => {
     expect(row("Docs writer")).toContain('data-tooltip="calm-fox"');
     expect(row("Docs writer")).toMatch(/class="campaign-row-icon" aria-hidden="true"><img/);
     expect(html).not.toContain(">humble-dragonfly<");
+    // A subagent's row has Chat History's arrow between its loader and its icon; its parent's
+    // has none.
+    expect(SUBAGENT_ARROW).toBe("↳");
+    for (const name of ["Test runner", "Docs writer"])
+      expect(row(name)).toMatch(
+        /<span class="agent-working-slot"[^>]*><\/span><span class="campaign-row-arrow" aria-hidden="true">↳<\/span><span class="campaign-row-icon"/,
+      );
+    expect(row("Campaign Manager")).not.toContain("campaign-row-arrow");
     // Unshown, the one whose work is over drops off.
     expect(names(cardTab(view, "agents", { subagents: true }))).toEqual([
       "Campaign Manager",

@@ -8,6 +8,7 @@ import {
   activityTooltip,
   agentActivity,
 } from "../agent-activity.js";
+import { SUBAGENT_ARROW } from "../chat-history-model.js";
 import { ErrorNotice } from "../error-notice.js";
 import { handleIconUrl } from "../handle-icon.js";
 import {
@@ -47,6 +48,13 @@ const Loader = ({ activity }: { activity: AgentActivity }) => (
 const Icon = ({ children }: { children?: ReactNode }) => (
   <span className="campaign-row-icon" aria-hidden="true">
     {children}
+  </span>
+);
+
+/** Before a subagent's icon: the arrow Chat History shows before a subagent's name. */
+const Arrow = () => (
+  <span className="campaign-row-arrow" aria-hidden="true">
+    {SUBAGENT_ARROW}
   </span>
 );
 
@@ -136,6 +144,7 @@ function AgentLine({
           onClick={onOpen}
         >
           <Loader activity={activity} />
+          {nested && <Arrow />}
           <Icon>{agentIcon(row)}</Icon>
           <Name label={row.label} unread={row.unread} />
           {detail && <span className="campaign-row-detail">{detail}</span>}
