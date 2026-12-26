@@ -56,11 +56,24 @@ export function searchResultReady<View extends SearchOpenView>(
   return false;
 }
 
-type Intend = (how: TabIntent, id: string) => void;
+/** `useMainTabs`'s `intend`: no `how` drops a choice that is waiting. */
+type Intend = (how: TabIntent | undefined, id: string) => void;
 
-/** Says which tab the next chat shown takes, when the result asked for one (`useMainTabs`). */
-export function intendNext(how: TabIntent | undefined, intend: Intend) {
-  if (how) intend(how, "");
+/**
+ * Says which tab a result's chat takes, when the result asked for one (`useMainTabs`): `id` names
+ * that chat when it is known, and "" lets whichever chat shows next take it.
+ */
+export function intendNext(how: TabIntent | undefined, intend: Intend, id = "") {
+  if (how) intend(how, id);
+}
+
+/**
+ * The chat a run's result opens, when that chat is the one on show (`shown` by its history id,
+ * with `shownRun` its run): it is named, so it is kept at once and the choice never waits for
+ * another chat. Otherwise "", as the run's chat is not known until it shows.
+ */
+export function runChat(runId: string, shown: string | undefined, shownRun: string | undefined) {
+  return shown !== undefined && (runId === shown || runId === shownRun) ? shown : "";
 }
 
 /**
@@ -74,7 +87,11 @@ export function intendingShow(
 ): SearchOpenPorts["showProject"] {
   return (...args) => {
     intendNext(how, intend);
-    return showProject(...args);
+    // A project that cannot be shown shows no chat: its choice lapses rather than wait for one.
+    return showProject(...args).catch((cause: unknown) => {
+      if (how) intend(undefined, "");
+      throw cause;
+    });
   };
 }
 

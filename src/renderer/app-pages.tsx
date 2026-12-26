@@ -52,7 +52,13 @@ import { projectPagesKey } from "./project-pages-key.js";
 import { PromptEditorPage } from "./prompt-editor.js";
 import { ProvidersPage } from "./providers-page.js";
 import { SchedulesPage } from "./schedules.js";
-import { intendFile, intendingShow, intendNext, searchResultReady } from "./search-open.js";
+import {
+  intendFile,
+  intendingShow,
+  intendNext,
+  runChat,
+  searchResultReady,
+} from "./search-open.js";
 import { historyView, sessionsView } from "./session-presentation.js";
 import { SessionsTable } from "./sessions.js";
 import { SettingsHomePage } from "./settings-home-page.js";
@@ -180,16 +186,20 @@ export function AppPages(props: AppPagesProps) {
         (chat) => chat.projectId === searchTarget.projectId && !chat.archived,
       );
       const id = projectChat && conversationId(projectChat);
-      intendNext(how, intendTab);
-      if (id) void navigation.open({ kind: "conversation", id });
-      else {
+      if (id) {
+        intendNext(how, intendTab, id);
+        void navigation.open({ kind: "conversation", id });
+      } else {
         setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
-        showProject(searchTarget.projectId).catch((cause: unknown) =>
-          setError(errorMessage(cause)),
-        );
+        intendingShow(
+          showProject,
+          how,
+          intendTab,
+        )(searchTarget.projectId).catch((cause: unknown) => setError(errorMessage(cause)));
       }
     } else if (source.runId) {
-      intendNext(how, intendTab);
+      const shown = props.workerId ?? conversationId(snapshot.chat);
+      intendNext(how, intendTab, runChat(source.runId, shown, snapshot.chat.run?.id));
       setSelected(source.runId);
       openChat(source.runId, false, source.eventIndex);
     }
