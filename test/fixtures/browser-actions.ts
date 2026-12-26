@@ -58,10 +58,10 @@ export async function closeNavigationOverlay(page: Page) {
   await expect(sidebar).toBeHidden();
 }
 
-/** Opens the Settings page on its list of destinations from its header icon. */
+/** Shows the Settings list in the Primary Sidebar from its Activity Bar icon. */
 async function openHub(page: Page) {
   await page.locator("#tab-settings").click();
-  const list = page.locator("#panel-settings");
+  const list = page.locator('#navigation-sidebar nav[aria-label="Settings"]');
   await expect(list.locator(".navigation-list")).toBeVisible();
   return list;
 }
@@ -77,12 +77,12 @@ export async function openSystemPage(page: Page, label: string) {
   await list.getByRole("button", { name: `Open ${label}`, exact: true }).click();
 }
 
-/** Opens the Settings page on its list of destinations from its header icon. */
+/** Shows the Settings list in the Primary Sidebar from its Activity Bar icon. */
 export async function openSettings(page: Page) {
   await openHub(page);
 }
 
-/** Opens a destination the Settings page lists, such as GitHub or Appearance. */
+/** Opens a destination the Settings list holds, such as GitHub or Appearance, as a tab. */
 export async function openSettingsPage(page: Page, label: string) {
   const list = await openHub(page);
   await list.getByRole("button", { name: `Open ${label}`, exact: true }).click();

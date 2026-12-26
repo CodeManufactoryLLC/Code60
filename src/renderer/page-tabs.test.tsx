@@ -51,7 +51,7 @@ function navigation(
   sidebarOpen = true,
   busy = false,
   history = { canGoBack: false, canGoForward: false },
-  historySection: "chats" | "campaigns" | "projects" = "chats",
+  historySection: "chats" | "campaigns" | "projects" | "search" | "settings" = "chats",
 ) {
   void expanded;
   void busy;
@@ -197,14 +197,30 @@ describe("database connection navigation", () => {
     expect(button(navigation("/db"))).not.toContain("aria-current");
     expect(button(navigation(null))).toContain("disabled");
   });
-  it("opens Search from the header, which marks it while its page shows", () => {
+  it("shows Search in the Primary Sidebar from the Activity Bar, which marks it while the view shows", () => {
     const button = (html: string) => html.match(/<button[^>]*id="tab-search"[^>]*>/)?.[0];
-    const shown = navigation("/db", undefined, null, "search");
+    const shown = navigation(
+      "/db",
+      undefined,
+      null,
+      "chat",
+      true,
+      true,
+      false,
+      undefined,
+      "search",
+    );
     expect(shown.indexOf('id="tab-projects"')).toBeLessThan(shown.indexOf('id="tab-search"'));
     expect(button(shown)).toContain('aria-label="Search"');
     expect(button(shown)).toContain('aria-current="page"');
     expect(shown).not.toContain('aria-selected="true"');
     expect(button(navigation("/db"))).not.toContain("aria-current");
+    // Search is a view, not a page entry, so its click leaves the tabs alone (O3).
+    expect(button(shown)).not.toContain("data-page-tab-choice");
+    // Without a database there is no Search view to show.
+    expect(
+      button(navigation(null, undefined, null, "chat", true, true, false, undefined, "search")),
+    ).not.toContain("aria-current");
   });
   it.each([
     ["usage", null],
@@ -519,6 +535,24 @@ describe("database connection navigation", () => {
     expect(html.match(/<button[^>]*id="tab-settings"[^>]*>/)?.[0]).toContain(
       `aria-current="${section === null ? "page" : "true"}"`,
     );
+  });
+  it("marks the Settings icon while the Primary Sidebar shows the Settings view, over any tab, and leaves the tabs to the list", () => {
+    const html = navigation(
+      "/db",
+      undefined,
+      null,
+      "chat",
+      true,
+      true,
+      false,
+      undefined,
+      "settings",
+    );
+    const settings = html.match(/<button[^>]*id="tab-settings"[^>]*>/)?.[0] ?? "";
+    expect(settings).toContain('aria-current="page"');
+    // The icon changes only the sidebar, so a double or modified click asks nothing of the tabs.
+    expect(settings).not.toContain("data-page-tab-choice");
+    expect(html.match(/<button[^>]*id="activity-chats"[^>]*>/)?.[0]).not.toContain("aria-current");
   });
   it.each(["github", "providers", "prompts", "web-server", "token-vision", "advanced"] as const)(
     "marks the Settings icon while %s, a page Settings lists, shows",

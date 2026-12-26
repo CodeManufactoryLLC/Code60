@@ -46,7 +46,12 @@ const render = (active: "chats" | "campaigns") => {
   const tree = PrimarySidebar({
     active,
     views: primarySidebarViews,
-    context: { history: (section) => <span data-section={section} />, projects: () => null },
+    context: {
+      history: (section) => <span data-section={section} />,
+      projects: () => null,
+      search: () => null,
+      settings: () => null,
+    },
   }) as ReactElement<{ children: ReactNode[] }>;
   return (tree.props.children[0] as Kept[]).filter(isValidElement);
 };

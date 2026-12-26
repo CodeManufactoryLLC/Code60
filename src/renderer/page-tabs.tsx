@@ -531,16 +531,18 @@ export function PageTabBar({
             <Icon name="folder" className="activity-bar-icon" />
           </Button>
           <Button
-            // Its page takes its name from this button, as the other pages do from their icons.
             id={sidebarPageElementId("search")}
             size="md"
             kind="ghost"
             className="activity-bar-button"
             data-activity-item="search"
-            data-page-tab-choice=""
-            aria-current={tabs.active === "search" ? "page" : undefined}
+            // Search is a Primary Sidebar view: it changes only the sidebar and opens no tab.
+            aria-current={activeView === "search" ? "page" : undefined}
             disabled={!pageAvailable("search", database)}
-            onClick={() => onSelect("search")}
+            onClick={() => {
+              if (onSidebarViewSelect) onSidebarViewSelect("search");
+              else onSelect("search");
+            }}
             title="Search"
             aria-label="Search"
           >
@@ -566,12 +568,14 @@ export function PageTabBar({
             kind="ghost"
             className="activity-bar-button"
             data-activity-item="settings"
-            data-page-tab-choice=""
-            aria-current={settingsMark}
+            aria-current={activeView === "settings" ? "page" : settingsMark}
             onClick={() => {
-              // It opens the Settings page on its list of destinations.
-              onSettingsSectionSelect(null);
-              onSelect("settings");
+              // It shows the Settings list in the Primary Sidebar, and leaves the shown tab.
+              if (onSidebarViewSelect) onSidebarViewSelect("settings");
+              else {
+                onSettingsSectionSelect(null);
+                onSelect("settings");
+              }
             }}
             title="Settings"
             aria-label="Settings"

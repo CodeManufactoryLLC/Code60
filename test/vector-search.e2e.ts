@@ -42,7 +42,7 @@ test("browser: Settings → Codebase Index lists indexed repos, sizes, expandabl
 
     // Open Codebase Index from Settings without needing a database.
     await openSystem(local.page);
-    const systemPage = local.page.locator("#panel-settings");
+    const systemPage = local.page.locator('#navigation-sidebar nav[aria-label="Settings"]');
     await expect(systemPage.locator(".navigation-destination")).toContainText([
       "Codebase Index",
       "Data Viewer",

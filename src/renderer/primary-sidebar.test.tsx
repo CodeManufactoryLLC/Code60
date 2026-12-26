@@ -64,11 +64,19 @@ describe("the Primary Sidebar's views", () => {
     expect(keepView(one, "second")).toEqual(["first", "second"]);
   });
 
-  it("has Chat History then Campaigns, each a section of the chat history", () => {
-    expect(Object.keys(primarySidebarViews).slice(0, 2)).toEqual(["chats", "campaigns"]);
+  it("has Chat History then Campaigns, each a section of the chat history, then Projects and Search", () => {
+    expect(Object.keys(primarySidebarViews)).toEqual([
+      "chats",
+      "campaigns",
+      "projects",
+      "search",
+      "settings",
+    ]);
     const context: PrimarySidebarViewContext = {
       history: (section) => <span>{section}</span>,
       projects: () => <span>projects</span>,
+      search: () => <span>search</span>,
+      settings: () => <span>settings</span>,
     };
     const shown = (id: keyof typeof primarySidebarViews) =>
       renderToStaticMarkup(<div>{primarySidebarViews[id].render(context)}</div>);
@@ -76,6 +84,10 @@ describe("the Primary Sidebar's views", () => {
     expect(shown("campaigns")).toBe("<div><span>campaigns</span></div>");
     expect(shownSidebarView("campaigns", "/db")).toBe("campaigns");
     expect(shownSidebarView("campaigns", null)).toBe("chats");
+    expect(shown("search")).toBe("<div><span>search</span></div>");
+    // Search reads the database's saved conversations, so it needs one.
+    expect(shownSidebarView("search", "/db")).toBe("search");
+    expect(shownSidebarView("search", null)).toBe("chats");
   });
 
   it("has Projects after Campaigns, the project list, which needs a database", () => {
@@ -84,12 +96,35 @@ describe("the Primary Sidebar's views", () => {
     const context: PrimarySidebarViewContext = {
       history: (section) => <span>{section}</span>,
       projects: () => <span>project list</span>,
+      search: () => null,
+      settings: () => null,
     };
     expect(renderToStaticMarkup(<div>{primarySidebarViews.projects.render(context)}</div>)).toBe(
       "<div><span>project list</span></div>",
     );
     expect(shownSidebarView("projects", "/db")).toBe("projects");
     expect(shownSidebarView("projects", null)).toBe("chats");
+    // Choosing it from the Activity Bar changes only the sidebar.
+    expect(primarySidebarViews.projects.leavesTab).toBe(true);
+  });
+
+  it("has a Settings view last, shown with or without a database, that leaves the shown tab alone", () => {
+    expect(Object.keys(primarySidebarViews).at(-1)).toBe("settings");
+    const settings = primarySidebarViews.settings;
+    expect(settings.needsDatabase).toBeFalsy();
+    // Choosing it from the Activity Bar changes only the sidebar (O3).
+    expect(settings.leavesTab).toBe(true);
+    expect(primarySidebarViews.chats.leavesTab).toBeFalsy();
+    const context: PrimarySidebarViewContext = {
+      history: (section) => <span>{section}</span>,
+      projects: () => null,
+      search: () => null,
+      settings: () => <span>settings list</span>,
+    };
+    expect(renderToStaticMarkup(<div>{settings.render(context)}</div>)).toBe(
+      "<div><span>settings list</span></div>",
+    );
+    expect(shownSidebarView("settings", null)).toBe("settings");
   });
 });
 

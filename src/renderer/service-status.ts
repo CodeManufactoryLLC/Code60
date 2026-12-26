@@ -107,11 +107,6 @@ export function serviceDots(readings: ServiceReadings, now: number): ServiceDot[
 export const unreachableDots = (dots: readonly ServiceDot[]): ServiceDot[] =>
   dots.map((dot) => ({ ...dot, state: "unknown", summary: "Backend unreachable." }));
 
-/** True when two sets of dots, always in the same order, look and read the same. */
-const sameDots = (a: readonly ServiceDot[], b: readonly ServiceDot[]) =>
-  a.length === b.length &&
-  a.every((dot, index) => dot.state === b[index]?.state && dot.summary === b[index]?.summary);
-
 export interface ServiceWatchPorts {
   setInterval(run: () => void, ms: number): unknown;
   clearInterval(timer: unknown): void;
@@ -183,8 +178,8 @@ export function watchServiceDots(
   let shown: ServiceDot[] | undefined;
   const refresh = () => {
     if (document.hidden) return;
-    const next = serviceDots(readings, now());
-    if (shown && sameDots(shown, next)) return;
+    const next = keepSameDots(shown, serviceDots(readings, now()));
+    if (next === shown) return;
     shown = next;
     onChange(next);
   };
@@ -218,4 +213,19 @@ export function useServiceDots(
     () => (!enabled ? [] : reachable ? dots : unreachableDots(dots)),
     [enabled, reachable, dots],
   );
+}
+
+/** `previous` while every dot in `next` reads the same as it; otherwise `next`. */
+export function keepSameDots(previous: ServiceDot[] | undefined, next: ServiceDot[]): ServiceDot[] {
+  if (!previous || previous.length !== next.length) return next;
+  const same = next.every((dot, index) => {
+    const before = previous[index];
+    return (
+      before?.id === dot.id &&
+      before.label === dot.label &&
+      before.state === dot.state &&
+      before.summary === dot.summary
+    );
+  });
+  return same ? previous : next;
 }

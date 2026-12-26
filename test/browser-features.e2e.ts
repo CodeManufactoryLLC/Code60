@@ -569,16 +569,18 @@ test("browser: Carbon application navigation, appearance controls and retained d
     page.setDefaultTimeout(10_000);
     await start(page, fixture.directory);
     await openSystem(page);
+    // The Settings list shows in the Primary Sidebar; the chat stays the one page on show.
     await expect(page.locator(".page-panel:not([hidden])")).toHaveCount(1);
-    await expect(page.locator("#panel-settings .navigation-list-row").first()).toBeVisible();
-    await expect(page.locator("#panel-settings [data-slot='card']")).toHaveCount(0);
-    // There is no navigation column: the chat history is the left sidebar beside every page, and
-    // only the panel button beside Back and Forward hides it and shows it again.
+    await expect(page.locator("#panel-chat")).toBeVisible();
+    const sidebar = page.locator("#navigation-sidebar");
+    const history = sidebar.locator('nav[aria-label="Settings"]');
+    await expect(history.locator(".navigation-list-row").first()).toBeVisible();
+    await expect(history.locator("[data-slot='card']")).toHaveCount(0);
+    // There is no navigation column: the Primary Sidebar sits beside every page, and only the
+    // panel button beside Back and Forward hides it and shows it again.
     await expect(page.getByRole("navigation", { name: "Product navigation" })).toHaveCount(0);
     await expect(page.getByRole("tablist", { name: "Primary", exact: true })).toHaveCount(0);
     await expect(page.locator("#navigation-menu-button")).toHaveCount(0);
-    const sidebar = page.locator("#navigation-sidebar");
-    const history = sidebar.getByRole("complementary", { name: "Chat history", exact: true });
     const dock = page.locator("#navigation-dock-button");
     await expect(history).toBeVisible();
     await expect(dock).toHaveAccessibleName("Hide sidebar");
@@ -586,7 +588,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expect(sidebar).toBeHidden();
     await expect(dock).toHaveAccessibleName("Show sidebar");
     await expect(dock).toHaveAttribute("aria-expanded", "false");
-    await expect(page.locator("#panel-settings")).toBeVisible();
+    await expect(page.locator("#panel-chat")).toBeVisible();
     await dock.click();
     await expect(history).toBeVisible();
     // Choosing a destination leaves the sidebar open.
@@ -595,7 +597,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await page.getByRole("button", { name: "View all", exact: true }).click();
     await expect(page.locator("#panel-inbox")).toBeVisible();
     await expect(history).toBeVisible();
-    await openSettings(page);
+    await openSettingsPage(page, "Appearance");
     await page.screenshot({
       path: test.info().outputPath("carbon-system-light.png"),
       animations: "disabled",
@@ -637,7 +639,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expect(sidebar).toBeHidden();
     await expectPageAlignment(
       "#panel-settings .content-page-title",
-      "#panel-settings .navigation-list",
+      "#panel-settings-appearance .settings-card",
     );
     await page.setViewportSize({ width: 390, height: 900 });
     await dock.click();
@@ -653,23 +655,15 @@ test("browser: Carbon application navigation, appearance controls and retained d
     const settingsIcon = page.locator("#tab-settings");
     await settingsIcon.click();
     await expect(settingsIcon).toHaveAttribute("aria-current", "page");
-    await page
-      .locator("#panel-settings")
-      .getByRole("button", { name: "Open MCP Servers", exact: true })
-      .click();
+    await history.getByRole("button", { name: "Open MCP Servers", exact: true }).click();
     await expect(page.locator("#panel-mcp-servers")).toBeVisible();
-    // A page the Settings page lists marks the Settings icon.
-    await expect(settingsIcon).toHaveAttribute("aria-current", "true");
-    // The retired System page opens Settings, which lists its pages now.
+    await expect(settingsIcon).toHaveAttribute("aria-current", "page");
+    // The Settings list holds what the retired System page listed.
     await openSettings(page);
-    const settingsPage = page.locator("#panel-settings");
+    const settingsPage = history;
     await expect(
-      page.getByRole("heading", { name: "Settings", level: 1, exact: true }),
+      sidebar.getByRole("heading", { name: "Settings", level: 2, exact: true }),
     ).toBeVisible();
-    await expectPageAlignment(
-      "#panel-settings .content-page-title",
-      "#panel-settings .navigation-list",
-    );
     await expect(settingsPage.locator(".navigation-destination")).toHaveText([
       "About",
       "Appearance",
@@ -975,7 +969,7 @@ test("browser: navigation retains two projects and searches their real files", a
         .sort(),
     ).toEqual(repositories.sort());
     await openSearch(page);
-    const search = page.getByRole("main", { name: "Search", exact: true });
+    const search = page.locator("#search-view");
     await search
       .getByRole("searchbox", { name: "Query", exact: true })
       .fill("browser search evidence");
@@ -1017,12 +1011,18 @@ test("browser: resumes a verified destination per database and recovers a remove
     await expect(page.locator("#panel-chat")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
     await expect(page.locator("#panel-home")).toBeHidden();
-    await openSearch(page);
+    // Search is a Primary Sidebar view, not a page, so the Inbox is the page saved here.
+    const openInbox = async () => {
+      await page.getByRole("button", { name: /^Alerts/ }).click();
+      await page.getByRole("button", { name: "View all", exact: true }).click();
+      await expect(page.locator("#panel-inbox")).toBeVisible();
+    };
+    await openInbox();
     await expect
       .poll(() => page.evaluate((key) => localStorage.getItem(key), first))
-      .toBe(JSON.stringify({ page: "search" }));
+      .toBe(JSON.stringify({ page: "inbox" }));
     await page.reload();
-    await expect(page.locator("#panel-search")).toBeVisible();
+    await expect(page.locator("#panel-inbox")).toBeVisible();
     const launches = await readdir(fixture.processLog);
     await page.evaluate(
       (key) =>
@@ -1040,7 +1040,7 @@ test("browser: resumes a verified destination per database and recovers a remove
     await page.reload();
     await expect(page.locator("#panel-chat")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
-    await openSearch(page);
+    await openInbox();
     await page.getByRole("button", { name: "Workspace", exact: true }).click();
     await page.locator(".footer-database-create").click();
     const chooser = page.getByRole("dialog", { name: "Create database", exact: true });
@@ -1059,7 +1059,7 @@ test("browser: resumes a verified destination per database and recovers a remove
       .poll(() => page.evaluate((key) => localStorage.getItem(key), scope("second.sqlite")))
       .toBe(JSON.stringify({ page: "chat", chat: relayId }));
     expect(await page.evaluate((key) => localStorage.getItem(key), first)).toBe(
-      JSON.stringify({ page: "search" }),
+      JSON.stringify({ page: "inbox" }),
     );
     expect(await readdir(fixture.processLog)).toEqual(launches);
   } finally {
@@ -1084,7 +1084,7 @@ test("browser: reads a search result in place under the query and recovers from 
     await openSearch(page);
     await expect(page.getByRole("heading", { name: "No projects in this database" })).toBeVisible();
     await page
-      .getByRole("main", { name: "Search" })
+      .locator("#search-view")
       .getByRole("button", { name: "Select Project", exact: true })
       .click();
     const selector = page.getByRole("dialog", { name: "Projects", exact: true });
@@ -1093,7 +1093,7 @@ test("browser: reads a search result in place under the query and recovers from 
     await expect(selector).toHaveCount(0);
     await openProject(page, fixture.directory, project);
     await openSearch(page);
-    const panel = page.locator("#panel-search");
+    const panel = page.locator("#search-view");
     const query = panel.getByRole("searchbox", { name: "Query", exact: true });
     await query.fill("cedar");
     await query.press("Enter");
@@ -1571,7 +1571,7 @@ test("browser: manage providers on a single page", async ({ browser }) => {
     const { page } = await fixture.open();
     await onboard(page);
     await openSettings(page);
-    const list = page.locator("#panel-settings");
+    const list = page.locator('#navigation-sidebar nav[aria-label="Settings"]');
     for (const name of ["GitHub", "MCP Servers", "Providers"])
       await expect(list.getByRole("button", { name: `Open ${name}`, exact: true })).toBeVisible();
     await list.getByRole("button", { name: "Open Providers", exact: true }).click();
@@ -2712,7 +2712,7 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
       .toBe(0);
     await searchInput.fill("");
     await openSystem(page);
-    await expect(page.locator("#panel-settings")).toBeVisible();
+    await expect(page.locator('#navigation-sidebar nav[aria-label="Settings"]')).toBeVisible();
     await openChat(page);
     await expect(historyRail).toBeVisible();
     const desktopSize = page.viewportSize();

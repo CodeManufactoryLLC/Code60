@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { loadedProjects } from "../src/bridge/index.js";
 import {
   createDatabase,
   newProjectSession,
@@ -16,11 +17,15 @@ import { CAMPAIGN_JOURNEY_BUDGET_MS } from "./support/budgets.js";
 
 test.describe.configure({ timeout: CAMPAIGN_JOURNEY_BUDGET_MS });
 
-/** A committed repository named `name` inside the fixture's folder. */
-async function repository(directory: string, name: string) {
+/** A committed repository named `name` inside the fixture's folder, with `readme` if given. */
+async function repository(directory: string, name: string, readme?: string) {
   const repo = join(directory, name);
   await mkdir(repo);
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+  if (readme !== undefined) {
+    await writeFile(join(repo, "README.md"), readme);
+    execFileSync("git", ["add", "README.md"], { cwd: repo });
+  }
   commitFixture(repo);
 }
 
@@ -226,6 +231,242 @@ test("browser: the Projects view opens each project's page as a tab beside the c
     await expect(projects).toBeVisible();
     await expect(list).toBeVisible();
     await expect(projectsButton).toHaveAttribute("aria-current", "page");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: Search lists its results in the Primary Sidebar and opens each result or citation as a tab", async ({
+  browser,
+}, info) => {
+  const fixture = await browserApp(browser);
+  try {
+    for (const name of ["alpha", "beta"])
+      await repository(fixture.directory, name, `${name} sidebar search evidence\n`);
+    const { page } = await fixture.open();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "alpha");
+    await openProject(page, fixture.directory, "beta");
+    await openChat(page);
+    const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
+    const tabs = strip.getByRole("tab");
+    const previews = strip.locator(".chat-tab[data-preview]");
+    await expect(tabs).not.toHaveCount(0);
+    const before = await tabs.count();
+    const selected = async () =>
+      (await strip.locator('[role="tab"][aria-selected="true"]').getAttribute("id")) ?? "";
+    const shownBefore = await selected();
+
+    // The Search icon changes only the Primary Sidebar (O3): no tab opens, and the field is ready.
+    const searchButton = page
+      .locator("#activity-bar")
+      .getByRole("button", { name: "Search", exact: true });
+    await searchButton.click();
+    const search = page.locator("#navigation-sidebar #search-view");
+    await expect(search).toBeVisible();
+    await expect(searchButton).toHaveAttribute("aria-current", "page");
+    await expect(page.locator('#navigation-sidebar [aria-label="Chat history"]')).toBeHidden();
+    const query = search.getByRole("searchbox", { name: "Query", exact: true });
+    await expect(query).toBeFocused();
+    await expect(page.locator("#panel-search")).toHaveCount(0);
+    await expect(tabs).toHaveCount(before);
+    expect(await selected()).toBe(shownBefore);
+
+    await query.fill("sidebar search evidence");
+    await query.press("Enter");
+    const results = search.getByRole("list", { name: "Search results", exact: true });
+    await expect(results).toContainText("alpha");
+    await expect(results).toContainText("beta");
+    const title = (name: string) =>
+      results
+        .getByRole("listitem")
+        .filter({ hasText: name })
+        .locator(".search-result-title button")
+        .first();
+    // The project whose chat the selected tab shows: a file result opens its project's chat, with
+    // the file chosen in that chat's File Explorer.
+    const shownProject = async () => {
+      const id = await strip
+        .locator('[role="tab"][aria-selected="true"]')
+        .getAttribute("data-chat-tab");
+      const snapshot = await page.evaluate(() => window.code60.snapshot());
+      const chat = snapshot.chats.find(
+        (entry) => entry.conversationId === id || entry.run?.id === id,
+      );
+      const project = loadedProjects(snapshot).find((entry) => entry.id === chat?.projectId);
+      return project?.path.split("/").at(-1);
+    };
+
+    // A plain click opens the result in the one preview tab; the results stay in the sidebar.
+    await title("alpha").click();
+    await expect.poll(shownProject).toBe("alpha");
+    await expect(previews).toHaveCount(1);
+    const opened = await tabs.count();
+    expect(opened).toBeLessThanOrEqual(before + 1);
+    await expect(results).toBeVisible();
+    await expect(query).toHaveValue("sidebar search evidence");
+    await page.screenshot({ path: info.outputPath("search-view-result-tab.png") });
+
+    // A Ctrl or Command click opens a new kept tab beside it, leaving the preview tab alone.
+    await title("beta").click({ modifiers: ["ControlOrMeta"] });
+    await expect.poll(shownProject).toBe("beta");
+    await expect(tabs).toHaveCount(opened + 1);
+    await expect(previews).toHaveCount(1);
+    await expect(results).toBeVisible();
+
+    // A citation in the overview opens its source as a tab too, and the results stay. From the
+    // other project's tab, the citation focuses its own project's tab rather than adding one.
+    const citation = search.locator(".search-overview .search-citation").first();
+    await expect(citation).toBeVisible();
+    const cited = (await citation.getAttribute("aria-label"))?.match(/\((\w+)\)$/)?.[1];
+    expect(["alpha", "beta"]).toContain(cited);
+    if (cited === "beta") {
+      await tabs.first().click();
+      await expect.poll(shownProject).toBe("alpha");
+    }
+    await citation.click();
+    await expect.poll(shownProject).toBe(cited);
+    await expect(tabs).toHaveCount(opened + 1);
+    await expect(results).toBeVisible();
+    await expect(page.locator("#panel-search")).toHaveCount(0);
+
+    // A double-click keeps the tab its result opened.
+    await title("alpha").dblclick();
+    await expect.poll(shownProject).toBe("alpha");
+    await expect(previews).toHaveCount(0);
+    await expect(results).toBeVisible();
+    await page.screenshot({ path: info.outputPath("search-view-results.png") });
+
+    // Back on Chat History and back again, the results are where they were left.
+    await page.locator("#activity-chats").click();
+    await expect(search).toBeHidden();
+    await searchButton.click();
+    await expect(results).toContainText("alpha");
+    await expect(query).toHaveValue("sidebar search evidence");
+
+    // A saved destination on the removed Retrieval Tests page, which opened Search, shows the
+    // Search view and its field instead of a page (I1).
+    await page.evaluate(
+      (key) => localStorage.setItem(key, JSON.stringify({ page: "rag" })),
+      `code60.resume.${JSON.stringify(join(fixture.directory, "projects.sqlite"))}`,
+    );
+    await page.reload();
+    await expect(search).toBeVisible();
+    await expect(query).toBeFocused();
+    await expect(page.locator("#panel-search")).toHaveCount(0);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: Settings in the Activity Bar shows its list in the Primary Sidebar, and each entry opens as a tab beside the chats", async ({
+  browser,
+}, info) => {
+  const fixture = await browserApp(browser);
+  try {
+    await repository(fixture.directory, "alpha");
+    const { page } = await fixture.open();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "alpha");
+    const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
+    const tabs = strip.getByRole("tab");
+    await expect(tabs).toHaveCount(1);
+    const chatTab = tabs.first();
+    // Keep the chat's tab, so a Settings entry takes a preview tab of its own beside it.
+    await chatTab.dblclick();
+    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
+    const chats = view(page, "Chat history");
+    await expect(chats.landmark).toBeVisible();
+
+    // The Settings icon shows the Settings list in the Primary Sidebar; the shown tab stays.
+    const settingsButton = page.locator("#tab-settings");
+    await settingsButton.click();
+    const settings = page.locator('#navigation-sidebar nav[aria-label="Settings"]');
+    await expect(settings).toBeVisible();
+    await expect(chats.landmark).toBeHidden();
+    await expect(settingsButton).toHaveAttribute("aria-current", "page");
+    await expect(tabs).toHaveCount(1);
+    await expect(chatTab).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#panel-chat")).toBeVisible();
+    const entry = (label: string) =>
+      settings.getByRole("button", { name: `Open ${label}`, exact: true });
+    await expect(entry("Appearance")).toBeVisible();
+    await page.screenshot({ path: info.outputPath("settings-view-chat-tab.png") });
+
+    // Appearance opens in a preview tab beside the chat, and its entry is marked.
+    await entry("Appearance").click();
+    await expect(tabs).toHaveCount(2);
+    const appearance = strip.getByRole("tab", { name: "Appearance", exact: true });
+    await expect(appearance).toHaveAttribute("aria-selected", "true");
+    // It is the one preview tab (italic).
+    const preview = strip.locator(".chat-tab[data-preview]");
+    await expect(preview).toHaveCount(1);
+    await expect(preview.getByRole("tab", { name: "Appearance", exact: true })).toHaveCount(1);
+    await expect(page.locator("#panel-settings-appearance")).toBeVisible();
+    await expect(entry("Appearance")).toHaveAttribute("aria-current", "page");
+    // The Settings page has no list of its own: the list lives in the sidebar.
+    await expect(page.locator("#panel-settings .navigation-list")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("settings-view-appearance-preview.png") });
+
+    // A plain click on another entry reuses the preview tab; a double-click keeps it.
+    await entry("Text").click();
+    await expect(tabs).toHaveCount(2);
+    const text = strip.getByRole("tab", { name: "Text", exact: true });
+    await expect(text).toHaveAttribute("aria-selected", "true");
+    await entry("Text").dblclick();
+    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
+    // A modified click opens a new kept tab.
+    await entry("Appearance").click({ modifiers: ["ControlOrMeta"] });
+    await expect(tabs).toHaveCount(3);
+    await expect(appearance).toHaveAttribute("aria-selected", "true");
+    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
+    // A destination with a kept tab focuses that tab.
+    await entry("Text").click();
+    await expect(tabs).toHaveCount(3);
+    await expect(text).toHaveAttribute("aria-selected", "true");
+
+    // Back on the chat, the sidebar stays on Settings.
+    await chatTab.click();
+    await expect(page.locator("#panel-chat")).toBeVisible();
+    await expect(settings).toBeVisible();
+    await expect(settings.locator('[aria-current="page"]')).toHaveCount(0);
+
+    // A link that opens a page Settings lists, here the backend mark, shows the Settings list.
+    await page.locator("#activity-chats").click();
+    await expect(chats.landmark).toBeVisible();
+    await page.locator("#navigation-sidebar .backend-status").click();
+    await expect(page.locator("#panel-system-manager")).toBeVisible();
+    await expect(settings).toBeVisible();
+    await expect(entry("Services")).toHaveAttribute("aria-current", "page");
+
+    // Settings with no section, opened from Commands, takes the preview tab and points at the
+    // Settings list, which the sidebar shows beside it. Its tab closes like any other.
+    await page.locator("#activity-chats").click();
+    await expect(chats.landmark).toBeVisible();
+    const before = await tabs.count();
+    await page.getByRole("button", { name: "Commands", exact: true }).click();
+    const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
+    await palette.getByRole("combobox").fill("Settings");
+    await palette
+      .getByRole("option", { name: /^Settings(\s|$)/ })
+      .first()
+      .click();
+    const settingsTab = strip.getByRole("tab", { name: "Settings", exact: true });
+    await expect(settingsTab).toHaveAttribute("aria-selected", "true");
+    await expect(preview.getByRole("tab", { name: "Settings", exact: true })).toHaveCount(1);
+    await expect(tabs).toHaveCount(before);
+    await expect(page.locator("#panel-settings .settings-list-note")).toHaveText(
+      "Choose a setting from the Settings list.",
+    );
+    await expect(settings).toBeVisible();
+    await expect(chats.landmark).toBeHidden();
+    await strip.getByRole("button", { name: "Close Settings", exact: true }).click();
+    await expect(settingsTab).toHaveCount(0);
+    await expect(tabs).toHaveCount(before - 1);
   } finally {
     await fixture.close();
   }

@@ -9,6 +9,7 @@ import {
 import {
   DOT_REFRESH_MS,
   heartbeatDot,
+  keepSameDots,
   MEMORY_PROBE_EVERY,
   SERVICE_PROBE_MS,
   type ServiceDot,
@@ -347,5 +348,25 @@ describe("watchServiceDots", () => {
     expect(watch.states()?.[2]).toBe("down");
     watch.stop();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("the dots handed on", () => {
+  const dot = (state: ServiceDot["state"], summary = "Running."): ServiceDot => ({
+    id: "memory",
+    label: "Memory",
+    state,
+    summary,
+  });
+  it("stay the same array while every dot reads the same, so the sidebar's marks do not render again", () => {
+    const first = [dot("up")];
+    expect(keepSameDots(first, [dot("up")])).toBe(first);
+    const changed = [dot("down")];
+    expect(keepSameDots(first, changed)).toBe(changed);
+    const reworded = [dot("up", "Running again.")];
+    expect(keepSameDots(first, reworded)).toBe(reworded);
+    const more = [dot("up"), { ...dot("up"), id: "heartbeat" as const }];
+    expect(keepSameDots(first, more)).toBe(more);
+    expect(keepSameDots(undefined, first)).toBe(first);
   });
 });

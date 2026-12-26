@@ -1,6 +1,13 @@
 import { expect, it, vi } from "vitest";
 import type { ProjectSearchOpened } from "../bridge/index.js";
-import { type SearchOpenView, searchResultReady } from "./search-open.js";
+import {
+  intendFile,
+  intendingShow,
+  intendNext,
+  runChat,
+  type SearchOpenView,
+  searchResultReady,
+} from "./search-open.js";
 
 const result = (
   source: Partial<ProjectSearchOpened["source"]>,
@@ -88,4 +95,52 @@ it("drops a result whose project could not be shown and reports why", async () =
   expect(searchResultReady(target, view(), "/beta", { current: null }, port)).toBe(false);
   await vi.waitFor(() => expect(port.setError).toHaveBeenCalledWith("Project gone."));
   expect(dropped(port, target)).toBe(true);
+});
+
+it("says which tab a result's chat takes, just before the chat shows", async () => {
+  const intend = vi.fn();
+  const show = vi.fn(async (_project: string, _run?: string, _current?: () => boolean) => {});
+  await intendingShow(show, undefined, intend)("alpha");
+  expect(intend).not.toHaveBeenCalled();
+  expect(show).toHaveBeenCalledWith("alpha");
+  await intendingShow(show, "new", intend)("alpha", "run", () => true);
+  expect(intend).toHaveBeenCalledWith("new", "");
+  expect(show).toHaveBeenLastCalledWith("alpha", "run", expect.any(Function));
+  intendNext("keep", intend);
+  expect(intend).toHaveBeenLastCalledWith("keep", "");
+  intendNext(undefined, intend);
+  expect(intend).toHaveBeenCalledTimes(2);
+});
+
+it("gives a file's tab to the chat on show, unless showing its project already took it", () => {
+  const intend = vi.fn();
+  intendFile(undefined, false, "chat-1", intend);
+  expect(intend).not.toHaveBeenCalled();
+  // The project's chat was on show already: it takes the tab now.
+  intendFile("new", false, "chat-1", intend);
+  expect(intend).toHaveBeenLastCalledWith("new", "chat-1");
+  // Showing the project for the file took the tab; a later double-click still keeps it.
+  intendFile("new", true, "chat-1", intend);
+  expect(intend).toHaveBeenCalledTimes(1);
+  intendFile("keep", true, undefined, intend);
+  expect(intend).toHaveBeenLastCalledWith("keep", "");
+});
+
+it("drops a result's tab choice when its project cannot be shown, so no later chat takes it", async () => {
+  const intend = vi.fn();
+  const show = vi.fn(async (_project: string) => Promise.reject(new Error("gone")));
+  await expect(intendingShow(show, "new", intend)("alpha")).rejects.toThrow("gone");
+  expect(intend).toHaveBeenNthCalledWith(1, "new", "");
+  // The choice was for that chat only; it lapses with the failed show.
+  expect(intend).toHaveBeenLastCalledWith(undefined, "");
+});
+
+it("gives a run's tab choice to its chat when that chat is already on show", () => {
+  // The chat on show is the run's own (by its history id or its run id): the choice names it,
+  // so it is kept at once and never waits for another chat.
+  expect(runChat("run-1", "run-1", undefined)).toBe("run-1");
+  expect(runChat("run-1", "conv-1", "run-1")).toBe("conv-1");
+  // Another chat is on show: the run's chat is not known yet, so any chat shown next takes it.
+  expect(runChat("run-1", "conv-2", "run-2")).toBe("");
+  expect(runChat("run-1", undefined, undefined)).toBe("");
 });

@@ -45,8 +45,8 @@ test("browser: right sidebar terminal opens in project folder and appears in Ser
 
     // Navigate to Services -> Terminals and verify the active session and associated project.
     await openSystemPage(page, "Services");
-    // A page Settings lists marks the Settings icon.
-    await expect(page.locator("#tab-settings")).toHaveAttribute("aria-current", "true");
+    // A page the Settings list holds opens beside that list, and the Settings icon is marked.
+    await expect(page.locator("#tab-settings")).toHaveAttribute("aria-current", "page");
     const terminalsTab = page.getByRole("tab", { name: "Terminals", exact: true });
     await expect(terminalsTab).toBeVisible({ timeout: 10_000 });
     await terminalsTab.click();

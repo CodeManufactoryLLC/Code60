@@ -9,6 +9,7 @@ import type { ToastMessage, ToastTone } from "./overlays.js";
 import type { useProjectScope } from "./project-scope.js";
 import type { SessionPanel } from "./session-panel.js";
 import type { ShownState } from "./shown-view.js";
+import type { SearchOpening } from "./sidebar-search.js";
 import type { PageTabs, SettingsSectionId } from "./tabs.js";
 import type { Transcripts } from "./transcripts.js";
 import type { useUpdates } from "./updates.js";
@@ -34,6 +35,8 @@ export interface AppPagesProps {
   tabs: PageTabs;
   /** The Main Tab Area's chat and page tabs, which the strip lists over Chats and over pages. */
   mainTabs: MainTabArea;
+  /** The result the sidebar's Search view asked to open, which opens here as a tab. */
+  searchOpening: SearchOpening;
   settingsSection: SettingsSectionId | null;
   navigation: NavigationActions;
   navigationRuns: readonly DesktopRun[];

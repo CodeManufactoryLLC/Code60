@@ -146,7 +146,9 @@ test("Carbon form widths and label spacing across pages and dialogs", async ({ b
     const visited = new Set<string>();
     // Settings lists every destination, including the pages the retired System page listed.
     await openSettings(page);
-    const destinations = panel.locator(".navigation-destination");
+    const destinations = page.locator(
+      '#navigation-sidebar nav[aria-label="Settings"] .navigation-destination',
+    );
     await expect(destinations.first()).toBeVisible();
     for (const name of await destinations.allTextContents()) {
       await openSettingsPage(page, name);
@@ -176,7 +178,8 @@ test("Carbon form widths and label spacing across pages and dialogs", async ({ b
         await page.getByRole("button", { name: /^Alerts/ }).click();
         await page.getByRole("button", { name: "View all", exact: true }).click();
       } else await openChat(page);
-      await checkLayout(page, panel, name);
+      // Search is a Primary Sidebar view, beside the page on show.
+      await checkLayout(page, name === "Search" ? page.locator("#search-view") : panel, name);
     }
     await click("New Assistant");
     await checkLayout(page, dialog, "Assistant", ["Name"]);
@@ -388,7 +391,7 @@ test("disabling composer, chat link, tree row and search controls moves and dims
       .locator("#activity-bar")
       .getByRole("button", { name: "Search", exact: true })
       .click();
-    const panel = page.locator("#panel-search");
+    const panel = page.locator("#search-view");
     const scopes = panel.locator(".search-scope");
     await expect(scopes.first()).toBeVisible();
     await expect(scopes.first()).toBeEnabled();
