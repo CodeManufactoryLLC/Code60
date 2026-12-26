@@ -291,6 +291,7 @@ export function PageTabBar({
   onBack = () => {},
   onForward = () => {},
   sidebar,
+  sidecar,
 }: {
   readMetrics?: ApplicationClient["headerMetrics"];
   projectCount?: number | undefined;
@@ -319,6 +320,11 @@ export function PageTabBar({
    * hides and shows it. Only that button closes it.
    */
   sidebar?: { hidden: boolean; onToggle(): void } | undefined;
+  /**
+   * The right Chat Sidecar: whether it is open (default true), whether an active chat currently
+   * supports it, and the header panel icon toggle in `.product-utilities`.
+   */
+  sidecar?: { open: boolean; available: boolean; onToggle(): void } | undefined;
 }) {
   const keymap = useKeymap();
   const [utilities, setUtilities] = useState(false);
@@ -388,6 +394,31 @@ export function PageTabBar({
         </HistoryControls>
         <HeaderReadings read={readMetrics} projects={projectCount} worktrees={worktreeCount} />
         <div className="product-utilities">
+          {sidecar && (
+            <Button
+              id="header-sidecar-toggle"
+              size="md"
+              kind="ghost"
+              disabled={!sidecar.available}
+              onClick={sidecar.onToggle}
+              aria-expanded={sidecar.available ? sidecar.open : false}
+              aria-controls="chat-sidecar"
+              title={
+                sidecar.available
+                  ? sidecar.open
+                    ? "Hide chat sidecar"
+                    : "Show chat sidecar"
+                  : "Open a chat to use the chat sidecar"
+              }
+              aria-label={
+                sidecar.open && sidecar.available ? "Hide chat sidecar" : "Show chat sidecar"
+              }
+            >
+              <Icon
+                name={sidecar.open && sidecar.available ? "side-panel--close" : "side-panel--open"}
+              />
+            </Button>
+          )}
           <Button
             size="md"
             kind="ghost"

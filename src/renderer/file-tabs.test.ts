@@ -1,15 +1,95 @@
 import { describe, expect, it } from "vitest";
 import {
-  chatViewLabel,
-  chatViews,
+  activeSidecarTab,
   emptyFileTabs,
   fileTabLabel,
   fileTabViews,
+  showsSidecarFiles,
+  sidecarChoices,
+  sidecarPanelLabel,
   updateFileTabs,
 } from "./file-tabs.js";
 import { ProjectScope } from "./project-scope.js";
 
-describe("Chat file tabs", () => {
+describe("Chat Sidecar tabs", () => {
+  it("starts empty so the New Tab page shows, and deduplicates at-most-one views (Explorer, Changes, Memory Recall)", () => {
+    const empty = emptyFileTabs();
+    expect(empty).toEqual({ entries: [], active: null, nextId: 1 });
+    expect(activeSidecarTab(empty)).toBeUndefined();
+    expect(showsSidecarFiles(empty)).toBe(false);
+    expect(sidecarPanelLabel(empty)).toEqual({ name: "New Tab", emptyLabel: "New Tab" });
+    expect(sidecarChoices.map(({ kind, label }) => [kind, label])).toEqual([
+      ["explorer", "File Explorer"],
+      ["terminal", "Terminal"],
+      ["changes", "Changes"],
+      ["recall", "Memory Recall"],
+    ]);
+
+    let state = updateFileTabs(empty, { type: "browse" });
+    expect(state.entries).toEqual([{ id: 1, kind: "explorer" }]);
+    expect(state.active).toBe(1);
+    expect(showsSidecarFiles(state)).toBe(true);
+    expect(updateFileTabs(state, { type: "browse" })).toBe(state);
+
+    state = updateFileTabs(state, { type: "changes" });
+    expect(state.entries.map((tab) => tab.kind)).toEqual(["explorer", "changes"]);
+    expect(state.active).toBe(2);
+    expect(showsSidecarFiles(state)).toBe(false);
+    expect(sidecarPanelLabel(state)).toEqual({ name: "Changes", emptyLabel: "Changes" });
+
+    state = updateFileTabs(state, { type: "recall" });
+    expect(state.entries.map((tab) => tab.kind)).toEqual(["explorer", "changes", "recall"]);
+    expect(state.active).toBe(3);
+    expect(sidecarPanelLabel(state)).toEqual({
+      name: "Memory Recall",
+      emptyLabel: "Memory Recall",
+    });
+
+    // Re-selecting an already-open at-most-one view focuses it with no side effects.
+    state = updateFileTabs(state, { type: "browse" });
+    expect(state.entries).toHaveLength(3);
+    expect(state.active).toBe(1);
+    state = updateFileTabs(state, { type: "changes" });
+    expect(state.entries).toHaveLength(3);
+    expect(state.active).toBe(2);
+    state = updateFileTabs(state, { type: "recall" });
+    expect(state.entries).toHaveLength(3);
+    expect(state.active).toBe(3);
+  });
+
+  it("supports multiple concurrent Terminal tabs with stable ordinal labels", () => {
+    let state = updateFileTabs(emptyFileTabs(), {
+      type: "terminal",
+      target: { kind: "relay" },
+      label: "Relay",
+    });
+    state = updateFileTabs(state, {
+      type: "terminal",
+      target: { kind: "relay" },
+      label: "Relay",
+    });
+    expect(state.entries).toHaveLength(2);
+    expect(fileTabViews(state.entries).map(({ label, icon }) => [label, icon])).toEqual([
+      ["Terminal", "terminal"],
+      ["Terminal 2", "terminal"],
+    ]);
+    expect(sidecarPanelLabel(state)).toEqual({ name: "Terminal 2", emptyLabel: "Terminal 2" });
+
+    // Closing Terminal 1 frees ordinal 1 for a later terminal while keeping Terminal 2 intact.
+    const firstId = state.entries[0]?.id as number;
+    state = updateFileTabs(state, { type: "close", id: firstId });
+    expect(fileTabViews(state.entries).map(({ label }) => label)).toEqual(["Terminal 2"]);
+    state = updateFileTabs(state, {
+      type: "terminal",
+      target: null,
+      label: "",
+    });
+    expect(fileTabViews(state.entries).map(({ label, title }) => [label, title])).toEqual([
+      ["Terminal 2", "Terminal 2 (Relay)"],
+      ["Terminal", "Terminal"],
+    ]);
+  });
+
   it("retains every pinned target in a grouped request preview without reusing a single-target tab", () => {
     const scope = {
       kind: "relay" as const,
@@ -28,6 +108,7 @@ describe("Chat file tabs", () => {
     state = updateFileTabs(state, { ...action, related });
     expect(state.entries).toHaveLength(2);
   });
+
   it("pins application files to their proposal and owner without replacing revision tabs", () => {
     const scope = {
       kind: "relay" as const,
@@ -62,6 +143,11 @@ describe("Chat file tabs", () => {
     const tab = state.entries[1];
     if (!tab) throw new Error("Missing application tab");
     expect(fileTabLabel(tab, state.entries)).toBe("Application: same.ts");
+    expect(fileTabViews(state.entries).map((view) => view.icon)).toEqual([
+      "file--diff",
+      "document",
+      "document",
+    ]);
     expect(state.entries[0]).toMatchObject({ kind: "revision", scope });
     state = updateFileTabs(state, {
       type: "revision",
@@ -73,61 +159,38 @@ describe("Chat file tabs", () => {
     expect(state.entries).toHaveLength(4);
     expect(state.entries[0]).toMatchObject({ scope });
   });
-  it("starts on the chat and switches among its views without opening tabs", () => {
-    const empty = emptyFileTabs();
-    expect(empty).toMatchObject({ view: "chat", entries: [], active: null });
-    let state = updateFileTabs(empty, { type: "view", view: "changes" });
-    expect(state.view).toBe("changes");
-    expect(updateFileTabs(state, { type: "view", view: "changes" })).toBe(state);
-    state = updateFileTabs(state, { type: "recall" });
-    expect(state.view).toBe("recall");
-    state = updateFileTabs(state, { type: "changes" });
-    expect(state.view).toBe("changes");
-    state = updateFileTabs(state, { type: "view", view: "chat" });
-    expect(state).toEqual({ ...empty, view: "chat" });
-    expect(chatViews.map(({ id }) => id)).toEqual([
-      "chat",
-      "changes",
-      "files",
-      "recall",
-      "terminal",
-    ]);
-    expect(chatViews.map(({ id }) => chatViewLabel(id))).toEqual([
-      "Chat",
-      "Changes",
-      "Files",
-      "Memory Recall",
-      "Terminal",
-    ]);
-  });
 
-  it("opens files in the Files view, deduplicates them by path, and Browse shows the Explorer", () => {
+  it("opens associated files alongside Explorer and deduplicates them by path", () => {
     let state = updateFileTabs(emptyFileTabs(), { type: "browse" });
-    expect(state).toMatchObject({ view: "files", active: null, entries: [] });
-    expect(updateFileTabs(state, { type: "browse" })).toBe(state);
-    state = updateFileTabs({ ...state, view: "chat" }, { type: "file", path: "src/main.ts" });
-    expect(state.view).toBe("files");
+    const explorerId = state.active;
+    state = updateFileTabs(state, { type: "file", path: "src/main.ts" });
     state = updateFileTabs(state, { type: "file", path: "test/main.ts" });
     const ids = state.entries.map((tab) => tab.id);
     state = updateFileTabs(state, { type: "file", path: "src/main.ts" });
     expect(state.entries.map((tab) => tab.id)).toEqual(ids);
-    expect(state.active).toBe(ids[0]);
+    expect(state.active).toBe(ids[1]);
+    expect(showsSidecarFiles(state)).toBe(true);
+    expect(sidecarPanelLabel(state)).toEqual({
+      name: "Files",
+      emptyLabel: "Files",
+      fileTitle: "src/main.ts",
+    });
     state = updateFileTabs(state, { type: "browse" });
-    expect(state.active).toBeNull();
-    expect(state.entries).toHaveLength(2);
+    expect(state.active).toBe(explorerId);
     expect(state.entries.map((tab) => fileTabLabel(tab, state.entries))).toEqual([
+      "Explorer",
       "src/main.ts",
       "test/main.ts",
     ]);
   });
 
-  it("closes the shown file toward the right, then left, and finally shows the Explorer", () => {
+  it("closes the active tab toward the right, then left, and finally empties the Sidecar", () => {
     let state = emptyFileTabs();
     for (const path of ["a", "b", "c"]) state = updateFileTabs(state, { type: "file", path });
     const [a, b, c] = state.entries.map((tab) => tab.id);
     if (a === undefined || b === undefined || c === undefined) throw new Error("Missing tabs");
-    state = updateFileTabs({ ...state, view: "chat" }, { type: "select", id: b });
-    expect(state).toMatchObject({ view: "files", active: b });
+    state = updateFileTabs(state, { type: "select", id: b });
+    expect(state.active).toBe(b);
     expect(updateFileTabs(state, { type: "select", id: b })).toBe(state);
     state = updateFileTabs(state, { type: "close", id: b });
     expect(state.active).toBe(c);
@@ -136,7 +199,6 @@ describe("Chat file tabs", () => {
     state = updateFileTabs(state, { type: "close", id: a });
     expect(state.entries).toEqual([]);
     expect(state.active).toBeNull();
-    expect(state.view).toBe("files");
   });
 
   it("preserves selection when closing background tabs and moving tabs", () => {
@@ -146,6 +208,7 @@ describe("Chat file tabs", () => {
     state = updateFileTabs(state, { type: "move", id: d as number, to: -1 });
     expect(state.entries.map((tab) => tab.id)).toEqual([d, a, b, c]);
     expect(state.active).toBe(d);
+    expect(updateFileTabs(state, { type: "move", id: d as number, to: 0 })).toBe(state);
     state = updateFileTabs(state, { type: "move", id: a as number, to: 100 });
     expect(state.entries.map((tab) => tab.id)).toEqual([d, b, c, a]);
     state = updateFileTabs(state, { type: "close", id: b as number });
@@ -157,7 +220,6 @@ describe("Chat file tabs", () => {
 
   it("keeps the same workspace state and clears all tabs when project or database changes", () => {
     const state = updateFileTabs(emptyFileTabs(), { type: "file", path: "a.txt" });
-    expect(updateFileTabs(state, { type: "close", id: 99 })).toBe(state);
     for (const [database, directory] of [
       ["db", "other-project"],
       ["other-db", "project"],
@@ -190,18 +252,20 @@ it("keeps project and immutable worker versions distinct even with the same rela
     source: { reviewId: "review", revisionId: "two", fileKey: "a:same.ts", label: "a" },
   });
   expect(state.entries).toHaveLength(4);
+  const workerAOneId = state.entries[1]?.id;
   state = updateFileTabs(state, {
     type: "file",
     path: "same.ts",
     source: { reviewId: "review", revisionId: "one", fileKey: "a:same.ts", label: "a" },
   });
   expect(state.entries).toHaveLength(4);
-  expect(state.active).toBe(6);
+  expect(state.active).toBe(workerAOneId);
+  expect(showsSidecarFiles(state)).toBe(false);
 });
 
-it("opens separate pinned revision tabs, deduplicates by review and revision, and supports closing/reopening", () => {
+it("opens separate pinned revision tabs alongside Changes, deduplicates by review and revision, and supports closing/reopening", () => {
   let state = updateFileTabs(emptyFileTabs(), { type: "changes" });
-  expect(state.view).toBe("changes");
+  const changesId = state.active;
   const revision = {
     type: "revision" as const,
     reviewId: "task-a",
@@ -214,47 +278,31 @@ it("opens separate pinned revision tabs, deduplicates by review and revision, an
   if (first === null || !firstTab) throw new Error("Missing revision tab");
   state = updateFileTabs(state, { ...revision, revisionId: "two", title: "Revision 2 · Task A" });
   state = updateFileTabs(state, { ...revision, reviewId: "task-b" });
-  expect(state.entries).toHaveLength(3);
-  expect(state.view).toBe("files");
+  expect(state.entries).toHaveLength(4);
   state = updateFileTabs(state, revision);
-  expect(state.entries).toHaveLength(3);
+  expect(state.entries).toHaveLength(4);
   expect(state.active).toBe(first);
   expect(fileTabLabel(firstTab, state.entries)).toBe(revision.title);
   state = updateFileTabs(state, { type: "changes" });
-  expect(state.entries).toHaveLength(3);
-  expect(state).toMatchObject({ view: "changes", active: first });
+  expect(state.active).toBe(changesId);
   state = updateFileTabs(state, { type: "close", id: first });
   state = updateFileTabs(state, revision);
   expect(state.active).not.toBe(first);
-  expect(state.entries).toHaveLength(3);
+  expect(state.entries).toHaveLength(4);
 });
 
-it("keeps one terminal per chat, opened once and shown again from then on", () => {
-  let state = updateFileTabs(emptyFileTabs(), {
-    type: "terminal",
-    target: { kind: "relay" },
-    label: "Relay",
-  });
-  expect(state).toMatchObject({ view: "terminal", terminal: { label: "Relay" }, entries: [] });
-  const terminal = state.terminal;
-  state = updateFileTabs(
-    { ...state, view: "chat" },
-    {
-      type: "terminal",
-      target: { kind: "relay", conversationId: "other" },
-      label: "Other",
-    },
-  );
-  expect(state.view).toBe("terminal");
-  expect(state.terminal).toBe(terminal);
-});
-
-it("lists each open file tab with its label, title and icon", () => {
+it("lists each open Sidecar tab with its label, title and icon", () => {
   const tabs = [
+    { type: "browse" } as const,
+    { type: "changes" } as const,
+    { type: "recall" } as const,
     { type: "file", path: "src/one.txt" } as const,
     { type: "revision", reviewId: "r", revisionId: "v", title: "Revision 1" } as const,
   ].reduce(updateFileTabs, emptyFileTabs());
   expect(fileTabViews(tabs.entries).map(({ label, title, icon }) => [label, title, icon])).toEqual([
+    ["Explorer", "File Explorer", "folder"],
+    ["Changes", "Changes", "file--diff"],
+    ["Memory Recall", "Memory Recall", "book"],
     ["one.txt", "src/one.txt", "document"],
     ["Revision 1", "Revision 1", "file--diff"],
   ]);

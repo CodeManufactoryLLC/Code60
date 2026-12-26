@@ -86,9 +86,10 @@ it("omits bold header bars and draws the tab bottom border everywhere except und
       tabsForced.rest,
     ),
   ).toContain("min-block-size: 2.125rem");
-  expect(
-    rule(".carbon-app .chat-view-switcher .chat-view-tabs.cds--content-switcher", tabsForced.rest),
-  ).toContain("block-size: 1.625rem");
+  expect(tabsForced.rest).not.toContain(".chat-view-switcher");
+  expect(rule(".chat-sidecar", tabsForced.rest)).toContain(
+    "border-inline-start: 1px solid var(--cds-border-subtle-01)",
+  );
   expect(
     rule(".chat-view-header > .campaign-brief .cds--accordion__heading", tabsForced.rest),
   ).toContain("min-block-size: 1.625rem");

@@ -5,7 +5,7 @@ import { chatEventKey, conversationId, projectChat, projectViewKey } from "./cha
 import { useDesktopVisibility } from "./desktop-visibility.js";
 import { errorMessage } from "./error-message.js";
 import { prepareFileNavigation, showsProjectFiles } from "./file-navigation.js";
-import type { FileTabAction } from "./file-tabs.js";
+import { activeSidecarTab, type FileTabAction, showsSidecarFiles } from "./file-tabs.js";
 import { useFiles } from "./files.js";
 import type { ChatNavigation } from "./history-navigation.js";
 import { isNavigationHome } from "./navigation-tree.js";
@@ -35,6 +35,10 @@ type WorkspaceProps = Pick<
   onShowChat?(key: string | undefined): void;
   /** A worker's chat, or the chat in its place, is chosen; also when it is the one shown. */
   onOpenConversation?(): void;
+  /** Whether the Chat Sidecar is toggled open (`true` by default). */
+  sidecarOpen?: boolean;
+  /** Updates the Chat Sidecar's open state when a tab opens or the last tab closes. */
+  onSidecarOpenChange?(open: boolean): void;
 };
 export function useProjectWorkspace({
   api,
@@ -50,6 +54,8 @@ export function useProjectWorkspace({
   onChatNavigation,
   onShowChat,
   onOpenConversation,
+  sidecarOpen = true,
+  onSidecarOpenChange,
 }: WorkspaceProps) {
   const snapshot = state?.snapshot;
   const database = snapshot?.database ?? null;
@@ -260,9 +266,16 @@ export function useProjectWorkspace({
     filePanel.snapshot,
   );
   const fileAction = (action: FileTabAction) => {
+    const before = filePanel.snapshot().entries.length;
     if (directory && ["browse", "file", "revision", "changes"].includes(action.type))
       filePanel.showProjectFiles(true);
     filePanel.act(action);
+    const after = filePanel.snapshot().entries.length;
+    if (action.type === "close") {
+      if (before > 0 && after === 0) onSidecarOpenChange?.(false);
+    } else if (action.type !== "move") {
+      onSidecarOpenChange?.(true);
+    }
   };
   const explicitProjectFiles = filePanel.projectFiles;
   const navigationKey = JSON.stringify([
@@ -275,14 +288,14 @@ export function useProjectWorkspace({
   if (navigation.current.key !== navigationKey) {
     navigation.current = { key: navigationKey, version: navigation.current.version + 1 };
   }
-  const activeFileTab = currentFileTabs.entries.find((tab) => tab.id === currentFileTabs.active);
+  const activeFileTab = activeSidecarTab(currentFileTabs);
   const readsActive = !splash && !navigationPending && !isNavigationHome(tabs.active);
   const filesActive =
+    sidecarOpen &&
     (showsProjectFiles(snapshot, workerId) || explicitProjectFiles) &&
     readsActive &&
     tabs.active === "chat" &&
-    currentFileTabs.view === "files" &&
-    (activeFileTab === undefined || (activeFileTab.kind === "file" && !activeFileTab.source));
+    showsSidecarFiles(currentFileTabs);
   const fileBrowser = useFiles(
     api,
     snapshot,
@@ -415,6 +428,7 @@ export function useProjectWorkspace({
         : { type: "changes" },
     );
     destination.showProjectFiles(true);
+    onSidecarOpenChange?.(true);
     setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
     const current = scope.capture();
     // The chat opens in this window; the backend's selection stays put.

@@ -144,7 +144,7 @@
 
   // A campaign's document or the New tab fills the work area in the chat's place: under the
   // strip, only it shows. The chat stays mounted, so it is as it was left.
-  .carbon-app .chat-conversations[data-document-view] > :not(.chat-tab-strip, .project-file-panel-scope, .campaign-document, .chat-blank-tab) {
+  .carbon-app .chat-conversations[data-document-view] > :not(.chat-tab-strip, .campaign-document, .chat-blank-tab) {
     display: none;
   }
 
@@ -244,51 +244,106 @@
     }
   }
 
-  .chat-view-switcher {
-    flex: 0 0 auto;
-    margin-inline-start: auto;
-    padding-block: space.$spacing-02;
-  }
-
-  // Five icons sized to the compact header controls, framed as one control.
-  .carbon-app .chat-view-switcher .chat-view-tabs.cds--content-switcher {
-    margin: 0;
-    block-size: 1.625rem;
-    border: 1px solid var(--cds-border-subtle-01);
-    border-radius: 0.25rem;
-
-    > .cds--popover-container {
-      flex: 0 0 auto;
-      inline-size: 1.625rem;
-    }
-
-    .cds--content-switcher-btn svg {
-      inline-size: 0.875rem;
-      block-size: 0.875rem;
-    }
-  }
-
-  // A view other than Chat replaces the chat's whole area; the chat stays mounted, as it was.
-  .carbon-app .chat-conversations[data-chat-view] > .orchestration-chat-page {
-    display: none;
-  }
-
-  // The Files view: its own row of tabs (the Explorer, then open files) over what is shown.
-  .files-view {
+  // Split layout pairing the active chat pane (left) and the resizable Chat Sidecar (right).
+  .chat-split-layout {
+    --vscode-sash-size: 6px;
+    --vscode-sash-hover-size: 2px;
+    --vscode-sash-hoverBorder: var(--cds-border-interactive);
+    position: relative;
     display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-block-size: 0;
+    flex: 1 1 auto;
     min-inline-size: 0;
-  }
-
-  .files-view-content {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
     min-block-size: 0;
-    min-inline-size: 0;
     overflow: hidden;
+
+    > .chat-conversations {
+      flex: 1 1 0;
+      min-inline-size: 0;
+    }
+
+    .monaco-sash {
+      z-index: 6;
+
+      &:focus-visible {
+        outline: 2px solid var(--cds-focus);
+        outline-offset: -2px;
+
+        &::before {
+          background: var(--cds-focus);
+        }
+      }
+    }
+  }
+
+  .chat-sidecar {
+    display: flex;
+    flex: 0 0 var(--chat-sidecar-share, 38%);
+    flex-direction: column;
+    inline-size: var(--chat-sidecar-share, 38%);
+    min-inline-size: 0;
+    min-block-size: 0;
+    border-inline-start: 1px solid var(--cds-border-subtle-01);
+    background: var(--cds-background);
+    overflow: hidden;
+
+    .chat-sidecar-tab-strip .chat-tab {
+      flex: 0 0 auto;
+      min-inline-size: 0;
+      max-inline-size: 11rem;
+    }
+
+    &[hidden] {
+      display: none;
+    }
+
+    > .project-file-panel-scope {
+      display: flex;
+      flex: 1 1 auto;
+      flex-direction: column;
+      min-inline-size: 0;
+      min-block-size: 0;
+      overflow: hidden;
+
+      &[hidden] {
+        display: none;
+      }
+    }
+  }
+
+  #chat-sidecar {
+    &,
+    *,
+    *::before,
+    *::after {
+      transition: none;
+    }
+  }
+
+  @media (max-width: 42rem) {
+    .chat-sidecar {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      inline-size: auto;
+      border-inline-start: 0;
+
+      &[data-sidecar-empty]:not([data-mobile-explicit]) {
+        display: none;
+      }
+    }
+  }
+
+  .carbon-app .chat-sidecar-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: space.$spacing-03;
+
+    svg {
+      flex: 0 0 auto;
+      inline-size: 1rem;
+      block-size: 1rem;
+      fill: currentColor;
+    }
   }
 
   .chat-blank-tab-title {
@@ -302,8 +357,8 @@
       forced-color-adjust: none;
     }
 
-    .carbon-app .chat-view-switcher .chat-view-tabs.cds--content-switcher {
-      border-color: CanvasText;
+    .chat-sidecar {
+      border-inline-start-color: CanvasText;
     }
   }
 }

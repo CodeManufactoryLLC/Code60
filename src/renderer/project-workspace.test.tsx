@@ -95,7 +95,9 @@ it.each<[PageId, boolean, boolean, boolean, boolean]>([
     );
     expect(vi.mocked(useTranscripts).mock.calls.at(-3)?.[6]).toBe(scope.transcripts(api));
     expect(scope.snapshot().workerSelection?.id).toBe("worker");
-    expect(scope.panel(sessionPanelId("worker", undefined)).snapshot().view).toBe("files");
+    expect(scope.panel(sessionPanelId("worker", undefined)).snapshot().entries[0]?.kind).toBe(
+      "explorer",
+    );
   },
 );
 
@@ -111,10 +113,12 @@ function ReviewProbe({
   capture,
   archived = false,
   onShowChat,
+  onSidecarOpenChange,
 }: {
   api: ApplicationClient;
   archived?: boolean;
   onShowChat?(key: string | undefined): void;
+  onSidecarOpenChange?(open: boolean): void;
   capture(workspace: ReturnType<typeof useProjectWorkspace>): void;
 }) {
   capture(
@@ -144,10 +148,41 @@ function ReviewProbe({
       setBusy: vi.fn(),
       onWorkerSelection: vi.fn(),
       ...(onShowChat ? { onShowChat } : {}),
+      ...(onSidecarOpenChange ? { onSidecarOpenChange } : {}),
     }),
   );
   return null;
 }
+
+it("opens the sidecar on tab actions, ignores moves, and closes the sidecar when the last tab closes", () => {
+  const onSidecarOpenChange = vi.fn();
+  const workerPanel = scope.panel(sessionPanelId("worker", undefined));
+  let workspace: ReturnType<typeof useProjectWorkspace> | undefined;
+  renderToStaticMarkup(
+    <ReviewProbe
+      api={api}
+      onSidecarOpenChange={onSidecarOpenChange}
+      capture={(value) => {
+        workspace = value;
+      }}
+    />,
+  );
+  // Worker starts with 1 tab (`explorer` from beforeEach). Opening `file` adds a 2nd tab and opens sidecar.
+  workspace?.fileAction({ type: "file", path: "src/index.ts" });
+  expect(onSidecarOpenChange).toHaveBeenLastCalledWith(true);
+  expect(workerPanel.projectFiles).toBe(true);
+  onSidecarOpenChange.mockClear();
+
+  // Moving tabs does not toggle sidecar visibility.
+  workspace?.fileAction({ type: "move", id: 2, to: 0 });
+  expect(onSidecarOpenChange).not.toHaveBeenCalled();
+
+  // Closing 1 of 2 tabs leaves the sidecar open; closing the last tab closes the sidecar.
+  workspace?.fileAction({ type: "close", id: 2 });
+  expect(onSidecarOpenChange).not.toHaveBeenCalled();
+  workspace?.fileAction({ type: "close", id: 1 });
+  expect(onSidecarOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+});
 
 it("opens a review in its owning chat without changing the selected worker's tabs", async () => {
   const api = { orchestrationChatAction: vi.fn(async () => {}) } as unknown as ApplicationClient;
@@ -167,8 +202,7 @@ it("opens a review in its owning chat without changing the selected worker's tab
   );
   workspace?.openReview("review");
   expect(destination.snapshot()).toMatchObject({
-    view: "files",
-    active: 5,
+    active: 1,
     entries: [{ kind: "revision", reviewId: "review", revisionId: "revision" }],
   });
   expect(worker.snapshot()).toBe(before);

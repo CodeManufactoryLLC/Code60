@@ -208,6 +208,27 @@ export function App({
   const { busy, attempt, setBusy } = useAppActions(setError);
   const { theme, setTheme } = preferences;
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId | null>(null);
+  const [sidecarOpen, setSidecarOpen] = useState(true);
+  const [sidecarAvailable, setSidecarAvailable] = useState(false);
+  const [mobileSidecarExplicit, setMobileSidecarExplicit] = useState(false);
+  const handleSidecarOpenChange = useCallback((open: boolean) => {
+    setSidecarOpen(open);
+    setMobileSidecarExplicit(open);
+    if (!open && typeof document !== "undefined") {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.closest("#chat-sidecar")) {
+        requestAnimationFrame(() => document.getElementById("header-sidecar-toggle")?.focus());
+      }
+    }
+  }, []);
+  const toggleSidecar = useCallback(() => {
+    const sidecarElement =
+      typeof document !== "undefined" ? document.getElementById("chat-sidecar") : null;
+    const shownNow = sidecarElement
+      ? !sidecarElement.hidden && getComputedStyle(sidecarElement).display !== "none"
+      : sidecarOpen;
+    handleSidecarOpenChange(!shownNow);
+  }, [sidecarOpen, handleSidecarOpenChange]);
   const { splash, splashReady, setSetupOpen, enterApp, returnSplash } = useSplashEntry(snapshot);
   const alerts = useAlerts(transport, !splash && connected !== false);
   const services = useServiceDots(transport, !splash && connected !== undefined, connected);
@@ -256,6 +277,8 @@ export function App({
     onChatNavigation: (request) => history.expectChat(request),
     onShowChat: showChat,
     onOpenConversation: countOpen,
+    sidecarOpen,
+    onSidecarOpenChange: handleSidecarOpenChange,
   });
   // The Project Selector belongs to the database it was opened for.
   const [projectRequest, setProjectRequest] = useState<{
@@ -470,14 +493,9 @@ export function App({
         forward: history.forward,
         toggleNavigation: toggleNavigationPanel,
         filePanelReason:
-          tabs.active !== "chat" || !directory ? "Open a project chat first" : undefined,
-        // Switches the shown chat between its conversation and its Files view.
-        toggleFilePanel: () =>
-          fileAction(
-            project.fileTabs.view === "chat"
-              ? { type: "view", view: "files" }
-              : { type: "view", view: "chat" },
-          ),
+          tabs.active !== "chat" || !sidecarAvailable ? "Open a chat first" : undefined,
+        // Toggles the active chat's Sidecar open and closed.
+        toggleFilePanel: toggleSidecar,
         stepConversation: (direction) => itemCommands.step("conversation", direction),
         openChat: () => selectPage("chat"),
         focusComposer,
@@ -677,6 +695,11 @@ export function App({
             commands={() => openPalette(null)}
             ask={{ open: askState.open, onToggle: () => ask.toggle() }}
             sidebar={{ hidden: sidebar.hidden, onToggle: sidebar.toggle }}
+            sidecar={{
+              open: sidecarOpen,
+              available: sidecarAvailable,
+              onToggle: toggleSidecar,
+            }}
             workspace={(close) => (
               <>
                 {footer(close)}
@@ -746,6 +769,10 @@ export function App({
           accept={accept}
           alerts={alerts}
           openAlert={openAlert}
+          sidecarOpen={sidecarOpen}
+          mobileSidecarExplicit={mobileSidecarExplicit}
+          onSidecarOpenChange={handleSidecarOpenChange}
+          onSidecarAvailableChange={setSidecarAvailable}
         />
         {!splash && askState.open && (
           <AskDrawer
