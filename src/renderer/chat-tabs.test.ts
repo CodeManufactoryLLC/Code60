@@ -198,3 +198,23 @@ it("reads what a click on a page entry asks of the tabs", () => {
   expect(pageTabChoice(event("auxclick", { button: 2 }))).toBeUndefined();
   expect(pageTabChoice({ ...event("click"), composedPath: () => [] })).toBeUndefined();
 });
+
+it("keys a project's page tab by the project, so each project has a tab of its own", () => {
+  expect(pageTabKey("projects", null, "p-1")).toBe("page:projects:p-1");
+  expect(pageTabKey("projects")).toBe("page:projects");
+  // A project belongs to the Projects page alone.
+  expect(pageTabKey("inbox", null, "p-1")).toBe("page:inbox");
+  expect(pageTabTarget("page:projects:p-1")).toEqual({
+    page: "projects",
+    section: null,
+    project: "p-1",
+  });
+  // A stored ID may hold the separator itself.
+  expect(pageTabTarget("page:projects:a:b")?.project).toBe("a:b");
+  expect(pageTabTarget("page:projects")).toEqual({ page: "projects", section: null });
+  expect(pageTabTarget("page:projects:")).toBeUndefined();
+  expect(pageTabTarget("page:settings:p-1")).toBeUndefined();
+  const projects = updateTabs(initialTabs, { type: "open", id: "projects" });
+  expect(displayedPageTab(projects, null, "p-2")).toBe("page:projects:p-2");
+  expect(displayedPageTab(projects, null)).toBe("page:projects");
+});

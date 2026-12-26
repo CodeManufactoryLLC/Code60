@@ -65,9 +65,10 @@ describe("the Primary Sidebar's views", () => {
   });
 
   it("has Chat History then Campaigns, each a section of the chat history", () => {
-    expect(Object.keys(primarySidebarViews)).toEqual(["chats", "campaigns"]);
+    expect(Object.keys(primarySidebarViews).slice(0, 2)).toEqual(["chats", "campaigns"]);
     const context: PrimarySidebarViewContext = {
       history: (section) => <span>{section}</span>,
+      projects: () => <span>projects</span>,
     };
     const shown = (id: keyof typeof primarySidebarViews) =>
       renderToStaticMarkup(<div>{primarySidebarViews[id].render(context)}</div>);
@@ -75,6 +76,20 @@ describe("the Primary Sidebar's views", () => {
     expect(shown("campaigns")).toBe("<div><span>campaigns</span></div>");
     expect(shownSidebarView("campaigns", "/db")).toBe("campaigns");
     expect(shownSidebarView("campaigns", null)).toBe("chats");
+  });
+
+  it("has Projects after Campaigns, the project list, which needs a database", () => {
+    const keys = Object.keys(primarySidebarViews);
+    expect(keys.indexOf("projects")).toBe(keys.indexOf("campaigns") + 1);
+    const context: PrimarySidebarViewContext = {
+      history: (section) => <span>{section}</span>,
+      projects: () => <span>project list</span>,
+    };
+    expect(renderToStaticMarkup(<div>{primarySidebarViews.projects.render(context)}</div>)).toBe(
+      "<div><span>project list</span></div>",
+    );
+    expect(shownSidebarView("projects", "/db")).toBe("projects");
+    expect(shownSidebarView("projects", null)).toBe("chats");
   });
 });
 

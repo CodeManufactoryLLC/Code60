@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { loadedProjects } from "../src/bridge/index.js";
-import { openNavigation, openSystem } from "./fixtures/browser-actions.js";
+import { openNavigation, openProjectsView, openSystem } from "./fixtures/browser-actions.js";
 import { browserApp, createDatabase, onboard, openProject } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 import { NAVIGATION_JOURNEY_BUDGET_MS, NAVIGATION_SETTLE_BUDGET_MS } from "./support/budgets.js";
@@ -64,16 +64,18 @@ type Baseline = Record<string, StepMetrics & { commits: number }>;
 
 /**
  * Destinations in journey order. `again` re-clicks the page that is already open; `hub` opens a
- * page from the Settings page that lists it; `header` opens one from its icon in the header, and
- * `history` opens a conversation from the chat history sidebar (Relay, as the Chats row did).
+ * page from the Settings page that lists it; `header` opens one from its icon in the header;
+ * `project` opens a project's page from the Primary Sidebar's Projects view, shown outside the
+ * timed span; and `history` opens a conversation from the chat history sidebar (Relay, as the
+ * Chats row did).
  */
 const journey = [
-  { step: "projects", tab: "Projects", panel: "panel-projects", header: true },
+  { step: "projects", tab: "heavy", panel: "panel-projects", project: true },
   { step: "search", tab: "Search", panel: "panel-search", header: true },
   { step: "search-again", tab: "Search", panel: "panel-search", header: true },
   { step: "usage", tab: "Usage", panel: "panel-usage", hub: true },
   { step: "chat", tab: "Relay", panel: "panel-chat", history: true },
-  { step: "projects-return", tab: "Projects", panel: "panel-projects", header: true },
+  { step: "projects-return", tab: "heavy", panel: "panel-projects", project: true },
 ] as const;
 
 /**
@@ -406,7 +408,22 @@ test("browser: sidebar navigation stays within its performance baseline", async 
     for (const destination of journey) {
       // A page Settings lists opens from its list, reached outside the timed span.
       if ("hub" in destination) await openSystem(page);
+      else if ("project" in destination) await openProjectsView(page);
       else await openNavigation(page);
+      if (
+        "history" in destination &&
+        !(await page.locator('#navigation-sidebar [aria-label="Chat history"]').isVisible())
+      ) {
+        // The Projects view is still shown from an earlier step. Its Chats icon also shows Chats,
+        // so Usage, the page this step starts from, is opened again after it.
+        await page.locator("#activity-chats").click();
+        await openSystem(page);
+        await page
+          .locator("#panel-settings")
+          .getByRole("button", { name: "Open Usage", exact: true })
+          .click();
+        await expect(page.locator("#panel-usage")).toBeVisible();
+      }
       await expect.poll(quiet, { timeout: NAVIGATION_SETTLE_BUDGET_MS }).toBe(true);
       const tab =
         "hub" in destination
@@ -414,8 +431,12 @@ test("browser: sidebar navigation stays within its performance baseline", async 
               .locator("#panel-settings")
               .getByRole("button", { name: `Open ${destination.tab}`, exact: true })
           : "header" in destination
-            ? page.locator(destination.tab === "Search" ? "#tab-search" : "#tab-projects")
-            : page.locator(`cds-aichat-history-panel-item[name="${destination.tab}"]`);
+            ? page.locator("#tab-search")
+            : "project" in destination
+              ? page
+                  .locator('#navigation-sidebar [aria-label="Projects list"]')
+                  .getByRole("button", { name: destination.tab, exact: true })
+              : page.locator(`cds-aichat-history-panel-item[name="${destination.tab}"]`);
       await begin(page, (await tab.getAttribute("id")) ?? destination.step);
       await tab.click();
       await expect(page.locator(`#${destination.panel}`)).toBeVisible();

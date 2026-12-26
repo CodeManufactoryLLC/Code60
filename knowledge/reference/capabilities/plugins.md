@@ -42,11 +42,11 @@ Schema version: 1
 - ID: `project-pages`
 - Status: shipped
 - Purpose: Read one project's open and merged pull requests with their checks, its open issues, and its chats.
-- Access: Sidebar → Projects → choose a project → Pull requests, Issues or Chats
+- Access: Activity Bar → Projects → a project → Pull requests, Issues or Chats
 - Prerequisite: database
 - Agent access: human-only
 - Confirmation: Existing permissions apply.
-- Limits: Shows one project, the first known until Select Project chooses another; the tab stays. Pull requests lists open pull requests, then merged ones newest first. Issues lists open issues. Each title links to GitHub, and both are read only while shown. Chats lists the chats of open projects, and a row opens its chat; one not open offers Open. It changes nothing on GitHub.
+- Limits: A project chosen in the sidebar's Projects view opens as a tab, keeping its own inner tab. Pull requests lists open pull requests, then merged ones newest first. Issues lists open issues. Each title links to GitHub, and both are read only while shown. Chats lists the chats of open projects, and a row opens its chat; one not open offers Open. It changes nothing on GitHub.
 - Pages: `projects`
 - Settings sections: none
 - Tools: none
