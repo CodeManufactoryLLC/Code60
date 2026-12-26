@@ -38,8 +38,8 @@ const added = { id: "p-new" };
 
 it("opens a project once the snapshot lists it, through the latest open it was given", () => {
   const first = vi.fn();
-  const render = (projects: { id: string }[], open: (id: string) => void) =>
-    harness.render(() => useListedProjectOpen(projects, "db", open));
+  const render = (projects: { id: string }[], open: (id: string) => void, page = "chat") =>
+    harness.render(() => useListedProjectOpen(projects, "db", open, page));
   const request = render([alpha], first);
   request("p-1");
   expect(first).toHaveBeenCalledWith("p-1");
@@ -52,4 +52,16 @@ it("opens a project once the snapshot lists it, through the latest open it was g
   render([alpha, added], latest);
   expect(latest).toHaveBeenCalledTimes(1);
   expect(first).toHaveBeenCalledTimes(1);
+});
+
+it("opens nothing for a project chosen unlisted once the user has gone to another page", () => {
+  const open = vi.fn();
+  const render = (projects: { id: string }[], page: string) =>
+    harness.render(() => useListedProjectOpen(projects, "db", open, page));
+  const request = render([alpha], "chat");
+  request("p-new");
+  // The user opens Settings before the snapshot lists the project, which it then does.
+  render([alpha], "settings");
+  render([alpha, added], "settings");
+  expect(open).not.toHaveBeenCalled();
 });

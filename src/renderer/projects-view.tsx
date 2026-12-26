@@ -67,23 +67,33 @@ export function useProjectPage(snapshot: Snapshot | undefined, database: string 
  * Opens a project's page once the snapshot lists the project. A project just added or chosen in
  * the Project Selector may not be listed yet, and opening it then would show the first project's
  * page until it is; so that choice waits, and opens the moment the project is listed. A later
- * choice, or another database, drops it.
+ * choice, another database, or another page on show (`page`, the page it was chosen from) drops
+ * it, so a choice the user has moved on from never pulls them back to Projects.
  */
 export class ListedProjectOpener {
-  private pending: { id: string; database: string | null } | null = null;
+  private pending: { id: string; database: string | null; page: string | null } | null = null;
 
   constructor(private readonly open: (id: string) => void) {}
 
-  request(id: string, projects: readonly Pick<PluginProject, "id">[], database: string | null) {
+  request(
+    id: string,
+    projects: readonly Pick<PluginProject, "id">[],
+    database: string | null,
+    page: string | null,
+  ) {
     this.pending = null;
     if (projects.some((project) => project.id === id)) this.open(id);
-    else this.pending = { id, database };
+    else this.pending = { id, database, page };
   }
 
-  listed(projects: readonly Pick<PluginProject, "id">[], database: string | null) {
+  listed(
+    projects: readonly Pick<PluginProject, "id">[],
+    database: string | null,
+    page: string | null,
+  ) {
     const pending = this.pending;
     if (!pending) return;
-    if (pending.database !== database) this.pending = null;
+    if (pending.database !== database || pending.page !== page) this.pending = null;
     else if (projects.some((project) => project.id === pending.id)) {
       this.pending = null;
       this.open(pending.id);
@@ -91,18 +101,25 @@ export class ListedProjectOpener {
   }
 }
 
-/** `ListedProjectOpener` over the listed projects; returns the call that opens a project. */
+/**
+ * `ListedProjectOpener` over the listed projects and the page on show (`page`, null with no
+ * tab); returns the call that opens a project.
+ */
 export function useListedProjectOpen(
   projects: readonly Pick<PluginProject, "id">[],
   database: string | null,
   open: (id: string) => void,
+  page: string | null,
 ): (id: string) => void {
-  const latest = useRef({ projects, database, open });
-  latest.current = { projects, database, open };
+  const latest = useRef({ projects, database, open, page });
+  latest.current = { projects, database, open, page };
   const [opener] = useState(() => new ListedProjectOpener((id) => latest.current.open(id)));
-  useEffect(() => opener.listed(projects, database), [opener, projects, database]);
+  useEffect(() => opener.listed(projects, database, page), [opener, projects, database, page]);
   return useCallback(
-    (id: string) => opener.request(id, latest.current.projects, latest.current.database),
+    (id: string) => {
+      const { projects, database, page } = latest.current;
+      opener.request(id, projects, database, page);
+    },
     [opener],
   );
 }

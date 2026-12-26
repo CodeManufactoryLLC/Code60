@@ -372,11 +372,17 @@ export function App({
   const [blankTab, setBlankTab] = useState({ open: false, shown: false });
   // The Projects page shows one project at a time, and each project's page has a tab of its own.
   const projectPage = useProjectPage(snapshot, database);
-  // A project chosen before the snapshot lists it opens once listed, never the first one first.
-  const openProjectPage = useListedProjectOpen(projectPage.projects, database, (id) => {
-    projectPage.choose(id);
-    selectPage("projects");
-  });
+  // A project chosen before the snapshot lists it opens once listed, never the first one first,
+  // unless another page is on show by then.
+  const openProjectPage = useListedProjectOpen(
+    projectPage.projects,
+    database,
+    (id) => {
+      projectPage.choose(id);
+      selectPage("projects");
+    },
+    tabs.empty ? null : tabs.active,
+  );
   const pageTab = displayedPageTab(tabs, settingsSection, projectPage.shown);
   const allChats = snapshot?.chats;
   const knownChatIds = useMemo(
