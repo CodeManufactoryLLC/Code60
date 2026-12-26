@@ -61,7 +61,7 @@ import { PageTabBar } from "./page-tabs.js";
 import { useProjectConnection } from "./project-connection.js";
 import { type ProjectRequest, ProjectSelectorContext } from "./project-selector.js";
 import { useProjectWorkspace } from "./project-workspace.js";
-import { useProjectPage } from "./projects-view.js";
+import { useListedProjectOpen, useProjectPage } from "./projects-view.js";
 import { useProviderManagement } from "./provider-management.js";
 import { RelayViewContext } from "./relay-view.js";
 import { useRelayView, useRelayViewState, watchedRelay } from "./relay-view-state.js";
@@ -372,6 +372,11 @@ export function App({
   const [blankTab, setBlankTab] = useState({ open: false, shown: false });
   // The Projects page shows one project at a time, and each project's page has a tab of its own.
   const projectPage = useProjectPage(snapshot, database);
+  // A project chosen before the snapshot lists it opens once listed, never the first one first.
+  const openProjectPage = useListedProjectOpen(projectPage.projects, database, (id) => {
+    projectPage.choose(id);
+    selectPage("projects");
+  });
   const pageTab = displayedPageTab(tabs, settingsSection, projectPage.shown);
   const allChats = snapshot?.chats;
   const knownChatIds = useMemo(
@@ -495,10 +500,7 @@ export function App({
     shownProject: projectPage.shown,
     onSelect: selectPage,
     onSettingsSectionSelect: setSettingsSection,
-    onProjectSelect: (id) => {
-      projectPage.choose(id);
-      selectPage("projects");
-    },
+    onProjectSelect: openProjectPage,
   });
   const relayView = useRelayView(relay, {
     api,

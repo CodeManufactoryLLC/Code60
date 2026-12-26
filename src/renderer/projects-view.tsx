@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadedProjects, recentProjects, type Snapshot } from "../bridge/index.js";
 import { pageTabKey } from "./chat-tabs.js";
 import { Icon } from "./icons.js";
@@ -61,6 +61,50 @@ export function useProjectPage(snapshot: Snapshot | undefined, database: string 
   const tabs = projects.length ? [...labels.keys()].join("\n") : pageTabKey("projects");
   const id = chosen?.database === database ? chosen.id : null;
   return { projects, shown: shownProjectId(projects, id), choose, labels, tabs };
+}
+
+/**
+ * Opens a project's page once the snapshot lists the project. A project just added or chosen in
+ * the Project Selector may not be listed yet, and opening it then would show the first project's
+ * page until it is; so that choice waits, and opens the moment the project is listed. A later
+ * choice, or another database, drops it.
+ */
+export class ListedProjectOpener {
+  private pending: { id: string; database: string | null } | null = null;
+
+  constructor(private readonly open: (id: string) => void) {}
+
+  request(id: string, projects: readonly Pick<PluginProject, "id">[], database: string | null) {
+    this.pending = null;
+    if (projects.some((project) => project.id === id)) this.open(id);
+    else this.pending = { id, database };
+  }
+
+  listed(projects: readonly Pick<PluginProject, "id">[], database: string | null) {
+    const pending = this.pending;
+    if (!pending) return;
+    if (pending.database !== database) this.pending = null;
+    else if (projects.some((project) => project.id === pending.id)) {
+      this.pending = null;
+      this.open(pending.id);
+    }
+  }
+}
+
+/** `ListedProjectOpener` over the listed projects; returns the call that opens a project. */
+export function useListedProjectOpen(
+  projects: readonly Pick<PluginProject, "id">[],
+  database: string | null,
+  open: (id: string) => void,
+): (id: string) => void {
+  const latest = useRef({ projects, database, open });
+  latest.current = { projects, database, open };
+  const [opener] = useState(() => new ListedProjectOpener((id) => latest.current.open(id)));
+  useEffect(() => opener.listed(projects, database), [opener, projects, database]);
+  return useCallback(
+    (id: string) => opener.request(id, latest.current.projects, latest.current.database),
+    [opener],
+  );
 }
 
 /**

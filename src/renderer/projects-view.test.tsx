@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ProjectSelectorContext } from "./project-selector.js";
 import {
+  ListedProjectOpener,
   ProjectsList,
   ProjectsView,
   projectTabLabels,
@@ -88,5 +89,37 @@ describe("the Primary Sidebar's Projects view", () => {
         ["page:projects:p-2", "beta"],
       ]),
     );
+  });
+
+  it("opens a project chosen before the snapshot lists it only once it is listed", () => {
+    const open = vi.fn();
+    const opener = new ListedProjectOpener(open);
+    // A listed project opens at once.
+    opener.request("p-2", [alpha, beta], "db");
+    expect(open).toHaveBeenLastCalledWith("p-2");
+    // A project just added in the Project Selector is not listed yet: opening it now would show
+    // the first project's page until the snapshot lists it, so the choice waits instead.
+    opener.request("p-new", [alpha, beta], "db");
+    expect(open).toHaveBeenCalledTimes(1);
+    opener.listed([alpha, beta], "db");
+    expect(open).toHaveBeenCalledTimes(1);
+    opener.listed([alpha, beta, { id: "p-new", path: "/work/new", active: false }], "db");
+    expect(open).toHaveBeenLastCalledWith("p-new");
+    // It opens once: later snapshots that still list it open nothing more.
+    opener.listed([alpha, beta, { id: "p-new", path: "/work/new", active: false }], "db");
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops a waiting project choice for another database or a later choice", () => {
+    const open = vi.fn();
+    const opener = new ListedProjectOpener(open);
+    opener.request("p-new", [alpha], "db");
+    opener.listed([alpha, { id: "p-new", path: "/n", active: false }], "other");
+    opener.listed([alpha, { id: "p-new", path: "/n", active: false }], "db");
+    expect(open).not.toHaveBeenCalled();
+    opener.request("p-late", [alpha], "db");
+    opener.request("p-1", [alpha], "db");
+    opener.listed([alpha, { id: "p-late", path: "/l", active: false }], "db");
+    expect(open.mock.calls).toEqual([["p-1"]]);
   });
 });
