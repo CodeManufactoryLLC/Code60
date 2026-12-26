@@ -217,11 +217,16 @@ describe("a campaign's accordion rows", () => {
     );
     const subagent = campaignViews([summary()], [ownerChat(["run-1"])], [run("run-1")]);
     expect(accordionModel(only(subagent)).active).toBe(true);
-    const going = campaignViews(
+    // A task left in progress with no agent at work is not work that runs.
+    const left = campaignViews(
       [summary({ tasks: [task("t", { status: "in_progress" })] })],
       [],
       [],
     );
+    expect(accordionModel(only(left)).active).toBe(false);
+    // One whose linked agent is at work is, though that agent is not listed by any chat.
+    const linked = task("t", { status: "in_progress", agents: [{ id: "run-2" }] });
+    const going = campaignViews([summary({ tasks: [linked] })], [], [run("run-2")]);
     expect(accordionModel(only(going)).active).toBe(true);
     const checks = { state: "pending", total: 3, failed: 0, pending: 1 };
     const pull = { repository: "a/b", number: 1, title: "x", state: "open", checks };

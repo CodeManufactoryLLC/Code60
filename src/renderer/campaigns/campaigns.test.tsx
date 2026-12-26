@@ -539,7 +539,11 @@ describe("a campaign's card", () => {
     const views = campaignViews(
       [
         summary("one", {
-          tasks: [task("going", { status: "in_progress" }), task("resting")],
+          tasks: [
+            task("going", { status: "in_progress", agents: [{ id: "run-1" }] }),
+            task("left", { status: "in_progress", steps: [{ text: "a" }] }),
+            task("resting"),
+          ],
           pullRequests: [
             { repository: "a/b", number: 3, title: "Checking", state: "open", checks },
             { repository: "a/b", number: 4, title: "Settled", state: "open" },
@@ -547,7 +551,12 @@ describe("a campaign's card", () => {
         }),
       ],
       [owner],
-      [],
+      [
+        {
+          record: { id: "run-1", status: "running" },
+          view: { id: "run-1", status: "running", pending: [] },
+        } as unknown as DesktopRun,
+      ],
     );
     const unread = renderToStaticMarkup(
       <CampaignList
@@ -576,6 +585,9 @@ describe("a campaign's card", () => {
     expect(loader(read, "#3 Checking")).toContain("data-working");
     expect(loader(read, "#4 Settled")).not.toContain("data-working");
     expect(loader(read, "going")).toContain("data-working");
+    // In progress with no agent at work: its loader stays still, though its bar still pulses.
+    expect(loader(read, "left")).not.toContain("data-working");
+    expect(read.split("<button").find((each) => each.includes(">left<"))).toContain("data-pulse");
     expect(loader(read, "resting")).not.toContain("data-working");
     expect(loader(read, "Campaign Manager")).not.toContain("data-working");
   });

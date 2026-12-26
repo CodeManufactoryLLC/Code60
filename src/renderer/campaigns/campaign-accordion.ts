@@ -13,7 +13,7 @@ import {
   rowKey,
   splitPulls,
   splitTasks,
-  taskWorking,
+  taskAgentWorking,
   workingRuns,
 } from "./campaign-model.js";
 
@@ -137,7 +137,7 @@ export function accordionModel(
   const active =
     everyone.some(busy) ||
     pulls.some((pull) => pullWorking(pull, taskFiles, atWork)) ||
-    tasks.some((task) => taskWorking(task, atWork));
+    tasks.some((task) => taskAgentWorking(task, atWork));
   return { manager, assistants: ordered, pulls, tasks, active };
 }
 

@@ -26,6 +26,7 @@ import {
   rowKey,
   stepMarks,
   taskOwnerText,
+  taskAgentWorking,
   taskPaused,
   taskWorking,
   workingRuns,
@@ -223,12 +224,15 @@ function PullLine({
 function TaskLine({
   task,
   working,
+  running,
   selected,
   onOpen,
 }: {
   task: CampaignTaskFile;
-  /** It is being worked on, so its loader spins and its bar pulses. */
+  /** It is being worked on, so its bar pulses. */
   working: boolean;
+  /** An agent is at work on it now, so its loader spins. */
+  running: boolean;
   selected: boolean;
   onOpen(): void;
 }) {
@@ -248,7 +252,7 @@ function TaskLine({
         onClick={onOpen}
       >
         <span className="campaign-box-heading">
-          <Loader activity={agentActivity(working, 0)} />
+          <Loader activity={agentActivity(running, 0)} />
           <Icon />
           <Name label={task.title} />
           <span className="campaign-row-detail">{[detail, count].filter(Boolean).join(" ")}</span>
@@ -431,6 +435,7 @@ export function CampaignCard({
                     key={task.id}
                     task={task}
                     working={taskWorking(task, atWork)}
+                    running={taskAgentWorking(task, atWork)}
                     selected={is({ kind: "task", campaignId, taskId: task.id })}
                     onOpen={() => onItem({ kind: "task", campaignId, taskId: task.id })}
                   />

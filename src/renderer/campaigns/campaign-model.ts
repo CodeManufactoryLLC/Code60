@@ -235,6 +235,18 @@ export function taskWorking(
   return task.status === "in_progress" || agentAtWork(task, working);
 }
 
+/**
+ * Whether an agent linked to an unfinished, unblocked task is at work now. A task's status alone
+ * says nothing about work that runs: one left in progress after its agent ended is still.
+ */
+export function taskAgentWorking(
+  task: Pick<CampaignTaskFile, "status" | "agents" | "steps">,
+  working: ReadonlySet<string>,
+): boolean {
+  if (task.status === "blocked" || isFinishedTask(task.status)) return false;
+  return agentAtWork(task, working);
+}
+
 /** Whether a task has progress that is currently idle or blocked rather than actively advancing. */
 export function taskPaused(
   task: Pick<CampaignTaskFile, "status">,
