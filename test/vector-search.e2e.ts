@@ -110,7 +110,9 @@ test("browser: Settings → Codebase Index lists indexed repos, sizes, expandabl
       .toBeLessThanOrEqual(1);
     const page = await section.boundingBox();
     const field = await query.boundingBox();
-    expect(field?.x ?? 0).toBeGreaterThanOrEqual(page?.x ?? 0);
+    if (!page || !field) throw new Error("The Codebase Index page or its Query field has no box");
+    expect(field.x).toBeGreaterThanOrEqual(page.x);
+    expect(field.x + field.width).toBeLessThanOrEqual(page.x + page.width + 1);
     await expect(query).toHaveValue("verifySessionCookie");
     await expect(section.locator(".vector-search-hit").first()).toBeInViewport();
 
