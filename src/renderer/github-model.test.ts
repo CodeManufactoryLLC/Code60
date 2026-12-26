@@ -793,6 +793,39 @@ it("sends one change at a time, and none without a readable connection or an ope
   expect(calls).toEqual([]);
 });
 
+it("sends a dialog's change only to the repository the dialog was opened for", async () => {
+  const { model, calls, world, last } = backend();
+  await model.load();
+  // A Close dialog opens for acme/widgets, the repository shown with nothing picked.
+  const openedFor = last().selected;
+  expect(openedFor).toBe("acme/widgets");
+  // A poll, a project closing or a forgotten pick then moves the selection to acme/api.
+  world.repositories = {
+    ...twoRepositories(),
+    repositories: twoRepositories().repositories.slice(1),
+  };
+  await model.refresh();
+  expect(last().selected).toBe("acme/api");
+  calls.length = 0;
+  const close: GithubWrite = {
+    action: "set-state",
+    target: "issue",
+    number: 12,
+    state: "closed",
+  };
+  const notice = await model.write(close, openedFor);
+  // Nothing reaches acme/api#12; the dialog says why.
+  expect(calls).toEqual([]);
+  expect(notice).toEqual({
+    kind: "error",
+    text: "The page now shows another repository. Close this and try again.",
+  });
+  expect(last().writeNotice).toEqual(notice);
+  // Opened for the repository still shown, the change goes through.
+  expect((await model.write(close, "acme/api"))?.kind).toBe("success");
+  expect(calls[0]).toEqual({ write: close, project: API, epoch: 3 });
+});
+
 it("warns about a token that expires within a week, and never about one without an expiry", () => {
   const now = Date.parse("2026-12-05T00:00:00Z");
   const token = (expiresAt: string | null) => ({
