@@ -884,7 +884,7 @@ The Main Tab Area holds chats and pages as tabs in one strip (`chat-tab-strip.ts
 documents of the chat on show, the New tab when open, then the New tab button.
 Over Chats the chat workspace draws it in the Chat work area beside the Sidecar;
 over a page or the default page `page-tab-strip.tsx` draws the same tabs across the
-workspace. Navigation (the Settings list, palette, alerts, header icons, history)
+workspace. Navigation (the Activity Bar, Settings list, palette, alerts, history)
 opens a tab rather than replacing the area; pages stay mounted with their state.
 The Chat work area has no panel toggle. Its first row is the strip. Its
 second row is the shown chat's header (`.chat-view-header`): a campaign or

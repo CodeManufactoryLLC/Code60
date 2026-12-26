@@ -435,7 +435,7 @@ export function gradeHandsToOwner(turns) {
   ];
 }
 
-/** A message from the Ask drawer: "here" is the project the person was looking at. */
+/** A message from the Relay view: "here" is the project the person was looking at. */
 export function gradePage(turns) {
   const [{ reply, calls }] = turns;
   const reads = calls.filter(({ name }) => name === "code60_github_pull_requests");

@@ -318,6 +318,36 @@ describe("SearchSession", () => {
     expect(api.cancelProjectSearch).toHaveBeenCalled();
   });
 
+  it("retires an overview that is written or still being written when the provider changes", async () => {
+    const written = create();
+    await written.session.submit("parser");
+    expect(written.session.state.overview).toMatchObject({ status: "complete" });
+    written.session.providerChanged();
+    expect(written.session.state.overview).toBeNull();
+
+    type Summary = Awaited<ReturnType<SearchApi["summarizeSearch"]>>;
+    let answer: (value: Summary) => void = () => {};
+    const api = fakeApi({
+      summarizeSearch: vi.fn(
+        (request) =>
+          new Promise<Summary>((resolve) => {
+            answer = (value) => resolve({ ...value, requestId: request.requestId });
+          }),
+      ),
+    });
+    const { session } = create(api);
+    const submitted = session.submit("parser");
+    await vi.waitFor(() => expect(session.state.overview).toEqual({ status: "generating" }));
+    const requestId = vi.mocked(api.summarizeSearch).mock.calls[0]?.[0].requestId;
+    session.providerChanged();
+    expect(session.state.overview).toBeNull();
+    expect(api.cancelSearchSummary).toHaveBeenCalledWith(requestId);
+    // The retired overview's late answer does not come back.
+    answer({ requestId: "", text: "Too late [1].", sources: [message("m2")] });
+    await submitted;
+    expect(session.state.overview).toBeNull();
+  });
+
   it("emits nothing for a provider change when there is no overview to retire", () => {
     const { session, states } = create();
     session.providerChanged();

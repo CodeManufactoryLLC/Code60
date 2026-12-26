@@ -39,9 +39,9 @@ describe("shortcutScopes", () => {
     expect(shortcutScopes(null, "home")).toEqual(["page:home", "global"]);
   });
 
-  it("adds the chat scope inside the Ask drawer on any page", () => {
+  it("adds the chat scope inside the Relay view on any page", () => {
     const inDrawer = {
-      closest: (selector: string) => (selector === "#ask-drawer" ? {} : null),
+      closest: (selector: string) => (selector === "#relay-view" ? {} : null),
       getRootNode: () => ({}),
     } as unknown as Element;
     expect(shortcutScopes(inDrawer, "home")).toEqual(["chat", "page:home", "global"]);

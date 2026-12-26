@@ -51,7 +51,7 @@ const pageFolder = z
   );
 
 /**
- * The page the person was looking at when they sent a message from the Ask drawer, so the one
+ * The page the person was looking at when they sent a message from the Relay view, so the one
  * assistant knows what "this" means. Code60 renders it with a catalogued template
  * (`context.page`); it names a project folder, never text a person or agent wrote.
  */

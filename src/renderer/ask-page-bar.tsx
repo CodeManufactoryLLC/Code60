@@ -14,7 +14,7 @@ export function sentPage(page: AskPage | undefined, removed: string | undefined)
 }
 
 /**
- * A tag above the composer in the Ask drawer: the page the person is looking at, which goes with
+ * A tag above the composer in the Relay view: the page the person is looking at, which goes with
  * each message. Its close button leaves it out; once left out, the same tag adds it back.
  */
 export function AskPageBar({

@@ -137,7 +137,7 @@ test("a dialog step's new focus target takes focus in the frame that step first 
   }
 });
 
-test("Ask takes focus in its first painted frame without scrolling anything", async ({
+test("Ask takes focus in the Relay view in its first painted frame without scrolling anything", async ({
   browser,
 }) => {
   const fixture = await browserApp(browser);
@@ -148,10 +148,10 @@ test("Ask takes focus in its first painted frame without scrolling anything", as
     await openChat(page);
     await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
     await record(page, () => {
-      const drawer = document.querySelector("#ask-drawer");
+      const view = document.querySelector("#relay-view");
       return {
-        open: Boolean(drawer),
-        inDrawer: Boolean(drawer?.contains(document.activeElement)),
+        open: Boolean(view),
+        inDrawer: Boolean(view?.contains(document.activeElement)),
         message: document.activeElement?.getAttribute("aria-label") ?? null,
         scrolled: [...document.querySelectorAll("*")].some(
           (element) => element.scrollTop > 0 && !element.closest(".orchestration-chat-page"),
@@ -159,7 +159,7 @@ test("Ask takes focus in its first painted frame without scrolling anything", as
       };
     });
     await page.getByRole("button", { name: "Ask", exact: true }).click();
-    const ask = page.getByRole("complementary", { name: "Ask", exact: true });
+    const ask = page.locator("#navigation-sidebar #relay-view");
     await expect(ask.getByRole("textbox", { name: "Message", exact: true })).toBeFocused();
     await settle(page, () => true, 10);
     const open = (

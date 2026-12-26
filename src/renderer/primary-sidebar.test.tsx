@@ -70,12 +70,14 @@ describe("the Primary Sidebar's views", () => {
       "campaigns",
       "projects",
       "search",
+      "relay",
       "settings",
     ]);
     const context: PrimarySidebarViewContext = {
       history: (section) => <span>{section}</span>,
       projects: () => <span>projects</span>,
       search: () => <span>search</span>,
+      relay: () => <span>relay</span>,
       settings: () => <span>settings</span>,
     };
     const shown = (id: keyof typeof primarySidebarViews) =>
@@ -97,6 +99,7 @@ describe("the Primary Sidebar's views", () => {
       history: (section) => <span>{section}</span>,
       projects: () => <span>project list</span>,
       search: () => null,
+      relay: () => <span>relay</span>,
       settings: () => null,
     };
     expect(renderToStaticMarkup(<div>{primarySidebarViews.projects.render(context)}</div>)).toBe(
@@ -120,11 +123,30 @@ describe("the Primary Sidebar's views", () => {
       projects: () => null,
       search: () => null,
       settings: () => <span>settings list</span>,
+      relay: () => null,
     };
     expect(renderToStaticMarkup(<div>{settings.render(context)}</div>)).toBe(
       "<div><span>settings list</span></div>",
     );
     expect(shownSidebarView("settings", null)).toBe("settings");
+  });
+
+  it("has Relay, Relay's chat, which shows without a database and is never the fallback", () => {
+    expect(Object.keys(primarySidebarViews)).toContain("relay");
+    expect(Object.keys(primarySidebarViews)[0]).toBe("chats");
+    const context: PrimarySidebarViewContext = {
+      history: (section) => <span>{section}</span>,
+      projects: () => <span>project list</span>,
+      search: () => null,
+      relay: () => <span>relay chat</span>,
+      settings: () => null,
+    };
+    expect(renderToStaticMarkup(<div>{primarySidebarViews.relay.render(context)}</div>)).toBe(
+      "<div><span>relay chat</span></div>",
+    );
+    expect(shownSidebarView("relay", null)).toBe("relay");
+    // Choosing it from the Activity Bar changes only the sidebar (O3).
+    expect(primarySidebarViews.relay.leavesTab).toBe(true);
   });
 });
 

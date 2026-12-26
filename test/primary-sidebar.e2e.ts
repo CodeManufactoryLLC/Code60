@@ -10,6 +10,7 @@ import {
   openCampaigns,
   openChat,
   openProject,
+  openSettingsPage,
 } from "./fixtures/browser-actions.js";
 import { browserApp } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
@@ -443,6 +444,24 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
     await expect(settings).toBeVisible();
     await expect(entry("Services")).toHaveAttribute("aria-current", "page");
 
+    // Customize in the shortcuts overlay links to Keyboard Shortcuts: with that page already
+    // on show and Search in the sidebar (which leaves the tab alone), the sidebar still shows
+    // the Settings list.
+    await entry("Keyboard Shortcuts").click();
+    const shortcuts = page.locator("#panel-settings-keyboard-shortcuts");
+    await expect(shortcuts).toBeVisible();
+    const searchButton = page.locator('#activity-bar [data-activity-item="search"]');
+    await searchButton.click();
+    await expect(settings).toBeHidden();
+    await expect(shortcuts).toBeVisible();
+    await searchButton.focus();
+    await page.keyboard.press("ControlOrMeta+Slash");
+    const reference = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+    await reference.getByRole("button", { name: "Customize", exact: true }).click();
+    await expect(reference).toHaveCount(0);
+    await expect(settings).toBeVisible();
+    await expect(entry("Keyboard Shortcuts")).toHaveAttribute("aria-current", "page");
+
     // Settings with no section, opened from Commands, takes the preview tab and points at the
     // Settings list, which the sidebar shows beside it. Its tab closes like any other.
     await page.locator("#activity-chats").click();
@@ -467,6 +486,136 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
     await strip.getByRole("button", { name: "Close Settings", exact: true }).click();
     await expect(settingsTab).toHaveCount(0);
     await expect(tabs).toHaveCount(before - 1);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no Ask drawer anywhere, and Open in Chats opens it as a main tab", async ({
+  browser,
+}, info) => {
+  const fixture = await browserApp(browser, ["--session-info"]);
+  try {
+    await repository(fixture.directory, "alpha");
+    const { page } = await fixture.open();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "alpha");
+    await newProjectSession(page, "alpha");
+    await expect(page.locator("#panel-chat")).toBeVisible();
+    const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
+    const tabs = strip.getByRole("tab");
+    const selected = strip.locator('[role="tab"][aria-selected="true"]');
+    await expect(selected).toHaveCount(1);
+    const count = await tabs.count();
+    const chatName = await selected.textContent();
+    const drawers = page.locator("#ask-drawer, .ask-drawer");
+    const history = page.locator('#navigation-sidebar [aria-label="Chat history"]');
+
+    // The Relay icon changes only the Primary Sidebar: Relay's chat shows there, no tab opens,
+    // and the project chat stays on show beside it.
+    const relayButton = page.locator('#activity-bar [data-activity-item="relay"]');
+    await relayButton.click();
+    const relay = page.locator("#navigation-sidebar #relay-view");
+    await expect(relay).toBeVisible();
+    await expect(relayButton).toHaveAttribute("aria-current", "page");
+    await expect(history).toBeHidden();
+    await expect(relay.getByRole("heading", { name: "Relay", exact: true })).toBeVisible();
+    await expect(drawers).toHaveCount(0);
+    await expect(page.getByRole("complementary", { name: "Ask", exact: true })).toHaveCount(0);
+    await expect(tabs).toHaveCount(count);
+    await expect(selected).toHaveText(chatName ?? "");
+    await expect(page.locator("#panel-chat")).toBeVisible();
+    const composer = relay.getByRole("textbox", { name: "Message", exact: true });
+    await expect(composer).toBeFocused();
+
+    // Relay's conversation and draft survive another view and back.
+    await composer.fill("First message to Relay");
+    await composer.press("Enter");
+    await expect(relay.locator(".event.prompt")).toHaveCount(1);
+    await composer.fill("A draft kept for later");
+    await page.screenshot({ path: info.outputPath("relay-view.png") });
+    await page.locator("#activity-chats").click();
+    await expect(history).toBeVisible();
+    await expect(relay).toBeHidden();
+    await expect(drawers).toHaveCount(0);
+    await relayButton.click();
+    await expect(relay).toBeVisible();
+    await expect(composer).toHaveValue("A draft kept for later");
+    await expect(relay.locator(".event.prompt")).toHaveCount(1);
+
+    // Mod+K, Ask's shortcut, and Commands both show the same view and open no tab.
+    await page.locator("#activity-chats").click();
+    await expect(relay).toBeHidden();
+    await page.locator("#activity-chats").focus();
+    await page.keyboard.press("ControlOrMeta+KeyK");
+    await expect(relay).toBeVisible();
+    await expect(composer).toBeFocused();
+    await page.locator("#activity-chats").click();
+    await page.getByRole("button", { name: "Commands", exact: true }).click();
+    const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
+    await palette.getByRole("combobox").fill("Show Relay");
+    await palette.getByRole("option", { name: /^Show Relay\b/ }).click();
+    await expect(relay).toBeVisible();
+    await expect(tabs).toHaveCount(count);
+    await expect(drawers).toHaveCount(0);
+
+    // With the sidebar hidden, Mod+K shows it again with Relay in it, and opens no tab.
+    await page.locator("#activity-chats").click();
+    await page.locator("#navigation-dock-button").click();
+    await expect(page.locator("#navigation-sidebar")).toBeHidden();
+    await page.getByRole("button", { name: "Commands", exact: true }).focus();
+    await page.keyboard.press("ControlOrMeta+KeyK");
+    await expect(page.locator("#navigation-sidebar")).toBeVisible();
+    await expect(relay).toBeVisible();
+    await expect(composer).toBeFocused();
+    await expect(relayButton).toHaveAttribute("aria-current", "page");
+    await expect(tabs).toHaveCount(count);
+
+    // Open in Chats opens Relay as a main tab, and the sidebar goes back to Chat History.
+    await relay.getByRole("button", { name: "Open in Chats", exact: true }).click();
+    await expect(selected).toHaveText(/Relay/);
+    await expect(
+      page.locator("#panel-chat").getByRole("heading", { level: 1, name: "Relay", exact: true }),
+    ).toBeVisible();
+    await expect(history).toBeVisible();
+    await expect(relay).toBeHidden();
+    await expect(drawers).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("relay-main-tab.png") });
+
+    // Relay sits beside any page: switching chat tabs leaves its view showing.
+    await selected.dblclick();
+    await page.locator('cds-aichat-history-panel-item[name="Chat 1"]').click();
+    await expect(selected).toHaveText(/Chat 1/);
+    await relayButton.click();
+    await expect(relay).toBeVisible();
+    await strip.getByRole("tab", { name: /Relay/ }).click();
+    await expect(selected).toHaveText(/Relay/);
+    await expect(relay).toBeVisible();
+    await expect(relayButton).toHaveAttribute("aria-current", "page");
+
+    // On Mission Control, which keeps its own column, asking for Relay shows the sidebar's Relay
+    // view on that page with focus in its message box, until another page opens.
+    await openSettingsPage(page, "Mission Control");
+    await expect(page.locator(".mission-control-workbench")).toBeVisible();
+    await expect(page.locator("#navigation-sidebar")).toBeHidden();
+    await expect(relayButton).not.toHaveAttribute("aria-current", "page");
+    await relayButton.click();
+    await expect(relay).toBeVisible();
+    await expect(page.locator(".mission-control-workbench")).toBeVisible();
+    await expect(composer).toBeFocused();
+    await expect(relayButton).toHaveAttribute("aria-current", "page");
+    await expect(drawers).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("relay-mission-control.png") });
+    await page.locator("#activity-chats").click();
+    await expect(history).toBeVisible();
+    await openSettingsPage(page, "Mission Control");
+    await expect(page.locator("#navigation-sidebar")).toBeHidden();
+    await page.getByRole("button", { name: "Commands", exact: true }).focus();
+    await page.keyboard.press("ControlOrMeta+KeyK");
+    await expect(relay).toBeVisible();
+    await expect(composer).toBeFocused();
   } finally {
     await fixture.close();
   }

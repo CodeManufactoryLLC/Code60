@@ -511,7 +511,7 @@ export class MemoryService {
   async rememberMemory(cid: string, candidate: Omit<MemoryCandidate, "citations">) {
     if (!this.learning)
       throw new Error(
-        "Memory is off or changing, so nothing was stored. Ask the person to turn Memory on in System > Memory.",
+        "Memory is off or changing, so nothing was stored. Ask the person to turn Memory on in Settings > Memory.",
       );
     const stored = await this.call<MemoryRecord | undefined>(
       "remember",

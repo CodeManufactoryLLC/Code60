@@ -11,7 +11,6 @@ import {
 import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { usePublishSidebarHistory } from "./app-sidebar.js";
-import { connectedProviders } from "./ask-drawer-model.js";
 import { useCampaignViews } from "./campaigns/use-campaign-views.js";
 import { Surface as Card } from "./carbon/surfaces.js";
 import { ChangedFilesStores, conversationReviews } from "./changed-files.js";
@@ -40,6 +39,7 @@ import { emptyFileTabs, type FileTabAction, type FileTabs, updateFileTabs } from
 import { GitReadinessNotice, GitSetupDialog } from "./git-setup.js";
 import { selectedRecallSource } from "./memory-recall-source.js";
 import { RelayPanel } from "./relay-panel.js";
+import { connectedProviders } from "./relay-view-model.js";
 import { RetainedProjectPanels } from "./retained-project-panels.js";
 import type { ReviewPreview } from "./review-actions.js";
 import { projectChatIdentity } from "./session-panel.js";

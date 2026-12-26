@@ -140,7 +140,7 @@ export function ChatPage({
   /** What the agent asks the person, at the end of the chat. */
   questions?: ReactNode;
   request?: OpenChat | undefined;
-  /** In the Ask drawer: the page the person is looking at, sent with each Relay message. */
+  /** In the Relay view: the page the person is looking at, sent with each Relay message. */
   page?: AskPage | undefined;
   /** The project chat's Changes tab store; its totals show above the composer. */
   /** The shown conversation's changes tag: its own reviews, read through the Changes tab's store. */

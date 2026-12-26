@@ -1,5 +1,4 @@
 import type { KeyScope, UserKeymap } from "../bridge/index.js";
-import { ASK_DRAWER_ID } from "./ask-drawer-model.js";
 import {
   type CommandDefinition,
   commandDefinitions,
@@ -8,14 +7,15 @@ import {
 import { focusedItem, type ItemAction } from "./item-commands.js";
 import type { Keymap, KeymapStore } from "./keymap.js";
 import type { Command } from "./overlays.js";
+import { RELAY_VIEW_ID } from "./relay-view-model.js";
 import { itemActionCommands, sentence } from "./shortcut-commands.js";
 
 /** The scopes for a key press: the focused item, the chat, the page, then everywhere. */
 export function shortcutScopes(focused: Element | null, page: string): KeyScope[] {
   const item = focusedItem(focused);
   const scopes: KeyScope[] = item ? [`item:${item.kind}`] : [];
-  // The Ask drawer has its own composer outside Chats.
-  if (page === "chat" || focused?.closest(`#${ASK_DRAWER_ID}`)) scopes.push("chat");
+  // The Relay view has its own composer in the Primary Sidebar, beside any page.
+  if (page === "chat" || focused?.closest(`#${RELAY_VIEW_ID}`)) scopes.push("chat");
   scopes.push(`page:${page}`, "global");
   return scopes;
 }

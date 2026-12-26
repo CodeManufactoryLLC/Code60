@@ -178,8 +178,8 @@ export function watchServiceDots(
   let shown: ServiceDot[] | undefined;
   const refresh = () => {
     if (document.hidden) return;
-    const next = keepSameDots(shown, serviceDots(readings, now()));
-    if (next === shown) return;
+    const next = serviceDots(readings, now());
+    if (shown && sameDots(shown, next)) return;
     shown = next;
     onChange(next);
   };
@@ -214,6 +214,9 @@ export function useServiceDots(
     [enabled, reachable, dots],
   );
 }
+
+/** True when every dot in `b` reads the same as in `a` (`keepSameDots` would keep `a`). */
+export const sameDots = (a: ServiceDot[], b: ServiceDot[]) => keepSameDots(a, b) === a;
 
 /** `previous` while every dot in `next` reads the same as it; otherwise `next`. */
 export function keepSameDots(previous: ServiceDot[] | undefined, next: ServiceDot[]): ServiceDot[] {

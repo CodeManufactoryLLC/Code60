@@ -77,6 +77,15 @@ describe("the sidebar's Search view", () => {
     expect(asked.props.onOpen).toBe(first.sidebar.props.onOpen);
   });
 
+  it("hands Search new props when the provider changes, keeping its openers", () => {
+    const first = render(inputs()).sidebar;
+    const changed = render(inputs({ provider: "codex" })).sidebar;
+    expect(changed.props).not.toBe(first.props);
+    expect(changed.props.provider).toBe("codex");
+    expect(changed.props.onOpen).toBe(first.props.onOpen);
+    expect(render(inputs({ provider: null })).sidebar.props.provider).toBeNull();
+  });
+
   it("opens a result in the tab it asks for, and hands Projects and Settings to the latest openers", () => {
     const onProjects = vi.fn();
     const setSettingsSection = vi.fn();

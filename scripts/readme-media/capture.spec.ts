@@ -14,8 +14,9 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { startGateway as GatewayFactory } from "../../src/gateway/index.js";
 import {
   createDatabase,
-  expandNavigation,
+  openChat,
   openProject,
+  openSettingsPage,
 } from "../../test/fixtures/browser-actions.js";
 import {
   DEMO_PROJECT,
@@ -36,6 +37,8 @@ const MARKER = ".code60-readme-demo";
 /** A laptop-sized window at 2x, so text stays large and sharp when a scene zooms in. */
 const VIEWPORT = { width: 1280, height: 800 };
 const SCALE = 2;
+/** Arrow-key steps the chat scenes widen the sidebar by, and the Settings scenes take back. */
+const SIDEBAR_STEPS = 12;
 /** Slows the demo agent so Mission Control's charts have a visible shape. */
 const PACE = "3";
 const DEBUG = process.env.CODE60_DEMO_DEBUG === "1";
@@ -154,10 +157,9 @@ async function setTimeWindow(page: Page, label: string) {
   await page.getByRole("option", { name: label, exact: true }).click();
 }
 
-/** Opens Mission Control from the product navigation. */
+/** Opens Mission Control from the Settings list in the Primary Sidebar. */
 async function openMissionControl(page: Page) {
-  await expandNavigation(page, "Experiments");
-  await page.locator("#tab-mission-control").click();
+  await openSettingsPage(page, "Mission Control");
   await expect(page.getByRole("region", { name: "Mission Control workbench" })).toBeVisible();
   await dismissToasts(page);
 }
@@ -171,20 +173,18 @@ async function onboardCode60(page: Page) {
   await wizard.getByRole("button", { name: "Close provider setup", exact: true }).click();
 }
 
-/** Opens Integrations → Providers. */
+/** Opens Providers from the Settings list in the Primary Sidebar. */
 async function openProviders(page: Page) {
-  await expandNavigation(page, "Integrations");
-  await page
-    .getByRole("tablist", { name: "Integrations", exact: true })
-    .getByRole("tab", { name: "Providers", exact: true })
-    .click();
+  await openSettingsPage(page, "Providers");
   await dismissToasts(page);
 }
 
-/** Returns to Relay from the product navigation. */
+/** Returns to Relay's chat tab from Chat History in the Primary Sidebar. */
 async function openRelay(page: Page) {
-  await page.getByRole("banner").getByRole("link", { name: "Code60" }).click();
-  await page.getByRole("main").getByText("Relay", { exact: true }).first().click();
+  // On Mission Control the sidebar steps aside while its button still reads open; choosing the
+  // Chats view shows it there again.
+  await page.locator("#activity-chats").click();
+  await openChat(page);
   await expect(page.getByRole("main", { name: "Relay", exact: true })).toBeVisible();
 }
 
@@ -288,12 +288,12 @@ test("README capture", async ({ browser }) => {
 
     await openRelay(page);
     const chat = page.locator(".orchestration-chat-page:visible");
-    const composer = chat.getByRole("textbox", { name: "Message to orchestrator", exact: true });
+    const composer = chat.getByRole("textbox", { name: "Message", exact: true });
     await expect(composer).toBeEditable();
     // Widen the chat list so worker names are not cut off.
     const historyEdge = page.getByRole("separator", { name: "Resize sidebar" });
     await historyEdge.focus();
-    for (let step = 0; step < 12; step++) await historyEdge.press("ArrowRight");
+    for (let step = 0; step < SIDEBAR_STEPS; step++) await historyEdge.press("ArrowRight");
     await dismissToasts(page);
 
     const app = new Recorder(page, "app", OUTPUT);
@@ -379,15 +379,13 @@ test("README capture", async ({ browser }) => {
     // 7. Review the diff.
     log("reviewing the diff");
     await openRelay(page);
-    await page.getByRole("button", { name: "Close chat history", exact: true }).click();
+    await page.locator("#navigation-dock-button").click();
     await changed.click();
     const panel = page.locator("#relay-panel");
     const diff = panel.locator(".review-panel .review-diff-editor");
     await expect(diff).toContainText("rateLimit", { timeout: 30_000 });
-    const resize = page
-      .getByRole("button", { name: /^Resize .* panel$/ })
-      .filter({ visible: true })
-      .first();
+    // The diff opens in the Chat Sidecar: widen it from the dividing line beside the chat.
+    const resize = page.getByRole("separator", { name: "Resize chat and sidecar", exact: true });
     await resize.focus();
     for (let step = 0; step < 30; step++) await resize.press("ArrowLeft");
     await app.mark("diff", { diff, files: panel.locator(".review-files") });
@@ -396,8 +394,11 @@ test("README capture", async ({ browser }) => {
 
     // 8. Usage: tokens by provider, model and chat.
     log("usage");
-    await expandNavigation(page, "System");
-    await page.locator("#tab-usage").click();
+    await openSettingsPage(page, "Usage");
+    // The Settings scenes need room for their pages, not for worker names: the sidebar, which
+    // every view shares, goes back to its usual width.
+    await historyEdge.focus();
+    for (let step = 0; step < SIDEBAR_STEPS; step++) await historyEdge.press("ArrowLeft");
     const usage = page.locator("section.usage-page");
     const byProvider = usage.locator("table[aria-label='Usage by provider']");
     await expect(byProvider).toContainText(/Code60 Agent|code60/, { timeout: 30_000 });
@@ -413,8 +414,7 @@ test("README capture", async ({ browser }) => {
 
     // 10. The Codebase Index: every opened repository indexed offline, then a hybrid search.
     log("codebase index");
-    await expandNavigation(page, "Knowledge");
-    await page.locator("#tab-vector-search").click();
+    await openSettingsPage(page, "Codebase Index");
     const index = page.locator("section.vector-search-page");
     const rows = index.locator("tbody tr");
     for (const name of [DEMO_PROJECT, ...Object.keys(EXTRA_REPOSITORIES)])
