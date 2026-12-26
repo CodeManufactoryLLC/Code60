@@ -142,6 +142,9 @@ export function PrimarySidebar<Id extends string, C>({
   const rail = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(loadChatHistoryWidth);
   const [resizing, setResizing] = useState(false);
+  // Kept on purpose: a hidden view stays mounted, so whatever it registers stays live. While
+  // Campaigns shows, Chat History's rows stay available to Commands and the next and previous
+  // chat shortcuts, which act on chats wherever the sidebar is.
   const [kept, setKept] = useState<readonly Id[]>([active]);
   const shown = keepView(kept, active);
   if (shown !== kept) setKept(shown);

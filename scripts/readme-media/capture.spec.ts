@@ -291,7 +291,7 @@ test("README capture", async ({ browser }) => {
     const composer = chat.getByRole("textbox", { name: "Message to orchestrator", exact: true });
     await expect(composer).toBeEditable();
     // Widen the chat list so worker names are not cut off.
-    const historyEdge = page.getByRole("separator", { name: "Resize chat history" });
+    const historyEdge = page.getByRole("separator", { name: "Resize sidebar" });
     await historyEdge.focus();
     for (let step = 0; step < 12; step++) await historyEdge.press("ArrowRight");
     await dismissToasts(page);
