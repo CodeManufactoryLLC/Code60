@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ChatSession } from "../src/application/conversation-coordinator.js";
-import { HostChatChanges } from "../src/application/host-chat-changes.js";
+import {
+  HostChatChanges,
+  type HostChatChangesPorts,
+} from "../src/application/host-chat-changes.js";
 import type { Projects } from "../src/application/host-project-state.js";
 import type { ReviewStore } from "../src/application/reviews.js";
 import { defaultDeps, TaskLoop, type Workspace } from "../src/core/index.js";
@@ -176,7 +179,10 @@ it("merges different entries of a generated JSON index although their lines are 
 });
 
 /** A chat working tree as earlier builds made it, holding changes nobody applied. */
-async function legacyTree(edits: Record<string, string>) {
+async function legacyTree(
+  edits: Record<string, string>,
+  ports: Partial<Pick<HostChatChangesPorts, "closing" | "exclusive" | "saveChat">> = {},
+) {
   const id = randomUUID();
   const base = await tasks().snapshot(project);
   const branch = `code60/chat-${id}`;
@@ -192,7 +198,7 @@ async function legacyTree(edits: Record<string, string>) {
     gitOperation: false,
     warnings: [] as string[],
   };
-  const saveChat = vi.fn(async () => {});
+  const saveChat = vi.fn(ports.saveChat ?? (async () => {}));
   const changes = new HostChatChanges({
     deps,
     projects: { current: { state } } as unknown as Projects,
@@ -200,9 +206,10 @@ async function legacyTree(edits: Record<string, string>) {
     closing: () => false,
     requireWorkspace: () => state.workspace,
     databasePath: () => undefined,
-    saveChat,
     exclusive: (operation) => operation(),
     changed: () => {},
+    ...ports,
+    saveChat,
   });
   return { session, state, saveChat, land: () => changes.landLegacy(session) };
 }
@@ -259,4 +266,55 @@ it("keeps a legacy tree it cannot read and says why", async () => {
   expect(legacy.session.integration).toBeDefined();
   expect(legacy.state.warnings).toEqual([expect.stringContaining("could not be moved")]);
   expect(legacy.state.taskOperation).toBeUndefined();
+});
+
+it("stops quietly when the app starts stopping before a legacy tree can land", async () => {
+  let closing = false;
+  const legacy = await legacyTree(
+    { "shared.txt": "one\nLEGACY\nthree\n" },
+    {
+      closing: () => closing,
+      exclusive: async () => {
+        closing = true;
+        throw new Error("The app is stopping");
+      },
+    },
+  );
+  await expect(legacy.land()).resolves.toBeUndefined();
+  expect(await text(project, "shared.txt")).toBe("one\ntwo\nthree\n");
+  expect(legacy.session.integration).toBeDefined();
+  expect(legacy.state.warnings).toEqual([]);
+  expect(legacy.state.taskOperation).toBeUndefined();
+});
+
+it("keeps a legacy tree and says why when its project closed before the tree could land", async () => {
+  const legacy = await legacyTree(
+    { "shared.txt": "one\nLEGACY\nthree\n" },
+    {
+      exclusive: async () => {
+        throw new Error("This project was closed.");
+      },
+    },
+  );
+  await expect(legacy.land()).resolves.toBeUndefined();
+  expect(legacy.session.integration).toBeDefined();
+  expect(legacy.state.warnings).toEqual([expect.stringContaining("This project was closed.")]);
+});
+
+it("says so when a removed legacy tree cannot be forgotten because the chat cannot be saved", async () => {
+  const legacy = await legacyTree(
+    {},
+    {
+      saveChat: async () => {
+        throw new Error("ENOSPC: no space left on device");
+      },
+    },
+  );
+  const path = legacy.session.integration?.path as string;
+  await rm(path, { recursive: true, force: true });
+  await expect(legacy.land()).resolves.toBeUndefined();
+  expect(legacy.state.warnings).toEqual([
+    expect.stringContaining("is gone"),
+    expect.stringContaining(`${path} could not be moved into the project: ENOSPC`),
+  ]);
 });
