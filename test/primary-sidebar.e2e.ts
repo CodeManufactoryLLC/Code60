@@ -444,6 +444,24 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
     await expect(settings).toBeVisible();
     await expect(entry("Services")).toHaveAttribute("aria-current", "page");
 
+    // Customize in the shortcuts overlay links to Keyboard Shortcuts: with that page already
+    // on show and Search in the sidebar (which leaves the tab alone), the sidebar still shows
+    // the Settings list.
+    await entry("Keyboard Shortcuts").click();
+    const shortcuts = page.locator("#panel-settings-keyboard-shortcuts");
+    await expect(shortcuts).toBeVisible();
+    const searchButton = page.locator('#activity-bar [data-activity-item="search"]');
+    await searchButton.click();
+    await expect(settings).toBeHidden();
+    await expect(shortcuts).toBeVisible();
+    await searchButton.focus();
+    await page.keyboard.press("ControlOrMeta+Slash");
+    const reference = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+    await reference.getByRole("button", { name: "Customize", exact: true }).click();
+    await expect(reference).toHaveCount(0);
+    await expect(settings).toBeVisible();
+    await expect(entry("Keyboard Shortcuts")).toHaveAttribute("aria-current", "page");
+
     // Settings with no section, opened from Commands, takes the preview tab and points at the
     // Settings list, which the sidebar shows beside it. Its tab closes like any other.
     await page.locator("#activity-chats").click();
