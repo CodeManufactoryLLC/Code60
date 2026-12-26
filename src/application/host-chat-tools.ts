@@ -14,6 +14,7 @@ import {
   formatOwner,
   type IncidentTool,
   isActivityTool,
+  isAssistantTool,
   isCampaignTool,
   isChatStateTool,
   isCodebaseSearchTool,
@@ -307,6 +308,7 @@ export class HostChatTools {
     if (isCampaignTool(name))
       return this.ports.campaigns().tool(name, args, this.campaignScope(session), signal);
     // The campaign a chat leads comes from the session Code60 keeps, never from the call.
+    if (isAssistantTool(name)) throw new Error("Assistant tools are not implemented yet.");
     if (isCommsTool(name))
       return this.commsTool(name, args, { type: "chat", campaignId: session.campaign?.id });
     if (name === "code60_browser") {

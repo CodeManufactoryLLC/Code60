@@ -74,6 +74,7 @@ import {
 } from "./schedule-prompts.js";
 import { renderShowImageToolText } from "./shown-images.js";
 import {
+  renderAssistantToolText,
   renderCampaignToolText,
   renderMemoryToolText,
   renderOptionCardToolText,
@@ -132,6 +133,7 @@ export const READONLY_PROMPT_IDS = [
   "context.campaign-changes",
   "context.campaign-event",
   "context.campaign-brief",
+  "context.assistant-tools",
   "task.context",
   "task.schedule-run",
   "task.schedule-changed",
@@ -593,6 +595,15 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Code60 shows the last message of this turn at the top of the campaign, so the text states what it must hold.",
     CAMPAIGN_BRIEF_TEMPLATE,
     ["changes"],
+  ),
+  readOnlyEntry(
+    "context.assistant-tools",
+    "context",
+    "Assistant tool descriptions",
+    "Describes the tools that list custom assistants and, when the person asks, create, edit, pause, resume or delete one after the person confirms a card.",
+    "Relay and campaign Work Owners",
+    "Tool descriptions state that a change waits for the person's Confirm and what Code60 refuses, and Code60 enforces both.",
+    renderAssistantToolText(),
   ),
   readOnlyEntry(
     "context.memory-tools",

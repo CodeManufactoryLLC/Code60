@@ -33,6 +33,7 @@ import {
   formatOwner,
   type IncidentTool,
   isActivityTool,
+  isAssistantTool,
   isCampaignTool,
   isChatQueueAction,
   isChatStateTool,
@@ -3149,6 +3150,7 @@ export class RelayService {
       if (!this.incidents) throw new Error("Incident tools are unavailable");
       return this.incidents.call(name, args);
     }
+    if (isAssistantTool(name)) throw new Error("Assistant tools are not implemented yet.");
     if (isCommsTool(name)) {
       if (!this.projectTools) throw new Error("Messages are unavailable");
       return this.projectTools.message(

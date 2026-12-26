@@ -2,6 +2,7 @@ import { readdir } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import {
   APPLICATION_CAPABILITIES,
+  ASSISTANT_TOOLS,
   BUILTIN_COMMANDS,
   CAMPAIGN_TOOLS,
   CAPABILITY_CATEGORIES,
@@ -233,7 +234,7 @@ describe("browser capability catalog", () => {
       label: "Custom Assistants",
       access: expect.stringContaining("Sidebar → Chats → Custom Assistants → New Assistant"),
       prerequisite: "none",
-      agentAccess: "human-only",
+      agentAccess: "existing-tools",
     });
   });
   it("describes custom assistant management in the Chats history", () => {
@@ -593,13 +594,16 @@ describe("the tools of a campaign's agents", () => {
       "code60_read_review",
       "code60_address_feedback",
     ];
-    const assistant = without(all, "code60_list_campaigns", ...campaign, ...projectChatControl);
+    // Only Relay and Work Owners manage assistants.
+    const assistantTools: string[] = [...ASSISTANT_TOOLS];
+    const relayTools = without(all, ...campaign, ...projectChatControl);
+    const assistant = without(relayTools, "code60_list_campaigns", ...assistantTools);
     expect(names("work-owner")).toEqual(without(all, "code60_list_campaigns"));
-    expect(names("project")).toEqual(without(all, "code60_list_campaigns", ...campaign));
-    expect(names("assistant")).toEqual(assistant);
-    expect(names("relay")).toEqual(
-      all.filter((name) => assistant.includes(name) || name === "code60_list_campaigns"),
+    expect(names("project")).toEqual(
+      without(all, "code60_list_campaigns", ...campaign, ...assistantTools),
     );
+    expect(names("assistant")).toEqual(assistant);
+    expect(names("relay")).toEqual(relayTools);
     expect(names("campaign-assistant")).toEqual(
       all.filter(
         (name) =>

@@ -4,7 +4,7 @@ title: "Capabilities: Orchestration and Chat"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Relay, Custom Assistants, Projects, Workers, activity, attachments and agent images. Auto-approval is in KB-REF-006, Campaigns and Projects in KB-REF-020.
+summary: Generated capability specs for Relay, Custom Assistants, Projects, Workers, activity and attachments. Agent images are in KB-REF-008, auto-approval in KB-REF-006, Campaigns and Projects in KB-REF-020.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -41,14 +41,14 @@ Schema version: 1
 - ID: `custom-agents`
 - Status: shipped
 - Purpose: Create personas: application-wide assistants with special instructions, Relay's tools and one persistent conversation each. One can also belong to a campaign.
-- Access: Sidebar → Chats → Custom Assistants → New Assistant; assistant row → Actions → Edit or Archive; Settings → Archive → row → Restore
+- Access: Sidebar → Chats → Custom Assistants → New Assistant; assistant row → Actions → Edit or Archive; Settings → Archive → row → Restore; Relay and Work Owner agents → code60_list_assistants and code60_change_assistant
 - Prerequisite: none
-- Agent access: human-only
-- Confirmation: Archiving requires browser confirmation, stops only the assistant and preserves history.
-- Limits: Up to 64 assistants, 120-character names and 32,000-character instructions. Shared verified provider required for chat. Independent histories, workspaces, workers and memory scope; no automatic task resumption. Stop the assistant and its workers before editing. Edits refresh provider context on next human Send, preserving history. No management MCP tools.
+- Agent access: existing-tools
+- Confirmation: Archiving requires browser confirmation, stops only the assistant and preserves history. Each agent change waits for Confirm on a card (edits show old beside new; delete is a danger card, Cancel by default). The card warns of a schedule under 30 minutes or a campaign with 6 or more assistants.
+- Limits: Up to 64 assistants, 120-character names and 32,000-character instructions. Shared verified provider required for chat. Independent histories, workspaces, workers and memory scope; no automatic task resumption. Stop the assistant and its workers before editing. Edits refresh provider context on next human Send, preserving history. Agents create, edit, pause, resume or delete an assistant only when the person asks, never on their own idea: Relay manages global assistants and any campaign's, a Work Owner only its own campaign's; workers, campaign assistants, other Custom Assistants and project chats have no such tools. A name clash in the same scope is refused, and so is a change to the calling chat.
 - Pages: `custom-agents`, `assistants`
 - Settings sections: none
-- Tools: none
+- Tools: `code60_list_assistants`, `code60_change_assistant`
 
 ## Projects
 
@@ -102,20 +102,6 @@ Schema version: 1
 - Agent access: human-only
 - Confirmation: Existing permissions apply.
 - Limits: Up to eight files, images and saved code references combined. UTF-8 text files are limited to 8,000 characters and delivered as quoted, untrusted content. PNG and JPEG input is limited to 24 MiB and 32 megapixels. The composer labels images resized to fit 480 KiB each. Images total at most 672 KiB per message and require an image-capable provider and model. Send images alone or with text. History shows names only. Local paths stay private. Undo and queue editing restore the attachments.
-- Pages: none
-- Settings sections: none
-- Tools: none
-
-## Images in agent replies
-
-- ID: `shown-images`
-- Status: shipped
-- Purpose: An agent shows an image, such as a screenshot, inline in its chat turn. Click it to enlarge.
-- Access: Any chat or worker agent → ACP image block, or code60_show_image (path, caption)
-- Prerequisite: runtime
-- Agent access: existing-tools
-- Confirmation: Existing permissions apply.
-- Limits: Only files in the agent's working folder, symlinks resolved; no '..', URLs or data URLs. PNG, JPEG, GIF or WebP by signature, up to 5 MiB; shown at most 2560 px, 1 MiB. 8 per turn. Kept privately by hash across restarts; never in titles, memory, briefs, reviews, telemetry or exports. Caption is plain text.
 - Pages: none
 - Settings sections: none
 - Tools: none

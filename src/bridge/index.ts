@@ -248,6 +248,7 @@ export {
   type CommsTool,
   type CommsToolArgs,
   formatAddress,
+  isAssistantTool,
   isCommsTool,
   isMailAddress,
   isSignInRequired,
