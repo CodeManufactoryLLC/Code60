@@ -538,6 +538,20 @@ export function createFakeAgent(options = {}) {
             text: "A name with a comma gets two columns.",
           });
           steps = [{ message: "I told the Work Owner about one bug." }];
+        } else if (request.startsWith("Start a checker")) {
+          const { task } = await tool("code60_tasks", {
+            action: "create",
+            task: { title: "Check the bug reports", steps: [{ text: "Read them" }] },
+          });
+          const { scope } = await tool("code60_get_context");
+          await tool("code60_dispatch_agent", {
+            scope,
+            requestId: "bug-checker",
+            label: "Bug checker",
+            campaignTask: task.id,
+            prompt: JSON.stringify([{ message: "The bug reports are read." }]),
+          });
+          steps = [{ message: "A checker is on it." }];
         } else if (request.includes("Each run: No bug report waits a day")) {
           steps = [{ message: "I checked the bug reports." }];
         } else if (request.includes("--- Reply from ")) {

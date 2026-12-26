@@ -44,6 +44,8 @@ export interface AgentView {
   handle?: AgentHandle | undefined;
   /** A subagent whose work is over, listed apart; it comes back when it is given more. */
   archived?: boolean;
+  /** The assistant that started this subagent; absent when the Work Owner did. */
+  startedBy?: string;
 }
 
 interface AssistantView {
@@ -51,6 +53,8 @@ interface AssistantView {
   state: AgentView["state"];
   /** Agents its chat dispatched that are at work now. */
   monitoring?: number;
+  /** Its chat's conversation, once it has one. */
+  chatId?: string;
 }
 
 export interface CampaignView {
@@ -131,27 +135,41 @@ export function campaignViews(
       ...[...(owner ? [owner] : []), ...assistantChats].flatMap((chat) => chat.workers ?? []),
       ...linked.map((agent) => agent.id),
     ];
+    // Who started a subagent: the chat that lists it, else an assistant that owns its task.
+    const startedBy = (id: string) => {
+      if (owner?.workers?.includes(id)) return undefined;
+      const chat = assistantChats.find((each) => each.workers?.includes(id));
+      if (chat) return chat.customAgentId;
+      const owned = tasks.find(
+        (task) => task.owner?.kind === "assistant" && task.agents?.some((agent) => agent.id === id),
+      )?.owner?.id;
+      return owned && memberIds.has(owned) ? owned : undefined;
+    };
     for (const id of new Set(workers)) {
       const run = byId.get(id);
       if (!run) continue;
       const label = linked.find((agent) => agent.id === id)?.label ?? workerLabel(chats, run);
+      const by = startedBy(id);
       agents.push({
         id,
         label,
         state: stateOf(run.view),
         ...(run.record.handle ? { handle: run.record.handle } : {}),
         archived: workOver(run, tasks),
+        ...(by ? { startedBy: by } : {}),
       });
     }
     const assistants = members
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((agent) => {
         const chat = assistantChats.find((each) => each.customAgentId === agent.id);
+        const chatId = chat && conversationId(chat);
         return {
           agent,
           state: chatState(chat),
           monitoring: monitoredAgents(chat, runs),
           pending: chat?.run?.pending.length ?? 0,
+          ...(chatId ? { chatId } : {}),
         } as const;
       });
     const approvals =
@@ -168,7 +186,7 @@ export function campaignViews(
       summary,
       owner,
       agents,
-      assistants: assistants.map(({ agent, state, monitoring }) => ({ agent, state, monitoring })),
+      assistants: assistants.map(({ pending: _, ...assistant }) => assistant),
       waiting: summary.questions.length + summary.confirmations.length + cards + approvals,
       held: timeReached(summary),
     };
@@ -215,6 +233,18 @@ export function taskWorking(
 ): boolean {
   if (task.status === "blocked" || isFinishedTask(task.status)) return false;
   return task.status === "in_progress" || agentAtWork(task, working);
+}
+
+/**
+ * Whether an agent linked to an unfinished, unblocked task is at work now. A task's status alone
+ * says nothing about work that runs: one left in progress after its agent ended is still.
+ */
+export function taskAgentWorking(
+  task: Pick<CampaignTaskFile, "status" | "agents" | "steps">,
+  working: ReadonlySet<string>,
+): boolean {
+  if (task.status === "blocked" || isFinishedTask(task.status)) return false;
+  return agentAtWork(task, working);
 }
 
 /** Whether a task has progress that is currently idle or blocked rather than actively advancing. */

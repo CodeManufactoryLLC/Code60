@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { loadedProjects } from "../src/bridge/index.js";
 import {
   createDatabase,
@@ -14,7 +14,7 @@ import {
 } from "./fixtures/browser-actions.js";
 import { browserApp } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
-import { CAMPAIGN_JOURNEY_BUDGET_MS } from "./support/budgets.js";
+import { CAMPAIGN_JOURNEY_BUDGET_MS, PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
 
 test.describe.configure({ timeout: CAMPAIGN_JOURNEY_BUDGET_MS });
 
@@ -88,10 +88,11 @@ test("browser: the Activity Bar swaps the Primary Sidebar's view, and each view 
     await expect(dialog).toHaveCount(0);
     const row = (name: string | RegExp) => section.getByRole("button", { name });
     await expect(row(/^Orders export, Needs you/)).toBeVisible();
-    // Campaigns: fold the campaign's card away.
-    await expect(section.getByRole("tablist")).toHaveCount(1);
-    await row("Collapse").click();
-    await expect(section.getByRole("tablist")).toHaveCount(0);
+    // Campaigns: fold the campaign's accordion away.
+    const manager = row(/^Campaign Manager/);
+    await expect(manager).toBeVisible();
+    await row("Collapse Orders export").click();
+    await expect(manager).toBeHidden();
     await page.screenshot({ path: info.outputPath("campaigns-view.png") });
 
     // Back on Chat History, the list is where it was left, and the project stays collapsed.
@@ -106,12 +107,12 @@ test("browser: the Activity Bar swaps the Primary Sidebar's view, and each view 
       .toBe(chatsScroll);
     await page.screenshot({ path: info.outputPath("chats-view.png") });
 
-    // And Campaigns still shows its card folded.
+    // And Campaigns still shows its accordion folded.
     await page.setViewportSize({ width: 1440, height: 900 });
     await campaignsButton.click();
     await expect(campaigns.landmark).toBeVisible();
     await expect(row(/^Orders export/).first()).toBeVisible();
-    await expect(section.getByRole("tablist")).toHaveCount(0);
+    await expect(manager).toBeHidden();
 
     // Hiding the sidebar keeps the shown view; showing it again brings the same view back.
     const dock = page.locator("#navigation-dock-button");
@@ -120,7 +121,7 @@ test("browser: the Activity Bar swaps the Primary Sidebar's view, and each view 
     await page.screenshot({ path: info.outputPath("collapsed.png") });
     await dock.click();
     await expect(campaigns.landmark).toBeVisible();
-    await expect(section.getByRole("tablist")).toHaveCount(0);
+    await expect(manager).toBeHidden();
   } finally {
     await fixture.close();
   }
@@ -653,6 +654,263 @@ test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no
     await page.keyboard.press("ControlOrMeta+KeyK");
     await expect(relay).toBeVisible();
     await expect(composer).toBeFocused();
+  } finally {
+    await fixture.close();
+  }
+});
+
+/**
+ * Where each column of a campaign's accordion starts and ends in its rows: every loader, icon and
+ * label, every section label, and the right edge of every count, chevron and +.
+ */
+const accordionColumns = (page: Page) =>
+  page.locator("#navigation-sidebar .campaign-card").evaluate((card) => {
+    const left = (selector: string) =>
+      [...card.querySelectorAll(selector)]
+        .filter((node) => (node as HTMLElement).offsetParent !== null)
+        .map((node) => Math.round(node.getBoundingClientRect().left));
+    const right = (selector: string) =>
+      [...card.querySelectorAll(selector)]
+        .filter((node) => (node as HTMLElement).offsetParent !== null)
+        .map((node) => Math.round(node.getBoundingClientRect().right));
+    return {
+      loaders: left(".campaign-row .agent-working-slot"),
+      icons: left(".campaign-row .campaign-row-icon"),
+      labels: left(".campaign-row .campaign-row-name"),
+      sections: left(".campaign-section-label"),
+      ends: [
+        ...right(".campaign-row-detail"),
+        ...right(".campaign-toggle > svg"),
+        ...right(".campaign-section-add > svg"),
+      ],
+    };
+  });
+
+test("browser: each campaign is one accordion with its manager, assistants, pull requests and tasks in fixed columns", async ({
+  browser,
+}, info) => {
+  const fixture = await browserApp(browser, ["--session-info", "--campaign"]);
+  try {
+    await repository(fixture.directory, "shop");
+    const { page } = await fixture.open();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "shop");
+    const section = await openCampaigns(page);
+    const row = (name: string | RegExp) => section.getByRole("button", { name });
+    await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Create Campaign" });
+    await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    const question = page.getByRole("region", { name: "Question from the Work Owner" });
+    await expect(question).toBeVisible();
+    // While it waits on the person, its header says so before the chevron, folded or not.
+    const attention = (scope: Locator) =>
+      scope.locator(".campaign-card-header .campaign-attention");
+    await expect(attention(section)).toHaveText("Needs you");
+    await row("Collapse Orders export").click();
+    await expect(attention(section)).toBeVisible();
+    await page.mouse.move(0, 0);
+    const marked = info.outputPath("campaign-accordion-needs-you-default-light.png");
+    await page.screenshot({ path: marked });
+    await info.attach("campaign-accordion-needs-you-default-light", {
+      path: marked,
+      contentType: "image/png",
+    });
+    await row("Expand Orders export").click();
+    await question.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(question).toHaveCount(0);
+    await expect(attention(section)).toHaveCount(0);
+    const card = section.locator(".campaign-card");
+    const manager = row(/^Campaign Manager/);
+    await expect(manager).toHaveAttribute("aria-current", "true");
+
+    // The header shows the loader, the Flag, the name and the chevron, on the banner's blue.
+    const header = card.locator(".campaign-card-header");
+    await expect(header.locator(".agent-working-slot")).toHaveCount(1);
+    await expect(header.locator(".campaign-row-icon svg")).toHaveCount(1);
+    await expect(header.locator(".campaign-toggle")).toHaveAccessibleName("Collapse Orders export");
+    await header.locator(".campaign-card-title").click();
+    const banner = page.locator(".campaign-home-banner-band");
+    await expect(banner).toBeVisible();
+    await page.mouse.move(0, 0);
+    const background = (target: typeof banner) =>
+      target.evaluate((node) => getComputedStyle(node).backgroundColor);
+    expect(await background(header)).toBe(await background(banner));
+    expect(await background(header)).toBe("rgb(15, 36, 71)");
+
+    // Under it, in order: the Campaign Manager, then fixed labels for each part.
+    const labels = card.locator(".campaign-section-label");
+    await expect(labels).toHaveText(["Assistants", "Pull Requests", "Tasks"]);
+    const top = (target: typeof banner) =>
+      target.evaluate((node) => node.getBoundingClientRect().top);
+    const tops = [
+      await top(header),
+      await top(manager),
+      ...(await labels.evaluateAll((nodes) =>
+        nodes.map((node) => node.getBoundingClientRect().top),
+      )),
+    ];
+    expect([...tops].sort((a, b) => a - b)).toEqual(tops);
+    // A label opens and closes nothing: it is a heading, not a button, and clicking it hides no row.
+    for (const name of ["Assistants", "Pull Requests", "Tasks"]) {
+      await expect(section.getByRole("heading", { name, exact: true })).toBeVisible();
+      await expect(section.getByRole("button", { name, exact: true })).toHaveCount(0);
+      await section.getByRole("heading", { name, exact: true }).click();
+    }
+    await expect(manager).toBeVisible();
+    await expect(row(/^Write the export, 1 of 2 steps done/)).toBeVisible();
+    await expect(card.locator("[aria-expanded]")).toHaveCount(2);
+    // The Orchestrator leads the assistants, with Carbon's icon; the tasks show their steps.
+    const assistants = section.getByRole("group", { name: "Assistants", exact: true });
+    await expect(assistants.getByRole("button", { name: /^Orchestrator/ })).toBeVisible();
+    await expect(row(/^Write the export/)).toContainText("1/2");
+    await expect(row(/^Write the export/).locator(".campaign-step")).toHaveCount(2);
+    // No workspace files in the sidebar: the chat's Workspace tab lists them.
+    await expect(section.getByRole("tree")).toHaveCount(0);
+    await expect(section.getByText("campaign.md")).toHaveCount(0);
+
+    // The agents the Work Owner started sit under its row, closed at first.
+    await expect(row(/^Export writer/)).toHaveCount(0);
+    await row("Expand Campaign Manager").click();
+    const ownWorkers = section.getByRole("list", { name: "Subagents of Campaign Manager" });
+    await expect(ownWorkers.getByRole("button", { name: /^Export writer/ })).toBeVisible();
+
+    // The + of Assistants opens the form to add one.
+    await assistants.getByRole("button", { name: "New Assistant", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "Add Assistant" });
+    await expect(editor).toBeVisible();
+    await editor.getByLabel("Name", { exact: true }).fill("Bug Tracker");
+    await editor.getByLabel("Special instructions").fill("Watch the bug reports.");
+    await editor.getByLabel("Goal", { exact: true }).fill("No bug report waits a day");
+    await editor.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    const tracker = assistants.getByRole("button", { name: /^Bug Tracker/ });
+    await expect(tracker).toHaveAttribute("aria-current", "true");
+    await expect(page.getByText("I checked the bug reports.", { exact: true })).toBeVisible({
+      timeout: PROCESS_CONDITION_WAIT_MS,
+    });
+
+    // An assistant that starts a subagent gets a chevron that lists it under it.
+    const message = page.getByRole("textbox", { name: "Message", exact: true });
+    await message.fill("Start a checker");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("A checker is on it.", { exact: true })).toBeVisible({
+      timeout: PROCESS_CONDITION_WAIT_MS,
+    });
+    const expandTracker = row("Expand Bug Tracker");
+    await expect(expandTracker).toHaveAttribute("aria-expanded", "false");
+    const theirs = section.getByRole("list", { name: "Subagents of Bug Tracker" });
+    await expect(theirs).toHaveCount(0);
+    await expandTracker.click();
+    await expect(theirs.getByRole("button", { name: /^Bug checker/ })).toBeVisible();
+    await expect(row(/^Check the bug reports/)).toBeVisible();
+
+    // A reply the person has not read marks its row with a blue "!" until they open it.
+    await message.fill("Look in ten seconds");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("I will look soon.", { exact: true })).toBeVisible();
+    await manager.click();
+    await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toBeVisible();
+    await expect(tracker).toHaveAccessibleName(/, Unread$/, {
+      timeout: 2 * PROCESS_CONDITION_WAIT_MS,
+    });
+    const mark = tracker.locator(".campaign-unread");
+    await expect(mark).toHaveText("!");
+    const blue = await mark.evaluate((node) => getComputedStyle(node).color);
+    expect(blue).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+    const [red, , bluePart] = (blue.match(/\d+/g) ?? []).map(Number);
+    expect(bluePart).toBeGreaterThan(red ?? 255);
+    await info.attach("unread", { body: await page.screenshot(), contentType: "image/png" });
+    await tracker.click();
+    await expect(mark).toHaveCount(0);
+    await expect(tracker).not.toHaveAccessibleName(/Unread/);
+
+    // A row's loader spins while its agent works, and the header's while anything does.
+    await manager.click();
+    await message.fill("Work until I stop you");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    const stop = page.getByRole("button", { name: "Stop", exact: true });
+    await expect(stop).toBeVisible();
+    const spinning = (target: typeof banner) =>
+      target.evaluate((node) => {
+        const slot = node.querySelector(".agent-working-slot");
+        return slot ? getComputedStyle(slot, "::before").animationName : "";
+      });
+    await expect.poll(() => spinning(manager)).toBe("agent-working-diamond");
+    await expect.poll(() => spinning(header)).toBe("agent-working-diamond");
+    await stop.click();
+    await expect(stop).toHaveCount(0);
+    await expect.poll(() => spinning(manager)).toBe("none");
+
+    // Open and closed rows stay as the person left them across a reload.
+    await page.reload();
+    await openCampaigns(page);
+    await expect(theirs.getByRole("button", { name: /^Bug checker/ })).toBeVisible();
+    await expect(ownWorkers).toBeVisible();
+
+    // Loaders, icons and labels each keep one column, at the default width and the narrowest.
+    await page.mouse.move(0, 0);
+    const handle = page.getByRole("separator", { name: "Resize sidebar" });
+    const shots = async (width: string) => {
+      const columns = await accordionColumns(page);
+      for (const [name, xs] of Object.entries(columns))
+        expect(new Set(xs).size, `${width} ${name}: ${xs.join(", ")}`).toBe(1);
+      expect(columns.sections[0]).toBe(columns.labels[0]);
+      expect(columns.loaders.length).toBeGreaterThanOrEqual(8);
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+        const name = `campaign-accordion-${width}-${colorScheme}`;
+        const path = info.outputPath(`${name}.png`);
+        await page.screenshot({ path });
+        await info.attach(name, { path, contentType: "image/png" });
+      }
+    };
+    await shots("default");
+    await handle.focus();
+    await page.keyboard.press("Home");
+    await expect
+      .poll(async () => Math.round((await section.boundingBox())?.width ?? 0))
+      .toBeLessThan(200);
+    await page.mouse.move(0, 0);
+    await shots("narrowest");
+
+    // At the narrowest width the marker still fits inside the header, before its chevron.
+    await page.emulateMedia({ colorScheme: "light" });
+    await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    const waiting = section
+      .locator(".campaign-card")
+      .filter({ has: page.locator(".campaign-card-header .campaign-attention") });
+    await expect(waiting).toHaveCount(1);
+    const fits = await waiting.evaluate((node) => {
+      const header = node.querySelector(".campaign-card-header")?.getBoundingClientRect();
+      const mark = node.querySelector(".campaign-attention")?.getBoundingClientRect();
+      const toggle = node.querySelector(".campaign-card-header .campaign-toggle > svg");
+      const chevron = toggle?.getBoundingClientRect();
+      return (
+        !!header && !!mark && !!chevron && mark.left >= header.left && mark.right <= chevron.left
+      );
+    });
+    expect(fits).toBe(true);
+    // There it is a dot, so the name keeps its room, and the header's tooltip says it in words.
+    const dot = waiting.locator(".campaign-attention");
+    expect(await dot.evaluate((node) => Math.round(node.getBoundingClientRect().width))).toBe(8);
+    await expect(waiting.locator(".campaign-card-title")).toHaveAttribute("title", /\nNeeds you$/);
+    await page.mouse.move(0, 0);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      const name = `campaign-accordion-needs-you-narrowest-${colorScheme}`;
+      const path = info.outputPath(`${name}.png`);
+      await page.screenshot({ path });
+      await info.attach(name, { path, contentType: "image/png" });
+    }
   } finally {
     await fixture.close();
   }

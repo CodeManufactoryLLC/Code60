@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CampaignPull, CampaignSummary, CampaignTask } from "../../bridge/index.js";
-import { CampaignCard, type CardTab } from "./campaign-card.js";
+import { CampaignCard } from "./campaign-card.js";
 import { CampaignHome } from "./campaign-home.js";
 import {
   type AgentView,
@@ -50,27 +50,21 @@ const view = (change: Partial<CampaignSummary>, agents: AgentView[] = []): Campa
   return { ...made, agents };
 };
 const noop = () => {};
-const card = (shown: CampaignView, tab: CardTab, selected?: CampaignRow) =>
+const card = (shown: CampaignView, selected?: CampaignRow) =>
   renderToStaticMarkup(
     <CampaignCard
       view={shown}
-      version={1}
       selected={selected}
       disabled={false}
       open
       onToggle={noop}
+      rowOpen={() => false}
+      onRow={noop}
       onOpen={noop}
-      tab={tab}
-      onTab={noop}
-      subagents={false}
-      onSubagents={noop}
-      files={async () => []}
       onOwner={noop}
       onAgent={noop}
       onAssistant={noop}
       onNewAssistant={noop}
-      onEditAssistant={noop}
-      onArchiveAssistant={noop}
       onItem={noop}
     />,
   );
@@ -170,7 +164,7 @@ describe("one pulse for bars that start late", () => {
   });
 });
 
-describe("pulsing bars on a campaign's card", () => {
+describe("pulsing bars in a campaign's accordion", () => {
   it("marks the bars of working tasks, fades idle or blocked tasks with progress, and keeps what they say", () => {
     const shown = view(
       {
@@ -185,7 +179,7 @@ describe("pulsing bars on a campaign's card", () => {
       },
       [writer],
     );
-    const tab = card(shown, "tasks", { kind: "task", campaignId: "Orders", taskId: "finished" });
+    const tab = card(shown, { kind: "task", campaignId: "Orders", taskId: "finished" });
     const writing = boxOf(tab, 'aria-label="writing');
     expect(writing).toContain('data-pulse="fill"');
     expect(writing).not.toContain("data-paused");
@@ -200,7 +194,8 @@ describe("pulsing bars on a campaign's card", () => {
     expect(boxOf(tab, 'aria-label="stuck')).toContain('data-paused=""');
     expect(boxOf(tab, 'aria-label="stuck')).not.toContain("data-pulse");
     expect(boxOf(tab, 'aria-label="stuck')).not.toContain("--campaign-pulse-delay");
-    expect(boxOf(tab, 'aria-label="finished')).not.toContain("data-paused");
+    // A done one drops off the list, even while it is open.
+    expect(tab).not.toContain('aria-label="finished');
   });
 
   it("marks the checks bar of a pull request that is still worked on", () => {
@@ -211,7 +206,7 @@ describe("pulsing bars on a campaign's card", () => {
         pull(9, { checks: { state: "pending", total: 4, failed: 0, pending: 4 } }),
       ],
     });
-    const tab = card(shown, "pulls");
+    const tab = card(shown);
     expect(boxOf(tab, "#7 Change 7")).toContain('data-pulse="fill"');
     expect(boxOf(tab, "#8 Change 8")).not.toContain("data-pulse");
     expect(boxOf(tab, "#9 Change 9")).toContain('data-pulse="track"');

@@ -67,8 +67,8 @@ export interface ChatHistoryPanelProps {
   onNewChatStarted?: () => void;
   /** Custom Assistants are created and changed in this history. */
   assistants?: AssistantManager | undefined;
-  /** Campaigns history content, for the search text. */
-  campaigns?: ((query: string) => ReactNode) | undefined;
+  /** The campaigns for a search text, with each conversation's unread replies for their rows. */
+  campaigns?: ((query: string, unread: Readonly<Record<string, number>>) => ReactNode) | undefined;
   /** Starts the Create Campaign flow from the Campaigns history toolbar. */
   onCreateCampaign?: (() => void) | undefined;
   /** What a choice of a chat asks of the window's tabs; undefined for a plain choice. */
@@ -256,6 +256,10 @@ export function ChatHistoryPanel({
     assistants,
   ]);
 
+  const campaignList = useMemo(
+    () => campaigns && ((query: string) => campaigns(query, unreadById)),
+    [campaigns, unreadById],
+  );
   if (!open) return null;
   const label = section === "campaigns" ? "Campaigns history" : "Chat history";
   const content = (
@@ -276,7 +280,7 @@ export function ChatHistoryPanel({
         onConversationActivated={onConversationActivated}
         onNewChatStarted={onNewChatStarted}
         assistants={assistants}
-        campaigns={campaigns}
+        campaigns={campaignList}
         onCreateCampaign={onCreateCampaign}
       />
     </Suspense>
