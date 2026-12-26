@@ -19,27 +19,37 @@ import type { MainTabArea } from "./work-area-tabs.js";
 /**
  * The window's page tabs. A page that is a Primary Sidebar view (Search) never fills the Main
  * Tab Area: however it was asked for (an icon, Commands, a link, a saved destination), the tabs
- * stay as they were and `useShowSidebarPage` shows the view.
+ * stay as they were, and `asks` goes up so `useShowSidebarPage` shows the view.
  */
 export function useMainAreaTabs(initial: PageTabs) {
-  const [asked, setTabs] = useState(initial);
-  const before = useRef(asked);
-  const ask = besideSidebar(asked, before.current);
-  before.current = ask.tabs;
-  return { tabs: ask.tabs, view: ask.view, setTabs };
+  const [state, setState] = useState<{
+    tabs: PageTabs;
+    view: SidebarPageView | undefined;
+    asks: number;
+  }>(() => ({ tabs: initial, view: undefined, asks: 0 }));
+  const setTabs = useCallback<Dispatch<SetStateAction<PageTabs>>>(
+    (update) =>
+      setState((current) => {
+        const asked = typeof update === "function" ? update(current.tabs) : update;
+        const { tabs, view } = besideSidebar(asked, current.tabs);
+        if (view) return { tabs: current.tabs, view, asks: current.asks + 1 };
+        return tabs === current.tabs ? current : { ...current, tabs };
+      }),
+    [],
+  );
+  return { tabs: state.tabs, view: state.view, asks: state.asks, setTabs };
 }
 
-/** Shows the Primary Sidebar view a page asked for, and puts the tabs back as they were. */
+/** Shows the Primary Sidebar view each time a page that is one is asked for. */
 export function useShowSidebarPage(
   ask: ReturnType<typeof useMainAreaTabs>,
   show: (view: SidebarPageView) => void,
 ) {
-  const { tabs, view, setTabs } = ask;
+  const { view, asks } = ask;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new ask shows the view again.
   useLayoutEffect(() => {
-    if (!view) return;
-    setTabs(tabs);
-    show(view);
-  }, [view, tabs, setTabs, show]);
+    if (view && asks) show(view);
+  }, [asks]);
 }
 
 /**

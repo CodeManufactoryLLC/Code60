@@ -137,17 +137,19 @@ describe("the window's page tabs", () => {
     const inbox = run();
     expect(inbox.tabs.active).toBe("inbox");
     expect(show).not.toHaveBeenCalled();
-    for (const id of ["search", "rag"] as const) {
+    for (const [index, id] of (["search", "rag"] as const).entries()) {
       inbox.setTabs((current) => updateTabs(current, { type: "open", id }));
       const asked = run();
-      // The Main Tab Area keeps the Inbox; the sidebar shows Search, and the tabs go back.
+      // The Main Tab Area keeps the Inbox, and the sidebar shows Search, each time it is asked.
       expect(asked.tabs).toBe(inbox.tabs);
       expect(asked.view).toBe("search");
+      expect(show).toHaveBeenCalledTimes(index + 1);
       expect(show).toHaveBeenLastCalledWith("search");
-      const after = run();
-      expect(after.view).toBeUndefined();
-      expect(after.tabs).toBe(inbox.tabs);
+      expect(run().tabs).toBe(inbox.tabs);
     }
+    // Another page fills the area again.
+    inbox.setTabs((current) => updateTabs(current, { type: "open", id: "usage" }));
+    expect(run().tabs.active).toBe("usage");
     expect(show).toHaveBeenCalledTimes(2);
   });
 });
