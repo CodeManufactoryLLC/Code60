@@ -136,8 +136,9 @@
     }
 
     // The query form fits the page's own width: beside the Primary Sidebar the page can be far
-    // narrower than the window. The container is this wrapper, not the scrolling page, so the
-    // page never becomes the containing block of its fixed-position descendants (menus, toasts).
+    // narrower than the window. The container is the Query tab's section around the form, not
+    // the scrolling page, so the page is never the containing block of its fixed-position
+    // descendants (menus, toasts).
     .vector-search-query {
       container-type: inline-size;
     }
