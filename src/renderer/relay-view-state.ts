@@ -38,6 +38,23 @@ const noProviders: RelayViewProps["providers"] = [];
 const sameItems = (a: readonly RunEvent[], b: readonly RunEvent[]) =>
   a.length === b.length && a.every((event, index) => Object.is(event, b[index]));
 
+/**
+ * The runs Relay's chat reads: the workers it lists (`delegatedActivity`) and the runs it started
+ * itself (`useConversationRevisions` keeps those of its generation).
+ */
+const relayRuns = (chat: OrchestrationChat, runs: RelayViewProps["runs"]): RelayViewProps["runs"] =>
+  runs.filter(
+    (run) =>
+      chat.workers?.includes(run.record.id) || run.relay?.conversationId === chat.conversationId,
+  );
+
+/** The reviews of Relay's own run, the only ones a chat lists among the snapshot's. */
+const relayReviews = (
+  chat: OrchestrationChat,
+  reviews: RelayViewProps["reviews"],
+): RelayViewProps["reviews"] =>
+  chat.run ? reviews.filter((review) => review.chatId === chat.run?.id) : noReviews;
+
 export interface RelayViewInputs {
   api: ApplicationClient;
   state: ShownState | undefined;
@@ -82,11 +99,13 @@ export function useRelayView(relay: RelayViewState, inputs: RelayViewInputs) {
     (found && state?.chatEventsByRun[chatEventKey(found)]) || noEvents,
     sameItems,
   );
-  // Every run and review, not only Relay's: Relay delegates workers across projects, and its
-  // chat finds their activity (`delegatedActivity`) and revisions (`useConversationRevisions`)
-  // among them by its own rules, which a narrower list here would have to repeat.
-  const runs = useStable(snapshot?.runs ?? noRuns, sameJson);
-  const reviews = useStable(snapshot?.reviews ?? noReviews, sameJson);
+  // Only Relay's own runs and reviews, so another chat's run neither renders the view again nor
+  // costs a comparison of every run on each snapshot.
+  const runs = useStable(found ? relayRuns(found, snapshot?.runs ?? noRuns) : noRuns, sameJson);
+  const reviews = useStable(
+    found ? relayReviews(found, snapshot?.reviews ?? noReviews) : noReviews,
+    sameJson,
+  );
   const providers = useStable(
     snapshot ? connectedProviders(snapshot.agentSetup) : noProviders,
     sameJson,
