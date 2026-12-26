@@ -16,6 +16,11 @@ const capture = join(repo, "test-results/readme-media/capture");
 const output = join(repo, "docs/readme");
 const publicDir = join(here, "public");
 const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1] : "";
+// Remotion downloads its own headless Chrome. Where that one will not start, CODE60_RENDER_BROWSER
+// names another Chrome or Chromium binary (for example Playwright's headless shell) to use instead.
+const browser = process.env.CODE60_RENDER_BROWSER
+  ? { browserExecutable: process.env.CODE60_RENDER_BROWSER }
+  : {};
 
 try {
   await stat(join(capture, "timeline.json"));
@@ -41,10 +46,11 @@ console.log("Bundling…");
 const serveUrl = await bundle({ entryPoint: join(here, "src/index.ts"), publicDir });
 
 if (only !== "stills") {
-  const hero = await selectComposition({ serveUrl, id: "Hero" });
+  const hero = await selectComposition({ ...browser, serveUrl, id: "Hero" });
   let shown = 0;
   console.log(`Rendering hero.mp4 (${(hero.durationInFrames / hero.fps).toFixed(1)} s)…`);
   await renderMedia({
+    ...browser,
     serveUrl,
     composition: hero,
     codec: "h264",
@@ -58,6 +64,7 @@ if (only !== "stills") {
   });
   // The providers scene with its second callout showing: the frame to show before the video plays.
   await renderStill({
+    ...browser,
     serveUrl,
     composition: hero,
     frame: Math.round(hero.fps * 11.6),
@@ -70,8 +77,8 @@ if (only !== "stills") {
 // The same list as STILL_NAMES in src/Stills.tsx.
 const STILLS = ["providers", "workers", "code-mode", "search", "mission-control"];
 for (const name of STILLS) {
-  const composition = await selectComposition({ serveUrl, id: `still-${name}` });
-  await renderStill({ serveUrl, composition, output: join(output, `${name}.png`) });
+  const composition = await selectComposition({ ...browser, serveUrl, id: `still-${name}` });
+  await renderStill({ ...browser, serveUrl, composition, output: join(output, `${name}.png`) });
   console.log(`Rendered ${name}.png`);
 }
 
