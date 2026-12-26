@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHookHarness } from "./support/hook-harness.js";
 
 type Harness = ReturnType<typeof createHookHarness>;
-const runtime = vi.hoisted(() => ({ current: undefined as Harness | undefined, now: 0 }));
+const runtime = vi.hoisted(() => ({ current: undefined as Harness | undefined }));
 vi.mock("react", async (original) => {
   const actual = await original<typeof import("react")>();
   const { createHookHarness } = await import("./support/hook-harness.js");
@@ -24,24 +24,25 @@ vi.mock("react", async (original) => {
   );
   return { ...actual, ...hooks };
 });
-vi.mock("../src/renderer/ticker.js", () => ({ useTicker: () => runtime.now }));
 
-const { useServiceDots } = await import("../src/renderer/service-status.js");
+const { DOT_REFRESH_MS, useServiceDots } = await import("../src/renderer/service-status.js");
 type Api = Parameters<typeof useServiceDots>[0];
 
 // No health or heartbeat support: the dots read what an unreachable backend shows.
 const api = {} as Api;
 let harness: Harness;
 beforeEach(() => {
-  // A connected render starts `watchServices`, whose probe interval must never really fire.
+  // A connected render starts the dots watcher: its timers must never really fire, and it reads
+  // whether the page shows.
   vi.useFakeTimers();
+  vi.stubGlobal("document", Object.assign(new EventTarget(), { hidden: false }));
   harness = createHookHarness();
   runtime.current = harness;
-  runtime.now = 1_000;
 });
 afterEach(() => {
   harness.unmount();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 const render = (enabled: boolean, connected: boolean | undefined) =>
@@ -51,9 +52,6 @@ describe("useServiceDots", () => {
   it("keeps the same array while every dot reads the same, and hands on a new one when one changes", () => {
     const first = render(true, false);
     expect(first.length).toBeGreaterThan(0);
-    expect(render(true, false)).toBe(first);
-    // A tick works the dots out again; they read the same, so the array stays the one handed on.
-    runtime.now = 31_000;
     expect(render(true, false)).toBe(first);
     // Disabled (the start screen) shows no dots: a new, empty array.
     const none = render(false, false);
@@ -73,6 +71,9 @@ describe("useServiceDots", () => {
     expect(reachable).not.toBe(unreachable);
     expect(reachable.map((dot) => dot.id)).toEqual(unreachable.map((dot) => dot.id));
     expect(reachable.some((dot, index) => dot.summary !== unreachable[index]?.summary)).toBe(true);
+    expect(render(true, true)).toBe(reachable);
+    // A tick works the dots out again; they read the same, so the array stays the one handed on.
+    vi.advanceTimersByTime(2 * DOT_REFRESH_MS);
     expect(render(true, true)).toBe(reachable);
   });
 });
