@@ -543,6 +543,18 @@ test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no
     await expect(tabs).toHaveCount(count);
     await expect(drawers).toHaveCount(0);
 
+    // With the sidebar hidden, Mod+K shows it again with Relay in it, and opens no tab.
+    await page.locator("#activity-chats").click();
+    await page.locator("#navigation-dock-button").click();
+    await expect(page.locator("#navigation-sidebar")).toBeHidden();
+    await page.getByRole("button", { name: "Commands", exact: true }).focus();
+    await page.keyboard.press("ControlOrMeta+KeyK");
+    await expect(page.locator("#navigation-sidebar")).toBeVisible();
+    await expect(relay).toBeVisible();
+    await expect(composer).toBeFocused();
+    await expect(relayButton).toHaveAttribute("aria-current", "page");
+    await expect(tabs).toHaveCount(count);
+
     // Open in Chats opens Relay as a main tab, and the sidebar goes back to Chat History.
     await relay.getByRole("button", { name: "Open in Chats", exact: true }).click();
     await expect(selected).toHaveText(/Relay/);
