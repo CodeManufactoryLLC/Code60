@@ -154,6 +154,33 @@ it("never prunes a page tab, as pages are never archived", () => {
   ]);
 });
 
+it("drops a project's page tab once its project is gone, and the bare Projects tab once projects exist", () => {
+  const state = run([
+    { type: "show", id: "a", how: "new" },
+    { type: "show", id: "page:projects", kind: "page", from: "a", how: "new" },
+    { type: "show", id: "page:projects:p-1", kind: "page", from: "page:projects", how: "new" },
+    { type: "show", id: "page:projects:gone", kind: "page", from: "page:projects:p-1", how: "new" },
+    { type: "show", id: "page:settings", kind: "page", from: "page:projects:gone", how: "new" },
+  ]);
+  const known = new Set(["a"]);
+  const projects = new Set(["page:projects:p-1"]);
+  expect(shape(updateMainTabs(state, { type: "prune", known, projects }))).toEqual([
+    "A",
+    "PAGE:PROJECTS:P-1",
+    "PAGE:SETTINGS",
+  ]);
+  // The page on show keeps its tab until another takes its place.
+  expect(
+    shape(updateMainTabs(state, { type: "prune", known, projects, page: "page:projects:gone" })),
+  ).toContain("PAGE:PROJECTS:GONE");
+  // With no project known, only the bare Projects tab is a project page tab that stays.
+  expect(
+    shape(updateMainTabs(state, { type: "prune", known, projects: new Set(["page:projects"]) })),
+  ).toEqual(["A", "PAGE:PROJECTS", "PAGE:SETTINGS"]);
+  // Until the projects are known, every page tab stays.
+  expect(updateMainTabs(state, { type: "prune", known: new Set(["a"]) })).toBe(state);
+});
+
 it("keys a page tab by the page an id opens, retired ids included, and a Settings section", () => {
   expect(pageTabKey("settings")).toBe("page:settings");
   expect(pageTabKey("system")).toBe("page:settings");

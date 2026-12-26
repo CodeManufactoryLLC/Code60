@@ -68,6 +68,12 @@ type Baseline = Record<string, StepMetrics & { commits: number }>;
  * `project` opens a project's page from the Primary Sidebar's Projects view, shown outside the
  * timed span; and `history` opens a conversation from the chat history sidebar (Relay, as the
  * Chats row did).
+ *
+ * Since the Projects view (sidebar task 5), the `projects` and `projects-return` steps time a
+ * click on the project's row in that view, not the header Projects icon they timed before (the
+ * icon now only changes the sidebar). Their numbers before and after that change measure
+ * different clicks and are not to be compared with each other. The baseline file is JSON, so
+ * this note lives here and not in it.
  */
 const journey = [
   { step: "projects", tab: "heavy", panel: "panel-projects", project: true },

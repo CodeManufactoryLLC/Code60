@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { loadedProjects, recentProjects, type Snapshot } from "../bridge/index.js";
 import { pageTabKey } from "./chat-tabs.js";
 import { Icon } from "./icons.js";
@@ -38,10 +38,13 @@ const noProjects: readonly PluginProject[] = [];
 
 /**
  * The project the Projects page shows, which its tab is keyed by: the one last chosen (in the
- * Projects view, or a project tab), else the first. Also every project, and their tabs' names.
+ * Projects view, or a project tab) in this database, else the first. Also every project, their
+ * tabs' names, and every Projects tab there can be (joined), so a forgotten project's tab goes.
  */
-export function useProjectPage(snapshot: Snapshot | undefined) {
-  const [chosen, choose] = useState<string | null>(null);
+export function useProjectPage(snapshot: Snapshot | undefined, database: string | null) {
+  // A project chosen in another database is not chosen in this one.
+  const [chosen, setChosen] = useState<{ database: string | null; id: string } | null>(null);
+  const choose = useCallback((id: string) => setChosen({ database, id }), [database]);
   const known = snapshot?.knownProjects;
   // Both lists are read from the known projects alone, so a snapshot that keeps them keeps these.
   const projects = useMemo(
@@ -55,7 +58,9 @@ export function useProjectPage(snapshot: Snapshot | undefined) {
     [known],
   );
   const labels = useMemo(() => projectTabLabels(projects), [projects]);
-  return { projects, shown: shownProjectId(projects, chosen), choose, labels };
+  const tabs = projects.length ? [...labels.keys()].join("\n") : pageTabKey("projects");
+  const id = chosen?.database === database ? chosen.id : null;
+  return { projects, shown: shownProjectId(projects, id), choose, labels, tabs };
 }
 
 /**

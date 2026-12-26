@@ -361,7 +361,7 @@ export function App({
   // The Main Tab Area's tabs: the chats and pages open in this window, and its one New tab.
   const [blankTab, setBlankTab] = useState({ open: false, shown: false });
   // The Projects page shows one project at a time, and each project's page has a tab of its own.
-  const projectPage = useProjectPage(snapshot);
+  const projectPage = useProjectPage(snapshot, database);
   const pageTab = displayedPageTab(tabs, settingsSection, projectPage.shown);
   const allChats = snapshot?.chats;
   const knownChatIds = useMemo(
@@ -374,6 +374,8 @@ export function App({
     page: pageTab,
     opens: conversationOpens,
     known: knownChatIds,
+    // Known once the snapshot is: a forgotten project's tab goes, as a gone chat's does.
+    projects: snapshot === undefined ? undefined : projectPage.tabs,
     ready: snapshot !== undefined && !navigation.projectPending && !navigation.conversationPending,
   });
   // A page on show leaves the New tab, which only ever fills Chats.

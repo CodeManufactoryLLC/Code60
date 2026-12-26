@@ -41,8 +41,18 @@ export type MainTabAction =
     }
   | { type: "keep" | "close"; id: string }
   | { type: "move"; id: string; to: number }
-  /** Drops tabs whose chats no longer exist, except the shown one. Page tabs always stay. */
-  | { type: "prune"; known: ReadonlySet<string>; shown?: string | undefined };
+  /**
+   * Drops tabs whose chats no longer exist, except the shown one. Page tabs stay, except a
+   * Projects tab that `projects` (every project page tab there can be) leaves out, as for a
+   * forgotten project, or the bare Projects tab once projects exist. The page on show stays.
+   */
+  | {
+      type: "prune";
+      known: ReadonlySet<string>;
+      shown?: string | undefined;
+      projects?: ReadonlySet<string> | undefined;
+      page?: string | undefined;
+    };
 
 /** `keep`: keep the chosen tab. `new`: open it beside the current tab, kept. */
 export type TabIntent = "keep" | "new";
@@ -78,8 +88,16 @@ export function updateMainTabs(state: MainTabs, action: MainTabAction): MainTabs
       return { entries: next };
     }
     case "prune": {
-      const next = entries.filter(
-        (tab) => tab.kind === "page" || tab.id === action.shown || action.known.has(tab.id),
+      const { projects } = action;
+      const keepsPage = (id: string) =>
+        !projects ||
+        id === action.page ||
+        pageTabTarget(id)?.page !== "projects" ||
+        projects.has(id);
+      const next = entries.filter((tab) =>
+        tab.kind === "page"
+          ? keepsPage(tab.id)
+          : tab.id === action.shown || action.known.has(tab.id),
       );
       return next.length === entries.length ? state : { entries: next };
     }

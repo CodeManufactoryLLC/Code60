@@ -46,7 +46,7 @@ Schema version: 1
 - Prerequisite: database
 - Agent access: human-only
 - Confirmation: Existing permissions apply.
-- Limits: A project chosen in the sidebar's Projects view opens as a tab, keeping its own inner tab. Pull requests lists open pull requests, then merged ones newest first. Issues lists open issues. Each title links to GitHub, and both are read only while shown. Chats lists the chats of open projects, and a row opens its chat; one not open offers Open. It changes nothing on GitHub.
+- Limits: Each project in the Projects view opens its own tab; links show the last chosen, else the first. Pull requests lists open pull requests, then merged ones newest first. Issues lists open issues. Each title links to GitHub, and both are read only while shown. Chats lists the chats of open projects, and a row opens its chat; one not open offers Open. It changes nothing on GitHub.
 - Pages: `projects`
 - Settings sections: none
 - Tools: none

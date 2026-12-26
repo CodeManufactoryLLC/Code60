@@ -22,8 +22,8 @@ describe("the project a Projects page tab shows", () => {
   it("is the first known project until another is chosen, and has no projects without a snapshot", () => {
     const harness = runtime.current;
     if (!harness) throw new Error("Hook runtime missing");
-    const render = (snapshot: Snapshot | undefined) =>
-      harness.render(() => useProjectPage(snapshot));
+    const render = (snapshot: Snapshot | undefined, database: string | null = "/db") =>
+      harness.render(() => useProjectPage(snapshot, database));
     const none = render(undefined);
     expect(none.projects).toEqual([]);
     expect(none.shown).toBeUndefined();
@@ -46,5 +46,15 @@ describe("the project a Projects page tab shows", () => {
     // A new snapshot with the same known projects keeps the same lists.
     expect(chosen.projects).toBe(first.projects);
     expect(chosen.labels).toBe(first.labels);
+    // Every tab of a known project, kept while the projects are.
+    expect(chosen.tabs).toBe("page:projects:p-1\npage:projects:p-2");
+
+    // Another database forgets the project chosen in the old one.
+    const other = render({ ...snapshot } as Snapshot, "/other");
+    expect(other.shown).toBe("p-1");
+    other.choose("p-2");
+    expect(render({ ...snapshot } as Snapshot, "/other").shown).toBe("p-2");
+    // With no project known, the bare Projects tab is the one project page tab.
+    expect(render(undefined).tabs).toBe("page:projects");
   });
 });

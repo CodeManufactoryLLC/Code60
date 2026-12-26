@@ -319,6 +319,7 @@ export function useMainTabs({
   page,
   opens,
   known,
+  projects,
   ready,
 }: {
   shown: string | undefined;
@@ -330,6 +331,8 @@ export function useMainTabs({
   opens: number;
   /** `knownChats`, joined, so an unchanged set reruns nothing. */
   known: string;
+  /** Every Projects page tab there can be (`useProjectPage`), joined; absent, none is dropped. */
+  projects?: string | undefined;
   /** The chat lists have loaded, so a missing chat is really gone. */
   ready: boolean;
 }) {
@@ -360,8 +363,15 @@ export function useMainTabs({
     last.current = page;
   }, [page]);
   useLayoutEffect(() => {
-    if (ready) dispatch({ type: "prune", known: new Set(known.split("\n")), shown });
-  }, [ready, known, shown]);
+    if (!ready) return;
+    dispatch({
+      type: "prune",
+      known: new Set(known.split("\n")),
+      shown,
+      projects: projects === undefined ? undefined : new Set(projects.split("\n")),
+      page,
+    });
+  }, [ready, known, shown, projects, page]);
   const current = useRef({ chatOnShow, page });
   current.current = { chatOnShow, page };
   // A click on a page entry says how its tab opens; a double-click keeps the one already on show.
