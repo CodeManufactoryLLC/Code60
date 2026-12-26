@@ -346,6 +346,41 @@ describe("the app's left sidebar", () => {
     expect(render(inputs({ database: null })).view).toBe("chats");
   });
 
+  it("keeps the Relay view showing when another chat or campaign shows, on Mission Control too", () => {
+    const publish = (
+      sidebar: ReturnType<typeof render>,
+      key: string,
+      section: "chats" | "campaigns",
+    ) =>
+      sidebar.store.publish({
+        selectedId: key,
+        home: false,
+        activeTarget: { key, section },
+        assistants: undefined,
+        campaigns: undefined,
+        onTabIntent: undefined,
+      });
+    const sidebar = render(inputs());
+    publish(sidebar, "chat:relay", "chats");
+    render(inputs()).selectView("relay");
+    for (const [key, section] of [
+      ["chat:proj-1", "chats"],
+      ["campaign:owner-1", "campaigns"],
+    ] as const) {
+      publish(sidebar, key, section);
+      expect(render(inputs()).view).toBe("relay");
+    }
+    // On Mission Control it stays on show through a chat change, until another view is chosen.
+    const mission = inputs({ tabs: { ...initialTabs, active: "mission-control" } });
+    render(mission).selectView("relay");
+    publish(sidebar, "chat:proj-2", "chats");
+    const shown = render(mission);
+    expect(shown.view).toBe("relay");
+    expect(shown.shown).toBe(true);
+    shown.selectView("chats");
+    expect(render(mission).shown).toBe(false);
+  });
+
   it("marks the history's chat open only on Chats", () => {
     expect(render(inputs()).history.shared.chatOpen).toBe(true);
     expect(

@@ -443,6 +443,17 @@ test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no
     await expect(drawers).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("relay-main-tab.png") });
 
+    // Relay sits beside any page: switching chat tabs leaves its view showing.
+    await selected.dblclick();
+    await page.locator('cds-aichat-history-panel-item[name="Chat 1"]').click();
+    await expect(selected).toHaveText(/Chat 1/);
+    await relayButton.click();
+    await expect(relay).toBeVisible();
+    await strip.getByRole("tab", { name: /Relay/ }).click();
+    await expect(selected).toHaveText(/Relay/);
+    await expect(relay).toBeVisible();
+    await expect(relayButton).toHaveAttribute("aria-current", "page");
+
     // On Mission Control, which keeps its own column, asking for Relay shows the sidebar's Relay
     // view on that page with focus in its message box, until another page opens.
     await openSettingsPage(page, "Mission Control");

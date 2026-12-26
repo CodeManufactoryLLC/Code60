@@ -469,13 +469,15 @@ const historyViews: readonly PrimarySidebarViewId[] = ["chats", "campaigns"];
 
 /**
  * The view the sidebar shows once Chats shows another target: Search stays, so its results stay
- * in the sidebar while they open; every other view follows the target to its history section.
+ * in the sidebar while they open, and so does Relay, which sits beside any page; every other view
+ * follows the target to its history section.
  */
+const keptOnTarget: readonly PrimarySidebarViewId[] = ["search", "relay"];
 function viewForTarget(
   current: PrimarySidebarViewId,
   section: HistorySection,
 ): PrimarySidebarViewId {
-  return current === "search" ? current : section;
+  return keptOnTarget.includes(current) ? current : section;
 }
 
 /**

@@ -95,11 +95,34 @@ describe("the Relay view's state", () => {
         },
         chatEventsByRun: { "relay-run": events, "p:other-run": [{ otherTitle }] },
       }) as never;
-    const first = render(inputs({ state: shownState("a") }));
+    const sidebar = { view: "relay" as const, shown: true, selectView: vi.fn() };
+    const first = render(inputs({ sidebar, state: shownState("a") }));
     expect(first.props.chat?.conversationId).toBe("relay");
-    expect(render(inputs({ state: shownState("b") })).props).toBe(first.props);
+    expect(render(inputs({ sidebar, state: shownState("b") })).props).toBe(first.props);
     const relayEvent = { kind: "text" };
-    expect(render(inputs({ state: shownState("b", [relayEvent]) })).props).not.toBe(first.props);
+    expect(render(inputs({ sidebar, state: shownState("b", [relayEvent]) })).props).not.toBe(
+      first.props,
+    );
+  });
+
+  it("reads nothing of the snapshot until Relay's view has shown", () => {
+    const relay = { kind: "relay", conversationId: "relay", run: { id: "relay-run" } };
+    const state = {
+      snapshot: { chats: [relay], runs: [{ id: "run" }], reviews: [{ id: "review" }] },
+      chatEventsByRun: { "relay-run": [{ kind: "text" }] },
+    } as never;
+    const hidden = render(inputs({ state }));
+    expect(hidden.props.chat).toBeUndefined();
+    expect(hidden.props.runs).toEqual([]);
+    expect(hidden.props.reviews).toEqual([]);
+    expect(hidden.props.events).toEqual([]);
+    // The render that first shows it already holds Relay's chat and what it reads.
+    const sidebar = { view: "relay" as const, shown: true, selectView: vi.fn() };
+    const shown = render(inputs({ state, sidebar }));
+    expect(shown.props.chat?.conversationId).toBe("relay");
+    expect(shown.props.runs).toHaveLength(1);
+    expect(shown.props.reviews).toHaveLength(1);
+    expect(shown.props.events).toHaveLength(1);
   });
 
   it("keeps its props while nothing it shows changes", () => {

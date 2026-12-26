@@ -32,6 +32,7 @@ const noChats: OrchestrationChat[] = [];
 const noEvents: RunEvent[] = [];
 const noRuns: RelayViewProps["runs"] = [];
 const noReviews: RelayViewProps["reviews"] = [];
+const noProviders: RelayViewProps["providers"] = [];
 
 /** True when two event lists hold the same events: a transcript read often repeats them. */
 const sameItems = (a: readonly RunEvent[], b: readonly RunEvent[]) =>
@@ -64,8 +65,10 @@ export function useRelayView(relay: RelayViewState, inputs: RelayViewInputs) {
   const focusHandled = useRef(0);
   const active = sidebar.shown && sidebar.view === "relay";
   // Only Relay's own chat and what it reads: a snapshot that repeats them, whatever else it
-  // changes, keeps the view's props, so a hidden Relay view does not render again.
-  const snapshot = state?.snapshot;
+  // changes, keeps the view's props, so a hidden Relay view does not render again. Until the
+  // view first shows, nothing is read or compared.
+  const kept = relay.kept || sidebar.view === "relay";
+  const snapshot = kept ? state?.snapshot : undefined;
   const chats = snapshot?.chats ?? noChats;
   const found = askRelayChat(chats);
   const chat = useStable(found && { ...found, title: conversationTitle(chats, found) }, sameJson);
@@ -73,9 +76,15 @@ export function useRelayView(relay: RelayViewState, inputs: RelayViewInputs) {
     (found && state?.chatEventsByRun[chatEventKey(found)]) || noEvents,
     sameItems,
   );
+  // Every run and review, not only Relay's: Relay delegates workers across projects, and its
+  // chat finds their activity (`delegatedActivity`) and revisions (`useConversationRevisions`)
+  // among them by its own rules, which a narrower list here would have to repeat.
   const runs = useStable(snapshot?.runs ?? noRuns, sameJson);
   const reviews = useStable(snapshot?.reviews ?? noReviews, sameJson);
-  const providers = useStable(connectedProviders(snapshot?.agentSetup), sameJson);
+  const providers = useStable(
+    snapshot ? connectedProviders(snapshot.agentSetup) : noProviders,
+    sameJson,
+  );
   const props = useMemo<RelayViewProps>(
     () => ({
       api,
