@@ -677,6 +677,16 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
       await expect(explorer.getByText("Project: shop", { exact: true })).toBeVisible();
       await expect(tree.getByRole("treeitem", { name: "_blobs" })).toHaveCount(0);
       await expect(tree.getByRole("treeitem", { name: "runs" })).toHaveCount(0);
+      // Its rows offer Open, as the Work Owner's do.
+      const menu = page.locator(".tree-open-menu");
+      await tree
+        .getByRole("treeitem", { name: "README.md", exact: true })
+        .locator(".cds--tree-node__label")
+        .first()
+        .click({ button: "right" });
+      await expect(menu.getByRole("menuitem", { name: "Open", exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
       // As the Work Owner's: no note of a Relay target chosen by hand.
       await expect(sidecar.getByRole("note", { name: "File target" })).toHaveCount(0);
       // The campaign's Workspace tab opens with it, beside it.

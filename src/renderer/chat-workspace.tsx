@@ -34,7 +34,7 @@ import {
 } from "./chats.js";
 import { useAssistantManager } from "./custom-agents.js";
 import { errorMessage } from "./error-message.js";
-import { showsProjectFiles } from "./file-navigation.js";
+import { fileOpenerProject, showsProjectFiles } from "./file-navigation.js";
 import { FilePanel } from "./file-panel.js";
 import {
   activeSidecarTab,
@@ -139,9 +139,9 @@ export function ChatWorkspace({
     notify,
   });
   const fileRoot = fileBrowser.root;
-  // Only a project chat: Relay and Custom Assistant chats keep their tree as it was (no menu,
-  // and a double-click opens the preview), as their File Explorer has no root to check.
-  const openerProject = snapshot?.chat.kind === "project" ? snapshot.projectId : null;
+  // A project chat or a campaign assistant, whose root is the project's: Relay and other Custom
+  // Assistant chats keep their tree as it was (no menu, and a double-click opens the preview).
+  const openerProject = fileOpenerProject(snapshot);
   const openerEpoch = snapshot?.databaseEpoch;
   const offersOpenWith = snapshot?.openWith === true;
   const fileOpener = useMemo(

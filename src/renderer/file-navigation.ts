@@ -61,3 +61,17 @@ export async function prepareFileNavigation(
     return null;
   return latest;
 }
+
+/**
+ * The project whose folder the chat File Explorer's Open and Open with act in: a project chat's,
+ * and a campaign assistant's once its campaign's project is the one shown. Relay, its workers
+ * and other assistants browse no project root, so their rows have no menu.
+ */
+export function fileOpenerProject(
+  snapshot: Pick<ShownSnapshot, "chat" | "chats" | "customAgents" | "projectId"> | undefined,
+): string | null {
+  const projectId = snapshot?.projectId;
+  if (!snapshot || !projectId) return null;
+  if (snapshot.chat.kind !== "relay") return projectId;
+  return campaignAssistantProject(snapshot, snapshot.chat) === projectId ? projectId : null;
+}
