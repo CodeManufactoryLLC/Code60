@@ -7,6 +7,7 @@ import {
   type AccordionState,
   campaignOpen,
   loadAccordionState,
+  pruneAccordionState,
   rowOpen,
   saveAccordionState,
   setCampaignOpen,
@@ -40,6 +41,8 @@ export interface CampaignListProps extends CampaignHandlers {
   query: string;
   /** Unread replies by conversation, for the mark after a row's name. */
   unread?: UnreadCounts | undefined;
+  /** The connected database, whose campaigns' open rows are remembered apart. */
+  database?: string | undefined;
   selected: CampaignRow | undefined;
   disabled: boolean;
   /** Shown when a non-empty search query matches no campaigns; defaults to nothing. */
@@ -47,17 +50,31 @@ export interface CampaignListProps extends CampaignHandlers {
   onCreate(): void;
 }
 
-/** What the person opened and closed, remembered across launches. */
-function useAccordionState() {
-  const [state, setState] = useState<AccordionState>(loadAccordionState);
+const loaded = (database: string | undefined) => ({
+  database,
+  state: database === undefined ? {} : loadAccordionState(database),
+});
+
+/** What the person opened and closed in this database, remembered across launches. */
+function useAccordionState(database: string | undefined) {
+  const [held, setHeld] = useState<{ database: string | undefined; state: AccordionState }>(() =>
+    loaded(database),
+  );
+  // Another database brings its own state at once, not after a render of the old one.
+  let current = held;
+  if (held.database !== database) {
+    current = loaded(database);
+    setHeld(current);
+  }
   const change = useCallback((next: (now: AccordionState) => AccordionState) => {
-    setState((now) => {
-      const after = next(now);
-      if (after !== now) saveAccordionState(after);
-      return after;
+    setHeld((now) => {
+      const after = next(now.state);
+      if (after === now.state) return now;
+      if (now.database !== undefined) saveAccordionState(now.database, after);
+      return { ...now, state: after };
     });
   }, []);
-  return [state, change] as const;
+  return [current.state, change] as const;
 }
 
 /** Every campaign as an accordion, above the other chats. */
@@ -66,6 +83,7 @@ export function CampaignList({
   error,
   query,
   unread,
+  database,
   selected,
   disabled,
   emptySearch,
@@ -73,7 +91,14 @@ export function CampaignList({
   ...handlers
 }: CampaignListProps) {
   // Kept here, so one that moves in or out of Quiet stays as the person left it.
-  const [accordion, change] = useAccordionState();
+  const [accordion, change] = useAccordionState(database);
+  // Once the list is read, what is kept for campaigns it no longer holds is dropped.
+  const listed = views?.map(({ summary }) => summary.id).join("\n");
+  useEffect(() => {
+    if (listed === undefined) return;
+    const ids = listed ? listed.split("\n") : [];
+    change((now) => pruneAccordionState(now, ids));
+  }, [listed, change]);
   const shown = useMemo(() => matchingViews(views ?? [], query), [views, query]);
   const shownId = selected && "campaignId" in selected ? selected.campaignId : undefined;
   const current = views?.find(({ summary }) => summary.id === shownId);

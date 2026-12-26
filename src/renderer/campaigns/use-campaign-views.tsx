@@ -488,6 +488,7 @@ export function useCampaignViews({
           error={error}
           query={query}
           unread={unread}
+          database={snapshot?.database ?? undefined}
           emptySearch={<p className="chat-history-empty">No matching campaigns.</p>}
           selected={
             activeItem ??

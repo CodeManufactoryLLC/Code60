@@ -1285,6 +1285,53 @@ describe("the accordions", () => {
     expect(() => press(listed, "Past work")).toThrow("No button Past work");
   });
 
+  it("keeps each database's open rows apart, and forgets campaigns it no longer lists", async () => {
+    const stored = new Map<string, string>([
+      [
+        'code60.campaignAccordion:["/a.sqlite"]',
+        JSON.stringify({ gone: { closed: true }, w: { open: ["owner"] } }),
+      ],
+    ]);
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+    });
+    const acts = handlers();
+    let database = "/a.sqlite";
+    const show = () =>
+      shown(() =>
+        CampaignList({
+          views: [view()],
+          error: "",
+          query: "",
+          database,
+          selected: undefined,
+          disabled: false,
+          ...acts,
+        }),
+      );
+    const card = async () => all(await show()).find((each) => each.type === CampaignCard) as Node;
+    const managerOpen = async () =>
+      ((await card()).props.rowOpen as (key: string) => boolean)("owner");
+    expect(await managerOpen()).toBe(true);
+    // The campaign the database no longer lists is dropped from what is kept.
+    expect(JSON.parse(stored.get('code60.campaignAccordion:["/a.sqlite"]') ?? "{}")).toEqual({
+      w: { open: ["owner"] },
+    });
+    call(await card(), "onToggle", false);
+    expect((await card()).props.open).toBe(false);
+    // Another database with a campaign of the same id starts from nothing, and keeps its own.
+    database = "/b.sqlite";
+    expect((await card()).props.open).toBe(true);
+    expect(await managerOpen()).toBe(false);
+    call(await card(), "onRow", "owner", true);
+    expect(JSON.parse(stored.get('code60.campaignAccordion:["/b.sqlite"]') ?? "{}")).toEqual({
+      w: { open: ["owner"] },
+    });
+    database = "/a.sqlite";
+    expect((await card()).props.open).toBe(false);
+  });
+
   it("sends each row, chevron and + to its place", () => {
     const acts = handlers();
     const card = { onOpen: vi.fn(), onToggle: vi.fn(), onRow: vi.fn() };

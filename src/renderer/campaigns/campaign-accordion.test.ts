@@ -12,6 +12,7 @@ import {
   campaignOpen,
   loadAccordionState,
   parseAccordionState,
+  pruneAccordionState,
   rowOpen,
   saveAccordionState,
   setCampaignOpen,
@@ -293,16 +294,28 @@ describe("a campaign's remembered open and closed rows", () => {
     expect(parseAccordionState('{"w":{"open":["a","a"]}}')).toEqual({ w: { open: ["a"] } });
   });
 
-  it("remembers the state in local storage, and works on without it", () => {
+  it("drops the campaigns the database no longer lists, and keeps the state when none go", () => {
+    const state = setRowOpen(setCampaignOpen({}, "w", false), "gone", "owner", true);
+    expect(pruneAccordionState(state, ["w", "other"])).toEqual({ w: { closed: true } });
+    expect(pruneAccordionState(state, ["w", "gone"])).toBe(state);
+    expect(pruneAccordionState({}, [])).toEqual({});
+  });
+
+  it("remembers each database's state apart in local storage, and works on without it", () => {
     const stored = new Map<string, string>();
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => stored.get(key) ?? null,
       setItem: (key: string, value: string) => stored.set(key, value),
     });
     const state = setCampaignOpen({}, "w", false);
-    saveAccordionState(state);
-    expect(stored.get(accordionStateKey)).toBe('{"w":{"closed":true}}');
-    expect(loadAccordionState()).toEqual(state);
+    saveAccordionState("/a/code60.sqlite", state);
+    expect(accordionStateKey("/a/code60.sqlite")).toBe(
+      'code60.campaignAccordion:["/a/code60.sqlite"]',
+    );
+    expect(stored.get(accordionStateKey("/a/code60.sqlite"))).toBe('{"w":{"closed":true}}');
+    expect(loadAccordionState("/a/code60.sqlite")).toEqual(state);
+    // Another database with a campaign of the same id starts from nothing.
+    expect(loadAccordionState("/b/code60.sqlite")).toEqual({});
     vi.stubGlobal("localStorage", {
       getItem: () => {
         throw new Error("denied");
@@ -311,7 +324,7 @@ describe("a campaign's remembered open and closed rows", () => {
         throw new Error("denied");
       },
     });
-    expect(loadAccordionState()).toEqual({});
-    expect(() => saveAccordionState(state)).not.toThrow();
+    expect(loadAccordionState("/a/code60.sqlite")).toEqual({});
+    expect(() => saveAccordionState("/a/code60.sqlite", state)).not.toThrow();
   });
 });

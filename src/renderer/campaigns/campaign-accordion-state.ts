@@ -1,5 +1,9 @@
-/** Where each campaign's open and closed rows are remembered between launches. */
-export const accordionStateKey = "code60.campaignAccordion";
+/**
+ * Where each campaign's open and closed rows are remembered between launches, apart for each
+ * database, as the chats' read markers are: two databases can hold campaigns of the same id.
+ */
+export const accordionStateKey = (database: string): string =>
+  `code60.campaignAccordion:${JSON.stringify([database])}`;
 
 /**
  * What the person opened or closed, by campaign. Only what differs from the start is kept: a
@@ -86,18 +90,29 @@ export function setRowOpen(
   );
 }
 
-/** What was remembered, or nothing when storage cannot be read. */
-export function loadAccordionState(): AccordionState {
+/** The state without the campaigns the database no longer lists; the same state when none go. */
+export function pruneAccordionState(
+  state: AccordionState,
+  listed: Iterable<string>,
+): AccordionState {
+  const keep = new Set(listed);
+  const ids = Object.keys(state);
+  if (ids.every((id) => keep.has(id))) return state;
+  return Object.fromEntries(Object.entries(state).filter(([id]) => keep.has(id)));
+}
+
+/** What was remembered for a database, or nothing when storage cannot be read. */
+export function loadAccordionState(database: string): AccordionState {
   try {
-    return parseAccordionState(globalThis.localStorage?.getItem(accordionStateKey));
+    return parseAccordionState(globalThis.localStorage?.getItem(accordionStateKey(database)));
   } catch {
     return {};
   }
 }
 
-export function saveAccordionState(state: AccordionState): void {
+export function saveAccordionState(database: string, state: AccordionState): void {
   try {
-    globalThis.localStorage?.setItem(accordionStateKey, JSON.stringify(state));
+    globalThis.localStorage?.setItem(accordionStateKey(database), JSON.stringify(state));
   } catch {
     // Kept for this window only when storage is unavailable.
   }
