@@ -1709,9 +1709,9 @@ $activity-bar-width: 3rem;
     ) {
     scrollbar-gutter: stable;
   }
-  // The left sidebar is the chat history, beside every page (`app-sidebar.tsx`). It stays open
-  // until the header's panel button hides it; no width closes it. The history rail keeps its own
-  // width and resize handle; the backend and service marks and the version sit at its foot.
+  // The left sidebar is the Primary Sidebar, beside every page (`app-sidebar.tsx`). It stays open
+  // until the header's panel button hides it; no width closes it. Its rail keeps the one width and
+  // resize handle all its views share; the backend and service marks and the version sit at its foot.
   .app[data-product-screen] .app-workspace {
     > .product-page-grid {
       flex: 1 1 auto;
@@ -1823,6 +1823,21 @@ $activity-bar-width: 3rem;
       flex: 1 1 auto;
       border-inline-end: 0;
       --history-inline-size: var(--chat-history-width, 20rem);
+      // The Primary Sidebar (`primary-sidebar.tsx`) shows one view at a time in the rail it gives
+      // every view; the wrappers around a view add no box of their own.
+      > .primary-sidebar-slot,
+      .primary-sidebar-view {
+        display: contents;
+      }
+      .chat-history-view {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        inline-size: 100%;
+        block-size: 100%;
+        min-block-size: 0;
+        min-inline-size: 0;
+      }
     }
     // The backend and service marks sit centered at the foot of the navigation, above the version.
     .product-navigation-status {

@@ -747,8 +747,8 @@ export function App({
             onThemeChange={setTheme}
             tabs={tabs}
             settingsSection={settingsSection}
-            historySection={sidebar.section}
-            onHistorySectionSelect={sidebar.selectSection}
+            sidebarView={sidebar.view}
+            onSidebarViewSelect={sidebar.selectView}
             database={database}
             onSettingsSectionSelect={setSettingsSection}
             onSelect={selectPage}
@@ -761,6 +761,7 @@ export function App({
         {!splash && (
           <AppSidebar
             hidden={!sidebar.shown}
+            view={sidebar.view}
             history={sidebar.history}
             connected={connected}
             services={services}

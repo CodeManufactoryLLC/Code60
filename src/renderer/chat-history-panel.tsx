@@ -2,6 +2,7 @@ import {
   type CSSProperties,
   lazy,
   type ReactNode,
+  type RefObject,
   Suspense,
   useEffect,
   useLayoutEffect,
@@ -42,6 +43,11 @@ export interface ChatHistoryPanelProps {
   excludeCampaigns?: boolean | undefined;
   /** History stays visible on Chats. Mission Control can collapse its copy. */
   collapsible?: { open: boolean; onClose(): void };
+  /**
+   * A view of the Primary Sidebar, which owns the width and the resize handle every view shares;
+   * otherwise the history is a column of its own, with its own width and handle.
+   */
+  embedded?: boolean | undefined;
   chatOpen: boolean;
   conversationVisible: boolean;
   chats: readonly OrchestrationChat[];
@@ -73,6 +79,7 @@ export function ChatHistoryPanel({
   section = "chats",
   excludeCampaigns,
   collapsible,
+  embedded = false,
   chatOpen,
   conversationVisible,
   chats,
@@ -250,54 +257,95 @@ export function ChatHistoryPanel({
   ]);
 
   if (!open) return null;
+  const label = section === "campaigns" ? "Campaigns history" : "Chat history";
+  const content = (
+    <Suspense fallback={<div className="chat-history-loading" aria-busy="true" />}>
+      <CarbonChatHistory
+        section={section}
+        sections={sections}
+        collapsedGroups={collapsedGroups}
+        loadedProjects={loadedProjects ?? []}
+        database={database}
+        busy={busy}
+        navigation={navigation}
+        onClose={collapsible?.onClose}
+        onOpenProject={onOpenProject}
+        onConnectDatabase={onConnectDatabase}
+        stayOnPage={stayOnPage}
+        idPrefix={idPrefix}
+        onConversationActivated={onConversationActivated}
+        onNewChatStarted={onNewChatStarted}
+        assistants={assistants}
+        campaigns={campaigns}
+        onCreateCampaign={onCreateCampaign}
+      />
+    </Suspense>
+  );
+  if (embedded) {
+    return (
+      <aside
+        ref={railRef}
+        className="chat-history-view"
+        aria-label={label}
+        data-history-section={section}
+      >
+        {content}
+      </aside>
+    );
+  }
   return (
     <aside
       ref={railRef}
       className="chat-history-rail"
-      aria-label={section === "campaigns" ? "Campaigns history" : "Chat history"}
+      aria-label={label}
       data-history-section={section}
       data-resizing={resizing || undefined}
       style={{ "--chat-history-width": `${width}px` } as CSSProperties}
     >
-      <Suspense fallback={<div className="chat-history-loading" aria-busy="true" />}>
-        <CarbonChatHistory
-          section={section}
-          sections={sections}
-          collapsedGroups={collapsedGroups}
-          loadedProjects={loadedProjects ?? []}
-          database={database}
-          busy={busy}
-          navigation={navigation}
-          onClose={collapsible?.onClose}
-          onOpenProject={onOpenProject}
-          onConnectDatabase={onConnectDatabase}
-          stayOnPage={stayOnPage}
-          idPrefix={idPrefix}
-          onConversationActivated={onConversationActivated}
-          onNewChatStarted={onNewChatStarted}
-          assistants={assistants}
-          campaigns={campaigns}
-          onCreateCampaign={onCreateCampaign}
-        />
-      </Suspense>
-      {/* biome-ignore lint/a11y/useSemanticElements: A focusable separator is the ARIA window-splitter pattern; <hr> cannot take focus or keys. */}
-      <div
-        role="separator"
-        tabIndex={0}
-        className="chat-history-resize"
-        aria-label="Resize chat history"
-        aria-orientation="vertical"
-        aria-valuemin={minChatHistoryWidth}
-        aria-valuemax={maxChatHistoryWidth}
-        aria-valuenow={width}
-        {...chatHistoryResizeHandlers({
-          width,
-          rail: () => chatHistoryRailBox(railRef.current),
-          onWidth: setWidth,
-          onResizing: setResizing,
-        })}
+      {content}
+      <HistoryResizeHandle
+        rail={railRef}
+        label="Resize chat history"
+        width={width}
+        onWidth={setWidth}
+        onResizing={setResizing}
       />
     </aside>
+  );
+}
+
+/** The column's right edge, which drags or steps its width (the ARIA window splitter). */
+export function HistoryResizeHandle({
+  rail,
+  label,
+  width,
+  onWidth,
+  onResizing,
+}: {
+  rail: RefObject<HTMLElement | null>;
+  label: string;
+  width: number;
+  onWidth(width: number): void;
+  onResizing(resizing: boolean): void;
+}) {
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: A focusable separator is the ARIA window-splitter pattern; <hr> cannot take focus or keys.
+    <div
+      role="separator"
+      tabIndex={0}
+      className="chat-history-resize"
+      aria-label={label}
+      aria-orientation="vertical"
+      aria-valuemin={minChatHistoryWidth}
+      aria-valuemax={maxChatHistoryWidth}
+      aria-valuenow={width}
+      {...chatHistoryResizeHandlers({
+        width,
+        rail: () => chatHistoryRailBox(rail.current),
+        onWidth,
+        onResizing,
+      })}
+    />
   );
 }
 

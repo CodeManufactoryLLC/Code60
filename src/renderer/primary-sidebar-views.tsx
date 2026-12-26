@@ -1,0 +1,29 @@
+import type { ReactNode } from "react";
+import type { HistorySection } from "./chat-history-panel.js";
+import { type PrimarySidebarView, shownView } from "./primary-sidebar.js";
+
+/** What the app hands every Primary Sidebar view. A view takes only what it needs. */
+export interface PrimarySidebarViewContext {
+  /** The chat history, showing one of its sections. */
+  history(section: HistorySection): ReactNode;
+}
+
+/**
+ * The Primary Sidebar's views, one per Activity Bar entry that shows a list, in Activity Bar
+ * order. The first is shown when another cannot be. To add a view, add its entry here and its
+ * component beside it, then point its Activity Bar button at it.
+ */
+const views = {
+  chats: { render: (context) => context.history("chats") },
+  campaigns: { needsDatabase: true, render: (context) => context.history("campaigns") },
+} satisfies Record<string, PrimarySidebarView<PrimarySidebarViewContext>>;
+
+export type PrimarySidebarViewId = keyof typeof views;
+
+export const primarySidebarViews: Readonly<
+  Record<PrimarySidebarViewId, PrimarySidebarView<PrimarySidebarViewContext>>
+> = views;
+
+/** The view the Primary Sidebar shows for the chosen one: Campaigns needs a database. */
+export const shownSidebarView = (chosen: PrimarySidebarViewId, database: string | null) =>
+  shownView(primarySidebarViews, chosen, database);

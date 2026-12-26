@@ -8,7 +8,6 @@ import type { Theme } from "./appearance.js";
 import { ASK_DRAWER_ID } from "./ask-drawer-model.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
-import type { HistorySection } from "./chat-history-panel.js";
 import { Icon } from "./icons.js";
 import { shortcutAria, shortcutTitle, useKeymap } from "./keymap.js";
 import { Modal } from "./modal.js";
@@ -21,6 +20,7 @@ import {
 } from "./navigation.js";
 import { NAVIGATION_DOCK_BUTTON_ID, SIDEBAR_ID } from "./navigation-dock.js";
 import { sidebarPageElementId, sidebarRowOf } from "./navigation-tree.js";
+import { type PrimarySidebarViewId, shownSidebarView } from "./primary-sidebar-views.js";
 import type { ServiceDot } from "./service-status.js";
 import type { PageId, PageTabs, SettingsSectionId } from "./tabs.js";
 
@@ -283,8 +283,8 @@ export function PageTabBar({
   settingsSection,
   onSelect,
   onSettingsSectionSelect,
-  historySection = "chats",
-  onHistorySectionSelect,
+  sidebarView = "chats",
+  onSidebarViewSelect,
   database,
   canGoBack = false,
   canGoForward = false,
@@ -311,12 +311,12 @@ export function PageTabBar({
   settingsSection: SettingsSectionId | null;
   onSelect(id: PageId): void;
   onSettingsSectionSelect(id: SettingsSectionId | null): void;
-  /** Which history the left sidebar shows (`"chats"` or `"campaigns"`), switched from the activity bar. */
-  historySection?: HistorySection | undefined;
-  onHistorySectionSelect?: ((section: HistorySection) => void) | undefined;
+  /** Which view the Primary Sidebar shows, switched from the Activity Bar. */
+  sidebarView?: PrimarySidebarViewId | undefined;
+  onSidebarViewSelect?: ((view: PrimarySidebarViewId) => void) | undefined;
   database: string | null;
   /**
-   * The left sidebar (the chat history): whether the person hid it, and the header button that
+   * The left sidebar (the Primary Sidebar): whether the person hid it, and the header button that
    * hides and shows it. Only that button closes it.
    */
   sidebar?: { hidden: boolean; onToggle(): void } | undefined;
@@ -339,7 +339,7 @@ export function PageTabBar({
         ? "page"
         : "true";
   const titleBar = useWindowControlsOverlay();
-  const activeHistory: HistorySection = database ? historySection : "chats";
+  const activeView = shownSidebarView(sidebarView, database);
   return (
     <>
       <Header
@@ -474,9 +474,9 @@ export function PageTabBar({
             kind="ghost"
             className="activity-bar-button"
             data-activity-item="chats"
-            aria-current={tabs.active === "chat" && activeHistory === "chats" ? "page" : undefined}
+            aria-current={tabs.active === "chat" && activeView === "chats" ? "page" : undefined}
             onClick={() => {
-              if (onHistorySectionSelect) onHistorySectionSelect("chats");
+              if (onSidebarViewSelect) onSidebarViewSelect("chats");
               else onSelect("chat");
             }}
             title="Chats"
@@ -490,12 +490,10 @@ export function PageTabBar({
             kind="ghost"
             className="activity-bar-button"
             data-activity-item="campaigns"
-            aria-current={
-              tabs.active === "chat" && activeHistory === "campaigns" ? "page" : undefined
-            }
+            aria-current={tabs.active === "chat" && activeView === "campaigns" ? "page" : undefined}
             disabled={!database}
             onClick={() => {
-              if (onHistorySectionSelect) onHistorySectionSelect("campaigns");
+              if (onSidebarViewSelect) onSidebarViewSelect("campaigns");
               else onSelect("chat");
             }}
             title="Campaigns"

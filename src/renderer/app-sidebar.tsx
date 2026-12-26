@@ -23,6 +23,13 @@ import {
 import type { NavigationActions } from "./navigation-actions.js";
 import { SIDEBAR_ID, toggleDockedNavigation, useNavigationHidden } from "./navigation-dock.js";
 import { BackendStatus, ServiceStatus, statusDestinations, statusOpener } from "./page-tabs.js";
+import { PrimarySidebar } from "./primary-sidebar.js";
+import {
+  type PrimarySidebarViewContext,
+  type PrimarySidebarViewId,
+  primarySidebarViews,
+  shownSidebarView,
+} from "./primary-sidebar-views.js";
 import type { ServiceDot } from "./service-status.js";
 import type { ShownChat } from "./shown-view.js";
 import { type PageId, type PageTabs, type SettingsSectionId, shownPage } from "./tabs.js";
@@ -77,6 +84,8 @@ export function usePublishSidebarHistory(owned: SidebarHistoryOwned): boolean {
 
 type SharedHistoryProps = Omit<
   ChatHistoryPanelProps,
+  | "section"
+  | "embedded"
   | "selectedId"
   | "assistants"
   | "campaigns"
@@ -200,32 +209,41 @@ export function useOwnedForwarders(store: SidebarHistoryStore, owned: SidebarHis
   return { assistants: forwarded, campaigns: list, onCreateCampaign, onTabIntent };
 }
 
-/** The chat history in the sidebar: the app's data, with Chats' part once it has published it. */
+/**
+ * One section of the chat history in the sidebar: the app's data, with Chats' part once it has
+ * published it. Chat History and Campaigns are each a Primary Sidebar view of their own section.
+ */
 const SidebarHistory = memo(function SidebarHistory({
   store,
   shared,
+  section,
 }: {
   store: SidebarHistoryStore;
   shared: SharedHistoryProps;
+  section: HistorySection;
 }) {
   const owned = useSyncExternalStore(store.subscribe, store.read, store.read);
   if (!owned) return null;
-  return <OwnedHistory store={store} shared={shared} owned={owned} />;
+  return <OwnedHistory store={store} shared={shared} owned={owned} section={section} />;
 });
 
 function OwnedHistory({
   store,
   shared,
   owned,
+  section,
 }: {
   store: SidebarHistoryStore;
   shared: SharedHistoryProps;
   owned: SidebarHistoryOwned;
+  section: HistorySection;
 }) {
   const forwarded = useOwnedForwarders(store, owned);
   return (
     <MemoHistory
       {...shared}
+      section={section}
+      embedded
       selectedId={owned.home ? undefined : owned.selectedId}
       conversationVisible={shared.chatOpen && !shared.navigation.projectPending && !owned.home}
       {...forwarded}
@@ -233,13 +251,51 @@ function OwnedHistory({
   );
 }
 
+/** True once Chats has published its part of the history; re-renders only when that changes. */
+const published = (store: SidebarHistoryStore) => () => store.read() !== undefined;
+
 /**
- * The left sidebar: the chat history, then the backend and service marks and the version at its
- * foot. It is open until the person hides it with the header's panel button, which is the only
- * thing that hides it; a very narrow window shows it over the page instead of beside it.
+ * The Primary Sidebar's views, once Chats has published its part of the history: until then the
+ * sidebar shows nothing, as Chats has not decided what its history shows.
+ */
+const SidebarViews = memo(function SidebarViews({
+  history,
+  view,
+  database,
+}: {
+  history: { store: SidebarHistoryStore; shared: SharedHistoryProps };
+  view: PrimarySidebarViewId;
+  database: string | null;
+}) {
+  const read = useMemo(() => published(history.store), [history.store]);
+  const ready = useSyncExternalStore(history.store.subscribe, read, read);
+  const context = useMemo<PrimarySidebarViewContext>(
+    () => ({
+      history: (section) => (
+        <SidebarHistory store={history.store} shared={history.shared} section={section} />
+      ),
+    }),
+    [history],
+  );
+  if (!ready) return null;
+  return (
+    <PrimarySidebar
+      active={shownSidebarView(view, database)}
+      views={primarySidebarViews}
+      context={context}
+    />
+  );
+});
+
+/**
+ * The left sidebar: the Primary Sidebar, showing the view the Activity Bar chose, then the
+ * backend and service marks and the version at its foot. It is open until the person hides it
+ * with the header's panel button, which is the only thing that hides it; a very narrow window
+ * shows it over the page instead of beside it. Hiding it keeps every view as it was.
  */
 export const AppSidebar = memo(function AppSidebar({
   hidden,
+  view = "chats",
   history,
   connected,
   services,
@@ -249,6 +305,8 @@ export const AppSidebar = memo(function AppSidebar({
   onSettingsSectionSelect,
 }: {
   hidden: boolean;
+  /** The Primary Sidebar view the Activity Bar chose. */
+  view?: PrimarySidebarViewId | undefined;
   /** The chat history's store and the app's part of its data. */
   history?: { store: SidebarHistoryStore; shared: SharedHistoryProps } | undefined;
   connected: boolean | undefined;
@@ -261,7 +319,7 @@ export const AppSidebar = memo(function AppSidebar({
   return (
     <div id={SIDEBAR_ID} className="app-sidebar" hidden={hidden}>
       <div className="app-sidebar-history">
-        {history && <SidebarHistory store={history.store} shared={history.shared} />}
+        {history && <SidebarViews history={history} view={view} database={database} />}
       </div>
       {connected !== undefined && (
         <SidebarStatus
@@ -362,22 +420,21 @@ export function nextSectionForTarget(
 }
 
 /**
- * The app's left sidebar: whether the person hid it, the panel button's toggle, which history
- * section shows (`"chats"` vs `"campaigns"`), whether it shows now (Mission Control keeps its own
+ * The app's left sidebar: whether the person hid it, the panel button's toggle, which Primary
+ * Sidebar view the Activity Bar chose, whether it shows now (Mission Control keeps its own
  * history column), and the chat history's store and data.
  */
 export function useAppSidebar(inputs: SidebarInputs) {
   const { splash, tabs, snapshot } = inputs;
   const [hidden, setHidden] = useNavigationHidden();
-  const [section, setSection] = useState<HistorySection>("chats");
-  const effectiveSection: HistorySection = inputs.database ? section : "chats";
+  const [view, setView] = useState<PrimarySidebarViewId>("chats");
   const store = useMemo(() => new SidebarHistoryStore(), []);
   const previousTarget = useRef<string | undefined>(undefined);
   useEffect(() => {
     const sync = () => {
       const next = nextSectionForTarget(previousTarget.current, store.read()?.activeTarget);
       previousTarget.current = next.key;
-      if (next.section) setSection(next.section);
+      if (next.section) setView(next.section);
     };
     sync();
     return store.subscribe(sync);
@@ -400,8 +457,8 @@ export function useAppSidebar(inputs: SidebarInputs) {
       onSelect: (id: PageId) => latest.current.onSelect(id),
       onSettingsSectionSelect: (id: SettingsSectionId | null) =>
         latest.current.onSettingsSectionSelect(id),
-      selectSection: (next: HistorySection) => {
-        setSection(next);
+      selectView: (next: PrimarySidebarViewId) => {
+        setView(next);
         if (latestHidden.current) setHidden(false);
         latest.current.onSelect("chat");
       },
@@ -411,7 +468,6 @@ export function useAppSidebar(inputs: SidebarInputs) {
   // A snapshot or transcript read that repeats what the history shows keeps its inputs as they
   // were, so the history renders again only for a real change.
   const fresh: SharedHistoryProps = {
-    section: effectiveSection,
     excludeCampaigns: true,
     chatOpen: tabs.active === "chat",
     chats: useStable(snapshot?.chats ?? noChats, sameJson),
@@ -434,11 +490,11 @@ export function useAppSidebar(inputs: SidebarInputs) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new ask shows it again.
   useEffect(() => {
     revealForAssistants(asked, hidden, () => setHidden(false));
-    if (asked) setSection("chats");
+    if (asked) setView("chats");
   }, [asked]);
   return {
     hidden,
-    section: effectiveSection,
+    view: shownSidebarView(view, inputs.database),
     shown: !splash && !hidden && tabs.active !== "mission-control",
     toggle: () => toggleDockedNavigation(hidden, setHidden, inputs.page),
     store,
