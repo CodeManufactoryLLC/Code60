@@ -43,7 +43,8 @@ export function stillSpecs(timeline: Timeline): Record<string, StillSpec> {
   return {
     providers: {
       still: "stills/providers-page.png",
-      focus: pad(union(agent, key, { x: 96, y: 120, width: 960, height: 200 }), 24),
+      // The page's own rows and the Providers heading above them, wherever the page sits.
+      focus: pad(union(agent, key, { x: agent.x, y: agent.y - 170, width: 1, height: 1 }), 24),
       callouts: [{ box: key, label: "Your own OpenRouter key", side: "below" }],
     },
     workers: {
