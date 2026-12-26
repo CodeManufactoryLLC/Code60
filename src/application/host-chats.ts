@@ -593,8 +593,10 @@ export class HostChats {
         const legacy = this.ports.projects.current.state.conversations.sessions.filter(
           (session) => session.integration,
         );
+        // Detached: one chat's failure must neither skip the rest nor reject unhandled.
         void legacy.reduce(
-          (previous, session) => previous.then(() => this.ports.changes.landLegacy(session)),
+          (previous, session) =>
+            previous.then(() => this.ports.changes.landLegacy(session).catch(() => {})),
           Promise.resolve(),
         );
         const available = this.ports.projects.current.state.conversations.sessions

@@ -56,10 +56,27 @@ export class HostChatChanges {
    * Earlier builds merged a chat's workers into a private working tree that only a separate Apply
    * step copied into the project. This merges what such a tree still holds into the project once,
    * and stops tracking the tree. A conflict writes nothing; a warning names the kept branch.
+   * It never rejects: it runs detached from the chat load, once per legacy chat in turn.
    */
   async landLegacy(session: ChatSession): Promise<void> {
-    const legacy = session.integration;
     const state = this.ports.projects.current.state;
+    const path = session.integration?.path;
+    try {
+      await this.landLegacyTree(session, state);
+    } catch (cause) {
+      // Stopping the app ends the work quietly; the tree stays for the next launch.
+      if (this.ports.closing()) return;
+      state.warnings.push(
+        `A chat's unapplied changes in ${path} could not be moved into the project: ${diagnosticMessage(cause)}`,
+      );
+    }
+  }
+
+  private async landLegacyTree(
+    session: ChatSession,
+    state: Projects["current"]["state"],
+  ): Promise<void> {
+    const legacy = session.integration;
     const store = state.reviews;
     const loop = store && this.taskLoop(store);
     const git = this.ports.deps.git.tasks;
