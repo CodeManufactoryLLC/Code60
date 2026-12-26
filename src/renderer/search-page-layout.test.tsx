@@ -49,7 +49,7 @@ vi.mock("react", async (original) => {
   };
 });
 
-const { SearchResultsView, SearchView } = await import("./search-page.js");
+const { createFocusRequest, SearchResultsView, SearchView } = await import("./search-page.js");
 const { initialSearchState } = await import("./search-session.js");
 
 afterEach(() => {
@@ -131,27 +131,33 @@ it("moves a new page of results to the top before it paints", () => {
   expect(hooks.scrolled).toContainEqual({ top: 0 });
 });
 
-it("focuses the query field each time Search is asked for, and not before", () => {
-  const view = (focusRequest: number) =>
-    renderToStaticMarkup(
-      <SearchView
-        api={{ cancelProjectSearch: async () => {}, cancelSearchSummary: async () => {} } as never}
-        provider="claude"
-        database="/db.sqlite"
-        databaseEpoch={1}
-        hasProjects
-        onProjects={() => {}}
-        onOpen={() => {}}
-        focusRequest={focusRequest}
-      />,
-    );
-  view(0);
-  for (const effect of hooks.effects) effect();
+it("focuses the query field each time Search is asked for, once it has mounted", () => {
+  vi.stubGlobal("requestAnimationFrame", (run: () => void) => run());
+  const focus = createFocusRequest();
+  // Asked before the view mounts: the ask waits for it.
+  focus.ask();
+  renderToStaticMarkup(
+    <SearchView
+      api={{ cancelProjectSearch: async () => {}, cancelSearchSummary: async () => {} } as never}
+      provider="claude"
+      database="/db.sqlite"
+      databaseEpoch={1}
+      hasProjects
+      onProjects={() => {}}
+      onOpen={() => {}}
+      focus={focus}
+    />,
+  );
   expect(hooks.focused).toBe(0);
-  hooks.effects = [];
-  view(2);
-  for (const effect of hooks.effects) effect();
+  const cleanups = hooks.effects.map((effect) => effect());
   expect(hooks.focused).toBe(1);
+  focus.ask();
+  expect(hooks.focused).toBe(2);
+  // Unmounted, it stops listening; the next ask waits for the next mount.
+  for (const cleanup of cleanups) if (typeof cleanup === "function") cleanup();
+  focus.ask();
+  expect(hooks.focused).toBe(2);
+  vi.unstubAllGlobals();
 });
 
 type Node = { type: unknown; props: Record<string, unknown> & { children?: unknown } };

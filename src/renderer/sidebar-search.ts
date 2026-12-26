@@ -12,6 +12,7 @@ import type { ProjectSearchOpened } from "../bridge/index.js";
 import type { SidebarSearch } from "./app-sidebar.js";
 import type { TabIntent } from "./chat-tabs.js";
 import type { SettingsSectionId, SidebarPageView } from "./navigation.js";
+import type { FocusRequest } from "./search-page.js";
 import type { SearchApi } from "./search-session.js";
 import { besideSidebar, type PageTabs, updateTabs } from "./tabs.js";
 import type { MainTabArea } from "./work-area-tabs.js";
@@ -76,7 +77,8 @@ export function useSidebarSearch(inputs: {
   databaseKey: string;
   hasProjects: boolean;
   mainTabs: Pick<MainTabArea, "dispatch" | "displayed">;
-  focusRequest: number;
+  /** Puts the cursor in the Search field when Search is asked for. */
+  focus: FocusRequest;
   onProjects(): void;
   /** Shows a Settings section, which help results open. */
   setSettingsSection(section: SettingsSectionId): void;
@@ -102,7 +104,7 @@ export function useSidebarSearch(inputs: {
     latest.current.setSettingsSection(section);
     latest.current.setTabs((current) => updateTabs(current, { type: "open", id: "settings" }));
   }, []);
-  const { api, provider, database, databaseEpoch, databaseKey, hasProjects, focusRequest } = inputs;
+  const { api, provider, database, databaseEpoch, databaseKey, hasProjects, focus } = inputs;
   const sidebar = useMemo(
     () => ({
       key: databaseKey,
@@ -112,7 +114,7 @@ export function useSidebarSearch(inputs: {
         database,
         databaseEpoch,
         hasProjects,
-        focusRequest,
+        focus,
         onProjects,
         onOpen,
         onKeep,
@@ -126,7 +128,7 @@ export function useSidebarSearch(inputs: {
       databaseEpoch,
       databaseKey,
       hasProjects,
-      focusRequest,
+      focus,
       onProjects,
       onOpen,
       onKeep,

@@ -277,16 +277,19 @@ describe("the app's left sidebar", () => {
       onTabIntent: undefined,
     });
     sidebar.toggle();
-    expect(sidebar.searchFocus).toBe(0);
+    const focused = vi.fn();
+    sidebar.searchFocus.listen(focused);
     render(inputs({ onSelect })).selectView("search");
     const search = render(inputs({ onSelect }));
     expect(search.view).toBe("search");
     expect(search.hidden).toBe(false);
-    expect(search.searchFocus).toBe(1);
+    expect(focused).toHaveBeenCalledTimes(1);
     // The Activity Bar changes only the Primary Sidebar (O3): no page or chat is chosen.
     expect(onSelect).not.toHaveBeenCalled();
     search.selectView("search");
-    expect(render(inputs({ onSelect })).searchFocus).toBe(2);
+    expect(focused).toHaveBeenCalledTimes(2);
+    // Asking for the field re-renders nothing: the request is the same object every render.
+    expect(render(inputs({ onSelect })).searchFocus).toBe(sidebar.searchFocus);
 
     // A result opens a chat, or a campaign's: the results stay in the sidebar.
     for (const [key, section] of [

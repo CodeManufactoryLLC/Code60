@@ -500,7 +500,7 @@ export function App({
     databaseKey: JSON.stringify([database, state?.databaseGeneration ?? 0]),
     hasProjects: recentProjects(snapshot ?? {}).length > 0,
     mainTabs: mainTabArea,
-    focusRequest: sidebar.searchFocus,
+    focus: sidebar.searchFocus,
     onProjects: openProjectSelector,
     setSettingsSection,
     setTabs,

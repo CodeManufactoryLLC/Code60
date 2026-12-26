@@ -33,6 +33,7 @@ const { initialTabs, updateTabs } = await import("../src/renderer/tabs.js");
 type Inputs = Parameters<typeof useSidebarSearch>[0];
 
 const api = {} as Inputs["api"];
+const focus = { ask: () => {}, listen: () => () => {} };
 const target = { projectId: "p", revision: 1, databaseEpoch: 1 } as ProjectSearchOpened;
 
 function inputs(overrides: Partial<Inputs> = {}): Inputs {
@@ -44,7 +45,7 @@ function inputs(overrides: Partial<Inputs> = {}): Inputs {
     databaseKey: '["/db",0]',
     hasProjects: true,
     mainTabs: { dispatch: vi.fn(), displayed: "chat-1" },
-    focusRequest: 0,
+    focus,
     onProjects: vi.fn(),
     setSettingsSection: vi.fn(),
     setTabs: vi.fn(),
@@ -68,10 +69,10 @@ describe("the sidebar's Search view", () => {
       provider: "claude",
       database: "/db",
       hasProjects: true,
-      focusRequest: 0,
+      focus,
     });
     expect(render(inputs()).sidebar).toBe(first.sidebar);
-    const asked = render(inputs({ focusRequest: 1 })).sidebar;
+    const asked = render(inputs({ hasProjects: false })).sidebar;
     expect(asked).not.toBe(first.sidebar);
     expect(asked.props.onOpen).toBe(first.sidebar.props.onOpen);
   });

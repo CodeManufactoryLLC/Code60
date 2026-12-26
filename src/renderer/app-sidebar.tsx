@@ -32,7 +32,7 @@ import {
   shownSidebarView,
 } from "./primary-sidebar-views.js";
 import { ProjectsView, type SidebarProjects } from "./projects-view.js";
-import { SearchView, type SearchViewProps } from "./search-page.js";
+import { createFocusRequest, SearchView, type SearchViewProps } from "./search-page.js";
 import type { ServiceDot } from "./service-status.js";
 import type { ShownChat } from "./shown-view.js";
 import { type PageId, type PageTabs, type SettingsSectionId, shownPage } from "./tabs.js";
@@ -254,6 +254,12 @@ function OwnedHistory({
   );
 }
 
+/**
+ * The Search view in the sidebar renders again only when its own inputs change, not each time
+ * the sidebar does for another view (the chat history on a new snapshot, say).
+ */
+const SidebarSearchView = memo(SearchView);
+
 /** True once Chats has published its part of the history; re-renders only when that changes. */
 const published = (store: SidebarHistoryStore) => () => store.read() !== undefined;
 
@@ -282,7 +288,7 @@ const SidebarViews = memo(function SidebarViews({
         <SidebarHistory store={history.store} shared={history.shared} section={section} />
       ),
       projects: () => <ProjectsView projects={projects} />,
-      search: () => search && <SearchView key={search.key} {...search.props} />,
+      search: () => search && <SidebarSearchView key={search.key} {...search.props} />,
     }),
     [history, projects, search],
   );
@@ -480,7 +486,7 @@ export function useAppSidebar(inputs: SidebarInputs) {
   const [hidden, setHidden] = useNavigationHidden();
   const [view, setView] = useState<PrimarySidebarViewId>("chats");
   // Goes up each time Search is asked for, which puts the cursor in its field.
-  const [searchFocus, setSearchFocus] = useState(0);
+  const [searchFocus] = useState(createFocusRequest);
   const store = useMemo(() => new SidebarHistoryStore(), []);
   const previousTarget = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -520,11 +526,11 @@ export function useAppSidebar(inputs: SidebarInputs) {
         if (latestHidden.current) setHidden(false);
         // Projects and Search are lists of places to go: they change the sidebar and open no tab.
         if (historyViews.includes(next)) latest.current.onSelect("chat");
-        if (next === "search") setSearchFocus((count) => count + 1);
+        if (next === "search") searchFocus.ask();
       },
       openProject: (id: string) => latest.current.onProjectSelect(id),
     }),
-    [setHidden],
+    [setHidden, searchFocus],
   );
   // A snapshot or transcript read that repeats what the history shows keeps its inputs as they
   // were, so the history renders again only for a real change.

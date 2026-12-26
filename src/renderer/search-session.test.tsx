@@ -318,6 +318,13 @@ describe("SearchSession", () => {
     expect(api.cancelProjectSearch).toHaveBeenCalled();
   });
 
+  it("emits nothing for a provider change when there is no overview to retire", () => {
+    const { session, states } = create();
+    session.providerChanged();
+    expect(states).toEqual([]);
+    expect(session.state).toBe(initialSearchState);
+  });
+
   it("drops answers for a retired submission", async () => {
     let release: (value: ProjectSearchPage) => void = () => {};
     const api = fakeApi({

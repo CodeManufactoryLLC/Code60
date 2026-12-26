@@ -121,6 +121,9 @@ export class SearchSession {
 
   /** A provider change retires only the overview; literal results remain usable. */
   providerChanged() {
+    // With no overview shown or being written there is nothing to retire, and no state to emit:
+    // the view mounts without rendering twice.
+    if (!this.summary && this.state.overview === null) return;
     this.stopSummary();
     this.set({ overview: null });
   }

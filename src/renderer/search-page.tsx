@@ -413,6 +413,34 @@ export function SearchResultsView({
   );
 }
 
+/**
+ * Asks the Search view to put the cursor in its field. A stable object, so asking re-renders
+ * nothing: the view listens while mounted, and an ask before it mounts waits for it.
+ */
+export interface FocusRequest {
+  ask(): void;
+  listen(focus: () => void): () => void;
+}
+
+export function createFocusRequest(): FocusRequest {
+  const listeners = new Set<() => void>();
+  let pending = false;
+  return {
+    ask() {
+      if (listeners.size === 0) pending = true;
+      for (const focus of listeners) focus();
+    },
+    listen(focus) {
+      listeners.add(focus);
+      if (pending) {
+        pending = false;
+        focus();
+      }
+      return () => void listeners.delete(focus);
+    },
+  };
+}
+
 export interface SearchViewProps {
   api: SearchApi;
   provider: string | null;
@@ -425,8 +453,8 @@ export interface SearchViewProps {
   /** Keeps the tab on show, for a double-click on a result that has opened. */
   onKeep?(): void;
   onOpenSettings?(section: SettingsSectionId): void;
-  /** Goes up each time Search is asked for, which puts the cursor in its field. */
-  focusRequest?: number | undefined;
+  /** Each time Search is asked for, the cursor goes to its field. */
+  focus?: FocusRequest | undefined;
 }
 
 /**
@@ -444,7 +472,7 @@ export function SearchView({
   onOpen,
   onKeep,
   onOpenSettings,
-  focusRequest = 0,
+  focus,
 }: SearchViewProps) {
   const openPage = useOpenPage();
   const [query, setQuery] = useState("");
@@ -488,9 +516,11 @@ export function SearchView({
     content.current?.scrollTo?.({ top: 0 });
   }, [page?.scope, page?.sort, view.submitted?.requestId]);
   // Asking for Search (its icon, a link, Commands) puts the cursor in the field.
-  useEffect(() => {
-    if (focusRequest) queryBox.current?.focus();
-  }, [focusRequest]);
+  // The view shows in the commit after the ask, so the field takes focus on the next frame.
+  useEffect(
+    () => focus?.listen(() => requestAnimationFrame(() => queryBox.current?.focus())),
+    [focus],
+  );
 
   return (
     <aside id="search-view" className="search-page" aria-label="Search" data-expanded={expanded}>
