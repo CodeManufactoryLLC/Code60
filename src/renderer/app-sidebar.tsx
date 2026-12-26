@@ -33,6 +33,7 @@ import {
   shownSidebarView,
 } from "./primary-sidebar-views.js";
 import { ProjectsView, type SidebarProjects } from "./projects-view.js";
+import { SidebarRelay } from "./relay-view.js";
 import { createFocusRequest, SearchView, type SearchViewProps } from "./search-page.js";
 import type { ServiceDot } from "./service-status.js";
 import { SettingsSidebar, settingsEntryOf, settingsOpening } from "./settings-sidebar.js";
@@ -147,7 +148,7 @@ export function sameEvents(
 }
 
 /** True when two values serialize alike: a fresh snapshot often repeats the same chats and runs. */
-function sameJson(a: unknown, b: unknown) {
+export function sameJson(a: unknown, b: unknown) {
   return Object.is(a, b) || JSON.stringify(a) === JSON.stringify(b);
 }
 
@@ -155,7 +156,7 @@ function sameJson(a: unknown, b: unknown) {
  * Keeps the previous value while `equal` says nothing changed, so the sidebar's history does not
  * render again for a snapshot that repeats what it shows.
  */
-function useStable<T>(value: T, equal: (a: T, b: T) => boolean): T {
+export function useStable<T>(value: T, equal: (a: T, b: T) => boolean): T {
   const kept = useRef(value);
   if (!Object.is(kept.current, value) && !equal(kept.current, value)) kept.current = value;
   return kept.current;
@@ -293,6 +294,7 @@ const SidebarViews = memo(function SidebarViews({
       ),
       projects: () => <ProjectsView projects={projects} />,
       search: () => search && <SidebarSearchView key={search.key} {...search.props} />,
+      relay: () => <SidebarRelay />,
       settings: () => (
         <SettingsSidebar
           database={database}
@@ -491,13 +493,15 @@ export function nextSectionForTarget(
 
 /**
  * The view the sidebar shows once Chats shows another target: Search stays, so its results stay
- * in the sidebar while they open; every other view follows the target to its history section.
+ * in the sidebar while they open, and so does Relay, which sits beside any page; every other view
+ * follows the target to its history section.
  */
+const keptOnTarget: readonly PrimarySidebarViewId[] = ["search", "relay"];
 function viewForTarget(
   current: PrimarySidebarViewId,
   section: HistorySection,
 ): PrimarySidebarViewId {
-  return current === "search" ? current : section;
+  return keptOnTarget.includes(current) ? current : section;
 }
 
 /**

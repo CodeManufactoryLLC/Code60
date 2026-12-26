@@ -10,6 +10,7 @@ import {
   PageTabBar,
   pollHeaderMetrics,
   ServiceStatus,
+  showRelay,
   statusDestinations,
   statusOpener,
 } from "./page-tabs.js";
@@ -21,8 +22,10 @@ afterEach(() => vi.unstubAllGlobals());
 function headerWithKeymap(
   platform: "mac" | "other",
   user: UserKeymap = emptyUserKeymap,
-  ask?: { open: boolean; onToggle(): void },
+  ask?: { onShow(): void },
   worktreeCount?: number | null,
+  sidebarView?: "chats" | "relay",
+  sidebar?: { hidden: boolean; shown?: boolean; onToggle(): void },
 ) {
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
   return renderToStaticMarkup(
@@ -30,6 +33,8 @@ function headerWithKeymap(
       <PageTabBar
         ask={ask}
         worktreeCount={worktreeCount}
+        sidebarView={sidebarView}
+        sidebar={sidebar}
         theme="system"
         onThemeChange={() => {}}
         tabs={initialTabs}
@@ -417,18 +422,47 @@ describe("database connection navigation", () => {
     expect(cleared).not.toContain("<kbd");
     expect(cleared).toContain('title="Commands"');
   });
-  it("offers Relay in the activity bar with its shortcut, expanded while the drawer is open", () => {
+  it("offers Relay in the activity bar with its shortcut, marked while the sidebar shows it", () => {
     const withoutAsk = headerWithKeymap("mac");
     expect(withoutAsk).toContain('data-activity-item="relay"');
-    expect(withoutAsk).not.toContain('aria-controls="ask-drawer"');
-    const closed = headerWithKeymap("mac", emptyUserKeymap, { open: false, onToggle: () => {} });
-    expect(closed).toMatch(
-      /data-activity-item="relay"[^>]*aria-expanded="false"[^>]*title="Relay \(⌘K\)"[^>]*aria-label="Ask"/,
+    expect(withoutAsk).not.toContain("ask-drawer");
+    const ask = { onShow: () => {} };
+    const chats = headerWithKeymap("mac", emptyUserKeymap, ask);
+    expect(chats).toMatch(
+      /data-activity-item="relay"[^>]*title="Relay \(⌘K\)"[^>]*aria-label="Ask"/,
     );
-    expect(closed).not.toContain("<kbd");
-    expect(closed).not.toContain('aria-controls="ask-drawer"');
-    const open = headerWithKeymap("mac", emptyUserKeymap, { open: true, onToggle: () => {} });
-    expect(open).toContain('aria-expanded="true" aria-controls="ask-drawer"');
+    expect(chats).not.toContain("<kbd");
+    // It shows a view in the sidebar, not a drawer it opens and closes.
+    expect(chats).not.toMatch(/data-activity-item="relay"[^>]*aria-expanded/);
+    expect(chats).not.toMatch(/data-activity-item="relay"[^>]*aria-current/);
+    const relay = headerWithKeymap("mac", emptyUserKeymap, ask, undefined, "relay");
+    expect(relay).toMatch(/data-activity-item="relay"[^>]*aria-current="page"/);
+    expect(relay).not.toMatch(/data-activity-item="chats"[^>]*aria-current/);
+    // Chosen but not on show (hidden, or Mission Control's own column), it marks nothing.
+    const toggle = () => {};
+    for (const sidebar of [
+      { hidden: true, shown: false, onToggle: toggle },
+      { hidden: false, shown: false, onToggle: toggle },
+    ])
+      expect(
+        headerWithKeymap("mac", emptyUserKeymap, ask, undefined, "relay", sidebar),
+      ).not.toMatch(/data-activity-item="relay"[^>]*aria-current/);
+    expect(
+      headerWithKeymap("mac", emptyUserKeymap, ask, undefined, "relay", {
+        hidden: false,
+        shown: true,
+        onToggle: toggle,
+      }),
+    ).toMatch(/data-activity-item="relay"[^>]*aria-current="page"/);
+  });
+  it("shows Relay in the sidebar from its icon, or the Chats page without one", () => {
+    const onShow = vi.fn();
+    const onSelect = vi.fn();
+    showRelay({ onShow }, onSelect)();
+    expect(onShow).toHaveBeenCalledOnce();
+    expect(onSelect).not.toHaveBeenCalled();
+    showRelay(undefined, onSelect)();
+    expect(onSelect).toHaveBeenCalledWith("chat");
   });
   it("renders the header Alerts bell with its unread count dot when alerts are supplied", () => {
     const html = renderToStaticMarkup(

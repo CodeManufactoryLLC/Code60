@@ -10,6 +10,8 @@ export interface PrimarySidebarViewContext {
   projects(): ReactNode;
   /** The search field and its results (`SearchView`). */
   search(): ReactNode;
+  /** Relay's chat (`SidebarRelay`). */
+  relay(): ReactNode;
   /** The Settings list, whose entries open their pages as tabs. */
   settings(): ReactNode;
 }
@@ -24,6 +26,8 @@ const views = {
   campaigns: { needsDatabase: true, render: (context) => context.history("campaigns") },
   projects: { needsDatabase: true, leavesTab: true, render: (context) => context.projects() },
   search: { needsDatabase: true, leavesTab: true, render: (context) => context.search() },
+  // Relay's icon is the Activity Bar's first, but Chat History stays the view to fall back to.
+  relay: { leavesTab: true, render: (context) => context.relay() },
   settings: { leavesTab: true, render: (context) => context.settings() },
 } satisfies Record<string, PrimarySidebarView<PrimarySidebarViewContext>>;
 

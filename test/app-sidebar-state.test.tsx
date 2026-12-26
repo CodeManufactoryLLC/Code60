@@ -357,6 +357,42 @@ describe("the app's left sidebar", () => {
     expect(shown.projects.shown).toBe("p-1");
   });
 
+  it("shows the Relay view without opening a tab, revealing a hidden sidebar, with or without a database", () => {
+    const onSelect = vi.fn();
+    render(inputs({ onSelect })).toggle();
+    expect(render(inputs({ onSelect })).hidden).toBe(true);
+    render(inputs({ onSelect })).selectView("relay");
+    const relay = render(inputs({ onSelect }));
+    expect(relay.view).toBe("relay");
+    expect(relay.hidden).toBe(false);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(render(inputs({ onSelect, database: null })).view).toBe("relay");
+  });
+
+  it("shows the Relay view on Mission Control when Relay is asked for there, until another page opens", () => {
+    const mission = { ...initialTabs, active: "mission-control" as const };
+    const onMission = inputs({ tabs: mission });
+    expect(render(onMission).shown).toBe(false);
+    render(onMission).selectView("relay");
+    const relay = render(onMission);
+    expect(relay.view).toBe("relay");
+    expect(relay.shown).toBe(true);
+    // Another view chosen there keeps the sidebar on show, now with that view.
+    render(onMission).selectView("projects");
+    expect(render(onMission).shown).toBe(true);
+    render(onMission).selectView("relay");
+    expect(render(onMission).shown).toBe(true);
+    // Another page ends it: back on Mission Control, the sidebar stays out of the way.
+    render(inputs());
+    render(inputs());
+    render(onMission);
+    expect(render(onMission).shown).toBe(false);
+    // Asking for Relay on another page never shows the sidebar on Mission Control later.
+    render(inputs()).selectView("relay");
+    render(onMission);
+    expect(render(onMission).shown).toBe(false);
+  });
+
   it("follows newly opened campaign or normal chat targets without overriding manual activity-bar switches on an unchanged target", () => {
     const sidebar = render(inputs());
     sidebar.store.publish({
@@ -447,6 +483,42 @@ describe("the app's left sidebar", () => {
     }
     // Without a database Search cannot show, so the sidebar falls back to Chats.
     expect(render(inputs({ database: null })).view).toBe("chats");
+  });
+
+  it("keeps the Relay view showing when another chat or campaign shows, on Mission Control too", () => {
+    const publish = (
+      sidebar: ReturnType<typeof render>,
+      key: string,
+      section: "chats" | "campaigns",
+    ) =>
+      sidebar.store.publish({
+        selectedId: key,
+        home: false,
+        activeTarget: { key, section },
+        assistants: undefined,
+        campaigns: undefined,
+        onTabIntent: undefined,
+      });
+    const sidebar = render(inputs());
+    publish(sidebar, "chat:relay", "chats");
+    render(inputs()).selectView("relay");
+    for (const [key, section] of [
+      ["chat:proj-1", "chats"],
+      ["campaign:owner-1", "campaigns"],
+    ] as const) {
+      publish(sidebar, key, section);
+      expect(render(inputs()).view).toBe("relay");
+    }
+    // On Mission Control it stays on show through a chat change, until another page opens.
+    const mission = inputs({ tabs: { ...initialTabs, active: "mission-control" } });
+    render(mission).selectView("relay");
+    publish(sidebar, "chat:proj-2", "chats");
+    const shown = render(mission);
+    expect(shown.view).toBe("relay");
+    expect(shown.shown).toBe(true);
+    render(inputs());
+    render(mission);
+    expect(render(mission).shown).toBe(false);
   });
 
   it("marks the history's chat open only on Chats", () => {

@@ -26,8 +26,8 @@ Schema version: 1
 
 - ID: `relay`
 - Status: shipped
-- Purpose: Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line; during a turn Enter queues and Cmd/Ctrl+Enter sends now. Stop targets the current turn and holds the queue. The conversation is preserved across restarts: scrolling up loads earlier saved messages above the live ones. Relay is the one assistant: it has every Code60 tool a project chat has, naming a known project's folder for GitHub and table tools. It lists the campaigns of every project and messages their Work Owners, but cannot create or archive a campaign or change its limits. The Ask drawer always shows Relay. On a project page, each message carries that project as a tag above the message field that you can remove.
-- Access: Sidebar → Chats, or header → Ask (Mod+K)
+- Purpose: Application-wide orchestration across explicit targets. The embedded Carbon prompt line opens the selected Code60 thread. Enter sends and Shift+Enter adds a line; during a turn Enter queues and Cmd/Ctrl+Enter sends now. Stop targets the current turn and holds the queue. It survives restarts: scrolling up loads earlier saved messages above the live ones. Relay is the one assistant: it has every Code60 tool a project chat has, naming a known project's folder for GitHub and table tools. It lists the campaigns of every project and messages their Work Owners, but cannot create or archive a campaign or change its limits. Open in Chats turns its sidebar view into a tab. On a project page, each message carries that project as a tag above the message field that you can remove.
+- Access: Activity bar → Relay (Mod+K), or Sidebar → Chats
 - Prerequisite: provider
 - Agent access: existing-tools
 - Confirmation: Existing permissions apply.

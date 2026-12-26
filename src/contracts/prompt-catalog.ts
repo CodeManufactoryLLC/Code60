@@ -416,8 +416,8 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
   readOnlyEntry(
     "context.page",
     "context",
-    "Ask drawer page",
-    "Added after a message sent from the Ask drawer: the project the person was looking at.",
+    "Relay sidebar page",
+    "Added after a message sent from Relay in the Primary Sidebar: the project the person was looking at.",
     "Relay & Custom Assistants",
     "The one assistant needs to know what the person means by this, and which project folder its project tools name.",
     PAGE_CONTEXT_TEMPLATE,

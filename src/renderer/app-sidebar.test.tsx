@@ -109,6 +109,14 @@ describe("the left sidebar", () => {
     );
   });
 
+  it("shows the Relay view when the Activity Bar chose it, with or without a database", () => {
+    const html = published({ database: null, view: "relay" });
+    expect(html).toContain('data-primary-sidebar="relay"');
+    expect(html).not.toContain('aria-label="Chat history"');
+    // Relay's chat comes from the app (`RelayViewContext`); outside it the view is empty.
+    expect(html).not.toContain('id="relay-view"');
+  });
+
   it("shows the Search view when the Activity Bar chose it, with the field the app hands it", () => {
     const search = {
       key: "db",
