@@ -332,3 +332,40 @@ it("shows a project with no chat beside Relay's own chat, with that project's de
   const noRelay = applyUpdate(undefined, snapshot);
   expect(shownView(noRelay, key)?.snapshot).toMatchObject({ chat: chatB, projectId: b });
 });
+
+it("shows a campaign assistant beside its campaign's project, never the project shown last", () => {
+  const campaign = "6f1d1a4e-6a0b-4d55-9b1e-6d5b8c3f0a11";
+  const assistant = {
+    kind: "relay",
+    customAgentId: "helper",
+    conversationId: "helper-conversation",
+    run: null,
+    events: [],
+    directory: "/private/helper",
+    updates: { paused: false, pending: 0 },
+    error: null,
+  } as unknown as OrchestrationChat;
+  const owner = { ...chatB, campaign: { id: campaign } } as OrchestrationChat;
+  const customAgents = [
+    { id: "helper", name: "Helper", campaign },
+    { id: "writer", name: "Writer" },
+  ] as unknown as NonNullable<Snapshot["customAgents"]>;
+  const state = applyUpdate(undefined, {
+    ...snapshot,
+    customAgents,
+    chats: [assistant, { ...assistant, customAgentId: "writer" }, chatA, owner],
+  });
+  const key = relayChatKey("helper");
+  expect(shownProjectId(state, key, a)).toBe(b);
+  const shown = shownView(applyDetails(state, { [detailScopeKey(frameB.scope)]: frameB }), key);
+  expect(shown?.snapshot).toMatchObject({ projectId: b, directory: "/b" });
+  // An assistant of no campaign keeps the project the window showed last.
+  expect(shownProjectId(state, relayChatKey("writer"), a)).toBe(a);
+  // With its campaign's project not open here, it shows no project rather than another one.
+  const closed = applyUpdate(undefined, {
+    ...snapshot,
+    customAgents,
+    chats: [assistant, chatA],
+  });
+  expect(shownProjectId(closed, key, a)).toBeUndefined();
+});

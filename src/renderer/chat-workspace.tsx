@@ -35,9 +35,16 @@ import { useAssistantManager } from "./custom-agents.js";
 import { errorMessage } from "./error-message.js";
 import { showsProjectFiles } from "./file-navigation.js";
 import { FilePanel } from "./file-panel.js";
-import { emptyFileTabs, type FileTabAction, type FileTabs, updateFileTabs } from "./file-tabs.js";
+import {
+  activeSidecarTab,
+  emptyFileTabs,
+  type FileTabAction,
+  type FileTabs,
+  updateFileTabs,
+} from "./file-tabs.js";
 import { GitReadinessNotice, GitSetupDialog } from "./git-setup.js";
 import { selectedRecallSource } from "./memory-recall-source.js";
+import { RelayChanges } from "./relay-changes.js";
 import { RelayPanel } from "./relay-panel.js";
 import { connectedProviders } from "./relay-view-model.js";
 import { RetainedProjectPanels } from "./retained-project-panels.js";
@@ -231,6 +238,8 @@ export function ChatWorkspace({
   const projectFiles =
     showsProjectFiles(snapshot, workerId) ||
     (project.explicitProjectFiles === true && !relayWorkerActive);
+  // A campaign assistant browses its campaign's project; its other views stay its own.
+  const assistantFiles = relayActive && showsProjectFiles(snapshot, undefined);
   const needsGitCheck =
     conversationActive &&
     snapshot?.chat.kind !== "relay" &&
@@ -712,14 +721,36 @@ export function ChatWorkspace({
                     ? (directory ?? undefined)
                     : undefined
                 }
-                knowledgeOwner={
-                  snapshot?.projectId && snapshot.databaseEpoch !== undefined
-                    ? {
-                        kind: "project",
-                        projectId: snapshot.projectId,
-                        databaseEpoch: snapshot.databaseEpoch,
+                changesContent={
+                  assistantFiles ? (
+                    <RelayChanges
+                      api={api}
+                      snapshot={snapshot}
+                      active={
+                        sidecarShown &&
+                        !splash &&
+                        conversationActive &&
+                        activeSidecarTab(currentFileTabs)?.kind === "changes"
                       }
-                    : undefined
+                    />
+                  ) : undefined
+                }
+                knowledgeOwner={
+                  assistantFiles
+                    ? snapshot?.chat.conversationId && snapshot.chat.generation !== undefined
+                      ? {
+                          kind: "relay",
+                          conversationId: snapshot.chat.conversationId,
+                          generation: snapshot.chat.generation,
+                        }
+                      : undefined
+                    : snapshot?.projectId && snapshot.databaseEpoch !== undefined
+                      ? {
+                          kind: "project",
+                          projectId: snapshot.projectId,
+                          databaseEpoch: snapshot.databaseEpoch,
+                        }
+                      : undefined
                 }
                 key={filePanel.identity}
                 tabs={currentFileTabs}

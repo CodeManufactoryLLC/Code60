@@ -100,8 +100,29 @@ export interface ShownTarget {
 }
 
 /**
- * Resolves what the window shows. A chat names its own project; Relay's chats keep the project
- * the window showed last (`lastProject`), else `initialProject`. A key that names no chat the
+ * The project a campaign assistant works in: its campaign's, which that campaign's Work Owner
+ * chat names (a campaign starts with its Work Owner). Undefined for any other chat; null when
+ * the Work Owner is not listed here.
+ */
+export function campaignAssistantProject(
+  snapshot: Pick<Snapshot, "chats" | "customAgents">,
+  chat: Pick<OrchestrationChat, "kind" | "customAgentId"> | undefined,
+): string | null | undefined {
+  if (chat?.kind !== "relay" || !chat.customAgentId) return undefined;
+  const campaign = snapshot.customAgents?.find(
+    (agent) => agent.id === chat.customAgentId,
+  )?.campaign;
+  if (!campaign) return undefined;
+  const owners = snapshot.chats.filter(
+    (entry) => entry.kind !== "relay" && entry.campaign?.id === campaign && entry.projectId,
+  );
+  return (owners.find((owner) => !owner.archived) ?? owners[0])?.projectId ?? null;
+}
+
+/**
+ * Resolves what the window shows. A chat names its own project, and a campaign assistant its
+ * campaign's; Relay's chats keep the project the window showed last (`lastProject`), else
+ * `initialProject`. A key that names no chat the
  * window has shows that project's first chat, else Relay's chat beside it.
  */
 export function shownTarget(
@@ -111,11 +132,14 @@ export function shownTarget(
 ): ShownTarget {
   if (!state) return { key: shown, projectId: undefined };
   const chat = shownChat(state, shown);
+  const assistantProject = campaignAssistantProject(state.snapshot, chat);
   const projectId =
     openProject(state, projectViewId(shown)) ??
-    openProject(state, chat?.kind === "relay" ? undefined : chat?.projectId) ??
-    openProject(state, lastProject) ??
-    initialProject(state);
+    (assistantProject === undefined
+      ? (openProject(state, chat?.kind === "relay" ? undefined : chat?.projectId) ??
+        openProject(state, lastProject) ??
+        initialProject(state))
+      : openProject(state, assistantProject ?? undefined));
   if (chat) return { key: shown, projectId };
   const fallback = projectId ? projectShownKey(state.snapshot.chats, projectId) : relayChatKey();
   return { key: shownChat(state, fallback) ? fallback : undefined, projectId };

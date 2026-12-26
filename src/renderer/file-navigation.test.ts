@@ -62,6 +62,25 @@ describe("project-root file navigation", () => {
       showsProjectFiles({ ...state, chat: { ...state.chat, kind: "project" } }, undefined),
     ).toBe(true);
   });
+  it("shows a campaign assistant its campaign's project files, like its Work Owner", () => {
+    const campaign = "6f1d1a4e-6a0b-4d55-9b1e-6d5b8c3f0a11";
+    const state = {
+      chat: { kind: "relay", customAgentId: "helper", directory: "/private/helper" },
+      chats: [],
+      customAgents: [
+        { id: "helper", name: "Helper", campaign },
+        { id: "writer", name: "Writer" },
+      ],
+      runs: [{ record: { id: "relay-worker" }, relay: { targetId: "elsewhere" } }],
+    } as unknown as ShownSnapshot;
+    expect(showsProjectFiles(state, undefined)).toBe(true);
+    // Its workers keep their own files, as Relay's do.
+    expect(showsProjectFiles(state, "relay-worker")).toBe(false);
+    // A Custom Assistant of no campaign keeps Relay's own files.
+    expect(
+      showsProjectFiles({ ...state, chat: { ...state.chat, customAgentId: "writer" } }, undefined),
+    ).toBe(false);
+  });
   it("ignores legacy worktree roots without polling inventory", async () => {
     const latest = snapshot();
     const api = { poll: vi.fn(async () => {}), snapshot: vi.fn(async () => latest) };
