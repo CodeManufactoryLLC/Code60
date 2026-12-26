@@ -34,10 +34,6 @@ async function restoreFromArchive(page: import("@playwright/test").Page, name: s
   await expect(page.locator("#panel-chat")).toBeVisible();
 }
 
-/** Shows one of the tabs of the open campaign card. */
-const openTab = (list: Locator, name: string) =>
-  list.getByRole("tab", { name, exact: true }).click();
-
 test.describe.configure({ timeout: CAMPAIGN_JOURNEY_BUDGET_MS });
 
 test("browser: a campaign is created, agreed on, worked on and kept across a restart", async ({
@@ -84,23 +80,21 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
 
     await question.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(question).toHaveCount(0);
-    await openTab(section, "Tasks");
     const task = row(/^Write the export, 1 of 2 steps done, next: Write the file/);
     await expect(task).toBeVisible();
     await expect(task.locator(".campaign-step")).toHaveCount(2);
     await expect(task).toContainText("1/2");
     await shot(page, "2a-tasks");
-    // Chats holds the Work Owner, and the agents it started once they are asked for.
-    await openTab(section, "Chats");
-    await expect(row("Work Owner")).toHaveAttribute("aria-current", "true");
+    // The Campaign Manager is the Work Owner's chat; its chevron lists the agents it started.
+    await expect(row(/^Campaign Manager/)).toHaveAttribute("aria-current", "true");
     await expect(row(/^Export writer/)).toHaveCount(0);
-    await section.getByText("Show Subagents", { exact: true }).click();
+    await row("Expand Campaign Manager").click();
     await expect(row(/^Export writer/)).toBeVisible();
     await shot(page, "2a-chats");
-    // Collapsed, a card keeps its name and what it was showing.
-    await row("Collapse").click();
-    await expect(section.getByRole("tablist")).toHaveCount(0);
-    await row("Expand").click();
+    // Collapsed, a campaign keeps its name, and opened again, what it was showing.
+    await row("Collapse Orders export").click();
+    await expect(row(/^Campaign Manager/)).toBeHidden();
+    await row("Expand Orders export").click();
     await expect(row(/^Export writer/)).toBeVisible();
     // The column keeps its scrollbar's space, so rows do not move when the scrollbar shows.
     await expect(page.locator("cds-aichat-history-content")).toHaveCSS(
@@ -136,7 +130,7 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await expect(panel).toBeVisible();
     await expect(home).toHaveCount(0);
     await expect(message).toBeHidden();
-    await row(/^Work Owner/).click();
+    await row(/^Campaign Manager/).click();
     await expect(message).toBeVisible();
     await expect(panel).toHaveCount(0);
     await expect(taskTab).toHaveAttribute("aria-selected", "false");
@@ -147,7 +141,7 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await expect(message).toBeVisible();
     await section.getByText("Orders export", { exact: true }).first().click();
     await expect(home).toBeVisible();
-    await row(/^Work Owner/).click();
+    await row(/^Campaign Manager/).click();
     await expect(home).toHaveCount(0);
     await expect(message).toBeVisible();
 
@@ -159,7 +153,7 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await page.getByRole("button", { name: "View all", exact: true }).click();
     await expect(page.locator("#panel-inbox")).toBeVisible();
     await expect(section).toBeVisible();
-    await row(/^Work Owner/).click();
+    await row(/^Campaign Manager/).click();
     await expect(page.locator("#panel-chat")).toBeVisible();
     await expect(home).toHaveCount(0);
     await expect(message).toBeVisible();
@@ -171,7 +165,7 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await openCampaigns(page);
     await section.getByText("Orders export", { exact: true }).first().click();
     await expect(home).toBeVisible();
-    await row(/^Work Owner/).click();
+    await row(/^Campaign Manager/).click();
     await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Back", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toHaveCount(0);
@@ -191,7 +185,6 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     expect(await readdir(repo)).not.toContain("export.txt");
 
     // The person edits a task without an agent.
-    await openTab(section, "Tasks");
     await task.click();
     await panel.locator(".campaign-task-step").nth(1).locator("label").first().click();
     await expect(panel.getByLabel("Step 2 done")).toBeChecked();
@@ -223,14 +216,18 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await mkdir(join(tasks, "by-hand"));
     await writeFile(
       join(tasks, "by-hand", "task.json"),
-      JSON.stringify({ format: 1, id: "by-hand", title: "Added by hand", status: "open" }),
+      JSON.stringify({
+        ...{ format: 1, id: "by-hand", title: "Added by hand", status: "open" },
+        files: [{ path: "campaign.md" }],
+      }),
     );
-    await expect(row("Added by hand")).toBeVisible({ timeout: PROCESS_CONDITION_WAIT_MS });
+    await expect(row(/^Added by hand/)).toBeVisible({ timeout: PROCESS_CONDITION_WAIT_MS });
 
-    // Workspace files open as tabs over the chat and can be changed.
-    await openTab(section, "Workspace");
-    await expect(section.getByRole("treeitem", { name: "inbox", exact: true })).toBeVisible();
-    await section.getByRole("treeitem", { name: "campaign.md", exact: true }).click();
+    // The sidebar lists no workspace files; a task's file opens as a tab over the chat.
+    await expect(section.getByRole("treeitem")).toHaveCount(0);
+    await row(/^Added by hand/).click();
+    const byHand = page.getByRole("region", { name: "Document: Added by hand", exact: true });
+    await byHand.getByRole("button", { name: "campaign.md", exact: true }).click();
     const file = page.getByRole("region", { name: "Document: campaign.md", exact: true });
     const fileTab = strip.getByRole("tab", { name: "campaign.md", exact: true });
     await expect(fileTab).toHaveAttribute("aria-selected", "true");
@@ -251,13 +248,15 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await fileTab.click();
     await expect(file.getByLabel("campaign.md")).toHaveValue("Half a thought");
     await file.getByRole("button", { name: "Cancel", exact: true }).click();
-    // Closing the tab shows the task's beside it, then the chat; the row opens the file again.
+    // Closing the tab shows the task's beside it, then the chat; the task opens the file again.
     await strip.getByRole("button", { name: "Close campaign.md", exact: true }).click();
     await expect(fileTab).toHaveCount(0);
-    await expect(panel).toBeVisible();
+    await expect(byHand).toBeVisible();
+    await strip.getByRole("button", { name: "Close Added by hand", exact: true }).click();
     await strip.getByRole("button", { name: "Close Write the export", exact: true }).click();
     await expect(message).toBeVisible();
-    await section.getByRole("treeitem", { name: "campaign.md", exact: true }).click();
+    await row(/^Added by hand/).click();
+    await byHand.getByRole("button", { name: "campaign.md", exact: true }).click();
     await expect(file).toContainText("No specs.");
     await shot(page, "4-file");
     await page.setViewportSize({ width: 900, height: 900 });
@@ -290,7 +289,6 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
       .getByRole("button", { name: "Work Owner", exact: true });
     await ownerRow.click();
     await expect(again.getByText("Work has started on the export.")).toBeVisible();
-    await openTab(tree, "Tasks");
     await expect(tree.getByRole("button", { name: /^Write the export, 2 of 3/ })).toBeVisible();
 
     // Its Work Owner says where things stand, and Catch Me Up asks for another one.
@@ -332,19 +330,23 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
       const saved = JSON.parse(await readFile(file, "utf8"));
       await writeFile(file, JSON.stringify({ ...saved, status: "done" }));
     }
-    await expect(tree.getByRole("button", { name: /^Finished/ })).toBeVisible({
+    // Done, they drop off the list.
+    await expect(tree.getByText("No open tasks", { exact: true })).toBeVisible({
       timeout: PROCESS_CONDITION_WAIT_MS,
     });
-    // Its subagent has nothing left to do, so it moves to Archived and still opens from there.
-    await openTab(tree, "Chats");
-    await tree.getByText("Show Subagents", { exact: true }).click();
+    await expect(tree.getByRole("button", { name: /^Write the export/ })).toHaveCount(0);
+    // Its subagent has nothing left to do, so it drops off too; Home still opens it, and while it
+    // is shown the sidebar lists it under the Campaign Manager.
     const writer = tree.getByRole("button", { name: /^Export writer/ });
     await expect(writer).toHaveCount(0);
-    await tree.getByRole("button", { name: /^Archived/ }).click();
-    await expect(writer).toBeVisible();
-    await shot(again, "7b-archived-agent");
-    await writer.click();
+    await expect(tree.getByRole("button", { name: "Expand Campaign Manager" })).toHaveCount(0);
+    await tree.getByText("Orders export", { exact: true }).first().click();
+    await again
+      .getByRole("region", { name: "Orders export home", exact: true })
+      .getByRole("button", { name: "Export writer", exact: true })
+      .click();
     await expect(writer).toHaveAttribute("aria-current", "true");
+    await shot(again, "7b-archived-agent");
     const quiet = tree.getByRole("button", { name: "Quiet (1)", exact: true });
     await expect(quiet).toHaveCount(0);
     await newProjectSession(again, "shop");
@@ -362,7 +364,7 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await again.getByRole("menuitem", { name: "Archive", exact: true }).click();
     const confirm = again.getByRole("dialog", { name: "Archive Orders export?" });
     await confirm.getByRole("button", { name: "Archive", exact: true }).click();
-    await expect(tree.getByRole("button", { name: /^Write the export/ })).toHaveCount(0);
+    await expect(tree.getByRole("button", { name: /^Campaign Manager/ })).toHaveCount(0);
     await expect(tree.getByRole("button", { name: /^Archived/ })).toHaveCount(0);
     await restoreFromArchive(again, "Orders export");
     await expect(again.getByText("Work has started on the export.")).toBeVisible();
@@ -391,7 +393,7 @@ test("browser: Campaign Home cuts long names off, scrolls fixed-height cards and
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
     const question = page.getByRole("region", { name: "Question from the Work Owner" });
     await question.getByRole("button", { name: "Approve", exact: true }).click();
-    await section.getByText("Show Subagents", { exact: true }).click();
+    await section.getByRole("button", { name: "Expand Campaign Manager", exact: true }).click();
     await expect(section.getByRole("button", { name: /^Export writer/ })).toBeVisible();
 
     // A subagent with a long name, and more tasks than Home lists at first.
@@ -545,11 +547,9 @@ test("browser: an assistant in a campaign checks by itself and its finding becom
     await expect(row(/^Orders export/)).toBeVisible();
 
     // A name, instructions and a goal make one, and its chat opens.
-    await openTab(section, "Assistants");
-    // A new campaign has its Orchestrator, with the usual actions.
-    const orchestrator = section.getByRole("group", { name: "Orchestrator", exact: true });
-    for (const name of ["Chat", "Edit", "Archive"])
-      await expect(orchestrator.getByRole("button", { name, exact: true })).toBeVisible();
+    const listed = section.getByRole("region", { name: "Assistants", exact: true });
+    // A new campaign has its Orchestrator, first among the assistants.
+    await expect(listed.getByRole("button").nth(1)).toHaveAccessibleName(/^Orchestrator/);
     await shot("0-orchestrator");
     await row("New Assistant").click();
     const editor = page.getByRole("dialog", { name: "Add Assistant" });
@@ -572,11 +572,9 @@ test("browser: an assistant in a campaign checks by itself and its finding becom
       "sr-only",
     );
     await expect(page.locator(".campaign-heading .chat-timer-button")).toBeVisible();
-    const helper = section.getByRole("group", { name: "Bug Tracker", exact: true });
-    for (const name of ["Chat", "Edit", "Archive"])
-      await expect(helper.getByRole("button", { name, exact: true })).toBeVisible();
+    // Listed after the Orchestrator; Edit and Archive are in its chat's header.
+    await expect(listed.getByRole("button").nth(2)).toHaveAccessibleName(/^Bug Tracker/);
     await shot("a-assistants");
-    await openTab(section, "Chats");
     await expect(row(/^Bug Tracker/)).toHaveAttribute("aria-current", "true");
     // It shows in its campaign only.
     await expect(page.getByRole("button", { name: /^Bug Tracker/ })).toHaveCount(1);
@@ -602,7 +600,6 @@ test("browser: an assistant in a campaign checks by itself and its finding becom
     await expect(page.getByText("I told the Work Owner about one bug.")).toBeVisible({
       timeout: 2 * PROCESS_CONDITION_WAIT_MS,
     });
-    await openTab(section, "Tasks");
     await expect(row(/^Quote names with a comma/)).toBeVisible({
       timeout: PROCESS_CONDITION_WAIT_MS,
     });
@@ -616,11 +613,9 @@ test("browser: an assistant in a campaign checks by itself and its finding becom
     await page.getByRole("menuitem", { name: "Archive", exact: true }).click();
     const confirm = page.getByRole("dialog", { name: "Archive custom assistant?" });
     await confirm.getByRole("button", { name: "Archive assistant", exact: true }).click();
-    await openTab(section, "Assistants");
     await expect(row(/^Archived/)).toHaveCount(0);
     await expect(row(/^Bug Tracker/)).toHaveCount(0);
     await restoreFromArchive(page, "Bug Tracker");
-    await openTab(section, "Chats");
     await row(/^Bug Tracker/).click();
     await expect(page.getByText("The Work Owner has it.")).toBeVisible();
   } finally {
@@ -735,7 +730,6 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
     await expect(preview.locator(".monaco-editor")).toBeVisible();
 
     // An assistant added to the campaign does the same.
-    await openTab(section, "Assistants");
     await row("New Assistant").click();
     const editor = page.getByRole("dialog", { name: "Add Assistant" });
     await editor.getByLabel("Name", { exact: true }).fill("Bug Tracker");
@@ -852,10 +846,15 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await expect(page.getByText("The export is merged.")).toBeVisible();
     expect(merges()).toHaveLength(1);
 
-    // What was done is on record, with the missing review.
-    await openTab(section, "Pull Requests");
-    await section.getByRole("button", { name: /^Closed/ }).click();
-    await section.getByRole("button", { name: /^#412 Export orders/ }).click();
+    // Merged, it drops off the sidebar's list; Home has it on record, with the missing review.
+    await expect(section.getByRole("button", { name: /^#412 Export orders/ })).toHaveCount(0);
+    await expect(section.getByText("No open pull requests", { exact: true })).toBeVisible();
+    await section.locator(".campaign-card-title").click();
+    await page
+      .getByRole("region", { name: / home$/ })
+      .getByRole("button", { name: /^Closed/ })
+      .click();
+    await page.getByRole("button", { name: "PR 412 - Export orders", exact: true }).click();
     const record = page.getByRole("region", { name: "Document: PR 412", exact: true });
     const closeRecord = page.getByRole("button", { name: "Close PR 412", exact: true });
     await expect(record).toContainText("Merged without an independent review of this commit.");
@@ -944,8 +943,7 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await expect(home).toBeVisible();
     await expect(home).toContainText("3 of 4 steps done, owned by Work Owner");
     await expect(home).toContainText("1 of 5 steps done, owned by Date writer");
-    // The card's Tasks tab names each owner on the task's one heading line.
-    await openTab(section, "Tasks");
+    // The sidebar's task rows name each owner in their accessible name, and keep one line.
     const owned = section.getByRole("button", {
       name: /^Agree on the columns, owned by Work Owner/,
     });
