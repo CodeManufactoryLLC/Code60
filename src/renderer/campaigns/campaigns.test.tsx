@@ -305,12 +305,13 @@ describe("a campaign's card", () => {
         onOpen={noop}
       />,
     );
-    // Every row, the header too: the loader, then the icon (empty for a task), then the name.
-    // The slot is narrower than the icon, so an icon inside it would spill over the name.
+    // Every row, the header too: the loader, then the icon (empty for the header and a task),
+    // then the name. The slot is narrower than the icon, so an icon inside it would spill over
+    // the name. The header has no Flag; the Campaign Manager keeps its own.
     const columns =
       /<span class="agent-working-slot"[^>]*><\/span><span class="campaign-row-icon" aria-hidden="true">(<svg|<img|<\/span>)/g;
     expect([...html.matchAll(columns)].map(([, icon]) => icon)).toEqual([
-      "<svg",
+      "</span>",
       "<svg",
       "<svg",
       "<img",

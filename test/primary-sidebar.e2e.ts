@@ -733,10 +733,12 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     const manager = row(/^Campaign Manager/);
     await expect(manager).toHaveAttribute("aria-current", "true");
 
-    // The header shows the loader, the Flag, the name and the chevron, on the banner's blue.
+    // The header shows the loader, the name and the chevron, on the banner's blue. It has no
+    // icon, only the empty icon column; the Campaign Manager keeps its Flag.
     const header = card.locator(".campaign-card-header");
     await expect(header.locator(".agent-working-slot")).toHaveCount(1);
-    await expect(header.locator(".campaign-row-icon svg")).toHaveCount(1);
+    await expect(header.locator(".campaign-row-icon")).toBeEmpty();
+    await expect(manager.locator(".campaign-row-icon svg")).toHaveCount(1);
     await expect(header.locator(".campaign-toggle")).toHaveAccessibleName("Collapse Orders export");
     await header.locator(".campaign-card-title").click();
     const banner = page.locator(".campaign-home-banner-band");

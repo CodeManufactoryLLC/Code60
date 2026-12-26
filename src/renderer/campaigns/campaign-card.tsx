@@ -449,9 +449,8 @@ export function CampaignCard({
           onClick={onOpen}
         >
           <Loader activity={agentActivity(model.active, 0)} />
-          <Icon>
-            <Flag />
-          </Icon>
+          {/* No icon, but its column stays, so the name starts where the rows' names do. */}
+          <Icon />
           <Name label={summary.title} />
           {attention && (
             <span className="campaign-attention" aria-hidden="true">
