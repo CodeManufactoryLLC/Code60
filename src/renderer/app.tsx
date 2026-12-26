@@ -386,6 +386,8 @@ export function App({
       const target = pageTabTarget(key);
       if (!target) return;
       setBlankTab((blank) => (blank.shown ? { ...blank, shown: false } : blank));
+      // A tab chosen in the strip leaves the Primary Sidebar on the view it shows.
+      sidebar.keepViewFor(target.page, target.section);
       if (target.page === "settings") setSettingsSection(target.section);
       selectPage(target.page);
     },
@@ -460,6 +462,7 @@ export function App({
   const sidebar = useAppSidebar({
     splash,
     tabs,
+    settingsSection,
     snapshot,
     database,
     busy,
@@ -763,6 +766,7 @@ export function App({
             hidden={!sidebar.shown}
             view={sidebar.view}
             history={sidebar.history}
+            settings={sidebar.settings}
             connected={connected}
             services={services}
             appVersion={snapshot?.versions.code60}

@@ -10,6 +10,8 @@ import { loadChatHistoryWidth } from "./chat-history-width.js";
 export interface PrimarySidebarView<C> {
   /** Shown only with a database; without one the sidebar falls back to its first view. */
   needsDatabase?: boolean | undefined;
+  /** Choosing it from the Activity Bar changes only the sidebar: the shown tab stays (O3). */
+  leavesTab?: boolean | undefined;
   render(context: C): ReactNode;
 }
 

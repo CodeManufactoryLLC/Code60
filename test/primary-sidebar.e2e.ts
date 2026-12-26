@@ -119,3 +119,89 @@ test("browser: the Activity Bar swaps the Primary Sidebar's view, and each view 
     await fixture.close();
   }
 });
+
+test("browser: Settings in the Activity Bar shows its list in the Primary Sidebar, and each entry opens as a tab beside the chats", async ({
+  browser,
+}, info) => {
+  const fixture = await browserApp(browser);
+  try {
+    await repository(fixture.directory, "alpha");
+    const { page } = await fixture.open();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "alpha");
+    const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
+    const tabs = strip.getByRole("tab");
+    await expect(tabs).toHaveCount(1);
+    const chatTab = tabs.first();
+    // Keep the chat's tab, so a Settings entry takes a preview tab of its own beside it.
+    await chatTab.dblclick();
+    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
+    const chats = view(page, "Chat history");
+    await expect(chats.landmark).toBeVisible();
+
+    // The Settings icon shows the Settings list in the Primary Sidebar; the shown tab stays.
+    const settingsButton = page.locator("#tab-settings");
+    await settingsButton.click();
+    const settings = page.locator('#navigation-sidebar nav[aria-label="Settings"]');
+    await expect(settings).toBeVisible();
+    await expect(chats.landmark).toBeHidden();
+    await expect(settingsButton).toHaveAttribute("aria-current", "page");
+    await expect(tabs).toHaveCount(1);
+    await expect(chatTab).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#panel-chat")).toBeVisible();
+    const entry = (label: string) =>
+      settings.getByRole("button", { name: `Open ${label}`, exact: true });
+    await expect(entry("Appearance")).toBeVisible();
+    await page.screenshot({ path: info.outputPath("settings-view-chat-tab.png") });
+
+    // Appearance opens in a preview tab beside the chat, and its entry is marked.
+    await entry("Appearance").click();
+    await expect(tabs).toHaveCount(2);
+    const appearance = strip.getByRole("tab", { name: "Appearance", exact: true });
+    await expect(appearance).toHaveAttribute("aria-selected", "true");
+    // It is the one preview tab (italic).
+    const preview = strip.locator(".chat-tab[data-preview]");
+    await expect(preview).toHaveCount(1);
+    await expect(preview.getByRole("tab", { name: "Appearance", exact: true })).toHaveCount(1);
+    await expect(page.locator("#panel-settings-appearance")).toBeVisible();
+    await expect(entry("Appearance")).toHaveAttribute("aria-current", "page");
+    // The Settings page has no list of its own: the list lives in the sidebar.
+    await expect(page.locator("#panel-settings .navigation-list")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("settings-view-appearance-preview.png") });
+
+    // A plain click on another entry reuses the preview tab; a double-click keeps it.
+    await entry("Text").click();
+    await expect(tabs).toHaveCount(2);
+    const text = strip.getByRole("tab", { name: "Text", exact: true });
+    await expect(text).toHaveAttribute("aria-selected", "true");
+    await entry("Text").dblclick();
+    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
+    // A modified click opens a new kept tab.
+    await entry("Appearance").click({ modifiers: ["ControlOrMeta"] });
+    await expect(tabs).toHaveCount(3);
+    await expect(appearance).toHaveAttribute("aria-selected", "true");
+    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
+    // A destination with a kept tab focuses that tab.
+    await entry("Text").click();
+    await expect(tabs).toHaveCount(3);
+    await expect(text).toHaveAttribute("aria-selected", "true");
+
+    // Back on the chat, the sidebar stays on Settings.
+    await chatTab.click();
+    await expect(page.locator("#panel-chat")).toBeVisible();
+    await expect(settings).toBeVisible();
+    await expect(settings.locator('[aria-current="page"]')).toHaveCount(0);
+
+    // A link that opens a page Settings lists, here the backend mark, shows the Settings list.
+    await page.locator("#activity-chats").click();
+    await expect(chats.landmark).toBeVisible();
+    await page.locator("#navigation-sidebar .backend-status").click();
+    await expect(page.locator("#panel-system-manager")).toBeVisible();
+    await expect(settings).toBeVisible();
+    await expect(entry("Services")).toHaveAttribute("aria-current", "page");
+  } finally {
+    await fixture.close();
+  }
+});

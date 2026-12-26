@@ -404,14 +404,37 @@ test("browser: sidebar navigation stays within its performance baseline", async 
 
     const reports: StepReport[] = [];
     for (const destination of journey) {
-      // A page Settings lists opens from its list, reached outside the timed span.
+      // A page Settings lists opens from its list, reached outside the timed span. That list is
+      // the Settings view of the Primary Sidebar now (it was the Settings page), so the hub step
+      // starts from the page before it, with the list beside it.
       if ("hub" in destination) await openSystem(page);
       else await openNavigation(page);
+      // A history step clicks a row of the Chat History. A Settings page shows the Settings list
+      // beside it, so, outside the timed span, the page's tab is kept, Chats brings the history
+      // back, and the page's tab is chosen again in the strip, which leaves the sidebar on Chat
+      // History. The timed click then starts from the same page with the same history beside it
+      // as before.
+      const history = page.locator('#navigation-sidebar [aria-label="Chat history"]');
+      if ("history" in destination && !(await history.isVisible())) {
+        const previous = journey[journey.indexOf(destination) - 1];
+        if (!previous) throw new Error(`${destination.step} has no page before it`);
+        const pageTab = page
+          .getByRole("tablist", { name: "Open tabs", exact: true })
+          .filter({ visible: true })
+          .getByRole("tab", { name: previous.tab, exact: true });
+        // Kept, the page's tab stays open beside the chat that Chats shows.
+        await pageTab.dblclick({ timeout: 10_000 });
+        await page.locator("#activity-chats").click();
+        await expect(history).toBeVisible();
+        await pageTab.click({ timeout: 10_000 });
+        await expect(page.locator(`#${previous.panel}`)).toBeVisible();
+        await expect(history).toBeVisible();
+      }
       await expect.poll(quiet, { timeout: NAVIGATION_SETTLE_BUDGET_MS }).toBe(true);
       const tab =
         "hub" in destination
           ? page
-              .locator("#panel-settings")
+              .locator('#navigation-sidebar nav[aria-label="Settings"]')
               .getByRole("button", { name: `Open ${destination.tab}`, exact: true })
           : "header" in destination
             ? page.locator(destination.tab === "Search" ? "#tab-search" : "#tab-projects")

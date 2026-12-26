@@ -701,14 +701,14 @@ test("browser: pages open as tabs beside chats, and closing every tab shows the 
     );
     await page.screenshot({ path: test.info().outputPath("main-tabs-chat-beside-page.png") });
 
-    // Kept, Appearance chosen again focuses its tab: no duplicate. Settings took the preview tab.
+    // Kept, Appearance chosen again focuses its tab: no duplicate. The Settings icon shows the
+    // Settings list in the sidebar and opens no tab of its own.
     await appearance.dblclick();
     await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
+    await chatTab.click();
     await openSettingsPage(page, "Appearance");
-    await expect(tabs).toHaveCount(3);
-    await expect(appearance).toHaveAttribute("aria-selected", "true");
-    await strip.getByRole("button", { name: "Close Settings", exact: true }).click();
     await expect(tabs).toHaveCount(2);
+    await expect(appearance).toHaveAttribute("aria-selected", "true");
 
     // Tabs cannot be dragged, and there is no split view.
     for (const tab of await strip.locator(".chat-tab, .chat-tab-button").all())
@@ -719,6 +719,8 @@ test("browser: pages open as tabs beside chats, and closing every tab shows the 
     await strip.getByRole("button", { name: "Close Appearance", exact: true }).click();
     await expect(tabs).toHaveCount(1);
     await expect(chatTab).toHaveAttribute("aria-selected", "true");
+    // Back to the chat history in the sidebar, which the Settings list replaced.
+    await page.locator("#activity-chats").click();
     const closeChat = strip.locator(".chat-tab-close");
     await expect(closeChat).toHaveCount(1);
     await closeChat.click();

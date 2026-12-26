@@ -65,9 +65,10 @@ describe("the Primary Sidebar's views", () => {
   });
 
   it("has Chat History then Campaigns, each a section of the chat history", () => {
-    expect(Object.keys(primarySidebarViews)).toEqual(["chats", "campaigns"]);
+    expect(Object.keys(primarySidebarViews).slice(0, 2)).toEqual(["chats", "campaigns"]);
     const context: PrimarySidebarViewContext = {
       history: (section) => <span>{section}</span>,
+      settings: () => <span>settings</span>,
     };
     const shown = (id: keyof typeof primarySidebarViews) =>
       renderToStaticMarkup(<div>{primarySidebarViews[id].render(context)}</div>);
@@ -75,6 +76,23 @@ describe("the Primary Sidebar's views", () => {
     expect(shown("campaigns")).toBe("<div><span>campaigns</span></div>");
     expect(shownSidebarView("campaigns", "/db")).toBe("campaigns");
     expect(shownSidebarView("campaigns", null)).toBe("chats");
+  });
+
+  it("has a Settings view, shown with or without a database, that leaves the shown tab alone", () => {
+    expect(primarySidebarViews).toHaveProperty("settings");
+    const settings = primarySidebarViews.settings;
+    expect(settings.needsDatabase).toBeFalsy();
+    // Choosing it from the Activity Bar changes only the sidebar (O3).
+    expect(settings.leavesTab).toBe(true);
+    expect(primarySidebarViews.chats.leavesTab).toBeFalsy();
+    const context: PrimarySidebarViewContext = {
+      history: (section) => <span>{section}</span>,
+      settings: () => <span>settings list</span>,
+    };
+    expect(renderToStaticMarkup(<div>{settings.render(context)}</div>)).toBe(
+      "<div><span>settings list</span></div>",
+    );
+    expect(shownSidebarView("settings", null)).toBe("settings");
   });
 });
 

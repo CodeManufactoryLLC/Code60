@@ -553,12 +553,14 @@ export function PageTabBar({
             kind="ghost"
             className="activity-bar-button"
             data-activity-item="settings"
-            data-page-tab-choice=""
-            aria-current={settingsMark}
+            aria-current={activeView === "settings" ? "page" : settingsMark}
             onClick={() => {
-              // It opens the Settings page on its list of destinations.
-              onSettingsSectionSelect(null);
-              onSelect("settings");
+              // It shows the Settings list in the Primary Sidebar, and leaves the shown tab.
+              if (onSidebarViewSelect) onSidebarViewSelect("settings");
+              else {
+                onSettingsSectionSelect(null);
+                onSelect("settings");
+              }
             }}
             title="Settings"
             aria-label="Settings"

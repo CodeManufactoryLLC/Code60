@@ -57,7 +57,6 @@ import { searchResultReady } from "./search-open.js";
 import { SearchPage } from "./search-page.js";
 import { historyView, sessionsView } from "./session-presentation.js";
 import { SessionsTable } from "./sessions.js";
-import { SettingsHomePage } from "./settings-home-page.js";
 import { SettingsPage } from "./settings-page.js";
 import { SystemManagerPage } from "./system-manager.js";
 import { updateTabs } from "./tabs.js";
@@ -367,14 +366,8 @@ export function AppPages(props: AppPagesProps) {
     settings: (
       <>
         {settingsSection === null && (
-          <SettingsHomePage
-            database={database}
-            onOpen={(id) => {
-              void navigation.open(
-                isSettingsSection(id) ? { kind: "settings", id } : { kind: "page", id },
-              );
-            }}
-          />
+          // The Settings list lives in the Primary Sidebar, which Settings shows beside it.
+          <p className="settings-list-note">Choose a setting from the Settings list.</p>
         )}
         <SettingsPage
           section={settingsSection}
