@@ -83,7 +83,7 @@ const cardTab = (
       {...rest}
     />,
   );
-  const [agents = "", ...sections] = html.split("<section");
+  const [agents = "", ...sections] = html.split('class="campaign-section"');
   if (part === "agents") return agents.slice(agents.indexOf('class="campaign-card-body"'));
   return sections.find((each) => each.includes(`>${part}</h3>`)) ?? "";
 };
@@ -482,6 +482,51 @@ describe("a campaign's card", () => {
     expect(header).toContain('aria-label="Expand one"');
     expect(header).toContain('aria-expanded="false"');
     expect(header).not.toContain("Campaign Manager");
+  });
+
+  it("points each chevron only at a list that is drawn, and groups its parts without landmarks", () => {
+    const owner = {
+      id: "chat-1",
+      run: { id: "chat-1", status: "idle", pending: [] },
+      campaign: { id: "one" },
+      workers: ["run-1"],
+    } as unknown as OrchestrationChat;
+    const run = {
+      record: { id: "run-1", status: "running" },
+      view: { id: "run-1", status: "running", pending: [] },
+    } as unknown as DesktopRun;
+    const [view] = campaignViews([summary("one")], [owner], [run]);
+    const draw = (open: boolean) =>
+      renderToStaticMarkup(
+        <CampaignCard
+          {...handlers}
+          view={view as CampaignView}
+          selected={undefined}
+          disabled={false}
+          open
+          onToggle={noop}
+          rowOpen={() => open}
+          onRow={noop}
+          onOpen={noop}
+        />,
+      );
+    const controls = (html: string, name: string) =>
+      new RegExp(`<button[^>]*aria-label="${name}"[^>]*>`).exec(html)?.[0] ?? "";
+    // Closed, with nothing under it shown, the manager's list is not drawn, so nothing is named.
+    const closed = draw(false);
+    expect(controls(closed, "Expand Campaign Manager")).not.toContain("aria-controls");
+    expect(closed).not.toContain("Subagents of Campaign Manager");
+    // Open, it names the list that is drawn.
+    const open = draw(true);
+    const id = /aria-controls="([^"]+)"/.exec(controls(open, "Collapse Campaign Manager"))?.[1];
+    expect(id).toBeTruthy();
+    expect(open).toContain(`id="${id}" aria-label="Subagents of Campaign Manager"`);
+    // The header's chevron names the body, which is always drawn while the campaign is open.
+    const body = /aria-controls="([^"]+)"/.exec(controls(open, "Collapse one"))?.[1];
+    expect(open).toContain(`class="campaign-card-body" id="${body}"`);
+    // Parts are groups, not one region landmark each.
+    expect(open).not.toContain("<section");
+    expect(open.match(/role="group" aria-labelledby="/g)).toHaveLength(3);
   });
 
   it("shows on the header, before its chevron, that the campaign waits on the person or its day is used up", () => {

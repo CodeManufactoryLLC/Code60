@@ -71,7 +71,8 @@ function Toggle({
 }: {
   open: boolean;
   label: string;
-  controls: string;
+  /** The list it opens, named only while that list is drawn. */
+  controls?: string | undefined;
   onToggle(open: boolean): void;
 }) {
   return (
@@ -140,7 +141,12 @@ function AgentLine({
           {detail && <span className="campaign-row-detail">{detail}</span>}
         </button>
         {row.children.length > 0 && (
-          <Toggle open={open} label={row.label} controls={listId} onToggle={onToggle} />
+          <Toggle
+            open={open}
+            label={row.label}
+            controls={children.length > 0 ? listId : undefined}
+            onToggle={onToggle}
+          />
         )}
       </div>
       {children.length > 0 && (
@@ -293,7 +299,8 @@ function Section({
 }) {
   const id = useId();
   return (
-    <section className="campaign-section" aria-labelledby={id}>
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields, not a list's part.
+    <div className="campaign-section" role="group" aria-labelledby={id}>
       <div className="campaign-section-heading">
         <h3 id={id} className="campaign-section-label">
           {label}
@@ -312,7 +319,7 @@ function Section({
         )}
       </div>
       {children}
-    </section>
+    </div>
   );
 }
 
@@ -398,7 +405,12 @@ export function CampaignCard({
             </span>
           )}
         </button>
-        <Toggle open={open} label={summary.title} controls={bodyId} onToggle={onToggle} />
+        <Toggle
+          open={open}
+          label={summary.title}
+          controls={open ? bodyId : undefined}
+          onToggle={onToggle}
+        />
       </div>
       <Reveal open={open}>
         <div className="campaign-card-body" id={bodyId}>

@@ -547,7 +547,7 @@ test("browser: an assistant in a campaign checks by itself and its finding becom
     await expect(row(/^Orders export/)).toBeVisible();
 
     // A name, instructions and a goal make one, and its chat opens.
-    const listed = section.getByRole("region", { name: "Assistants", exact: true });
+    const listed = section.getByRole("group", { name: "Assistants", exact: true });
     // A new campaign has its Orchestrator, first among the assistants.
     await expect(listed.getByRole("button").nth(1)).toHaveAccessibleName(/^Orchestrator/);
     await shot("0-orchestrator");

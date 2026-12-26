@@ -764,7 +764,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(row(/^Write the export, 1 of 2 steps done/)).toBeVisible();
     await expect(card.locator("[aria-expanded]")).toHaveCount(2);
     // The Orchestrator leads the assistants, with Carbon's icon; the tasks show their steps.
-    const assistants = section.getByRole("region", { name: "Assistants", exact: true });
+    const assistants = section.getByRole("group", { name: "Assistants", exact: true });
     await expect(assistants.getByRole("button", { name: /^Orchestrator/ })).toBeVisible();
     await expect(row(/^Write the export/)).toContainText("1/2");
     await expect(row(/^Write the export/).locator(".campaign-step")).toHaveCount(2);
