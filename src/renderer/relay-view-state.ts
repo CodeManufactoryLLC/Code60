@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ApplicationClient, OrchestrationChat } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 import { sameJson, useStable } from "./app-sidebar.js";
@@ -38,6 +38,23 @@ const noProviders: RelayViewProps["providers"] = [];
 const sameItems = (a: readonly RunEvent[], b: readonly RunEvent[]) =>
   a.length === b.length && a.every((event, index) => Object.is(event, b[index]));
 
+/**
+ * The runs Relay's chat reads: the workers it lists (`delegatedActivity`) and the runs it started
+ * itself (`useConversationRevisions` keeps those of its generation).
+ */
+const relayRuns = (chat: OrchestrationChat, runs: RelayViewProps["runs"]): RelayViewProps["runs"] =>
+  runs.filter(
+    (run) =>
+      chat.workers?.includes(run.record.id) || run.relay?.conversationId === chat.conversationId,
+  );
+
+/** The reviews of Relay's own run, the only ones a chat lists among the snapshot's. */
+const relayReviews = (
+  chat: OrchestrationChat,
+  reviews: RelayViewProps["reviews"],
+): RelayViewProps["reviews"] =>
+  chat.run ? reviews.filter((review) => review.chatId === chat.run?.id) : noReviews;
+
 export interface RelayViewInputs {
   api: ApplicationClient;
   state: ShownState | undefined;
@@ -59,7 +76,13 @@ export interface RelayViewInputs {
  */
 export function useRelayView(relay: RelayViewState, inputs: RelayViewInputs) {
   const { api, state, page, sidebar } = inputs;
-  if (sidebar.view === "relay" && !relay.kept) relay.setKept(true);
+  // Once shown, the view stays mounted. The render that shows it already reads Relay's chat
+  // (`kept` below), so marking it here, after that render, never sets state during one.
+  const { setKept } = relay;
+  const showing = sidebar.view === "relay";
+  useEffect(() => {
+    if (showing) setKept(true);
+  }, [showing, setKept]);
   const latest = useRef(inputs);
   latest.current = inputs;
   const focusHandled = useRef(0);
@@ -67,7 +90,7 @@ export function useRelayView(relay: RelayViewState, inputs: RelayViewInputs) {
   // Only Relay's own chat and what it reads: a snapshot that repeats them, whatever else it
   // changes, keeps the view's props, so a hidden Relay view does not render again. Until the
   // view first shows, nothing is read or compared.
-  const kept = relay.kept || sidebar.view === "relay";
+  const kept = relay.kept || showing;
   const snapshot = kept ? state?.snapshot : undefined;
   const chats = snapshot?.chats ?? noChats;
   const found = askRelayChat(chats);
@@ -76,11 +99,13 @@ export function useRelayView(relay: RelayViewState, inputs: RelayViewInputs) {
     (found && state?.chatEventsByRun[chatEventKey(found)]) || noEvents,
     sameItems,
   );
-  // Every run and review, not only Relay's: Relay delegates workers across projects, and its
-  // chat finds their activity (`delegatedActivity`) and revisions (`useConversationRevisions`)
-  // among them by its own rules, which a narrower list here would have to repeat.
-  const runs = useStable(snapshot?.runs ?? noRuns, sameJson);
-  const reviews = useStable(snapshot?.reviews ?? noReviews, sameJson);
+  // Only Relay's own runs and reviews, so another chat's run neither renders the view again nor
+  // costs a comparison of every run on each snapshot.
+  const runs = useStable(found ? relayRuns(found, snapshot?.runs ?? noRuns) : noRuns, sameJson);
+  const reviews = useStable(
+    found ? relayReviews(found, snapshot?.reviews ?? noReviews) : noReviews,
+    sameJson,
+  );
   const providers = useStable(
     snapshot ? connectedProviders(snapshot.agentSetup) : noProviders,
     sameJson,

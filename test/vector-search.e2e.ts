@@ -97,6 +97,25 @@ test("browser: Settings → Codebase Index lists indexed repos, sizes, expandabl
     });
     await local.page.screenshot({ path: test.info().outputPath("vector-search-query.png") });
 
+    // Beside a wide sidebar the page is narrow: the query form wraps to fit it instead of
+    // overflowing, so the page never scrolls sideways and hides the query and its results.
+    await local.page.setViewportSize({ width: 1280, height: 800 });
+    const edge = local.page.getByRole("separator", { name: "Resize sidebar", exact: true });
+    await edge.focus();
+    for (let step = 0; step < 12; step++) await edge.press("ArrowRight");
+    const query = section.getByRole("textbox", { name: "Query", exact: true });
+    await query.focus();
+    await expect
+      .poll(() => section.evaluate((page) => page.scrollWidth - page.clientWidth))
+      .toBeLessThanOrEqual(1);
+    const page = await section.boundingBox();
+    const field = await query.boundingBox();
+    if (!page || !field) throw new Error("The Codebase Index page or its Query field has no box");
+    expect(field.x).toBeGreaterThanOrEqual(page.x);
+    expect(field.x + field.width).toBeLessThanOrEqual(page.x + page.width + 1);
+    await expect(query).toHaveValue("verifySessionCookie");
+    await expect(section.locator(".vector-search-hit").first()).toBeInViewport();
+
     // Switch back to Repositories and remove the index with confirmation.
     await section.getByRole("tab", { name: "Repositories", exact: true }).click();
     await section.getByRole("button", { name: "Remove vector-ui-repo index" }).click();

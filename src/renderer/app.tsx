@@ -247,6 +247,8 @@ export function App({
   const updateNotice = useUpdateNotice(updates.state, !splash && !busy);
   const openUpdates = () => {
     setSettingsSection("updates");
+    // A link, like selectPage: the sidebar shows the Settings list even if Updates already shows.
+    setPageRequests((count) => count + 1);
     setTabs((current) => updateTabs(current, { type: "select", id: "settings" }));
     requestAnimationFrame(() =>
       document.getElementById("app-updates")?.scrollIntoView({ block: "center" }),
@@ -725,6 +727,7 @@ export function App({
           onClose={() => setShortcutsOpen(false)}
           onCustomize={() => {
             setSettingsSection("keyboard-shortcuts");
+            setPageRequests((count) => count + 1);
             setTabs((current) => updateTabs(current, { type: "open", id: "settings" }));
           }}
         />

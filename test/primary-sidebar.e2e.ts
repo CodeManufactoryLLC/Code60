@@ -444,6 +444,24 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
     await expect(settings).toBeVisible();
     await expect(entry("Services")).toHaveAttribute("aria-current", "page");
 
+    // Customize in the shortcuts overlay links to Keyboard Shortcuts: with that page already
+    // on show and Search in the sidebar (which leaves the tab alone), the sidebar still shows
+    // the Settings list.
+    await entry("Keyboard Shortcuts").click();
+    const shortcuts = page.locator("#panel-settings-keyboard-shortcuts");
+    await expect(shortcuts).toBeVisible();
+    const searchButton = page.locator('#activity-bar [data-activity-item="search"]');
+    await searchButton.click();
+    await expect(settings).toBeHidden();
+    await expect(shortcuts).toBeVisible();
+    await searchButton.focus();
+    await page.keyboard.press("ControlOrMeta+Slash");
+    const reference = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+    await reference.getByRole("button", { name: "Customize", exact: true }).click();
+    await expect(reference).toHaveCount(0);
+    await expect(settings).toBeVisible();
+    await expect(entry("Keyboard Shortcuts")).toHaveAttribute("aria-current", "page");
+
     // Settings with no section, opened from Commands, takes the preview tab and points at the
     // Settings list, which the sidebar shows beside it. Its tab closes like any other.
     await page.locator("#activity-chats").click();
@@ -542,6 +560,18 @@ test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no
     await expect(relay).toBeVisible();
     await expect(tabs).toHaveCount(count);
     await expect(drawers).toHaveCount(0);
+
+    // With the sidebar hidden, Mod+K shows it again with Relay in it, and opens no tab.
+    await page.locator("#activity-chats").click();
+    await page.locator("#navigation-dock-button").click();
+    await expect(page.locator("#navigation-sidebar")).toBeHidden();
+    await page.getByRole("button", { name: "Commands", exact: true }).focus();
+    await page.keyboard.press("ControlOrMeta+KeyK");
+    await expect(page.locator("#navigation-sidebar")).toBeVisible();
+    await expect(relay).toBeVisible();
+    await expect(composer).toBeFocused();
+    await expect(relayButton).toHaveAttribute("aria-current", "page");
+    await expect(tabs).toHaveCount(count);
 
     // Open in Chats opens Relay as a main tab, and the sidebar goes back to Chat History.
     await relay.getByRole("button", { name: "Open in Chats", exact: true }).click();

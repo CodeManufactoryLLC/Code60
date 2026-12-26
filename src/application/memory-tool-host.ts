@@ -174,7 +174,7 @@ export class MemoryToolHost {
   private assertWritable() {
     if (!this.memory.settings.enabled)
       throw new Error(
-        "Memory is off, so memories cannot be stored or changed. A person can turn it on in System > Memory.",
+        "Memory is off, so memories cannot be stored or changed. A person can turn it on in Settings > Memory.",
       );
   }
 

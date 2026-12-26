@@ -76,6 +76,30 @@ describe("the Relay view's state", () => {
     expect(render(inputs()).relay.kept).toBe(true);
   });
 
+  it("marks Relay's view kept after the render that first shows it, never during a render", () => {
+    let rendering = false;
+    const calls: boolean[] = [];
+    const sidebar = { view: "relay" as const, shown: true, selectView: vi.fn() };
+    const renderWatched = () =>
+      harness.render(() => {
+        rendering = true;
+        const relay = useRelayViewState();
+        const watched = {
+          ...relay,
+          setKept: (value: Parameters<typeof relay.setKept>[0]) => {
+            calls.push(rendering);
+            relay.setKept(value);
+          },
+        };
+        const view = useRelayView(watched, inputs({ sidebar }));
+        rendering = false;
+        return { relay, ...view };
+      });
+    renderWatched();
+    expect(calls).toEqual([false]);
+    expect(renderWatched().relay.kept).toBe(true);
+  });
+
   it("keeps its props for a snapshot that changes nothing of Relay's", () => {
     const relay = {
       kind: "relay",
@@ -105,10 +129,46 @@ describe("the Relay view's state", () => {
     );
   });
 
+  it("passes only Relay's own runs and reviews, so another chat's run leaves its props alone", () => {
+    const relay = {
+      kind: "relay",
+      conversationId: "relay",
+      generation: 2,
+      run: { id: "relay-run" },
+      workers: ["worker"],
+    };
+    const worker = { record: { id: "worker" }, view: { status: "running" } };
+    const direct = {
+      record: { id: "direct" },
+      relay: { conversationId: "relay", generation: 2, workspaceMode: "direct" },
+    };
+    const state = (otherStatus: string) =>
+      ({
+        snapshot: {
+          chats: [relay],
+          runs: [worker, { record: { id: "other" }, view: { status: otherStatus } }, direct],
+          reviews: [
+            { id: "own", chatId: "relay-run" },
+            { id: "theirs", chatId: "other", title: otherStatus },
+          ],
+        },
+        chatEventsByRun: {},
+      }) as never;
+    const sidebar = { view: "relay" as const, shown: true, selectView: vi.fn() };
+    const first = render(inputs({ sidebar, state: state("running") }));
+    expect(first.props.runs.map((run) => run.record.id)).toEqual(["worker", "direct"]);
+    expect(first.props.reviews.map((review) => review.id)).toEqual(["own"]);
+    expect(render(inputs({ sidebar, state: state("idle") })).props).toBe(first.props);
+  });
+
   it("reads nothing of the snapshot until Relay's view has shown", () => {
     const relay = { kind: "relay", conversationId: "relay", run: { id: "relay-run" } };
     const state = {
-      snapshot: { chats: [relay], runs: [{ id: "run" }], reviews: [{ id: "review" }] },
+      snapshot: {
+        chats: [relay],
+        runs: [{ record: { id: "run" }, relay: { conversationId: "relay" } }],
+        reviews: [{ id: "review", chatId: "relay-run" }],
+      },
       chatEventsByRun: { "relay-run": [{ kind: "text" }] },
     } as never;
     const hidden = render(inputs({ state }));

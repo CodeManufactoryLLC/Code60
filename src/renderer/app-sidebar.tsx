@@ -582,11 +582,14 @@ export function useAppSidebar(inputs: SidebarInputs) {
   const settingsShown = closed ? undefined : settingsEntryOf(tabs.active, section);
   const settingsOpened = closed ? undefined : settingsOpening(tabs.active, section);
   const kept = useRef<string | undefined>(undefined);
+  // Mission Control keeps its own column and the sidebar steps aside there, so opening it from a
+  // link leaves the view the sidebar will show again elsewhere.
+  const besideMission = tabs.active === "mission-control";
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a newly shown Settings page moves the sidebar.
   useEffect(() => {
     const held = kept.current;
     kept.current = undefined;
-    if (settingsOpened === undefined || held === settingsOpened) return;
+    if (settingsOpened === undefined || held === settingsOpened || besideMission) return;
     setView("settings");
     if (settingsOpened === "settings" && latestHidden.current) setHidden(false);
   }, [settingsOpened, inputs.pageRequests]);

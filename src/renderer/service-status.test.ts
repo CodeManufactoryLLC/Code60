@@ -13,6 +13,7 @@ import {
   SERVICE_PROBE_MS,
   type ServiceDot,
   type ServiceReadings,
+  sameDots,
   serviceDots,
   watchServices,
 } from "./service-status.js";
@@ -265,5 +266,7 @@ describe("the dots handed on", () => {
     const more = [dot("up"), { ...dot("up"), id: "heartbeat" as const }];
     expect(keepSameDots(first, more)).toBe(more);
     expect(keepSameDots(undefined, first)).toBe(first);
+    expect(sameDots(first, [dot("up")])).toBe(true);
+    expect(sameDots(first, changed)).toBe(false);
   });
 });
