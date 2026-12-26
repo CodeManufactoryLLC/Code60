@@ -610,6 +610,28 @@
     min-inline-size: 0;
   }
 
+  // In a narrow chat (Relay's view at the sidebar's narrowest), the session controls take a row
+  // of their own and wrap there, so none spills past the message box or sits under Send.
+  @container (width < 20rem) {
+    .chat-composer-actions {
+      flex-wrap: wrap;
+      row-gap: space.$spacing-02;
+    }
+
+    .chat-composer-controls {
+      flex: 1 1 100%;
+    }
+
+    .chat-composer-controls .chat-prompt-controls {
+      flex-wrap: wrap;
+      row-gap: space.$spacing-02;
+    }
+
+    .chat-composer-actions > .chat-composer-controls + * {
+      margin-inline-start: auto;
+    }
+  }
+
   .chat-composer-send.cds--btn,
   .chat-composer-stop.cds--btn,
   .chat-composer-queue.cds--btn,
