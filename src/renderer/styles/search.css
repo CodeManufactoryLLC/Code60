@@ -221,6 +221,9 @@
 
 /* A clamped overview's height: six text lines, the gap and the Show more line. */
 .search-overview-pending {
+  display: grid;
+  align-self: stretch;
+  place-items: center;
   min-block-size: calc(6 * 1.6em + 8px + 1.25rem);
 }
 

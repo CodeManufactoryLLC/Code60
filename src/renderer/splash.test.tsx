@@ -55,6 +55,13 @@ describe("splash entry", () => {
     expect(html).not.toContain(">No<");
   });
 
+  it("shows the engine throughout, and says Loading only until it is ready", () => {
+    expect(render({}, false)).toContain('class="piston-loader"');
+    expect(render({}, false)).toMatch(/<\/svg><p[^>]*role="status">Loading<\/p><h1/);
+    expect(render()).toContain('class="piston-loader"');
+    expect(render()).not.toContain(">Loading<");
+  });
+
   it("does not expose Start until initial loading finishes", () => {
     expect(render({}, false)).not.toContain('class="splash-enter');
     expect(render({}, false)).not.toContain("Color theme");

@@ -73,7 +73,40 @@
   justify-items: center;
   gap: 8px;
   margin-block: auto;
-  visibility: hidden;
+}
+
+/* Room for two buttons, so nothing moves as the page becomes ready with one or two. */
+.splash-lockup:not(:has(> .splash-enter)) {
+  padding-block-end: 96px;
+}
+
+.splash-lockup:has(> .splash-enter:last-child) {
+  padding-block-end: 40px;
+}
+
+/* A quick start goes straight to the app, so the page stays blank for a moment first. */
+.splash-overlay:not([data-ready="true"]) .splash-lockup {
+  animation: splash-loading-appear 1ms 250ms both;
+}
+
+@keyframes splash-loading-appear {
+  from {
+    visibility: hidden;
+  }
+  to {
+    visibility: visible;
+  }
+}
+
+.splash-lockup > .piston-loader {
+  inline-size: clamp(160px, min(40vh, 72vw), 360px);
+}
+
+/* Matches the label under Search's engine (`.piston-loading`). */
+.splash-loading {
+  min-block-size: 1lh;
+  margin: 4px 0 0;
+  color: var(--cds-text-secondary);
 }
 
 .splash-enter {
@@ -96,8 +129,4 @@
   font-size: min(64px, 16vw);
   padding: 16px 24px;
   background: transparent;
-}
-
-.splash-overlay[data-ready="true"] .splash-lockup {
-  visibility: visible;
 }

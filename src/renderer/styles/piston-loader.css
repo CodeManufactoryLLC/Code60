@@ -1,0 +1,75 @@
+/* Loading artwork (`piston-loader.tsx`). Imported into its declared layer by style.css. */
+
+.piston-loader {
+  --loader-page: var(--cds-background, #fff);
+  --loader-piston: #949494;
+  --loader-wheel: #c7c7c7;
+  --loader-impact: #bfbfbf;
+  --loader-wave: #fff;
+  /* The cylinders, the pin and the crank are shades of the pistons. */
+  --loader-bore-edge: color-mix(in srgb, var(--loader-piston) 57.5%, #fff);
+  --loader-bore-middle: color-mix(in srgb, var(--loader-piston) 4%, var(--loader-page));
+  --loader-pin-edge: color-mix(in srgb, var(--loader-piston) 75%, #fff);
+  --loader-pin-middle: color-mix(in srgb, var(--loader-piston) 5%, #fff);
+  --loader-crank: color-mix(in srgb, var(--loader-piston) 72%, var(--loader-page));
+  display: block;
+  flex: none;
+  block-size: auto;
+}
+
+[data-color-scheme="dark"] .piston-loader {
+  --loader-bore-edge: color-mix(in srgb, var(--loader-piston) 6%, #000);
+  --loader-bore-middle: color-mix(in srgb, var(--loader-piston) 30%, var(--loader-page));
+  --loader-pin-edge: color-mix(in srgb, var(--loader-piston) 25%, #000);
+}
+
+.piston-loader-rim,
+.piston-loader-hub {
+  fill: var(--loader-wheel);
+}
+
+.piston-loader-rod {
+  fill: var(--loader-piston);
+}
+
+.piston-loader-head {
+  fill: color-mix(in srgb, var(--loader-impact) var(--loader-flash, 0%), var(--loader-piston));
+}
+
+.piston-loader-wall {
+  fill: none;
+  stroke: var(--loader-piston);
+}
+
+.piston-loader-crank {
+  stroke: var(--loader-crank);
+  stroke-linecap: round;
+}
+
+.piston-loader-wave {
+  fill: var(--loader-wave);
+}
+
+.piston-loading {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  color: var(--cds-text-secondary);
+}
+
+.piston-loading > .piston-loader {
+  inline-size: 96px;
+}
+
+@media (forced-colors: active) {
+  :root .piston-loader {
+    --loader-page: Canvas;
+    --loader-piston: CanvasText;
+    --loader-wheel: GrayText;
+    --loader-bore-edge: Canvas;
+    --loader-bore-middle: Canvas;
+    --loader-pin-edge: CanvasText;
+    --loader-pin-middle: Canvas;
+    --loader-crank: CanvasText;
+  }
+}
