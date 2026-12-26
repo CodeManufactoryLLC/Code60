@@ -51,6 +51,7 @@ const render = (active: "chats" | "campaigns") => {
       projects: () => null,
       search: () => null,
       relay: () => null,
+      settings: () => null,
     },
   }) as ReactElement<{ children: ReactNode[] }>;
   return (tree.props.children[0] as Kept[]).filter(isValidElement);

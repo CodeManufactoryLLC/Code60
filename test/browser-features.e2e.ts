@@ -571,16 +571,18 @@ test("browser: Carbon application navigation, appearance controls and retained d
     page.setDefaultTimeout(10_000);
     await start(page, fixture.directory);
     await openSystem(page);
+    // The Settings list shows in the Primary Sidebar; the chat stays the one page on show.
     await expect(page.locator(".page-panel:not([hidden])")).toHaveCount(1);
-    await expect(page.locator("#panel-settings .navigation-list-row").first()).toBeVisible();
-    await expect(page.locator("#panel-settings [data-slot='card']")).toHaveCount(0);
-    // There is no navigation column: the chat history is the left sidebar beside every page, and
-    // only the panel button beside Back and Forward hides it and shows it again.
+    await expect(page.locator("#panel-chat")).toBeVisible();
+    const sidebar = page.locator("#navigation-sidebar");
+    const history = sidebar.locator('nav[aria-label="Settings"]');
+    await expect(history.locator(".navigation-list-row").first()).toBeVisible();
+    await expect(history.locator("[data-slot='card']")).toHaveCount(0);
+    // There is no navigation column: the Primary Sidebar sits beside every page, and only the
+    // panel button beside Back and Forward hides it and shows it again.
     await expect(page.getByRole("navigation", { name: "Product navigation" })).toHaveCount(0);
     await expect(page.getByRole("tablist", { name: "Primary", exact: true })).toHaveCount(0);
     await expect(page.locator("#navigation-menu-button")).toHaveCount(0);
-    const sidebar = page.locator("#navigation-sidebar");
-    const history = sidebar.getByRole("complementary", { name: "Chat history", exact: true });
     const dock = page.locator("#navigation-dock-button");
     await expect(history).toBeVisible();
     await expect(dock).toHaveAccessibleName("Hide sidebar");
@@ -588,7 +590,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expect(sidebar).toBeHidden();
     await expect(dock).toHaveAccessibleName("Show sidebar");
     await expect(dock).toHaveAttribute("aria-expanded", "false");
-    await expect(page.locator("#panel-settings")).toBeVisible();
+    await expect(page.locator("#panel-chat")).toBeVisible();
     await dock.click();
     await expect(history).toBeVisible();
     // Choosing a destination leaves the sidebar open.
@@ -597,7 +599,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await page.getByRole("button", { name: "View all", exact: true }).click();
     await expect(page.locator("#panel-inbox")).toBeVisible();
     await expect(history).toBeVisible();
-    await openSettings(page);
+    await openSettingsPage(page, "Appearance");
     await page.screenshot({
       path: test.info().outputPath("carbon-system-light.png"),
       animations: "disabled",
@@ -639,7 +641,7 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await expect(sidebar).toBeHidden();
     await expectPageAlignment(
       "#panel-settings .content-page-title",
-      "#panel-settings .navigation-list",
+      "#panel-settings-appearance .settings-card",
     );
     await page.setViewportSize({ width: 390, height: 900 });
     await dock.click();
@@ -655,23 +657,15 @@ test("browser: Carbon application navigation, appearance controls and retained d
     const settingsIcon = page.locator("#tab-settings");
     await settingsIcon.click();
     await expect(settingsIcon).toHaveAttribute("aria-current", "page");
-    await page
-      .locator("#panel-settings")
-      .getByRole("button", { name: "Open MCP Servers", exact: true })
-      .click();
+    await history.getByRole("button", { name: "Open MCP Servers", exact: true }).click();
     await expect(page.locator("#panel-mcp-servers")).toBeVisible();
-    // A page the Settings page lists marks the Settings icon.
-    await expect(settingsIcon).toHaveAttribute("aria-current", "true");
-    // The retired System page opens Settings, which lists its pages now.
+    await expect(settingsIcon).toHaveAttribute("aria-current", "page");
+    // The Settings list holds what the retired System page listed.
     await openSettings(page);
-    const settingsPage = page.locator("#panel-settings");
+    const settingsPage = history;
     await expect(
-      page.getByRole("heading", { name: "Settings", level: 1, exact: true }),
+      sidebar.getByRole("heading", { name: "Settings", level: 2, exact: true }),
     ).toBeVisible();
-    await expectPageAlignment(
-      "#panel-settings .content-page-title",
-      "#panel-settings .navigation-list",
-    );
     await expect(settingsPage.locator(".navigation-destination")).toHaveText([
       "About",
       "Appearance",
@@ -1579,7 +1573,7 @@ test("browser: manage providers on a single page", async ({ browser }) => {
     const { page } = await fixture.open();
     await onboard(page);
     await openSettings(page);
-    const list = page.locator("#panel-settings");
+    const list = page.locator('#navigation-sidebar nav[aria-label="Settings"]');
     for (const name of ["GitHub", "MCP Servers", "Providers"])
       await expect(list.getByRole("button", { name: `Open ${name}`, exact: true })).toBeVisible();
     await list.getByRole("button", { name: "Open Providers", exact: true }).click();
@@ -2732,7 +2726,7 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
       .toBe(0);
     await searchInput.fill("");
     await openSystem(page);
-    await expect(page.locator("#panel-settings")).toBeVisible();
+    await expect(page.locator('#navigation-sidebar nav[aria-label="Settings"]')).toBeVisible();
     await openChat(page);
     await expect(historyRail).toBeVisible();
     const desktopSize = page.viewportSize();

@@ -217,7 +217,8 @@ export function createNavigationActions(
       }
       case "page":
         ++serial;
-        // Settings, and the retired pages it took over, open on its list of destinations.
+        // Settings, and the retired pages it took over, open with no section: the Settings
+        // list in the Primary Sidebar shows beside it.
         if (resolvePage(target.id) === "settings") context.onSection(null);
         context.onPage(target.id);
         return true;

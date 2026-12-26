@@ -71,12 +71,14 @@ describe("the Primary Sidebar's views", () => {
       "projects",
       "search",
       "relay",
+      "settings",
     ]);
     const context: PrimarySidebarViewContext = {
       history: (section) => <span>{section}</span>,
       projects: () => <span>projects</span>,
       search: () => <span>search</span>,
       relay: () => <span>relay</span>,
+      settings: () => <span>settings</span>,
     };
     const shown = (id: keyof typeof primarySidebarViews) =>
       renderToStaticMarkup(<div>{primarySidebarViews[id].render(context)}</div>);
@@ -98,12 +100,35 @@ describe("the Primary Sidebar's views", () => {
       projects: () => <span>project list</span>,
       search: () => null,
       relay: () => <span>relay</span>,
+      settings: () => null,
     };
     expect(renderToStaticMarkup(<div>{primarySidebarViews.projects.render(context)}</div>)).toBe(
       "<div><span>project list</span></div>",
     );
     expect(shownSidebarView("projects", "/db")).toBe("projects");
     expect(shownSidebarView("projects", null)).toBe("chats");
+    // Choosing it from the Activity Bar changes only the sidebar.
+    expect(primarySidebarViews.projects.leavesTab).toBe(true);
+  });
+
+  it("has a Settings view last, shown with or without a database, that leaves the shown tab alone", () => {
+    expect(Object.keys(primarySidebarViews).at(-1)).toBe("settings");
+    const settings = primarySidebarViews.settings;
+    expect(settings.needsDatabase).toBeFalsy();
+    // Choosing it from the Activity Bar changes only the sidebar (O3).
+    expect(settings.leavesTab).toBe(true);
+    expect(primarySidebarViews.chats.leavesTab).toBeFalsy();
+    const context: PrimarySidebarViewContext = {
+      history: (section) => <span>{section}</span>,
+      projects: () => null,
+      search: () => null,
+      settings: () => <span>settings list</span>,
+      relay: () => null,
+    };
+    expect(renderToStaticMarkup(<div>{settings.render(context)}</div>)).toBe(
+      "<div><span>settings list</span></div>",
+    );
+    expect(shownSidebarView("settings", null)).toBe("settings");
   });
 
   it("has Relay, Relay's chat, which shows without a database and is never the fallback", () => {
@@ -114,11 +139,14 @@ describe("the Primary Sidebar's views", () => {
       projects: () => <span>project list</span>,
       search: () => null,
       relay: () => <span>relay chat</span>,
+      settings: () => null,
     };
     expect(renderToStaticMarkup(<div>{primarySidebarViews.relay.render(context)}</div>)).toBe(
       "<div><span>relay chat</span></div>",
     );
     expect(shownSidebarView("relay", null)).toBe("relay");
+    // Choosing it from the Activity Bar changes only the sidebar (O3).
+    expect(primarySidebarViews.relay.leavesTab).toBe(true);
   });
 });
 
