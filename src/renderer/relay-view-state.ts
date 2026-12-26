@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ApplicationClient, OrchestrationChat } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
-import { sameJson, useStable } from "./app-sidebar.js";
 import type { AskPage } from "./ask-store.js";
 import { chatEventKey, conversationTitle } from "./chats.js";
 import type { PrimarySidebarViewId } from "./primary-sidebar-views.js";
 import { openInChats, type RelayViewProps } from "./relay-view.js";
 import { askRelayChat, connectedProviders } from "./relay-view-model.js";
 import type { ShownState } from "./shown-view.js";
+import { sameJson, useStable } from "./use-stable.js";
 
 /**
  * What the app keeps about the Relay view from its first render: whether the Primary Sidebar has
