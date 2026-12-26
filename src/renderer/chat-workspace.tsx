@@ -34,7 +34,7 @@ import {
 } from "./chats.js";
 import { useAssistantManager } from "./custom-agents.js";
 import { errorMessage } from "./error-message.js";
-import { fileOpenerProject, showsProjectFiles } from "./file-navigation.js";
+import { fileOpenerTarget, showsProjectFiles } from "./file-navigation.js";
 import { FilePanel } from "./file-panel.js";
 import {
   activeSidecarTab,
@@ -141,20 +141,22 @@ export function ChatWorkspace({
   const fileRoot = fileBrowser.root;
   // A project chat or a campaign assistant, whose root is the project's: Relay and other Custom
   // Assistant chats keep their tree as it was (no menu, and a double-click opens the preview).
-  const openerProject = fileOpenerProject(snapshot);
+  const openerTarget = fileOpenerTarget(snapshot, fileRoot);
+  const openerProject = openerTarget?.projectId;
+  const openerRoot = openerTarget?.root;
   const openerEpoch = snapshot?.databaseEpoch;
   const offersOpenWith = snapshot?.openWith === true;
   const fileOpener = useMemo(
     () =>
-      api && fileRoot && openerProject && openerEpoch !== undefined
+      api && openerRoot && openerProject && openerEpoch !== undefined
         ? projectTreeOpener(
             api,
-            { projectId: openerProject, databaseEpoch: openerEpoch, root: fileRoot },
+            { projectId: openerProject, databaseEpoch: openerEpoch, root: openerRoot },
             offersOpenWith,
             (text) => notify(text, "error"),
           )
         : undefined,
-    [api, fileRoot, openerProject, openerEpoch, offersOpenWith, notify],
+    [api, openerRoot, openerProject, openerEpoch, offersOpenWith, notify],
   );
   // Campaign Home takes the conversation's place, so no chat or file panel is active under it.
   const home = campaigns.home !== null;

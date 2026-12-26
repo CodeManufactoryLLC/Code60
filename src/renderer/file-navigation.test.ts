@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { type FileContext, parseFileContext, type Snapshot } from "../bridge/index.js";
 import {
   fileOpenerProject,
+  fileOpenerTarget,
   prepareFileNavigation,
   sameFileContext,
   showsProjectFiles,
@@ -112,6 +113,35 @@ describe("project-root file navigation", () => {
     expect(fileOpenerProject(shown({ kind: "relay" }))).toBeNull();
     expect(fileOpenerProject(shown({ kind: "relay", customAgentId: "writer" }))).toBeNull();
     expect(fileOpenerProject(undefined)).toBeNull();
+  });
+  it("acts in a campaign assistant's tree only while its root is the shown project's folder", () => {
+    const campaign = "6f1d1a4e-6a0b-4d55-9b1e-6d5b8c3f0a11";
+    const owner = { kind: "project", projectId: "shop", campaign: { id: campaign } };
+    const assistant = { kind: "relay", customAgentId: "helper", directory: "/private/helper" };
+    const state = (chat: object, directory: string | null = "/repos/shop") =>
+      ({
+        chat,
+        chats: [owner],
+        customAgents: [{ id: "helper", name: "Helper", campaign }],
+        projectId: "shop",
+        directory,
+      }) as unknown as ShownSnapshot;
+    expect(fileOpenerTarget(state(assistant), "/repos/shop")).toEqual({
+      projectId: "shop",
+      root: "/repos/shop",
+    });
+    // A tree still drawn from another folder, the assistant's private one included, never acts.
+    expect(fileOpenerTarget(state(assistant), "/private/helper")).toBeNull();
+    expect(fileOpenerTarget(state(assistant), "/repos/other")).toBeNull();
+    expect(fileOpenerTarget(state(assistant, null), "/repos/shop")).toBeNull();
+    expect(fileOpenerTarget(state(assistant), null)).toBeNull();
+    // A project chat's tree acts in its root, as before; the backend checks that root.
+    expect(fileOpenerTarget(state(owner), "/repos/shop")).toEqual({
+      projectId: "shop",
+      root: "/repos/shop",
+    });
+    expect(fileOpenerTarget(state({ kind: "relay" }), "/repos/shop")).toBeNull();
+    expect(fileOpenerTarget(undefined, "/repos/shop")).toBeNull();
   });
   it("ignores legacy worktree roots without polling inventory", async () => {
     const latest = snapshot();
