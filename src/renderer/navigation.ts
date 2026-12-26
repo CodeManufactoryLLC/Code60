@@ -56,6 +56,20 @@ const retiredPages = {
 type RetiredPageId = keyof typeof retiredPages;
 const isRetired = (id: PageId): id is RetiredPageId => Object.hasOwn(retiredPages, id);
 export type RenderedPageId = Exclude<PageId, RetiredPageId>;
+/**
+ * Pages that are Primary Sidebar views now: their ids, and the retired ids that open them, show
+ * the view and never fill the Main Tab Area. Search lists its results in the sidebar, as places to
+ * go, and opens each in a tab.
+ */
+const sidebarPages = { search: "search" } as const;
+export type SidebarPageView = (typeof sidebarPages)[keyof typeof sidebarPages];
+/** The Primary Sidebar view a page id shows, or undefined for a page that fills a tab. */
+export function sidebarViewOfPage(id: PageId): SidebarPageView | undefined {
+  const page = resolvePage(id);
+  return Object.hasOwn(sidebarPages, page)
+    ? sidebarPages[page as keyof typeof sidebarPages]
+    : undefined;
+}
 export const pageDefinitions = Object.fromEntries(pages.map((page) => [page.id, page])) as Record<
   PageId,
   PageDefinition
@@ -63,6 +77,10 @@ export const pageDefinitions = Object.fromEntries(pages.map((page) => [page.id, 
 export const renderedPages = pages.filter(
   (page) => !isRetired(page.id),
 ) as readonly (PageDefinition & { id: RenderedPageId })[];
+/** The pages the Main Tab Area shows: every rendered page that is not a Primary Sidebar view. */
+export const mainAreaPages = renderedPages.filter(
+  (page) => !sidebarViewOfPage(page.id),
+) as readonly (PageDefinition & { id: Exclude<RenderedPageId, keyof typeof sidebarPages> })[];
 export type SettingsSectionId = (typeof settingsSections)[number]["id"];
 export const settingsSectionIds = settingsSections.map((section) => section.id);
 export const settingsLabels = Object.fromEntries(

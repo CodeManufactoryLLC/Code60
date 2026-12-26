@@ -2,7 +2,6 @@ import { Column, Grid } from "@carbon/react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectSearchOpened } from "../bridge/index.js";
-import { recentProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { useOpenRestored } from "./archive-open.js";
 import { ArchivePage } from "./archive-page.js";
@@ -32,9 +31,9 @@ import { MessagesPage } from "./messages.js";
 import { MissionControlPage } from "./mission-control-page.js";
 import {
   isSettingsSection,
+  mainAreaPages,
   pageDefinitions,
   type RenderedPageId,
-  renderedPages,
   settingsLabels,
 } from "./navigation.js";
 import { NavigationHomePage } from "./navigation-home-page.js";
@@ -53,8 +52,13 @@ import { projectPagesKey } from "./project-pages-key.js";
 import { PromptEditorPage } from "./prompt-editor.js";
 import { ProvidersPage } from "./providers-page.js";
 import { SchedulesPage } from "./schedules.js";
-import { searchResultReady } from "./search-open.js";
-import { SearchPage } from "./search-page.js";
+import {
+  intendFile,
+  intendingShow,
+  intendNext,
+  runChat,
+  searchResultReady,
+} from "./search-open.js";
 import { historyView, sessionsView } from "./session-presentation.js";
 import { SessionsTable } from "./sessions.js";
 import { SettingsPage } from "./settings-page.js";
@@ -148,25 +152,31 @@ export function AppPages(props: AppPagesProps) {
   // Worktrees lists every loaded project's worktrees, whatever chat the window shows.
   const [worktreeFilter, setWorktreeFilter] = useState(ALL_PROJECTS);
   const worktrees = useMemo(() => worktreesView(state, worktreeFilter), [state, worktreeFilter]);
-  const [searchTarget, setSearchTarget] = useState<ProjectSearchOpened | null>(null);
+  const { target: searchTarget, setTarget: setSearchTarget, how: searchHow } = props.searchOpening;
+  const intendTab = mainTabs.intend;
   // The case a Debug action asked the Debugger to show.
   const [debugFocus, setDebugFocus] = useState<string | undefined>();
 
   // The result whose chat this window was asked to show, so it asks only once.
   const searchShown = useRef<ProjectSearchOpened | null>(null);
   useEffect(() => {
+    // The tab the result asked for, said just before the chat it opens is shown (`useMainTabs`).
+    const how = searchHow.current;
     if (
       !searchTarget ||
       !searchResultReady(searchTarget, snapshot, directory, searchShown, {
-        showProject,
+        showProject: intendingShow(showProject, how, intendTab),
         setError,
         setTarget: setSearchTarget,
       })
     )
       return;
     setSearchTarget(null);
+    searchHow.current = undefined;
     const source = searchTarget.source;
     if (source.kind === "file" && source.path) {
+      const shown = props.workerId ?? conversationId(snapshot.chat);
+      intendFile(how, searchShown.current === searchTarget, shown, intendTab);
       fileAction({ type: "file", path: source.path });
       fileBrowser.selectFile(source.path);
       setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
@@ -175,14 +185,20 @@ export function AppPages(props: AppPagesProps) {
         (chat) => chat.projectId === searchTarget.projectId && !chat.archived,
       );
       const id = projectChat && conversationId(projectChat);
-      if (id) void navigation.open({ kind: "conversation", id });
-      else {
+      if (id) {
+        intendNext(how, intendTab, id);
+        void navigation.open({ kind: "conversation", id });
+      } else {
         setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
-        showProject(searchTarget.projectId).catch((cause: unknown) =>
-          setError(errorMessage(cause)),
-        );
+        intendingShow(
+          showProject,
+          how,
+          intendTab,
+        )(searchTarget.projectId).catch((cause: unknown) => setError(errorMessage(cause)));
       }
     } else if (source.runId) {
+      const shown = props.workerId ?? conversationId(snapshot.chat);
+      intendNext(how, intendTab, runChat(source.runId, shown, snapshot.chat.run?.id));
       setSelected(source.runId);
       openChat(source.runId, false, source.eventIndex);
     }
@@ -198,6 +214,10 @@ export function AppPages(props: AppPagesProps) {
     navigation,
     setSelected,
     openChat,
+    searchHow,
+    intendTab,
+    setSearchTarget,
+    props.workerId,
   ]);
   const projectsKey = projectPagesKey(snapshot ?? null);
   const noDatabase = (
@@ -625,24 +645,6 @@ export function AppPages(props: AppPagesProps) {
         onOpenAlert={props.openAlert}
       />
     ),
-    search: (
-      <>
-        <SearchPage
-          key={databaseKey}
-          api={api}
-          provider={snapshot?.orchestration.provider ?? null}
-          database={database}
-          databaseEpoch={snapshot?.databaseEpoch ?? 0}
-          hasProjects={recentProjects(snapshot ?? {}).length > 0}
-          onProjects={openProjectSelector}
-          onOpen={setSearchTarget}
-          onOpenSettings={(section) => {
-            props.setSettingsSection(section);
-            setTabs((current) => updateTabs(current, { type: "open", id: "settings" }));
-          }}
-        />
-      </>
-    ),
     sessions: (
       <>
         {snapshot?.databaseError && (
@@ -714,7 +716,7 @@ export function AppPages(props: AppPagesProps) {
         )}
       </>
     ),
-  } satisfies Record<RenderedPageId, ReactNode>;
+  } satisfies Record<(typeof mainAreaPages)[number]["id"], ReactNode>;
   const panelScope = JSON.stringify([databaseKey, scope.viewKey]);
   // No tab open: every page stays mounted, hidden, under the default page.
   const empty = tabs.empty === true;
@@ -747,7 +749,7 @@ export function AppPages(props: AppPagesProps) {
             <MainDefaultPage version={snapshot?.versions.code60} />
           </Column>
         )}
-        {renderedPages.map(({ id }) => {
+        {mainAreaPages.map(({ id }) => {
           const Shell = id === "chat" || id === "mission-control" ? "div" : Card;
           return (
             <Column

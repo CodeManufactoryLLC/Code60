@@ -1,4 +1,11 @@
-import { openedPage, type PageId, renderedPages, resolvePage } from "./navigation.js";
+import {
+  openedPage,
+  type PageId,
+  renderedPages,
+  resolvePage,
+  type SidebarPageView,
+  sidebarViewOfPage,
+} from "./navigation.js";
 
 export type { PageId, SettingsSectionId } from "./navigation.js";
 
@@ -72,4 +79,17 @@ export function updateTabs(state: PageTabs, action: TabAction): PageTabs {
     case "close":
       return state;
   }
+}
+
+/**
+ * The tabs once `asked` is applied. A page that is a Primary Sidebar view (Search) never fills
+ * the Main Tab Area: asking for it leaves the tabs as they were (`before`) and names the view to
+ * show instead, however it was asked for (an icon, Commands, a link, a saved destination).
+ */
+export function besideSidebar(
+  asked: PageTabs,
+  before: PageTabs,
+): { tabs: PageTabs; view: SidebarPageView | undefined } {
+  const view = sidebarViewOfPage(asked.active);
+  return view ? { tabs: before, view } : { tabs: asked, view: undefined };
 }

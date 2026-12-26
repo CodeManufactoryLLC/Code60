@@ -49,6 +49,7 @@ const render = (active: "chats" | "campaigns") => {
     context: {
       history: (section) => <span data-section={section} />,
       projects: () => null,
+      search: () => null,
       settings: () => null,
     },
   }) as ReactElement<{ children: ReactNode[] }>;

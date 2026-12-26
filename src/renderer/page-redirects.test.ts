@@ -7,12 +7,13 @@ import {
   pages,
   renderedPages,
   resolvePage,
+  sidebarViewOfPage,
   startPage,
 } from "./navigation.js";
 import { hubChildren, sidebarRowOf } from "./navigation-tree.js";
 import { hubPages, primaryItems } from "./page-icons.js";
 import { readResume, resumeFallback } from "./resume-destination.js";
-import { initialTabs, openedTabs, shownPage, updateTabs } from "./tabs.js";
+import { besideSidebar, initialTabs, openedTabs, shownPage, updateTabs } from "./tabs.js";
 
 const rendered = new Set<string>(renderedPages.map((page) => page.id));
 const databases = [null, "/data/projects.sqlite"] as const;
@@ -58,6 +59,23 @@ describe("page redirects", () => {
 
   it("opens Search for the removed Retrieval Tests", () => {
     expect(resolvePage("rag")).toBe("search");
+  });
+
+  // Search is a Primary Sidebar view: its id, and the retired ids that open it, show the view and
+  // leave the Main Tab Area as it was. Every other page fills the area as before.
+  it.each(["search", "rag"] as const)("opens %s in the Primary Sidebar's Search view", (id) => {
+    expect(sidebarViewOfPage(id)).toBe("search");
+    const before = updateTabs(initialTabs, { type: "open", id: "inbox" });
+    const asked = updateTabs(before, { type: "open", id });
+    expect(besideSidebar(asked, before)).toEqual({ tabs: before, view: "search" });
+  });
+
+  it("fills the Main Tab Area with every page that is not a Primary Sidebar view", () => {
+    for (const { id } of pages.filter((page) => resolvePage(page.id) !== "search")) {
+      expect(sidebarViewOfPage(id)).toBeUndefined();
+      const asked = updateTabs(initialTabs, { type: "open", id });
+      expect(besideSidebar(asked, initialTabs)).toEqual({ tabs: asked, view: undefined });
+    }
   });
 
   it("opens Settings for the removed Decision Model", () => {

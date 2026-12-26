@@ -33,6 +33,7 @@ import {
   shownSidebarView,
 } from "./primary-sidebar-views.js";
 import { ProjectsView, type SidebarProjects } from "./projects-view.js";
+import { createFocusRequest, SearchView, type SearchViewProps } from "./search-page.js";
 import type { ServiceDot } from "./service-status.js";
 import { SettingsSidebar, settingsEntryOf, settingsOpening } from "./settings-sidebar.js";
 import type { ShownChat } from "./shown-view.js";
@@ -255,6 +256,12 @@ function OwnedHistory({
   );
 }
 
+/**
+ * The Search view in the sidebar renders again only when its own inputs change, not each time
+ * the sidebar does for another view (the chat history on a new snapshot, say).
+ */
+const SidebarSearchView = memo(SearchView);
+
 /** True once Chats has published its part of the history; re-renders only when that changes. */
 const published = (store: SidebarHistoryStore) => () => store.read() !== undefined;
 
@@ -265,12 +272,14 @@ const published = (store: SidebarHistoryStore) => () => store.read() !== undefin
 const SidebarViews = memo(function SidebarViews({
   history,
   projects,
+  search,
   view,
   database,
   settings,
 }: {
   history: { store: SidebarHistoryStore; shared: SharedHistoryProps };
   projects: SidebarProjects;
+  search: SidebarSearch | undefined;
   view: PrimarySidebarViewId;
   database: string | null;
   settings: SidebarSettings | undefined;
@@ -283,6 +292,7 @@ const SidebarViews = memo(function SidebarViews({
         <SidebarHistory store={history.store} shared={history.shared} section={section} />
       ),
       projects: () => <ProjectsView projects={projects} />,
+      search: () => search && <SidebarSearchView key={search.key} {...search.props} />,
       settings: () => (
         <SettingsSidebar
           database={database}
@@ -291,7 +301,7 @@ const SidebarViews = memo(function SidebarViews({
         />
       ),
     }),
-    [history, projects, database, settings?.shown, settings?.onOpen],
+    [history, projects, search, database, settings?.shown, settings?.onOpen],
   );
   if (!ready) return null;
   return (
@@ -319,11 +329,18 @@ interface SidebarSettings {
  */
 const noProjects: SidebarProjects = { list: [], shown: undefined, open: () => {} };
 
+/** The Search view's inputs; `key` names the database it searches, so a new one starts afresh. */
+export interface SidebarSearch {
+  key: string;
+  props: SearchViewProps;
+}
+
 export const AppSidebar = memo(function AppSidebar({
   hidden,
   view = "chats",
   history,
   projects = noProjects,
+  search,
   settings,
   connected,
   services,
@@ -339,6 +356,8 @@ export const AppSidebar = memo(function AppSidebar({
   history?: { store: SidebarHistoryStore; shared: SharedHistoryProps } | undefined;
   /** The Projects view's list, and what choosing a project does. */
   projects?: SidebarProjects | undefined;
+  /** The Search view's inputs, stable while what it shows is unchanged. */
+  search?: SidebarSearch | undefined;
   /** The Settings view's shown entry and opener. */
   settings?: SidebarSettings | undefined;
   connected: boolean | undefined;
@@ -355,6 +374,7 @@ export const AppSidebar = memo(function AppSidebar({
           <SidebarViews
             history={history}
             projects={projects}
+            search={search}
             view={view}
             database={database}
             settings={settings}
@@ -470,6 +490,17 @@ export function nextSectionForTarget(
 }
 
 /**
+ * The view the sidebar shows once Chats shows another target: Search stays, so its results stay
+ * in the sidebar while they open; every other view follows the target to its history section.
+ */
+function viewForTarget(
+  current: PrimarySidebarViewId,
+  section: HistorySection,
+): PrimarySidebarViewId {
+  return current === "search" ? current : section;
+}
+
+/**
  * The app's left sidebar: whether the person hid it, the panel button's toggle, which Primary
  * Sidebar view the Activity Bar chose, whether it shows now (Mission Control keeps its own
  * history column), and the chat history's store and data.
@@ -478,6 +509,8 @@ export function useAppSidebar(inputs: SidebarInputs) {
   const { splash, tabs, snapshot } = inputs;
   const [hidden, setHidden] = useNavigationHidden();
   const [view, setView] = useState<PrimarySidebarViewId>("chats");
+  // Goes up each time Search is asked for, which puts the cursor in its field.
+  const [searchFocus] = useState(createFocusRequest);
   const [overMission, setOverMission] = useState(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another page ends the ask.
   useEffect(() => setOverMission(false), [tabs.active]);
@@ -487,7 +520,8 @@ export function useAppSidebar(inputs: SidebarInputs) {
     const sync = () => {
       const next = nextSectionForTarget(previousTarget.current, store.read()?.activeTarget);
       previousTarget.current = next.key;
-      if (next.section) setView(next.section);
+      const section = next.section;
+      if (section) setView((current) => viewForTarget(current, section));
     };
     sync();
     return store.subscribe(sync);
@@ -510,14 +544,19 @@ export function useAppSidebar(inputs: SidebarInputs) {
       onSelect: (id: PageId) => latest.current.onSelect(id),
       onSettingsSectionSelect: (id: SettingsSectionId | null) =>
         latest.current.onSettingsSectionSelect(id),
+      /**
+       * Shows a view. Chat History and Campaigns show Chats with it; Search changes only the
+       * sidebar and puts the cursor in its field.
+       */
       selectView: (next: PrimarySidebarViewId) => {
         setView(next);
         // Mission Control keeps its own history column, so the sidebar steps aside there until
         // the person asks for one of its views.
         if (latest.current.tabs.active === "mission-control") setOverMission(true);
         if (latestHidden.current) setHidden(false);
-        // A list of places to go (Projects, Settings) changes the sidebar and opens no tab.
+        // A list of places to go (Projects, Search, Settings) changes the sidebar and opens no tab.
         if (!primarySidebarViews[next].leavesTab) latest.current.onSelect("chat");
+        if (next === "search") searchFocus.ask();
       },
       openSetting: (target: NavigationTarget) => void latest.current.navigation.open(target),
       /** The tab strip is about to show this page tab: the sidebar stays on its view. */
@@ -526,7 +565,7 @@ export function useAppSidebar(inputs: SidebarInputs) {
       },
       openProject: (id: string) => latest.current.onProjectSelect(id),
     }),
-    [setHidden],
+    [setHidden, searchFocus],
   );
   // A Settings page shown from anywhere (a link in Commands, an alert, Search, a status mark or a
   // retired page id) shows the Settings list beside it. Settings with no page of its own shows
@@ -594,6 +633,7 @@ export function useAppSidebar(inputs: SidebarInputs) {
   return {
     hidden,
     view: shownSidebarView(view, inputs.database),
+    searchFocus,
     shown: !splash && !hidden && (tabs.active !== "mission-control" || overMission),
     toggle: () => toggleDockedNavigation(hidden, setHidden, inputs.page),
     store,

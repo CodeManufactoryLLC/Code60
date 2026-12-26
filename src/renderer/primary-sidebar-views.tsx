@@ -8,6 +8,8 @@ export interface PrimarySidebarViewContext {
   history(section: HistorySection): ReactNode;
   /** The project list (`ProjectsView`). */
   projects(): ReactNode;
+  /** The search field and its results (`SearchView`). */
+  search(): ReactNode;
   /** The Settings list, whose entries open their pages as tabs. */
   settings(): ReactNode;
 }
@@ -21,6 +23,7 @@ const views = {
   chats: { render: (context) => context.history("chats") },
   campaigns: { needsDatabase: true, render: (context) => context.history("campaigns") },
   projects: { needsDatabase: true, leavesTab: true, render: (context) => context.projects() },
+  search: { needsDatabase: true, leavesTab: true, render: (context) => context.search() },
   settings: { leavesTab: true, render: (context) => context.settings() },
 } satisfies Record<string, PrimarySidebarView<PrimarySidebarViewContext>>;
 
@@ -30,6 +33,9 @@ export const primarySidebarViews: Readonly<
   Record<PrimarySidebarViewId, PrimarySidebarView<PrimarySidebarViewContext>>
 > = views;
 
-/** The view the Primary Sidebar shows for the chosen one: Campaigns and Projects need a database. */
+/**
+ * The view the Primary Sidebar shows for the chosen one: Campaigns, Projects and Search need a
+ * database.
+ */
 export const shownSidebarView = (chosen: PrimarySidebarViewId, database: string | null) =>
   shownView(primarySidebarViews, chosen, database);

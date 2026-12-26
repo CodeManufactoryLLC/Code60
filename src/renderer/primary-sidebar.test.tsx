@@ -64,11 +64,18 @@ describe("the Primary Sidebar's views", () => {
     expect(keepView(one, "second")).toEqual(["first", "second"]);
   });
 
-  it("has Chat History then Campaigns, each a section of the chat history", () => {
-    expect(Object.keys(primarySidebarViews).slice(0, 2)).toEqual(["chats", "campaigns"]);
+  it("has Chat History then Campaigns, each a section of the chat history, then Projects and Search", () => {
+    expect(Object.keys(primarySidebarViews)).toEqual([
+      "chats",
+      "campaigns",
+      "projects",
+      "search",
+      "settings",
+    ]);
     const context: PrimarySidebarViewContext = {
       history: (section) => <span>{section}</span>,
       projects: () => <span>projects</span>,
+      search: () => <span>search</span>,
       settings: () => <span>settings</span>,
     };
     const shown = (id: keyof typeof primarySidebarViews) =>
@@ -77,6 +84,10 @@ describe("the Primary Sidebar's views", () => {
     expect(shown("campaigns")).toBe("<div><span>campaigns</span></div>");
     expect(shownSidebarView("campaigns", "/db")).toBe("campaigns");
     expect(shownSidebarView("campaigns", null)).toBe("chats");
+    expect(shown("search")).toBe("<div><span>search</span></div>");
+    // Search reads the database's saved conversations, so it needs one.
+    expect(shownSidebarView("search", "/db")).toBe("search");
+    expect(shownSidebarView("search", null)).toBe("chats");
   });
 
   it("has Projects after Campaigns, the project list, which needs a database", () => {
@@ -85,6 +96,7 @@ describe("the Primary Sidebar's views", () => {
     const context: PrimarySidebarViewContext = {
       history: (section) => <span>{section}</span>,
       projects: () => <span>project list</span>,
+      search: () => null,
       settings: () => null,
     };
     expect(renderToStaticMarkup(<div>{primarySidebarViews.projects.render(context)}</div>)).toBe(
@@ -106,6 +118,7 @@ describe("the Primary Sidebar's views", () => {
     const context: PrimarySidebarViewContext = {
       history: (section) => <span>{section}</span>,
       projects: () => null,
+      search: () => null,
       settings: () => <span>settings list</span>,
     };
     expect(renderToStaticMarkup(<div>{settings.render(context)}</div>)).toBe(

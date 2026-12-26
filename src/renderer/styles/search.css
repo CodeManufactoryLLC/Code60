@@ -163,7 +163,7 @@
   cursor: pointer;
 }
 
-.search-link:disabled {
+.search-link:is(:disabled, [aria-disabled="true"]) {
   color: var(--cds-text-secondary);
   cursor: default;
 }
@@ -173,7 +173,7 @@
   outline-offset: 2px;
 }
 
-.search-link:is(:hover, :active):not(:disabled) {
+.search-link:is(:hover, :active):not(:disabled, [aria-disabled="true"]) {
   background: none;
   color: var(--cds-link-primary-hover);
   text-decoration: underline;

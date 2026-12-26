@@ -27,8 +27,8 @@ describe("Search help and memory evidence", () => {
     expect(help).toHaveLength(APPLICATION_CAPABILITIES.length);
     expect(help.find((s) => s.id === "help:search")).toMatchObject({
       title: "Search",
-      label: "Header → Search",
-      text: expect.stringContaining("Where: Header → Search"),
+      label: "Activity bar → Search",
+      text: expect.stringContaining("Where: Activity bar → Search"),
     });
     const saved = add.mock.calls.map(([source]) => source).filter((s) => s.kind === "memory");
     expect(saved).toEqual([

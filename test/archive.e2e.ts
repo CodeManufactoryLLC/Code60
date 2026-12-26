@@ -154,7 +154,7 @@ test("browser: Settings, Archive lists, filters, restores and deletes archived i
         .locator("#activity-bar")
         .getByRole("button", { name: "Search", exact: true })
         .click();
-      const panel = page.locator("#panel-search");
+      const panel = page.locator("#search-view");
       const query = panel.getByRole("searchbox", { name: "Query", exact: true });
       await query.fill(text);
       await query.press("Enter");
@@ -262,6 +262,8 @@ test("browser: Settings, Archive lists, filters, restores and deletes archived i
     await restored.getByRole("button", { name: "Open", exact: true }).click();
     await expect(page.locator("#panel-chat")).toBeVisible();
     await expect(archive).toBeHidden();
+    // The Primary Sidebar still shows Search, which stays until another view is chosen.
+    await page.locator("#activity-chats").click();
     await expect(
       history.locator('cds-aichat-history-panel-item[name="Fix login"]').first(),
     ).toHaveAttribute("selected", /.*/);
