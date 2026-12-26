@@ -382,10 +382,8 @@ test("README capture", async ({ browser }) => {
     const panel = page.locator("#relay-panel");
     const diff = panel.locator(".review-panel .review-diff-editor");
     await expect(diff).toContainText("rateLimit", { timeout: 30_000 });
-    const resize = page
-      .getByRole("button", { name: /^Resize .* panel$/ })
-      .filter({ visible: true })
-      .first();
+    // The diff opens in the Chat Sidecar: widen it from the dividing line beside the chat.
+    const resize = page.getByRole("separator", { name: "Resize chat and sidecar", exact: true });
     await resize.focus();
     for (let step = 0; step < 30; step++) await resize.press("ArrowLeft");
     await app.mark("diff", { diff, files: panel.locator(".review-files") });
