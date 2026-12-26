@@ -29,8 +29,6 @@ import { useBackgroundFailure, useErrorToast, withNotification } from "./app-not
 import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
 import { AppSidebar, SidebarHistoryContext, showOnChats, useAppSidebar } from "./app-sidebar.js";
-import { AskDrawer, openInChats } from "./ask-drawer.js";
-import { askRelayChat } from "./ask-drawer-model.js";
 import { AskStore, AskStoreContext, useAskState } from "./ask-store.js";
 import { displayedPageTab, pageTabTarget } from "./chat-tabs.js";
 import { builtinRelayId, conversationId } from "./chats.js";
@@ -64,6 +62,8 @@ import { type ProjectRequest, ProjectSelectorContext } from "./project-selector.
 import { useProjectWorkspace } from "./project-workspace.js";
 import { useProjectPage } from "./projects-view.js";
 import { useProviderManagement } from "./provider-management.js";
+import { RelayViewContext } from "./relay-view.js";
+import { useRelayView, useRelayViewState, watchedRelay } from "./relay-view-state.js";
 import { resumeFallback, useResumeDestination } from "./resume-destination.js";
 import { bindRunProjects } from "./run-project.js";
 import { useScopeLifetime } from "./scope-lifetime.js";
@@ -136,6 +136,7 @@ export function App({
   const lastProject = useRef<string>(undefined);
   const ask = useMemo(() => new AskStore(), []);
   const askState = useAskState(ask);
+  const relay = useRelayViewState();
   const state = useShownView(
     useScopedDetails(
       transport,
@@ -147,8 +148,8 @@ export function App({
       lastProject.current,
       // Sessions, Worktrees, Events and Messages list every loaded project's details.
       tabs.active === "sessions" || tabs.active === "worktrees" || everyProjectHistory(tabs.active),
-      // The Ask drawer shows Relay on any page, so Relay's details stream while it is open.
-      askState.open ? askRelayChat(appState?.snapshot.chats ?? []) : undefined,
+      // The Relay view shows Relay beside any page, so Relay's details stream once it has shown.
+      watchedRelay(relay, appState?.snapshot.chats ?? []),
     ),
     shownChatKey,
     lastProject,
@@ -486,6 +487,14 @@ export function App({
       selectPage("projects");
     },
   });
+  const relayView = useRelayView(relay, {
+    api,
+    state,
+    page: askState.page,
+    sidebar,
+    openRelay: () => openRelay(),
+    notify,
+  });
   const sessionCommands = (target: DesktopRun) =>
     createSessionCommands(target, {
       busy,
@@ -559,7 +568,7 @@ export function App({
           closeMenus();
           setShortcutsOpen(true);
         },
-        toggleAsk: () => ask.toggle(),
+        showRelay: relayView.show,
         notify: (text) => notify(text, "info"),
       }),
     ],
@@ -724,7 +733,6 @@ export function App({
         hidden={splash}
         inert={splash}
         data-chat={!splash && tabs.active === "chat" && !tabs.empty}
-        data-ask-open={(!splash && askState.open) || undefined}
         data-sidebar-open={sidebar.shown || undefined}
       >
         {!splash && (
@@ -744,7 +752,7 @@ export function App({
               onViewAll: () => selectPage("inbox"),
             }}
             commands={() => openPalette(null)}
-            ask={{ open: askState.open, onToggle: () => ask.toggle() }}
+            ask={{ onShow: relayView.show }}
             sidebar={{ hidden: sidebar.hidden, onToggle: sidebar.toggle }}
             sidecar={{
               open: sidecarOpen,
@@ -828,16 +836,6 @@ export function App({
           onSidecarOpenChange={handleSidecarOpenChange}
           onSidecarAvailableChange={setSidecarAvailable}
         />
-        {!splash && askState.open && (
-          <AskDrawer
-            api={api}
-            state={state}
-            ask={askState}
-            onClose={() => ask.setOpen(false)}
-            onOpenInChats={openInChats(() => ask.setOpen(false), openRelay, notify)}
-            onCopied={() => notify("Copied.")}
-          />
-        )}
       </div>
       {splash && backendControls}
       {!splash &&
@@ -882,7 +880,9 @@ export function App({
                 <ShowChatContext.Provider value={showChat}>
                   <ProjectSelectorContext.Provider value={selectProject}>
                     <SidebarHistoryContext.Provider value={splash ? null : sidebar.store}>
-                      {content}
+                      <RelayViewContext.Provider value={relayView.props}>
+                        {content}
+                      </RelayViewContext.Provider>
                     </SidebarHistoryContext.Provider>
                   </ProjectSelectorContext.Provider>
                 </ShowChatContext.Provider>

@@ -376,7 +376,7 @@ describe("relay worker results case", () => {
   });
 });
 
-describe("ask drawer page case", () => {
+describe("Relay view page case", () => {
   const item = byId("context.page/this-project");
   const read = (project) => call("code60_github_pull_requests", { project });
 

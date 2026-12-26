@@ -5,7 +5,6 @@ import type { ApplicationClient, HeaderMetrics } from "../bridge/index.js";
 import code60Logo from "./agent-logos/code60.svg";
 import { AlertBellButton, AlertPopover, type HeaderAlertsProps } from "./alert-bell.js";
 import type { Theme } from "./appearance.js";
-import { ASK_DRAWER_ID } from "./ask-drawer-model.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { Icon } from "./icons.js";
@@ -269,6 +268,13 @@ export function ServiceStatus({
   );
 }
 
+/** The Relay icon's click: Relay's chat in the Primary Sidebar, or the Chats page without one. */
+export const showRelay =
+  (ask: { onShow(): void } | undefined, onSelect: (id: "chat") => void) => (): void => {
+    if (ask) ask.onShow();
+    else onSelect("chat");
+  };
+
 export function PageTabBar({
   worktreeCount,
   projectCount,
@@ -298,8 +304,8 @@ export function PageTabBar({
   worktreeCount?: number | null | undefined;
   alerts?: HeaderAlertsProps | undefined;
   commands?(): void;
-  /** The Ask drawer: whether it is open, and the header button that opens and closes it. */
-  ask?: { open: boolean; onToggle(): void } | undefined;
+  /** Ask: the Relay icon shows Relay's chat in the Primary Sidebar (`onShow`), as Mod+K does. */
+  ask?: { onShow(): void } | undefined;
   workspace?(close: () => void): import("react").ReactNode;
   theme: Theme;
   onThemeChange(theme: Theme): void;
@@ -456,12 +462,8 @@ export function PageTabBar({
             kind="ghost"
             className="activity-bar-button activity-bar-relay"
             data-activity-item="relay"
-            onClick={() => {
-              if (ask) ask.onToggle();
-              else onSelect("chat");
-            }}
-            aria-expanded={ask ? ask.open : undefined}
-            aria-controls={ask?.open ? ASK_DRAWER_ID : undefined}
+            aria-current={activeView === "relay" ? "page" : undefined}
+            onClick={showRelay(ask, onSelect)}
             aria-keyshortcuts={ask ? shortcutAria(keymap, "ask.toggle") : undefined}
             title={ask ? shortcutTitle(keymap, "Relay", "ask.toggle") : "Relay"}
             aria-label={ask ? "Ask" : "Relay"}

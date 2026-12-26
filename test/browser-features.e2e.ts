@@ -90,12 +90,14 @@ test("browser: Relay manages its timers in a dialog and keeps the draft", async 
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(timers).toBeFocused();
+    // Relay's view in the Primary Sidebar shows the same timers in its header.
     await page.getByRole("button", { name: "Ask", exact: true }).click();
-    const drawer = page.getByRole("complementary", { name: "Ask", exact: true });
-    await drawer.getByRole("button", { name: "Timers (2)" }).click();
+    const relayView = page.locator("#navigation-sidebar #relay-view");
+    await relayView.getByRole("button", { name: "Timers (2)" }).click();
     await expect(rows).toHaveCount(2);
     await dialog.getByRole("button", { name: "Close Timers" }).click();
-    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    await page.locator("#activity-chats").click();
+    await expect(relayView).toHaveCount(0);
     await timers.click();
     await page.setViewportSize({ width: 390, height: 700 });
     await expect(rows.last().getByRole("button")).toBeInViewport();
@@ -2311,8 +2313,8 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
     await page.keyboard.press("Escape");
     await expect(palette).toBeHidden();
 
-    // Mod+K opens Ask: Relay in a side sheet beside the page, which keeps its own scroll. Escape
-    // closes it and returns focus. Opening it sends nothing to Relay.
+    // Mod+K shows Ask: Relay's view in the Primary Sidebar beside the page, where only its
+    // transcript scrolls. It moves focus there, opens no tab and sends nothing to Relay.
     const chatActions: string[] = [];
     const recordChatAction = (request: import("@playwright/test").Request) => {
       const body = request.postData() ?? "";
@@ -2321,41 +2323,40 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
     };
     page.on("request", recordChatAction);
     const askButton = page.getByRole("button", { name: "Ask", exact: true });
-    await expect(askButton).toHaveAttribute("aria-expanded", "false");
+    await expect(askButton).not.toHaveAttribute("aria-current", "page");
     await commandsButton.focus();
     await page.keyboard.press("ControlOrMeta+KeyK");
-    const ask = page.getByRole("complementary", { name: "Ask", exact: true });
+    const ask = page.locator("#navigation-sidebar #relay-view");
     await expect(ask).toBeVisible();
-    await expect(askButton).toHaveAttribute("aria-expanded", "true");
-    await expect(ask.locator(".ask-drawer-heading")).toHaveText("Relay");
+    await expect(askButton).toHaveAttribute("aria-current", "page");
+    await expect(ask.locator(".relay-view-heading")).toHaveText("Relay");
     await expect(ask.getByRole("heading", { name: "Relay", exact: true })).toHaveCount(1);
+    await expect(page.getByRole("complementary", { name: "Ask", exact: true })).toHaveCount(0);
     await expect
       .poll(() =>
         page.evaluate(() =>
-          document.getElementById("ask-drawer")?.contains(document.activeElement),
+          document.getElementById("relay-view")?.contains(document.activeElement),
         ),
       )
       .toBe(true);
     const sheet = await page.evaluate(() => {
-      const drawer = document.getElementById("ask-drawer");
+      const view = document.getElementById("relay-view");
       const grid = document.querySelector<HTMLElement>(".product-page-grid");
-      const transcript = drawer?.querySelector<HTMLElement>(".chat-transcript");
+      const transcript = view?.querySelector<HTMLElement>(".chat-transcript");
       return {
-        drawerOverflow: drawer ? getComputedStyle(drawer).overflowY : null,
+        viewOverflow: view ? getComputedStyle(view).overflowY : null,
         transcriptOverflow: transcript ? getComputedStyle(transcript).overflowY : null,
-        drawerLeft: drawer?.getBoundingClientRect().left ?? 0,
-        drawerRight: drawer?.getBoundingClientRect().right ?? 0,
-        gridRight: grid?.getBoundingClientRect().right ?? Number.POSITIVE_INFINITY,
+        viewRight: view?.getBoundingClientRect().right ?? Number.POSITIVE_INFINITY,
+        gridLeft: grid?.getBoundingClientRect().left ?? 0,
       };
     });
-    expect(sheet.drawerOverflow).toBe("hidden");
+    expect(sheet.viewOverflow).toBe("hidden");
     expect(sheet.transcriptOverflow).toBe("auto");
-    expect(sheet.gridRight).toBeLessThanOrEqual(sheet.drawerLeft + 1);
-    expect(sheet.drawerRight).toBeGreaterThanOrEqual((page.viewportSize()?.width ?? 0) - 1);
-    await page.keyboard.press("Escape");
+    expect(sheet.viewRight).toBeLessThanOrEqual(sheet.gridLeft + 1);
+    // Another view replaces it; Escape is left to the page.
+    await page.locator("#activity-chats").click();
     await expect(ask).toBeHidden();
-    await expect(askButton).toHaveAttribute("aria-expanded", "false");
-    await expect(commandsButton).toBeFocused();
+    await expect(askButton).not.toHaveAttribute("aria-current", "page");
     page.off("request", recordChatAction);
     expect(chatActions).toEqual([]);
 
@@ -3069,7 +3070,7 @@ test("browser: a screenshot pasted in Ask and still decoding never joins a messa
     const png = await samplePng();
     await holdImageDecoding(page);
     await page.getByRole("button", { name: "Ask", exact: true }).click();
-    const ask = page.getByRole("complementary", { name: "Ask", exact: true });
+    const ask = page.locator("#navigation-sidebar #relay-view");
     const askComposer = ask.getByRole("textbox", { name: "Message", exact: true });
     await askComposer.fill("Caption for the screenshot");
     expect(
@@ -3085,7 +3086,7 @@ test("browser: a screenshot pasted in Ask and still decoding never joins a messa
         );
       }, png.toString("base64")),
     ).toBe(false);
-    await ask.getByRole("button", { name: "Close", exact: true }).click();
+    await page.locator("#activity-chats").click();
     await expect(ask).toBeHidden();
     const chat = page.locator(".orchestration-chat-page:visible");
     const composer = chat.getByRole("textbox", { name: "Message", exact: true });

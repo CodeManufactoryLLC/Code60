@@ -30,7 +30,7 @@ function context(overrides: Partial<ShortcutCommandContext> = {}): ShortcutComma
     focusComposer: vi.fn(),
     stopTurn: vi.fn(() => false),
     showShortcuts: vi.fn(),
-    toggleAsk: vi.fn(),
+    showRelay: vi.fn(),
     notify: vi.fn(),
     ...overrides,
   };
@@ -70,7 +70,9 @@ describe("shortcut commands", () => {
     for (const command of shortcutCommands(moving)) command.run();
     expect(moving.notify).not.toHaveBeenCalled();
     expect(moving.showShortcuts).toHaveBeenCalled();
-    expect(moving.toggleAsk).toHaveBeenCalled();
+    expect(moving.showRelay).toHaveBeenCalled();
+    // Mod+K keeps its saved id, and now shows Relay in the Primary Sidebar.
+    expect(commands.find((command) => command.id === "ask.toggle")?.label).toBe("Show Relay");
   });
 
   it("labels commands from the keymap and drops stale labels", () => {

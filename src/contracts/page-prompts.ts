@@ -1,5 +1,5 @@
 /**
- * What the person was looking at when they sent a message from the Ask drawer (context.page),
+ * What the person was looking at when they sent a message from the Relay view (context.page),
  * added after their message. The folder comes from Code60's own state, never from text a person or
  * an agent wrote.
  *

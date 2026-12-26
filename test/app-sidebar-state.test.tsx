@@ -218,6 +218,18 @@ describe("the app's left sidebar", () => {
     expect(shown.projects.shown).toBe("p-1");
   });
 
+  it("shows the Relay view without opening a tab, revealing a hidden sidebar, with or without a database", () => {
+    const onSelect = vi.fn();
+    render(inputs({ onSelect })).toggle();
+    expect(render(inputs({ onSelect })).hidden).toBe(true);
+    render(inputs({ onSelect })).selectView("relay");
+    const relay = render(inputs({ onSelect }));
+    expect(relay.view).toBe("relay");
+    expect(relay.hidden).toBe(false);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(render(inputs({ onSelect, database: null })).view).toBe("relay");
+  });
+
   it("follows newly opened campaign or normal chat targets without overriding manual activity-bar switches on an unchanged target", () => {
     const sidebar = render(inputs());
     sidebar.store.publish({

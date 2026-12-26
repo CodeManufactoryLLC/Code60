@@ -230,3 +230,88 @@ test("browser: the Projects view opens each project's page as a tab beside the c
     await fixture.close();
   }
 });
+
+test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no Ask drawer anywhere, and Open in Chats opens it as a main tab", async ({
+  browser,
+}, info) => {
+  const fixture = await browserApp(browser, ["--session-info"]);
+  try {
+    await repository(fixture.directory, "alpha");
+    const { page } = await fixture.open();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "alpha");
+    await newProjectSession(page, "alpha");
+    await expect(page.locator("#panel-chat")).toBeVisible();
+    const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
+    const tabs = strip.getByRole("tab");
+    const selected = strip.locator('[role="tab"][aria-selected="true"]');
+    await expect(selected).toHaveCount(1);
+    const count = await tabs.count();
+    const chatName = await selected.textContent();
+    const drawers = page.locator("#ask-drawer, .ask-drawer");
+    const history = page.locator('#navigation-sidebar [aria-label="Chat history"]');
+
+    // The Relay icon changes only the Primary Sidebar: Relay's chat shows there, no tab opens,
+    // and the project chat stays on show beside it.
+    const relayButton = page.locator('#activity-bar [data-activity-item="relay"]');
+    await relayButton.click();
+    const relay = page.locator("#navigation-sidebar #relay-view");
+    await expect(relay).toBeVisible();
+    await expect(relayButton).toHaveAttribute("aria-current", "page");
+    await expect(history).toBeHidden();
+    await expect(relay.getByRole("heading", { name: "Relay", exact: true })).toBeVisible();
+    await expect(drawers).toHaveCount(0);
+    await expect(page.getByRole("complementary", { name: "Ask", exact: true })).toHaveCount(0);
+    await expect(tabs).toHaveCount(count);
+    await expect(selected).toHaveText(chatName ?? "");
+    await expect(page.locator("#panel-chat")).toBeVisible();
+    const composer = relay.getByRole("textbox", { name: "Message", exact: true });
+    await expect(composer).toBeFocused();
+
+    // Relay's conversation and draft survive another view and back.
+    await composer.fill("First message to Relay");
+    await composer.press("Enter");
+    await expect(relay.locator(".event.prompt")).toHaveCount(1);
+    await composer.fill("A draft kept for later");
+    await page.screenshot({ path: info.outputPath("relay-view.png") });
+    await page.locator("#activity-chats").click();
+    await expect(history).toBeVisible();
+    await expect(relay).toBeHidden();
+    await expect(drawers).toHaveCount(0);
+    await relayButton.click();
+    await expect(relay).toBeVisible();
+    await expect(composer).toHaveValue("A draft kept for later");
+    await expect(relay.locator(".event.prompt")).toHaveCount(1);
+
+    // Mod+K, Ask's shortcut, and Commands both show the same view and open no tab.
+    await page.locator("#activity-chats").click();
+    await expect(relay).toBeHidden();
+    await page.locator("#activity-chats").focus();
+    await page.keyboard.press("ControlOrMeta+KeyK");
+    await expect(relay).toBeVisible();
+    await expect(composer).toBeFocused();
+    await page.locator("#activity-chats").click();
+    await page.getByRole("button", { name: "Commands", exact: true }).click();
+    const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
+    await palette.getByRole("combobox").fill("Show Relay");
+    await palette.getByRole("option", { name: /^Show Relay\b/ }).click();
+    await expect(relay).toBeVisible();
+    await expect(tabs).toHaveCount(count);
+    await expect(drawers).toHaveCount(0);
+
+    // Open in Chats opens Relay as a main tab, and the sidebar goes back to Chat History.
+    await relay.getByRole("button", { name: "Open in Chats", exact: true }).click();
+    await expect(selected).toHaveText(/Relay/);
+    await expect(
+      page.locator("#panel-chat").getByRole("heading", { level: 1, name: "Relay", exact: true }),
+    ).toBeVisible();
+    await expect(history).toBeVisible();
+    await expect(relay).toBeHidden();
+    await expect(drawers).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("relay-main-tab.png") });
+  } finally {
+    await fixture.close();
+  }
+});

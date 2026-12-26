@@ -32,6 +32,7 @@ import {
   shownSidebarView,
 } from "./primary-sidebar-views.js";
 import { ProjectsView, type SidebarProjects } from "./projects-view.js";
+import { SidebarRelay } from "./relay-view.js";
 import type { ServiceDot } from "./service-status.js";
 import type { ShownChat } from "./shown-view.js";
 import { type PageId, type PageTabs, type SettingsSectionId, shownPage } from "./tabs.js";
@@ -279,6 +280,7 @@ const SidebarViews = memo(function SidebarViews({
         <SidebarHistory store={history.store} shared={history.shared} section={section} />
       ),
       projects: () => <ProjectsView projects={projects} />,
+      relay: () => <SidebarRelay />,
     }),
     [history, projects],
   );
@@ -478,8 +480,8 @@ export function useAppSidebar(inputs: SidebarInputs) {
       selectView: (next: PrimarySidebarViewId) => {
         setView(next);
         if (latestHidden.current) setHidden(false);
-        // Projects is only a list of places to go: it changes the sidebar and opens no tab.
-        if (next !== "projects") latest.current.onSelect("chat");
+        // Projects and Relay change only the sidebar: neither opens a tab.
+        if (next !== "projects" && next !== "relay") latest.current.onSelect("chat");
       },
       openProject: (id: string) => latest.current.onProjectSelect(id),
     }),

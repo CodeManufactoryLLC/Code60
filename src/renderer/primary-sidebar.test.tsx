@@ -69,6 +69,7 @@ describe("the Primary Sidebar's views", () => {
     const context: PrimarySidebarViewContext = {
       history: (section) => <span>{section}</span>,
       projects: () => <span>projects</span>,
+      relay: () => <span>relay</span>,
     };
     const shown = (id: keyof typeof primarySidebarViews) =>
       renderToStaticMarkup(<div>{primarySidebarViews[id].render(context)}</div>);
@@ -84,12 +85,27 @@ describe("the Primary Sidebar's views", () => {
     const context: PrimarySidebarViewContext = {
       history: (section) => <span>{section}</span>,
       projects: () => <span>project list</span>,
+      relay: () => <span>relay</span>,
     };
     expect(renderToStaticMarkup(<div>{primarySidebarViews.projects.render(context)}</div>)).toBe(
       "<div><span>project list</span></div>",
     );
     expect(shownSidebarView("projects", "/db")).toBe("projects");
     expect(shownSidebarView("projects", null)).toBe("chats");
+  });
+
+  it("has Relay, Relay's chat, which shows without a database and is never the fallback", () => {
+    expect(Object.keys(primarySidebarViews)).toContain("relay");
+    expect(Object.keys(primarySidebarViews)[0]).toBe("chats");
+    const context: PrimarySidebarViewContext = {
+      history: (section) => <span>{section}</span>,
+      projects: () => <span>project list</span>,
+      relay: () => <span>relay chat</span>,
+    };
+    expect(renderToStaticMarkup(<div>{primarySidebarViews.relay.render(context)}</div>)).toBe(
+      "<div><span>relay chat</span></div>",
+    );
+    expect(shownSidebarView("relay", null)).toBe("relay");
   });
 });
 

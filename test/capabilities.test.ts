@@ -120,7 +120,7 @@ describe("browser capability catalog", () => {
       ),
     });
     expect(navigation?.limitations).toContain(
-      "Ask (Mod+K, Relay on any page), Chats, Campaigns, Projects, Search, Workspace and Settings are in the activity bar",
+      "Ask (Mod+K, Relay in the left sidebar), Chats, Campaigns, Projects, Search, Workspace and Settings are in the activity bar",
     );
     expect(navigation?.limitations).toContain("the old System link opens Settings");
     expect(navigation?.limitations).toContain("Below 42rem it lies over the page");

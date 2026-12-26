@@ -159,7 +159,7 @@ it("does not request conversation, worker or project payloads for navigation hom
     "target",
   ]);
 });
-it("watches the Ask drawer's Relay chat on every page, once", () => {
+it("watches the Relay view's chat on every page, once", () => {
   const state = apply(undefined, {
     ...snapshot,
     summaryOnly: true,
@@ -168,14 +168,14 @@ it("watches the Ask drawer's Relay chat on every page, once", () => {
     chats: [chat, relay],
   });
   const relayScope = { kind: "conversation", conversationId: "relay", generation: 3 };
-  // A navigation home watches nothing of its own, but the drawer's chat still streams.
+  // A navigation home watches nothing of its own, but the Relay view's chat still streams.
   expect(requestedDetails(state, undefined, false, undefined, undefined, false, relay)).toEqual([
     relayScope,
   ]);
   const shown = requestedDetails(state, undefined, true, undefined, undefined, false, relay);
   expect(shown).toContainEqual(relayScope);
   expect(shown.map((scope) => scope.kind)).toEqual(["project", "conversation", "conversation"]);
-  // Shown in Chats and in the drawer, Relay's chat is watched once.
+  // Shown in Chats and in the Relay view, Relay's chat is watched once.
   const both = requestedDetails(state, undefined, true, "relay:", undefined, false, relay);
   expect(
     both.filter((scope) => detailScopeKey(scope) === detailScopeKey(relayScope as never)),

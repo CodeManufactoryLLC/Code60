@@ -35,7 +35,7 @@ export function orchestratorTurn(contracts, text, automatic = false) {
 }
 
 /**
- * One turn as Relay receives it from the Ask drawer: the Operating Contract, Relay's addendum,
+ * One turn as Relay receives it from the Relay view: the Operating Contract, Relay's addendum,
  * then the request or an automatic update. The desktop block and the project knowledge hint are
  * left out.
  */

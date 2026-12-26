@@ -59,8 +59,9 @@ const general: CommandDefinition[] = [
     keys: ["Mod+Shift+P"],
   },
   {
+    // The id stays as saved keymaps name it; it now shows Relay in the Primary Sidebar.
     command: "ask.toggle",
-    title: "Toggle Ask",
+    title: "Show Relay",
     group: "General",
     scope: "global",
     keys: ["Mod+K"],

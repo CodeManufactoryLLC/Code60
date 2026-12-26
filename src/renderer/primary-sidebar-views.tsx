@@ -8,6 +8,8 @@ export interface PrimarySidebarViewContext {
   history(section: HistorySection): ReactNode;
   /** The project list (`ProjectsView`). */
   projects(): ReactNode;
+  /** Relay's chat (`SidebarRelay`). */
+  relay(): ReactNode;
 }
 
 /**
@@ -19,6 +21,8 @@ const views = {
   chats: { render: (context) => context.history("chats") },
   campaigns: { needsDatabase: true, render: (context) => context.history("campaigns") },
   projects: { needsDatabase: true, render: (context) => context.projects() },
+  // Relay's icon is the Activity Bar's first, but Chat History stays the view to fall back to.
+  relay: { render: (context) => context.relay() },
 } satisfies Record<string, PrimarySidebarView<PrimarySidebarViewContext>>;
 
 export type PrimarySidebarViewId = keyof typeof views;

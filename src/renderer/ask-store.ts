@@ -10,17 +10,16 @@ export interface AskPage {
 }
 
 export interface AskState {
-  open: boolean;
   /** The page the person is looking at, while that page offers one. */
   page: AskPage | undefined;
 }
 
 /**
- * The Ask drawer's state, shared by the header, the shortcut, the drawer and the pages. A page
- * offers what the person is looking at, and the latest offer supplies Relay's context.
+ * What the pages offer Relay's view in the Primary Sidebar: a page offers what the person is
+ * looking at, and the latest offer supplies Relay's context.
  */
 export class AskStore {
-  private state: AskState = { open: false, page: undefined };
+  private state: AskState = { page: undefined };
   private readonly offers: { id: number; page: AskPage }[] = [];
   private nextOffer = 0;
   private readonly listeners = new Set<() => void>();
@@ -33,14 +32,6 @@ export class AskStore {
   };
 
   readonly snapshot = () => this.state;
-
-  setOpen(open: boolean): void {
-    if (open !== this.state.open) this.update({ open });
-  }
-
-  toggle(): void {
-    this.setOpen(!this.state.open);
-  }
 
   /** Offers a page until the returned function withdraws it. The latest offer shows. */
   offer(page: AskPage): () => void {
@@ -67,8 +58,8 @@ export function askPageKey(page: AskPage): string {
 }
 
 /**
- * Offers `page` to the Ask drawer while `active`, again only when what it shows changes. The offer
- * is a layout effect, so the drawer's page bar changes in the frame the page first paints (#1087).
+ * Offers `page` to Relay's view while `active`, again only when what it shows changes. The offer
+ * is a layout effect, so the view's page bar changes in the frame the page first paints (#1087).
  */
 export function useAskPage(page: AskPage | undefined, active: boolean): void {
   const store = useAskStore();
@@ -88,10 +79,10 @@ export const AskStoreContext = createContext<AskStore | undefined>(undefined);
 /** The app's Ask store; undefined outside the app shell. */
 const useAskStore = () => useContext(AskStoreContext);
 
-const closed: AskState = { open: false, page: undefined };
+const closed: AskState = { page: undefined };
 const noStore = () => () => {};
 
-/** The Ask drawer's state, read again whenever it changes. */
+/** What the pages offer Relay, read again whenever it changes. */
 export function useAskState(store: AskStore | undefined): AskState {
   return useSyncExternalStore(
     store?.subscribe ?? noStore,
