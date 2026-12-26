@@ -7,6 +7,8 @@ import {
 } from "./supervisor.js";
 
 const ORIGIN = "http://127.0.0.1:6060";
+/** The supervisor's default interval between liveness probes of a joined backend. */
+const WATCH_MS = 5_000;
 
 /** An in-memory backend world: processes that start, answer after a delay, exit and stop. */
 function world(
@@ -22,6 +24,8 @@ function world(
   let nextPid = 100;
   let answering: number | null = options.alreadyRunning ?? null;
   const log: string[] = [];
+  /** Liveness-watch waits are held until the test releases them, so no loop spins on its own. */
+  const held: Array<() => void> = [];
   const children: Array<BackendProcess & { end(): void; startedAt: number }> = [];
   const ports: SupervisorPorts = {
     async spawn() {
@@ -67,11 +71,33 @@ function world(
       log.push("shutdown");
     },
     async wait(milliseconds) {
+      if (milliseconds === WATCH_MS)
+        return new Promise<void>((resolve) =>
+          held.push(() => {
+            now += milliseconds;
+            resolve();
+          }),
+        );
       now += milliseconds;
     },
     now: () => now,
   };
-  return { ports, log, children, advance: (ms: number) => (now += ms) };
+  return {
+    ports,
+    log,
+    children,
+    advance: (ms: number) => (now += ms),
+    /** Makes the already-running backend stop (or start) answering. */
+    answer: (pid: number | null) => {
+      answering = pid;
+    },
+    /** Releases one liveness-watch interval and lets the probe that follows it run. */
+    async tick() {
+      for (const release of held.splice(0)) release();
+      await settle();
+    },
+    held: () => held.length,
+  };
 }
 
 const settle = async () => {
@@ -112,6 +138,63 @@ describe("BackendSupervisor", () => {
     expect(await supervisor.start()).toBe(ORIGIN);
     expect(supervisor.state).toEqual({ kind: "ready", origin: ORIGIN, owned: false });
     await supervisor.stop();
+    expect(w.log).toEqual([]);
+    expect(supervisor.state).toEqual({ kind: "stopped" });
+  });
+
+  it("notices when a backend it joined goes away, and starts its own", async () => {
+    const w = world({ alreadyRunning: 7 });
+    const states: BackendState[] = [];
+    const supervisor = new BackendSupervisor(w.ports, { onChange: (state) => states.push(state) });
+    await supervisor.start();
+    expect(supervisor.state).toEqual({ kind: "ready", origin: ORIGIN, owned: false });
+    w.answer(null);
+    for (let probe = 0; probe < 3; probe++) await w.tick();
+    // Same path as an owned backend ending: leave "ready", then start (here, spawn) again.
+    expect(states).toContainEqual({ kind: "starting" });
+    expect(w.log).toEqual(["spawn:100"]);
+    expect(supervisor.state).toEqual({ kind: "ready", origin: ORIGIN, owned: true });
+  });
+
+  it("fails with Try again when a joined backend goes away and no restarts are left", async () => {
+    const w = world({ alreadyRunning: 7 });
+    const supervisor = new BackendSupervisor(w.ports, { restarts: 0 });
+    await supervisor.start();
+    w.answer(null);
+    for (let probe = 0; probe < 3; probe++) await w.tick();
+    expect(supervisor.state).toEqual({
+      kind: "failed",
+      reason: "The Code60 backend stopped unexpectedly.",
+    });
+    expect(await supervisor.retry()).toBe(ORIGIN);
+    expect(w.log).toEqual(["spawn:100"]);
+  });
+
+  it("keeps a joined backend ready through a short blip", async () => {
+    const w = world({ alreadyRunning: 7 });
+    const states: BackendState[] = [];
+    const supervisor = new BackendSupervisor(w.ports, { onChange: (state) => states.push(state) });
+    await supervisor.start();
+    w.answer(null);
+    await w.tick();
+    await w.tick();
+    w.answer(7);
+    await w.tick();
+    w.answer(null);
+    await w.tick();
+    await w.tick();
+    expect(states).toEqual([{ kind: "starting" }, { kind: "ready", origin: ORIGIN, owned: false }]);
+    expect(w.log).toEqual([]);
+  });
+
+  it("stops watching a joined backend when the shell stops", async () => {
+    const w = world({ alreadyRunning: 7 });
+    const supervisor = new BackendSupervisor(w.ports);
+    await supervisor.start();
+    await supervisor.stop();
+    w.answer(null);
+    for (let probe = 0; probe < 5; probe++) await w.tick();
+    expect(w.held()).toBe(0);
     expect(w.log).toEqual([]);
     expect(supervisor.state).toEqual({ kind: "stopped" });
   });
