@@ -26,7 +26,7 @@ The Campaigns sidebar (opened from the flag icon in the activity bar, separate f
 
 ## 1. Accordion and Home
 
-- The header row has the blue of the campaign's Home banner: a loader, the Flag icon, the name, and a chevron at the right edge. Its loader spins while anything in the campaign is at work. Choosing the name shows Home; the chevron folds the campaign.
+- The header row has the blue of the campaign's Home banner: a loader, the Flag icon, the name, and a chevron at the right edge. Its loader spins while anything in the campaign is at work. A small yellow marker before the chevron says Needs you, or Limit once the day's agent time is used up; a narrow sidebar shows it as a dot. Choosing the name shows Home; the chevron folds the campaign.
 - Under it, in this order: **Campaign Manager** (the Work Owner's chat), then the fixed labels **Assistants**, **Pull Requests** and **Tasks**. The labels open and close nothing. Assistants has a + that adds an assistant; Tasks has a + that opens a new task.
 - The Orchestrator is the first assistant. A row whose agent started subagents has a chevron that lists them under it, each with its origami icon; one that needs the person, or is shown, is listed while the row is closed too.
 - Every row has a loader column, an icon column and a label column, at one left edge, with counts and chevrons at one right edge. A row's loader spins while its agent, pull request or task is at work. The Campaign Manager's row and an assistant's row show a blue `!` after the name while their chat has an unread reply, until it is read. Subagent rows are never marked: Code60 keeps no unread count for worker chats, as in Chat History.
