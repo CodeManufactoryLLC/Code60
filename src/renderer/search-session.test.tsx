@@ -471,7 +471,7 @@ describe("SearchResultsView", () => {
     expect(helpMarkup).toContain("Help › Activity bar → Search");
     expect(helpMarkup).toContain("Writing an overview");
     // The overview being written holds a clamped overview's box, so the results stay put.
-    expect(helpMarkup).toMatch(/class="search-overview-pending"><div[^>]*cds--inline-loading/);
+    expect(helpMarkup).toMatch(/class="search-overview-pending"><div class="piston-loading"/);
     expect(helpMarkup).toContain("Loading…");
     expect(
       render({ submitted, overview: { status: "error", error: noProviderOverview } }),

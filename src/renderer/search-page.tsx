@@ -1,4 +1,4 @@
-import { InlineLoading, Link, Search } from "@carbon/react";
+import { Link, Search } from "@carbon/react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type ProjectSearchOpened,
@@ -15,6 +15,7 @@ import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import type { SettingsSectionId } from "./navigation.js";
 import { useOpenPage } from "./open-page.js";
+import { PistonLoading } from "./piston-loader.js";
 import {
   citationSelection,
   highlights,
@@ -356,7 +357,7 @@ export function SearchResultsView({
         ) : overview?.status === "generating" ? (
           // Holds the height of a clamped overview, so the results do not move when it arrives.
           <div className="search-overview-pending">
-            <InlineLoading description="Writing an overview from these results…" />
+            <PistonLoading label="Writing an overview from these results…" />
           </div>
         ) : (
           <p className="search-overview-idle">
@@ -597,7 +598,7 @@ export function SearchView({
               action={{ label: "Retry search", onClick: () => void session.submit(query) }}
             />
           )}
-          {searching && <InlineLoading description="Searching…" />}
+          {searching && <PistonLoading label="Searching…" />}
           {view.sourceError && <ErrorNotice message={view.sourceError} />}
           {!!page?.warnings.length && (
             <details className="search-warnings">
