@@ -590,8 +590,10 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await dock.click();
     await expect(history).toBeVisible();
     // Choosing a destination leaves the sidebar open.
-    await page.locator("#tab-projects").click();
-    await expect(page.locator("#panel-projects")).toBeVisible();
+    // The Inbox is a page of its own, opened from View all in the Alerts.
+    await page.getByRole("button", { name: /^Alerts/ }).click();
+    await page.getByRole("button", { name: "View all", exact: true }).click();
+    await expect(page.locator("#panel-inbox")).toBeVisible();
     await expect(history).toBeVisible();
     await openSettings(page);
     await page.screenshot({
@@ -1083,11 +1085,12 @@ test("browser: reads a search result in place under the query and recovers from 
     await expect(page.getByRole("heading", { name: "No projects in this database" })).toBeVisible();
     await page
       .getByRole("main", { name: "Search" })
-      .getByRole("button", { name: "Add Project", exact: true })
+      .getByRole("button", { name: "Select Project", exact: true })
       .click();
-    // It opens the folder tree directly.
-    await expect(page.getByRole("dialog", { name: "Choose folder", exact: true })).toBeVisible();
+    const selector = page.getByRole("dialog", { name: "Projects", exact: true });
+    await expect(selector.getByText("No projects yet", { exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
+    await expect(selector).toHaveCount(0);
     await openProject(page, fixture.directory, project);
     await openSearch(page);
     const panel = page.locator("#panel-search");
@@ -1649,9 +1652,11 @@ test("browser: Commands open, forget and forget all projects", async ({ browser 
     const recentCount = async () =>
       recentProjects(await page.evaluate(() => window.code60.snapshot())).length;
 
-    // Add project goes straight to the folder tree.
-    await search("Add project");
-    await palette.getByRole("option", { name: /^Add project/ }).click();
+    // Open project opens the Project Selector, whose New Project opens the folder tree.
+    await search("Open project");
+    await palette.getByRole("option", { name: /^Open project(?!:)/ }).click();
+    const selector = page.getByRole("dialog", { name: "Projects", exact: true });
+    await selector.getByRole("button", { name: "New Project", exact: true }).click();
     const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
     await expect(chooser.getByRole("tree")).toBeVisible();
     await pickerLabel(chooser, name).click();
@@ -1676,7 +1681,7 @@ test("browser: Commands open, forget and forget all projects", async ({ browser 
     // Forget asks first, as the New chat dialog does, and Cancel keeps the project.
     await search("Forget project");
     await palette.getByRole("option", { name: /^Forget project: second-project/ }).click();
-    const forget = page.getByRole("dialog", { name: "Forget project?", exact: true });
+    const forget = page.getByRole("dialog", { name: "Forget second-project?", exact: true });
     await forget.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(forget).toHaveCount(0);
     expect(await recentCount()).toBe(2);
@@ -1865,12 +1870,19 @@ test("browser: Carbon project commands retain arguments after a rejected send an
                 beside && beside.width > 0
                   ? beside.right
                   : Math.max(column.left, activityBar?.right ?? 0);
-              // The tab strip is the work area's first row and the chat's header with its view
-              // switcher the second; the chat starts right under them.
-              const strip = document.querySelector(".chat-tab-strip")?.getBoundingClientRect();
+              // The tab strip is the work area's first row and the chat's header the second;
+              // the chat starts right under them, and ends at the Chat Sidecar when side-by-side.
+              const strip = document
+                .querySelector(".chat-conversations .chat-tab-strip")
+                ?.getBoundingClientRect();
               const views = document.querySelector(".chat-view-header")?.getBoundingClientRect();
               const top = header.bottom + (strip?.height ?? 0) + (views?.height ?? 0);
-              const right = window.innerWidth - gutter;
+              const sidecar = document.getElementById("chat-sidecar");
+              const rightEdge =
+                sidecar && !sidecar.hidden && getComputedStyle(sidecar).position !== "absolute"
+                  ? sidecar.getBoundingClientRect().left
+                  : window.innerWidth;
+              const right = rightEdge - gutter;
               return [
                 box.left - left,
                 box.top - top,
@@ -2381,7 +2393,7 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     const sidebar = page.locator("#navigation-sidebar");
     await openNavigation(page);
     // There is no navigation column: the chat history is the left sidebar, with the backend and
-    // service marks and the version at its foot. Projects opens from its icon in the header.
+    // service marks and the version at its foot. Projects shows its list from its Activity Bar icon.
     await expect(sidebar.locator("[role=tab]")).toHaveCount(0);
     await expect(sidebar.locator("[id^=nav-group-]")).toHaveCount(0);
     await expect(page.locator("#tab-chat, #tab-system")).toHaveCount(0);
@@ -2410,10 +2422,10 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     await expect(sidebar.locator("#tab-workflows")).toHaveCount(0);
     await expect(sidebar.locator("#tab-factory")).toHaveCount(0);
 
-    // The chat history footer offers only Add Project, with no "Projects" word beside it.
+    // The chat history footer offers only Select Project, with no "Projects" word beside it.
     const projectsBar = page.getByRole("region", { name: "Projects", exact: true });
     await expect(
-      projectsBar.getByRole("button", { name: "Add Project", exact: true }),
+      projectsBar.getByRole("button", { name: "Select Project", exact: true }),
     ).toBeVisible();
     await expect(projectsBar.getByText("Projects", { exact: true })).toHaveCount(0);
     // Custom Assistants has no row; its page id opens Chats at New Assistant in Chat History.
@@ -2446,10 +2458,14 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
       ).toBeVisible();
     }
 
-    // Navigate away to Projects, then click Chats to open Relay + Carbon Chat History.
+    // Navigate away to the Inbox with the Projects list in the sidebar, then click Chats to open
+    // Relay + Carbon Chat History.
     await openNavigation(page);
     await projectsIcon.click();
-    await expect(page.locator("#panel-projects")).toBeVisible();
+    await expect(page.locator('#navigation-sidebar [aria-label="Projects list"]')).toBeVisible();
+    await page.getByRole("button", { name: /^Alerts/ }).click();
+    await page.getByRole("button", { name: "View all", exact: true }).click();
+    await expect(page.locator("#panel-inbox")).toBeVisible();
 
     await openChat(page);
     await expect(page.locator("#panel-chat")).toBeVisible();
@@ -2739,7 +2755,7 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     // Forget asks for its own confirmation; cancelling keeps the project listed.
     const removeChat = await openNewChatModal(page);
     await removeChat.getByRole("button", { name: `Forget ${projectName}`, exact: true }).click();
-    const removeDialog = page.getByRole("dialog", { name: "Forget project?" });
+    const removeDialog = page.getByRole("dialog", { name: `Forget ${projectName}?` });
     await expect(removeDialog).toBeVisible();
     await removeDialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(removeDialog).toBeHidden();

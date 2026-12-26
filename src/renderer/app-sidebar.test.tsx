@@ -40,16 +40,17 @@ describe("the left sidebar", () => {
     expect(html).toContain('<div class="app-sidebar-history"></div>');
   });
 
-  it("shows the chat history once Chats has published its part", () => {
+  const published = (props: Partial<Parameters<typeof AppSidebar>[0]> = {}) => {
     const store = new SidebarHistoryStore();
     store.publish({
       selectedId: undefined,
       home: false,
       assistants: undefined,
-      campaigns: undefined,
+      campaigns: () => "campaign list",
       onTabIntent: undefined,
     });
-    const html = sidebar({
+    return sidebar({
+      ...props,
       history: {
         store,
         shared: {
@@ -67,8 +68,45 @@ describe("the left sidebar", () => {
         },
       },
     });
+  };
+
+  it("shows the chat history once Chats has published its part", () => {
+    const html = published({ database: "/db" });
     expect(html).toContain('aria-label="Chat history"');
-    expect(html).toMatch(/<div class="app-sidebar-history"><aside[^>]*class="chat-history-rail"/);
+    // The Primary Sidebar holds the views in one rail, which owns the width and resize handle.
+    expect(html).toMatch(
+      /<div class="app-sidebar-history"><div class="chat-history-rail primary-sidebar" data-primary-sidebar="chats"/,
+    );
+    expect(html).toMatch(/<aside class="chat-history-view" aria-label="Chat history"/);
+    expect(html).toContain('aria-label="Resize sidebar"');
+  });
+
+  it("shows the Campaigns view when the Activity Bar chose it, and Chats without a database", () => {
+    const html = published({ database: "/db", view: "campaigns" });
+    expect(html).toContain('data-primary-sidebar="campaigns"');
+    expect(html).toContain('aria-label="Campaigns history"');
+    expect(html).not.toContain('aria-label="Chat history"');
+    const disconnected = published({ database: null, view: "campaigns" });
+    expect(disconnected).toContain('data-primary-sidebar="chats"');
+    expect(disconnected).toContain('aria-label="Chat history"');
+  });
+
+  it("shows the Projects view when the Activity Bar chose it, listing every project", () => {
+    const projects = {
+      list: [{ id: "p-1", path: "/work/alpha", active: false }],
+      shown: "p-1",
+      open: () => {},
+    };
+    const html = published({ database: "/db", view: "projects", projects });
+    expect(html).toContain('data-primary-sidebar="projects"');
+    expect(html).toContain('aria-label="Projects list"');
+    expect(html).toContain(">alpha</span>");
+    expect(html).not.toContain('aria-label="Chat history"');
+    // Without a list from the app the view is empty, and without a database Chats shows.
+    expect(published({ database: "/db", view: "projects" })).toContain("No projects yet");
+    expect(published({ database: null, view: "projects", projects })).toContain(
+      'data-primary-sidebar="chats"',
+    );
   });
 
   it("shows the backend and service marks at its foot, each leading to its page", () => {

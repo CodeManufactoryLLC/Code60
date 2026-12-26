@@ -20,6 +20,7 @@ import {
 } from "./navigation.js";
 import { NAVIGATION_DOCK_BUTTON_ID, SIDEBAR_ID } from "./navigation-dock.js";
 import { sidebarPageElementId, sidebarRowOf } from "./navigation-tree.js";
+import { type PrimarySidebarViewId, shownSidebarView } from "./primary-sidebar-views.js";
 import type { ServiceDot } from "./service-status.js";
 import type { PageId, PageTabs, SettingsSectionId } from "./tabs.js";
 
@@ -292,12 +293,15 @@ export function PageTabBar({
   settingsSection,
   onSelect,
   onSettingsSectionSelect,
+  sidebarView = "chats",
+  onSidebarViewSelect,
   database,
   canGoBack = false,
   canGoForward = false,
   onBack = () => {},
   onForward = () => {},
   sidebar,
+  sidecar,
 }: {
   readMetrics?: ApplicationClient["headerMetrics"];
   projectCount?: number | undefined;
@@ -317,12 +321,20 @@ export function PageTabBar({
   settingsSection: SettingsSectionId | null;
   onSelect(id: PageId): void;
   onSettingsSectionSelect(id: SettingsSectionId | null): void;
+  /** Which view the Primary Sidebar shows, switched from the Activity Bar. */
+  sidebarView?: PrimarySidebarViewId | undefined;
+  onSidebarViewSelect?: ((view: PrimarySidebarViewId) => void) | undefined;
   database: string | null;
   /**
-   * The left sidebar (the chat history): whether the person hid it, and the header button that
+   * The left sidebar (the Primary Sidebar): whether the person hid it, and the header button that
    * hides and shows it. Only that button closes it.
    */
   sidebar?: { hidden: boolean; onToggle(): void } | undefined;
+  /**
+   * The right Chat Sidecar: whether it is open (default true), whether an active chat currently
+   * supports it, and the header panel icon toggle in `.product-utilities`.
+   */
+  sidecar?: { open: boolean; available: boolean; onToggle(): void } | undefined;
 }) {
   const keymap = useKeymap();
   const [utilities, setUtilities] = useState(false);
@@ -337,6 +349,7 @@ export function PageTabBar({
         ? "page"
         : "true";
   const titleBar = useWindowControlsOverlay();
+  const activeView = shownSidebarView(sidebarView, database);
   return (
     <>
       <Header
@@ -391,6 +404,31 @@ export function PageTabBar({
         </HistoryControls>
         <HeaderReadings read={readMetrics} projects={projectCount} worktrees={worktreeCount} />
         <div className="product-utilities">
+          {sidecar && (
+            <Button
+              id="header-sidecar-toggle"
+              size="md"
+              kind="ghost"
+              disabled={!sidecar.available}
+              onClick={sidecar.onToggle}
+              aria-expanded={sidecar.available ? sidecar.open : false}
+              aria-controls="chat-sidecar"
+              title={
+                sidecar.available
+                  ? sidecar.open
+                    ? "Hide chat sidecar"
+                    : "Show chat sidecar"
+                  : "Open a chat to use the chat sidecar"
+              }
+              aria-label={
+                sidecar.open && sidecar.available ? "Hide chat sidecar" : "Show chat sidecar"
+              }
+            >
+              <Icon
+                name={sidecar.open && sidecar.available ? "side-panel--close" : "side-panel--open"}
+              />
+            </Button>
+          )}
           <Button
             size="md"
             kind="ghost"
@@ -441,15 +479,52 @@ export function PageTabBar({
             <img src={code60Logo} alt="" aria-hidden="true" className="activity-bar-logo" />
           </Button>
           <Button
+            id="activity-chats"
+            size="md"
+            kind="ghost"
+            className="activity-bar-button"
+            data-activity-item="chats"
+            aria-current={tabs.active === "chat" && activeView === "chats" ? "page" : undefined}
+            onClick={() => {
+              if (onSidebarViewSelect) onSidebarViewSelect("chats");
+              else onSelect("chat");
+            }}
+            title="Chats"
+            aria-label="Chats"
+          >
+            <Icon name="chat" className="activity-bar-icon" />
+          </Button>
+          <Button
+            id="activity-campaigns"
+            size="md"
+            kind="ghost"
+            className="activity-bar-button"
+            data-activity-item="campaigns"
+            aria-current={tabs.active === "chat" && activeView === "campaigns" ? "page" : undefined}
+            disabled={!database}
+            onClick={() => {
+              if (onSidebarViewSelect) onSidebarViewSelect("campaigns");
+              else onSelect("chat");
+            }}
+            title="Campaigns"
+            aria-label="Campaigns"
+          >
+            <Icon name="flag" className="activity-bar-icon" />
+          </Button>
+          <Button
             // Its page takes its name from this button, as the other pages do from their icons.
             id={sidebarPageElementId("projects")}
             size="md"
             kind="ghost"
             className="activity-bar-button"
             data-activity-item="projects"
-            aria-current={shownRow(tabs, settingsSection) === "projects" ? "page" : undefined}
+            aria-current={activeView === "projects" ? "page" : undefined}
             disabled={!pageAvailable("projects", database)}
-            onClick={() => onSelect("projects")}
+            onClick={() => {
+              // It shows the project list in the sidebar; choosing a project there opens its tab.
+              if (onSidebarViewSelect) onSidebarViewSelect("projects");
+              else onSelect("projects");
+            }}
             title="Projects"
             aria-label="Projects"
           >
@@ -462,6 +537,7 @@ export function PageTabBar({
             kind="ghost"
             className="activity-bar-button"
             data-activity-item="search"
+            data-page-tab-choice=""
             aria-current={tabs.active === "search" ? "page" : undefined}
             disabled={!pageAvailable("search", database)}
             onClick={() => onSelect("search")}
@@ -490,6 +566,7 @@ export function PageTabBar({
             kind="ghost"
             className="activity-bar-button"
             data-activity-item="settings"
+            data-page-tab-choice=""
             aria-current={settingsMark}
             onClick={() => {
               // It opens the Settings page on its list of destinations.
@@ -562,7 +639,7 @@ function HistoryControls({
         : [forward.current, canGoForward, back.current, canGoBack];
     const focused = document.activeElement;
     if (enabled || (focused !== button && focused !== document.body && focused !== null)) return;
-    (siblingEnabled ? sibling : document.getElementById("tab-chat"))?.focus();
+    (siblingEnabled ? sibling : document.getElementById("activity-chats"))?.focus();
   }, [canGoBack, canGoForward]);
   const press = (direction: HistoryDirection, go: () => void) => () => {
     pressed.current = direction;

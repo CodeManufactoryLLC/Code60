@@ -314,9 +314,9 @@ it("lists every known project's repository locally, loaded or not, and merges pr
   const widgets = await open("widgets", "git@github.com:acme/widgets.git");
   const api = await open("api", "https://github.com/acme/api.git");
   const hotfix = await open("api-hotfix", "https://github.com/Acme/API");
-  await open("notes", null);
+  const notes = await open("notes", null);
   await open("mirror", "https://gitlab.com/acme/widgets.git");
-  const [widgetsId, apiId, hotfixId] = [widgets, api, hotfix].map((project) =>
+  const [widgetsId, apiId, hotfixId, notesId] = [widgets, api, hotfix, notes].map((project) =>
     storedIdOf(controller, project.id),
   );
   // Stored but not loaded: still listed, by its stored ID, and not loaded by the listing.
@@ -339,6 +339,8 @@ it("lists every known project's repository locally, loaded or not, and merges pr
       },
     ],
     otherProjects: 2,
+    // The mirror has a remote on another host, which is not the same as none.
+    noRemote: [notesId],
   });
   // Listing is local. Nothing is requested from GitHub and no path leaves the backend.
   expect(github.requests).toEqual([]);
@@ -468,6 +470,7 @@ it("discards a read whose project is forgotten or whose database is replaced bef
     databaseEpoch: databaseEpoch + 1,
     repositories: [],
     otherProjects: 0,
+    noRemote: [],
   });
 });
 

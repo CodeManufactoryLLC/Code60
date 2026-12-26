@@ -1,4 +1,13 @@
-import { Activity, Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Activity,
+  type CSSProperties,
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { usePublishSidebarHistory } from "./app-sidebar.js";
@@ -12,9 +21,9 @@ import { ChatDraftHold, chatDraftKey } from "./chat-draft.js";
 import { focusNewAssistant } from "./chat-history-assistants.js";
 import { ChatHistoryPanel } from "./chat-history-panel.js";
 import { ChatPage } from "./chat-page.js";
+import { ChatSidecarStrip, sidecarChoiceAction, useSidecarSash } from "./chat-sidecar.js";
 import { ChatTabStrip } from "./chat-tab-strip.js";
 import type { TabIntent } from "./chat-tabs.js";
-import { ChatViewSwitcher } from "./chat-view-switcher.js";
 import {
   chatEventKey,
   conversationId,
@@ -27,13 +36,7 @@ import { useAssistantManager } from "./custom-agents.js";
 import { errorMessage } from "./error-message.js";
 import { showsProjectFiles } from "./file-navigation.js";
 import { FilePanel } from "./file-panel.js";
-import {
-  type ChatView,
-  emptyFileTabs,
-  type FileTabAction,
-  type FileTabs,
-  updateFileTabs,
-} from "./file-tabs.js";
+import { emptyFileTabs, type FileTabAction, type FileTabs, updateFileTabs } from "./file-tabs.js";
 import { GitReadinessNotice, GitSetupDialog } from "./git-setup.js";
 import { selectedRecallSource } from "./memory-recall-source.js";
 import { RelayPanel } from "./relay-panel.js";
@@ -46,12 +49,9 @@ import { projectTreeOpener } from "./tree-open-model.js";
 import {
   chatIconUrls,
   chatMode,
-  chatViewAction,
   chatViewsHost,
-  knownChats,
-  stripChats,
   stripSelection,
-  useWorkAreaTabs,
+  stripTabs,
   withMember,
   workAreaActions,
   workingChatIds,
@@ -67,13 +67,14 @@ type ChatWorkspaceProps = Pick<
   | "state"
   | "project"
   | "tabs"
+  | "mainTabs"
   | "splash"
   | "workerId"
   | "fileBrowser"
   | "transcripts"
   | "openReview"
   | "busy"
-  | "openProjectFolder"
+  | "openProjectSelector"
   | "connectDatabase"
   | "notify"
   | "fileAction"
@@ -81,19 +82,24 @@ type ChatWorkspaceProps = Pick<
   | "navigation"
   | "navigationRuns"
   | "conversationOpens"
+  | "sidecarOpen"
+  | "mobileSidecarExplicit"
+  | "onSidecarOpenChange"
+  | "onSidecarAvailableChange"
 >;
 export function ChatWorkspace({
   api,
   state,
   project,
   tabs,
+  mainTabs,
   splash,
   workerId,
   fileBrowser,
   transcripts,
   openReview,
   busy,
-  openProjectFolder,
+  openProjectSelector,
   connectDatabase,
   notify,
   fileAction,
@@ -101,6 +107,10 @@ export function ChatWorkspace({
   navigation,
   navigationRuns,
   conversationOpens,
+  sidecarOpen = true,
+  mobileSidecarExplicit = false,
+  onSidecarOpenChange,
+  onSidecarAvailableChange,
 }: ChatWorkspaceProps) {
   const snapshot = state?.snapshot;
   const selectionPending = navigation.projectPending || navigation.conversationPending;
@@ -114,9 +124,8 @@ export function ChatWorkspace({
     workerId,
     navigation,
     conversationOpens,
-    shown: tabs.active === "chat" && !splash,
+    shown: tabs.active === "chat" && !tabs.empty && !splash,
     assistants,
-    onOpenProject: openProjectFolder,
     notify,
   });
   const fileRoot = fileBrowser.root;
@@ -139,7 +148,8 @@ export function ChatWorkspace({
   );
   // Campaign Home takes the conversation's place, so no chat or file panel is active under it.
   const home = campaigns.home !== null;
-  const conversationActive = tabs.active === "chat" && !selectionPending && !home;
+  const chatOnShow = tabs.active === "chat" && !tabs.empty;
+  const conversationActive = chatOnShow && !selectionPending && !home;
   const [revisionPreview, setRevisionPreview] = useState<{ id: number; preview: ReviewPreview }>();
   const {
     scope,
@@ -287,17 +297,10 @@ export function ChatWorkspace({
   // The window's tabs: open chats, then the shown chat's documents, which can fill the work area.
   const allChats = snapshot?.chats;
   const filesAvailable = projectFiles && !home;
-  const workArea = useWorkAreaTabs({
-    shown: selectedHistoryId,
-    known: useMemo(
-      () => [...knownChats(allChats ?? [], navigationRuns)].join("\n"),
-      [allChats, navigationRuns],
-    ),
-    ready: snapshot !== undefined && !selectionPending,
-  });
+  const workArea = mainTabs;
   // Only chats with a tab stay rendered, and only the shown one runs; the rest are paused.
   const openChats = useMemo(
-    () => new Set(workArea.tabs.entries.map((tab) => tab.id)),
+    () => new Set(workArea.tabs.entries.flatMap((tab) => (tab.kind === "chat" ? [tab.id] : []))),
     [workArea.tabs],
   );
   const [busyChats, setBusyChats] = useState<ReadonlySet<string>>(() => new Set());
@@ -350,7 +353,7 @@ export function ChatWorkspace({
       }),
     );
   const relayPanel = relayPanels.find((panel) => panel.active);
-  // The shown chat's views: a project's panel, or Relay's own. Chats without one show only Chat.
+  // The shown chat's Sidecar tabs: a project's panel, or Relay's own.
   const host = chatViewsHost<
     | { files: FileTabs; act(action: FileTabAction): void; terminal: TerminalSource | undefined }
     | undefined
@@ -359,47 +362,72 @@ export function ChatWorkspace({
     { files: currentFileTabs, act: fileAction, terminal: terminalSource },
     relayPanel && {
       files: relayPanel.tabs,
-      act: (action) => relayPanel.setTabs((current) => updateFileTabs(current, action)),
+      act: (action) => {
+        const next = updateFileTabs(relayPanel.tabs, action);
+        relayPanel.setTabs(() => next);
+        if (action.type === "close") {
+          if (relayPanel.tabs.entries.length > 0 && next.entries.length === 0) {
+            onSidecarOpenChange?.(false);
+          }
+        } else if (action.type !== "move") {
+          onSidecarOpenChange?.(true);
+        }
+      },
       terminal: relayPanel.terminalSource,
     },
   );
-  const chatShown = tabs.active === "chat" && !splash && !home;
+  const chatShown = chatOnShow && !splash && !home;
   // The window's one New tab, listing chats to open.
-  const [blankState, setBlankState] = useState({ open: false, shown: false });
-  const blank = { ...blankState, set: setBlankState };
+  const { blank } = workArea;
   const blankShown = chatShown && blank.shown;
-  // A campaign's document on show takes the work area from the chat and its views.
+  // A campaign's document on show takes the work area from the chat and its Sidecar.
   const extra = home ? undefined : campaigns.documents;
   const campaignDocument = extra !== undefined && extra.active !== null;
   const documentView = chatShown && (campaignDocument || blankShown);
-  const chatView: ChatView = host?.files.view ?? "chat";
-  // A view other than Chat replaces the chat's whole area, under its header and switcher.
-  const viewShown = chatShown && !documentView && host !== undefined && chatView !== "chat";
-  const pickView = (view: ChatView) => host?.act(chatViewAction(host.files, host.terminal, view));
   const tabChats = useMemo(
     () =>
-      stripChats(
+      stripTabs(
         workArea.tabs,
         conversations(allChats ?? [], navigationRuns, selectedHistoryId),
         workingChatIds(allChats ?? [], navigationRuns),
         chatIconUrls(allChats ?? [], navigationRuns, snapshot?.customAgents ?? []),
+        workArea.pageLabels,
       ),
-    [workArea.tabs, allChats, navigationRuns, selectedHistoryId, snapshot?.customAgents],
+    [
+      workArea.tabs,
+      allChats,
+      navigationRuns,
+      selectedHistoryId,
+      snapshot?.customAgents,
+      workArea.pageLabels,
+    ],
   );
+  const sidecarAvailable = chatShown && !documentView && host !== undefined && tabChats.length > 0;
+  useEffect(() => {
+    onSidecarAvailableChange?.(sidecarAvailable);
+  }, [onSidecarAvailableChange, sidecarAvailable]);
+  const sidecarShown = sidecarAvailable && sidecarOpen;
+  const splitRef = useRef<HTMLDivElement>(null);
+  const sidecarRatio = useSidecarSash(splitRef, sidecarShown);
   const tabDocuments = extra?.tabs ?? noDocuments;
   const tabActions = workAreaActions({
     tabs: workArea.tabs,
     shown: selectedHistoryId,
+    displayed: workArea.displayed,
     blank,
     extra,
     dispatch: workArea.dispatch,
     open: (id) => navigation.open({ kind: "conversation", id }),
+    showPage: workArea.showPage,
+    showChats: workArea.showChats,
+    clear: workArea.clear,
   });
   // Chats' own part of the chat history. The sidebar beside every page shows it; only where
   // there is no sidebar does Chats render the history itself.
   const historyOwned = {
     assistants,
     campaigns: campaigns.list,
+    onCreateCampaign: campaigns.create,
     onTabIntent: (how: TabIntent | undefined, id: string) => {
       // Any choice of a chat shows the chat, not the document that was over it.
       tabActions.leaveDocument();
@@ -410,6 +438,7 @@ export function ChatWorkspace({
     ...historyOwned,
     selectedId: selectedHistoryId,
     home,
+    activeTarget: campaigns.activeTarget,
   });
   const chatEventsByRun = state?.chatEventsByRun;
   const eventsByRun = useMemo(
@@ -420,8 +449,9 @@ export function ChatWorkspace({
     <div className="chat-workspace-body">
       {!inSidebar && (
         <ChatHistoryPanel
-          chatOpen={tabs.active === "chat"}
-          conversationVisible={tabs.active === "chat" && !navigation.projectPending && !home}
+          excludeCampaigns
+          chatOpen={chatOnShow}
+          conversationVisible={chatOnShow && !navigation.projectPending && !home}
           chats={snapshot?.chats ?? []}
           runs={navigationRuns}
           loadedProjects={loadedProjects(snapshot ?? {})}
@@ -431,274 +461,296 @@ export function ChatWorkspace({
           eventsByRun={eventsByRun}
           busy={busy}
           navigation={navigation}
-          onOpenProject={openProjectFolder}
+          onOpenProject={openProjectSelector}
           onConnectDatabase={connectDatabase}
           {...historyOwned}
         />
       )}
       {assistantEditor}
       {campaigns.dialog}
-      <Card
-        className="chat-conversations"
-        data-document-view={documentView || undefined}
-        data-chat-view={viewShown ? chatView : undefined}
+      <div
+        ref={splitRef}
+        className="chat-split-layout"
+        data-sidecar-open={sidecarShown || undefined}
+        style={
+          sidecarShown
+            ? ({ "--chat-sidecar-share": `${(sidecarRatio * 100).toFixed(3)}%` } as CSSProperties)
+            : undefined
+        }
       >
-        {chatShown && tabChats.length > 0 && (
-          <ChatTabStrip
-            chats={tabChats}
-            documents={tabDocuments}
-            selected={stripSelection(
-              selectedHistoryId,
-              documentView ? extra : undefined,
-              chatShown ? blank : undefined,
-            )}
-            owner={selectedHistoryId}
-            onChat={tabActions.openChat}
-            onKeepChat={tabActions.keepChat}
-            onCloseChat={tabActions.closeChat}
-            onMoveChat={tabActions.moveChat}
-            onDocument={tabActions.openDocument}
-            onCloseDocument={tabActions.closeDocument}
-            onMoveDocument={tabActions.moveDocument}
-            blank={blank.open}
-            onBlank={tabActions.showBlank}
-            onCloseBlank={tabActions.closeBlank}
-            onNewTab={tabActions.newTab}
-          />
-        )}
-        {chatShown && host ? (
-          <div className="chat-view-header">
-            {campaigns.header}
-            <ChatViewSwitcher
-              view={chatView}
-              label={tabChats.find((chat) => chat.id === selectedHistoryId)?.label ?? "Chat"}
-              onView={pickView}
-            />
-          </div>
-        ) : (
-          campaigns.header
-        )}
-        {gitSetupProject === directory && gitSetupProject && (
-          <GitSetupDialog
-            key={`${snapshot?.projectId}:${snapshot?.databaseEpoch}`}
-            api={api}
-            project={gitSetupProject}
-            projectId={snapshot?.projectId ?? undefined}
-            databaseEpoch={snapshot?.databaseEpoch}
-            onClose={() => setGitSetupProject(undefined)}
-            onReady={() => {
-              setGitSetupProject(undefined);
-              notify("Git initialized. Ready to run workers.");
-            }}
-          />
-        )}
-
-        {(snapshot?.chats.length ? snapshot.chats : [snapshot?.chat]).map((chat) => {
-          const key =
-            chat?.kind === "relay"
-              ? chatDraftKey(chat)
-              : `${database}:${chat?.projectId}:${projectChatIdentity(chat?.run?.id, chat?.directory)}`;
-          const id = chat && conversationId(chat);
-          const mode = chatMode({
-            selected: !chat || isSelectedConversation(chat, snapshot?.chat),
-            open: id !== undefined && openChats.has(id),
-            busy: busyChats.has(key),
-          });
-          if (!mode) return null;
-          return (
-            <Fragment key={key}>
-              {chat && (
-                <ChatDraftHold
-                  draftKey={chatDraftKey(chat)}
-                  runId={chat.run?.id}
-                  conversationId={chat.conversationId}
-                />
+        <Card className="chat-conversations" data-document-view={documentView || undefined}>
+          {chatShown && (tabChats.length > 0 || blank.open) && (
+            <ChatTabStrip
+              tabs={tabChats}
+              documents={tabDocuments}
+              selected={stripSelection(
+                workArea.displayed,
+                documentView ? extra : undefined,
+                chatShown ? blank : undefined,
               )}
-              <Activity mode={mode}>
-                <ChatPage
-                  onBusyChange={(busy) => onChatBusy(key, busy)}
-                  api={api}
-                  notice={chat?.kind === "relay" ? null : projectNotice}
-                  questions={
-                    !home && !workerId && isSelectedConversation(chat, snapshot?.chat)
-                      ? campaigns.questions
-                      : undefined
-                  }
-                  chat={
-                    chat
-                      ? { ...chat, title: conversationTitle(snapshot?.chats ?? [], chat) }
-                      : undefined
-                  }
-                  timerTarget={
-                    isSelectedConversation(chat, snapshot?.chat) ? campaigns.timerTarget : undefined
-                  }
-                  hidden={
-                    tabs.active !== "chat" ||
-                    home ||
-                    !!workerId ||
-                    !isSelectedConversation(chat, snapshot?.chat)
-                  }
-                  selectionPending={selectionPending}
-                  events={chat ? (state?.chatEventsByRun[chatEventKey(chat)] ?? []) : []}
-                  request={chat?.projectId === snapshot?.projectId ? chatRequest : undefined}
-                  database={chat?.kind === "relay" ? null : database}
-                  commands={chat?.kind === "relay" ? [] : (snapshot?.commands ?? [])}
-                  runs={snapshot?.runs ?? []}
-                  reviews={reviewSummaries}
-                  providers={providers}
-                  onReview={openReview}
-                  onRevisionPreview={(preview) => {
-                    if (preview.scope.kind === "relay") {
-                      setRevisionPreview((current) => ({ id: (current?.id ?? 0) + 1, preview }));
-                    } else {
-                      fileAction(
-                        preview.application
-                          ? { type: "application", preview }
-                          : {
-                              type: "revision",
-                              reviewId: preview.scope.reviewId,
-                              revisionId: preview.revisionId,
-                              title: preview.title,
-                              scope: preview.scope,
-                              ...(preview.related ? { related: preview.related } : {}),
-                            },
-                      );
-                    }
-                  }}
-                  active={
-                    !splash &&
-                    conversationActive &&
-                    !workerId &&
-                    isSelectedConversation(chat, snapshot?.chat)
-                  }
-                  onCopied={() => notify("Copied.")}
-                  changes={
-                    chat?.kind !== "relay" &&
-                    !workerId &&
-                    isSelectedConversation(chat, snapshot?.chat)
-                      ? {
-                          store: changedFiles,
-                          reviews: changeReviews,
-                          project: directory ?? "",
-                          onOpen: () => openChanges(fileAction),
-                        }
-                      : undefined
-                  }
-                />
-              </Activity>
-            </Fragment>
-          );
-        })}
-        {workerViews.map(({ id, key, events, run, current }) => {
-          if (!run) return null;
-          const selected = current && workerId === id;
-          return (
-            <Fragment key={key}>
-              <ChatDraftHold draftKey={`code60.workerDraft:${id}`} />
-              <Activity
-                mode={chatMode({ selected, open: true, busy: busyChats.has(key) }) ?? "hidden"}
-              >
-                <WorkerChat
-                  key={key}
-                  notice={run.relay ? null : projectNotice}
-                  api={api}
-                  run={run}
-                  label={workerLabel(snapshot?.chats ?? [], run)}
-                  orchestrated={snapshot?.workers.includes(id) ?? false}
-                  events={
-                    current && (snapshot?.liveIds.includes(id) || workerId === id)
-                      ? (transcripts.events[id] ?? events ?? [])
-                      : (events ?? transcripts.events[id] ?? [])
-                  }
-                  active={current && !splash && conversationActive && workerId === id}
-                  hidden={!current || splash || home || tabs.active !== "chat" || workerId !== id}
-                  selectionPending={selectionPending}
-                  request={chatRequest}
-                  loading={
-                    !snapshot?.liveIds.includes(id) &&
-                    transcripts.events[id] === undefined &&
-                    !transcripts.errors[id]
-                  }
-                  historyError={transcripts.errors[id]}
-                  onRetry={transcripts.retry}
-                  onCopied={() => notify("Copied.")}
-                  onBusyChange={(_, busy) => {
-                    onChatBusy(key, busy);
-                    project.onWorkerBusyChange?.(key, busy);
-                  }}
-                />
-              </Activity>
-            </Fragment>
-          );
-        })}
-        {tabs.active === "chat" && campaigns.home}
-        {documentView && campaignDocument && extra?.view}
-        {blankShown && !campaignDocument && (
-          <ChatBlankTab
-            choices={blankTabChoices(
-              conversations(allChats ?? [], navigationRuns, selectedHistoryId),
-              openChats,
-            )}
-            onOpen={(id) => {
-              blank.set({ open: false, shown: false });
-              workArea.intend("new", id);
-              void navigation.open({ kind: "conversation", id });
-            }}
-          />
-        )}
-        <section className="project-file-panel-scope" hidden={!projectFiles || home}>
-          <RetainedProjectPanels id={filePanel.identity} liveIds={retainedPanelIds}>
-            <FilePanel
-              disabled={!database}
-              api={api}
-              changedFiles={changedFiles}
-              recallSource={recallSource}
-              terminalSource={terminalSource}
-              reviews={reviewSummaries}
-              changeReviews={changeReviews}
-              project={directory ?? ""}
-              targetLabel={
-                project.explicitProjectFiles && snapshot?.chat.kind === "relay"
-                  ? (directory ?? undefined)
-                  : undefined
-              }
-              knowledgeOwner={
-                snapshot?.projectId && snapshot.databaseEpoch !== undefined
-                  ? {
-                      kind: "project",
-                      projectId: snapshot.projectId,
-                      databaseEpoch: snapshot.databaseEpoch,
-                    }
-                  : undefined
-              }
-              key={filePanel.identity}
-              tabs={currentFileTabs}
-              onAction={fileAction}
-              browser={fileBrowser}
-              opener={fileOpener}
-              open={filesAvailable && !documentView}
-              active={!splash && conversationActive && projectFiles}
-              onOpenProject={openProjectFolder}
+              owner={selectedHistoryId}
+              onTab={tabActions.openTab}
+              onKeepTab={tabActions.keepTab}
+              onCloseTab={tabActions.closeTab}
+              onMoveTab={tabActions.moveTab}
+              onDocument={tabActions.openDocument}
+              onCloseDocument={tabActions.closeDocument}
+              onMoveDocument={tabActions.moveDocument}
+              blank={blank.open}
+              onBlank={tabActions.showBlank}
+              onCloseBlank={tabActions.closeBlank}
+              onNewTab={tabActions.newTab}
             />
-          </RetainedProjectPanels>
-        </section>
-        {relayPanels.map((panel) => (
-          <RelayPanel
-            key={panel.key}
-            snapshot={snapshot && { ...snapshot, chat: panel.owner }}
-            api={api}
-            conversationId={panel.owner.conversationId}
-            generation={panel.owner.generation}
-            active={panel.active}
-            recallSource={recallSource}
-            terminalSource={panel.terminalSource}
-            tabs={panel.tabs}
-            setTabs={panel.setTabs}
-            open={panel === relayPanel && !filesAvailable && !documentView}
-            revisionPreview={panel.id ? undefined : revisionPreview}
-          />
-        ))}
-      </Card>
+          )}
+          {campaigns.header &&
+            (chatShown && !home ? (
+              <div className="chat-view-header">{campaigns.header}</div>
+            ) : (
+              campaigns.header
+            ))}
+          {gitSetupProject === directory && gitSetupProject && (
+            <GitSetupDialog
+              key={`${snapshot?.projectId}:${snapshot?.databaseEpoch}`}
+              api={api}
+              project={gitSetupProject}
+              projectId={snapshot?.projectId ?? undefined}
+              databaseEpoch={snapshot?.databaseEpoch}
+              onClose={() => setGitSetupProject(undefined)}
+              onReady={() => {
+                setGitSetupProject(undefined);
+                notify("Git initialized. Ready to run workers.");
+              }}
+            />
+          )}
+
+          {(snapshot?.chats.length ? snapshot.chats : [snapshot?.chat]).map((chat) => {
+            const key =
+              chat?.kind === "relay"
+                ? chatDraftKey(chat)
+                : `${database}:${chat?.projectId}:${projectChatIdentity(chat?.run?.id, chat?.directory)}`;
+            const id = chat && conversationId(chat);
+            const mode = chatMode({
+              selected: !chat || isSelectedConversation(chat, snapshot?.chat),
+              open: id !== undefined && openChats.has(id),
+              busy: busyChats.has(key),
+            });
+            if (!mode) return null;
+            return (
+              <Fragment key={key}>
+                {chat && (
+                  <ChatDraftHold
+                    draftKey={chatDraftKey(chat)}
+                    runId={chat.run?.id}
+                    conversationId={chat.conversationId}
+                  />
+                )}
+                <Activity mode={mode}>
+                  <ChatPage
+                    onBusyChange={(busy) => onChatBusy(key, busy)}
+                    api={api}
+                    notice={chat?.kind === "relay" ? null : projectNotice}
+                    questions={
+                      !home && !workerId && isSelectedConversation(chat, snapshot?.chat)
+                        ? campaigns.questions
+                        : undefined
+                    }
+                    chat={
+                      chat
+                        ? { ...chat, title: conversationTitle(snapshot?.chats ?? [], chat) }
+                        : undefined
+                    }
+                    timerTarget={
+                      isSelectedConversation(chat, snapshot?.chat)
+                        ? campaigns.timerTarget
+                        : undefined
+                    }
+                    hidden={
+                      !chatOnShow ||
+                      home ||
+                      !!workerId ||
+                      !isSelectedConversation(chat, snapshot?.chat)
+                    }
+                    selectionPending={selectionPending}
+                    events={chat ? (state?.chatEventsByRun[chatEventKey(chat)] ?? []) : []}
+                    request={chat?.projectId === snapshot?.projectId ? chatRequest : undefined}
+                    database={chat?.kind === "relay" ? null : database}
+                    commands={chat?.kind === "relay" ? [] : (snapshot?.commands ?? [])}
+                    runs={snapshot?.runs ?? []}
+                    reviews={reviewSummaries}
+                    providers={providers}
+                    onReview={openReview}
+                    onRevisionPreview={(preview) => {
+                      if (preview.scope.kind === "relay") {
+                        setRevisionPreview((current) => ({ id: (current?.id ?? 0) + 1, preview }));
+                        onSidecarOpenChange?.(true);
+                      } else {
+                        fileAction(
+                          preview.application
+                            ? { type: "application", preview }
+                            : {
+                                type: "revision",
+                                reviewId: preview.scope.reviewId,
+                                revisionId: preview.revisionId,
+                                title: preview.title,
+                                scope: preview.scope,
+                                ...(preview.related ? { related: preview.related } : {}),
+                              },
+                        );
+                      }
+                    }}
+                    active={
+                      !splash &&
+                      conversationActive &&
+                      !workerId &&
+                      isSelectedConversation(chat, snapshot?.chat)
+                    }
+                    onCopied={() => notify("Copied.")}
+                    changes={
+                      chat?.kind !== "relay" &&
+                      !workerId &&
+                      isSelectedConversation(chat, snapshot?.chat)
+                        ? {
+                            store: changedFiles,
+                            reviews: changeReviews,
+                            project: directory ?? "",
+                            onOpen: () => openChanges(fileAction),
+                          }
+                        : undefined
+                    }
+                  />
+                </Activity>
+              </Fragment>
+            );
+          })}
+          {workerViews.map(({ id, key, events, run, current }) => {
+            if (!run) return null;
+            const selected = current && workerId === id;
+            return (
+              <Fragment key={key}>
+                <ChatDraftHold draftKey={`code60.workerDraft:${id}`} />
+                <Activity
+                  mode={chatMode({ selected, open: true, busy: busyChats.has(key) }) ?? "hidden"}
+                >
+                  <WorkerChat
+                    key={key}
+                    notice={run.relay ? null : projectNotice}
+                    api={api}
+                    run={run}
+                    label={workerLabel(snapshot?.chats ?? [], run)}
+                    orchestrated={snapshot?.workers.includes(id) ?? false}
+                    events={
+                      current && (snapshot?.liveIds.includes(id) || workerId === id)
+                        ? (transcripts.events[id] ?? events ?? [])
+                        : (events ?? transcripts.events[id] ?? [])
+                    }
+                    active={current && !splash && conversationActive && workerId === id}
+                    hidden={!current || splash || home || !chatOnShow || workerId !== id}
+                    selectionPending={selectionPending}
+                    request={chatRequest}
+                    loading={
+                      !snapshot?.liveIds.includes(id) &&
+                      transcripts.events[id] === undefined &&
+                      !transcripts.errors[id]
+                    }
+                    historyError={transcripts.errors[id]}
+                    onRetry={transcripts.retry}
+                    onCopied={() => notify("Copied.")}
+                    onBusyChange={(_, busy) => {
+                      onChatBusy(key, busy);
+                      project.onWorkerBusyChange?.(key, busy);
+                    }}
+                  />
+                </Activity>
+              </Fragment>
+            );
+          })}
+          {chatOnShow && campaigns.home}
+          {documentView && campaignDocument && extra?.view}
+          {blankShown && !campaignDocument && (
+            <ChatBlankTab
+              choices={blankTabChoices(
+                conversations(allChats ?? [], navigationRuns, selectedHistoryId),
+                openChats,
+              )}
+              onOpen={(id) => {
+                blank.set({ open: false, shown: false });
+                workArea.intend("new", id);
+                void navigation.open({ kind: "conversation", id });
+              }}
+            />
+          )}
+        </Card>
+        <aside
+          id="chat-sidecar"
+          className="chat-sidecar"
+          aria-label="Chat sidecar"
+          hidden={!sidecarShown}
+          inert={!sidecarShown || undefined}
+          data-sidecar-empty={(host?.files.entries.length ?? 0) === 0 || undefined}
+          data-mobile-explicit={mobileSidecarExplicit || undefined}
+        >
+          {host && (
+            <ChatSidecarStrip
+              tabs={host.files}
+              onAction={host.act}
+              onChooseNew={(choice) => host.act(sidecarChoiceAction(choice, host.terminal))}
+            />
+          )}
+          <section className="project-file-panel-scope" hidden={!projectFiles || home}>
+            <RetainedProjectPanels id={filePanel.identity} liveIds={retainedPanelIds}>
+              <FilePanel
+                disabled={!database}
+                api={api}
+                changedFiles={changedFiles}
+                recallSource={recallSource}
+                terminalSource={terminalSource}
+                reviews={reviewSummaries}
+                changeReviews={changeReviews}
+                project={directory ?? ""}
+                targetLabel={
+                  project.explicitProjectFiles && snapshot?.chat.kind === "relay"
+                    ? (directory ?? undefined)
+                    : undefined
+                }
+                knowledgeOwner={
+                  snapshot?.projectId && snapshot.databaseEpoch !== undefined
+                    ? {
+                        kind: "project",
+                        projectId: snapshot.projectId,
+                        databaseEpoch: snapshot.databaseEpoch,
+                      }
+                    : undefined
+                }
+                key={filePanel.identity}
+                tabs={currentFileTabs}
+                onAction={fileAction}
+                browser={fileBrowser}
+                opener={fileOpener}
+                open={sidecarShown && filesAvailable}
+                active={!splash && conversationActive && projectFiles}
+                onOpenProject={openProjectSelector}
+              />
+            </RetainedProjectPanels>
+          </section>
+          {relayPanels.map((panel) => (
+            <RelayPanel
+              key={panel.key}
+              snapshot={snapshot && { ...snapshot, chat: panel.owner }}
+              api={api}
+              conversationId={panel.owner.conversationId}
+              generation={panel.owner.generation}
+              active={panel.active}
+              recallSource={recallSource}
+              terminalSource={panel.terminalSource}
+              tabs={panel.tabs}
+              setTabs={panel.setTabs}
+              onAction={panel === relayPanel ? host?.act : undefined}
+              open={sidecarShown && panel === relayPanel && !filesAvailable}
+              revisionPreview={panel.id ? undefined : revisionPreview}
+            />
+          ))}
+        </aside>
+      </div>
     </div>
   );
 }

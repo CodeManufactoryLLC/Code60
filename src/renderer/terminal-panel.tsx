@@ -197,13 +197,24 @@ export type TerminalOutputAction =
   { kind: "write"; data: string } | { kind: "exit"; code: number | null; signal: string | null };
 
 /**
- * Routes terminal events to one panel. Output that arrives before `openTerminal` resolves is
- * held only while that open is pending; after exit or a failed open nothing is buffered.
+ * Routes terminal events to one panel. Output and exit that arrive before `openTerminal`
+ * resolves are held only while that open is pending; after exit or a failed open nothing is
+ * buffered.
  */
 export function createTerminalOutputRouter() {
   let active: string | null = null;
   let pending = false;
-  let buffered: { id: string; data: string }[] = [];
+  let buffered: TerminalEvent[] = [];
+  const handle = (event: TerminalEvent): TerminalOutputAction | null => {
+    if (!active) {
+      if (pending) buffered.push(event);
+      return null;
+    }
+    if (event.id !== active) return null;
+    if (event.type === "data") return { kind: "write", data: event.data };
+    active = null;
+    return { kind: "exit", code: event.code, signal: event.signal };
+  };
   return {
     activeId: () => active,
     bufferedCount: () => buffered.length,
@@ -212,13 +223,16 @@ export function createTerminalOutputRouter() {
       pending = true;
       buffered = [];
     },
-    /** Marks the terminal open and returns its output that arrived while the open was pending. */
-    opened(id: string): string[] {
-      const early = buffered.filter((chunk) => chunk.id === id).map((chunk) => chunk.data);
+    /**
+     * Marks the terminal open and returns what it sent while the open was pending, ending
+     * with its exit if the shell already ended.
+     */
+    opened(id: string): TerminalOutputAction[] {
+      const early = buffered.filter((event) => event.id === id);
       active = id;
       pending = false;
       buffered = [];
-      return early;
+      return early.flatMap((event) => handle(event) ?? []);
     },
     failed() {
       pending = false;
@@ -229,16 +243,7 @@ export function createTerminalOutputRouter() {
       pending = false;
       buffered = [];
     },
-    handle(event: TerminalEvent): TerminalOutputAction | null {
-      if (!active) {
-        if (pending && event.type === "data") buffered.push({ id: event.id, data: event.data });
-        return null;
-      }
-      if (event.id !== active) return null;
-      if (event.type === "data") return { kind: "write", data: event.data };
-      active = null;
-      return { kind: "exit", code: event.code, signal: event.signal };
-    },
+    handle,
   };
 }
 
@@ -359,9 +364,7 @@ export function TerminalPanel({
 
     const output = createTerminalOutputRouter();
     output.beginOpen();
-    const unsubscribeEvents = api.onTerminalEvent((event) => {
-      if (disposed) return;
-      const action = output.handle(event);
+    const apply = (action: TerminalOutputAction | null) => {
       if (!action) return;
       if (action.kind === "write") {
         terminal.write(action.data);
@@ -377,6 +380,9 @@ export function TerminalPanel({
         code: action.code,
         signal: action.signal,
       }));
+    };
+    const unsubscribeEvents = api.onTerminalEvent((event) => {
+      if (!disposed) apply(output.handle(event));
     });
 
     const stopAppearance = observeAppearance(document.documentElement, () => {
@@ -401,7 +407,9 @@ export function TerminalPanel({
           displayCwd: info.displayCwd ?? abbreviateTerminalPath(info.cwd),
           shell: info.shell,
         });
-        for (const chunk of early) terminal.write(chunk);
+        for (const action of early) apply(action);
+        // A shell that exited while the open was pending has nothing left to resize.
+        if (!sessionIdRef.current) return;
         const fitted = measure();
         if (fitted.cols !== initial.cols || fitted.rows !== initial.rows) {
           lastSizeRef.current = fitted;

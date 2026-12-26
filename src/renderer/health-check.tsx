@@ -62,6 +62,7 @@ import {
   rollupHealthStatus,
 } from "../bridge/index.js";
 import { isConnectionLoss } from "./browser-client.js";
+import { copyText } from "./browser-platform.js";
 import { Checkbox } from "./carbon/choices.js";
 import { formatDateTime } from "./date-format.js";
 import { EntityMetadataCard } from "./entity-metadata-card.js";
@@ -687,6 +688,8 @@ export function HealthCheckPage({
     void execute({ action: "snapshot" });
     return () => {
       off?.();
+      // The cancelled run may still answer; its completion is no longer this page's to report.
+      activeRunToken.current++;
       void api.healthCheck?.({ action: "cancel" }).catch(() => {});
     };
   }, [active, api, execute]);
@@ -850,7 +853,7 @@ export function HealthCheckPage({
           clientOnline,
         },
       );
-      await navigator.clipboard.writeText(report);
+      await copyText(report);
       setCopyStatus(
         includeHostInReport
           ? "Full health report copied (includes host & network context)."

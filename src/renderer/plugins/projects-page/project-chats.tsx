@@ -23,19 +23,27 @@ export interface ProjectChatsApi {
   open(id: string): void;
 }
 
-/** A project's chats, each a row that opens it; a project that is not open says so. */
+/** A project's chats, each a row that opens it; a project that is not open offers to open it. */
 export function ProjectChats({
   chats,
   onOpen,
+  onLoad,
 }: {
   chats: readonly ProjectChat[] | undefined;
   onOpen(id: string): void;
+  /** Opens the project. */
+  onLoad(): void;
 }) {
   if (!chats)
     return (
-      <p className="project-tab-line" role="status">
-        This project is not open
-      </p>
+      <div className="project-chats-closed">
+        <p className="project-tab-line" role="status">
+          This project is not open
+        </p>
+        <Button kind="tertiary" size="md" onClick={onLoad}>
+          Open
+        </Button>
+      </div>
     );
   if (chats.length === 0)
     return (

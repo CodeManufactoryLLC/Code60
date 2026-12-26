@@ -26,12 +26,12 @@ Schema version: 1
 
 - ID: `page-navigation`
 - Status: shipped
-- Purpose: Open pages through the header icons, the chat history sidebar, the Settings list or Back and Forward.
-- Access: Header → Projects, Search and Settings icons; chat history sidebar (Hide sidebar / Show sidebar beside Back / Forward); Settings list (Home before a database is connected); workspace header → Back / Forward
+- Purpose: Open pages and switch between the Chats and Campaigns histories through the activity bar icons, the left sidebar, the Settings list or Back and Forward.
+- Access: Activity bar → Relay (Ask, Mod+K), Chats, Campaigns, Projects, Search, Workspace and Settings icons; left sidebar (Chats or Campaigns history, Hide sidebar / Show sidebar beside Back / Forward); Settings list (Home before a database is connected); workspace header → Back / Forward
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: No confirmation; navigation only.
-- Limits: There is no navigation column. Chats is the start page once a database is connected. The chat history (search, New chat, campaigns, Relay, Custom Assistants and projects) is the left sidebar beside every page except Mission Control, which has its own; it is open by default, including after an upgrade, and only Hide sidebar beside Back and Forward (or its shortcut) closes it. The browser remembers the choice. Below 42rem it lies over the page. Projects opens from its header icon. Settings lists its sections and the pages the retired System page listed (Codebase Index, Data Viewer, Debugger, Health Check, Maintenance, Memory, Schedules, Services, Usage); the old System link opens Settings. Skip to main content moves focus past the header. Conversations keep their own actions in Chat History. Projects, Search, Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P), Workspace and Settings are in the header. Returning browsers restore a validated view of the active database, with Chats as the fallback. Restoring a view never sends a request or grants approval.
+- Limits: There is no navigation column. Chats is the start page once a database is connected. The chat history (switched between normal Chats with search, New chat, Relay, Custom Assistants and projects, and Campaigns with search, Create Campaign, active campaign cards and Quiet campaigns) is the left sidebar beside every page except Mission Control, which has its own; it is open by default, including after an upgrade, and only Hide sidebar beside Back and Forward (or its shortcut) closes it. The browser remembers the choice. Below 42rem it lies over the page. Chats and Campaigns open from their chat-bubble and flag icons in the activity bar; Projects and Search open from their icons beneath them. Settings lists its sections and the pages the retired System page listed (Codebase Index, Data Viewer, Debugger, Health Check, Maintenance, Memory, Schedules, Services, Usage); the old System link opens Settings. Skip to main content moves focus past the header. Conversations keep their own actions in Chat History. Ask (Mod+K, Relay on any page), Chats, Campaigns, Projects, Search, Workspace and Settings are in the activity bar, and Commands (Mod+Shift+P) and Alerts are in the header. Returning browsers restore a validated view of the active database, with Chats as the fallback. Restoring a view never sends a request or grants approval.
 - Pages: none
 - Settings sections: none
 - Tools: none
@@ -54,12 +54,12 @@ Schema version: 1
 
 - ID: `files`
 - Status: shipped
-- Purpose: Browse files and bounded read-only previews in views owned by the individual chat or worker session. A tab strip over the conversation lists the chats open in the window. Each chat tied to a project or to Relay has an icon-only view switcher at the end of its header row: Chat, Changes, Files, Memory Recall and Terminal. A view fills the chat's area in its place and Chat brings the conversation back; each chat remembers its view while the app runs. The Files view has its own row of tabs: the File Explorer first, then each open file. A plain choice in the history reuses the one preview chat tab; a double-click keeps the tab, and a Ctrl, Command or middle click opens the chat in a new tab. New tab lists chats to open. Select a tree row with one click. Press Enter to open a file's preview tab. In a project chat a double-click opens the file in its default app (see Open with); in Relay and Custom Assistant chats it opens the preview tab. Enter or a double-click toggles a folder, and so does the chevron.
-- Access: Chat → view switcher on the chat's header row → Files, Changes, Memory Recall or Terminal
+- Purpose: Browse files and bounded read-only previews in the resizable Chat Sidecar beside the active chat or worker session. A tab strip over the Main Tab Area lists the chats and pages open in the window, while the Chat Sidecar on the right has its own tab strip for chat-associated tabs: File Explorer (at most one), associated opened files (multiple), Terminal (multiple), Changes (at most one) and Memory Recall (at most one). The Chat Sidecar is toggled open by default via the panel icon in the upper-right app header and hides when no chat is active. Before any Sidecar tab is opened, the Sidecar shows a New Tab page offering File Explorer, Terminal, Changes or Memory Recall; once at least one tab is open, the Sidecar's + button opens a dropdown menu, focusing an already-open single-instance tab without side effects, and closing the last open Sidecar tab closes the Sidecar panel. A plain choice of a chat or page reuses the one preview tab; a double-click keeps the tab, and a Ctrl, Command or middle click opens it in a new tab. Select a tree row with one click. Press Enter to open a file's preview tab. In a project chat a double-click opens the file in its default app (see Open with); in Relay and Custom Assistant chats it opens the preview tab. Enter or a double-click toggles a folder, and so does the chevron.
+- Access: Chat → Chat Sidecar → New Tab or + menu → File Explorer, Terminal, Changes or Memory Recall (toggle via upper-right header panel icon)
 - Prerequisite: runtime
 - Agent access: read
 - Confirmation: Existing permissions apply.
-- Limits: Views, file tabs, order and selection are independent per session, retained during navigation until project close or renderer reload. Chat tabs belong to the window and are not kept across a reload. One thing fills the work area at a time: a chat and a view are not shown side by side. Views that are not on show release file subscriptions and terminal reads. Chats without a project or Relay show no switcher. Archived reviews remain read-only in a reachable file tab. Arrow keys move between switcher segments and between tabs; Enter/Space chooses a tab. Delete closes the focused tab and Alt+Left/Right reorders it among its own kind; the Explorer stays first. Tabs cannot be dragged. Every file tab can be closed; the last chat tab cannot. Awareness can read only authorized open cached previews from the exact active file subscription, not arbitrary paths.
+- Limits: Sidecar tabs, order and selection are independent per session, retained during navigation until project close or renderer reload. Chat and page tabs belong to the window and are not kept across a reload. Chat and its Sidecar sit side by side across a resizable dividing line. Tabs that are not on show release file subscriptions and terminal reads. Archived reviews remain read-only in a reachable file tab. Arrow keys move between tabs; Enter/Space chooses a tab. Delete closes the focused tab and Alt+Left/Right reorders it. Tabs cannot be dragged. Every tab can be closed. Closing the last Sidecar tab closes the Sidecar; closing the last chat or page tab shows a Code60 default page. Awareness can read only authorized open cached previews from the exact active file subscription, not arbitrary paths.
 - Pages: `files`
 - Settings sections: none
 - Tools: none
@@ -68,12 +68,12 @@ Schema version: 1
 
 - ID: `terminal`
 - Status: shipped
-- Purpose: Open an interactive shell as the chat's Terminal view, rooted in the selected agent's worktree or workspace directory.
-- Access: Relay, project or worker chat → view switcher on the chat's header row → Terminal (or Command Palette → Open terminal)
+- Purpose: Open one or more interactive shells as tabs in the chat's Sidecar, rooted in the selected agent's worktree or workspace directory.
+- Access: Relay, project or worker chat → Chat Sidecar → New Tab or + menu → Terminal (or Command Palette → Open terminal)
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Human-only; agents cannot open, read, or write interactive terminals.
-- Limits: Up to 16 concurrent PTY sessions; one terminal per chat. Each is pinned to the opaque target it was opened for (worker worktree, open project root, or Relay/custom assistant workspace) and keeps its shell and scrollback alive across view, chat and page switches. Closing its project, discarding its worktree, or shutting down the backend terminates owned sessions. Awareness exposes view metadata only, never terminal I/O.
+- Limits: Up to 16 concurrent PTY sessions; multiple terminal tabs may be opened per chat. Each is pinned to the opaque target it was opened for (worker worktree, open project root, or Relay/custom assistant workspace) and keeps its shell and scrollback alive across tab, chat and page switches until its tab closes. Closing its project, discarding its worktree, or shutting down the backend terminates owned sessions. Awareness exposes view metadata only, never terminal I/O.
 - Pages: none
 - Settings sections: none
 - Tools: none
@@ -83,11 +83,11 @@ Schema version: 1
 - ID: `memory-recall`
 - Status: shipped
 - Purpose: Inspect memories recorded as used by the displayed chat in a collapsed list of dispatched turns, each showing its memory count; select a memory to open its full details.
-- Access: Relay, project or worker chat → view switcher on the chat's header row → Memory Recall
+- Access: Relay, project or worker chat → Chat Sidecar → New Tab or + menu → Memory Recall
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Read-only; no retrieval or provider dispatch.
-- Limits: Database-independent in Relay and its workers. Reads only recorded IDs while visible; current saved records, not historical snapshots. Unavailable records and malformed recall notes are labelled. Editing and forgetting remain in Memories. Awareness exposes view metadata only, never memory contents.
+- Limits: Database-independent in Relay and its workers. At most one Memory Recall tab per chat. Reads only recorded IDs while visible; current saved records, not historical snapshots. Unavailable records and malformed recall notes are labelled. Editing and forgetting remain in Memories. Awareness exposes view metadata only, never memory contents.
 - Pages: none
 - Settings sections: none
 - Tools: none
@@ -111,7 +111,7 @@ Schema version: 1
 - ID: `apply-undo`
 - Status: shipped
 - Purpose: Automatically checkpoint requests and merge each settled worker turn straight into the project folder; Undo restores covered files and rewinds conversation context without resending. Merges from concurrent chats take turns and are three-way, so none overwrites another; a conflict writes nothing and goes back to the orchestrator. A changes tag above the composer opens the Changes tab.
-- Access: Chat → latest user message → Undo; project chat → changes tag above the composer → Changes view
+- Access: Chat → latest user message → Undo; project chat → changes tag above the composer → Chat Sidecar Changes tab
 - Prerequisite: runtime
 - Agent access: human-only
 - Confirmation: Browser confirmation names request and targets, warns about replacing an unsent draft and direct-folder manual edits. Isolated conflicts block rather than overwrite newer edits.

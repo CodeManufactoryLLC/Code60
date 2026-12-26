@@ -115,6 +115,10 @@ export const githubKeepsInContainer = (connection: GithubView["connection"]): bo
     connection.status === "unavailable" ||
     connection.status === "container");
 
+/** A dialog's change refused because the page shows another repository than it opened for. */
+export const githubDialogMovedText =
+  "The page now shows another repository. Close this and try again.";
+
 /** GitHub owner and repository names are case-insensitive. */
 export const githubRepositoryKey = (repository: GithubRepository): string =>
   `${repository.owner}/${repository.name}`.toLowerCase();
@@ -449,11 +453,20 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
      * Make one change on the shown repository, through the project it was listed for. It is the
      * user's own click: nothing is sent while another change is under way, and nothing is sent
      * again. Resolves the notice it showed. The list is read again afterwards, also when the
-     * outcome is unknown, so the page shows what happened.
+     * outcome is unknown, so the page shows what happened. A dialog passes the repository it
+     * was opened for, and nothing is sent once the page shows another one.
      */
-    write: async (write: GithubWrite): Promise<GithubWriteNotice | null> => {
+    write: async (
+      write: GithubWrite,
+      openedFor?: string | null,
+    ): Promise<GithubWriteNotice | null> => {
       if (!api.githubWrite || view.writing || view.pending || !githubCanRead(view.connection))
         return null;
+      if (openedFor !== undefined && openedFor !== view.selected) {
+        const notice: GithubWriteNotice = { kind: "error", text: githubDialogMovedText };
+        set({ writeNotice: notice });
+        return notice;
+      }
       const repositories = view.repositories;
       const target = repositories?.repositories.find(
         (entry) => githubRepositoryKey(entry.repository) === view.selected,

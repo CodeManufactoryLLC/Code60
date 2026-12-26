@@ -192,6 +192,130 @@ describe("background reloads", () => {
   });
 });
 
+describe("Usage By Turn when a scoped session's usage changes", () => {
+  const session = (totalTokens: number) => ({
+    key: "session:chat::codex:s-1",
+    surface: "chat",
+    helperKind: null,
+    provider: "codex",
+    model: null,
+    sessionId: "s-1",
+    runId: null,
+    conversationId: null,
+    workflowId: null,
+    scheduleId: null,
+    projectId: null,
+    firstAt: "2026-12-25T10:00:00.000Z",
+    lastAt: "2026-12-25T10:00:00.000Z",
+    turns: 1,
+    totalTokens,
+    newInputTokens: 0,
+    cachedOrRereadInputTokens: 0,
+    outputTokens: 0,
+    netContextDelta: 0,
+    peakContextUsed: null,
+    contextWindowSize: null,
+    peakContextPercent: null,
+    maxToolWaves: 0,
+    totalToolCalls: 0,
+    compactions: 0,
+    exactTurns: 1,
+    derivedTurns: 0,
+    lowerBoundTurns: 0,
+  });
+  const reportWith = (sessions: unknown[]) => ({
+    window: { range: "7d", since: null, until: null },
+    filters: { provider: null, surface: null, model: null },
+    status: { totalStoredTurns: 1, dropped: 0, persistenceFailures: 0, unavailable: false },
+    providers: [],
+    surfaces: [],
+    hotspots: [],
+    sessions,
+    timeline: [],
+  });
+  const turnPage = {
+    turns: [
+      {
+        id: "t-1",
+        at: "2026-12-25T10:00:00.000Z",
+        provider: "codex",
+        model: null,
+        turn: 1,
+        attribution: { surface: "chat" },
+        estimate: {
+          confidence: "exact",
+          totalTokens: 0,
+          newInputTokens: 0,
+          cachedOrRereadInputTokens: 0,
+          outputTokens: 0,
+          netContextDelta: null,
+        },
+        observed: { toolCallCount: 0, toolWaves: 0 },
+        context: { compacted: false },
+      },
+    ],
+    total: 1,
+    offset: 0,
+    limit: 50,
+    hasMore: false,
+  };
+  const totalTokensShown = (tree: ReactNode) => {
+    const row = findWhere(tree, (props) => props.className === "usage-total-row");
+    const cells = row?.props.children as ReactElement<{ children: ReactNode }>[] | undefined;
+    return cells?.[6]?.props.children;
+  };
+
+  async function scopeSession(sessionsAfter: unknown[]) {
+    let changedUsage: (() => void) | undefined;
+    let current = reportWith([session(100)]);
+    const usageReport = vi.fn(async () => current);
+    const api = {
+      usageReport,
+      usageTurns: vi.fn(async () => turnPage),
+      onUsageChanged: (listener: () => void) => {
+        changedUsage = listener;
+        return () => {};
+      },
+    } as unknown as Parameters<typeof UsagePage>[0]["api"];
+    const render = mount(() => UsagePage({ api, active: true }));
+    render();
+    const inspect = await vi.waitFor(() => {
+      const button = findWhere(render(), (props) => props.children === "Inspect turns");
+      expect(button).toBeDefined();
+      return button as ReactElement<{ onClick: () => void }>;
+    });
+    inspect.props.onClick();
+    await vi.waitFor(() => expect(totalTokensShown(render())).toBe("100"));
+    current = reportWith(sessionsAfter);
+    const readsBefore = usageReport.mock.calls.length;
+    changedUsage?.();
+    return { render, reads: usageReport, readsBefore };
+  }
+
+  it("follows the scoped session's totals in a newer report", async () => {
+    const { render, reads, readsBefore } = await scopeSession([session(900)]);
+    await vi.waitFor(() => expect(totalTokensShown(render())).toBe("900"));
+    // Following the totals is not a new query: the newer report is read once.
+    // Let any late read start and finish: each round renders (running effects) and then lets
+    // pending reads settle, so a refetch loop would add reads here.
+    for (let round = 0; round < 5; round += 1) {
+      render();
+      await new Promise((settle) => setImmediate(settle));
+    }
+    expect(reads.mock.calls.length - readsBefore).toBe(1);
+  });
+
+  it("keeps the last known totals when the session drops out of a newer report", async () => {
+    const { render } = await scopeSession([]);
+    // The newer report has arrived once the session list no longer offers the session.
+    await vi.waitFor(() =>
+      expect(findWhere(render(), (props) => props.children === "Inspect turns")).toBeUndefined(),
+    );
+    expect(totalTokensShown(render())).toBe("100");
+    expect(findWhere(render(), (props) => props.className === "usage-scope-banner")).toBeDefined();
+  });
+});
+
 describe("MCP servers when the scope changes", () => {
   const user = { scope: "user" as const, targetId: "a".repeat(64) };
   const project = { scope: "project" as const, targetId: "b".repeat(64) };
@@ -335,6 +459,142 @@ describe("MCP servers when a save outlives its scope", () => {
       vi.unstubAllGlobals();
     }
   });
+});
+
+describe("MCP servers when a save started in the old scope finishes after the switch", () => {
+  const user = { scope: "user" as const, targetId: "a".repeat(64) };
+  const project = { scope: "project" as const, targetId: "b".repeat(64) };
+  const row = (target: typeof user | typeof project, label: string) => ({
+    id: label,
+    label,
+    enabled: true,
+    source: target,
+    shadowedSources: [],
+  });
+  const readOf = (target: typeof user | typeof project, ...labels: string[]) => ({
+    target,
+    exists: true,
+    revision: "c".repeat(64),
+    document: { version: 1, servers: {} },
+    issues: [],
+    pendingRecovery: [],
+    inheritanceComplete: true,
+    rows: labels.map((label) => row(target, label)),
+  });
+
+  const outcomes = [
+    ["succeeds", () => ({ status: "saved", transactionId: "t", revisions: {} })],
+    ["fails with a conflict", () => Promise.reject(new Error("revision conflict"))],
+    ["fails with another error", () => Promise.reject(new Error("disk full"))],
+  ] as const;
+  // Either the scope moves to the project, or the database behind the page changes while the
+  // scope stays "user".
+  const switches = ["scope", "context"] as const;
+  it.each(
+    switches.flatMap((change) =>
+      outcomes.map(([name, outcome]) => [change, name, outcome] as const),
+    ),
+  )(
+    "leaves the page unchanged after a %s switch when the save %s",
+    async (change, _name, outcome) => {
+      const nextRead = deferredReads(
+        readOf(change === "scope" ? project : user, "Project docs", "Other"),
+      );
+      const finishSave: (() => void)[] = [];
+      const mcpSave = vi.fn(
+        () =>
+          new Promise((resolve, reject) => {
+            finishSave.push(() => {
+              try {
+                resolve(outcome());
+              } catch (cause) {
+                reject(cause);
+              }
+            });
+          }),
+      );
+      // The first User read is the page before the switch; every later read is the new page's.
+      const mcpRead = vi.fn(async (address: { scope: string }) =>
+        address.scope === "user" && mcpRead.mock.calls.length === 1
+          ? readOf(user, "User docs")
+          : nextRead.read(),
+      );
+      const api = {
+        mcpTargets: async () => ({
+          targets: [
+            { address: user, label: "User" },
+            { address: project, label: "alpha" },
+          ],
+          templates: [],
+          unavailableProjects: 0,
+        }),
+        mcpRead,
+        mcpSave,
+        onMcpChanged: () => () => {},
+      } as unknown as Parameters<typeof McpServersPage>[0]["api"];
+      vi.stubGlobal("document", {
+        visibilityState: "visible",
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      });
+      try {
+        let scope = "user";
+        let contextKey = "db";
+        const render = mount(() =>
+          McpServersPage({
+            api,
+            active: true,
+            contextKey,
+            configuration: { scope, select: () => {}, reload: () => {} },
+            ...({} as Pick<TableOptions, "lines" | "density" | "fit" | "textStyles">),
+          }),
+        );
+        const table = () =>
+          find(render(), DataTable) as
+            | ReactElement<Props & { selected?: string; onSelect(id: string): void }>
+            | undefined;
+        render();
+        await vi.waitFor(() => expect(table()?.props.rows).toHaveLength(1));
+        // Add a server in User scope and save it; the save stays in flight.
+        const add = (table()?.props as { pagePrimaryAction?: { run(): void } } | undefined)
+          ?.pagePrimaryAction;
+        if (!add) throw new Error("The Add server action is missing.");
+        add.run();
+        const onSave = findWhere(render(), (props) => typeof props.onSave === "function")?.props
+          .onSave as ((document: unknown) => void) | undefined;
+        if (!onSave) throw new Error("The server editor is not open.");
+        onSave({ version: 1, servers: { added: { command: "x" } } });
+        await vi.waitFor(() => expect(mcpSave).toHaveBeenCalledOnce());
+        // Switch, let the new rows arrive and pick a row there.
+        if (change === "scope") scope = project.targetId;
+        else contextKey = "other-db";
+        render();
+        await vi.waitFor(() => expect(nextRead.pending).toHaveLength(1));
+        nextRead.pending[0]?.();
+        await vi.waitFor(() => expect(table()?.props.rows).toHaveLength(2));
+        table()?.props.onSelect("Other");
+        expect(table()?.props.selected).toBe("Other");
+        // Now the save started before the switch finishes.
+        finishSave[0]?.();
+        await vi.waitFor(() =>
+          expect(findWhere(render(), (props) => props.busy === true)).toBe(undefined),
+        );
+        for (let pass = 0; pass < 10; pass++) {
+          render();
+          await Promise.resolve();
+        }
+        expect(table()?.props.rows).toEqual([
+          expect.objectContaining({ label: "Project docs" }),
+          expect.objectContaining({ label: "Other" }),
+        ]);
+        expect(table()?.props.selected).toBe("Other");
+        expect(findWhere(render(), (props) => typeof props.message === "string")).toBeUndefined();
+        expect(api.mcpRead).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 });
 
 describe("Logs on first open", () => {

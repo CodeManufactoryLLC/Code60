@@ -174,13 +174,21 @@ export const MAIL_ROUTES = {
       chat: agentItem("agent.reply", "reply", RANK.note),
     },
   },
-  /** Something its Work Owner should know of: a finished review, an inbox file, a pull request event. */
+  /**
+   * Something that happened for a campaign: a finished review, an inbox file, a pull request event.
+   * It goes to the assistant that asked for it, and otherwise to the Work Owner.
+   */
   "campaign.event": {
     kind: "result",
     trust: "data",
     group: { mode: "alone" },
     receivers: {
       chat: {
+        promptIds: ["context.campaign-event"],
+        sender: { builder: "campaignEventSender" },
+        rank: RANK.note,
+      },
+      assistant: {
         promptIds: ["context.campaign-event"],
         sender: { builder: "campaignEventSender" },
         rank: RANK.note,

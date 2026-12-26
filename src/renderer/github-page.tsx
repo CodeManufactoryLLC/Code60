@@ -45,6 +45,7 @@ import {
   type GithubView,
   type GithubWriteNotice,
   githubCanRead,
+  githubDialogMovedText,
   githubHasToken,
   githubKeepsInContainer,
   githubListsStale,
@@ -771,6 +772,7 @@ export function GithubContent({
   onSelect,
   onDialog,
   onWrite,
+  onDialogWrite = onWrite,
   onDismissNotice,
 }: {
   view: GithubView;
@@ -788,6 +790,8 @@ export function GithubContent({
   onDialog(dialog: GithubDialog): void;
   /** Absent when the backend cannot change anything on GitHub: the lists stay read-only. */
   onWrite?: OnWrite | undefined;
+  /** Sends an open dialog's change, bound to the repository the dialog was opened for. */
+  onDialogWrite?: OnWrite | undefined;
   onDismissNotice?: (() => void) | undefined;
 }) {
   const { connection } = view;
@@ -934,8 +938,13 @@ export function GithubContent({
           {null}
         </Modal>
       )}
-      {typeof dialog === "object" && dialog !== null && onWrite && (
-        <ItemDialog dialog={dialog} view={view} onClose={() => onDialog(null)} onWrite={onWrite} />
+      {typeof dialog === "object" && dialog !== null && onWrite && onDialogWrite && (
+        <ItemDialog
+          dialog={dialog}
+          view={view}
+          onClose={() => onDialog(null)}
+          onWrite={onDialogWrite}
+        />
       )}
     </main>
   );
@@ -1076,6 +1085,8 @@ export function GithubPage({
 }) {
   const [view, setView] = useState(initialGithubView);
   const [dialog, setDialog] = useState<GithubDialog>(null);
+  // The repository shown when a change's dialog opened: its change goes there or nowhere.
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
   const model = useMemo(() => createGithubModel(api, setView), [api]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: contextKey is a reload signal.
   useEffect(() => {
@@ -1107,10 +1118,17 @@ export function GithubPage({
       onSelect={(key) => void model.select(key)}
       onDialog={(next) => {
         // A dialog for a change starts without the last change's outcome.
-        if (typeof next === "object" && next !== null) model.dismissNotice();
+        if (typeof next === "object" && next !== null) {
+          model.dismissNotice();
+          setOpenedFor(view.selected);
+        }
+        // That refusal speaks only of the dialog, so it goes with it.
+        if (next === null && view.writeNotice?.text === githubDialogMovedText)
+          model.dismissNotice();
         setDialog(next);
       }}
-      onWrite={api.githubWrite ? model.write : undefined}
+      onWrite={api.githubWrite ? (write) => model.write(write) : undefined}
+      onDialogWrite={api.githubWrite ? (write) => model.write(write, openedFor) : undefined}
       onDismissNotice={model.dismissNotice}
     />
   );

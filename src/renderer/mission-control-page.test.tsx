@@ -582,7 +582,7 @@ describe("MissionControlPage", () => {
       workerId: undefined,
       splash: false,
       busy: false,
-      openProjectFolder: () => {},
+      openProjectSelector: () => {},
       connectDatabase: () => {},
       notify: () => {},
       openReview: () => {},

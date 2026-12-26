@@ -41,6 +41,7 @@ import {
   splitTasks,
   stepMarks,
   taskOwnerText,
+  taskPaused,
   taskWorking,
   workingRuns,
 } from "./campaign-model.js";
@@ -164,6 +165,7 @@ function TaskBox({
 }) {
   const { boxes, count, share, next, spoken } = stepMarks(task);
   const pulse = usePulse(working, share === 0);
+  const paused = taskPaused(task, working, share > 0);
   const detail =
     task.status === "blocked" ? "Blocked" : task.status === "cancelled" ? "Cancelled" : undefined;
   const owner = taskOwnerText(task);
@@ -189,7 +191,7 @@ function TaskBox({
         {/* Focus shows the words of the next step; hover names each segment. */}
         {next && <span className="campaign-step-next">{next}</span>}
         {count && (
-          <span className="campaign-bar" {...pulse}>
+          <span className="campaign-bar" data-paused={paused ? "" : undefined} {...pulse}>
             {boxes.length ? (
               boxes.map((step, index) => (
                 <span

@@ -725,6 +725,33 @@ describe("HealthCheckService", () => {
     service.dispose();
   });
 
+  it.each([
+    ["scheduler-status", "schedulerStatus"],
+    ["scheduler-health", "schedulerStatus"],
+    ["memory-health", "memorySnapshot"],
+    ["mcp-servers", "mcpSummary"],
+    ["mcp-servers", "keyringAvailable"],
+  ] as const)(
+    "hands the %s check's signal to %s and aborts it when the check ends",
+    async (checkId, port) => {
+      let received: AbortSignal | undefined;
+      const hang = (signal?: AbortSignal) => {
+        received = signal;
+        return new Promise<never>(() => {});
+      };
+      const service = new HealthCheckService(
+        makePorts({ [port]: hang } as Partial<HealthCheckPorts>),
+      );
+      const running = service.handle({ action: "run", scope: { kind: "check", checkId } });
+      await vi.waitFor(() => expect(received).toBeInstanceOf(AbortSignal));
+      expect(received?.aborted).toBe(false);
+      service.cancel(checkId);
+      await running;
+      expect(received?.aborted).toBe(true);
+      service.dispose();
+    },
+  );
+
   it("aborts a hung memory-health check promptly when cancelled", async () => {
     let startedResolve!: () => void;
     const started = new Promise<void>((resolve) => {

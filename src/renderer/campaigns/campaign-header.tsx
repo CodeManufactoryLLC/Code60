@@ -16,6 +16,7 @@ export function CampaignHeader({
   ownerKey,
   title,
   heading = title,
+  banner,
   limits,
   briefing,
   timers,
@@ -29,6 +30,8 @@ export function CampaignHeader({
   title: string;
   /** What the heading says; the campaign's name when left out. */
   heading?: string;
+  /** True on Campaign Home to render the deep navy campaign banner. */
+  banner?: boolean | undefined;
   limits: CampaignLimits;
   /** A brief is being written already. */
   briefing: boolean;
@@ -63,21 +66,37 @@ export function CampaignHeader({
   const rename = () => {
     if (!busy && name.trim()) void run(() => onRename(name.trim()));
   };
+  const pageHeader = (
+    <ContentPageHeader
+      portal={undefined}
+      ownerKey={ownerKey}
+      title={heading}
+      actionBarItems={<span ref={timers} />}
+      actionsBesideTitle
+      actions={[
+        ...(banner
+          ? []
+          : [{ id: "catch-up", label: "Catch Me Up", disabled: briefing, run: onCatchUp }]),
+        { id: "rename", label: "Rename", run: () => show("rename") },
+        { id: "limits", label: "Limits", run: () => show("limits") },
+        { id: "archive", label: "Archive", danger: true, run: () => show("archive") },
+      ]}
+    />
+  );
   return (
-    <div className="campaign-heading">
-      <ContentPageHeader
-        portal={undefined}
-        ownerKey={ownerKey}
-        title={heading}
-        actionBarItems={<span ref={timers} />}
-        actionsBesideTitle
-        actions={[
-          { id: "catch-up", label: "Catch Me Up", disabled: briefing, run: onCatchUp },
-          { id: "rename", label: "Rename", run: () => show("rename") },
-          { id: "limits", label: "Limits", run: () => show("limits") },
-          { id: "archive", label: "Archive", danger: true, run: () => show("archive") },
-        ]}
-      />
+    <div className={banner ? "campaign-heading campaign-home-banner" : "campaign-heading"}>
+      {banner ? (
+        <div className="campaign-home-banner-band">
+          <div className="campaign-home-banner-inner">
+            <div className="campaign-home-banner-heading">
+              <span className="campaign-home-eyebrow">Campaign</span>
+              {pageHeader}
+            </div>
+          </div>
+        </div>
+      ) : (
+        pageHeader
+      )}
       {open === "rename" && (
         <Modal
           title="Rename Campaign"

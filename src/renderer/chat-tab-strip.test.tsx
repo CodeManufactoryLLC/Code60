@@ -12,10 +12,10 @@ vi.mock("react", async (original) => ({
 
 type StripProps = Parameters<typeof ChatTabStrip>[0];
 const handlers = () => ({
-  onChat: vi.fn(),
-  onKeepChat: vi.fn(),
-  onCloseChat: vi.fn(),
-  onMoveChat: vi.fn(),
+  onTab: vi.fn(),
+  onKeepTab: vi.fn(),
+  onCloseTab: vi.fn(),
+  onMoveTab: vi.fn(),
   onDocument: vi.fn(),
   onCloseDocument: vi.fn(),
   onMoveDocument: vi.fn(),
@@ -24,15 +24,15 @@ const handlers = () => ({
   onNewTab: vi.fn(),
 });
 const props = (change: Partial<StripProps> = {}): StripProps => ({
-  chats: [
-    { id: "a", label: "Plan", kept: true },
-    { id: "b", label: "Build", kept: false },
+  tabs: [
+    { id: "a", kind: "chat", label: "Plan", kept: true },
+    { id: "b", kind: "chat", label: "Build", kept: false },
   ],
   documents: [
     { id: 1, label: "Write the export", title: "Write the export", icon: "task--tools" },
     { id: 2, label: "one.txt", title: "src/one.txt", icon: "document" },
   ],
-  selected: { kind: "chat", id: "b" },
+  selected: { kind: "tab", id: "b" },
   ...handlers(),
   ...change,
 });
@@ -82,9 +82,9 @@ it("reserves a leading working slot before the icon and name on every chat tab",
   const html = renderToStaticMarkup(
     <ChatTabStrip
       {...props({
-        chats: [
-          { id: "a", label: "Plan", kept: true, working: true },
-          { id: "b", label: "Build", kept: false, working: false },
+        tabs: [
+          { id: "a", kind: "chat", label: "Plan", kept: true, working: true },
+          { id: "b", kind: "chat", label: "Build", kept: false, working: false },
         ],
       })}
     />,
@@ -101,10 +101,16 @@ it("replaces the generic chat icon with the origami figure or Work Owner flag wh
   const html = renderToStaticMarkup(
     <ChatTabStrip
       {...props({
-        chats: [
-          { id: "a", label: "Work Owner", kept: true, iconUrl: "/icons/location.svg" },
-          { id: "b", label: "Subagent", kept: true, iconUrl: "/icons/fox-blue.svg" },
-          { id: "c", label: "Relay", kept: true },
+        tabs: [
+          {
+            id: "a",
+            kind: "chat",
+            label: "Work Owner",
+            kept: true,
+            iconUrl: "/icons/location.svg",
+          },
+          { id: "b", kind: "chat", label: "Subagent", kept: true, iconUrl: "/icons/fox-blue.svg" },
+          { id: "c", kind: "chat", label: "Relay", kept: true },
         ],
       })}
     />,
@@ -120,11 +126,11 @@ it("replaces the generic chat icon with the origami figure or Work Owner flag wh
   );
 });
 
-it("selects a document, leaves out what has nothing to offer, and never closes the last chat", () => {
+it("selects a document, leaves out what has nothing to offer, and can close the last tab", () => {
   const html = renderToStaticMarkup(
     <ChatTabStrip
       {...props({
-        chats: [{ id: "a", label: "Plan", kept: true }],
+        tabs: [{ id: "a", kind: "chat", label: "Plan", kept: true }],
         documents: [],
         selected: undefined,
         onNewTab: undefined,
@@ -132,7 +138,7 @@ it("selects a document, leaves out what has nothing to offer, and never closes t
     />,
   );
   expect(html).not.toContain("chat-tab-divider");
-  expect(html).not.toContain("Close Plan");
+  expect(html).toContain('aria-label="Close Plan"');
   expect(html).not.toContain('aria-label="New tab"');
   const shown = renderToStaticMarkup(
     <ChatTabStrip {...props({ selected: { kind: "document", id: 2 }, owner: "b" })} />,
@@ -140,6 +146,42 @@ it("selects a document, leaves out what has nothing to offer, and never closes t
   expect(shown).toMatch(/aria-selected="true" tabindex="0" data-document-tab="2"/);
   expect(shown).toMatch(/aria-selected="false" tabindex="-1" data-chat-tab="b"/);
   expect(shown).toMatch(/data-owner="true" data-preview="true"><button[^>]*data-chat-tab="b"/);
+});
+
+it("lists page tabs among the chats, with their page icon, and no tab at all", () => {
+  const value = props({
+    tabs: [
+      { id: "a", kind: "chat", label: "Plan", kept: true },
+      {
+        id: "page:settings:appearance",
+        kind: "page",
+        label: "Appearance",
+        kept: false,
+        icon: "settings",
+      },
+    ],
+    selected: { kind: "tab", id: "page:settings:appearance" },
+  });
+  const html = renderToStaticMarkup(<ChatTabStrip {...value} />);
+  expect(html).toMatch(
+    /data-selected="true" data-preview="true"><button[^>]*aria-selected="true" tabindex="0" data-page-tab="page:settings:appearance"/,
+  );
+  expect(html).toContain("Appearance (preview; double-click to keep this tab)");
+  expect(html.indexOf("Plan")).toBeLessThan(html.indexOf("Appearance"));
+  expect(html).not.toMatch(/data-page-tab="page:settings:appearance"[^>]*>.*agent-working-slot/);
+  expect(html).toContain('aria-label="Close Appearance"');
+  find(value, (p) => p["data-page-tab"] === "page:settings:appearance").onClick?.();
+  find(value, (p) => p["data-page-tab"] === "page:settings:appearance").onDoubleClick?.();
+  find(value, (p) => p["aria-label"] === "Close Appearance").onClick?.();
+  expect(value.onTab).toHaveBeenCalledWith("page:settings:appearance");
+  expect(value.onKeepTab).toHaveBeenCalledWith("page:settings:appearance");
+  expect(value.onCloseTab).toHaveBeenCalledWith("page:settings:appearance");
+  // With every tab closed the strip keeps only its New tab button.
+  const none = renderToStaticMarkup(
+    <ChatTabStrip {...props({ tabs: [], documents: [], selected: undefined })} />,
+  );
+  expect(none).not.toContain('role="tab"');
+  expect(none).toContain('aria-label="New tab"');
 });
 
 it("reports each choice to its owner", () => {
@@ -150,9 +192,9 @@ it("reports each choice to its owner", () => {
   find(value, (p) => p["data-document-tab"] === 2).onClick?.();
   find(value, (p) => p["aria-label"] === "Close one.txt").onClick?.();
   find(value, (p) => p.className === "chat-tab-add").onClick?.();
-  expect(value.onChat).toHaveBeenCalledWith("a");
-  expect(value.onKeepChat).toHaveBeenCalledWith("a");
-  expect(value.onCloseChat).toHaveBeenCalledWith("a");
+  expect(value.onTab).toHaveBeenCalledWith("a");
+  expect(value.onKeepTab).toHaveBeenCalledWith("a");
+  expect(value.onCloseTab).toHaveBeenCalledWith("a");
   expect(value.onDocument).toHaveBeenCalledWith(2);
   expect(value.onCloseDocument).toHaveBeenCalledWith(2);
   expect(value.onNewTab).toHaveBeenCalledOnce();
@@ -198,17 +240,19 @@ it("moves focus with the arrow keys and closes the focused tab with Delete", () 
   press("Delete", tabs[2]);
   press("Delete", tabs[3]);
   expect(value.onCloseBlank).toHaveBeenCalledOnce();
-  expect(value.onCloseChat).toHaveBeenCalledWith("a");
+  expect(value.onCloseTab).toHaveBeenCalledWith("a");
   expect(vi.mocked(value.onCloseDocument).mock.calls).toEqual([[1], [2]]);
-  // Alt+Left/Right reorders a tab among its own kind, and stops at either end.
+  // Alt+Left/Right reorders a chat or page tab among those tabs, a document among documents,
+  // and stops at either end.
   press("ArrowRight", tabs[0], true);
   press("ArrowRight", tabs[1], true);
   press("ArrowLeft", tabs[1], true);
   press("ArrowRight", tabs[2], true);
-  expect(value.onMoveChat).toHaveBeenCalledWith("a", 1);
+  expect(value.onMoveTab).toHaveBeenCalledWith("a", 1);
   expect(vi.mocked(value.onMoveDocument).mock.calls).toEqual([[1, 1]]);
   expect(announce).toHaveBeenLastCalledWith("Tab moved to position 2 of 2.");
-  const single = props({ chats: [{ id: "a", label: "Plan", kept: true }] });
+  // The last tab closes too.
+  const single = props({ tabs: [{ id: "a", kind: "chat", label: "Plan", kept: true }] });
   find(single, (p) => p.role === "tablist").onKeyDown?.({
     key: "Delete",
     altKey: false,
@@ -216,5 +260,5 @@ it("moves focus with the arrow keys and closes the focused tab with Delete", () 
     currentTarget: { querySelectorAll: () => tabs },
     preventDefault: vi.fn(),
   });
-  expect(single.onCloseChat).not.toHaveBeenCalled();
+  expect(single.onCloseTab).toHaveBeenCalledWith("a");
 });

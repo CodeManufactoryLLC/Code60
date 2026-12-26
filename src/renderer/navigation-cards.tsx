@@ -65,6 +65,8 @@ export function NavigationCards<Card extends NavigationCard>({
               variant="quiet"
               className="navigation-destination"
               data-feature={card.id}
+              // Each destination opens as a tab: a modified or middle click opens a new one.
+              data-page-tab-choice=""
               aria-label={`Open ${card.label}`}
               disabled={!card.available || pending}
               title={

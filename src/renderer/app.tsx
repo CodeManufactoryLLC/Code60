@@ -32,6 +32,7 @@ import { AppSidebar, SidebarHistoryContext, showOnChats, useAppSidebar } from ".
 import { AskDrawer, openInChats } from "./ask-drawer.js";
 import { askRelayChat } from "./ask-drawer-model.js";
 import { AskStore, AskStoreContext, useAskState } from "./ask-store.js";
+import { displayedPageTab, pageTabTarget } from "./chat-tabs.js";
 import { builtinRelayId, conversationId } from "./chats.js";
 import { definitionMap } from "./command-registry.js";
 import { bindDatabaseWrites } from "./database-api.js";
@@ -59,7 +60,9 @@ import type { Command } from "./overlays.js";
 import { CommandPalette, type ToastMessage, Toasts, type ToastTone, Tooltips } from "./overlays.js";
 import { PageTabBar } from "./page-tabs.js";
 import { useProjectConnection } from "./project-connection.js";
+import { type ProjectRequest, ProjectSelectorContext } from "./project-selector.js";
 import { useProjectWorkspace } from "./project-workspace.js";
+import { useProjectPage } from "./projects-view.js";
 import { useProviderManagement } from "./provider-management.js";
 import { resumeFallback, useResumeDestination } from "./resume-destination.js";
 import { bindRunProjects } from "./run-project.js";
@@ -92,6 +95,7 @@ import { initialTabs, openedTabs, type SettingsSectionId, shownPage, updateTabs 
 import { selectedTerminalSource } from "./terminal-source.js";
 import { everyProjectHistory } from "./transcripts.js";
 import { useUpdateNotice, useUpdates } from "./updates.js";
+import { knownChats, type MainTabArea, useMainTabs } from "./work-area-tabs.js";
 
 export function App({
   api: transport,
@@ -207,6 +211,27 @@ export function App({
   const { busy, attempt, setBusy } = useAppActions(setError);
   const { theme, setTheme } = preferences;
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId | null>(null);
+  const [sidecarOpen, setSidecarOpen] = useState(true);
+  const [sidecarAvailable, setSidecarAvailable] = useState(false);
+  const [mobileSidecarExplicit, setMobileSidecarExplicit] = useState(false);
+  const handleSidecarOpenChange = useCallback((open: boolean) => {
+    setSidecarOpen(open);
+    setMobileSidecarExplicit(open);
+    if (!open && typeof document !== "undefined") {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active.closest("#chat-sidecar")) {
+        requestAnimationFrame(() => document.getElementById("header-sidecar-toggle")?.focus());
+      }
+    }
+  }, []);
+  const toggleSidecar = useCallback(() => {
+    const sidecarElement =
+      typeof document !== "undefined" ? document.getElementById("chat-sidecar") : null;
+    const shownNow = sidecarElement
+      ? !sidecarElement.hidden && getComputedStyle(sidecarElement).display !== "none"
+      : sidecarOpen;
+    handleSidecarOpenChange(!shownNow);
+  }, [sidecarOpen, handleSidecarOpenChange]);
   const { splash, splashReady, setSetupOpen, enterApp, returnSplash } = useSplashEntry(snapshot);
   const alerts = useAlerts(transport, !splash && connected !== false);
   const services = useServiceDots(transport, !splash && connected !== undefined, connected);
@@ -255,10 +280,26 @@ export function App({
     onChatNavigation: (request) => history.expectChat(request),
     onShowChat: showChat,
     onOpenConversation: countOpen,
+    sidecarOpen,
+    onSidecarOpenChange: handleSidecarOpenChange,
   });
+  // The Project Selector belongs to the database it was opened for.
+  const [projectRequest, setProjectRequest] = useState<{
+    database: string;
+    request: ProjectRequest;
+  }>();
+  const selectProject = useCallback(
+    (request: ProjectRequest = {}) => {
+      if (!database) return;
+      setError("");
+      setProjectRequest({ database, request });
+    },
+    [database],
+  );
   // App-wide failures are reported where the user is: an error toast, unless the start screen or
   // a project dialog is showing, which display the error themselves.
-  const appDialogOpen = Boolean(project.setup);
+  const shownRequest = projectRequest?.database === database ? projectRequest?.request : undefined;
+  const appDialogOpen = Boolean(project.setup || shownRequest);
   useErrorToast(error, setError, splash || appDialogOpen, notify);
   const { scope, selected, setSelected, setSetup, setWorktreeMenu, setPollMenu, setMenu } = project;
   const databaseLoaded = snapshot !== undefined;
@@ -317,6 +358,48 @@ export function App({
     showChat,
     onNavigate: (target) => history.expectTarget(target),
   });
+  // The Main Tab Area's tabs: the chats and pages open in this window, and its one New tab.
+  const [blankTab, setBlankTab] = useState({ open: false, shown: false });
+  // The Projects page shows one project at a time, and each project's page has a tab of its own.
+  const projectPage = useProjectPage(snapshot, database);
+  const pageTab = displayedPageTab(tabs, settingsSection, projectPage.shown);
+  const allChats = snapshot?.chats;
+  const knownChatIds = useMemo(
+    () => [...knownChats(allChats ?? [], navigationRuns)].join("\n"),
+    [allChats, navigationRuns],
+  );
+  const mainTabs = useMainTabs({
+    shown: navigationSelectedId,
+    chatDisplayed: !tabs.empty && tabs.active === "chat" && !blankTab.shown,
+    page: pageTab,
+    opens: conversationOpens,
+    known: knownChatIds,
+    // Known once the snapshot is: a forgotten project's tab goes, as a gone chat's does.
+    projects: snapshot === undefined ? undefined : projectPage.tabs,
+    ready: snapshot !== undefined && !navigation.projectPending && !navigation.conversationPending,
+  });
+  // A page on show leaves the New tab, which only ever fills Chats.
+  useEffect(() => {
+    if (pageTab !== undefined)
+      setBlankTab((blank) => (blank.shown ? { ...blank, shown: false } : blank));
+  }, [pageTab]);
+  const mainTabArea: MainTabArea = {
+    ...mainTabs,
+    blank: { ...blankTab, set: setBlankTab },
+    displayed: tabs.empty ? undefined : (pageTab ?? navigationSelectedId),
+    project: projectPage.shown,
+    pageLabels: projectPage.labels,
+    showPage: (key) => {
+      const target = pageTabTarget(key);
+      if (!target) return;
+      setBlankTab((blank) => (blank.shown ? { ...blank, shown: false } : blank));
+      if (target.page === "settings") setSettingsSection(target.section);
+      if (target.project) projectPage.choose(target.project);
+      selectPage(target.page);
+    },
+    showChats: () => selectPage("chat"),
+    clear: () => setTabs((current) => updateTabs(current, { type: "clear" })),
+  };
   const history = useHistoryNavigation({
     snapshot,
     tabs,
@@ -338,12 +421,12 @@ export function App({
   useLayoutEffect(() => {
     // Focus the shown page's sidebar row, or its panel, without waiting for another frame.
     // Leave focus free on the Chat tab so the active composer can receive it directly.
-    if (splash || tabs.active === "chat") return;
+    if (splash || tabs.active === "chat" || tabs.empty) return;
     // A Settings section, like any destination without a sidebar row, focuses its page.
     const id =
       settingsSection !== null && tabs.active === "settings" ? "" : sidebarPageElementId(shown);
     return focusNavigation(id && document.getElementById(id) ? id : `panel-${tabs.active}`);
-  }, [tabs.active, shown, settingsSection, splash]);
+  }, [tabs.active, tabs.empty, shown, settingsSection, splash]);
 
   // The keymap is shared by every window; reading it again on focus picks up another window's
   // changes. `keymapAttempt` retries after a failed read.
@@ -365,7 +448,7 @@ export function App({
   const databaseAttempt = (operation: () => Promise<unknown>) =>
     attempt(operation, databaseScope.capture());
   const act = (action: Action) => projectAttempt(() => api.action(action));
-  const connection = useProjectConnection({
+  const projectConnection = useProjectConnection({
     api,
     state,
     busy,
@@ -374,10 +457,13 @@ export function App({
     accept,
     setError,
     orchestratorConfigured,
+    errorInPlace: Boolean(shownRequest),
     enterApp,
     showChat: showOnChats(showChat, selectPage),
   });
-  const { connectDatabase, openProjectFolder } = connection;
+  const openProjectSelector = () => selectProject();
+  const connection = { ...projectConnection, openProjectSelector };
+  const { connectDatabase } = connection;
   // The chat history is the left sidebar beside every page, open until the person hides it.
   const sidebar = useAppSidebar({
     splash,
@@ -391,8 +477,14 @@ export function App({
     runs: navigationRuns,
     events: transcripts.events,
     chatEvents: state?.chatEventsByRun,
+    projects: projectPage.projects,
+    shownProject: projectPage.shown,
     onSelect: selectPage,
     onSettingsSectionSelect: setSettingsSection,
+    onProjectSelect: (id) => {
+      projectPage.choose(id);
+      selectPage("projects");
+    },
   });
   const sessionCommands = (target: DesktopRun) =>
     createSessionCommands(target, {
@@ -435,7 +527,7 @@ export function App({
   };
   const focusComposer = () => {
     const focus = () => visibleComposerInput(document)?.focus();
-    if (tabs.active === "chat") focus();
+    if (tabs.active === "chat" && !tabs.empty) focus();
     else {
       selectPage("chat");
       requestAnimationFrame(() => requestAnimationFrame(focus));
@@ -452,14 +544,9 @@ export function App({
         forward: history.forward,
         toggleNavigation: toggleNavigationPanel,
         filePanelReason:
-          tabs.active !== "chat" || !directory ? "Open a project chat first" : undefined,
-        // Switches the shown chat between its conversation and its Files view.
-        toggleFilePanel: () =>
-          fileAction(
-            project.fileTabs.view === "chat"
-              ? { type: "view", view: "files" }
-              : { type: "view", view: "chat" },
-          ),
+          tabs.active !== "chat" || !sidecarAvailable ? "Open a chat first" : undefined,
+        // Toggles the active chat's Sidecar open and closed.
+        toggleFilePanel: toggleSidecar,
         stepConversation: (direction) => itemCommands.step("conversation", direction),
         openChat: () => selectPage("chat"),
         focusComposer,
@@ -636,7 +723,7 @@ export function App({
         className="app-workspace"
         hidden={splash}
         inert={splash}
-        data-chat={!splash && tabs.active === "chat"}
+        data-chat={!splash && tabs.active === "chat" && !tabs.empty}
         data-ask-open={(!splash && askState.open) || undefined}
         data-sidebar-open={sidebar.shown || undefined}
       >
@@ -659,6 +746,11 @@ export function App({
             commands={() => openPalette(null)}
             ask={{ open: askState.open, onToggle: () => ask.toggle() }}
             sidebar={{ hidden: sidebar.hidden, onToggle: sidebar.toggle }}
+            sidecar={{
+              open: sidecarOpen,
+              available: sidecarAvailable,
+              onToggle: toggleSidecar,
+            }}
             workspace={(close) => (
               <>
                 {footer(close)}
@@ -669,6 +761,8 @@ export function App({
             onThemeChange={setTheme}
             tabs={tabs}
             settingsSection={settingsSection}
+            sidebarView={sidebar.view}
+            onSidebarViewSelect={sidebar.selectView}
             database={database}
             onSettingsSectionSelect={setSettingsSection}
             onSelect={selectPage}
@@ -681,7 +775,9 @@ export function App({
         {!splash && (
           <AppSidebar
             hidden={!sidebar.shown}
+            view={sidebar.view}
             history={sidebar.history}
+            projects={sidebar.projects}
             connected={connected}
             services={services}
             appVersion={snapshot?.versions.code60}
@@ -698,6 +794,7 @@ export function App({
           project={project}
           preferences={preferences}
           tabs={tabs}
+          mainTabs={mainTabArea}
           settingsSection={settingsSection}
           navigation={navigation}
           navigationRuns={navigationRuns}
@@ -712,7 +809,8 @@ export function App({
           orchestratorConfigured={orchestratorConfigured}
           setTabs={setTabs}
           setError={setError}
-          openProjectFolder={openProjectFolder}
+          openProjectSelector={openProjectSelector}
+          loadProject={connection.loadProject}
           connectDatabase={connectDatabase}
           attempt={databaseAttempt}
           notify={notify}
@@ -725,6 +823,10 @@ export function App({
           accept={accept}
           alerts={alerts}
           openAlert={openAlert}
+          sidecarOpen={sidecarOpen}
+          mobileSidecarExplicit={mobileSidecarExplicit}
+          onSidecarOpenChange={handleSidecarOpenChange}
+          onSidecarAvailableChange={setSidecarAvailable}
         />
         {!splash && askState.open && (
           <AskDrawer
@@ -761,6 +863,12 @@ export function App({
         updates={updates}
         updateNotice={updateNotice}
         openUpdates={openUpdates}
+        connection={connection}
+        projectRequest={shownRequest}
+        onProjectRequestDone={() => {
+          setProjectRequest(undefined);
+          setError("");
+        }}
       />
     </div>
   );
@@ -772,9 +880,11 @@ export function App({
             <OpenPageContext.Provider value={openPage}>
               <OpenChatContext.Provider value={openChatContext}>
                 <ShowChatContext.Provider value={showChat}>
-                  <SidebarHistoryContext.Provider value={splash ? null : sidebar.store}>
-                    {content}
-                  </SidebarHistoryContext.Provider>
+                  <ProjectSelectorContext.Provider value={selectProject}>
+                    <SidebarHistoryContext.Provider value={splash ? null : sidebar.store}>
+                      {content}
+                    </SidebarHistoryContext.Provider>
+                  </ProjectSelectorContext.Provider>
                 </ShowChatContext.Provider>
               </OpenChatContext.Provider>
             </OpenPageContext.Provider>

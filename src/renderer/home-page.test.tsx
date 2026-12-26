@@ -40,7 +40,7 @@ describe("Home destinations", () => {
     ["/database.sqlite", false],
     ["/database.sqlite", true],
   ] as const)(
-    "shows five ordered cards including Add Project with independent gating (%s, Relay %s)",
+    "shows five ordered cards including Projects with independent gating (%s, Relay %s)",
     (database, relayAvailable) => {
       const onOpenProject = vi.fn();
       const html = renderToStaticMarkup(
@@ -56,7 +56,7 @@ describe("Home destinations", () => {
         "Relay",
         "Custom Assistants",
         "Search",
-        "Add Project",
+        "Projects",
         "Sessions",
       ]);
       expect(html.match(/class="navigation-list-row"/g)).toHaveLength(5);

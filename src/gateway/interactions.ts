@@ -201,13 +201,17 @@ export class Interactions {
     });
   }
 
-  async confirm(presentation: ConfirmationId, detail: string): Promise<boolean> {
+  async confirm(
+    presentation: ConfirmationId,
+    detail: string,
+    title: string = confirmationPresentation[presentation].title,
+  ): Promise<boolean> {
     return (
       (await this.ask({
         id: randomUUID(),
         kind: "confirm",
         presentation,
-        title: confirmationPresentation[presentation].title,
+        title,
         detail,
       })) === true
     );

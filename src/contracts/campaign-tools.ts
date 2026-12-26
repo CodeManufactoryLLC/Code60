@@ -283,7 +283,7 @@ export const MCP_CAMPAIGN_TOOL_DEFINITIONS = [
   definition(
     "code60_deliver",
     "Deliver a branch",
-    "Only for a campaign's Work Owner and its assistants. Send a subagent's code60/ branch to the project's GitHub repository. status reads this campaign's pull requests from GitHub with their checks, reviews and what is waiting: call it before you repeat anything that was interrupted. push sends the branch; with force it replaces what GitHub has for that branch, for example after a rebase. open pushes it and opens its pull request, or gives back the one that is already open. edit changes a pull request's title or body. update merges the base branch into the branch here, without pushing, and lists files left with conflict markers for you to have resolved. merge merges the pull request at its current head commit, or adds it to the merge queue. When the person's limit does not cover an action, it returns waiting and does nothing. Code60 then shows the person a Confirm button, and their answer arrives as their next message, so carry on with other work and do not ask again or try another way.",
+    "Only for a campaign's Work Owner and its assistants. Send a subagent's code60/ branch to the project's GitHub repository. status reads this campaign's pull requests from GitHub with their checks, reviews and what is waiting: call it before you repeat anything that was interrupted. push sends the branch; with force it replaces what GitHub has for that branch, for example after a rebase. open pushes it and opens its pull request, or gives back the one that is already open. edit changes a pull request's title or body. update merges the base branch into the branch here, without pushing, and lists files left with conflict markers for you to have resolved. merge merges the pull request at its current head commit, or adds it to the merge queue. When the person's limit does not cover an action, it returns waiting and does nothing. Code60 then shows the person a Confirm button, and their answer reaches you later, so carry on with other work and do not ask again or try another way.",
     properties({
       action: { type: "string", enum: ["status", "push", "open", "edit", "update", "merge"] },
       branch: {
@@ -315,7 +315,7 @@ export const MCP_CAMPAIGN_TOOL_DEFINITIONS = [
   definition(
     "code60_review",
     "Independent review",
-    "Only for a campaign's Work Owner. Have an independent reviewer read the committed changes of one code60/ branch against its base, and return approve, changes or blocked with findings. The reviewer has not seen this conversation and can only read, so put everything it must judge by in brief. It takes some minutes. Code60 records the commit reviewed. Whether to ask for a review, and what to do about its findings, is your decision.",
+    "Only for a campaign's Work Owner and its assistants. Have an independent reviewer read the committed changes of one code60/ branch against its base, and return approve, changes or blocked with findings. The reviewer has not seen this conversation and can only read, so put everything it must judge by in brief. It takes some minutes. Code60 records the commit reviewed. Whether to ask for a review, and what to do about its findings, is your decision.",
     properties({
       branch: { type: "string", description: "The branch to review." },
       base: { type: "string", description: "Omit for the repository's default branch." },

@@ -251,3 +251,26 @@ it("keeps the last status when a read fails, says it is out of date and offers n
   expect(button(tree, "Resume jobs")?.props.disabled).toBe(true);
   expect(button(tree, "Recheck")?.props.disabled).toBe(true);
 });
+
+it("marks the status badge itself as out of date while the status is stale", async () => {
+  const automation = vi
+    .fn()
+    .mockResolvedValueOnce({ installed: true, nativeState: "running", service: {} })
+    .mockRejectedValue(new Error("synthetic unavailable status"));
+  mount(false, true, automation);
+  await vi.advanceTimersByTimeAsync(0);
+  const badge = () => {
+    hooks.index = 0;
+    hooks.effects = [];
+    return elements(
+      SystemManagerPage({ active: true, api: { automation, onAutomationChanged: () => () => {} } }),
+    ).find((element) => element.props.className === "automation-service-badge");
+  };
+  expect(text(badge()?.props.children)).toBe("Running");
+  expect(badge()?.props["data-stale"]).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(automation).toHaveBeenCalledTimes(2);
+  // The badge sits inside role="status", so it says the status is out of date, not just "Running".
+  expect(text(badge()?.props.children)).toBe("Running (out of date)");
+  expect(badge()?.props["data-stale"]).toBe(true);
+});

@@ -67,6 +67,14 @@
   border-color: var(--primary);
 }
 
+/* The last known status after a failed read: not filled as current, and dashed. */
+.automation-service-badge[data-stale] {
+  border-style: dashed;
+  border-color: var(--control-border);
+  background: var(--surface);
+  color: var(--muted);
+}
+
 .automation-service-badge > .carbon-icon {
   --icon-size: 1em;
   flex-shrink: 0;
@@ -130,6 +138,11 @@
     border-color: Highlight;
     background: Highlight;
     color: HighlightText;
+  }
+  .automation-service-badge[data-stale] {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
   }
 }
 

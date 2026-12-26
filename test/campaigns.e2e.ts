@@ -7,6 +7,7 @@ import {
   createDatabase,
   newProjectSession,
   onboard,
+  openCampaigns,
   openChat,
   openProject,
   openSettingsPage,
@@ -58,7 +59,9 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "shop");
     await openChat(page);
-    const section = page.getByRole("region", { name: "Campaigns", exact: true });
+    await expect(page.getByRole("region", { name: "Campaigns", exact: true })).toHaveCount(0);
+    const section = await openCampaigns(page);
+    await expect(page.locator('cds-aichat-history-panel-item[name="Relay"]')).toHaveCount(0);
     const row = (name: string | RegExp) => section.getByRole("button", { name });
 
     // It asks only what to do and where.
@@ -146,19 +149,24 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await expect(home).toHaveCount(0);
     await expect(message).toBeVisible();
 
-    // An open from outside the Chats page ends Home too: the sidebar stays beside Projects.
+    // An open from outside the Chats page ends Home too: the sidebar stays beside the Inbox.
     await section.getByText("Orders export", { exact: true }).first().click();
     await expect(home).toBeVisible();
-    await page.locator("#tab-projects").click();
-    await expect(page.locator("#panel-projects")).toBeVisible();
+    // The Inbox is a page of its own, opened from View all in the Alerts.
+    await page.getByRole("button", { name: /^Alerts/ }).click();
+    await page.getByRole("button", { name: "View all", exact: true }).click();
+    await expect(page.locator("#panel-inbox")).toBeVisible();
     await expect(section).toBeVisible();
-    await page.locator('cds-aichat-history-panel-item[name="Relay"]').click();
+    await row(/^Work Owner/).click();
     await expect(page.locator("#panel-chat")).toBeVisible();
     await expect(home).toHaveCount(0);
     await expect(message).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toBeVisible();
 
     // Back and Forward show the conversation they go to, never Home.
+    await openChat(page);
+    await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toHaveCount(0);
+    await openCampaigns(page);
     await section.getByText("Orders export", { exact: true }).first().click();
     await expect(home).toBeVisible();
     await row(/^Work Owner/).click();
@@ -272,8 +280,7 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
       })
       .toEqual(["while-away.md"]);
     const again = (await fixture.open()).page;
-    await openChat(again);
-    const tree = again.getByRole("region", { name: "Campaigns", exact: true });
+    const tree = await openCampaigns(again);
     // The first conversation shown can be another one, so choose the campaign by its own label.
     await tree.getByText("Orders export", { exact: true }).first().click();
     const ownerRow = again
@@ -339,6 +346,7 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     const quiet = tree.getByRole("button", { name: "Quiet (1)", exact: true });
     await expect(quiet).toHaveCount(0);
     await newProjectSession(again, "shop");
+    await openCampaigns(again);
     await expect(quiet).toBeVisible();
     await expect(tree.getByRole("button", { name: "Orders export", exact: true })).toHaveCount(0);
     await shot(again, "8-quiet");
@@ -361,7 +369,7 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
   }
 });
 
-test("browser: Campaign Home cuts long names off, shows the rest on request and works from the keyboard", async ({
+test("browser: Campaign Home cuts long names off, scrolls fixed-height cards and works from the keyboard", async ({
   browser,
 }, info) => {
   const fixture = await browserApp(browser, ["--session-info", "--campaign", "--restore"]);
@@ -374,8 +382,7 @@ test("browser: Campaign Home cuts long names off, shows the rest on request and 
     await onboard(page);
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "shop");
-    await openChat(page);
-    const section = page.getByRole("region", { name: "Campaigns", exact: true });
+    const section = await openCampaigns(page);
     await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
     await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
@@ -415,9 +422,22 @@ test("browser: Campaign Home cuts long names off, shows the rest on request and 
     }
     await section.getByText("Orders export", { exact: true }).first().click();
     const home = page.getByRole("region", { name: "Orders export home", exact: true });
-    const all = home.getByRole("button", { name: "Show All (7)", exact: true });
-    await expect(all).toBeVisible({ timeout: PROCESS_CONDITION_WAIT_MS });
-    await expect(home.getByRole("progressbar")).toHaveCount(5);
+    await expect(home.getByRole("progressbar")).toHaveCount(7, {
+      timeout: PROCESS_CONDITION_WAIT_MS,
+    });
+    await expect(home.getByRole("button", { name: /^Show (All|Fewer)/ })).toHaveCount(0);
+    await expect(page.locator(".campaign-home-eyebrow")).toHaveText("Campaign");
+    await expect(page.locator(".campaign-home-banner-subbar")).toHaveCount(0);
+
+    // Every card has the same fixed height, and overflowing lists scroll inside the card body.
+    const tasksBody = home
+      .getByRole("region", { name: "Tasks", exact: true })
+      .locator(".campaign-home-card-body");
+    const statsBody = home
+      .getByRole("region", { name: "Stats", exact: true })
+      .locator(".campaign-home-card-body");
+    expect(await tasksBody.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+    expect(await statsBody.evaluate((node) => node.scrollHeight <= node.clientHeight)).toBe(true);
 
     // A long name stays on one line, is cut off, and is whole in its title; nothing is pushed.
     for (const name of [agentName, taskName]) {
@@ -461,39 +481,31 @@ test("browser: Campaign Home cuts long names off, shows the rest on request and 
       .toBe(true);
     if (viewport) await page.setViewportSize(viewport);
 
-    // Tab walks the rows in order, to Show All.
+    // Tab walks the rows in order across the fixed-height cards without Show All.
     await page.getByRole("button", { name: "Actions", exact: true }).focus();
     const focused = () =>
       page.evaluate(() => {
         const node = document.activeElement as HTMLElement | null;
-        return node?.closest(".campaign-home") ? (node.textContent ?? "") : "";
+        return node?.tagName === "BUTTON" && node.closest(".campaign-home")
+          ? (node.textContent ?? "")
+          : "";
       });
     const walked: string[] = [];
-    for (let presses = 0; presses < 20 && walked.at(-1) !== "Show All (7)"; presses++) {
+    for (let presses = 0; presses < 20 && walked.at(-1) !== "Task 6"; presses++) {
       await page.keyboard.press("Tab");
       const text = await focused();
       if (text) walked.push(text);
     }
-    // The task under way comes before the open ones.
+    // The task under way comes before the open ones, and tabbing to the bottom scrolls Tasks.
     expect(walked.slice(0, 4)).toEqual(["Work Owner", agentName, "Write the export", taskName]);
-    expect(walked.at(-1)).toBe("Show All (7)");
-    expect(walked).toHaveLength(8);
+    expect(walked.at(-1)).toBe("Task 6");
+    expect(walked).toHaveLength(9);
+    expect(await tasksBody.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
     const focus = info.outputPath("13b-home-focus.png");
     await page.screenshot({ path: focus });
     await info.attach("13b-home-focus", { path: focus, contentType: "image/png" });
 
-    // Space shows the rest and Enter cuts the list off again.
-    await page.keyboard.press("Space");
-    const fewer = home.getByRole("button", { name: "Show Fewer", exact: true });
-    await expect(fewer).toHaveAttribute("aria-expanded", "true");
-    await expect(home.getByRole("progressbar")).toHaveCount(7);
-    await expect(fewer).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(all).toHaveAttribute("aria-expanded", "false");
-    await expect(home.getByRole("progressbar")).toHaveCount(5);
-
     // Enter on a task's row opens it as a tab over the Work Owner's chat.
-    await page.keyboard.press("Shift+Tab");
     const row = await focused();
     await page.keyboard.press("Enter");
     const panel = page.getByRole("region", { name: `Document: ${row}`, exact: true });
@@ -522,8 +534,7 @@ test("browser: an assistant in a campaign checks by itself and its finding becom
     await onboard(page);
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "shop");
-    await openChat(page);
-    const section = page.getByRole("region", { name: "Campaigns", exact: true });
+    const section = await openCampaigns(page);
     const row = (name: string | RegExp) => section.getByRole("button", { name });
     await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
@@ -533,6 +544,11 @@ test("browser: an assistant in a campaign checks by itself and its finding becom
 
     // A name, instructions and a goal make one, and its chat opens.
     await openTab(section, "Assistants");
+    // A new campaign has its Orchestrator, with the usual actions.
+    const orchestrator = section.getByRole("group", { name: "Orchestrator", exact: true });
+    for (const name of ["Chat", "Edit", "Archive"])
+      await expect(orchestrator.getByRole("button", { name, exact: true })).toBeVisible();
+    await shot("0-orchestrator");
     await row("New Assistant").click();
     const editor = page.getByRole("dialog", { name: "Add Assistant" });
     const add = editor.getByRole("button", { name: "Add", exact: true });
@@ -671,8 +687,7 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await onboard(page);
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "shop");
-    await openChat(page);
-    const section = page.getByRole("region", { name: "Campaigns", exact: true });
+    const section = await openCampaigns(page);
     await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
     await expect(dialog.getByLabel("Agents may go without asking")).toHaveValue("merge");
@@ -720,7 +735,7 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await page.keyboard.press("Escape");
     await expect(limits).toHaveCount(0);
 
-    // Home names the repository, groups the pull requests and counts today's merges.
+    // Home groups the pull requests and counts today's merges without a repository subtitle.
     const tasks = execFileSync(
       "find",
       [fixture.directory, "-path", "*Campaigns*", "-type", "d", "-name", "tasks"],
@@ -752,7 +767,7 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await section.locator(".campaign-card-title").click();
     const home = page.getByRole("region", { name: / home$/ });
     await expect(home).toBeVisible();
-    await expect(page.getByText("github.com/acme/shop", { exact: true })).toBeVisible();
+    await expect(page.getByText("github.com/acme/shop", { exact: true })).toHaveCount(0);
     await expect(
       home.getByRole("progressbar", { name: "Progress of Agree on the columns" }),
     ).toBeVisible({ timeout: PROCESS_CONDITION_WAIT_MS });
@@ -814,7 +829,7 @@ test("browser: a merge past the person's limit waits for them, and happens once"
       await shot(`11-home-${colorScheme}`);
     }
     // A short window scrolls Home itself, the one scroll area of the page.
-    await page.setViewportSize({ width: 1600, height: 360 });
+    await page.setViewportSize({ width: 1600, height: 300 });
     expect(await home.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
     await home.getByRole("heading", { name: "Stats", exact: true }).scrollIntoViewIfNeeded();
     expect(await home.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);

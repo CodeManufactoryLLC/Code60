@@ -41,16 +41,16 @@
       color: var(--cds-text-primary);
     }
 
-    // No line under it: it runs on into the content below, which has the same background.
+    // No line above or under it: it runs on into the content below, which has the same background.
     &[data-selected] {
       background: var(--cds-background);
-      box-shadow: inset 0 2px 0 var(--cds-border-interactive);
+      box-shadow: none;
       color: var(--cds-text-primary);
     }
 
     // While a document fills the work area, its chat's tab says whose documents the strip lists.
     &[data-owner] {
-      box-shadow: inset 0 2px 0 var(--cds-border-strong-01), var(--chat-tab-strip-line);
+      color: var(--cds-text-primary);
     }
 
     &[data-preview] .chat-tab-label {
@@ -133,10 +133,10 @@
     flex: 0 0 auto;
     justify-content: center;
     inline-size: 2.5rem;
+    box-shadow: var(--chat-tab-strip-line);
     color: var(--cds-icon-secondary);
 
     &:hover {
-      box-shadow: var(--chat-tab-strip-line);
       background: var(--cds-layer-hover-01);
       color: var(--cds-icon-primary);
     }
@@ -144,11 +144,12 @@
 
   // A campaign's document or the New tab fills the work area in the chat's place: under the
   // strip, only it shows. The chat stays mounted, so it is as it was left.
-  .carbon-app .chat-conversations[data-document-view] > :not(.chat-tab-strip, .project-file-panel-scope, .campaign-document, .chat-blank-tab) {
+  .carbon-app .chat-conversations[data-document-view] > :not(.chat-tab-strip, .campaign-document, .chat-blank-tab) {
     display: none;
   }
 
-  // The shown chat's header row, with its view switcher at the end.
+  // The shown chat's header row, with its view switcher at the end (~30% more compact than a
+  // full page heading: 1.625rem controls inside 0.25rem vertical padding = 2.125rem + 1px rule).
   .chat-view-header {
     position: relative;
     display: flex;
@@ -156,69 +157,193 @@
     align-items: center;
     gap: space.$spacing-03;
     min-inline-size: 0;
-    padding-inline-end: space.$spacing-05;
+    padding-inline-end: space.$spacing-04;
     // One rule under the whole row, the heading's and the switcher's part alike.
     border-block-end: 1px solid var(--cds-border-subtle-01);
 
-    &:has(> .campaign-heading)::before {
-      content: '';
-      position: absolute;
-      inset: 0 0 auto;
-      block-size: 3px;
-      background: var(--cds-border-interactive);
-      pointer-events: none;
+    &:has(.cds--accordion__item--active) {
+      align-items: flex-start;
     }
 
     > .campaign-heading {
       flex: 1 1 auto;
       min-inline-size: 0;
     }
-  }
 
-  .carbon-app .chat-conversations .chat-view-header > .campaign-heading .content-page-heading {
-    border-block-end: 0;
-  }
+    > .campaign-brief {
+      border-block-end: 0;
 
-  .chat-view-switcher {
-    flex: 0 0 auto;
-    margin-inline-start: auto;
-    padding-block: space.$spacing-02;
-  }
+      .cds--accordion__heading {
+        align-items: center;
+        min-block-size: 1.625rem;
+        padding-block: 0;
+        padding-inline: space.$spacing-03;
+      }
 
-  // Five icons at the size of the header's icon buttons, framed as one control.
-  .carbon-app .chat-view-switcher .chat-view-tabs.cds--content-switcher {
-    margin: 0;
-    block-size: 2rem;
-    border: 1px solid var(--cds-border-subtle-01);
-    border-radius: 0.25rem;
+      .cds--accordion__title {
+        font-size: 0.8125rem;
+        line-height: 1.25;
+      }
 
-    > .cds--popover-container {
-      flex: 0 0 auto;
-      inline-size: 2rem;
+      .cds--accordion__arrow {
+        flex: 0 0 0.875rem;
+        inline-size: 0.875rem;
+        block-size: 0.875rem;
+        margin: 0 0 0 space.$spacing-02;
+      }
+
+      .campaign-brief-writing {
+        padding: space.$spacing-01 space.$spacing-03;
+        font-size: 0.8125rem;
+      }
     }
   }
 
-  // A view other than Chat replaces the chat's whole area; the chat stays mounted, as it was.
-  .carbon-app .chat-conversations[data-chat-view] > .orchestration-chat-page {
-    display: none;
+  .carbon-app .chat-conversations .chat-view-header > .campaign-heading .content-page-heading {
+    min-block-size: 2.125rem;
+    padding: space.$spacing-02 0 space.$spacing-02 space.$spacing-05;
+    border-block-end: 0;
+
+    .content-page-title {
+      font-size: 0.9375rem;
+      line-height: 1.25;
+    }
+
+    .content-page-title-group[data-with-actions] {
+      column-gap: space.$spacing-02;
+    }
+
+    .cds--overflow-menu.cds--btn {
+      justify-content: center;
+      min-inline-size: 1.625rem;
+      inline-size: 1.625rem;
+      min-block-size: 1.625rem;
+      block-size: 1.625rem;
+      padding: 0;
+
+      .cds--btn__icon {
+        inline-size: 1rem;
+        block-size: 1rem;
+        margin: 0;
+      }
+    }
+
+    .cds--btn:not(.cds--btn--icon-only) {
+      align-items: center;
+      min-block-size: 1.625rem;
+      block-size: 1.625rem;
+      padding-block: 0;
+      padding-inline: space.$spacing-03;
+      font-size: 0.8125rem;
+
+      .cds--btn__icon {
+        inline-size: 0.875rem;
+        block-size: 0.875rem;
+        margin-inline-start: space.$spacing-02;
+      }
+    }
   }
 
-  // The Files view: its own row of tabs (the Explorer, then open files) over what is shown.
-  .files-view {
+  // Split layout pairing the active chat pane (left) and the resizable Chat Sidecar (right).
+  .chat-split-layout {
+    --vscode-sash-size: 6px;
+    --vscode-sash-hover-size: 2px;
+    --vscode-sash-hoverBorder: var(--cds-border-interactive);
+    position: relative;
     display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-block-size: 0;
+    flex: 1 1 auto;
     min-inline-size: 0;
-  }
-
-  .files-view-content {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
     min-block-size: 0;
-    min-inline-size: 0;
     overflow: hidden;
+
+    > .chat-conversations {
+      flex: 1 1 0;
+      min-inline-size: 0;
+    }
+
+    .monaco-sash {
+      z-index: 6;
+
+      &:focus-visible {
+        outline: 2px solid var(--cds-focus);
+        outline-offset: -2px;
+
+        &::before {
+          background: var(--cds-focus);
+        }
+      }
+    }
+  }
+
+  .chat-sidecar {
+    display: flex;
+    flex: 0 0 var(--chat-sidecar-share, 38%);
+    flex-direction: column;
+    inline-size: var(--chat-sidecar-share, 38%);
+    min-inline-size: 0;
+    min-block-size: 0;
+    border-inline-start: 1px solid var(--cds-border-subtle-01);
+    background: var(--cds-background);
+    overflow: hidden;
+
+    .chat-sidecar-tab-strip .chat-tab {
+      flex: 0 0 auto;
+      min-inline-size: 0;
+      max-inline-size: 11rem;
+    }
+
+    &[hidden] {
+      display: none;
+    }
+
+    > .project-file-panel-scope {
+      display: flex;
+      flex: 1 1 auto;
+      flex-direction: column;
+      min-inline-size: 0;
+      min-block-size: 0;
+      overflow: hidden;
+
+      &[hidden] {
+        display: none;
+      }
+    }
+  }
+
+  #chat-sidecar {
+    &,
+    *,
+    *::before,
+    *::after {
+      transition: none;
+    }
+  }
+
+  @media (max-width: 42rem) {
+    .chat-sidecar {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      inline-size: auto;
+      border-inline-start: 0;
+
+      &[data-sidecar-empty]:not([data-mobile-explicit]) {
+        display: none;
+      }
+    }
+  }
+
+  .carbon-app .chat-sidecar-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: space.$spacing-03;
+
+    svg {
+      flex: 0 0 auto;
+      inline-size: 1rem;
+      block-size: 1rem;
+      fill: currentColor;
+    }
   }
 
   .chat-blank-tab-title {
@@ -227,8 +352,13 @@
   }
 
   @media (forced-colors: active) {
-    .carbon-app .chat-view-switcher .chat-view-tabs.cds--content-switcher {
-      border-color: CanvasText;
+    .chat-tab[data-selected] {
+      box-shadow: inset 0 2px 0 Highlight;
+      forced-color-adjust: none;
+    }
+
+    .chat-sidecar {
+      border-inline-start-color: CanvasText;
     }
   }
 }

@@ -1,26 +1,27 @@
 import { expect, it, vi } from "vitest";
 import type { CustomAgentSummary, DesktopRun, OrchestrationChat } from "../bridge/index.js";
-import { type ChatTabs, updateChatTabs } from "./chat-tabs.js";
+import { type MainTabs, updateMainTabs } from "./chat-tabs.js";
 import { handleIconUrl, workOwnerIconUrl } from "./handle-icon.js";
 import {
   chatIconUrls,
   chatMode,
-  chatViewAction,
   chatViewsHost,
   knownChats,
-  stripChats,
   stripSelection,
+  stripTabs,
   withMember,
   workAreaActions,
   workingChatIds,
 } from "./work-area-tabs.js";
 
-const tabs: ChatTabs = {
+const tabs: MainTabs = {
   entries: [
-    { id: "a", kept: true },
-    { id: "b", kept: false },
+    { id: "a", kind: "chat", kept: true },
+    { id: "b", kind: "chat", kept: false },
   ],
 };
+const appearance = { id: "page:settings:appearance", kind: "page", kept: true } as const;
+const withPage: MainTabs = { entries: [...tabs.entries, appearance] };
 type Context = Parameters<typeof workAreaActions>[0];
 const blankOf = (change: { open?: boolean; shown?: boolean } = {}) => ({
   open: false,
@@ -36,7 +37,8 @@ const extraOf = (active: number | null = null) => ({
 
 function setup(
   change: {
-    tabs?: ChatTabs;
+    tabs?: MainTabs;
+    displayed?: string | undefined;
     open?: Context["open"];
     blank?: ReturnType<typeof blankOf>;
     extra?: ReturnType<typeof extraOf>;
@@ -47,29 +49,62 @@ function setup(
   const context = {
     tabs: change.tabs ?? tabs,
     shown: "a" as string | undefined,
+    displayed: "displayed" in change ? change.displayed : ("a" as string | undefined),
     blank,
     extra,
     dispatch: vi.fn(),
     open: vi.fn(change.open ?? (async () => true)),
+    showPage: vi.fn(),
+    showChats: vi.fn(),
+    clear: vi.fn(),
   };
   return { context, blank, extra, actions: workAreaActions(context) };
 }
 
-it("names each open chat tab, and a chat it cannot name is just Chat", () => {
-  expect(stripChats(tabs, [{ id: "a", label: "Plan", role: "orchestrator" }])).toEqual([
-    { id: "a", kept: true, label: "Plan" },
-    { id: "b", kept: false, label: "Chat" },
+it("names each open tab: a chat it cannot name is just Chat, a page has its name", () => {
+  expect(stripTabs(withPage, [{ id: "a", label: "Plan", role: "orchestrator" }])).toEqual([
+    { id: "a", kind: "chat", kept: true, label: "Plan" },
+    { id: "b", kind: "chat", kept: false, label: "Chat" },
+    {
+      id: "page:settings:appearance",
+      kind: "page",
+      kept: true,
+      label: "Appearance",
+      icon: "settings",
+    },
   ]);
   expect(
-    stripChats(
+    stripTabs(
       tabs,
       [{ id: "a", label: "Plan", role: "orchestrator" }],
       new Set(["a"]),
       new Map([["a", "/icons/fox-blue.svg"]]),
     ),
   ).toEqual([
-    { id: "a", kept: true, label: "Plan", working: true, iconUrl: "/icons/fox-blue.svg" },
-    { id: "b", kept: false, label: "Chat", working: false },
+    {
+      id: "a",
+      kind: "chat",
+      kept: true,
+      label: "Plan",
+      working: true,
+      iconUrl: "/icons/fox-blue.svg",
+    },
+    { id: "b", kind: "chat", kept: false, label: "Chat", working: false },
+  ]);
+});
+
+it("names a project's page tab for its project, and Projects while it has no name", () => {
+  const projectTabs: MainTabs = {
+    entries: [
+      { id: "page:projects:p-1", kind: "page", kept: true },
+      { id: "page:projects:p-2", kind: "page", kept: false },
+    ],
+  };
+  expect(
+    stripTabs(projectTabs, [], undefined, undefined, new Map([["page:projects:p-1", "alpha"]])),
+  ).toEqual([
+    { id: "page:projects:p-1", kind: "page", kept: true, label: "alpha", icon: "folder" },
+    { id: "page:projects:p-2", kind: "page", kept: false, label: "Projects", icon: "folder" },
   ]);
 });
 
@@ -119,21 +154,22 @@ it("knows every chat a tab may point at: unarchived conversations and all runs",
 });
 
 it("marks the chat as selected unless a campaign document or the New tab fills the work area", () => {
-  expect(stripSelection("a")).toEqual({ kind: "chat", id: "a" });
+  expect(stripSelection("a")).toEqual({ kind: "tab", id: "a" });
+  expect(stripSelection("page:inbox")).toEqual({ kind: "tab", id: "page:inbox" });
   expect(stripSelection("a", extraOf(-1))).toEqual({ kind: "document", id: -1 });
   expect(stripSelection("a", extraOf(), { shown: true })).toEqual({ kind: "blank" });
   expect(stripSelection("a", extraOf(-2), { shown: true })).toEqual({ kind: "document", id: -2 });
-  expect(stripSelection("a", undefined, { shown: false })).toEqual({ kind: "chat", id: "a" });
+  expect(stripSelection("a", undefined, { shown: false })).toEqual({ kind: "tab", id: "a" });
   expect(stripSelection(undefined)).toBeUndefined();
 });
 
 it("opens another chat's tab, and only leaves what is over the chat already on show", () => {
   const { context, blank, actions } = setup();
-  actions.openChat("b");
+  actions.openTab("b");
   expect(context.open).toHaveBeenCalledWith("b");
   expect(blank.set).not.toHaveBeenCalled();
   const over = setup({ blank: blankOf({ open: true, shown: true }), extra: extraOf(-1) });
-  over.actions.openChat("a");
+  over.actions.openTab("a");
   expect(over.context.open).not.toHaveBeenCalled();
   expect(over.blank.set).toHaveBeenCalledWith({ open: true, shown: false });
   expect(over.extra.act).toHaveBeenCalledWith({ type: "leave" });
@@ -141,8 +177,8 @@ it("opens another chat's tab, and only leaves what is over the chat already on s
 
 it("keeps a tab and closes one that is not on show at once", () => {
   const { context, actions } = setup();
-  actions.keepChat("b");
-  actions.closeChat("b");
+  actions.keepTab("b");
+  actions.closeTab("b");
   expect(context.dispatch.mock.calls).toEqual([
     [{ type: "keep", id: "b" }],
     [{ type: "close", id: "b" }],
@@ -152,21 +188,79 @@ it("keeps a tab and closes one that is not on show at once", () => {
 
 it("closes the shown chat's tab only once the tab taking its place is on show", async () => {
   const { context, actions } = setup();
-  actions.closeChat("a");
+  actions.closeTab("a");
   expect(context.open).toHaveBeenCalledWith("b");
   await vi.waitFor(() => expect(context.dispatch).toHaveBeenCalledWith({ type: "close", id: "a" }));
   const refused = setup({ open: async () => false });
-  refused.actions.closeChat("a");
+  refused.actions.closeTab("a");
   await refused.context.open.mock.results[0]?.value;
   expect(refused.context.dispatch).not.toHaveBeenCalled();
-  const last = setup({ tabs: updateChatTabs(tabs, { type: "close", id: "b" }) });
-  last.actions.closeChat("a");
-  expect(last.context.open).not.toHaveBeenCalled();
 });
 
-it("moves a chat tab and a campaign document among their own kind", () => {
+it("closes the last tab too, which leaves the default page on show", () => {
+  const last = setup({ tabs: updateMainTabs(tabs, { type: "close", id: "b" }) });
+  last.actions.closeTab("a");
+  expect(last.context.open).not.toHaveBeenCalled();
+  expect(last.context.dispatch).toHaveBeenCalledWith({ type: "close", id: "a" });
+  expect(last.context.clear).toHaveBeenCalledOnce();
+});
+
+it("opens a page tab on its page, and a chat tab from behind a page", () => {
+  const { context, actions } = setup({ tabs: withPage });
+  actions.openTab("page:settings:appearance");
+  expect(context.showPage).toHaveBeenCalledWith("page:settings:appearance");
+  expect(context.open).not.toHaveBeenCalled();
+  const behind = setup({ tabs: withPage, displayed: "page:settings:appearance" });
+  // The chat on show behind a page needs no opening: Chats comes back with it. Another opens.
+  behind.actions.openTab("a");
+  expect(behind.context.showChats).toHaveBeenCalledOnce();
+  expect(behind.context.open).not.toHaveBeenCalled();
+  behind.actions.openTab("b");
+  expect(behind.context.open).toHaveBeenCalledWith("b");
+  behind.actions.openTab("page:settings:appearance");
+  expect(behind.context.showPage).not.toHaveBeenCalled();
+});
+
+it("closes the page on show for the tab beside it, chat or page", async () => {
+  const page = setup({ tabs: withPage, displayed: "page:settings:appearance" });
+  page.actions.closeTab("page:settings:appearance");
+  expect(page.context.open).toHaveBeenCalledWith("b");
+  await vi.waitFor(() =>
+    expect(page.context.dispatch).toHaveBeenCalledWith({
+      type: "close",
+      id: "page:settings:appearance",
+    }),
+  );
+  const chat = setup({
+    tabs: { entries: [{ id: "a", kind: "chat", kept: true }, appearance] },
+  });
+  chat.actions.closeTab("a");
+  expect(chat.context.showPage).toHaveBeenCalledWith("page:settings:appearance");
+  expect(chat.context.dispatch).toHaveBeenCalledWith({ type: "close", id: "a" });
+  expect(chat.context.open).not.toHaveBeenCalled();
+});
+
+it("closes the New tab for the last tab, or the default page, when its chat has no tab", () => {
+  const none = setup({ tabs: { entries: [] }, blank: blankOf({ open: true, shown: true }) });
+  none.actions.closeBlank();
+  expect(none.blank.set).toHaveBeenLastCalledWith({ open: false, shown: false });
+  expect(none.context.clear).toHaveBeenCalledOnce();
+  const gone = setup({
+    tabs: { entries: [appearance] },
+    blank: blankOf({ open: true, shown: true }),
+  });
+  gone.actions.closeBlank();
+  expect(gone.context.showPage).toHaveBeenCalledWith("page:settings:appearance");
+  // Its chat's own tab takes the work area back, as before.
+  const back = setup({ blank: blankOf({ open: true, shown: true }) });
+  back.actions.closeBlank();
+  expect(back.context.clear).not.toHaveBeenCalled();
+  expect(back.context.showPage).not.toHaveBeenCalled();
+});
+
+it("moves a tab and a campaign document among their own kind", () => {
   const { context, extra, actions } = setup();
-  actions.moveChat("b", 0);
+  actions.moveTab("b", 0);
   actions.moveDocument(-2, 0);
   expect(context.dispatch).toHaveBeenCalledWith({ type: "move", id: "b", to: 0 });
   expect(extra.act).toHaveBeenCalledWith({ type: "move", id: -2, to: 0 });
@@ -175,9 +269,11 @@ it("moves a chat tab and a campaign document among their own kind", () => {
 });
 
 it("opens one New tab, shows it again, and closes it", () => {
-  const { blank, extra, actions } = setup({ extra: extraOf(-1) });
+  const { context, blank, extra, actions } = setup({ extra: extraOf(-1) });
   actions.newTab();
   expect(extra.act).toHaveBeenCalledWith({ type: "leave" });
+  // From a page or the default page, the New tab brings Chats back to fill.
+  expect(context.showChats).toHaveBeenCalledOnce();
   expect(blank.set).toHaveBeenLastCalledWith({ open: true, shown: true });
   actions.showBlank();
   expect(blank.set).toHaveBeenLastCalledWith({ open: true, shown: true });
@@ -211,25 +307,8 @@ it("changes a set of chats only when membership changes", () => {
   expect([...withMember(set, "a", false)]).toEqual([]);
 });
 
-it("gives a chat views only with a project or Relay, and opens the terminal on first pick", () => {
+it("gives a chat a Sidecar host only with a project or Relay", () => {
   expect(chatViewsHost(true, "project", "relay")).toBe("project");
   expect(chatViewsHost(false, "project", "relay")).toBe("relay");
-  // A chat without a project has no views, so no switcher is shown for it.
   expect(chatViewsHost(false, "project", undefined)).toBeUndefined();
-  const target = { kind: "relay" } as const;
-  const source = { target, label: "Relay" };
-  expect(chatViewAction({}, source, "terminal")).toEqual({
-    type: "terminal",
-    target,
-    label: "Relay",
-  });
-  expect(chatViewAction({ terminal: source }, source, "terminal")).toEqual({
-    type: "view",
-    view: "terminal",
-  });
-  expect(chatViewAction({}, { target: null, label: "x" }, "terminal")).toEqual({
-    type: "view",
-    view: "terminal",
-  });
-  expect(chatViewAction({}, source, "files")).toEqual({ type: "view", view: "files" });
 });

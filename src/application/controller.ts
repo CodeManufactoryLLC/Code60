@@ -137,7 +137,8 @@ import { showImageResources } from "./show-image-tool.js";
 import { ApplicationTerminals } from "./terminals.js";
 
 export interface DesktopDialogs {
-  confirm(presentation: ConfirmationId, detail: string): Promise<boolean>;
+  /** `title` names what is acted on, in place of the presentation's own title. */
+  confirm(presentation: ConfirmationId, detail: string, title?: string): Promise<boolean>;
 }
 
 export interface DesktopStorage {

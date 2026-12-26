@@ -70,7 +70,7 @@ const TASK_ID =
   "The id code60_tasks returned for the task this subagent is for. Code60 refuses an id it does not know.";
 
 /** Its answers go to the Work Owner's chat, so an assistant asks in its own chat or that agent. */
-const OWNER_ONLY = new Set<string>(["code60_ask_person", "code60_review"]);
+const OWNER_ONLY = new Set<string>(["code60_ask_person"]);
 
 /**
  * The tools each kind of orchestrator is offered. Every orchestrator gets every tool, so the

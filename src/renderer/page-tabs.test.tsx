@@ -51,6 +51,7 @@ function navigation(
   sidebarOpen = true,
   busy = false,
   history = { canGoBack: false, canGoForward: false },
+  historySection: "chats" | "campaigns" | "projects" = "chats",
 ) {
   void expanded;
   void busy;
@@ -61,6 +62,7 @@ function navigation(
       {...history}
       tabs={{ ...initialTabs, active }}
       settingsSection={settingsSection}
+      sidebarView={historySection}
       database={database}
       onSelect={() => {}}
       onSettingsSectionSelect={() => {}}
@@ -70,7 +72,7 @@ function navigation(
 }
 
 describe("database connection navigation", () => {
-  it("renders the activity bar with Relay (Code60 logo), Projects, Search at top and Workspace above Settings at bottom, keeping Commands in the header", () => {
+  it("renders the activity bar with Relay (Code60 logo), Chats, Campaigns, Projects, Search at top and Workspace above Settings at bottom, keeping Commands in the header", () => {
     const html = navigation(null);
     expect(html).not.toContain("data-sidebar-item");
     expect(html).not.toContain('role="tablist"');
@@ -93,6 +95,8 @@ describe("database connection navigation", () => {
     const bottom = bar.match(/<div class="product-activity-bar-bottom">[\s\S]*?<\/div>/)?.[0] ?? "";
     expect([...top.matchAll(/data-activity-item="([^"]+)"/g)].map((m) => m[1])).toEqual([
       "relay",
+      "chats",
+      "campaigns",
       "projects",
       "search",
     ]);
@@ -105,13 +109,91 @@ describe("database connection navigation", () => {
     const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
     expect(new Set(ids).size).toBe(ids.length);
   });
-  it("opens Projects from its header icon, which marks it while its page shows", () => {
+  it("marks Chats or Campaigns in the activity bar according to the active sidebar history on Chats, and disables Campaigns without a database", () => {
+    const chatsButton = (html: string) => html.match(/<button[^>]*id="activity-chats"[^>]*>/)?.[0];
+    const campaignsButton = (html: string) =>
+      html.match(/<button[^>]*id="activity-campaigns"[^>]*>/)?.[0];
+
+    const noDb = navigation(
+      null,
+      undefined,
+      null,
+      "chat",
+      true,
+      true,
+      false,
+      undefined,
+      "campaigns",
+    );
+    expect(chatsButton(noDb)).toContain('aria-current="page"');
+    expect(chatsButton(noDb)).not.toContain("disabled");
+    expect(campaignsButton(noDb)).toContain("disabled");
+    expect(campaignsButton(noDb)).not.toContain("aria-current");
+
+    const onChats = navigation(
+      "/db",
+      undefined,
+      null,
+      "chat",
+      true,
+      true,
+      false,
+      undefined,
+      "chats",
+    );
+    expect(chatsButton(onChats)).toContain('aria-current="page"');
+    expect(campaignsButton(onChats)).not.toContain("disabled");
+    expect(campaignsButton(onChats)).not.toContain("aria-current");
+
+    const onCampaigns = navigation(
+      "/db",
+      undefined,
+      null,
+      "chat",
+      true,
+      true,
+      false,
+      undefined,
+      "campaigns",
+    );
+    expect(chatsButton(onCampaigns)).not.toContain("aria-current");
+    expect(campaignsButton(onCampaigns)).toContain('aria-current="page"');
+
+    const onProjects = navigation(
+      "/db",
+      undefined,
+      null,
+      "projects",
+      true,
+      true,
+      false,
+      undefined,
+      "campaigns",
+    );
+    expect(chatsButton(onProjects)).not.toContain("aria-current");
+    expect(campaignsButton(onProjects)).not.toContain("aria-current");
+  });
+  it("shows the Projects view from its Activity Bar icon, which marks it while the view shows", () => {
     const button = (html: string) => html.match(/<button[^>]*id="tab-projects"[^>]*>/)?.[0];
-    const shown = navigation("/db", undefined, null, "projects");
+    const shown = navigation(
+      "/db",
+      undefined,
+      null,
+      "chat",
+      true,
+      true,
+      false,
+      undefined,
+      "projects",
+    );
     expect(button(shown)).toContain('aria-label="Projects"');
     expect(button(shown)).toContain('title="Projects"');
     expect(button(shown)).toContain("cds--btn--ghost");
     expect(button(shown)).toContain('aria-current="page"');
+    // It only changes the sidebar, so it is no page entry that opens a tab.
+    expect(button(shown)).not.toContain("data-page-tab-choice");
+    // The Projects page on show without the view (no sidebar) marks nothing.
+    expect(button(navigation("/db", undefined, null, "projects"))).not.toContain("aria-current");
     expect(button(navigation("/db"))).not.toContain("aria-current");
     expect(button(navigation(null))).toContain("disabled");
   });
@@ -398,7 +480,7 @@ describe("database connection navigation", () => {
   it("disables database-dependent destinations without a database", () => {
     const html = navigation(null, "/old-project");
     expect(html).not.toContain("project-sidebar-open");
-    expect(html).not.toContain('aria-label="Add Project"');
+    expect(html).not.toContain('aria-label="Open Project"');
     expect(html).not.toContain("old-project");
     for (const id of ["projects", "search"])
       expect(html.match(new RegExp(`<button[^>]*id="tab-${id}"[^>]*>`))?.[0]).toContain("disabled");
@@ -467,5 +549,37 @@ describe("header history", () => {
       expect(button).toBeDefined();
       expect(button?.includes("disabled")).toBe(!enabled);
     }
+  });
+
+  it("renders the Chat Sidecar panel toggle in header utilities with open, closed and unavailable states", () => {
+    const render = (sidecar: { open: boolean; available: boolean; onToggle(): void }) =>
+      renderToStaticMarkup(
+        <PageTabBar
+          theme="system"
+          onThemeChange={() => {}}
+          tabs={{ ...initialTabs, active: "chat" }}
+          settingsSection={null}
+          database="/db"
+          onSelect={() => {}}
+          onSettingsSectionSelect={() => {}}
+          sidecar={sidecar}
+        />,
+      );
+    const openHtml = render({ open: true, available: true, onToggle: () => {} });
+    const openBtn = openHtml.match(/<button[^>]*id="header-sidecar-toggle"[^>]*>/)?.[0] ?? "";
+    expect(openBtn).toContain('aria-label="Hide chat sidecar"');
+    expect(openBtn).toContain('aria-expanded="true"');
+    expect(openBtn).not.toContain("disabled");
+
+    const closedHtml = render({ open: false, available: true, onToggle: () => {} });
+    const closedBtn = closedHtml.match(/<button[^>]*id="header-sidecar-toggle"[^>]*>/)?.[0] ?? "";
+    expect(closedBtn).toContain('aria-label="Show chat sidecar"');
+    expect(closedBtn).toContain('aria-expanded="false"');
+
+    const unavailableHtml = render({ open: true, available: false, onToggle: () => {} });
+    const unavailableBtn =
+      unavailableHtml.match(/<button[^>]*id="header-sidecar-toggle"[^>]*>/)?.[0] ?? "";
+    expect(unavailableBtn).toContain("disabled");
+    expect(unavailableBtn).toContain('aria-expanded="false"');
   });
 });

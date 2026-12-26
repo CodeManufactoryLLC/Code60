@@ -112,13 +112,15 @@ describe("browser capability catalog", () => {
     expect(navigation).toMatchObject({
       prerequisite: "none",
       agentAccess: "human-only",
-      access: expect.stringContaining("Header → Projects, Search and Settings icons"),
+      access: expect.stringContaining(
+        "Activity bar → Relay (Ask, Mod+K), Chats, Campaigns, Projects, Search, Workspace and Settings icons",
+      ),
       limitations: expect.stringMatching(
         /There is no navigation column\..*chat history.*is the left sidebar beside every page.*only Hide sidebar beside Back and Forward.*closes it\..*Skip to main content.*Chats as the fallback/,
       ),
     });
     expect(navigation?.limitations).toContain(
-      "Projects, Search, Ask (Mod+K, Relay on any page), Commands (Mod+Shift+P), Workspace and Settings",
+      "Ask (Mod+K, Relay on any page), Chats, Campaigns, Projects, Search, Workspace and Settings are in the activity bar",
     );
     expect(navigation?.limitations).toContain("the old System link opens Settings");
     expect(navigation?.limitations).toContain("Below 42rem it lies over the page");
@@ -280,11 +282,11 @@ describe("browser capability catalog", () => {
       limitations: expect.stringContaining("Relay and Custom Assistant chats have no row menu"),
     });
   });
-  it("locates a chat's views in the switcher on its header row", () => {
+  it("locates a chat's views in the Chat Sidecar", () => {
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "files")).toMatchObject({
       access:
-        "Chat → view switcher on the chat's header row → Files, Changes, Memory Recall or Terminal",
-      purpose: expect.stringContaining("Chat, Changes, Files, Memory Recall and Terminal"),
+        "Chat → Chat Sidecar → New Tab or + menu → File Explorer, Terminal, Changes or Memory Recall (toggle via upper-right header panel icon)",
+      purpose: expect.stringContaining("Chat Sidecar"),
       limitations: expect.stringContaining("Alt+Left/Right reorders"),
       prerequisite: "runtime",
       agentAccess: "read",
@@ -430,7 +432,7 @@ describe("browser capability catalog", () => {
     expect(projects).toMatchObject({
       prerequisite: "database",
       access: expect.stringContaining(
-        "Chat History → New chat (Add Project, New Session, Stop project work, Forget)",
+        "Chat History → New chat (Select Project, New Session, Stop project work, Forget)",
       ),
       confirmation: expect.stringContaining("Select a folder and choose it"),
       limitations: expect.stringContaining(
@@ -502,16 +504,16 @@ describe("browser capability catalog", () => {
   it("describes session-owned views and file tabs without changing their runtime prerequisite", () => {
     expect(APPLICATION_CAPABILITIES.find((capability) => capability.id === "files")).toMatchObject({
       prerequisite: "runtime",
-      purpose: expect.stringContaining("individual chat or worker session"),
+      purpose: expect.stringContaining("active chat or worker session"),
       limitations: expect.stringContaining(
-        "Views, file tabs, order and selection are independent per session",
+        "Sidecar tabs, order and selection are independent per session",
       ),
     });
   });
 
   it("describes bounded active file subscriptions and reachable archived review evidence", () => {
     const files = APPLICATION_CAPABILITIES.find((capability) => capability.id === "files");
-    expect(files?.limitations).toContain("Views that are not on show release file subscriptions");
+    expect(files?.limitations).toContain("Tabs that are not on show release file subscriptions");
     expect(files?.limitations).toContain("exact active file subscription");
     expect(files?.limitations).toContain("Archived reviews remain read-only");
   });
@@ -559,13 +561,13 @@ describe("the tools of a campaign's agents", () => {
     expect(dispatchFor("assistant").schema.properties).not.toHaveProperty("campaignTask");
   });
 
-  it("give an assistant the campaign's tools, but not the Work Owner's questions and reviews", () => {
+  it("give an assistant the campaign's tools, but not the Work Owner's questions to the person", () => {
     const names = (role: Parameters<typeof mcpToolsForRole>[0]) =>
       mcpToolsForRole(role).map(({ name }) => name as string);
     const assistant = names("campaign-assistant");
-    for (const name of ["code60_tasks", "code60_workspace", "code60_deliver"])
+    for (const name of ["code60_tasks", "code60_workspace", "code60_deliver", "code60_review"])
       expect(assistant).toContain(name);
-    for (const name of ["code60_ask_person", "code60_review", "code60_list_campaigns"])
+    for (const name of ["code60_ask_person", "code60_list_campaigns"])
       expect(assistant).not.toContain(name);
     expect(names("assistant")).not.toContain("code60_tasks");
   });
@@ -601,8 +603,7 @@ describe("the tools of a campaign's agents", () => {
     expect(names("campaign-assistant")).toEqual(
       all.filter(
         (name) =>
-          assistant.includes(name) ||
-          ["code60_tasks", "code60_workspace", "code60_deliver"].includes(name),
+          assistant.includes(name) || (campaign.includes(name) && name !== "code60_ask_person"),
       ),
     );
   });

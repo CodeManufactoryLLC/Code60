@@ -1,3 +1,4 @@
+import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type {
@@ -124,6 +125,7 @@ const one: GithubRepositories = {
     },
   ],
   otherProjects: 0,
+  noRemote: [],
 };
 const several: GithubRepositories = {
   databaseEpoch: 1,
@@ -138,6 +140,7 @@ const several: GithubRepositories = {
     ...one.repositories,
   ],
   otherProjects: 1,
+  noRemote: [],
 };
 const render = (view: Partial<GithubView>, dialog: GithubDialog = null, writes = false) =>
   renderToStaticMarkup(
@@ -490,7 +493,7 @@ it("states every repository state, read failure and listing failure in fixed tex
     expect(html).not.toContain("<table");
   }
   const none = shown({
-    repositories: { databaseEpoch: 1, repositories: [], otherProjects: 2 },
+    repositories: { databaseEpoch: 1, repositories: [], otherProjects: 2, noRemote: [] },
     selected: null,
     overview: null,
   });
@@ -652,6 +655,43 @@ it("finishes a comment and confirms a merge or close in a dialog that names the 
   // A refusal shows in the open dialog, not twice.
   expect(close.match(/Could not close pull request #8/g)).toHaveLength(1);
   plain(comment + merge + close);
+});
+
+it("sends an open dialog's change through the write bound to the repository it opened for", () => {
+  const onWrite = async () => null;
+  const onDialogWrite = async () => null;
+  const props = {
+    view: {
+      ...initialGithubView,
+      connection: connected,
+      repositories: one,
+      selected: "acme/widgets",
+      overview,
+    },
+    dialog: { kind: "close", target: "issue", number: 12, title: "Stale" } as GithubDialog,
+    onDisconnect: () => {},
+    onRefresh: () => {},
+    onSelect: () => {},
+    onDialog: () => {},
+    onWrite,
+  };
+  const dialogWrite = (tree: ReactNode): unknown => {
+    if (!isValidElement(tree)) return undefined;
+    const element = tree as ReactElement<{
+      dialog?: unknown;
+      onWrite?: unknown;
+      children?: ReactNode;
+    }>;
+    if (element.props.dialog && element.props.onWrite) return element.props.onWrite;
+    for (const child of Children.toArray(element.props.children)) {
+      const found = dialogWrite(child);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  expect(dialogWrite(GithubContent({ ...props, onDialogWrite }))).toBe(onDialogWrite);
+  // Without a bound write the dialog uses the page's.
+  expect(dialogWrite(GithubContent(props))).toBe(onWrite);
 });
 
 it("reports a change's outcome above the lists once no dialog is open", () => {

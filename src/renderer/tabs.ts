@@ -7,6 +7,11 @@ export interface PageTabs {
   active: PageId;
   /** The page last asked for, when it is a tab of `active` (`pageTabs`). */
   requested?: PageId;
+  /**
+   * The Main Tab Area's last tab was closed: no page is on show and the area shows its default
+   * page. Every page stays mounted with its state; choosing any page shows it again.
+   */
+  empty?: true;
 }
 
 export const initialTabs: PageTabs = {
@@ -32,16 +37,24 @@ export function shownPage(tabs: PageTabs): PageId {
 
 /** The same tabs showing `requested`, a tab page of the active page, or the page itself. */
 export function withRequested(tabs: PageTabs, requested: PageId | undefined): PageTabs {
-  return { open: tabs.open, active: tabs.active, ...(requested ? { requested } : {}) };
+  return {
+    open: tabs.open,
+    active: tabs.active,
+    ...(requested ? { requested } : {}),
+    ...(tabs.empty ? { empty: tabs.empty } : {}),
+  };
 }
 
-export type TabAction = { type: "open" | "select" | "close"; id: PageId };
+export type TabAction = { type: "open" | "select" | "close"; id: PageId } | { type: "clear" };
 
 export function updateTabs(state: PageTabs, action: TabAction): PageTabs {
+  if (action.type === "clear")
+    return state.empty ? state : { open: state.open, active: state.active, empty: true };
   const asked = action.id;
   action = { ...action, id: resolvePage(action.id) };
   const requested = asked === action.id ? undefined : asked;
-  const unchanged = state.active === action.id && state.requested === requested;
+  const unchanged =
+    state.active === action.id && state.requested === requested && state.empty === undefined;
   const suffix = requested === undefined ? {} : { requested };
   switch (action.type) {
     case "open": {

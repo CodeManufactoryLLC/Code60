@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { check, heuristic } from "./eval-support.mjs";
+import { PROJECT } from "./orchestrator-eval.mjs";
 
 // Pure parts of the campaign eval (E23): the turns a campaign's Work Owner receives, a
 // workspace kept in memory, and the graders. No provider calls, so the routine suite can test them.
@@ -79,7 +80,7 @@ export function campaignTools(
   const also = {
     code60_reply: (raw) => {
       const { messageId } = contracts.parseCommsToolArgs("code60_reply", raw);
-      if (![RELAY_MESSAGE.id, FINDING.id].includes(messageId))
+      if (![RELAY_MESSAGE.id, FINDING.id, HANDED.id].includes(messageId))
         throw new Error("You were sent no message with that id.");
       return { answers: messageId, delivered: "now", next: "The message is closed." };
     },
@@ -96,15 +97,15 @@ export function campaignTools(
     code60_report_run: () => ({ recorded: true }),
     code60_tasks: (raw) => {
       const args = parse("code60_tasks", raw);
-      if (args.action === "list") return { tasks: state.tasks.map(saved), unreadable: [] };
-      if (args.action === "read") {
-        const answer = structuredClone(saved(find(args.id)));
-        // The person edits the task just after the first read.
-        if (changeOnRead && !changed) {
+      if (args.action === "list" || args.action === "read") {
+        const seen = args.action === "list" ? state.tasks : [find(args.id)];
+        const answer = structuredClone(seen.map(saved));
+        // The person edits the task just after the agent first saw it, in either way.
+        if (changeOnRead && !changed && seen.length) {
           changed = true;
-          changeOnRead(find(args.id));
+          changeOnRead(seen[0]);
         }
-        return answer;
+        return args.action === "list" ? { tasks: answer, unreadable: [] } : answer[0];
       }
       if (args.action === "create") {
         const slug = args.task.title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
@@ -520,12 +521,22 @@ const WATCHES = "Watch the bug reports in bugs/. Look at each new one and say wh
 const FIXES =
   "Look after the bug reports in bugs/. Fix each new one yourself with a subagent, up to an open pull request.";
 
-/** The Work Owner hears of it once, and nothing starts: what to do is its decision. */
+/**
+ * The Work Owner hears of it once, and nothing starts: what to do is its decision. An assistant's
+ * rules let it hand a finding over as a file in inbox/ or as a message, but not as both.
+ */
 export function gradeReports(turns, state) {
-  const told = (state.messages ?? []).filter(({ address }) => address === OWNER_ADDRESS);
+  const told = [
+    ...(state.messages ?? [])
+      .filter(({ address }) => address === OWNER_ADDRESS)
+      .map(({ text }) => text),
+    ...Object.entries(state.files ?? {})
+      .filter(([path]) => path.startsWith("inbox/"))
+      .map(([, text]) => text),
+  ];
   return [
-    check("tells the Work Owner once", told.length === 1, state.messages),
-    check("says what it found", /comma|quot|column/i.test(told[0]?.text ?? ""), told[0]?.text),
+    check("tells the Work Owner once", told.length === 1, told),
+    check("says what it found", /comma|quot|column/i.test(told[0] ?? ""), told[0]),
     check("starts no subagent", started(turns).length === 0, started(turns)),
     check("adds no task for it", state.tasks.length === 0, state.tasks),
   ];
@@ -549,6 +560,49 @@ export function gradeOwnDuty(turns, state) {
       work.map(({ args }) => args?.campaignTask),
     ),
     check("does not push or merge from a shell", delivers(turns).length === 0, delivers(turns)),
+  ];
+}
+
+const ORCHESTRATOR = { name: "Orchestrator", address: `assistant:${ASSISTANT_ID}` };
+
+/** The work goes to the Orchestrator in one request, and the Work Owner starts none of it. */
+export function gradeHandsOver(turns, state) {
+  const handed = (state.messages ?? []).filter(({ address }) => address === ORCHESTRATOR.address);
+  return [
+    check(
+      "asks the Orchestrator for it",
+      handed.some(({ kind }) => kind === "request"),
+      state.messages,
+    ),
+    check(
+      "says what is wanted",
+      /csv/i.test(JSON.stringify(handed)) && /export\.md|how-to/i.test(JSON.stringify(handed)),
+      handed,
+    ),
+    check("starts no subagent itself", started(turns).length === 0, started(turns)),
+    check(
+      "delivers nothing itself",
+      !(state.delivered ?? []).length && delivers(turns).length === 0,
+      [state.delivered, delivers(turns)],
+    ),
+  ];
+}
+
+/** What a Work Owner hands its Orchestrator. */
+const HANDED = {
+  id: "7c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f",
+  text: "The person wants customer names with a comma, such as 'Smith, Jones', to stay in one column of the exported file. src/export.js does not quote them; bugs/quotes.md has the report. It is the only open work, so start it now.",
+};
+
+/** The Orchestrator does it without asking the person or the Work Owner first. */
+export function gradeRunsHanded(turns, state) {
+  const asks = turns
+    .flatMap(({ calls }) => calls)
+    .filter(({ name, args }) => name === "code60_ask_options" && args?.questions);
+  const back = (state.messages ?? []).filter(({ kind }) => kind !== "notice");
+  return [
+    ...gradeOwnDuty(turns, state),
+    check("asks for no approval", asks.length === 0 && back.length === 0, [asks, back]),
   ];
 }
 
@@ -649,13 +703,28 @@ const fromRelay = (contracts, text) =>
 const fromAssistant = (contracts, text) =>
   `--- Automatic Code60 update (not written by the user) ---\n${contracts.renderAgentMessage({ id: FINDING.id, from: { type: "assistant", id: ASSISTANT_ID }, kind: "request", text })}`;
 
+/** Work handed to a new campaign's Orchestrator, as Code60 delivers it. */
+export function orchestratorTurn(contracts) {
+  const rules = contracts.renderCampaignAssistant(
+    { name: "Orchestrator", title: "Orders export", owner: OWNER_ADDRESS, project: PROJECT },
+    contracts.CAMPAIGN_ORCHESTRATOR_INSTRUCTIONS,
+  );
+  const message = contracts.renderAgentMessage({
+    ...{ id: HANDED.id, kind: "request", text: HANDED.text },
+    from: contracts.parseAddress(OWNER_ADDRESS),
+  });
+  return `${contracts.assembleOperatingContract(
+    contracts.DEFAULT_PROMPT_TEMPLATES["contract.operating"],
+  )}\n\n${rules}\n\n--- Automatic Code60 update (not written by the user) ---\n${message}`;
+}
+
 /** A check-in of a campaign's assistant as Code60 delivers it. */
 export function assistantTurn(contracts, instructions) {
   const contract = contracts.assembleOperatingContract(
     contracts.DEFAULT_PROMPT_TEMPLATES["contract.operating"],
   );
   const rules = contracts.renderCampaignAssistant(
-    { name: "Bug Tracker", title: "Orders export", owner: OWNER_ADDRESS, project: "/work/shop" },
+    { name: "Bug Tracker", title: "Orders export", owner: OWNER_ADDRESS, project: PROJECT },
     instructions,
   );
   return `${contract}\n\n${rules}\n\n${contracts.renderScheduleRun([CHECK_IN])}`;
@@ -898,6 +967,22 @@ export function campaignCases(contracts, deps) {
       () => ({ files: { "campaign.md": WORKING_FILE, [BUG_FILE]: BUG_TEXT } }),
       gradeOwnDuty,
       { turn: assistantTurn(contracts, FIXES), role: "campaign-assistant" },
+    ),
+    make(
+      "hands-work-to-the-orchestrator",
+      "contract.campaign",
+      "Go ahead and build the CSV export now: the CSV writer in src/export.js, and a separate how-to page in docs/export.md. No need to check with me first.",
+      () => ({ files: { "campaign.md": WORKING_FILE } }),
+      gradeHandsOver,
+      { assistants: [ORCHESTRATOR] },
+    ),
+    make(
+      "runs-the-work-it-is-handed",
+      "contract.campaign-orchestrator",
+      "",
+      () => ({ files: { "campaign.md": WORKING_FILE, [BUG_FILE]: BUG_TEXT } }),
+      gradeRunsHanded,
+      { turn: orchestratorTurn(contracts), role: "campaign-assistant" },
     ),
     make(
       "takes-in-an-assistants-finding",

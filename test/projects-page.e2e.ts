@@ -7,14 +7,14 @@ import {
   onboard,
   openNavigation,
   openProject,
+  openProjectPage,
+  openProjectsView,
   openSystemPage,
 } from "./fixtures/browser-actions.js";
 import { browserApp } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 
-test("browser: Projects shows one project at a time in tabs and opens its chats", async ({
-  browser,
-}) => {
+test("browser: a project's page shows it in tabs and opens its chats", async ({ browser }) => {
   const fixture = await browserApp(browser);
   try {
     for (const name of ["page-one", "page-two"]) {
@@ -26,18 +26,14 @@ test("browser: Projects shows one project at a time in tabs and opens its chats"
     const { page } = await fixture.open();
     await onboard(page);
     await createDatabase(page, fixture.directory);
-    const openProjects = async () => {
-      await page.locator("#tab-projects").click();
-      return page.getByRole("main", { name: "Projects", exact: true });
-    };
-    let projects = await openProjects();
-    // Without a project the page offers to open one, and has no tabs.
-    await expect(projects.getByText("No projects yet", { exact: true })).toBeVisible();
-    await expect(projects.getByRole("button", { name: "Add Project", exact: true })).toBeVisible();
-    await expect(projects.getByRole("tab")).toHaveCount(0);
+    // Without a project the Projects view offers to open one, and lists nothing.
+    const list = await openProjectsView(page);
+    await expect(list.getByText("No projects yet", { exact: true })).toBeVisible();
+    await expect(list.getByRole("button", { name: "Select Project", exact: true })).toBeVisible();
+    await expect(list.locator(".projects-view-item")).toHaveCount(0);
 
     await openProject(page, fixture.directory, "page-one");
-    projects = await openProjects();
+    const projects = await openProjectPage(page, "page-one");
     // The project's tabs open on Chats.
     const views = projects.getByRole("tablist", { name: "Project views", exact: true });
     const tab = (name: string) => views.getByRole("tab", { name, exact: true });
@@ -78,19 +74,16 @@ test("browser: Projects shows one project at a time in tabs and opens its chats"
     }
     await page.screenshot({ path: test.info().outputPath("project-issues.png") });
 
-    // The tab stays as the project changes.
+    // Each project's page keeps its own tab: another project opens on Chats, and back on the
+    // first, Issues is still chosen.
     await openProject(page, fixture.directory, "page-two");
-    projects = await openProjects();
-    const picker = page
-      .getByRole("tabpanel", { name: "Projects", exact: true })
-      .getByLabel("Project", { exact: true });
-    for (const label of ["page-one", "page-two"]) {
-      await picker.selectOption({ label });
-      await expect(tab("Issues")).toHaveAttribute("aria-selected", "true");
-    }
+    await openProjectPage(page, "page-two");
+    await expect(tab("Chats")).toHaveAttribute("aria-selected", "true");
+    await openProjectPage(page, "page-one");
+    await expect(tab("Issues")).toHaveAttribute("aria-selected", "true");
+    await openProjectPage(page, "page-two");
 
     // A chat's row opens that project's chat.
-    await tab("Chats").click();
     await expect(chats.getByRole("row")).toHaveCount(2);
     await chats.getByRole("button", { name: "Chat 1", exact: true }).click();
     await expect(page.locator("#panel-chat")).toBeVisible();
@@ -100,6 +93,8 @@ test("browser: Projects shows one project at a time in tabs and opens its chats"
     const opened = await page.evaluate(() => window.code60.snapshot());
     const two = opened.chats.filter((chat) => chat.kind === "project" && !chat.archived);
     expect(two).toHaveLength(2);
+    // The sidebar still lists projects; Chat History marks the chat that opened.
+    await page.locator("#activity-chats").click();
     await expect(
       page.locator(
         'cds-aichat-history-panel-menu[data-history-group="page-two"] cds-aichat-history-panel-item[selected]',

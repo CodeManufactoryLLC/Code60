@@ -26,7 +26,7 @@ import { CampaignConfirmations } from "../src/renderer/campaigns/campaign-confir
 import { WorkspaceFiles } from "../src/renderer/campaigns/campaign-files.js";
 import { Group } from "../src/renderer/campaigns/campaign-group.js";
 import { CampaignHeader } from "../src/renderer/campaigns/campaign-header.js";
-import { CampaignHome, HomeRepository } from "../src/renderer/campaigns/campaign-home.js";
+import { CampaignHome } from "../src/renderer/campaigns/campaign-home.js";
 import { LimitFields, LimitsDialog } from "../src/renderer/campaigns/campaign-limits.js";
 import { CampaignList } from "../src/renderer/campaigns/campaign-list.js";
 import { PullView, TaskView, WorkspaceFileView } from "../src/renderer/campaigns/campaign-panel.js";
@@ -141,7 +141,6 @@ describe("creating a campaign", () => {
           initialProject: "p",
           defaults: LIMITS,
           onCreate,
-          onOpenProject: vi.fn(),
           onClose,
         }),
       );
@@ -250,9 +249,11 @@ describe("the campaign's name", () => {
     expect(busy[0]?.disabled).toBe(true);
   });
 
-  it("archives only after the person confirms", async () => {
+  it("archives only after the person confirms, and opens Limits from Actions", async () => {
     const archive = vi.fn().mockResolvedValue(undefined);
     const show = view(vi.fn(), archive);
+    action(await show(), "limits");
+    expect(all(await show()).some((each) => each.type === LimitsDialog)).toBe(true);
     action(await show(), "archive");
     const dialog = await show();
     expect(archive).not.toHaveBeenCalled();
@@ -510,7 +511,6 @@ function page(
         conversationOpens: app.opens,
         shown: true,
         assistants: options.assistants,
-        onOpenProject: vi.fn(),
         notify,
       }),
     );
@@ -766,23 +766,28 @@ describe("Campaign Home", () => {
     expect(navigation.open).not.toHaveBeenCalled();
     expect(navigation.chatAction).not.toHaveBeenCalled();
     expect(chatAction).not.toHaveBeenCalled();
-    // Its name, what a person may do with it and the repository stand above it.
+    // Its name, banner status and actions stand above it, with briefings omitted on Home.
+    const list = [summary({ brief: { text: "All **quiet**.", at: "2026-12-21T09:05:00.000Z" } })];
+    const withBrief = page(list, {
+      chat: { id: "other", kind: "project", run: { id: "other-run", status: "idle", pending: [] } },
+    });
+    call(cardList(await withBrief.show()), "onOpen", "w");
+    const homeWithBrief = await withBrief.show();
+    expect(all(homeWithBrief.header).some((each) => each.type === CampaignBrief)).toBe(false);
     expect(part(parts, CampaignHeader).props.title).toBe("Orders");
     expect(part(parts, CampaignHeader).props.heading).toBe("Orders");
-    expect(githubProjects).toHaveBeenCalledWith({ projectIds: ["stored"], databaseEpoch: 3 });
-    expect(part(parts, HomeRepository).props.repository).toBe("acme/shop");
+    expect(part(parts, CampaignHeader).props.banner).toBe(true);
+    const bannerHtml = renderToStaticMarkup(part(parts, CampaignHeader) as never);
+    expect(bannerHtml).toContain("campaign-home-banner");
+    expect(bannerHtml).not.toContain("campaign-home-flag");
+    expect(bannerHtml).not.toContain("campaign-home-profile");
+    expect(bannerHtml).toContain('<span class="campaign-home-eyebrow">Campaign</span>');
+    expect(bannerHtml).not.toContain("campaign-home-banner-subbar");
+    expect(bannerHtml).not.toContain("campaign-home-status");
+    expect(bannerHtml).not.toContain("Active Campaign");
+    expect(githubProjects).not.toHaveBeenCalled();
     // No chat shows its timers there.
     expect(parts.timerTarget).toBeUndefined();
-  });
-
-  it("takes the repository from a pull request without asking GitHub", async () => {
-    const pulls = [{ repository: "acme/web", number: 7, title: "Change", state: "open" }];
-    const { show, githubProjects } = page([
-      summary({ pullRequests: pulls } as unknown as Partial<CampaignSummary>),
-    ]);
-    call(cardList(await show()), "onOpen", "w");
-    expect(part(await show(), HomeRepository).props.repository).toBe("acme/web");
-    expect(githubProjects).not.toHaveBeenCalled();
   });
 
   it("opens the Work Owner's chat from its row, also when that chat is the one under Home", async () => {
@@ -855,6 +860,60 @@ describe("Campaign Home", () => {
     expect(viewed(withPull).type).toBe(PullView);
     expect(withPull.documents?.tabs).toHaveLength(2);
     expect(navigation.open).not.toHaveBeenCalled();
+  });
+
+  it("toggles Open and Closed pull request groups and opens each pull request", async () => {
+    const onItem = vi.fn();
+    const bothPulls = [
+      { repository: "acme/shop", number: 7, title: "Open change", state: "open", updatedAt: "" },
+      {
+        repository: "acme/shop",
+        number: 8,
+        title: "Merged change",
+        state: "merged",
+        updatedAt: "",
+      },
+    ];
+    const renderHome = () =>
+      shown(() =>
+        CampaignHome({
+          view: {
+            summary: summary({ pullRequests: bothPulls } as unknown as Partial<CampaignSummary>),
+            owner: undefined,
+            agents: [],
+            assistants: [],
+            waiting: 0,
+            held: false,
+          },
+          onOwner: vi.fn(),
+          onAgent: vi.fn(),
+          onAssistant: vi.fn(),
+          onItem,
+        }),
+      );
+    const pullGroups = (node: unknown) =>
+      all(node).filter(
+        (each) =>
+          typeof each.props.onToggle === "function" && typeof each.props.onOpen === "function",
+      );
+    const initial = pullGroups(await renderHome());
+    expect(initial.map((each) => [each.props.title, each.props.open])).toEqual([
+      ["Open", true],
+      ["Closed", false],
+    ]);
+    call(initial[0] as Node, "onToggle", false);
+    call(initial[1] as Node, "onToggle", true);
+    const toggled = pullGroups(await renderHome());
+    expect(toggled.map((each) => [each.props.title, each.props.open])).toEqual([
+      ["Open", false],
+      ["Closed", true],
+    ]);
+    call(toggled[0] as Node, "onOpen", 7);
+    call(toggled[1] as Node, "onOpen", 8);
+    expect(onItem.mock.calls).toEqual([
+      [{ kind: "pull", campaignId: "w", number: 7 }],
+      [{ kind: "pull", campaignId: "w", number: 8 }],
+    ]);
   });
 
   it("shows what waits on the person", async () => {

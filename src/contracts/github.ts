@@ -433,6 +433,8 @@ export interface GithubRepositories {
   repositories: GithubRepositoryTarget[];
   /** Known projects without a github.com `origin` remote, or whose folder cannot be read. */
   otherProjects: number;
+  /** Those of them that have no `origin` remote at all, by project ID. */
+  noRemote: string[];
 }
 
 const number = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional();

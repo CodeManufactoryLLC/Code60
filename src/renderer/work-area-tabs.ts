@@ -1,18 +1,20 @@
-import { useLayoutEffect, useReducer, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef } from "react";
 import type { CustomAgentSummary, DesktopRun, OrchestrationChat } from "../bridge/index.js";
-import type { StripChat, StripSelection } from "./chat-tab-strip.js";
+import type { StripSelection, StripTab } from "./chat-tab-strip.js";
 import {
-  type ChatTabAction,
-  type ChatTabs,
-  emptyChatTabs,
+  emptyMainTabs,
+  type MainTabAction,
+  type MainTabs,
+  pageTabChoice,
+  pageTabTarget,
   type TabIntent,
   tabAfterClose,
-  updateChatTabs,
+  updateMainTabs,
 } from "./chat-tabs.js";
 import { type Conversation, conversationId } from "./chats.js";
-import type { ChatView, FileTabAction, FileTabs } from "./file-tabs.js";
 import { handleIconUrl, workOwnerIconUrl } from "./handle-icon.js";
-import type { TerminalSource } from "./terminal-source.js";
+import { pageDefinitions, settingsLabels } from "./navigation.js";
+import { pageIcon } from "./page-icons.js";
 
 /** Maps each agent chat or Work Owner id to its origami handle or Work Owner flag icon URL. */
 export function chatIconUrls(
@@ -46,15 +48,29 @@ export function chatIconUrls(
   return icons;
 }
 
-/** The open chat tabs as the strip lists them; a chat without a known name is just "Chat". */
-export function stripChats(
-  tabs: ChatTabs,
+/**
+ * The open tabs as the strip lists them: a chat without a known name is just "Chat", and a page
+ * tab is named for its page, on Settings for its section, and on Projects for its project
+ * (`pageLabels`, by tab key), with the page's icon.
+ */
+export function stripTabs(
+  tabs: MainTabs,
   list: readonly Conversation[],
   working?: ReadonlySet<string>,
   icons?: ReadonlyMap<string, string>,
-): StripChat[] {
+  pageLabels?: ReadonlyMap<string, string>,
+): StripTab[] {
   const labels = new Map(list.map(({ id, label }) => [id, label]));
   return tabs.entries.map((tab) => {
+    const page = tab.kind === "page" ? pageTabTarget(tab.id) : undefined;
+    if (page)
+      return {
+        ...tab,
+        label:
+          pageLabels?.get(tab.id) ??
+          (page.section ? settingsLabels[page.section] : pageDefinitions[page.page].label),
+        icon: pageIcon(page.page),
+      };
     const iconUrl = icons?.get(tab.id);
     return {
       ...tab,
@@ -141,21 +157,59 @@ export interface BlankTab {
   set(state: { open: boolean; shown: boolean }): void;
 }
 
+/** The Main Tab Area's tabs as the window holds them, for the strip wherever it is drawn. */
+export interface MainTabArea {
+  tabs: MainTabs;
+  dispatch(action: MainTabAction): void;
+  /** A choice of a chat in the history: plain, kept, or in a new tab. */
+  intend(how: TabIntent | undefined, id: string): void;
+  blank: BlankTab;
+  /** The chat or page tab on show (`ActionContext.displayed`). */
+  displayed: string | undefined;
+  /** The stored ID of the project the Projects page shows, which its tab is keyed by. */
+  project?: string | undefined;
+  /** Names for page tabs that their page alone does not name: a project's, by tab key. */
+  pageLabels?: ReadonlyMap<string, string> | undefined;
+  showPage(key: string): void;
+  showChats(): void;
+  clear(): void;
+}
+
 interface ActionContext {
-  tabs: ChatTabs;
-  /** The chat on show, as the history names it. */
+  tabs: MainTabs;
+  /** The chat on show on Chats, as the history names it, also while a page is on show. */
   shown: string | undefined;
+  /** The chat or page tab filling the area, or undefined while the default page shows. */
+  displayed: string | undefined;
   extra?: ExtraDocuments | undefined;
   blank?: BlankTab | undefined;
-  dispatch(action: ChatTabAction): void;
+  dispatch(action: MainTabAction): void;
+  /** Shows a chat on Chats. */
   open(id: string): Promise<boolean>;
+  /** Shows a page tab's page (`pageTabTarget`). */
+  showPage(key: string): void;
+  /** Shows Chats, for the New tab to fill. */
+  showChats(): void;
+  /** Shows the default page: no tab is open. */
+  clear(): void;
 }
 
 /**
- * What each choice in the tab strip does to the chats, the documents and what fills the area.
- * A chat's own views are chosen in its switcher, not here, and a chat keeps its view.
+ * What each choice in the tab strip does to the chats, the pages, the documents and what fills the
+ * area. A chat's own views are chosen in its switcher, not here, and a chat keeps its view.
  */
-export function workAreaActions({ tabs, shown, extra, blank, dispatch, open }: ActionContext) {
+export function workAreaActions({
+  tabs,
+  shown,
+  displayed,
+  extra,
+  blank,
+  dispatch,
+  open,
+  showPage,
+  showChats,
+  clear,
+}: ActionContext) {
   const leaveExtra = () => {
     if (extra && extra.active !== null) extra.act({ type: "leave" });
   };
@@ -166,22 +220,42 @@ export function workAreaActions({ tabs, shown, extra, blank, dispatch, open }: A
     leaveBlank();
     leaveExtra();
   };
+  /**
+   * Puts a tab on show: a page, or the chat already on show behind it, at once (true); another
+   * chat once it opens (a promise).
+   */
+  const showTab = (id: string): boolean | Promise<boolean> => {
+    if (pageTabTarget(id)) showPage(id);
+    else if (id === shown) showChats();
+    else return open(id);
+    return true;
+  };
   return {
     leaveDocument,
-    openChat(id: string) {
+    openTab(id: string) {
       leaveDocument();
-      if (id !== shown) void open(id);
+      if (id !== displayed) void showTab(id);
     },
-    keepChat: (id: string) => dispatch({ type: "keep", id }),
-    moveChat: (id: string, to: number) => dispatch({ type: "move", id, to }),
-    /** The shown chat's tab closes only once the tab taking its place is on show. */
-    closeChat(id: string) {
-      if (id !== shown) return dispatch({ type: "close", id });
+    keepTab: (id: string) => dispatch({ type: "keep", id }),
+    moveTab: (id: string, to: number) => dispatch({ type: "move", id, to }),
+    /**
+     * The tab on show closes only once the tab taking its place is on show. Closing the last
+     * tab leaves the default page; a chat closed this way keeps running and stays in the history.
+     */
+    closeTab(id: string) {
+      if (id !== displayed) return dispatch({ type: "close", id });
       const next = tabAfterClose(tabs, id);
-      if (next === undefined) return;
-      void open(next).then((opened) => {
-        if (opened) dispatch({ type: "close", id });
-      });
+      if (next === undefined) {
+        leaveDocument();
+        dispatch({ type: "close", id });
+        return clear();
+      }
+      const onShow = showTab(next);
+      if (onShow === true) return dispatch({ type: "close", id });
+      if (onShow !== false)
+        void onShow.then((opened) => {
+          if (opened) dispatch({ type: "close", id });
+        });
     },
     openDocument(id: number) {
       leaveBlank();
@@ -193,84 +267,148 @@ export function workAreaActions({ tabs, shown, extra, blank, dispatch, open }: A
     newTab() {
       leaveExtra();
       blank?.set({ open: true, shown: true });
+      showChats();
     },
     showBlank() {
       leaveExtra();
       blank?.set({ open: true, shown: true });
+      showChats();
     },
-    closeBlank: () => blank?.set({ open: false, shown: false }),
+    /**
+     * Its chat's tab takes the area back; when that chat has no tab, the last tab does, or the
+     * default page when none is open.
+     */
+    closeBlank() {
+      const wasShown = blank?.shown === true;
+      blank?.set({ open: false, shown: false });
+      if (!wasShown || tabs.entries.some((tab) => tab.id === displayed)) return;
+      const last = tabs.entries.at(-1)?.id;
+      if (last === undefined) clear();
+      else void showTab(last);
+    },
   };
 }
 
 /**
- * Whose views the shown chat switches among: its project's when it shows project files, else
- * Relay's own. A chat with neither (no project) has no views, so its switcher is not shown.
+ * Whose Sidecar tabs the shown chat owns: its project's when it shows project files, else
+ * Relay's own. A chat with neither (no project) has no Sidecar.
  */
 export function chatViewsHost<T>(projectFiles: boolean, project: T, relay: T | undefined) {
   return projectFiles ? project : relay;
 }
 
-/** What picking a segment asks of the chat's views. The first Terminal opens its one terminal. */
-export function chatViewAction(
-  files: Pick<FileTabs, "terminal">,
-  terminal: TerminalSource | undefined,
-  view: ChatView,
-): FileTabAction {
-  return view === "terminal" && terminal?.target && !files.terminal
-    ? { type: "terminal", target: terminal.target, label: terminal.label }
-    : { type: "view", view };
-}
-
-/** Which tab the strip marks as filling the work area. */
+/** Which tab the strip marks as filling the work area: `displayed` is a chat or page tab. */
 export function stripSelection(
-  shown: string | undefined,
+  displayed: string | undefined,
   extra?: ExtraDocuments,
   blank?: Pick<BlankTab, "shown">,
 ): StripSelection | undefined {
   if (extra && extra.active !== null) return { kind: "document", id: extra.active };
   if (blank?.shown) return { kind: "blank" };
-  return shown === undefined ? undefined : { kind: "chat", id: shown };
+  return displayed === undefined ? undefined : { kind: "tab", id: displayed };
 }
 
 /**
- * The window's chat tabs. They follow the chat on show, however it was chosen; `intend` says
- * what the next choice in the history asks for.
+ * The Main Tab Area's tabs. They follow the chat or page on show, however it was chosen: a chat
+ * gets its tab once Chats shows it, a page once it is on show. `intend` and `intendPage` say what
+ * the next choice of a chat in the history, or of a page entry, asks for.
  */
-export function useWorkAreaTabs({
+export function useMainTabs({
   shown,
+  chatDisplayed,
+  page,
+  opens,
   known,
+  projects,
   ready,
 }: {
   shown: string | undefined;
+  /** Chats fills the area with the shown chat (not the New tab or the default page). */
+  chatDisplayed: boolean;
+  /** The page tab on show (`displayedPageTab`). */
+  page: string | undefined;
+  /** Goes up at every open of a conversation, also of the one already shown. */
+  opens: number;
   /** `knownChats`, joined, so an unchanged set reruns nothing. */
   known: string;
+  /** Every Projects page tab there can be (`useProjectPage`), joined; absent, none is dropped. */
+  projects?: string | undefined;
   /** The chat lists have loaded, so a missing chat is really gone. */
   ready: boolean;
 }) {
   const [tabs, dispatch] = useReducer(
-    updateChatTabs,
-    shown !== undefined
-      ? updateChatTabs(emptyChatTabs, { type: "show", id: shown })
-      : emptyChatTabs,
+    updateMainTabs,
+    shown !== undefined && chatDisplayed
+      ? updateMainTabs(emptyMainTabs, { type: "show", id: shown })
+      : page !== undefined
+        ? updateMainTabs(emptyMainTabs, { type: "show", id: page, kind: "page" })
+        : emptyMainTabs,
   );
   const intent = useRef<TabIntent | undefined>(undefined);
-  const last = useRef<string | undefined>(shown);
+  const pageIntent = useRef<TabIntent | undefined>(undefined);
+  // The tab last on show, which a tab opened beside it follows.
+  const last = useRef<string | undefined>(undefined);
+  const chatOnShow = chatDisplayed ? shown : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: opens reruns the show of an open chat
   useLayoutEffect(() => {
-    if (shown === undefined) return;
-    dispatch({ type: "show", id: shown, from: last.current, how: intent.current });
+    if (chatOnShow === undefined) return;
+    dispatch({ type: "show", id: chatOnShow, from: last.current, how: intent.current });
     intent.current = undefined;
-    last.current = shown;
-  }, [shown]);
+    last.current = chatOnShow;
+  }, [chatOnShow, opens]);
   useLayoutEffect(() => {
-    if (ready) dispatch({ type: "prune", known: new Set(known.split("\n")), shown });
-  }, [ready, known, shown]);
+    if (page === undefined) return;
+    dispatch({ type: "show", id: page, kind: "page", from: last.current, how: pageIntent.current });
+    pageIntent.current = undefined;
+    last.current = page;
+  }, [page]);
+  useLayoutEffect(() => {
+    if (!ready) return;
+    dispatch({
+      type: "prune",
+      known: new Set(known.split("\n")),
+      shown,
+      projects: projects === undefined ? undefined : new Set(projects.split("\n")),
+      page,
+    });
+  }, [ready, known, shown, projects, page]);
+  const current = useRef({ chatOnShow, page });
+  current.current = { chatOnShow, page };
+  // A click on a page entry says how its tab opens; a double-click keeps the one already on show.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const listen = (event: Event) => {
+      if (!event.isTrusted) return;
+      const choice = pageTabChoice(event as MouseEvent);
+      if (!choice) return;
+      const { page: onShow } = current.current;
+      if (choice.how === "keep" && onShow !== undefined) {
+        dispatch({ type: "keep", id: onShow });
+        return;
+      }
+      pageIntent.current = choice.how;
+      // A middle click chooses nothing by itself, so it chooses the entry here.
+      if (choice.open) {
+        const entry = (event.composedPath() as Element[]).find(
+          (node) =>
+            typeof node.getAttribute === "function" && node.hasAttribute("data-page-tab-choice"),
+        );
+        (entry as HTMLElement | undefined)?.click();
+      }
+    };
+    const types = ["click", "dblclick", "auxclick"] as const;
+    for (const type of types) document.addEventListener(type, listen, true);
+    return () => {
+      for (const type of types) document.removeEventListener(type, listen, true);
+    };
+  }, []);
   return {
     tabs,
     dispatch,
     /** A choice in the history: plain, kept, or in a new tab. The shown chat is kept at once. */
-    intend(how: TabIntent | undefined, id: string) {
-      if (how && id === shown) dispatch({ type: "keep", id });
+    intend: useCallback((how: TabIntent | undefined, id: string) => {
+      if (how && id === current.current.chatOnShow) dispatch({ type: "keep", id });
       else intent.current = how;
-    },
+    }, []),
   };
 }

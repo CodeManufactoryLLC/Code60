@@ -8,15 +8,16 @@ Give a person one place to run a piece of work with agents, for as long as it is
 
 A campaign holds the context for that work, outside the repository. Context is easy to collect and costly to keep current, so a person archives a campaign that stops helping and starts a new one. What should last belongs in the repository.
 
-One agent, the Work Owner, decides how the work is done. Code60 gives it tools, keeps the record, wakes it when something happens and enforces the person's limits. Code60 never chooses the next step.
+One agent, the Work Owner, talks with the person and owns the goals. By default a second one, the Orchestrator, runs the work. Code60 gives it tools, keeps the record, wakes it when something happens and enforces the person's limits. Code60 never chooses the next step.
 
 ### Words
 
 | Word | Meaning |
 |---|---|
 | **Campaign** | A lasting body of work in one project. It can be active, quiet or archived, never "done". |
-| **Work Owner** | The campaign's only orchestrator, and the chat the person talks to. |
-| **Subagent** | An agent the Work Owner starts for part of the work. |
+| **Work Owner** | The chat the person talks to. It owns what the campaign is for, and runs the work when there is no Orchestrator. |
+| **Orchestrator** | The assistant a new campaign starts with. It runs the work the Work Owner hands it. |
+| **Subagent** | An agent the Work Owner or an assistant starts for part of the work. |
 | **Assistant** | A long-running agent in a campaign that owns a goal, such as PR Checker. |
 | **Workspace** | The campaign's folder of files. |
 | **Task** | A piece of work that can finish, with steps the Work Owner can change. |
@@ -55,6 +56,8 @@ Campaigns
 **REQ-1.2 Set up by the Work Owner.** When a campaign is created, its Work Owner shall name it, write `campaign.md` and ask in the chat about anything unclear.
 
 **REQ-1.3 One Work Owner.** Code60 shall give each campaign exactly one Work Owner, whose conversation lasts as long as the campaign.
+
+**REQ-1.3.1 Orchestrator by default.** A new campaign shall start with the assistants in the project's `templates/assistants/`, or with an Orchestrator when the project has neither that folder nor Work Owner rules of its own. Its role shall be text the person can change. Code60 shall not depend on it: a campaign without one shall work.
 
 **REQ-1.4 One project.** Code60 shall tie each campaign to one project, and shall record the project on each task so that later versions can allow more.
 
@@ -128,6 +131,8 @@ Campaigns
 
 **REQ-7.1 Sources.** Code60 shall wake a Work Owner for the person's messages, its own subagents and assistants, its schedules, events on pull requests the campaign opened (comments, reviews, checks that failed or all passed, merge, close) and new files in `inbox/`.
 
+**REQ-7.1.1 To whoever asked.** When an assistant started a subagent or a review, opened a pull request, or asked for an action the person must confirm, Code60 shall send what comes of it to that assistant. Once the assistant is archived, Code60 shall send it to the Work Owner.
+
 **REQ-7.2 Inbox.** When a file is added to `inbox/` and has stopped changing, Code60 shall tell the Work Owner once. Files that arrive together shall be sent together.
 
 **REQ-7.3 Handled.** The Work Owner shall move a handled file to `inbox/handled/`. Code60 shall find files added while it was closed when it starts.
@@ -142,7 +147,7 @@ Campaigns
 
 **REQ-8.2 Quiet check-ins.** When nothing an assistant watches has changed, Code60 shall skip its check-in without an agent turn.
 
-**REQ-8.3 Report by default.** An assistant shall report what it finds to the Work Owner, which decides what happens.
+**REQ-8.3 Report by default.** Where its instructions give it no work of its own, an assistant shall report what it finds to the Work Owner, which decides what happens.
 
 **REQ-8.4 Own duties.** Where an assistant's instructions give it work to do itself, it may start its own subagents. It shall add a task first, so that the person and the Work Owner can see the work.
 

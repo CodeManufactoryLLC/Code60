@@ -276,4 +276,23 @@ describe("memory sidecar timing", () => {
     expect(newer.kill).not.toHaveBeenCalled();
     expect(old.disconnect).not.toHaveBeenCalled();
   });
+
+  it("starts no sidecar for a snapshot whose signal already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort(new Error("Health check timed out."));
+    await expect(service.snapshot(controller.signal)).rejects.toThrow("Health check timed out.");
+    expect(children).toHaveLength(0);
+  });
+
+  it("ignores a snapshot reply that arrives after its signal aborted", async () => {
+    await service.loadSettings();
+    first().hold = true;
+    const controller = new AbortController();
+    const pending = service.snapshot(controller.signal);
+    const settled = expect(pending).rejects.toThrow("Health check timed out.");
+    await vi.waitFor(() => expect(first().ops("snapshot")).toBe(1));
+    controller.abort(new Error("Health check timed out."));
+    first().release();
+    await settled;
+  });
 });

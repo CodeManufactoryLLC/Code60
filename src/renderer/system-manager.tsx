@@ -301,9 +301,14 @@ export function SystemManagerPage({
                 <div className="automation-service-copy">
                   <h2 id="automation-service-title">Backend Service</h2>
                   <p className="automation-service-state" role="status">
-                    <span className="automation-service-badge" data-state={state}>
+                    <span
+                      className="automation-service-badge"
+                      data-state={state}
+                      data-stale={stale || undefined}
+                    >
                       <Icon name={stateIcon} />
                       {schedulingServiceLabels[state]}
+                      {stale && " (out of date)"}
                     </span>
                     {live?.pausedAll && <span>, Jobs paused</span>}
                     {live?.activeExecutionId && <span>, A run is active</span>}

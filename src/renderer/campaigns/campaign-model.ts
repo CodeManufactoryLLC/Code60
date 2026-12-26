@@ -217,6 +217,15 @@ export function taskWorking(
   return task.status === "in_progress" || agentAtWork(task, working);
 }
 
+/** Whether a task has progress that is currently idle or blocked rather than actively advancing. */
+export function taskPaused(
+  task: Pick<CampaignTaskFile, "status">,
+  working: boolean,
+  hasProgress: boolean,
+): boolean {
+  return hasProgress && !working && task.status !== "done";
+}
+
 /**
  * Whether a pull request is still being worked on: it is open or in the merge queue, and its
  * checks run, the queue holds it, or an agent of its task is at work.
@@ -233,7 +242,7 @@ export function pullWorking(
 }
 
 /** How long one pulse of a working bar lasts; `$pulse` in campaigns.scss is the same. */
-export const PULSE_MS = 2_000;
+export const PULSE_MS = 1_600;
 
 /**
  * The animation delay that puts a pulse starting at `now` (the page's clock, which CSS
@@ -310,15 +319,6 @@ export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 export const workspaceEntries = (path: string, entries: readonly CampaignFileEntry[]) =>
   path === "" ? entries.filter((entry) => entry.path !== "tasks") : entries;
 
-/** Rows a list on Campaign Home shows before Show All. */
-export const HOME_ROWS = 5;
-
-/** The rows a list shows: the first few of `first`, or everything once Show All is chosen. */
-export function homeRows<T>(first: readonly T[], rest: readonly T[], all: boolean) {
-  const rows = all ? [...first, ...rest] : first.slice(0, HOME_ROWS);
-  return { rows, hidden: first.length + rest.length - rows.length };
-}
-
 /** Who owns the task, for the person; undefined when no agent has taken it. */
 export const taskOwnerText = ({ owner }: Pick<CampaignTaskFile, "owner">): string | undefined =>
   owner && taskOwnerLabel(owner);
@@ -377,9 +377,6 @@ export function pullStats(
  */
 export const statText = (value: number | undefined, digits: 1 | 2 = 1) =>
   value === undefined ? "-" : value.toFixed(digits);
-
-/** The project's repository as Home names it. */
-export const repositoryText = (repository: string) => `github.com/${repository}`;
 
 /** Agents and assistants of a campaign that wait on the person, for Home's links to them. */
 export function homeWaiting({ agents, assistants }: Pick<CampaignView, "agents" | "assistants">) {

@@ -16,11 +16,11 @@ $card-radius: 5px;
 }
 
 // A bar whose task or pull request is being worked on pulses. Its element runs one animation of
-// --campaign-pulse, and the filled part (or the track, while nothing is filled) takes it as its
-// opacity, so a step that fills later joins the same pulse. Every bar's delay is set from the
-// page's clock when it starts (pulseDelay in campaign-model.ts, with the same length), so all
-// working bars rise and fall together.
-$pulse: 2s;
+// --campaign-pulse, and the filled part (or the track, while nothing is filled) mixes its color
+// all the way to white and back, so a step that fills later joins the same pulse. Every bar's
+// delay is set from the page's clock when it starts (pulseDelay in campaign-model.ts, with the
+// same length), so all working bars rise and fall together.
+$pulse: 1.6s;
 
 @property --campaign-pulse {
   syntax: '<number>';
@@ -30,7 +30,7 @@ $pulse: 2s;
 
 @keyframes campaign-pulse {
   50% {
-    --campaign-pulse: 0.45;
+    --campaign-pulse: 0;
   }
 }
 
@@ -50,8 +50,7 @@ $pulse: 2s;
     display: flex;
     flex-direction: column;
     gap: space.$spacing-03;
-    padding: 0 0 space.$spacing-05;
-    border-block-end: 1px solid var(--cds-border-subtle-01);
+    padding: space.$spacing-03 0 space.$spacing-05;
 
     > .cds--btn {
       align-self: flex-start;
@@ -65,18 +64,8 @@ $pulse: 2s;
     flex-direction: column;
     min-inline-size: 0;
     border: 0;
-    border-block-end: 1px solid var(--cds-border-subtle-01);
     border-radius: 0;
     background: var(--cds-layer-01);
-
-    // Same 3px theme-colored strip as the main content area, edge-to-edge across the sidebar.
-    &::before {
-      content: '';
-      display: block;
-      flex: 0 0 auto;
-      block-size: 3px;
-      background: var(--cds-border-interactive);
-    }
   }
 
   // Full-width square header spanning the left sidebar. The card itself does not clip, as a tab's
@@ -187,8 +176,7 @@ $pulse: 2s;
 
   .carbon-app .campaign-card-title {
     @include type.type-style('heading-compact-01');
-    // Light, the thinnest weight of the interface font that Code60 ships.
-    font-weight: 300;
+    font-weight: 400;
     flex: 1;
     min-block-size: 2.5rem;
   }
@@ -225,9 +213,8 @@ $pulse: 2s;
     white-space: nowrap;
   }
 
-  // Five icons share the card's width. A chat's view switcher (chat-tabs.scss) wears the same
-  // fills at a fixed size per icon.
-  .carbon-app :is(.campaign-card .campaign-card-tabs, .chat-view-switcher .chat-view-tabs) {
+  // Five icons share the card's width.
+  .carbon-app .campaign-card .campaign-card-tabs {
     &.cds--content-switcher {
       inline-size: 100%;
       margin: 0;
@@ -366,9 +353,24 @@ $pulse: 2s;
   .campaign-bar {
     @include pulse;
 
-    &[data-pulse='fill'] :is(.campaign-bar-fill, .campaign-step[data-done]),
+    &[data-paused] :is(.campaign-bar-fill, .campaign-step[data-done]) {
+      opacity: 0.5;
+    }
+
+    &[data-pulse='fill'] :is(.campaign-bar-fill, .campaign-step[data-done]) {
+      background: color-mix(
+        in srgb,
+        var(--cds-support-success) calc(var(--campaign-pulse) * 100%),
+        var(--code60-white, #ffffff)
+      );
+    }
+
     &[data-pulse='track'] {
-      opacity: var(--campaign-pulse);
+      background: color-mix(
+        in srgb,
+        var(--cds-layer-accent-01) calc(var(--campaign-pulse) * 100%),
+        var(--code60-white, #ffffff)
+      );
     }
   }
 
@@ -469,40 +471,70 @@ $pulse: 2s;
     }
 
     // As specific as the rule that clears Carbon's fill under the selected tab.
-    .carbon-app :is(.campaign-card .campaign-card-tabs, .chat-view-switcher .chat-view-tabs).cds--content-switcher .cds--content-switcher--selected::after {
+    .carbon-app .campaign-card .campaign-card-tabs.cds--content-switcher .cds--content-switcher--selected::after {
       background: Highlight;
       forced-color-adjust: none;
     }
 
     .campaign-bar-fill,
-    .campaign-step[data-done] {
+    .campaign-step[data-done],
+    .campaign-bar[data-pulse='fill'] :is(.campaign-bar-fill, .campaign-step[data-done]) {
       background: Highlight;
+      opacity: 1;
       forced-color-adjust: none;
+    }
+
+    .campaign-bar[data-paused] :is(.campaign-bar-fill, .campaign-step[data-done]),
+    .campaign-home-task[data-paused] .cds--progress-bar__bar {
+      opacity: 1;
     }
   }
 
-  // One line above the Work Owner's chat, beside the button that opens the files panel.
-  // The 3px theme strip marks standalone campaign headers (e.g. Campaign Home) full-width.
-  // When inside .chat-view-header, chat-tabs.scss draws the strip across the entire header row.
-  .carbon-app .campaign-heading {
-    position: relative;
-  }
-  .carbon-app :not(.chat-view-header) > .campaign-heading::before {
-    content: '';
-    position: absolute;
-    inset: 0 0 auto;
-    block-size: 3px;
-    background: var(--cds-border-interactive);
-    pointer-events: none;
-  }
+  // One line above the Work Owner's chat or Campaign Home (~30% shorter than a full page header).
   .carbon-app .campaign-heading .content-page-heading {
-    min-block-size: 3rem;
-    padding: space.$spacing-03 3.5rem space.$spacing-03 space.$spacing-05;
+    min-block-size: 2.125rem;
+    padding: space.$spacing-02 space.$spacing-05;
     margin: 0;
     border-block-end: 1px solid var(--cds-border-subtle-01);
 
     .content-page-title {
       @include type.type-style('heading-02');
+      font-size: 0.9375rem;
+      line-height: 1.25;
+    }
+
+    .content-page-title-group[data-with-actions] {
+      column-gap: space.$spacing-02;
+    }
+
+    .cds--overflow-menu.cds--btn {
+      justify-content: center;
+      min-inline-size: 1.625rem;
+      inline-size: 1.625rem;
+      min-block-size: 1.625rem;
+      block-size: 1.625rem;
+      padding: 0;
+
+      .cds--btn__icon {
+        inline-size: 1rem;
+        block-size: 1rem;
+        margin: 0;
+      }
+    }
+
+    .cds--btn:not(.cds--btn--icon-only) {
+      align-items: center;
+      min-block-size: 1.625rem;
+      block-size: 1.625rem;
+      padding-block: 0;
+      padding-inline: space.$spacing-03;
+      font-size: 0.8125rem;
+
+      .cds--btn__icon {
+        inline-size: 0.875rem;
+        block-size: 0.875rem;
+        margin-inline-start: space.$spacing-02;
+      }
     }
   }
 
@@ -667,47 +699,108 @@ $pulse: 2s;
   }
 }
 
-// Campaign Home: what a campaign holds, in the chat's place when its row is chosen.
+// Campaign Home: solid deep navy banner (#0f2447), neutral page canvas, and fixed-height
+// scrollable drop-shadow section cards.
 @layer carbon-app {
-  // The repository reads as the second line of the heading, so the rule moves below it.
-  .carbon-app .campaign-heading:has(+ .campaign-home-repository) .content-page-heading {
-    border-block-end: 0;
-  }
+  .carbon-app .campaign-home-banner {
+    flex: 0 0 auto;
 
-  .campaign-home-repository {
-    @include type.type-style('body-compact-01');
-    padding: 0 space.$spacing-05 space.$spacing-04;
-    margin: 0;
-    border-block-end: 1px solid var(--cds-border-subtle-01);
-    color: var(--cds-text-secondary);
-    overflow-wrap: anywhere;
+    .campaign-home-banner-inner {
+      inline-size: 100%;
+      max-inline-size: 62rem;
+    }
+
+    // ~30% narrower than 1in (68px = 4.25rem) left inset from the banner's leading edge.
+    .campaign-home-banner-band {
+      padding: 1.375rem space.$spacing-06 1.375rem 4.25rem;
+      background: #0f2447;
+
+      .campaign-home-banner-heading {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        gap: 0.1875rem;
+        min-inline-size: 0;
+      }
+
+      .campaign-home-eyebrow {
+        display: block;
+        font-family: var(--cds-body-font-family, 'IBM Plex Sans', sans-serif);
+        font-size: 0.6875rem;
+        font-weight: 400;
+        letter-spacing: 0.09em;
+        line-height: 1.2;
+        text-transform: uppercase;
+        color: rgba(255, 255, 255, 0.78);
+      }
+
+      .content-page-heading {
+        flex: 1 1 auto;
+        min-inline-size: 0;
+        min-block-size: 0;
+        padding: 0;
+        border: 0;
+      }
+
+      .content-page-title {
+        color: var(--code60-white, #ffffff);
+        font-family: 'IBM Plex Serif', Georgia, serif;
+        font-size: 1.5rem;
+        font-weight: 400;
+        line-height: 1.25;
+
+        .page-title-text {
+          font-family: 'IBM Plex Serif', Georgia, serif;
+          font-weight: 400;
+        }
+      }
+
+      .cds--overflow-menu.cds--btn {
+        color: var(--code60-white, #ffffff);
+
+        .cds--btn__icon {
+          fill: var(--code60-white, #ffffff);
+        }
+
+        &:hover:not(:disabled) {
+          background-color: rgba(255, 255, 255, 0.16);
+        }
+
+        &[aria-expanded='true'],
+        &.cds--overflow-menu--open {
+          background-color: rgba(255, 255, 255, 0.22);
+          box-shadow: none;
+        }
+      }
+    }
   }
 
   .campaign-home {
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
-    gap: space.$spacing-07;
+    gap: 1.25rem;
     min-block-size: 0;
-    padding: space.$spacing-06 space.$spacing-05 space.$spacing-07;
+    padding: 1.75rem space.$spacing-06 2.5rem;
     overflow-y: auto;
     scrollbar-gutter: stable;
+    background: #f7f8fa;
 
-    // The content keeps a readable width and sits centered; the scrollbar stays at the edge.
+    // The content keeps a readable width and aligns with the banner's profile box above.
     > * {
       inline-size: 100%;
-      max-inline-size: 72rem;
+      max-inline-size: 62rem;
       margin-inline: auto;
     }
   }
 
   // Two columns while both fit, one below that. Each column takes two of the grid's rows as a
-  // subgrid, so the sections side by side start on the same row and their titles line up; the
+  // subgrid, so the cards side by side start on the same row and their titles line up; the
   // columns stay in the page in reading order (left column, then right) and stack when narrow.
   .campaign-home-columns {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-    gap: space.$spacing-07 space.$spacing-09;
+    gap: 1.25rem 1.5rem;
   }
 
   .campaign-home-column {
@@ -718,23 +811,74 @@ $pulse: 2s;
   }
 
   .campaign-home-section {
+    display: flex;
+    flex-direction: column;
+    block-size: 16rem;
     min-inline-size: 0;
+    min-block-size: 0;
+    padding: 1.25rem 1.375rem;
+    border: 1px solid rgba(22, 22, 22, 0.07);
+    border-radius: 0;
+    background: var(--cds-layer-01);
+    box-shadow:
+      0 1px 3px rgba(15, 23, 42, 0.04),
+      0 4px 12px rgba(15, 23, 42, 0.03);
+  }
 
-    // Section titles: one and a half times heading-compact-02 (1rem), in thin Plex Serif.
+  .campaign-home-card-header {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: space.$spacing-03;
+    margin-block-end: space.$spacing-04;
+
+    > svg {
+      flex: none;
+      color: var(--cds-icon-secondary);
+      fill: currentColor;
+    }
+
     > h3 {
-      margin: 0 0 space.$spacing-03;
-      font-family: "IBM Plex Serif", Georgia, "Times New Roman", serif;
-      font-size: 1.5rem;
-      font-weight: 100;
-      line-height: 1.25;
+      margin: 0;
+      font-family: var(--cds-body-font-family, 'IBM Plex Sans', sans-serif);
+      font-size: 0.9375rem;
+      font-weight: 600;
+      line-height: 1.3;
+      color: var(--cds-text-primary);
     }
+  }
 
-    .cds--accordion__item:first-child {
-      border-block-start: 0;
-    }
+  .campaign-home-card-body {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    min-block-size: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
 
-    .cds--accordion__content {
-      padding-inline: space.$spacing-05 0;
+  .campaign-home-card-meta {
+    display: inline-flex;
+    align-items: center;
+    margin-inline-start: auto;
+    color: var(--cds-text-secondary);
+  }
+
+  .campaign-home-agent-count {
+    display: inline-flex;
+    align-items: center;
+    gap: space.$spacing-02;
+    font-size: 0.8125rem;
+    line-height: 1rem;
+    color: var(--cds-text-secondary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+
+    > svg {
+      flex: none;
+      inline-size: 1rem;
+      block-size: 1rem;
+      fill: currentColor;
     }
   }
 
@@ -751,20 +895,30 @@ $pulse: 2s;
     align-items: center;
     gap: space.$spacing-04;
     min-inline-size: 0;
+    padding-block: 0.125rem;
+
+    &:not(:last-child) {
+      border-block-end: 1px solid rgba(22, 22, 22, 0.05);
+    }
   }
 
   .campaign-home-row > .agent-working-slot {
     margin-inline-end: calc(space.$spacing-02 - space.$spacing-04);
   }
 
+  .campaign-home-row > .campaign-row-icon {
+    margin-inline-end: calc(space.$spacing-03 - space.$spacing-04);
+  }
+
   // A long name is cut off with an ellipsis; its button's title holds all of it.
   .campaign-home-row > .cds--btn,
-  .campaign-home-task > .cds--btn {
+  .campaign-home-task-head > .cds--btn {
     display: block;
     flex: 0 1 auto;
     min-inline-size: 0;
     max-inline-size: 100%;
     overflow: hidden;
+    color: var(--cds-text-primary);
     text-align: start;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -773,6 +927,7 @@ $pulse: 2s;
   .campaign-home-detail {
     @include type.type-style('helper-text-01');
     flex: none;
+    margin-inline-start: auto;
     color: var(--cds-text-secondary);
   }
 
@@ -783,19 +938,86 @@ $pulse: 2s;
     min-inline-size: 0;
     padding-block-end: space.$spacing-04;
 
+    &:last-child {
+      padding-block-end: 0;
+    }
+
     .cds--progress-bar {
       inline-size: 100%;
     }
 
+    .cds--progress-bar__track {
+      block-size: 0.5rem;
+      border-radius: 0;
+      overflow: hidden;
+    }
+
     .cds--progress-bar__bar {
+      border-radius: 0;
       background-color: var(--cds-support-success);
+    }
+
+    &[data-paused] .cds--progress-bar__bar {
+      opacity: 0.5;
     }
 
     @include pulse;
 
-    &[data-pulse='fill'] .cds--progress-bar__bar,
+    &[data-pulse='fill'] .cds--progress-bar__bar {
+      background-color: color-mix(
+        in srgb,
+        var(--cds-support-success) calc(var(--campaign-pulse) * 100%),
+        var(--code60-white, #ffffff)
+      );
+    }
+
     &[data-pulse='track'] .cds--progress-bar__track {
-      opacity: var(--campaign-pulse);
+      background-color: color-mix(
+        in srgb,
+        var(--cds-layer-accent-01) calc(var(--campaign-pulse) * 100%),
+        var(--code60-white, #ffffff)
+      );
+    }
+  }
+
+  .campaign-home-task-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: space.$spacing-03;
+    inline-size: 100%;
+    min-inline-size: 0;
+    margin-block-end: 0.125rem;
+  }
+
+  .campaign-home-task-percent {
+    @include type.type-style('helper-text-01');
+    flex: none;
+    color: var(--cds-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .campaign-home-pulls {
+    .cds--accordion {
+      display: flex;
+      flex-direction: column;
+      gap: space.$spacing-03;
+    }
+
+    .cds--accordion__item {
+      border: 1px solid rgba(22, 22, 22, 0.08);
+      border-radius: 0;
+      overflow: hidden;
+      background: var(--cds-layer-01);
+    }
+
+    .cds--accordion__heading {
+      padding-inline: space.$spacing-04;
+      background: rgba(22, 22, 22, 0.025);
+    }
+
+    .cds--accordion__content {
+      padding: space.$spacing-02 space.$spacing-04 space.$spacing-03;
     }
   }
 
@@ -808,22 +1030,79 @@ $pulse: 2s;
 
   .campaign-home-stats {
     display: grid;
-    grid-template-columns: max-content max-content;
-    gap: space.$spacing-03 space.$spacing-06;
+    grid-template-columns: minmax(5.5rem, max-content) 1fr;
     margin: 0;
 
     > div {
       display: contents;
     }
 
+    > div:not(:last-child) > :is(dt, dd) {
+      border-block-end: 1px solid rgba(22, 22, 22, 0.05);
+    }
+
     dt,
     dd {
       @include type.type-style('body-compact-01');
+      padding-block: 0.5rem;
       margin: 0;
     }
 
+    dt {
+      padding-inline-end: space.$spacing-05;
+      color: var(--cds-text-secondary);
+    }
+
     dd {
+      position: relative;
+      padding-inline-start: 0.875rem;
+      font-family: var(--cds-code-01-font-family, 'IBM Plex Mono', monospace);
+      font-weight: 600;
       font-variant-numeric: tabular-nums;
+
+      &::before {
+        content: '';
+        position: absolute;
+        inset-inline-start: 0;
+        inset-block: 0.5rem;
+        inline-size: 1px;
+        background: var(--cds-border-subtle-01);
+      }
+    }
+  }
+
+  .carbon-app[data-color-scheme='dark'] {
+    .campaign-home {
+      background: var(--cds-background);
+    }
+
+    .campaign-home-section {
+      border-color: rgba(255, 255, 255, 0.08);
+      box-shadow:
+        0 1px 3px rgba(0, 0, 0, 0.24),
+        0 4px 12px rgba(0, 0, 0, 0.18);
+    }
+
+    .campaign-home-row:not(:last-child),
+    .campaign-home-stats > div:not(:last-child) > :is(dt, dd) {
+      border-block-end-color: rgba(255, 255, 255, 0.06);
+    }
+
+    .campaign-home-pulls {
+      .cds--accordion__item {
+        border-color: rgba(255, 255, 255, 0.1);
+      }
+
+      .cds--accordion__heading {
+        background: rgba(255, 255, 255, 0.04);
+      }
+    }
+  }
+
+  @media (forced-colors: active) {
+    .campaign-home-section {
+      border: 1px solid CanvasText;
+      box-shadow: none;
     }
   }
 }

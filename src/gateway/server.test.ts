@@ -12,6 +12,16 @@ import { managementRequest, startGateway } from "./server.js";
 // The version a page from this build sends; vitest.config.ts fills it in from package.json.
 declare const __CODE60_VERSION__: string;
 
+/**
+ * Most tests here start a real gateway, which waits on about 14 forced disk writes, and one
+ * also saves a 1 MiB file that way. A CI host whose disk stalls can hold up any of them, so the
+ * limit is for the whole file: three times the slowest passing test (1.8 to 4.6 s). Windows keeps
+ * its own budget (vitest.config.ts). It is not in test/support/budgets.ts, which a test in `src`
+ * may not import.
+ */
+const GATEWAY_TEST_BUDGET_MS = hostPlatform().os === "win32" ? 60_000 : 15_000;
+vi.setConfig({ testTimeout: GATEWAY_TEST_BUDGET_MS, hookTimeout: GATEWAY_TEST_BUDGET_MS });
+
 const owned: { directory: string; gateway: Awaited<ReturnType<typeof startGateway>> }[] = [];
 afterEach(async () => {
   for (const fixture of owned.splice(0)) {

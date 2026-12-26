@@ -56,6 +56,7 @@ vi.mock("../src/renderer/custom-agents.js", () => ({
   useAssistantManager: () => ({ manager: undefined, editor: null }),
 }));
 
+import { useMainTabs } from "../src/renderer/work-area-tabs.js";
 import { createHookHarness, elements } from "./support/hook-harness.js";
 
 const { ChatWorkspace } = await import("../src/renderer/chat-workspace.js");
@@ -154,18 +155,35 @@ function Workspace() {
     setBusy: vi.fn(),
     onWorkerSelection: vi.fn(),
   });
+  // The window's tabs, as the app holds them and hands them to Chats.
+  const mainTabs = useMainTabs({
+    shown: workspace.workerId,
+    chatDisplayed: page === "chat",
+    page: undefined,
+    opens: 0,
+    known: "",
+    ready: false,
+  });
   return ChatWorkspace({
     api,
     state: shown,
     project: workspace.project,
     tabs,
+    mainTabs: {
+      ...mainTabs,
+      blank: { open: false, shown: false, set: vi.fn() },
+      displayed: page === "chat" ? workspace.workerId : undefined,
+      showPage: vi.fn(),
+      showChats: vi.fn(),
+      clear: vi.fn(),
+    },
     splash: false,
     workerId: workspace.workerId,
     fileBrowser: {},
     transcripts: workspace.transcripts,
     openReview: vi.fn(),
     busy: false,
-    openProjectFolder: vi.fn(),
+    openProjectSelector: vi.fn(),
     connectDatabase: vi.fn(),
     notify: vi.fn(),
     fileAction: vi.fn(),

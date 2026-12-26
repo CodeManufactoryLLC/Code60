@@ -4,20 +4,37 @@ import type { ReviewPreview, ReviewScope } from "./review-actions.js";
 import type { ReviewAddress } from "./review-content.js";
 import { reviewScopeKey } from "./review-session.js";
 
-/** What fills a chat's area: the conversation, or one of its views. Picked in the chat's switcher. */
-export type ChatView = "chat" | "changes" | "files" | "recall" | "terminal";
+/** Primary chat-associated tab types offered on the Sidecar's New Tab page and `+` dropdown. */
+export type SidecarChoiceKind = "explorer" | "terminal" | "changes" | "recall";
 
-/** The switcher's segments, in order. */
-export const chatViews: readonly { id: ChatView; label: string }[] = [
-  { id: "chat", label: "Chat" },
-  { id: "changes", label: "Changes" },
-  { id: "files", label: "Files" },
-  { id: "recall", label: "Memory Recall" },
-  { id: "terminal", label: "Terminal" },
+export const sidecarChoices: readonly {
+  kind: SidecarChoiceKind;
+  label: string;
+  icon: IconName;
+}[] = [
+  { kind: "explorer", label: "File Explorer", icon: "folder" },
+  { kind: "terminal", label: "Terminal", icon: "terminal" },
+  { kind: "changes", label: "Changes", icon: "file--diff" },
+  { kind: "recall", label: "Memory Recall", icon: "book" },
 ];
 
-/** A tab in the Files view's own row, after its Explorer: a file, a revision or a proposal. */
+/**
+ * A tab open in a chat's Sidecar:
+ * - At most one each of `explorer`, `changes`, and `recall`.
+ * - One or more `terminal` tabs (each owning an independent PTY session).
+ * - One or more associated `file`, `revision`, or `application` preview tabs (deduplicated by source).
+ */
 export type FileTab =
+  | { id: number; kind: "explorer" }
+  | { id: number; kind: "changes" }
+  | { id: number; kind: "recall" }
+  | {
+      id: number;
+      kind: "terminal";
+      target: TerminalTarget | null;
+      label: string;
+      ordinal: number;
+    }
   | { id: number; kind: "file"; path: string; source?: ReviewAddress }
   | {
       id: number;
@@ -30,33 +47,26 @@ export type FileTab =
     }
   | { id: number; kind: "application"; preview: ReviewPreview };
 
-/**
- * One chat's views: which one is on show, the Files view's open tabs (`active` null shows its
- * Explorer), and the terminal once one has been opened, which then stays until the chat goes.
- */
+/** One chat's open Sidecar tabs and which tab is focused (`active` is null when no tabs are open). */
 export interface FileTabs {
-  view: ChatView;
   entries: FileTab[];
   active: number | null;
   nextId: number;
-  terminal?: { target: TerminalTarget; label: string };
 }
 
-/** Ids 1 to 4 name the views when reported; file tabs count on from 5. */
-export const viewTabIds = { changes: 1, explorer: 2, recall: 3, terminal: 4 } as const;
-
 export const emptyFileTabs = (): FileTabs => ({
-  view: "chat",
   entries: [],
   active: null,
-  nextId: 5,
+  nextId: 1,
 });
 
 export type FileTabAction =
-  | { type: "view"; view: ChatView }
-  /** Shows the Files view at its Explorer. */
+  /** Opens or focuses the single File Explorer tab. */
   | { type: "browse" }
+  /** Opens or focuses the single Changes or Memory Recall tab. */
   | { type: "changes" | "recall" }
+  /** Opens a new Terminal tab and focuses it. */
+  | { type: "terminal"; target: TerminalTarget | null; label: string }
   | { type: "file"; path: string; source?: ReviewAddress }
   | {
       type: "revision";
@@ -67,11 +77,13 @@ export type FileTabAction =
       related?: ReviewPreview["related"];
     }
   | { type: "application"; preview: ReviewPreview }
-  | { type: "terminal"; target: TerminalTarget; label: string }
   | { type: "select" | "close"; id: number }
   | { type: "move"; id: number; to: number };
 
 function sameTab(tab: FileTab, action: FileTabAction): boolean {
+  if (action.type === "browse") return tab.kind === "explorer";
+  if (action.type === "changes") return tab.kind === "changes";
+  if (action.type === "recall") return tab.kind === "recall";
   if (action.type === "application")
     return (
       tab.kind === "application" && JSON.stringify(tab.preview) === JSON.stringify(action.preview)
@@ -95,57 +107,73 @@ function sameTab(tab: FileTab, action: FileTabAction): boolean {
   return false;
 }
 
-function newTab(id: number, action: FileTabAction): FileTab | undefined {
-  if (action.type === "application") return { id, kind: "application", preview: action.preview };
-  if (action.type === "revision")
-    return {
-      id,
-      kind: "revision",
-      reviewId: action.reviewId,
-      revisionId: action.revisionId,
-      title: action.title,
-      ...(action.scope ? { scope: action.scope } : {}),
-      ...(action.related ? { related: action.related } : {}),
-    };
-  if (action.type === "file")
-    return {
-      id,
-      kind: "file",
-      path: action.path,
-      ...(action.source ? { source: action.source } : {}),
-    };
-  return undefined;
+function nextTerminalOrdinal(entries: readonly FileTab[]): number {
+  const used = new Set(
+    entries
+      .filter((tab): tab is Extract<FileTab, { kind: "terminal" }> => tab.kind === "terminal")
+      .map((tab) => tab.ordinal),
+  );
+  let ordinal = 1;
+  while (used.has(ordinal)) ordinal += 1;
+  return ordinal;
+}
+
+function newTab(
+  id: number,
+  entries: readonly FileTab[],
+  action: FileTabAction,
+): FileTab | undefined {
+  switch (action.type) {
+    case "browse":
+      return { id, kind: "explorer" };
+    case "changes":
+      return { id, kind: "changes" };
+    case "recall":
+      return { id, kind: "recall" };
+    case "terminal":
+      return {
+        id,
+        kind: "terminal",
+        target: action.target,
+        label: action.label,
+        ordinal: nextTerminalOrdinal(entries),
+      };
+    case "application":
+      return { id, kind: "application", preview: action.preview };
+    case "revision":
+      return {
+        id,
+        kind: "revision",
+        reviewId: action.reviewId,
+        revisionId: action.revisionId,
+        title: action.title,
+        ...(action.scope ? { scope: action.scope } : {}),
+        ...(action.related ? { related: action.related } : {}),
+      };
+    case "file":
+      return {
+        id,
+        kind: "file",
+        path: action.path,
+        ...(action.source ? { source: action.source } : {}),
+      };
+    default:
+      return undefined;
+  }
 }
 
 export function updateFileTabs(state: FileTabs, action: FileTabAction): FileTabs {
-  const show = (view: ChatView, next: FileTabs = state) =>
-    next.view === view ? next : { ...next, view };
   switch (action.type) {
-    case "view":
-      return show(action.view);
-    case "browse":
-      return state.view === "files" && state.active === null
-        ? state
-        : { ...state, view: "files", active: null };
-    case "changes":
-    case "recall":
-      return show(action.type);
-    case "terminal":
-      return state.terminal
-        ? show("terminal")
-        : { ...state, view: "terminal", terminal: { target: action.target, label: action.label } };
     case "select":
       if (!state.entries.some((tab) => tab.id === action.id)) return state;
-      return state.view === "files" && state.active === action.id
-        ? state
-        : { ...state, view: "files", active: action.id };
+      return state.active === action.id ? state : { ...state, active: action.id };
     case "close": {
       const index = state.entries.findIndex((tab) => tab.id === action.id);
       if (index === -1) return state;
+      const entries = state.entries.filter((tab) => tab.id !== action.id);
       return {
         ...state,
-        entries: state.entries.filter((tab) => tab.id !== action.id),
-        // Closing the shown tab shows its next neighbour, else the previous, else the Explorer.
+        entries,
         active:
           state.active === action.id
             ? (state.entries[index + 1]?.id ?? state.entries[index - 1]?.id ?? null)
@@ -158,52 +186,123 @@ export function updateFileTabs(state: FileTabs, action: FileTabAction): FileTabs
       const entries = [...state.entries];
       const [tab] = entries.splice(index, 1);
       if (!tab) return state;
-      entries.splice(Math.max(0, Math.min(entries.length, action.to)), 0, tab);
+      const targetIndex = Math.max(0, Math.min(entries.length, action.to));
+      if (targetIndex === index) return state;
+      entries.splice(targetIndex, 0, tab);
       return { ...state, entries };
     }
   }
-  const existing = state.entries.find((tab) => sameTab(tab, action));
-  if (existing) return { ...state, view: "files", active: existing.id };
-  const tab = newTab(state.nextId, action);
+  if (action.type !== "terminal") {
+    const existing = state.entries.find((tab) => sameTab(tab, action));
+    if (existing) {
+      return state.active === existing.id ? state : { ...state, active: existing.id };
+    }
+  }
+  const tab = newTab(state.nextId, state.entries, action);
   if (!tab) return state;
   return {
-    ...state,
-    view: "files",
     entries: [...state.entries, tab],
     active: tab.id,
     nextId: state.nextId + 1,
   };
 }
 
-export function fileTabLabel(tab: FileTab, entries: readonly FileTab[]): string {
-  if (tab.kind === "application") return `Application: ${tab.preview.title}`;
-  if (tab.kind === "revision") return tab.title;
-  if (tab.source) return `${tab.path.split("/").at(-1)} (${tab.source.label})`;
-  const name = tab.path.split("/").at(-1) ?? tab.path;
-  return entries.some(
-    (other) =>
-      other.kind === "file" && other.id !== tab.id && other.path.split("/").at(-1) === name,
-  )
-    ? tab.path
-    : name;
+export function activeSidecarTab(state: FileTabs): FileTab | undefined {
+  if (state.active === null) return undefined;
+  return state.entries.find((tab) => tab.id === state.active);
 }
 
-/** How each open tab is listed in the Files view's row. */
+/** True when the active Sidecar tab needs live filesystem directory/file polling. */
+export function showsSidecarFiles(state: FileTabs): boolean {
+  const active = activeSidecarTab(state);
+  return active?.kind === "explorer" || (active?.kind === "file" && !active.source);
+}
+
+export function fileTabLabel(tab: FileTab, entries: readonly FileTab[]): string {
+  switch (tab.kind) {
+    case "explorer":
+      return "Explorer";
+    case "changes":
+      return "Changes";
+    case "recall":
+      return "Memory Recall";
+    case "terminal":
+      return tab.ordinal === 1 ? "Terminal" : `Terminal ${tab.ordinal}`;
+    case "application":
+      return `Application: ${tab.preview.title}`;
+    case "revision":
+      return tab.title;
+    case "file": {
+      if (tab.source) return `${tab.path.split("/").at(-1)} (${tab.source.label})`;
+      const name = tab.path.split("/").at(-1) ?? tab.path;
+      return entries.some(
+        (other) =>
+          other.kind === "file" && other.id !== tab.id && other.path.split("/").at(-1) === name,
+      )
+        ? tab.path
+        : name;
+    }
+  }
+}
+
+/** How each open tab is listed in the Chat Sidecar tab strip. */
 export function fileTabViews(entries: readonly FileTab[]): {
   id: number;
   label: string;
   title: string;
   icon: IconName;
 }[] {
-  return entries.map((tab) => ({
-    id: tab.id,
-    label: fileTabLabel(tab, entries),
-    title: tab.kind === "file" ? tab.path : fileTabLabel(tab, entries),
-    icon: tab.kind === "revision" ? "file--diff" : "document",
-  }));
+  return entries.map((tab) => {
+    const label = fileTabLabel(tab, entries);
+    switch (tab.kind) {
+      case "explorer":
+        return { id: tab.id, label, title: "File Explorer", icon: "folder" };
+      case "changes":
+        return { id: tab.id, label, title: "Changes", icon: "file--diff" };
+      case "recall":
+        return { id: tab.id, label, title: "Memory Recall", icon: "book" };
+      case "terminal":
+        return {
+          id: tab.id,
+          label,
+          title: tab.label ? `${label} (${tab.label})` : label,
+          icon: "terminal",
+        };
+      case "revision":
+        return { id: tab.id, label, title: label, icon: "file--diff" };
+      case "application":
+        return { id: tab.id, label, title: label, icon: "document" };
+      case "file":
+        break;
+    }
+    return { id: tab.id, label, title: tab.path, icon: "document" };
+  });
 }
 
-/** The label a view's segment and its area carry. */
-export function chatViewLabel(view: ChatView): string {
-  return chatViews.find((entry) => entry.id === view)?.label ?? "Chat";
+/** Accessible region name for `PanelShell` given the currently active Sidecar tab. */
+export function sidecarPanelLabel(tabs: FileTabs): {
+  name: string;
+  emptyLabel: string;
+  fileTitle?: string | undefined;
+} {
+  const active = activeSidecarTab(tabs);
+  if (!active) return { name: "New Tab", emptyLabel: "New Tab" };
+  switch (active.kind) {
+    case "explorer":
+      return { name: "Files", emptyLabel: "Files" };
+    case "changes":
+      return { name: "Changes", emptyLabel: "Changes" };
+    case "recall":
+      return { name: "Memory Recall", emptyLabel: "Memory Recall" };
+    case "terminal": {
+      const label = fileTabLabel(active, tabs.entries);
+      return { name: label, emptyLabel: label };
+    }
+    case "file":
+    case "revision":
+    case "application": {
+      const fileTitle = fileTabViews(tabs.entries).find((entry) => entry.id === active.id)?.title;
+      return { name: "Files", emptyLabel: "Files", fileTitle };
+    }
+  }
 }

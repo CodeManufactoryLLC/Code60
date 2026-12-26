@@ -51,6 +51,7 @@ const twoRepositories = (): GithubRepositories => ({
     },
   ],
   otherProjects: 1,
+  noRemote: [],
 });
 const ready = (
   owner: string,
@@ -383,6 +384,7 @@ it("lists again once when the project it read has gone stale, then reports the f
       },
     ],
     otherProjects: 0,
+    noRemote: [],
   };
   const start = calls.length;
   await model.refresh();
@@ -414,7 +416,7 @@ it("lists again once when the project it read has gone stale, then reports the f
 
 it("reads nothing when projects are open but none has a GitHub repository", async () => {
   const { model, calls, last } = backend({
-    repositories: { databaseEpoch: 3, repositories: [], otherProjects: 2 },
+    repositories: { databaseEpoch: 3, repositories: [], otherProjects: 2, noRemote: [] },
   });
   await model.load();
   expect(calls).toEqual([{ action: "status" }, "repositories"]);
@@ -422,7 +424,9 @@ it("reads nothing when projects are open but none has a GitHub repository", asyn
 });
 
 it("reads the selected project when nothing is listed, or the backend cannot list", async () => {
-  const none = backend({ repositories: { databaseEpoch: 3, repositories: [], otherProjects: 0 } });
+  const none = backend({
+    repositories: { databaseEpoch: 3, repositories: [], otherProjects: 0, noRemote: [] },
+  });
   none.world.overviews.push({ ...ready("acme", "x"), state: "no-project", repository: null });
   await none.model.load();
   expect(none.calls).toEqual([{ action: "status" }, "repositories", "overview"]);
@@ -780,13 +784,46 @@ it("sends one change at a time, and none without a readable connection or an ope
   ).toHaveLength(1);
 
   // The shown repository's projects all closed: nothing is sent, and the page says why.
-  world.repositories = { databaseEpoch: 3, repositories: [], otherProjects: 0 };
+  world.repositories = { databaseEpoch: 3, repositories: [], otherProjects: 0, noRemote: [] };
   await model.refresh();
   calls.length = 0;
   expect((await model.write(merge))?.text).toBe(
     "This repository no longer has a project in Code60. Refresh the page.",
   );
   expect(calls).toEqual([]);
+});
+
+it("sends a dialog's change only to the repository the dialog was opened for", async () => {
+  const { model, calls, world, last } = backend();
+  await model.load();
+  // A Close dialog opens for acme/widgets, the repository shown with nothing picked.
+  const openedFor = last().selected;
+  expect(openedFor).toBe("acme/widgets");
+  // A poll, a project closing or a forgotten pick then moves the selection to acme/api.
+  world.repositories = {
+    ...twoRepositories(),
+    repositories: twoRepositories().repositories.slice(1),
+  };
+  await model.refresh();
+  expect(last().selected).toBe("acme/api");
+  calls.length = 0;
+  const close: GithubWrite = {
+    action: "set-state",
+    target: "issue",
+    number: 12,
+    state: "closed",
+  };
+  const notice = await model.write(close, openedFor);
+  // Nothing reaches acme/api#12; the dialog says why.
+  expect(calls).toEqual([]);
+  expect(notice).toEqual({
+    kind: "error",
+    text: "The page now shows another repository. Close this and try again.",
+  });
+  expect(last().writeNotice).toEqual(notice);
+  // Opened for the repository still shown, the change goes through.
+  expect((await model.write(close, "acme/api"))?.kind).toBe("success");
+  expect(calls[0]).toEqual({ write: close, project: API, epoch: 3 });
 });
 
 it("warns about a token that expires within a week, and never about one without an expiry", () => {

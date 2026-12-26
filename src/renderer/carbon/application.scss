@@ -838,6 +838,24 @@ $activity-bar-width: 3rem;
     @include accent.theme(themes.$g100, $dark: true);
     .sidebar.cds--side-nav { background: var(--cds-layer-01); }
   }
+  // Keep every Carbon light (300) type token at normal (400) weight across light and dark modes.
+  .carbon-app,
+  .carbon-app[data-color-scheme='dark'] {
+    --cds-heading-06-font-weight: 400;
+    --cds-heading-07-font-weight: 400;
+    --cds-productive-heading-06-font-weight: 400;
+    --cds-productive-heading-07-font-weight: 400;
+    --cds-expressive-paragraph-01-font-weight: 400;
+    --cds-quotation-02-font-weight: 400;
+    --cds-display-01-font-weight: 400;
+    --cds-display-03-font-weight: 400;
+    --cds-display-04-font-weight: 400;
+    --cds-fluid-paragraph-01-font-weight: 400;
+    --cds-fluid-quotation-02-font-weight: 400;
+    --cds-fluid-display-01-font-weight: 400;
+    --cds-fluid-display-03-font-weight: 400;
+    --cds-fluid-display-04-font-weight: 400;
+  }
 
   // A pull request's state icon in GitHub's own colours (Primer's open, closed and done
   // foregrounds), so it reads as it does on GitHub in each theme.
@@ -933,15 +951,14 @@ $activity-bar-width: 3rem;
   .carbon-app[data-color-scheme='dark'] .wordmark { color: var(--code60-white); }
   // Use the Carbon bot for the built-in agent wherever the product name is
   // already displayed. The native title bar has no wordmark, so the rounded-square cutout leads.
-  .carbon-app[data-color-scheme='dark'] {
-    .activity-bar-logo {
-      content: url('../agent-logos/code60-dark.svg');
-    }
-    &:not(:has(.wordmark)) {
-      .agent-logo-code60 { content: url('../agent-logos/code60-dark.svg'); }
-      .carbon-chat-history-shell [data-agent='code60']::part(name)::before {
-        background-image: url('../agent-logos/code60-dark.svg');
-      }
+  // The activity bar is oxblood in both themes, so its top mark is always white.
+  .carbon-app .activity-bar-logo {
+    content: url('../agent-logos/code60-dark.svg');
+  }
+  .carbon-app[data-color-scheme='dark']:not(:has(.wordmark)) {
+    .agent-logo-code60 { content: url('../agent-logos/code60-dark.svg'); }
+    .carbon-chat-history-shell [data-agent='code60']::part(name)::before {
+      background-image: url('../agent-logos/code60-dark.svg');
     }
   }
   .carbon-app:has(.wordmark) {
@@ -954,6 +971,34 @@ $activity-bar-width: 3rem;
     }
   }
   .carbon-app .splash-title { margin: 0; }
+  .carbon-app .main-default-page {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    min-block-size: 0;
+  }
+  .carbon-app .main-default-lockup {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+  }
+  // The default page sets the name as the splash does, without the `wordmark` class, which
+  // swaps agent logos across the app while a wordmark is on screen.
+  .carbon-app .main-default-title {
+    margin: 0;
+    padding: 16px 24px 0;
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-size: min(64px, 16vw);
+    font-weight: 600;
+    letter-spacing: .00714em;
+    white-space: nowrap;
+    color: var(--code60-oxblood);
+  }
+  .carbon-app[data-color-scheme='dark'] .main-default-title { color: var(--code60-white); }
+  .carbon-app .main-default-version {
+    margin: 0;
+    color: var(--cds-text-secondary);
+  }
   .carbon-app .splash-brand { background: var(--cds-background); }
 }
 
@@ -972,11 +1017,28 @@ $activity-bar-width: 3rem;
     // The sidebar and the page share the workspace's row (the header is fixed above it).
     .app-workspace { display: flex; column-gap: 0; min-inline-size: 0; margin: 0; overflow: hidden; }
     .product-page-grid {height:100%; grid-template-rows:minmax(0,1fr);}
+    // Over a page or the default page, the Main Tab Area's strip takes the first row, across the
+    // whole workspace as it is over Chats.
+    .product-page-grid[data-main-tab-strip] {
+      grid-template-rows: auto minmax(0, 1fr);
+      > .page-panel { grid-row: 2; }
+    }
+    .main-tab-strip-row {
+      grid-row: 1;
+      grid-column: 1 / -1;
+      min-inline-size: 0;
+      margin-inline: 0;
+    }
     @media (width > 42rem) {
       .product-page-grid {
         // The column gutters supply the rest of each 96px (1in) workspace inset.
         padding-inline-start: calc(6rem - var(--cds-grid-gutter-start));
         padding-inline-end: calc(6rem - var(--cds-grid-gutter-end));
+      }
+      // The strip runs edge to edge past that inset, where it sits over Chats.
+      .main-tab-strip-row {
+        margin-inline-start: calc(var(--cds-grid-gutter-start) - 6rem);
+        margin-inline-end: calc(var(--cds-grid-gutter-end) - 6rem);
       }
     }
     --page-heading-inset: #{space.$spacing-06};
@@ -1016,7 +1078,7 @@ $activity-bar-width: 3rem;
   .carbon-app .page-title-text,
   .carbon-app .mission-control-page .mission-control-heading {
     font-family: "IBM Plex Serif", Georgia, serif;
-    font-weight: 200;
+    font-weight: 400;
   }
 
   .app[data-product-screen] {
@@ -1361,22 +1423,31 @@ $activity-bar-width: 3rem;
     }
   }
   .carbon-app .product-header {
-    color: var(--code60-white);
-    background: var(--code60-oxblood);
-    border-block-end-color: var(--code60-oxblood-deep);
-    .wordmark,
+    color: var(--cds-text-primary);
+    background: var(--cds-background);
+    border-block-end: 3px solid var(--code60-oxblood);
+    :is(.cds--header__name, .cds--header__action, .sidebar-history button, .product-utilities button) {
+      max-block-size: 100%;
+    }
     .cds--header__name,
     .cds--header__action {
-      color: var(--code60-white);
-      fill: var(--code60-white);
+      color: var(--cds-text-primary);
+      fill: var(--cds-icon-primary);
     }
-    .cds--header__action:hover { background: rgba(255, 255, 255, 0.14); }
+    .cds--header__action:hover { background: var(--cds-background-hover); }
+    .sidebar-history,
+    .product-utilities {
+      --cds-icon-primary: var(--cds-text-primary);
+      --cds-icon-secondary: var(--cds-text-secondary);
+    }
     .sidebar-history {position:static; translate:none; display:flex; justify-content:start; gap:0;}
-    .sidebar-history button, .product-utilities button {color:var(--code60-white);background:transparent;}
+    .sidebar-history button, .product-utilities button {color:var(--cds-text-primary);background:transparent;}
+    :is(.sidebar-history, .product-utilities) button:is(:hover, :focus, :focus-visible, :active):not(:disabled) {color:var(--cds-text-primary);}
+    :is(.sidebar-history, .product-utilities) button svg {fill:currentColor;}
     :is(.sidebar-history, .product-utilities) button:disabled {opacity:.45;}
     .sidebar-history button:hover:not(:disabled),
-    .product-utilities button:hover:not(:disabled):not([aria-current]) {background:rgba(255, 255, 255, 0.14);}
-    .product-utilities button[aria-current] {background:rgba(255, 255, 255, 0.22);}
+    .product-utilities button:hover:not(:disabled):not([aria-current]) {background:var(--cds-background-hover);}
+    .product-utilities button[aria-current] {background:var(--cds-layer-selected-01);}
     :is([role="dialog"], [role="menu"], #header-alerts-panel) { color: var(--cds-text-primary); }
     .header-counts {
       display:flex;
@@ -1387,7 +1458,7 @@ $activity-bar-width: 3rem;
       scrollbar-width:none;
       app-region:no-drag;
       -webkit-app-region:no-drag;
-      color:rgba(255, 255, 255, 0.85);
+      color:var(--cds-text-secondary);
       font-size:.875rem;
       font-variant-numeric:tabular-nums;
       white-space:nowrap;
@@ -1638,9 +1709,9 @@ $activity-bar-width: 3rem;
     ) {
     scrollbar-gutter: stable;
   }
-  // The left sidebar is the chat history, beside every page (`app-sidebar.tsx`). It stays open
-  // until the header's panel button hides it; no width closes it. The history rail keeps its own
-  // width and resize handle; the backend and service marks and the version sit at its foot.
+  // The left sidebar is the Primary Sidebar, beside every page (`app-sidebar.tsx`). It stays open
+  // until the header's panel button hides it; no width closes it. Its rail keeps the one width and
+  // resize handle all its views share; the backend and service marks and the version sit at its foot.
   .app[data-product-screen] .app-workspace {
     > .product-page-grid {
       flex: 1 1 auto;
@@ -1648,8 +1719,10 @@ $activity-bar-width: 3rem;
       margin-inline: 0;
     }
   }
-  // Fixed-width 0.5in (3rem) activity bar along the far left edge, below the header.
+  // Fixed-width 0.5in (3rem) oxblood activity bar along the far left edge, below the header.
   .carbon-app .product-activity-bar {
+    --cds-icon-primary: var(--code60-white);
+    --cds-icon-secondary: rgba(255, 255, 255, 0.85);
     flex: 0 0 $activity-bar-width;
     inline-size: $activity-bar-width;
     block-size: 100%;
@@ -1658,8 +1731,11 @@ $activity-bar-width: 3rem;
     flex-direction: column;
     justify-content: space-between;
     align-items: center;
-    background: var(--cds-layer-01);
-    border-inline-end: 1px solid var(--cds-border-subtle-01);
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: none;
+    background: var(--code60-oxblood);
+    border-inline-end: 1px solid var(--code60-oxblood-deep);
     padding-block: space.$spacing-02;
     z-index: 6001;
 
@@ -1681,14 +1757,18 @@ $activity-bar-width: 3rem;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      color: var(--cds-text-secondary);
+      color: rgba(255, 255, 255, 0.85);
       background: transparent;
       border: 0;
       box-shadow: none;
 
+      svg {
+        fill: currentColor;
+      }
+
       &:hover:not(:disabled) {
-        background: var(--cds-layer-hover-01);
-        color: var(--cds-text-primary);
+        background: rgba(255, 255, 255, 0.14);
+        color: var(--code60-white);
       }
 
       &:disabled {
@@ -1696,13 +1776,13 @@ $activity-bar-width: 3rem;
       }
 
       &:is([aria-current], [aria-expanded='true']) {
-        background: var(--cds-layer-selected-01);
-        color: var(--cds-text-primary);
-        box-shadow: inset 3px 0 0 var(--cds-border-interactive);
+        background: rgba(255, 255, 255, 0.22);
+        color: var(--code60-white);
+        box-shadow: inset 3px 0 0 var(--code60-white);
       }
 
       &:focus-visible {
-        outline: 2px solid var(--cds-focus);
+        outline: 2px solid var(--code60-white);
         outline-offset: -2px;
       }
     }
@@ -1743,6 +1823,21 @@ $activity-bar-width: 3rem;
       flex: 1 1 auto;
       border-inline-end: 0;
       --history-inline-size: var(--chat-history-width, 20rem);
+      // The Primary Sidebar (`primary-sidebar.tsx`) shows one view at a time in the rail it gives
+      // every view; the wrappers around a view add no box of their own.
+      > .primary-sidebar-slot,
+      .primary-sidebar-view {
+        display: contents;
+      }
+      .chat-history-view {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        inline-size: 100%;
+        block-size: 100%;
+        min-block-size: 0;
+        min-inline-size: 0;
+      }
     }
     // The backend and service marks sit centered at the foot of the navigation, above the version.
     .product-navigation-status {

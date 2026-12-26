@@ -22,7 +22,7 @@ import { mailSender } from "./senders.js";
  * ranks and groups the waiting mail into the next turn, and renders that turn as the route did.
  *
  * Order in a conversation, after the person's queued messages: a Debugger brief, Relay's own
- * review feedback, mail other conversations sent (one batch), worker results (together, by
+ * review feedback, updates of a campaign and mail other conversations sent (one batch), worker results (together, by
  * originating task), schedule runs, then the messages and replies other agents sent with `code60_send` and `code60_reply`.
  */
 
@@ -36,6 +36,7 @@ export type RelayRoute = Extract<
   | "review.feedback"
   | "agent.message"
   | "agent.reply"
+  | "campaign.event"
 >;
 
 /** One of Relay's own automatic messages, read from its sender key. */
@@ -44,6 +45,7 @@ export type RelayMail =
   | { route: "schedule.run" }
   | { route: "relay.brief"; caseIds: string[] }
   | { route: "review.feedback"; reviewId: string; batchId: string }
+  | { route: "campaign.event" }
   | { route: "agent.message" | "agent.reply"; recordId: string; from: AgentAddress };
 
 export const WORKER_ROUTES: readonly RelayRoute[] = ["worker.updates", "worker.stall"];
@@ -51,8 +53,15 @@ export const WORKER_ROUTES: readonly RelayRoute[] = ["worker.updates", "worker.s
 export const OWN_ROUTES: readonly RelayRoute[] = ["review.feedback"];
 /** Briefs: held by a person's Stop. */
 export const SYSTEM_ROUTES: readonly RelayRoute[] = ["relay.brief"];
-/** Messages and replies other agents sent: held by a person's Stop, never dropped for it. */
-export const AGENT_ROUTES: readonly RelayRoute[] = ["agent.message", "agent.reply"];
+/**
+ * Messages and replies other agents sent, and what came of something a campaign's assistant asked
+ * for: held by a person's Stop, never dropped for it.
+ */
+export const AGENT_ROUTES: readonly RelayRoute[] = [
+  "agent.message",
+  "agent.reply",
+  "campaign.event",
+];
 
 /** Mail another conversation sent: after review feedback, before worker results. */
 const OTHER_MAIL_RANK = 50;
@@ -88,6 +97,8 @@ export function relayMail(row: Pick<MailRecord, "from" | "key">): RelayMail | un
       return a && b && c !== undefined ? { route: kind, taskId: a, runId: b } : undefined;
     case "schedule.run":
       return parts.length === 1 && a ? { route: "schedule.run" } : undefined;
+    case "campaign":
+      return a ? { route: "campaign.event" } : undefined;
     case "brief":
       return parts.length === 2 && b
         ? { route: "relay.brief", caseIds: (a ?? "").split(",").filter(Boolean) }

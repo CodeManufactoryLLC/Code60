@@ -440,11 +440,17 @@ export class MemoryService {
     await this.ready();
     return this.request<T>(op, args);
   }
-  async snapshot(): Promise<MemorySnapshot> {
+  /**
+   * Starts no sidecar once `signal` has aborted, and ignores a reply that arrives after it aborts.
+   * A request already sent to the sidecar still runs there.
+   */
+  async snapshot(signal?: AbortSignal): Promise<MemorySnapshot> {
+    signal?.throwIfAborted();
     const revision = this.revision;
     const snapshot = await this.call<
       Omit<MemorySnapshot, "provider" | "warning" | "busy"> & { retentionFailed?: boolean }
     >("snapshot");
+    signal?.throwIfAborted();
     if (revision === this.revision && !this.mutating) {
       this.settings = snapshot.settings;
       this.loaded = true;

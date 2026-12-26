@@ -845,6 +845,8 @@ export class RelayService {
       case "agent.reply":
         // Its record says whether it was answered; it goes until a turn takes it.
         return true;
+      case "campaign.event":
+        return true;
     }
   }
 
@@ -1158,10 +1160,18 @@ export class RelayService {
       this.scheduleDelivery = delivery;
       return true;
     }
-    // Its Work Owner may ask an assistant for work, which needs a task to start subagents under.
+    // A message or an update may ask an assistant for work, which needs a task to start subagents
+    // under.
     if (this.campaign && AGENT_ROUTES.includes(mail.route))
       return (
-        !this.systemHeld && this.sendUnderTask(chat, run, turn.text, turn.sender, "Agent message")
+        !this.systemHeld &&
+        this.sendUnderTask(
+          chat,
+          run,
+          turn.text,
+          turn.sender,
+          mail.route === "campaign.event" ? "Campaign update" : "Agent message",
+        )
       );
     // Restricted before Relay can see the brief; the brief's own prompt event confirms it.
     if (mail.route === "relay.brief") this.incidentTurn = true;
@@ -3151,7 +3161,7 @@ export class RelayService {
     }
     if (isCampaignTool(name)) {
       if (!this.campaign) throw new Error("This tool is only for campaigns.");
-      return this.campaign.tool(name, args);
+      return this.campaign.tool(name, args, signal);
     }
     if (isProjectTool(name)) {
       if (!this.projectTools) throw new Error("Project tools are unavailable");

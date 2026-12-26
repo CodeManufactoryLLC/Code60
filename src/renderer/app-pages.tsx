@@ -24,6 +24,7 @@ import { HeartbeatPage } from "./heartbeat.js";
 import { HomePage } from "./home-page.js";
 import { InboxPage } from "./inbox-page.js";
 import { LogsPage } from "./logs.js";
+import { MainDefaultPage } from "./main-default-page.js";
 import { McpWorkspace } from "./mcp-workspace.js";
 import { MemoriesPage } from "./memories.js";
 import { MemoryPage } from "./memory.js";
@@ -41,6 +42,7 @@ import { staticChildren } from "./navigation-tree.js";
 import { NotificationSettingsSection } from "./notification-settings.js";
 import { useOpenChat } from "./open-page.js";
 import { PagePanelContent } from "./page-panel-content.js";
+import { PageTabStrip } from "./page-tab-strip.js";
 import { PageTitleNavigationContext } from "./page-title.js";
 import { PAGE_VERSION } from "./page-version.js";
 import { hasPageHeader, pageWidth } from "./page-width.js";
@@ -66,6 +68,9 @@ import { VectorSearchPage } from "./vector-search-page.js";
 import { WebServerPage } from "./web-server.js";
 import { WorktreesPage, worktreesView } from "./worktrees.js";
 
+const noChats: readonly never[] = [];
+const noAssistants: readonly never[] = [];
+
 export function AppPages(props: AppPagesProps) {
   const { updates } = props;
   const {
@@ -74,6 +79,7 @@ export function AppPages(props: AppPagesProps) {
     project,
     preferences,
     tabs,
+    mainTabs,
     settingsSection,
     navigation,
     navigationRuns,
@@ -83,7 +89,7 @@ export function AppPages(props: AppPagesProps) {
     transcripts,
     setTabs,
     setError,
-    openProjectFolder,
+    openProjectSelector,
     connectDatabase,
     attempt,
     notify,
@@ -354,7 +360,7 @@ export function AppPages(props: AppPagesProps) {
         relayAvailable={Boolean(builtinRelayId(snapshot?.chats ?? []))}
         onOpenRelay={props.openRelay}
         onOpenPage={(id) => void navigation.open({ kind: "page", id })}
-        {...(database ? { onOpenProject: openProjectFolder } : {})}
+        {...(database ? { onOpenProject: openProjectSelector } : {})}
       />
     ),
     chat: <ChatWorkspace {...props} />,
@@ -469,10 +475,12 @@ export function AppPages(props: AppPagesProps) {
         <ProjectsPage
           key={databaseKey}
           snapshot={snapshot}
+          project={mainTabs.project}
           active={!splash && tabs.active === "projects"}
           github={projectGithubApi(api)}
           chats={projectChatsApi(snapshot, (id) => openConversation?.(id))}
-          onOpenProject={openProjectFolder}
+          onOpenProject={openProjectSelector}
+          onLoadProject={props.loadProject}
         />
       ) : (
         noDatabase
@@ -584,7 +592,7 @@ export function AppPages(props: AppPagesProps) {
           workerId: props.workerId,
           splash,
           busy,
-          openProjectFolder,
+          openProjectSelector,
           connectDatabase,
           notify,
           openReview: props.openReview,
@@ -633,7 +641,7 @@ export function AppPages(props: AppPagesProps) {
           database={database}
           databaseEpoch={snapshot?.databaseEpoch ?? 0}
           hasProjects={recentProjects(snapshot ?? {}).length > 0}
-          onProjects={openProjectFolder}
+          onProjects={openProjectSelector}
           onOpen={setSearchTarget}
           onOpenSettings={(section) => {
             props.setSettingsSection(section);
@@ -715,14 +723,37 @@ export function AppPages(props: AppPagesProps) {
     ),
   } satisfies Record<RenderedPageId, ReactNode>;
   const panelScope = JSON.stringify([databaseKey, scope.viewKey]);
+  // No tab open: every page stays mounted, hidden, under the default page.
+  const empty = tabs.empty === true;
+  const shownPanel = empty ? undefined : tabs.active;
+  // Over Chats the chat workspace draws the strip itself, beside its Sidecar.
+  const pageStrip = !splash && shownPanel !== "chat";
   return (
     <PageTitleNavigationContext.Provider value={titleNavigation}>
       <Grid
         fullWidth
         className="product-page-grid"
-        data-chat-active={tabs.active === "chat" || undefined}
-        data-mission-control-active={tabs.active === "mission-control" || undefined}
+        data-chat-active={shownPanel === "chat" || undefined}
+        data-mission-control-active={shownPanel === "mission-control" || undefined}
+        data-main-tab-strip={pageStrip || undefined}
       >
+        {pageStrip && (
+          <Column sm={4} md={8} lg={16} className="main-tab-strip-row">
+            <PageTabStrip
+              mainTabs={mainTabs}
+              chats={snapshot?.chats ?? noChats}
+              runs={navigationRuns}
+              customAgents={snapshot?.customAgents ?? noAssistants}
+              selectedId={props.workerId ?? (snapshot && conversationId(snapshot.chat))}
+              navigation={navigation}
+            />
+          </Column>
+        )}
+        {empty && !splash && (
+          <Column sm={4} md={8} lg={16} className="page-panel main-default-panel">
+            <MainDefaultPage version={snapshot?.versions.code60} />
+          </Column>
+        )}
         {renderedPages.map(({ id }) => {
           const Shell = id === "chat" || id === "mission-control" ? "div" : Card;
           return (
@@ -747,9 +778,9 @@ export function AppPages(props: AppPagesProps) {
                   ? `conversation-${props.workerId ?? conversationId(snapshot.chat)}`
                   : undefined
               }
-              hidden={tabs.active !== id}
+              hidden={shownPanel !== id}
             >
-              <PagePanelContent hidden={tabs.active !== id} scope={panelScope}>
+              <PagePanelContent hidden={shownPanel !== id} scope={panelScope}>
                 {hasPageHeader(id) && (
                   <ContentHeaderSlot
                     fallback={
