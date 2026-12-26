@@ -45,6 +45,7 @@ import {
   type GithubView,
   type GithubWriteNotice,
   githubCanRead,
+  githubDialogMovedText,
   githubHasToken,
   githubKeepsInContainer,
   githubListsStale,
@@ -1121,6 +1122,9 @@ export function GithubPage({
           model.dismissNotice();
           setOpenedFor(view.selected);
         }
+        // That refusal speaks only of the dialog, so it goes with it.
+        if (next === null && view.writeNotice?.text === githubDialogMovedText)
+          model.dismissNotice();
         setDialog(next);
       }}
       onWrite={api.githubWrite ? (write) => model.write(write) : undefined}

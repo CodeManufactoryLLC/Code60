@@ -115,6 +115,10 @@ export const githubKeepsInContainer = (connection: GithubView["connection"]): bo
     connection.status === "unavailable" ||
     connection.status === "container");
 
+/** A dialog's change refused because the page shows another repository than it opened for. */
+export const githubDialogMovedText =
+  "The page now shows another repository. Close this and try again.";
+
 /** GitHub owner and repository names are case-insensitive. */
 export const githubRepositoryKey = (repository: GithubRepository): string =>
   `${repository.owner}/${repository.name}`.toLowerCase();
@@ -459,10 +463,7 @@ export function createGithubModel(api: Api, publish: (view: GithubView) => void)
       if (!api.githubWrite || view.writing || view.pending || !githubCanRead(view.connection))
         return null;
       if (openedFor !== undefined && openedFor !== view.selected) {
-        const notice: GithubWriteNotice = {
-          kind: "error",
-          text: "The page now shows another repository. Close this and try again.",
-        };
+        const notice: GithubWriteNotice = { kind: "error", text: githubDialogMovedText };
         set({ writeNotice: notice });
         return notice;
       }
