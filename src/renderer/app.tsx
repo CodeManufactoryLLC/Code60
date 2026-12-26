@@ -246,6 +246,9 @@ export function App({
     setError("");
   };
   const updateNotice = useUpdateNotice(updates.state, !splash && !busy);
+  // Counts page requests, so the Primary Sidebar can follow a link to the page already on show.
+  const [pageRequests, setPageRequests] = useState(0);
+  const settingsRequest = { setSettingsSection, setPageRequests, setTabs };
   const openUpdates = () => {
     // A link, like selectPage: the sidebar shows the Settings list even if Updates already shows.
     requestSettingsSection(settingsRequest, "updates", "select");
@@ -339,9 +342,6 @@ export function App({
   // The Sessions page selects runs of any project.
   const run = navigationRuns.find((item) => item.record.id === selected);
   const navigationSelectedId = workerId ?? (snapshot && conversationId(snapshot.chat));
-  // Counts page requests, so the Primary Sidebar can follow a link to the page already on show.
-  const [pageRequests, setPageRequests] = useState(0);
-  const settingsRequest = { setSettingsSection, setPageRequests, setTabs };
   const selectPage = (id: import("./navigation.js").PageId) => {
     setPageRequests((count) => count + 1);
     setMenu(undefined);
