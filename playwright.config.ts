@@ -44,6 +44,7 @@ const testMatch = applyQuarantine(
     "overlay-stability.e2e.ts",
     "layout-polish.e2e.ts",
     "project-pages-stored.e2e.ts",
+    "primary-sidebar.e2e.ts",
   ],
   (file) => `test/${file}`,
   quarantinedFiles(loadQuarantine()),

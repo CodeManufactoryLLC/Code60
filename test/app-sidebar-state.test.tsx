@@ -142,37 +142,37 @@ describe("the app's left sidebar", () => {
 
   it("shows itself again and switches back to Chats history when Custom Assistants are asked for", () => {
     const first = render(inputs());
-    first.selectSection("campaigns");
-    expect(render(inputs()).section).toBe("campaigns");
+    first.selectView("campaigns");
+    expect(render(inputs()).view).toBe("campaigns");
     render(inputs()).toggle();
     expect(render(inputs()).hidden).toBe(true);
     render(inputs({ tabs: { ...initialTabs, active: "chat", requested: "custom-agents" } }));
     expect(local.values.has(NAVIGATION_HIDDEN_KEY)).toBe(false);
     const after = render(inputs());
     expect(after.hidden).toBe(false);
-    expect(after.section).toBe("chats");
+    expect(after.view).toBe("chats");
   });
 
-  it("switches between Chats and Campaigns histories, reveals a hidden sidebar, and falls back to Chats without a database", () => {
+  it("switches the Primary Sidebar between its Chats and Campaigns views, reveals a hidden sidebar, and falls back to Chats without a database", () => {
     const onSelect = vi.fn();
     const initial = render(inputs({ onSelect }));
-    expect(initial.section).toBe("chats");
-    expect(initial.history.shared.section).toBe("chats");
+    expect(initial.view).toBe("chats");
+    // Each view shows its own section, so a switch never re-renders the shared history inputs.
+    expect(initial.history.shared).not.toHaveProperty("section");
     expect(initial.history.shared.excludeCampaigns).toBe(true);
 
     initial.toggle();
     expect(render(inputs({ onSelect })).hidden).toBe(true);
 
-    render(inputs({ onSelect })).selectSection("campaigns");
+    render(inputs({ onSelect })).selectView("campaigns");
     const campaigns = render(inputs({ onSelect }));
     expect(campaigns.hidden).toBe(false);
-    expect(campaigns.section).toBe("campaigns");
-    expect(campaigns.history.shared.section).toBe("campaigns");
+    expect(campaigns.view).toBe("campaigns");
+    expect(campaigns.history).toBe(initial.history);
     expect(onSelect).toHaveBeenCalledWith("chat");
 
     const disconnected = render(inputs({ database: null }));
-    expect(disconnected.section).toBe("chats");
-    expect(disconnected.history.shared.section).toBe("chats");
+    expect(disconnected.view).toBe("chats");
   });
 
   it("follows newly opened campaign or normal chat targets without overriding manual activity-bar switches on an unchanged target", () => {
@@ -185,11 +185,11 @@ describe("the app's left sidebar", () => {
       campaigns: undefined,
       onTabIntent: undefined,
     });
-    expect(render(inputs()).section).toBe("chats");
+    expect(render(inputs()).view).toBe("chats");
 
     // Manual switch to Campaigns while Relay remains the open conversation stays on Campaigns.
-    render(inputs()).selectSection("campaigns");
-    expect(render(inputs()).section).toBe("campaigns");
+    render(inputs()).selectView("campaigns");
+    expect(render(inputs()).view).toBe("campaigns");
     sidebar.store.publish({
       selectedId: "relay",
       home: false,
@@ -198,7 +198,7 @@ describe("the app's left sidebar", () => {
       campaigns: undefined,
       onTabIntent: undefined,
     });
-    expect(render(inputs()).section).toBe("campaigns");
+    expect(render(inputs()).view).toBe("campaigns");
 
     // Opening a different normal chat switches to Chats; opening a campaign switches to Campaigns.
     sidebar.store.publish({
@@ -209,7 +209,7 @@ describe("the app's left sidebar", () => {
       campaigns: undefined,
       onTabIntent: undefined,
     });
-    expect(render(inputs()).section).toBe("chats");
+    expect(render(inputs()).view).toBe("chats");
 
     sidebar.store.publish({
       selectedId: "owner-1",
@@ -219,7 +219,7 @@ describe("the app's left sidebar", () => {
       campaigns: undefined,
       onTabIntent: undefined,
     });
-    expect(render(inputs()).section).toBe("campaigns");
+    expect(render(inputs()).view).toBe("campaigns");
   });
 
   it("marks the history's chat open only on Chats", () => {

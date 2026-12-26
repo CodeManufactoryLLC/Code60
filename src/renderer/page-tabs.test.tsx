@@ -62,7 +62,7 @@ function navigation(
       {...history}
       tabs={{ ...initialTabs, active }}
       settingsSection={settingsSection}
-      historySection={historySection}
+      sidebarView={historySection}
       database={database}
       onSelect={() => {}}
       onSettingsSectionSelect={() => {}}
