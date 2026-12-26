@@ -37,6 +37,8 @@ const MARKER = ".code60-readme-demo";
 /** A laptop-sized window at 2x, so text stays large and sharp when a scene zooms in. */
 const VIEWPORT = { width: 1280, height: 800 };
 const SCALE = 2;
+/** Arrow-key steps the chat scenes widen the sidebar by, and the Settings scenes take back. */
+const SIDEBAR_STEPS = 12;
 /** Slows the demo agent so Mission Control's charts have a visible shape. */
 const PACE = "3";
 const DEBUG = process.env.CODE60_DEMO_DEBUG === "1";
@@ -291,7 +293,7 @@ test("README capture", async ({ browser }) => {
     // Widen the chat list so worker names are not cut off.
     const historyEdge = page.getByRole("separator", { name: "Resize sidebar" });
     await historyEdge.focus();
-    for (let step = 0; step < 12; step++) await historyEdge.press("ArrowRight");
+    for (let step = 0; step < SIDEBAR_STEPS; step++) await historyEdge.press("ArrowRight");
     await dismissToasts(page);
 
     const app = new Recorder(page, "app", OUTPUT);
@@ -393,6 +395,10 @@ test("README capture", async ({ browser }) => {
     // 8. Usage: tokens by provider, model and chat.
     log("usage");
     await openSettingsPage(page, "Usage");
+    // The Settings scenes need room for their pages, not for worker names: the sidebar, which
+    // every view shares, goes back to its usual width.
+    await historyEdge.focus();
+    for (let step = 0; step < SIDEBAR_STEPS; step++) await historyEdge.press("ArrowLeft");
     const usage = page.locator("section.usage-page");
     const byProvider = usage.locator("table[aria-label='Usage by provider']");
     await expect(byProvider).toContainText(/Code60 Agent|code60/, { timeout: 30_000 });
