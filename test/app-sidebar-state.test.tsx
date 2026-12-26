@@ -224,6 +224,18 @@ describe("the app's left sidebar", () => {
     },
   );
 
+  it("leaves its view alone when Mission Control opens from a link, since it steps aside there", () => {
+    render(inputs()).selectView("campaigns");
+    const mission = (pageRequests: number) =>
+      inputs({ tabs: { ...initialTabs, active: "mission-control" }, pageRequests });
+    render(mission(0));
+    expect(render(mission(0)).view).toBe("campaigns");
+    render(mission(1));
+    expect(render(mission(1)).view).toBe("campaigns");
+    // Leaving Mission Control shows the same view it had.
+    expect(render(inputs()).view).toBe("campaigns");
+  });
+
   it("stays on the view it shows when a page Settings does not list opens", () => {
     render(inputs()).selectView("campaigns");
     // (The Projects page shows the Projects view, as its own test checks.)
