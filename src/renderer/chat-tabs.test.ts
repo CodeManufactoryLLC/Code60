@@ -168,6 +168,9 @@ it("keys a page tab by the page an id opens, retired ids included, and a Setting
   expect(pageTabTarget("page:inbox")).toEqual({ page: "inbox", section: null });
   expect(pageTabTarget("chat-1")).toBeUndefined();
   expect(pageTabTarget("page:nonsense")).toBeUndefined();
+  // A section is read only on Settings, and only a real one.
+  expect(pageTabTarget("page:inbox:appearance")).toBeUndefined();
+  expect(pageTabTarget("page:settings:nonsense")).toBeUndefined();
 });
 
 it("names the page tab on show: none on Chats or with no tab open", () => {
