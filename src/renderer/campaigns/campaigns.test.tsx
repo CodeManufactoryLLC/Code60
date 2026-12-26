@@ -656,8 +656,10 @@ describe("a campaign's card", () => {
       />,
     );
     expect(unread).toMatch(
-      /aria-label="Campaign Manager, Unread"[^>]*>.*?>Campaign Manager<\/span><span class="campaign-unread" aria-hidden="true">!<\/span>/,
+      /aria-label="Campaign Manager, Unread"[^>]*>.*?>Campaign Manager<\/span><span class="campaign-unread" aria-hidden="true"><\/span>/,
     );
+    // The dot is drawn, not written: no "!" or other text for a screen reader to read twice.
+    expect(unread).not.toContain(">!<");
     const read = list(views);
     expect(read).not.toContain("campaign-unread");
     // The header spins while anything in the campaign runs; each pull request and task by itself.

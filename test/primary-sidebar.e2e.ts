@@ -814,7 +814,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(theirs.getByRole("button", { name: /^Bug checker/ })).toBeVisible();
     await expect(row(/^Check the bug reports/)).toBeVisible();
 
-    // A reply the person has not read marks its row with a blue "!" until they open it.
+    // A reply the person has not read marks its row with a dot until they open it.
     await message.fill("Look in ten seconds");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("I will look soon.", { exact: true })).toBeVisible();
@@ -824,11 +824,30 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       timeout: 2 * PROCESS_CONDITION_WAIT_MS,
     });
     const mark = tracker.locator(".campaign-unread");
-    await expect(mark).toHaveText("!");
-    const blue = await mark.evaluate((node) => getComputedStyle(node).color);
-    expect(blue).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
-    const [red, , bluePart] = (blue.match(/\d+/g) ?? []).map(Number);
-    expect(bluePart).toBeGreaterThan(red ?? 255);
+    await expect(mark).toHaveText("");
+    // A neutral round dot in the row's own text color, in both themes.
+    const colors = () =>
+      tracker.evaluate((node) => {
+        const dot = node.querySelector(".campaign-unread");
+        const name = node.querySelector(".campaign-row-name");
+        return {
+          dot: dot ? getComputedStyle(dot).backgroundColor : "",
+          text: name ? getComputedStyle(name).color : "",
+          round: dot ? getComputedStyle(dot).borderRadius : "",
+        };
+      });
+    const seen: string[] = [];
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      const { dot, text, round } = await colors();
+      expect(dot).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+      expect(dot).toBe(text);
+      expect(round).toBe("50%");
+      seen.push(dot);
+    }
+    expect(new Set(seen).size).toBe(2);
+    await page.emulateMedia({ colorScheme: "light" });
     await info.attach("unread", { body: await page.screenshot(), contentType: "image/png" });
     await tracker.click();
     await expect(mark).toHaveCount(0);

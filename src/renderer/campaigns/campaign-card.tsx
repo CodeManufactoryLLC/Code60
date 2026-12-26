@@ -58,15 +58,14 @@ const Arrow = () => (
   </span>
 );
 
-/** A row's name, then a blue mark while its chat has a reply the person has not read. */
+/**
+ * A row's name, then a dot in the row's own text color while its chat has a reply the person has
+ * not read. The row's accessible name says Unread.
+ */
 const Name = ({ label, unread = false }: { label: string; unread?: boolean | undefined }) => (
   <>
     <span className="campaign-row-name">{label}</span>
-    {unread && (
-      <span className="campaign-unread" aria-hidden="true">
-        !
-      </span>
-    )}
+    {unread && <span className="campaign-unread" aria-hidden="true" />}
   </>
 );
 
