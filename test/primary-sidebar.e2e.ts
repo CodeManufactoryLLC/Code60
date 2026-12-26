@@ -760,15 +760,41 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       )),
     ];
     expect([...tops].sort((a, b) => a - b)).toEqual(tops);
-    // A label opens and closes nothing: it is a heading, not a button, and clicking it hides no row.
+    // Each label folds its section, as a VS Code Explorer section does: one button in the heading,
+    // with a chevron and the label, and a thin line above it. Every section starts open, and its
+    // chevron names only what is drawn.
+    const fold = (name: string) =>
+      section
+        .getByRole("heading", { name, exact: true })
+        .getByRole("button", { name, exact: true });
     for (const name of ["Assistants", "Pull Requests", "Tasks"]) {
-      await expect(section.getByRole("heading", { name, exact: true })).toBeVisible();
-      await expect(section.getByRole("button", { name, exact: true })).toHaveCount(0);
-      await section.getByRole("heading", { name, exact: true }).click();
+      await expect(fold(name)).toHaveAttribute("aria-expanded", "true");
+      const controls = await fold(name).getAttribute("aria-controls");
+      expect(controls).toBeTruthy();
+      await expect(page.locator(`[id="${controls}"]`)).toBeVisible();
+      const line = await fold(name).evaluate((node) => {
+        const style = getComputedStyle(node.closest(".campaign-section") as Element);
+        return `${style.borderTopStyle} ${style.borderTopWidth}`;
+      });
+      expect(line).toBe("solid 1px");
     }
+    const writeTask = row(/^Write the export, 1 of 2 steps done/);
+    await fold("Tasks").click();
+    await expect(fold("Tasks")).toHaveAttribute("aria-expanded", "false");
+    await expect(fold("Tasks")).not.toHaveAttribute("aria-controls", /./);
+    await expect(writeTask).toHaveCount(0);
+    // The keyboard works it too: Enter opens it, Space folds it, Enter opens it again.
+    await fold("Tasks").focus();
+    await page.keyboard.press("Enter");
+    await expect(fold("Tasks")).toHaveAttribute("aria-expanded", "true");
+    await expect(writeTask).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(writeTask).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await expect(writeTask).toBeVisible();
     await expect(manager).toBeVisible();
-    await expect(row(/^Write the export, 1 of 2 steps done/)).toBeVisible();
-    await expect(card.locator("[aria-expanded]")).toHaveCount(2);
+    // The header, the Campaign Manager and each of the three sections.
+    await expect(card.locator("[aria-expanded]")).toHaveCount(5);
     // The Orchestrator leads the assistants, with Carbon's icon; the tasks show their steps.
     const assistants = section.getByRole("group", { name: "Assistants", exact: true });
     await expect(assistants.getByRole("button", { name: /^Orchestrator/ })).toBeVisible();
@@ -793,6 +819,8 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await editor.getByLabel("Goal", { exact: true }).fill("No bug report waits a day");
     await editor.getByRole("button", { name: "Add", exact: true }).click();
     await expect(editor).toHaveCount(0);
+    // Its + folded nothing.
+    await expect(fold("Assistants")).toHaveAttribute("aria-expanded", "true");
     const tracker = assistants.getByRole("button", { name: /^Bug Tracker/ });
     await expect(tracker).toHaveAttribute("aria-current", "true");
     await expect(page.getByText("I checked the bug reports.", { exact: true })).toBeVisible({
@@ -870,11 +898,18 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(stop).toHaveCount(0);
     await expect.poll(() => spinning(manager)).toBe("none");
 
-    // Open and closed rows stay as the person left them across a reload.
+    // Open and closed rows, and a folded section, stay as the person left them across a reload.
+    await fold("Pull Requests").click();
+    await expect(fold("Pull Requests")).toHaveAttribute("aria-expanded", "false");
+    await expect(section.getByText("No open pull requests")).toHaveCount(0);
     await page.reload();
     await openCampaigns(page);
     await expect(theirs.getByRole("button", { name: /^Bug checker/ })).toBeVisible();
     await expect(ownWorkers).toBeVisible();
+    await expect(fold("Pull Requests")).toHaveAttribute("aria-expanded", "false");
+    await expect(section.getByText("No open pull requests")).toHaveCount(0);
+    await expect(fold("Tasks")).toHaveAttribute("aria-expanded", "true");
+    await expect(fold("Assistants")).toHaveAttribute("aria-expanded", "true");
 
     // Loaders, icons and labels each keep one column, at the default width and the narrowest.
     await page.mouse.move(0, 0);

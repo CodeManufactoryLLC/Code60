@@ -5,16 +5,45 @@
 export const accordionStateKey = (database: string): string =>
   `code60.campaignAccordion:${JSON.stringify([database])}`;
 
+/** The labelled parts of a campaign's accordion, each of which the person can fold. */
+const ACCORDION_SECTIONS = ["assistants", "pulls", "tasks"] as const;
+export type AccordionSection = (typeof ACCORDION_SECTIONS)[number];
+
+/** One campaign's remembered state: only what differs from the start is kept. */
+interface CampaignEntry {
+  readonly closed?: true;
+  /** Agent rows the person opened. */
+  readonly open?: readonly string[];
+  /** Sections the person closed. */
+  readonly folded?: readonly AccordionSection[];
+}
+
 /**
  * What the person opened or closed, by campaign. Only what differs from the start is kept: a
- * campaign starts open, and an agent row with subagents starts closed.
+ * campaign starts open, each of its sections starts open, and an agent row with subagents starts
+ * closed.
  */
-export type AccordionState = Readonly<
-  Record<string, { readonly closed?: true; readonly open?: readonly string[] }>
->;
+export type AccordionState = Readonly<Record<string, CampaignEntry>>;
 
 const isKeys = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((key) => typeof key === "string");
+
+const isSection = (value: unknown): value is AccordionSection =>
+  ACCORDION_SECTIONS.includes(value as AccordionSection);
+
+/** The entry with nothing in it that matches the start, or none when that leaves it empty. */
+function entry(
+  closed: boolean,
+  open: readonly string[],
+  folded: readonly AccordionSection[],
+): CampaignEntry | undefined {
+  if (!closed && !open.length && !folded.length) return;
+  return {
+    ...(closed ? { closed: true as const } : {}),
+    ...(open.length ? { open } : {}),
+    ...(folded.length ? { folded } : {}),
+  };
+}
 
 /** A stored state, or nothing remembered when what was stored is not usable. */
 export function parseAccordionState(stored: string | null | undefined): AccordionState {
@@ -26,13 +55,18 @@ export function parseAccordionState(stored: string | null | undefined): Accordio
     return {};
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-  const state: Record<string, { closed?: true; open?: string[] }> = {};
-  for (const [id, entry] of Object.entries(parsed)) {
-    if (!entry || typeof entry !== "object") continue;
-    const { closed, open } = entry as { closed?: unknown; open?: unknown };
-    const keys = isKeys(open) && open.length ? [...new Set(open)] : undefined;
-    if (closed === true || keys)
-      state[id] = { ...(closed === true ? { closed } : {}), ...(keys ? { open: keys } : {}) };
+  const state: Record<string, CampaignEntry> = {};
+  for (const [id, value] of Object.entries(parsed)) {
+    if (!value || typeof value !== "object") continue;
+    const { closed, open, folded } = value as {
+      closed?: unknown;
+      open?: unknown;
+      folded?: unknown;
+    };
+    const keys = isKeys(open) ? [...new Set(open)] : [];
+    const sections = Array.isArray(folded) ? [...new Set(folded.filter(isSection))] : [];
+    const kept = entry(closed === true, keys, sections);
+    if (kept) state[id] = kept;
   }
   return state;
 }
@@ -45,22 +79,26 @@ export const campaignOpen = (state: AccordionState, campaignId: string): boolean
 export const rowOpen = (state: AccordionState, campaignId: string, key: string): boolean =>
   state[campaignId]?.open?.includes(key) === true;
 
-/** The state with one campaign's entry, dropped when it holds nothing but the defaults. */
+/** Whether one of a campaign's sections lists its rows; each starts open. */
+export const sectionOpen = (
+  state: AccordionState,
+  campaignId: string,
+  section: AccordionSection,
+): boolean => state[campaignId]?.folded?.includes(section) !== true;
+
+/** The state with one campaign's entry changed, dropped when it holds nothing but the defaults. */
 function withEntry(
   state: AccordionState,
   campaignId: string,
-  closed: boolean,
-  open: readonly string[],
+  change: { closed?: boolean; open?: readonly string[]; folded?: readonly AccordionSection[] },
 ): AccordionState {
-  const { [campaignId]: _, ...rest } = state;
-  if (!closed && !open.length) return rest;
-  return {
-    ...rest,
-    [campaignId]: {
-      ...(closed ? { closed: true as const } : {}),
-      ...(open.length ? { open } : {}),
-    },
-  };
+  const { [campaignId]: now, ...rest } = state;
+  const next = entry(
+    change.closed ?? now?.closed === true,
+    change.open ?? now?.open ?? [],
+    change.folded ?? now?.folded ?? [],
+  );
+  return next ? { ...rest, [campaignId]: next } : rest;
 }
 
 /** The state with a campaign opened or closed; the same state when nothing changes. */
@@ -70,7 +108,7 @@ export function setCampaignOpen(
   open: boolean,
 ): AccordionState {
   if (campaignOpen(state, campaignId) === open) return state;
-  return withEntry(state, campaignId, !open, state[campaignId]?.open ?? []);
+  return withEntry(state, campaignId, { closed: !open });
 }
 
 /** The state with an agent row of a campaign opened or closed. */
@@ -82,12 +120,19 @@ export function setRowOpen(
 ): AccordionState {
   if (rowOpen(state, campaignId, key) === open) return state;
   const keys = (state[campaignId]?.open ?? []).filter((each) => each !== key);
-  return withEntry(
-    state,
-    campaignId,
-    !campaignOpen(state, campaignId),
-    open ? [...keys, key] : keys,
-  );
+  return withEntry(state, campaignId, { open: open ? [...keys, key] : keys });
+}
+
+/** The state with one of a campaign's sections opened or closed. */
+export function setSectionOpen(
+  state: AccordionState,
+  campaignId: string,
+  section: AccordionSection,
+  open: boolean,
+): AccordionState {
+  if (sectionOpen(state, campaignId, section) === open) return state;
+  const folded = (state[campaignId]?.folded ?? []).filter((each) => each !== section);
+  return withEntry(state, campaignId, { folded: open ? folded : [...folded, section] });
 }
 
 /** The state without the campaigns the database no longer lists; the same state when none go. */

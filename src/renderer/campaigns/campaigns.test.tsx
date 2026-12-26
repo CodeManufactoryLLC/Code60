@@ -15,6 +15,7 @@ import { CampaignCard } from "./campaign-card.js";
 import { CampaignHome } from "./campaign-home.js";
 import { CampaignList } from "./campaign-list.js";
 import {
+  type CampaignRow,
   type CampaignView,
   campaignViews,
   checkCounts,
@@ -86,7 +87,7 @@ const cardTab = (
   );
   const [agents = "", ...sections] = html.split('class="campaign-section"');
   if (part === "agents") return agents.slice(agents.indexOf('class="campaign-card-body"'));
-  return sections.find((each) => each.includes(`>${part}</h3>`)) ?? "";
+  return sections.find((each) => each.includes(`class="campaign-section-label">${part}<`)) ?? "";
 };
 const list = (views: readonly CampaignView[], query = "") =>
   renderToStaticMarkup(
@@ -258,8 +259,11 @@ describe("a campaign's card", () => {
     );
     expect(homeWaiting(open as CampaignView)).toMatchObject([{ label: "Tracker" }]);
     const tab = cardTab(first as CampaignView, "Assistants");
-    // The heading's + adds one; the heading itself is a fixed label, not a button.
-    expect(tab).toMatch(/<h3[^>]*class="campaign-section-label"[^>]*>Assistants<\/h3>/);
+    // The heading folds the section, as a VS Code Explorer section does: a chevron and the label
+    // in one button inside the heading. Its + is a button of its own beside it.
+    expect(tab).toMatch(
+      /<h3 class="campaign-section-title"><button type="button" class="campaign-section-toggle" aria-expanded="true" aria-controls="[^"]+"><svg(?:(?!<\/svg>).)*<\/svg><span id="[^"]+" class="campaign-section-label">Assistants<\/span><\/button><\/h3><button[^>]*class="campaign-section-add"/,
+    );
     expect(tab).toContain('aria-label="New Assistant"');
     expect(tab.indexOf("New Assistant")).toBeLessThan(tab.indexOf("Tracker"));
     expect(names(tab)).toEqual(["Tracker"]);
@@ -536,6 +540,90 @@ describe("a campaign's card", () => {
     // Parts are groups, not one region landmark each.
     expect(open).not.toContain("<section");
     expect(open.match(/role="group" aria-labelledby="/g)).toHaveLength(3);
+  });
+
+  it("folds each section from its header, keeps the row on show, and names only what is drawn", () => {
+    const tracker = {
+      id: "Tracker",
+      name: "Tracker",
+      revision: 1,
+      archived: false,
+      campaign: "one",
+    } as const;
+    const pulls = [3, 4].map((number) => ({
+      repository: "a/b",
+      number,
+      title: `Change ${number}`,
+      state: "open",
+    }));
+    const [view] = campaignViews(
+      [summary("one", { tasks: [task("Write"), task("Ship")], pullRequests: pulls as never })],
+      [],
+      [],
+      [tracker],
+    );
+    const sections: string[] = [];
+    const draw = (folded: readonly string[], selected?: CampaignRow) =>
+      renderToStaticMarkup(
+        <CampaignCard
+          {...handlers}
+          view={view as CampaignView}
+          selected={selected}
+          disabled={false}
+          open
+          onToggle={noop}
+          rowOpen={() => false}
+          onRow={noop}
+          sectionOpen={(section: string) => {
+            sections.push(section);
+            return !folded.includes(section);
+          }}
+          onSection={noop}
+          onOpen={noop}
+        />,
+      );
+    const toggle = (html: string, label: string) =>
+      new RegExp(
+        `<button type="button" class="campaign-section-toggle"[^>]*>(?:(?!</button>).)*>${label}</span>`,
+      ).exec(html)?.[0] ?? "";
+    // Every section starts open and names the rows it draws.
+    const open = draw([]);
+    expect([...new Set(sections)].sort()).toEqual(["assistants", "pulls", "tasks"]);
+    for (const label of ["Assistants", "Pull Requests", "Tasks"]) {
+      const button = toggle(open, label);
+      expect(button).toContain('aria-expanded="true"');
+      const id = /aria-controls="([^"]+)"/.exec(button)?.[1];
+      expect(open).toContain(`class="campaign-section-body" id="${id}"`);
+    }
+    expect(names(open)).toEqual(
+      expect.arrayContaining(["Tracker", "#3 Change 3", "#4 Change 4", "Write", "Ship"]),
+    );
+    // Closed, a section draws nothing under its header and names nothing.
+    const closed = draw(["assistants", "pulls", "tasks"]);
+    for (const label of ["Assistants", "Pull Requests", "Tasks"]) {
+      expect(toggle(closed, label)).toContain('aria-expanded="false"');
+      expect(toggle(closed, label)).not.toContain("aria-controls");
+    }
+    expect(closed).not.toContain("campaign-section-body");
+    expect(closed).not.toContain("No open");
+    for (const name of ["Tracker", "#3 Change 3", "Write"])
+      expect(names(closed)).not.toContain(name);
+    // The row on show stays listed while its section is closed, and the others do not.
+    const shown = draw(["pulls", "tasks"], { kind: "task", campaignId: "one", taskId: "Ship" });
+    expect(names(shown)).toContain("Ship");
+    expect(names(shown)).not.toContain("Write");
+    expect(toggle(shown, "Tasks")).toContain('aria-expanded="false"');
+    const id = /aria-controls="([^"]+)"/.exec(toggle(shown, "Tasks"))?.[1];
+    expect(shown).toContain(`class="campaign-section-body" id="${id}"`);
+    const pull = draw(["pulls"], { kind: "pull", campaignId: "one", number: 4 });
+    expect(names(pull)).toContain("#4 Change 4");
+    expect(names(pull)).not.toContain("#3 Change 3");
+    const assistant = draw(["assistants"], {
+      kind: "assistant",
+      campaignId: "one",
+      assistantId: "Tracker",
+    });
+    expect(names(assistant)).toContain("Tracker");
   });
 
   it("shows on the header, before its chevron, that the campaign waits on the person or its day is used up", () => {

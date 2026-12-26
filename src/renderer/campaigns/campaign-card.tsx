@@ -1,4 +1,4 @@
-import { Add, Branch, ChevronDown, Flag, Orchestrate } from "@carbon/icons-react";
+import { Add, Branch, ChevronDown, ChevronRight, Flag, Orchestrate } from "@carbon/icons-react";
 import { type ReactNode, useId } from "react";
 import type { CampaignPull, CampaignTaskFile } from "../../bridge/index.js";
 import {
@@ -17,6 +17,7 @@ import {
   shownChildren,
   type UnreadCounts,
 } from "./campaign-accordion.js";
+import type { AccordionSection } from "./campaign-accordion-state.js";
 import type { CampaignHandlers } from "./campaign-list.js";
 import {
   type CampaignRow,
@@ -295,23 +296,45 @@ function TaskLine({
   );
 }
 
-/** A fixed label over a part of the campaign, with an Add action at its right when it has one. */
+/**
+ * A part of the campaign under a header that folds it, as a section of VS Code's Explorer does: a
+ * chevron and the label, with an Add action at its right when it has one. The + is a button of
+ * its own, so choosing it never folds the section.
+ */
 function Section({
   label,
+  open,
+  onToggle,
   add,
   children,
 }: {
   label: string;
+  open: boolean;
+  onToggle(open: boolean): void;
   add?: { label: string; disabled?: boolean; onAdd(): void } | undefined;
+  /** What it lists now: all of it while open, and while closed only the row shown, if any. */
   children: ReactNode;
 }) {
-  const id = useId();
+  const labelId = useId();
+  const bodyId = useId();
+  const drawn = children !== null && children !== undefined && children !== false;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields, not a list's part.
-    <div className="campaign-section" role="group" aria-labelledby={id}>
+    <div className="campaign-section" role="group" aria-labelledby={labelId}>
       <div className="campaign-section-heading">
-        <h3 id={id} className="campaign-section-label">
-          {label}
+        <h3 className="campaign-section-title">
+          <button
+            type="button"
+            className="campaign-section-toggle"
+            aria-expanded={open}
+            aria-controls={drawn ? bodyId : undefined}
+            onClick={() => onToggle(!open)}
+          >
+            <ChevronRight aria-hidden="true" />
+            <span id={labelId} className="campaign-section-label">
+              {label}
+            </span>
+          </button>
         </h3>
         {add && (
           <button
@@ -326,7 +349,11 @@ function Section({
           </button>
         )}
       </div>
-      {children}
+      {drawn && (
+        <div className="campaign-section-body" id={bodyId}>
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -343,6 +370,9 @@ export interface CampaignCardProps extends Omit<CampaignHandlers, "onOpen"> {
   /** Whether an agent row lists its subagents, by the row's key. */
   rowOpen(key: string): boolean;
   onRow(key: string, open: boolean): void;
+  /** Whether a section lists its rows; without it, every section is open. */
+  sectionOpen?: ((section: AccordionSection) => boolean) | undefined;
+  onSection?: ((section: AccordionSection, open: boolean) => void) | undefined;
   onOpen(): void;
 }
 
@@ -359,6 +389,8 @@ export function CampaignCard({
   onToggle,
   rowOpen,
   onRow,
+  sectionOpen = () => true,
+  onSection = () => {},
   onOpen,
   onOwner,
   onAgent,
@@ -377,6 +409,20 @@ export function CampaignCard({
   const model = accordionModel(view, unread, selected);
   const atWork = workingRuns(agents);
   const taskFiles = summary.tasks.map(({ task }) => task);
+  // A closed section still lists the row shown now, so what is on show is never hidden.
+  const pullRow = (pull: CampaignPull) =>
+    ({ kind: "pull", campaignId, number: pull.number }) as const;
+  const taskRow = (task: CampaignTaskFile) =>
+    ({ kind: "task", campaignId, taskId: task.id }) as const;
+  const holds = (row: AgentRowModel) =>
+    [row, ...row.children].some((each) => !!each.row && is(each.row));
+  const assistantsOpen = sectionOpen("assistants");
+  const pullsOpen = sectionOpen("pulls");
+  const tasksOpen = sectionOpen("tasks");
+  const assistants = assistantsOpen ? model.assistants : model.assistants.filter(holds);
+  const pulls = pullsOpen ? model.pulls : model.pulls.filter((pull) => is(pullRow(pull)));
+  const tasks = tasksOpen ? model.tasks : model.tasks.filter((task) => is(taskRow(task)));
+  const unreadable = tasksOpen ? summary.unreadable : [];
   const agentLine = (row: AgentRowModel, onRowOpen: () => void) => (
     <AgentLine
       key={row.key}
@@ -426,48 +472,56 @@ export function CampaignCard({
           <ul className="campaign-rows">{agentLine(model.manager, () => onOwner(campaignId))}</ul>
           <Section
             label="Assistants"
+            open={assistantsOpen}
+            onToggle={(next) => onSection("assistants", next)}
             add={{ label: "New Assistant", disabled, onAdd: () => onNewAssistant(campaignId) }}
           >
-            {model.assistants.length > 0 && (
+            {assistants.length > 0 && (
               <ul className="campaign-rows">
-                {model.assistants.map((row) => agentLine(row, () => row.id && onAssistant(row.id)))}
+                {assistants.map((row) => agentLine(row, () => row.id && onAssistant(row.id)))}
               </ul>
             )}
           </Section>
-          <Section label="Pull Requests">
-            {model.pulls.length > 0 ? (
+          <Section
+            label="Pull Requests"
+            open={pullsOpen}
+            onToggle={(next) => onSection("pulls", next)}
+          >
+            {pulls.length > 0 ? (
               <ul className="campaign-rows">
-                {model.pulls.map((pull) => (
+                {pulls.map((pull) => (
                   <PullLine
                     key={`${pull.repository}#${pull.number}`}
                     pull={pull}
                     working={pullWorking(pull, taskFiles, atWork)}
-                    selected={is({ kind: "pull", campaignId, number: pull.number })}
-                    onOpen={() => onItem({ kind: "pull", campaignId, number: pull.number })}
+                    selected={is(pullRow(pull))}
+                    onOpen={() => onItem(pullRow(pull))}
                   />
                 ))}
               </ul>
             ) : (
-              <p className="campaign-card-empty">No open pull requests</p>
+              pullsOpen && <p className="campaign-card-empty">No open pull requests</p>
             )}
           </Section>
           <Section
             label="Tasks"
+            open={tasksOpen}
+            onToggle={(next) => onSection("tasks", next)}
             add={{ label: "New Task", onAdd: () => onItem({ kind: "new-task", campaignId }) }}
           >
-            {model.tasks.length + summary.unreadable.length > 0 ? (
+            {tasks.length + unreadable.length > 0 ? (
               <ul className="campaign-rows">
-                {model.tasks.map((task) => (
+                {tasks.map((task) => (
                   <TaskLine
                     key={task.id}
                     task={task}
                     working={taskWorking(task, atWork)}
                     running={taskAgentWorking(task, atWork)}
-                    selected={is({ kind: "task", campaignId, taskId: task.id })}
-                    onOpen={() => onItem({ kind: "task", campaignId, taskId: task.id })}
+                    selected={is(taskRow(task))}
+                    onOpen={() => onItem(taskRow(task))}
                   />
                 ))}
-                {summary.unreadable.map(({ id, problem }) => (
+                {unreadable.map(({ id, problem }) => (
                   <li key={id} className="campaign-row campaign-box" title={problem}>
                     <span className="campaign-box-heading">
                       <Loader activity={agentActivity(false, 0)} />
@@ -479,7 +533,7 @@ export function CampaignCard({
                 ))}
               </ul>
             ) : (
-              <p className="campaign-card-empty">No open tasks</p>
+              tasksOpen && <p className="campaign-card-empty">No open tasks</p>
             )}
           </Section>
         </div>

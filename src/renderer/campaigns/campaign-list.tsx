@@ -10,8 +10,10 @@ import {
   pruneAccordionState,
   rowOpen,
   saveAccordionState,
+  sectionOpen,
   setCampaignOpen,
   setRowOpen,
+  setSectionOpen,
 } from "./campaign-accordion-state.js";
 import { CampaignCard } from "./campaign-card.js";
 import { Group } from "./campaign-group.js";
@@ -55,7 +57,7 @@ const loaded = (database: string | undefined) => ({
   state: database === undefined ? {} : loadAccordionState(database),
 });
 
-/** What the person opened and closed in this database, remembered across launches. */
+/** What the person opened and closed in this database (campaigns, rows, sections), remembered across launches. */
 function useAccordionState(database: string | undefined) {
   const [held, setHeld] = useState<{ database: string | undefined; state: AccordionState }>(() =>
     loaded(database),
@@ -135,6 +137,8 @@ export function CampaignList({
         onToggle={(open) => change((now) => setCampaignOpen(now, id, open))}
         rowOpen={(key) => rowOpen(accordion, id, key)}
         onRow={(key, open) => change((now) => setRowOpen(now, id, key, open))}
+        sectionOpen={(section) => sectionOpen(accordion, id, section)}
+        onSection={(section, open) => change((now) => setSectionOpen(now, id, section, open))}
         onOpen={() => {
           unfold(id);
           handlers.onOpen(id);

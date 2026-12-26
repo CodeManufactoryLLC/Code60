@@ -444,24 +444,68 @@ $pulse: 1.6s;
     white-space: nowrap;
   }
 
-  // A fixed label over each part, in the label column; it opens and closes nothing.
+  // Each part sits under a header that folds it, as a section of VS Code's Explorer does: a thin
+  // line above it, then a chevron in the icon column and the uppercase label in the label column.
+  .campaign-section {
+    margin-block-start: space.$spacing-03;
+    border-block-start: 1px solid var(--cds-border-subtle-01);
+  }
+
   .campaign-section-heading {
     display: flex;
-    align-items: center;
+    align-items: stretch;
     min-block-size: 2rem;
-    padding-inline-start: $label-start;
-    margin-block-start: space.$spacing-03;
+  }
+
+  .campaign-section-title {
+    display: flex;
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    margin: 0;
+  }
+
+  .carbon-app .campaign-section-toggle {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: $column-gap;
+    min-inline-size: 0;
+    padding: 0 0 0 calc(#{$row-inset} + #{$loader} + #{$column-gap});
+    border: 0;
+    border-radius: 0;
+    margin: 0;
+    background: transparent;
+    color: var(--cds-text-secondary);
+    cursor: pointer;
+    text-align: start;
+
+    > svg {
+      @include turn;
+      flex: none;
+      inline-size: $icon;
+      block-size: $icon;
+      fill: currentColor;
+    }
+
+    &[aria-expanded='true'] > svg {
+      transform: rotate(90deg);
+    }
+
+    &:is(:hover, :focus-visible) {
+      background: var(--cds-layer-hover-01);
+      color: var(--cds-text-primary);
+    }
   }
 
   .campaign-section-label {
     @include type.type-style('label-01');
-    flex: 1 1 auto;
     min-inline-size: 0;
-    margin: 0;
-    color: var(--cds-text-secondary);
+    overflow: hidden;
     font-weight: 600;
     letter-spacing: 0.32px;
+    text-overflow: ellipsis;
     text-transform: uppercase;
+    white-space: nowrap;
   }
 
   .carbon-app .campaign-group-toggle {
