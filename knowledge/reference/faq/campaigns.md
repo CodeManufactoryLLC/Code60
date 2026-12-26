@@ -38,7 +38,7 @@ A campaign is a lasting body of work in one project, led by one agent, its **Wor
 - **Home:** Choosing its name shows its Home in the chat's place. It lists the agents, the open and closed pull requests, and each task with a bar for its finished steps.
 - **Stats:** Home counts the pull requests merged in the last 24 hours, by the day and by the hour. A dash stands there while a merge time is not known.
 - **Its chat:** Choose **Campaign Manager**, or **Work Owner** on Home. The chevron on its row, or on an assistant's, lists the subagents it started.
-- **Finished subagents:** A subagent leaves the sidebar when all its tasks are finished. Home still lists it.
+- **Finished subagents:** A subagent leaves the sidebar once its tasks are finished, unless it is shown. Home still lists it.
 - **No fixed steps:** The Work Owner decides how to plan, test and review. You can write to it, or to any of its subagents, at any time.
 - **A project needs Git:** Subagents work on their own branches, and Code60 never merges them into the project folder.
 
