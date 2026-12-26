@@ -1,4 +1,5 @@
 import type { OrchestrationChat, ProjectSearchOpened } from "../bridge/index.js";
+import type { TabIntent } from "./chat-tabs.js";
 import { errorMessage } from "./error-message.js";
 
 /** The parts of the window's view that decide whether a search result can open yet. */
@@ -53,4 +54,40 @@ export function searchResultReady<View extends SearchOpenView>(
       ports.setError(errorMessage(cause));
     });
   return false;
+}
+
+type Intend = (how: TabIntent, id: string) => void;
+
+/** Says which tab the next chat shown takes, when the result asked for one (`useMainTabs`). */
+export function intendNext(how: TabIntent | undefined, intend: Intend) {
+  if (how) intend(how, "");
+}
+
+/**
+ * The ports' `showProject`, saying first which tab the result asked for, so the project's chat
+ * it shows takes that tab.
+ */
+export function intendingShow(
+  showProject: SearchOpenPorts["showProject"],
+  how: TabIntent | undefined,
+  intend: Intend,
+): SearchOpenPorts["showProject"] {
+  return (...args) => {
+    intendNext(how, intend);
+    return showProject(...args);
+  };
+}
+
+/**
+ * A file opens in its project's chat, which is on show: either it already was, so the chat on
+ * show (`shown`) takes the tab asked for, or it was shown for the file (`asked`), and that show
+ * took it already. A double-click that came after the chat showed still keeps its tab.
+ */
+export function intendFile(
+  how: TabIntent | undefined,
+  asked: boolean,
+  shown: string | undefined,
+  intend: Intend,
+) {
+  if (how && (how === "keep" || !asked)) intend(how, shown ?? "");
 }

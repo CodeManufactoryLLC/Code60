@@ -69,8 +69,9 @@ type Baseline = Record<string, StepMetrics & { commits: number }>;
  */
 const journey = [
   { step: "projects", tab: "Projects", panel: "panel-projects", header: true },
-  { step: "search", tab: "Search", panel: "panel-search", header: true },
-  { step: "search-again", tab: "Search", panel: "panel-search", header: true },
+  // Search is a Primary Sidebar view, so its step shows the view, not a page.
+  { step: "search", tab: "Search", panel: "search-view", header: true },
+  { step: "search-again", tab: "Search", panel: "search-view", header: true },
   { step: "usage", tab: "Usage", panel: "panel-usage", hub: true },
   { step: "chat", tab: "Relay", panel: "panel-chat", history: true },
   { step: "projects-return", tab: "Projects", panel: "panel-projects", header: true },
@@ -404,6 +405,13 @@ test("browser: sidebar navigation stays within its performance baseline", async 
 
     const reports: StepReport[] = [];
     for (const destination of journey) {
+      // Search is a Primary Sidebar view, which stays shown after its steps. Chat History comes
+      // back before the next step, outside the timed span, so the steps after Search start from
+      // the sidebar they always had and a history step finds its conversation there.
+      if (destination.step === "usage") {
+        await page.locator("#activity-chats").click();
+        await expect(page.locator('#navigation-sidebar [aria-label="Chat history"]')).toBeVisible();
+      }
       // A page Settings lists opens from its list, reached outside the timed span.
       if ("hub" in destination) await openSystem(page);
       else await openNavigation(page);

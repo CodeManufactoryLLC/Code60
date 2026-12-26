@@ -222,6 +222,48 @@ describe("the app's left sidebar", () => {
     expect(render(inputs()).view).toBe("campaigns");
   });
 
+  it("shows the Search view without opening a tab, asks for its field each time, and stays on it while its results open chats", () => {
+    const onSelect = vi.fn();
+    const sidebar = render(inputs({ onSelect }));
+    sidebar.store.publish({
+      selectedId: "relay",
+      home: false,
+      activeTarget: { key: "chat:relay", section: "chats" },
+      assistants: undefined,
+      campaigns: undefined,
+      onTabIntent: undefined,
+    });
+    sidebar.toggle();
+    expect(sidebar.searchFocus).toBe(0);
+    render(inputs({ onSelect })).selectView("search");
+    const search = render(inputs({ onSelect }));
+    expect(search.view).toBe("search");
+    expect(search.hidden).toBe(false);
+    expect(search.searchFocus).toBe(1);
+    // The Activity Bar changes only the Primary Sidebar (O3): no page or chat is chosen.
+    expect(onSelect).not.toHaveBeenCalled();
+    search.selectView("search");
+    expect(render(inputs({ onSelect })).searchFocus).toBe(2);
+
+    // A result opens a chat, or a campaign's: the results stay in the sidebar.
+    for (const [key, section] of [
+      ["chat:proj-1", "chats"],
+      ["campaign:owner-1", "campaigns"],
+    ] as const) {
+      sidebar.store.publish({
+        selectedId: key,
+        home: false,
+        activeTarget: { key, section },
+        assistants: undefined,
+        campaigns: undefined,
+        onTabIntent: undefined,
+      });
+      expect(render(inputs({ onSelect })).view).toBe("search");
+    }
+    // Without a database Search cannot show, so the sidebar falls back to Chats.
+    expect(render(inputs({ database: null })).view).toBe("chats");
+  });
+
   it("marks the history's chat open only on Chats", () => {
     expect(render(inputs()).history.shared.chatOpen).toBe(true);
     expect(

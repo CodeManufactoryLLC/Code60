@@ -6,6 +6,7 @@ import type {
   ProjectSearchSource,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
+import type { TabIntent } from "./chat-tabs.js";
 import { errorMessage } from "./error-message.js";
 import type { RenderedPageId, SettingsSectionId } from "./navigation.js";
 import { citationSelection, searchDestination } from "./search.js";
@@ -51,7 +52,10 @@ export interface SearchSessionPorts {
   api: SearchApi;
   databaseEpoch: number;
   provider(): string | null;
-  onOpen(result: ProjectSearchOpened): void;
+  /** Opens a result's target in the Main Tab Area, in the tab `how` asks for (`TabIntent`). */
+  onOpen(result: ProjectSearchOpened, how?: TabIntent): void;
+  /** Keeps the tab on show, which a double-click on a result that has opened asks for. */
+  keep?: (() => void) | undefined;
   openPage?: ((page: RenderedPageId) => void) | undefined;
   openSettings?: ((section: SettingsSectionId) => void) | undefined;
 }
@@ -70,13 +74,15 @@ export const initialSearchState: SearchState = {
 };
 
 /**
- * One Search page's requests and selection, apart from React so every path is testable. Each
+ * One Search view's requests and selection, apart from React so every path is testable. Each
  * submission owns a request ID; answers for a retired ID are dropped.
  */
 export class SearchSession {
   state: SearchState = initialSearchState;
   private active: string | undefined;
   private summary: string | undefined;
+  /** The tab the result being opened asks for. */
+  private how: TabIntent | undefined;
 
   constructor(
     private readonly ports: SearchSessionPorts,
@@ -129,16 +135,30 @@ export class SearchSession {
     });
   }
 
-  /** Citations expand and scroll to their result; evidence outside the list opens directly. */
-  showCitation(source: ProjectSearchSource) {
+  /**
+   * A citation opens its source as a tab, as its result does, and expands and scrolls to that
+   * result in the list, which stays in the sidebar.
+   */
+  showCitation(source: ProjectSearchSource, how?: TabIntent) {
     const found = citationSelection(this.results(), source.id);
     const id = found && this.results()[found.index]?.id;
-    if (!id) return this.open(source);
-    const { expanded, focus } = this.state;
-    this.set({
-      expanded: expanded.includes(id) ? expanded : [...expanded, id],
-      focus: { id, seq: (focus?.seq ?? 0) + 1 },
-    });
+    if (id) {
+      const { expanded, focus } = this.state;
+      this.set({
+        expanded: expanded.includes(id) ? expanded : [...expanded, id],
+        focus: { id, seq: (focus?.seq ?? 0) + 1 },
+      });
+    }
+    return this.open(source, how);
+  }
+
+  /**
+   * A double-click on a result keeps its tab: the one about to open, or the one on show once it
+   * has opened.
+   */
+  keep() {
+    if (this.state.opening) this.how = "keep";
+    else this.ports.keep?.();
   }
 
   async submit(query: string) {
@@ -256,14 +276,18 @@ export class SearchSession {
     }
   }
 
-  /** Help and memories navigate locally; project sources open through the backend. */
-  async open(source: ProjectSearchSource) {
+  /**
+   * Help and memories navigate locally, as page entries; project sources open through the backend,
+   * in the tab `how` asks for.
+   */
+  async open(source: ProjectSearchSource, how?: TabIntent) {
     this.set({ notice: "" });
     const destination = searchDestination(source);
     if (destination?.type === "page") return this.ports.openPage?.(destination.page);
     if (destination?.type === "settings") return this.ports.openSettings?.(destination.section);
     const id = this.active;
     if (!destination || !id || this.state.opening) return;
+    this.how = how;
     this.set({ opening: true, sourceError: "" });
     try {
       const target = await this.ports.api.openSearchSource({
@@ -272,7 +296,7 @@ export class SearchSession {
         sourceId: source.id,
       });
       if (this.active !== id || !target) return;
-      this.ports.onOpen(target);
+      this.ports.onOpen(target, this.how);
     } catch (error) {
       if (this.active === id) this.set({ sourceError: errorMessage(error) });
     } finally {

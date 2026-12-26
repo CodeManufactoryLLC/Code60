@@ -51,7 +51,7 @@ function navigation(
   sidebarOpen = true,
   busy = false,
   history = { canGoBack: false, canGoForward: false },
-  historySection: "chats" | "campaigns" = "chats",
+  historySection: "chats" | "campaigns" | "search" = "chats",
 ) {
   void expanded;
   void busy;
@@ -183,14 +183,30 @@ describe("database connection navigation", () => {
     expect(button(navigation("/db"))).not.toContain("aria-current");
     expect(button(navigation(null))).toContain("disabled");
   });
-  it("opens Search from the header, which marks it while its page shows", () => {
+  it("shows Search in the Primary Sidebar from the Activity Bar, which marks it while the view shows", () => {
     const button = (html: string) => html.match(/<button[^>]*id="tab-search"[^>]*>/)?.[0];
-    const shown = navigation("/db", undefined, null, "search");
+    const shown = navigation(
+      "/db",
+      undefined,
+      null,
+      "chat",
+      true,
+      true,
+      false,
+      undefined,
+      "search",
+    );
     expect(shown.indexOf('id="tab-projects"')).toBeLessThan(shown.indexOf('id="tab-search"'));
     expect(button(shown)).toContain('aria-label="Search"');
     expect(button(shown)).toContain('aria-current="page"');
     expect(shown).not.toContain('aria-selected="true"');
     expect(button(navigation("/db"))).not.toContain("aria-current");
+    // Search is a view, not a page entry, so its click leaves the tabs alone (O3).
+    expect(button(shown)).not.toContain("data-page-tab-choice");
+    // Without a database there is no Search view to show.
+    expect(
+      button(navigation(null, undefined, null, "chat", true, true, false, undefined, "search")),
+    ).not.toContain("aria-current");
   });
   it.each([
     ["usage", null],

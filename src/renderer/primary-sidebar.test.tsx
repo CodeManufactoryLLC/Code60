@@ -64,10 +64,11 @@ describe("the Primary Sidebar's views", () => {
     expect(keepView(one, "second")).toEqual(["first", "second"]);
   });
 
-  it("has Chat History then Campaigns, each a section of the chat history", () => {
-    expect(Object.keys(primarySidebarViews)).toEqual(["chats", "campaigns"]);
+  it("has Chat History then Campaigns, each a section of the chat history, then Search", () => {
+    expect(Object.keys(primarySidebarViews)).toEqual(["chats", "campaigns", "search"]);
     const context: PrimarySidebarViewContext = {
       history: (section) => <span>{section}</span>,
+      search: () => <span>search</span>,
     };
     const shown = (id: keyof typeof primarySidebarViews) =>
       renderToStaticMarkup(<div>{primarySidebarViews[id].render(context)}</div>);
@@ -75,6 +76,10 @@ describe("the Primary Sidebar's views", () => {
     expect(shown("campaigns")).toBe("<div><span>campaigns</span></div>");
     expect(shownSidebarView("campaigns", "/db")).toBe("campaigns");
     expect(shownSidebarView("campaigns", null)).toBe("chats");
+    expect(shown("search")).toBe("<div><span>search</span></div>");
+    // Search reads the database's saved conversations, so it needs one.
+    expect(shownSidebarView("search", "/db")).toBe("search");
+    expect(shownSidebarView("search", null)).toBe("chats");
   });
 });
 

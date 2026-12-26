@@ -30,6 +30,7 @@ import {
   primarySidebarViews,
   shownSidebarView,
 } from "./primary-sidebar-views.js";
+import { SearchView, type SearchViewProps } from "./search-page.js";
 import type { ServiceDot } from "./service-status.js";
 import type { ShownChat } from "./shown-view.js";
 import { type PageId, type PageTabs, type SettingsSectionId, shownPage } from "./tabs.js";
@@ -260,10 +261,12 @@ const published = (store: SidebarHistoryStore) => () => store.read() !== undefin
  */
 const SidebarViews = memo(function SidebarViews({
   history,
+  search,
   view,
   database,
 }: {
   history: { store: SidebarHistoryStore; shared: SharedHistoryProps };
+  search: SidebarSearch | undefined;
   view: PrimarySidebarViewId;
   database: string | null;
 }) {
@@ -274,8 +277,9 @@ const SidebarViews = memo(function SidebarViews({
       history: (section) => (
         <SidebarHistory store={history.store} shared={history.shared} section={section} />
       ),
+      search: () => search && <SearchView key={search.key} {...search.props} />,
     }),
-    [history],
+    [history, search],
   );
   if (!ready) return null;
   return (
@@ -293,10 +297,17 @@ const SidebarViews = memo(function SidebarViews({
  * with the header's panel button, which is the only thing that hides it; a very narrow window
  * shows it over the page instead of beside it. Hiding it keeps every view as it was.
  */
+/** The Search view's inputs; `key` names the database it searches, so a new one starts afresh. */
+export interface SidebarSearch {
+  key: string;
+  props: SearchViewProps;
+}
+
 export const AppSidebar = memo(function AppSidebar({
   hidden,
   view = "chats",
   history,
+  search,
   connected,
   services,
   appVersion,
@@ -309,6 +320,8 @@ export const AppSidebar = memo(function AppSidebar({
   view?: PrimarySidebarViewId | undefined;
   /** The chat history's store and the app's part of its data. */
   history?: { store: SidebarHistoryStore; shared: SharedHistoryProps } | undefined;
+  /** The Search view's inputs, stable while what it shows is unchanged. */
+  search?: SidebarSearch | undefined;
   connected: boolean | undefined;
   services: readonly ServiceDot[];
   appVersion: string | undefined;
@@ -319,7 +332,9 @@ export const AppSidebar = memo(function AppSidebar({
   return (
     <div id={SIDEBAR_ID} className="app-sidebar" hidden={hidden}>
       <div className="app-sidebar-history">
-        {history && <SidebarViews history={history} view={view} database={database} />}
+        {history && (
+          <SidebarViews history={history} search={search} view={view} database={database} />
+        )}
       </div>
       {connected !== undefined && (
         <SidebarStatus
@@ -419,6 +434,20 @@ export function nextSectionForTarget(
   return { key: target.key, section: target.section };
 }
 
+/** The views that are sections of the chat history, which follow the chat on show. */
+const historyViews: readonly PrimarySidebarViewId[] = ["chats", "campaigns"];
+
+/**
+ * The view the sidebar shows once Chats shows another target: a history view follows it to its
+ * section; any other view (Search) stays, so its results stay in the sidebar while they open.
+ */
+function viewForTarget(
+  current: PrimarySidebarViewId,
+  section: HistorySection,
+): PrimarySidebarViewId {
+  return historyViews.includes(current) ? section : current;
+}
+
 /**
  * The app's left sidebar: whether the person hid it, the panel button's toggle, which Primary
  * Sidebar view the Activity Bar chose, whether it shows now (Mission Control keeps its own
@@ -428,13 +457,16 @@ export function useAppSidebar(inputs: SidebarInputs) {
   const { splash, tabs, snapshot } = inputs;
   const [hidden, setHidden] = useNavigationHidden();
   const [view, setView] = useState<PrimarySidebarViewId>("chats");
+  // Goes up each time Search is asked for, which puts the cursor in its field.
+  const [searchFocus, setSearchFocus] = useState(0);
   const store = useMemo(() => new SidebarHistoryStore(), []);
   const previousTarget = useRef<string | undefined>(undefined);
   useEffect(() => {
     const sync = () => {
       const next = nextSectionForTarget(previousTarget.current, store.read()?.activeTarget);
       previousTarget.current = next.key;
-      if (next.section) setView(next.section);
+      const section = next.section;
+      if (section) setView((current) => viewForTarget(current, section));
     };
     sync();
     return store.subscribe(sync);
@@ -457,10 +489,15 @@ export function useAppSidebar(inputs: SidebarInputs) {
       onSelect: (id: PageId) => latest.current.onSelect(id),
       onSettingsSectionSelect: (id: SettingsSectionId | null) =>
         latest.current.onSettingsSectionSelect(id),
+      /**
+       * Shows a view. Chat History and Campaigns show Chats with it; Search changes only the
+       * sidebar and puts the cursor in its field.
+       */
       selectView: (next: PrimarySidebarViewId) => {
         setView(next);
         if (latestHidden.current) setHidden(false);
-        latest.current.onSelect("chat");
+        if (historyViews.includes(next)) latest.current.onSelect("chat");
+        if (next === "search") setSearchFocus((count) => count + 1);
       },
     }),
     [setHidden],
@@ -495,6 +532,7 @@ export function useAppSidebar(inputs: SidebarInputs) {
   return {
     hidden,
     view: shownSidebarView(view, inputs.database),
+    searchFocus,
     shown: !splash && !hidden && tabs.active !== "mission-control",
     toggle: () => toggleDockedNavigation(hidden, setHidden, inputs.page),
     store,

@@ -1,6 +1,12 @@
 import { expect, it, vi } from "vitest";
 import type { ProjectSearchOpened } from "../bridge/index.js";
-import { type SearchOpenView, searchResultReady } from "./search-open.js";
+import {
+  intendFile,
+  intendingShow,
+  intendNext,
+  type SearchOpenView,
+  searchResultReady,
+} from "./search-open.js";
 
 const result = (
   source: Partial<ProjectSearchOpened["source"]>,
@@ -88,4 +94,33 @@ it("drops a result whose project could not be shown and reports why", async () =
   expect(searchResultReady(target, view(), "/beta", { current: null }, port)).toBe(false);
   await vi.waitFor(() => expect(port.setError).toHaveBeenCalledWith("Project gone."));
   expect(dropped(port, target)).toBe(true);
+});
+
+it("says which tab a result's chat takes, just before the chat shows", async () => {
+  const intend = vi.fn();
+  const show = vi.fn(async (_project: string, _run?: string, _current?: () => boolean) => {});
+  await intendingShow(show, undefined, intend)("alpha");
+  expect(intend).not.toHaveBeenCalled();
+  expect(show).toHaveBeenCalledWith("alpha");
+  await intendingShow(show, "new", intend)("alpha", "run", () => true);
+  expect(intend).toHaveBeenCalledWith("new", "");
+  expect(show).toHaveBeenLastCalledWith("alpha", "run", expect.any(Function));
+  intendNext("keep", intend);
+  expect(intend).toHaveBeenLastCalledWith("keep", "");
+  intendNext(undefined, intend);
+  expect(intend).toHaveBeenCalledTimes(2);
+});
+
+it("gives a file's tab to the chat on show, unless showing its project already took it", () => {
+  const intend = vi.fn();
+  intendFile(undefined, false, "chat-1", intend);
+  expect(intend).not.toHaveBeenCalled();
+  // The project's chat was on show already: it takes the tab now.
+  intendFile("new", false, "chat-1", intend);
+  expect(intend).toHaveBeenLastCalledWith("new", "chat-1");
+  // Showing the project for the file took the tab; a later double-click still keeps it.
+  intendFile("new", true, "chat-1", intend);
+  expect(intend).toHaveBeenCalledTimes(1);
+  intendFile("keep", true, undefined, intend);
+  expect(intend).toHaveBeenLastCalledWith("keep", "");
 });

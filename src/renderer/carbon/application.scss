@@ -1838,6 +1838,17 @@ $activity-bar-width: 3rem;
         min-block-size: 0;
         min-inline-size: 0;
       }
+      // Search (`search-page.tsx`) fills the rail as the history does: its field and result types
+      // stay put, and its results scroll below them as one column, inset from the rail's edges.
+      .search-page {
+        flex: 1 1 auto;
+        inline-size: 100%;
+        min-inline-size: 0;
+        padding: space.$spacing-05 space.$spacing-05 0;
+        .search-content {
+          padding-block-start: space.$spacing-05;
+        }
+      }
     }
     // The backend and service marks sit centered at the foot of the navigation, above the version.
     .product-navigation-status {
