@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type {
   ApplicationClient,
   HealthCheckId,
   HealthSnapshot,
   HeartbeatSnapshot,
 } from "../bridge/index.js";
+import { useStable } from "./app-sidebar.js";
 import { useTicker } from "./ticker.js";
 
 /**
@@ -179,17 +180,17 @@ export function useServiceDots(
     return watchServices(api, setReadings);
   }, [api, watching]);
   const now = useTicker(enabled, 30_000);
-  const last = useRef<ServiceDot[] | undefined>(undefined);
-  return useMemo(() => {
-    // A push or a tick that reads the same keeps the last array, so the sidebar's memoized
-    // marks render again only when a dot changes.
-    last.current = keepSameDots(
-      last.current,
-      enabled ? serviceDots(readings, now, connected !== false) : [],
-    );
-    return last.current;
-  }, [enabled, readings, now, connected]);
+  const dots = useMemo(
+    () => (enabled ? serviceDots(readings, now, connected !== false) : []),
+    [enabled, readings, now, connected],
+  );
+  // A push or a tick that reads the same keeps the last array, so the sidebar's memoized marks
+  // render again only when a dot changes.
+  return useStable(dots, sameDots);
 }
+
+/** True when every dot in `b` reads the same as in `a` (`keepSameDots` would keep `a`). */
+export const sameDots = (a: ServiceDot[], b: ServiceDot[]) => keepSameDots(a, b) === a;
 
 /** `previous` while every dot in `next` reads the same as it; otherwise `next`. */
 export function keepSameDots(previous: ServiceDot[] | undefined, next: ServiceDot[]): ServiceDot[] {
