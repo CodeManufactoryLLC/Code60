@@ -115,6 +115,9 @@ test("browser: Settings → Codebase Index lists indexed repos, sizes, expandabl
     expect(field.x + field.width).toBeLessThanOrEqual(page.x + page.width + 1);
     await expect(query).toHaveValue("verifySessionCookie");
     await expect(section.locator(".vector-search-hit").first()).toBeInViewport();
+    // The query form's size container is its own wrapper, so the scrolling page is never the
+    // containing block of fixed-position descendants such as menus and toasts.
+    expect(await section.evaluate((page) => getComputedStyle(page).containerType)).toBe("normal");
 
     // Switch back to Repositories and remove the index with confirmation.
     await section.getByRole("tab", { name: "Repositories", exact: true }).click();

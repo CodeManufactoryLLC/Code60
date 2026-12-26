@@ -481,63 +481,65 @@ export function VectorSearchPage({
 
           <TabPanel>
             <div className="vector-search-section">
-              <form className="vector-search-query-form" onSubmit={(e) => void handleSearch(e)}>
-                <Dropdown
-                  id="vector-search-repo-select"
-                  titleText="Repository"
-                  label={
-                    searchableRepos.length > 0 || !overview
-                      ? "Select repository"
-                      : "No indexed repositories"
-                  }
-                  items={searchableRepos}
-                  selectedItem={selectedRepoItem}
-                  itemToString={(item) => (item ? `${item.name} (${item.branch})` : "")}
-                  disabled={searchableRepos.length === 0}
-                  onChange={({ selectedItem }) => setSelectedRepoKey(selectedItem?.repoKey ?? "")}
-                />
-                <TextInput
-                  id="vector-search-query-input"
-                  labelText="Query"
-                  placeholder="Semantic question or code symbol"
-                  value={queryText}
-                  onChange={(e) => setQueryText(e.target.value)}
-                />
-                <TextInput
-                  id="vector-search-prefix-input"
-                  labelText="Path prefix"
-                  placeholder="src/core"
-                  value={pathPrefix}
-                  onChange={(e) => setPathPrefix(e.target.value)}
-                />
-                <TextInput
-                  id="vector-search-language-input"
-                  labelText="Language"
-                  placeholder="typescript"
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
-                />
-                <Dropdown
-                  id="vector-search-limit-select"
-                  titleText="Limit"
-                  label="10"
-                  items={[...LIMIT_ITEMS]}
-                  selectedItem={LIMIT_ITEMS.find((item) => item.id === limit) ?? LIMIT_ITEMS[1]}
-                  itemToString={(item) => (item ? item.label : "")}
-                  onChange={({ selectedItem }) => {
-                    if (selectedItem) setLimit(selectedItem.id);
-                  }}
-                />
-                <Button
-                  type="submit"
-                  kind="primary"
-                  size="md"
-                  renderIcon={SearchIcon}
-                  disabled={searching || !selectedRepoKey || queryText.trim().length === 0}
-                >
-                  {searching ? "Searching…" : "Search"}
-                </Button>
-              </form>
+              <div className="vector-search-query">
+                <form className="vector-search-query-form" onSubmit={(e) => void handleSearch(e)}>
+                  <Dropdown
+                    id="vector-search-repo-select"
+                    titleText="Repository"
+                    label={
+                      searchableRepos.length > 0 || !overview
+                        ? "Select repository"
+                        : "No indexed repositories"
+                    }
+                    items={searchableRepos}
+                    selectedItem={selectedRepoItem}
+                    itemToString={(item) => (item ? `${item.name} (${item.branch})` : "")}
+                    disabled={searchableRepos.length === 0}
+                    onChange={({ selectedItem }) => setSelectedRepoKey(selectedItem?.repoKey ?? "")}
+                  />
+                  <TextInput
+                    id="vector-search-query-input"
+                    labelText="Query"
+                    placeholder="Semantic question or code symbol"
+                    value={queryText}
+                    onChange={(e) => setQueryText(e.target.value)}
+                  />
+                  <TextInput
+                    id="vector-search-prefix-input"
+                    labelText="Path prefix"
+                    placeholder="src/core"
+                    value={pathPrefix}
+                    onChange={(e) => setPathPrefix(e.target.value)}
+                  />
+                  <TextInput
+                    id="vector-search-language-input"
+                    labelText="Language"
+                    placeholder="typescript"
+                    value={language}
+                    onChange={(e) => setLanguage(e.target.value)}
+                  />
+                  <Dropdown
+                    id="vector-search-limit-select"
+                    titleText="Limit"
+                    label="10"
+                    items={[...LIMIT_ITEMS]}
+                    selectedItem={LIMIT_ITEMS.find((item) => item.id === limit) ?? LIMIT_ITEMS[1]}
+                    itemToString={(item) => (item ? item.label : "")}
+                    onChange={({ selectedItem }) => {
+                      if (selectedItem) setLimit(selectedItem.id);
+                    }}
+                  />
+                  <Button
+                    type="submit"
+                    kind="primary"
+                    size="md"
+                    renderIcon={SearchIcon}
+                    disabled={searching || !selectedRepoKey || queryText.trim().length === 0}
+                  >
+                    {searching ? "Searching…" : "Search"}
+                  </Button>
+                </form>
+              </div>
 
               {searchError && (
                 <ErrorNotice
