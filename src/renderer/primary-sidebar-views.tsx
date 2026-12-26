@@ -10,6 +10,8 @@ export interface PrimarySidebarViewContext {
   projects(): ReactNode;
   /** The search field and its results (`SearchView`). */
   search(): ReactNode;
+  /** The Settings list, whose entries open their pages as tabs. */
+  settings(): ReactNode;
 }
 
 /**
@@ -20,8 +22,9 @@ export interface PrimarySidebarViewContext {
 const views = {
   chats: { render: (context) => context.history("chats") },
   campaigns: { needsDatabase: true, render: (context) => context.history("campaigns") },
-  projects: { needsDatabase: true, render: (context) => context.projects() },
-  search: { needsDatabase: true, render: (context) => context.search() },
+  projects: { needsDatabase: true, leavesTab: true, render: (context) => context.projects() },
+  search: { needsDatabase: true, leavesTab: true, render: (context) => context.search() },
+  settings: { leavesTab: true, render: (context) => context.settings() },
 } satisfies Record<string, PrimarySidebarView<PrimarySidebarViewContext>>;
 
 export type PrimarySidebarViewId = keyof typeof views;

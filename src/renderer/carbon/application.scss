@@ -287,6 +287,7 @@ $activity-bar-width: 3rem;
     .sidebar :is(.page-group-toggle, .page-tab-label, .chat-sidebar-label) { text-transform: none; font-family: 'IBM Plex Sans', sans-serif; font-size: 0.875rem; font-weight: 400; }
     .sidebar .sidebar-card-header .page-tab-label { font-weight: 600; }
     .sidebar :is(.sidebar-card-chevron, .sidebar-card-action, .sidebar-card-stop) { border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+    .settings-list-note { @include type.type-style('body-01'); color: var(--cds-text-secondary); }
     .navigation-list { list-style: none; margin: 0; padding: 0; max-inline-size: 60rem; inline-size: 100%; }
     // On Assistants the header (and its New Assistant button) ends where the list ends.
     .page-panel:has(.custom-agents-page) .content-page-header-slot { max-inline-size: 60rem; }
@@ -1837,6 +1838,30 @@ $activity-bar-width: 3rem;
         block-size: 100%;
         min-block-size: 0;
         min-inline-size: 0;
+      }
+      // The Settings view: its title, then its one list, which scrolls by itself.
+      .settings-sidebar {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        inline-size: 100%;
+        min-block-size: 0;
+        min-inline-size: 0;
+        overflow-y: auto;
+        scrollbar-gutter: stable;
+      }
+      .settings-sidebar-title {
+        @include type.type-style('heading-compact-01');
+        padding: space.$spacing-05 space.$spacing-05 space.$spacing-03;
+      }
+      .settings-sidebar .navigation-list-row > .navigation-destination {
+        min-block-size: 2.5rem;
+        padding-inline: space.$spacing-05;
+      }
+      .settings-sidebar .navigation-destination[aria-current='page'] {
+        background: var(--cds-layer-selected-01);
+        color: var(--cds-text-primary);
+        box-shadow: inset 3px 0 0 var(--cds-border-interactive);
       }
       // Search (`search-page.tsx`) fills the rail as the history does: its field and result types
       // stay put, and its results scroll below them as one column, inset from the rail's edges.

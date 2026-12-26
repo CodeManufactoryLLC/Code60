@@ -337,7 +337,10 @@ export function App({
   // The Sessions page selects runs of any project.
   const run = navigationRuns.find((item) => item.record.id === selected);
   const navigationSelectedId = workerId ?? (snapshot && conversationId(snapshot.chat));
+  // Counts page requests, so the Primary Sidebar can follow a link to the page already on show.
+  const [pageRequests, setPageRequests] = useState(0);
   const selectPage = (id: import("./navigation.js").PageId) => {
+    setPageRequests((count) => count + 1);
     setMenu(undefined);
     setPollMenu(undefined);
     setWorktreeMenu(undefined);
@@ -397,6 +400,8 @@ export function App({
       const target = pageTabTarget(key);
       if (!target) return;
       setBlankTab((blank) => (blank.shown ? { ...blank, shown: false } : blank));
+      // A tab chosen in the strip leaves the Primary Sidebar on the view it shows.
+      sidebar.keepViewFor(target.page, target.section);
       if (target.page === "settings") setSettingsSection(target.section);
       if (target.project) projectPage.choose(target.project);
       selectPage(target.page);
@@ -472,6 +477,8 @@ export function App({
   const sidebar = useAppSidebar({
     splash,
     tabs,
+    settingsSection,
+    pageRequests,
     snapshot,
     database,
     busy,
@@ -798,6 +805,7 @@ export function App({
             history={sidebar.history}
             projects={sidebar.projects}
             search={search.sidebar}
+            settings={sidebar.settings}
             connected={connected}
             services={services}
             appVersion={snapshot?.versions.code60}

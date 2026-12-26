@@ -50,6 +50,7 @@ const render = (active: "chats" | "campaigns") => {
       history: (section) => <span data-section={section} />,
       projects: () => null,
       search: () => null,
+      settings: () => null,
     },
   }) as ReactElement<{ children: ReactNode[] }>;
   return (tree.props.children[0] as Kept[]).filter(isValidElement);

@@ -143,6 +143,19 @@ describe("the app's left sidebar", () => {
     expect(render(inputs({ splash: true })).shown).toBe(false);
   });
 
+  it("shows over Mission Control once a view is chosen there, until another page shows", () => {
+    const mission = inputs({ tabs: { ...initialTabs, active: "mission-control" } });
+    render(mission);
+    expect(render(mission).shown).toBe(false);
+    render(mission).selectView("settings");
+    render(mission);
+    expect(render(mission).shown).toBe(true);
+    render(inputs());
+    render(inputs());
+    render(mission);
+    expect(render(mission).shown).toBe(false);
+  });
+
   it("shows itself again and switches back to Chats history when Custom Assistants are asked for", () => {
     const first = render(inputs());
     first.selectView("campaigns");
@@ -176,6 +189,132 @@ describe("the app's left sidebar", () => {
 
     const disconnected = render(inputs({ database: null }));
     expect(disconnected.view).toBe("chats");
+  });
+
+  it("switches to the Settings view from the Activity Bar without changing the shown tab, and reveals a hidden sidebar", () => {
+    const onSelect = vi.fn();
+    const sidebar = render(inputs({ onSelect }));
+    sidebar.toggle();
+    expect(render(inputs({ onSelect })).hidden).toBe(true);
+    render(inputs({ onSelect })).selectView("settings");
+    const settings = render(inputs({ onSelect }));
+    expect(settings.view).toBe("settings");
+    expect(settings.hidden).toBe(false);
+    // O3: the Activity Bar icon only changes the Primary Sidebar; it opens no tab.
+    expect(onSelect).not.toHaveBeenCalled();
+    // Without a database the Settings view still shows.
+    expect(render(inputs({ onSelect, database: null })).view).toBe("settings");
+    // Chats still shows its page beside its history.
+    settings.selectView("chats");
+    expect(onSelect).toHaveBeenCalledWith("chat");
+  });
+
+  it.each([
+    ["settings", "appearance"],
+    ["github", null],
+    ["sessions", null],
+  ] as const)(
+    "switches to the Settings view when a Settings page (%s %s) opens from anywhere",
+    (active, section) => {
+      expect(render(inputs()).view).toBe("chats");
+      render(inputs({ tabs: { ...initialTabs, active }, settingsSection: section }));
+      expect(
+        render(inputs({ tabs: { ...initialTabs, active }, settingsSection: section })).view,
+      ).toBe("settings");
+    },
+  );
+
+  it("stays on the view it shows when a page Settings does not list opens", () => {
+    render(inputs()).selectView("campaigns");
+    // (The Projects page shows the Projects view, as its own test checks.)
+    for (const active of ["search", "chat"] as const)
+      expect(render(inputs({ tabs: { ...initialTabs, active } })).view).toBe("campaigns");
+  });
+
+  it("shows a hidden sidebar on the Settings list when Settings opens with no page of its own, as a retired id does", () => {
+    render(inputs()).toggle();
+    expect(render(inputs()).hidden).toBe(true);
+    render(inputs({ tabs: { ...initialTabs, active: "settings" }, settingsSection: null }));
+    const after = render(
+      inputs({ tabs: { ...initialTabs, active: "settings" }, settingsSection: null }),
+    );
+    expect(after.view).toBe("settings");
+    expect(after.hidden).toBe(false);
+    render(inputs()).toggle();
+    // A Settings section opened while hidden leaves the sidebar hidden.
+    render(inputs({ tabs: { ...initialTabs, active: "settings" }, settingsSection: "text" }));
+    expect(
+      render(inputs({ tabs: { ...initialTabs, active: "settings" }, settingsSection: "text" }))
+        .hidden,
+    ).toBe(true);
+  });
+
+  it("leaves the sidebar on its view when the tab strip shows a Settings page", () => {
+    const settings = (section: "appearance" | "text") =>
+      inputs({ tabs: { ...initialTabs, active: "settings" }, settingsSection: section });
+    render(inputs()).keepViewFor("settings", "appearance");
+    render(settings("appearance"));
+    expect(render(settings("appearance")).view).toBe("chats");
+    // The hold is spent: a link that opens another Settings page still shows the Settings list.
+    render(settings("text"));
+    expect(render(settings("text")).view).toBe("settings");
+  });
+
+  it("lets a tab-strip choice of the Settings tab already on show hold the view only once", () => {
+    const appearance = (pageRequests: number) =>
+      inputs({
+        tabs: { ...initialTabs, active: "settings" },
+        settingsSection: "appearance",
+        pageRequests,
+      });
+    render(appearance(0));
+    expect(render(appearance(0)).view).toBe("settings");
+    render(appearance(0)).selectView("chats");
+    expect(render(appearance(0)).view).toBe("chats");
+    // The tab strip chooses the Appearance tab, which already shows: the sidebar stays.
+    render(appearance(0)).keepViewFor("settings", "appearance");
+    render(appearance(1));
+    expect(render(appearance(1)).view).toBe("chats");
+    // A link then opens the same Settings entry: the hold is spent, so the list shows.
+    render(appearance(2));
+    expect(render(appearance(2)).view).toBe("settings");
+  });
+
+  it("shows a newly opened chat's history over the Settings view, but not the same chat again", () => {
+    const sidebar = render(inputs());
+    const show = (key: string, section: "chats" | "campaigns") =>
+      sidebar.store.publish({
+        selectedId: key,
+        home: false,
+        activeTarget: { key, section },
+        assistants: undefined,
+        campaigns: undefined,
+        onTabIntent: undefined,
+      });
+    show("chat:relay", "chats");
+    render(inputs()).selectView("settings");
+    // The chat on show again (its tab chosen beside a Settings tab) leaves the Settings list.
+    show("chat:relay", "chats");
+    expect(render(inputs()).view).toBe("settings");
+    // A chat opened from a link brings its history back.
+    show("campaign:owner-1", "campaigns");
+    expect(render(inputs()).view).toBe("campaigns");
+  });
+
+  it("opens a Settings entry through navigation, as a section or as a page", () => {
+    const open = vi.fn().mockResolvedValue(true);
+    const navigation = {
+      pending: false,
+      projectPending: false,
+      open,
+    } as unknown as Inputs["navigation"];
+    const sidebar = render(inputs({ navigation }));
+    sidebar.openSetting({ kind: "settings", id: "appearance" });
+    sidebar.openSetting({ kind: "page", id: "github" });
+    expect(open.mock.calls).toEqual([
+      [{ kind: "settings", id: "appearance" }],
+      [{ kind: "page", id: "github" }],
+    ]);
   });
 
   it("shows the Projects view without opening a tab, and on its own whenever the Projects page shows", () => {

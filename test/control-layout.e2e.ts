@@ -146,7 +146,9 @@ test("Carbon form widths and label spacing across pages and dialogs", async ({ b
     const visited = new Set<string>();
     // Settings lists every destination, including the pages the retired System page listed.
     await openSettings(page);
-    const destinations = panel.locator(".navigation-destination");
+    const destinations = page.locator(
+      '#navigation-sidebar nav[aria-label="Settings"] .navigation-destination',
+    );
     await expect(destinations.first()).toBeVisible();
     for (const name of await destinations.allTextContents()) {
       await openSettingsPage(page, name);
