@@ -45,7 +45,9 @@ const sameItems = (a: readonly RunEvent[], b: readonly RunEvent[]) =>
 const relayRuns = (chat: OrchestrationChat, runs: RelayViewProps["runs"]): RelayViewProps["runs"] =>
   runs.filter(
     (run) =>
-      chat.workers?.includes(run.record.id) || run.relay?.conversationId === chat.conversationId,
+      chat.workers?.includes(run.record.id) ||
+      (run.relay?.conversationId === chat.conversationId &&
+        run.relay?.generation === chat.generation),
   );
 
 /** The reviews of Relay's own run, the only ones a chat lists among the snapshot's. */

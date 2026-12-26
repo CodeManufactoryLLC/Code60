@@ -161,6 +161,32 @@ describe("the Relay view's state", () => {
     expect(render(inputs({ sidebar, state: state("idle") })).props).toBe(first.props);
   });
 
+  it("leaves out Relay's runs from earlier generations, so one changing keeps its props", () => {
+    const relay = { kind: "relay", conversationId: "relay", generation: 3, run: { id: "now" } };
+    const own = { record: { id: "now-direct" }, relay: { conversationId: "relay", generation: 3 } };
+    const state = (earlierStatus: string) =>
+      ({
+        snapshot: {
+          chats: [relay],
+          runs: [
+            own,
+            {
+              record: { id: "earlier" },
+              view: { status: earlierStatus },
+              relay: { conversationId: "relay", generation: 2 },
+            },
+          ],
+          reviews: [],
+        },
+        chatEventsByRun: {},
+      }) as never;
+    const sidebar = { view: "relay" as const, shown: true, selectView: vi.fn() };
+    const first = render(inputs({ sidebar, state: state("completed") }));
+    expect(first.props.runs.map((run) => run.record.id)).toEqual(["now-direct"]);
+    // The earlier generation's finished run changes: nothing the view reads changes with it.
+    expect(render(inputs({ sidebar, state: state("archived") })).props).toBe(first.props);
+  });
+
   it("reads nothing of the snapshot until Relay's view has shown", () => {
     const relay = { kind: "relay", conversationId: "relay", run: { id: "relay-run" } };
     const state = {
