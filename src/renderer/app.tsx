@@ -62,6 +62,7 @@ import { PageTabBar } from "./page-tabs.js";
 import { useProjectConnection } from "./project-connection.js";
 import { type ProjectRequest, ProjectSelectorContext } from "./project-selector.js";
 import { useProjectWorkspace } from "./project-workspace.js";
+import { useProjectPage } from "./projects-view.js";
 import { useProviderManagement } from "./provider-management.js";
 import { resumeFallback, useResumeDestination } from "./resume-destination.js";
 import { bindRunProjects } from "./run-project.js";
@@ -359,7 +360,9 @@ export function App({
   });
   // The Main Tab Area's tabs: the chats and pages open in this window, and its one New tab.
   const [blankTab, setBlankTab] = useState({ open: false, shown: false });
-  const pageTab = displayedPageTab(tabs, settingsSection);
+  // The Projects page shows one project at a time, and each project's page has a tab of its own.
+  const projectPage = useProjectPage(snapshot, database);
+  const pageTab = displayedPageTab(tabs, settingsSection, projectPage.shown);
   const allChats = snapshot?.chats;
   const knownChatIds = useMemo(
     () => [...knownChats(allChats ?? [], navigationRuns)].join("\n"),
@@ -371,6 +374,8 @@ export function App({
     page: pageTab,
     opens: conversationOpens,
     known: knownChatIds,
+    // Known once the snapshot is: a forgotten project's tab goes, as a gone chat's does.
+    projects: snapshot === undefined ? undefined : projectPage.tabs,
     ready: snapshot !== undefined && !navigation.projectPending && !navigation.conversationPending,
   });
   // A page on show leaves the New tab, which only ever fills Chats.
@@ -382,6 +387,8 @@ export function App({
     ...mainTabs,
     blank: { ...blankTab, set: setBlankTab },
     displayed: tabs.empty ? undefined : (pageTab ?? navigationSelectedId),
+    project: projectPage.shown,
+    pageLabels: projectPage.labels,
     showPage: (key) => {
       const target = pageTabTarget(key);
       if (!target) return;
@@ -389,6 +396,7 @@ export function App({
       // A tab chosen in the strip leaves the Primary Sidebar on the view it shows.
       sidebar.keepViewFor(target.page, target.section);
       if (target.page === "settings") setSettingsSection(target.section);
+      if (target.project) projectPage.choose(target.project);
       selectPage(target.page);
     },
     showChats: () => selectPage("chat"),
@@ -472,8 +480,14 @@ export function App({
     runs: navigationRuns,
     events: transcripts.events,
     chatEvents: state?.chatEventsByRun,
+    projects: projectPage.projects,
+    shownProject: projectPage.shown,
     onSelect: selectPage,
     onSettingsSectionSelect: setSettingsSection,
+    onProjectSelect: (id) => {
+      projectPage.choose(id);
+      selectPage("projects");
+    },
   });
   const sessionCommands = (target: DesktopRun) =>
     createSessionCommands(target, {
@@ -766,6 +780,7 @@ export function App({
             hidden={!sidebar.shown}
             view={sidebar.view}
             history={sidebar.history}
+            projects={sidebar.projects}
             settings={sidebar.settings}
             connected={connected}
             services={services}

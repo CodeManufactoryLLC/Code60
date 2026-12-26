@@ -154,6 +154,33 @@ it("never prunes a page tab, as pages are never archived", () => {
   ]);
 });
 
+it("drops a project's page tab once its project is gone, and the bare Projects tab once projects exist", () => {
+  const state = run([
+    { type: "show", id: "a", how: "new" },
+    { type: "show", id: "page:projects", kind: "page", from: "a", how: "new" },
+    { type: "show", id: "page:projects:p-1", kind: "page", from: "page:projects", how: "new" },
+    { type: "show", id: "page:projects:gone", kind: "page", from: "page:projects:p-1", how: "new" },
+    { type: "show", id: "page:settings", kind: "page", from: "page:projects:gone", how: "new" },
+  ]);
+  const known = new Set(["a"]);
+  const projects = new Set(["page:projects:p-1"]);
+  expect(shape(updateMainTabs(state, { type: "prune", known, projects }))).toEqual([
+    "A",
+    "PAGE:PROJECTS:P-1",
+    "PAGE:SETTINGS",
+  ]);
+  // The page on show keeps its tab until another takes its place.
+  expect(
+    shape(updateMainTabs(state, { type: "prune", known, projects, page: "page:projects:gone" })),
+  ).toContain("PAGE:PROJECTS:GONE");
+  // With no project known, only the bare Projects tab is a project page tab that stays.
+  expect(
+    shape(updateMainTabs(state, { type: "prune", known, projects: new Set(["page:projects"]) })),
+  ).toEqual(["A", "PAGE:PROJECTS", "PAGE:SETTINGS"]);
+  // Until the projects are known, every page tab stays.
+  expect(updateMainTabs(state, { type: "prune", known: new Set(["a"]) })).toBe(state);
+});
+
 it("keys a page tab by the page an id opens, retired ids included, and a Settings section", () => {
   expect(pageTabKey("settings")).toBe("page:settings");
   expect(pageTabKey("system")).toBe("page:settings");
@@ -197,4 +224,24 @@ it("reads what a click on a page entry asks of the tabs", () => {
   expect(pageTabChoice(event("auxclick", { button: 1 }))).toEqual({ how: "new", open: true });
   expect(pageTabChoice(event("auxclick", { button: 2 }))).toBeUndefined();
   expect(pageTabChoice({ ...event("click"), composedPath: () => [] })).toBeUndefined();
+});
+
+it("keys a project's page tab by the project, so each project has a tab of its own", () => {
+  expect(pageTabKey("projects", null, "p-1")).toBe("page:projects:p-1");
+  expect(pageTabKey("projects")).toBe("page:projects");
+  // A project belongs to the Projects page alone.
+  expect(pageTabKey("inbox", null, "p-1")).toBe("page:inbox");
+  expect(pageTabTarget("page:projects:p-1")).toEqual({
+    page: "projects",
+    section: null,
+    project: "p-1",
+  });
+  // A stored ID may hold the separator itself.
+  expect(pageTabTarget("page:projects:a:b")?.project).toBe("a:b");
+  expect(pageTabTarget("page:projects")).toEqual({ page: "projects", section: null });
+  expect(pageTabTarget("page:projects:")).toBeUndefined();
+  expect(pageTabTarget("page:settings:p-1")).toBeUndefined();
+  const projects = updateTabs(initialTabs, { type: "open", id: "projects" });
+  expect(displayedPageTab(projects, null, "p-2")).toBe("page:projects:p-2");
+  expect(displayedPageTab(projects, null)).toBe("page:projects");
 });

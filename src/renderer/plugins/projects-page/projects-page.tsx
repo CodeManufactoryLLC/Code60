@@ -3,7 +3,7 @@ import { type ReactNode, useState } from "react";
 import type { Snapshot } from "../../../bridge/index.js";
 import { loadedProjects, recentProjects } from "../../../bridge/index.js";
 import { PageTitle, SelectProjectButton, useAskPage } from "../../kit.js";
-import { ProjectPicker, pluginProjectIdentity, pluginProjects, projectLabel } from "../projects.js";
+import { pluginProjectIdentity, pluginProjects, projectLabel } from "../projects.js";
 import { ProjectChats, type ProjectChatsApi } from "./project-chats.js";
 import {
   type ProjectGithubApi,
@@ -14,12 +14,14 @@ import {
 import { PROJECT_TAB_LABELS, type ProjectTab, projectTabs, readsGithub } from "./project-tabs.js";
 
 /**
- * One project at a time, the first known project until another is chosen, in tabs. Pull requests
- * and Issues read its repository on GitHub while they are shown; Chats opens its chats. The tab
- * stays as the project changes.
+ * One project at a time, in tabs: the one its Main Tab Area tab shows, chosen in the Primary
+ * Sidebar's Projects view, which holds the project list; the first known project until another is
+ * chosen. Pull requests and Issues read its repository on GitHub while they are shown; Chats opens
+ * its chats. Each project's page keeps its own tab.
  */
 export function ProjectsPage({
   snapshot,
+  project: chosen,
   active,
   github,
   chats,
@@ -27,6 +29,8 @@ export function ProjectsPage({
   onLoadProject,
 }: {
   snapshot: Snapshot;
+  /** The stored ID of the project to show (`useProjectPage`). */
+  project?: string | undefined;
   active: boolean;
   /** GitHub; absent, the page has no Pull requests or Issues tab. */
   github?: ProjectGithubApi | undefined;
@@ -35,11 +39,11 @@ export function ProjectsPage({
   /** Opens a stored project, so its chats are listed. */
   onLoadProject(path: string): void;
 }) {
-  // The chosen project's stored ID.
-  const [chosen, setChosen] = useState<string>();
-  const [tab, setTab] = useState<ProjectTab>("chats");
+  // Each project's page has a tab of its own, so each keeps the inner tab it was left on.
+  const [tabs, setTabs] = useState<Readonly<Record<string, ProjectTab>>>({});
   const projects = pluginProjects(recentProjects(snapshot), loadedProjects(snapshot));
   const project = projects.find((entry) => entry.id === chosen) ?? projects[0];
+  const tab = (project && tabs[project.id]) ?? "chats";
   const identity = pluginProjectIdentity(project, snapshot.databaseEpoch);
   const repository = useProjectGithub(github, identity, active && readsGithub(tab));
   const name = project ? projectLabel(project.path) : "";
@@ -62,7 +66,7 @@ export function ProjectsPage({
         </section>
       </main>
     );
-  const tabs = projectTabs(!!github);
+  const shownTabs = projectTabs(!!github);
   // Only the shown tab renders, so GitHub and chats are read only while shown.
   const panels: Record<ProjectTab, () => ReactNode> = {
     pulls: () => (
@@ -80,29 +84,23 @@ export function ProjectsPage({
   return (
     <main className="projects-page" aria-label="Projects">
       <div className="table-controls">
-        <PageTitle
-          page="projects"
-          className="table-title"
-          actionBarItems={
-            <div className="projects-controls">
-              <ProjectPicker project={project} onChoose={setChosen} />
-            </div>
-          }
-        >
-          Projects
+        <PageTitle page="projects" className="table-title">
+          <span data-tooltip={project.path}>{name}</span>
         </PageTitle>
       </div>
       <Tabs
-        selectedIndex={tabs.indexOf(tab)}
-        onChange={({ selectedIndex }) => setTab(tabs[selectedIndex] ?? "chats")}
+        selectedIndex={shownTabs.indexOf(tab)}
+        onChange={({ selectedIndex }) =>
+          setTabs((current) => ({ ...current, [project.id]: shownTabs[selectedIndex] ?? "chats" }))
+        }
       >
         <TabList aria-label="Project views">
-          {tabs.map((id) => (
+          {shownTabs.map((id) => (
             <Tab key={id}>{PROJECT_TAB_LABELS[id]}</Tab>
           ))}
         </TabList>
         <TabPanels>
-          {tabs.map((id) => (
+          {shownTabs.map((id) => (
             <TabPanel key={id} className="project-tab">
               {id === tab && panels[id]()}
             </TabPanel>

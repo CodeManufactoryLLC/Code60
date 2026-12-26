@@ -24,6 +24,7 @@ import type { NavigationActions } from "./navigation-actions.js";
 import { SIDEBAR_ID, toggleDockedNavigation, useNavigationHidden } from "./navigation-dock.js";
 import type { NavigationTarget } from "./navigation-tree.js";
 import { BackendStatus, ServiceStatus, statusDestinations, statusOpener } from "./page-tabs.js";
+import type { PluginProject } from "./plugins/index.js";
 import { PrimarySidebar } from "./primary-sidebar.js";
 import {
   type PrimarySidebarViewContext,
@@ -31,6 +32,7 @@ import {
   primarySidebarViews,
   shownSidebarView,
 } from "./primary-sidebar-views.js";
+import { ProjectsView, type SidebarProjects } from "./projects-view.js";
 import type { ServiceDot } from "./service-status.js";
 import { SettingsSidebar, settingsEntryOf, settingsOpening } from "./settings-sidebar.js";
 import type { ShownChat } from "./shown-view.js";
@@ -262,11 +264,13 @@ const published = (store: SidebarHistoryStore) => () => store.read() !== undefin
  */
 const SidebarViews = memo(function SidebarViews({
   history,
+  projects,
   view,
   database,
   settings,
 }: {
   history: { store: SidebarHistoryStore; shared: SharedHistoryProps };
+  projects: SidebarProjects;
   view: PrimarySidebarViewId;
   database: string | null;
   settings: SidebarSettings | undefined;
@@ -278,6 +282,7 @@ const SidebarViews = memo(function SidebarViews({
       history: (section) => (
         <SidebarHistory store={history.store} shared={history.shared} section={section} />
       ),
+      projects: () => <ProjectsView projects={projects} />,
       settings: () => (
         <SettingsSidebar
           database={database}
@@ -286,7 +291,7 @@ const SidebarViews = memo(function SidebarViews({
         />
       ),
     }),
-    [history, database, settings?.shown, settings?.onOpen],
+    [history, projects, database, settings?.shown, settings?.onOpen],
   );
   if (!ready) return null;
   return (
@@ -312,10 +317,13 @@ interface SidebarSettings {
  * with the header's panel button, which is the only thing that hides it; a very narrow window
  * shows it over the page instead of beside it. Hiding it keeps every view as it was.
  */
+const noProjects: SidebarProjects = { list: [], shown: undefined, open: () => {} };
+
 export const AppSidebar = memo(function AppSidebar({
   hidden,
   view = "chats",
   history,
+  projects = noProjects,
   settings,
   connected,
   services,
@@ -329,6 +337,8 @@ export const AppSidebar = memo(function AppSidebar({
   view?: PrimarySidebarViewId | undefined;
   /** The chat history's store and the app's part of its data. */
   history?: { store: SidebarHistoryStore; shared: SharedHistoryProps } | undefined;
+  /** The Projects view's list, and what choosing a project does. */
+  projects?: SidebarProjects | undefined;
   /** The Settings view's shown entry and opener. */
   settings?: SidebarSettings | undefined;
   connected: boolean | undefined;
@@ -342,7 +352,13 @@ export const AppSidebar = memo(function AppSidebar({
     <div id={SIDEBAR_ID} className="app-sidebar" hidden={hidden}>
       <div className="app-sidebar-history">
         {history && (
-          <SidebarViews history={history} view={view} database={database} settings={settings} />
+          <SidebarViews
+            history={history}
+            projects={projects}
+            view={view}
+            database={database}
+            settings={settings}
+          />
         )}
       </div>
       {connected !== undefined && (
@@ -422,8 +438,14 @@ interface SidebarInputs {
   navigation: NavigationActions;
   connection: { openProjectSelector(): void; connectDatabase(mode: DatabaseMode): void };
   page: Pick<Document, "activeElement" | "getElementById">;
+  /** Every known project, for the Projects view. */
+  projects: readonly PluginProject[];
+  /** The stored ID of the project the Projects page shows (`shownProjectId`). */
+  shownProject: string | undefined;
   onSelect(id: PageId): void;
   onSettingsSectionSelect(id: SettingsSectionId | null): void;
+  /** Shows a project's page, which opens or reuses its tab. */
+  onProjectSelect(id: string): void;
 }
 
 /**
@@ -492,6 +514,7 @@ export function useAppSidebar(inputs: SidebarInputs) {
         // the person asks for one of its views.
         if (latest.current.tabs.active === "mission-control") setOverMission(true);
         if (latestHidden.current) setHidden(false);
+        // A list of places to go (Projects, Settings) changes the sidebar and opens no tab.
         if (!primarySidebarViews[next].leavesTab) latest.current.onSelect("chat");
       },
       openSetting: (target: NavigationTarget) => void latest.current.navigation.open(target),
@@ -499,6 +522,7 @@ export function useAppSidebar(inputs: SidebarInputs) {
       keepViewFor: (page: PageId, section: SettingsSectionId | null) => {
         kept.current = settingsOpening(page, section);
       },
+      openProject: (id: string) => latest.current.onProjectSelect(id),
     }),
     [setHidden],
   );
@@ -543,6 +567,19 @@ export function useAppSidebar(inputs: SidebarInputs) {
     sameHistoryProps(a as ChatHistoryPanelProps, b as ChatHistoryPanelProps),
   );
   const history = useMemo(() => ({ store, shared }), [store, shared]);
+  const projectList = useStable(inputs.projects, sameJson);
+  const onProjects = !splash && !tabs.empty && tabs.active === "projects";
+  const shownProject = onProjects ? inputs.shownProject : undefined;
+  const { openProject } = openers;
+  const projects = useMemo<SidebarProjects>(
+    () => ({ list: projectList, shown: shownProject, open: openProject }),
+    [projectList, shownProject, openProject],
+  );
+  // However the Projects page opened (Commands, an alert, a saved destination), the sidebar
+  // shows the project list beside it.
+  useEffect(() => {
+    if (onProjects) setView("projects");
+  }, [onProjects]);
   const asked =
     !splash && (["custom-agents", "assistants"] as const).some((id) => shownPage(tabs) === id);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new ask shows it again.
@@ -557,6 +594,7 @@ export function useAppSidebar(inputs: SidebarInputs) {
     toggle: () => toggleDockedNavigation(hidden, setHidden, inputs.page),
     store,
     history,
+    projects,
     settings,
     ...openers,
   };

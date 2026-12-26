@@ -41,8 +41,18 @@ export type MainTabAction =
     }
   | { type: "keep" | "close"; id: string }
   | { type: "move"; id: string; to: number }
-  /** Drops tabs whose chats no longer exist, except the shown one. Page tabs always stay. */
-  | { type: "prune"; known: ReadonlySet<string>; shown?: string | undefined };
+  /**
+   * Drops tabs whose chats no longer exist, except the shown one. Page tabs stay, except a
+   * Projects tab that `projects` (every project page tab there can be) leaves out, as for a
+   * forgotten project, or the bare Projects tab once projects exist. The page on show stays.
+   */
+  | {
+      type: "prune";
+      known: ReadonlySet<string>;
+      shown?: string | undefined;
+      projects?: ReadonlySet<string> | undefined;
+      page?: string | undefined;
+    };
 
 /** `keep`: keep the chosen tab. `new`: open it beside the current tab, kept. */
 export type TabIntent = "keep" | "new";
@@ -78,8 +88,16 @@ export function updateMainTabs(state: MainTabs, action: MainTabAction): MainTabs
       return { entries: next };
     }
     case "prune": {
-      const next = entries.filter(
-        (tab) => tab.kind === "page" || tab.id === action.shown || action.known.has(tab.id),
+      const { projects } = action;
+      const keepsPage = (id: string) =>
+        !projects ||
+        id === action.page ||
+        pageTabTarget(id)?.page !== "projects" ||
+        projects.has(id);
+      const next = entries.filter((tab) =>
+        tab.kind === "page"
+          ? keepsPage(tab.id)
+          : tab.id === action.shown || action.known.has(tab.id),
       );
       return next.length === entries.length ? state : { entries: next };
     }
@@ -98,32 +116,52 @@ const renderedIds: ReadonlySet<string> = new Set(renderedPages.map((page) => pag
 
 /**
  * The tab a page id opens: the page that took it over for a retired id (`resolvePage`), and, on
- * Settings, the section shown, so each Settings section can have a tab of its own.
+ * Settings, the section shown, so each Settings section can have a tab of its own. On Projects,
+ * the project shown (its stored ID), so each project's page has a tab of its own.
  */
-export function pageTabKey(id: PageId, section?: SettingsSectionId | null): string {
+export function pageTabKey(
+  id: PageId,
+  section?: SettingsSectionId | null,
+  project?: string | null,
+): string {
   const page = resolvePage(id);
-  return page === "settings" && section ? `${pagePrefix}${page}:${section}` : pagePrefix + page;
+  if (page === "settings" && section) return `${pagePrefix}${page}:${section}`;
+  if (page === "projects" && project) return `${pagePrefix}${page}:${project}`;
+  return pagePrefix + page;
 }
 
-/** The page and Settings section a page tab shows, or undefined for a chat's tab. */
-export function pageTabTarget(
-  key: string,
-): { page: RenderedPageId; section: SettingsSectionId | null } | undefined {
+/** What a page tab shows: its page, the Settings section, and on Projects the project. */
+export interface PageTabTarget {
+  page: RenderedPageId;
+  section: SettingsSectionId | null;
+  /** The stored ID of the project a Projects tab shows. */
+  project?: string;
+}
+
+/** The page, Settings section and project a page tab shows, or undefined for a chat's tab. */
+export function pageTabTarget(key: string): PageTabTarget | undefined {
   if (!key.startsWith(pagePrefix)) return undefined;
-  const [page = "", section] = key.slice(pagePrefix.length).split(":");
+  const rest = key.slice(pagePrefix.length);
+  const split = rest.indexOf(":");
+  const page = split === -1 ? rest : rest.slice(0, split);
   if (!renderedIds.has(page)) return undefined;
-  if (section !== undefined && (page !== "settings" || !isSettingsSection(section)))
-    return undefined;
-  return { page: page as RenderedPageId, section: section ?? null };
+  const target = { page: page as RenderedPageId, section: null };
+  if (split === -1) return target;
+  // The rest is a project's stored ID, which may hold the separator itself.
+  const detail = rest.slice(split + 1);
+  if (page === "projects" && detail) return { ...target, project: detail };
+  if (page === "settings" && isSettingsSection(detail)) return { ...target, section: detail };
+  return undefined;
 }
 
 /** The page tab on show, or undefined while Chats fills the area or no tab is open. */
 export function displayedPageTab(
   tabs: PageTabs,
   section: SettingsSectionId | null,
+  project?: string | null,
 ): string | undefined {
   if (tabs.empty || tabs.active === "chat") return undefined;
-  return pageTabKey(tabs.active, section);
+  return pageTabKey(tabs.active, section, project);
 }
 
 /**

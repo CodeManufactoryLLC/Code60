@@ -111,6 +111,23 @@ export async function openChat(page: Page) {
   await expect(page.locator("#panel-chat")).toBeVisible();
 }
 
+/** Shows the Primary Sidebar's Projects view from its folder icon in the activity bar. */
+export async function openProjectsView(page: Page) {
+  await openNavigation(page);
+  await page.locator("#activity-bar #tab-projects").click();
+  const list = page.locator('#navigation-sidebar [aria-label="Projects list"]');
+  await expect(list).toBeVisible();
+  return list;
+}
+
+/** Opens a project's page, as a tab, from the Projects view. */
+export async function openProjectPage(page: Page, name: string) {
+  const list = await openProjectsView(page);
+  await list.getByRole("button", { name, exact: true }).click();
+  await expect(page.locator("#panel-projects")).toBeVisible();
+  return page.getByRole("main", { name: "Projects", exact: true });
+}
+
 /** Opens the Campaigns sidebar from its flag icon in the activity bar. */
 export async function openCampaigns(page: Page) {
   await page.locator("#activity-campaigns").click();

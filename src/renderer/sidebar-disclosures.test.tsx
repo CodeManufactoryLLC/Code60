@@ -134,19 +134,35 @@ function shellProps(
   };
 }
 
-it("marks Projects in the header for itself, and Settings for a page System used to list", () => {
-  const view = mount(PageTabBar, shellProps({ tabs: { ...initialTabs, active: "projects" } }));
+it("marks Projects in the Activity Bar while its view shows, and Settings for a page System used to list", () => {
+  const view = mount(
+    PageTabBar,
+    shellProps({ tabs: { ...initialTabs, active: "projects" }, sidebarView: "projects" }),
+  );
   const mark = (id: string) => byId(view.tree(), id).props["aria-current"];
   expect(mark("tab-projects")).toBe("page");
   expect(mark("tab-settings")).toBeUndefined();
   for (const active of ["vector-search", "tables", "usage", "prompts"] as const) {
-    view.render(shellProps({ tabs: { ...initialTabs, active } }));
+    view.render(shellProps({ tabs: { ...initialTabs, active }, sidebarView: "chats" }));
     expect(mark("tab-projects")).toBeUndefined();
     expect(mark("tab-settings")).toBe("true");
   }
   // There is no row for Chats, System or Custom Assistants.
   for (const id of ["tab-chat", "tab-system", "tab-custom-agents"])
     expect(() => byId(view.tree(), id)).toThrow("Missing navigation element");
+});
+
+it("shows the Projects view from its Activity Bar icon without opening a page", () => {
+  const onSelect = vi.fn();
+  const onSidebarViewSelect = vi.fn();
+  const view = mount(PageTabBar, shellProps({ onSelect, onSidebarViewSelect }));
+  click(view.tree(), "tab-projects");
+  expect(onSidebarViewSelect).toHaveBeenCalledWith("projects");
+  expect(onSelect).not.toHaveBeenCalled();
+  // Without a sidebar to show it in, the icon opens the Projects page.
+  view.render(shellProps({ onSelect, onSidebarViewSelect: undefined }));
+  click(view.tree(), "tab-projects");
+  expect(onSelect).toHaveBeenCalledWith("projects");
 });
 
 it("opens the Settings page on its list from its icon in the header", () => {

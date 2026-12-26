@@ -68,6 +68,7 @@ describe("the Primary Sidebar's views", () => {
     expect(Object.keys(primarySidebarViews).slice(0, 2)).toEqual(["chats", "campaigns"]);
     const context: PrimarySidebarViewContext = {
       history: (section) => <span>{section}</span>,
+      projects: () => <span>projects</span>,
       settings: () => <span>settings</span>,
     };
     const shown = (id: keyof typeof primarySidebarViews) =>
@@ -78,8 +79,25 @@ describe("the Primary Sidebar's views", () => {
     expect(shownSidebarView("campaigns", null)).toBe("chats");
   });
 
-  it("has a Settings view, shown with or without a database, that leaves the shown tab alone", () => {
-    expect(primarySidebarViews).toHaveProperty("settings");
+  it("has Projects after Campaigns, the project list, which needs a database", () => {
+    const keys = Object.keys(primarySidebarViews);
+    expect(keys.indexOf("projects")).toBe(keys.indexOf("campaigns") + 1);
+    const context: PrimarySidebarViewContext = {
+      history: (section) => <span>{section}</span>,
+      projects: () => <span>project list</span>,
+      settings: () => null,
+    };
+    expect(renderToStaticMarkup(<div>{primarySidebarViews.projects.render(context)}</div>)).toBe(
+      "<div><span>project list</span></div>",
+    );
+    expect(shownSidebarView("projects", "/db")).toBe("projects");
+    expect(shownSidebarView("projects", null)).toBe("chats");
+    // Choosing it from the Activity Bar changes only the sidebar.
+    expect(primarySidebarViews.projects.leavesTab).toBe(true);
+  });
+
+  it("has a Settings view last, shown with or without a database, that leaves the shown tab alone", () => {
+    expect(Object.keys(primarySidebarViews).at(-1)).toBe("settings");
     const settings = primarySidebarViews.settings;
     expect(settings.needsDatabase).toBeFalsy();
     // Choosing it from the Activity Bar changes only the sidebar (O3).
@@ -87,6 +105,7 @@ describe("the Primary Sidebar's views", () => {
     expect(primarySidebarViews.chats.leavesTab).toBeFalsy();
     const context: PrimarySidebarViewContext = {
       history: (section) => <span>{section}</span>,
+      projects: () => null,
       settings: () => <span>settings list</span>,
     };
     expect(renderToStaticMarkup(<div>{settings.render(context)}</div>)).toBe(

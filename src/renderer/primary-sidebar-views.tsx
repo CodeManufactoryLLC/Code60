@@ -6,6 +6,8 @@ import { type PrimarySidebarView, shownView } from "./primary-sidebar.js";
 export interface PrimarySidebarViewContext {
   /** The chat history, showing one of its sections. */
   history(section: HistorySection): ReactNode;
+  /** The project list (`ProjectsView`). */
+  projects(): ReactNode;
   /** The Settings list, whose entries open their pages as tabs. */
   settings(): ReactNode;
 }
@@ -18,6 +20,7 @@ export interface PrimarySidebarViewContext {
 const views = {
   chats: { render: (context) => context.history("chats") },
   campaigns: { needsDatabase: true, render: (context) => context.history("campaigns") },
+  projects: { needsDatabase: true, leavesTab: true, render: (context) => context.projects() },
   settings: { leavesTab: true, render: (context) => context.settings() },
 } satisfies Record<string, PrimarySidebarView<PrimarySidebarViewContext>>;
 
@@ -27,6 +30,6 @@ export const primarySidebarViews: Readonly<
   Record<PrimarySidebarViewId, PrimarySidebarView<PrimarySidebarViewContext>>
 > = views;
 
-/** The view the Primary Sidebar shows for the chosen one: Campaigns needs a database. */
+/** The view the Primary Sidebar shows for the chosen one: Campaigns and Projects need a database. */
 export const shownSidebarView = (chosen: PrimarySidebarViewId, database: string | null) =>
   shownView(primarySidebarViews, chosen, database);
