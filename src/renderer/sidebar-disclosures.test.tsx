@@ -165,7 +165,7 @@ it("shows the Projects view from its Activity Bar icon without opening a page", 
   expect(onSelect).toHaveBeenCalledWith("projects");
 });
 
-it("opens the Settings page on its list from its icon in the header", () => {
+it("opens the Settings page on its list from its icon in the activity bar", () => {
   const onSelect = vi.fn();
   const onSettingsSectionSelect = vi.fn();
   const view = mount(
@@ -178,7 +178,7 @@ it("opens the Settings page on its list from its icon in the header", () => {
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("settings");
 });
 
-it("opens Projects from its icon in the header", () => {
+it("opens Projects from its icon in the activity bar", () => {
   const onSelect = vi.fn();
   click(mount(PageTabBar, shellProps({ onSelect })).tree(), "tab-projects");
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("projects");

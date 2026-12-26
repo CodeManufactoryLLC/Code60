@@ -116,7 +116,7 @@ describe("browser capability catalog", () => {
         "Activity bar → Relay (Ask, Mod+K), Chats, Campaigns, Projects, Search, Workspace and Settings icons",
       ),
       limitations: expect.stringMatching(
-        /There is no navigation column\..*chat history.*is the left sidebar beside every page.*only Hide sidebar beside Back and Forward.*closes it\..*Skip to main content.*Chats as the fallback/,
+        /There is no navigation column\..*Primary Sidebar shows the one view.*Chats.*Campaigns.*Projects, Search or Settings\. It is beside every page.*only Hide sidebar beside Back and Forward.*closes it\..*Skip to main content.*Chats as the fallback/,
       ),
     });
     expect(navigation?.limitations).toContain(

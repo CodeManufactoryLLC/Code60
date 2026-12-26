@@ -205,7 +205,7 @@ export const MCP_MEMORY_TOOL_DEFINITIONS = [
     name: "code60_memory_status" as const,
     title: "Read memory settings",
     description:
-      "Report whether Memory is on, how long records are kept, how many are stored and whether this conversation is bound to a project. Turning Memory on or off and changing retention are the person's to do in System > Memory.",
+      "Report whether Memory is on, how long records are kept, how many are stored and whether this conversation is bound to a project. Turning Memory on or off and changing retention are the person's to do in Settings > Memory.",
     properties: {},
     required: [] as string[],
     readOnly: true,
