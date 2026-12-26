@@ -419,10 +419,10 @@ test("browser: sidebar navigation stays within its performance baseline", async 
       else if ("project" in destination) await openProjectsView(page);
       else await openNavigation(page);
       // A history step clicks a row of the Chat History. A Settings page shows the Settings list
-      // beside it (and a project's page the Projects list), so, outside the timed span, the page's tab is kept, Chats brings the history
-      // back, and the page's tab is chosen again in the strip, which leaves the sidebar on Chat
-      // History. The timed click then starts from the same page with the same history beside it
-      // as before.
+      // beside it (and a project's page the Projects list), so, outside the timed span, the
+      // page's tab is kept, Chats brings the history back, and the page's tab is chosen again in
+      // the strip, which leaves the sidebar on Chat History. The timed click then starts from the
+      // same page with the same history beside it as before.
       const history = page.locator('#navigation-sidebar [aria-label="Chat history"]');
       if ("history" in destination && !(await history.isVisible())) {
         const previous = journey[journey.indexOf(destination) - 1];

@@ -226,7 +226,8 @@ describe("the app's left sidebar", () => {
 
   it("stays on the view it shows when a page Settings does not list opens", () => {
     render(inputs()).selectView("campaigns");
-    for (const active of ["projects", "search", "chat"] as const)
+    // (The Projects page shows the Projects view, as its own test checks.)
+    for (const active of ["search", "chat"] as const)
       expect(render(inputs({ tabs: { ...initialTabs, active } })).view).toBe("campaigns");
   });
 
