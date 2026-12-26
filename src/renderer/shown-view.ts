@@ -102,16 +102,16 @@ export interface ShownTarget {
 /**
  * The project a campaign assistant works in: its campaign's, which that campaign's Work Owner
  * chat names (a campaign starts with its Work Owner). Undefined for any other chat; null when
- * the Work Owner is not listed here.
+ * the Work Owner is not listed here, or while the assistants are not known yet, so an assistant
+ * shows no project rather than another one or its private folder.
  */
 export function campaignAssistantProject(
   snapshot: Pick<Snapshot, "chats" | "customAgents">,
   chat: Pick<OrchestrationChat, "kind" | "customAgentId"> | undefined,
 ): string | null | undefined {
   if (chat?.kind !== "relay" || !chat.customAgentId) return undefined;
-  const campaign = snapshot.customAgents?.find(
-    (agent) => agent.id === chat.customAgentId,
-  )?.campaign;
+  if (!snapshot.customAgents) return null;
+  const campaign = snapshot.customAgents.find((agent) => agent.id === chat.customAgentId)?.campaign;
   if (!campaign) return undefined;
   const owners = snapshot.chats.filter(
     (entry) => entry.kind !== "relay" && entry.campaign?.id === campaign && entry.projectId,

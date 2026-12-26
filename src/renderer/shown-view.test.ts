@@ -19,6 +19,7 @@ import {
 } from "./chats.js";
 import { applyDetails, requestedDetails } from "./scoped-details.js";
 import {
+  campaignAssistantProject,
   initialProject,
   type ShownState,
   shownGeneration,
@@ -279,6 +280,11 @@ it("shows a Relay chat by its assistant, connected or not, with the backend's pr
   const reviewer = relayChat("reviewer", null);
   const state = applyUpdate(undefined, {
     ...snapshot,
+    // As the backend sends them: assistants of no campaign.
+    customAgents: [
+      { id: "writer", name: "Writer" },
+      { id: "reviewer", name: "Reviewer" },
+    ] as unknown as NonNullable<Snapshot["customAgents"]>,
     chats: [relayChat(undefined, "relay-run"), writer, reviewer, chatA, chatB],
   });
   expect(shownChatKey(reviewer)).toBe(relayChatKey("reviewer"));
@@ -368,4 +374,33 @@ it("shows a campaign assistant beside its campaign's project, never the project 
     chats: [assistant, chatA],
   });
   expect(shownProjectId(closed, key, a)).toBeUndefined();
+});
+
+it("shows no project for an assistant until the assistants are known, never the one shown last", () => {
+  const assistant = {
+    kind: "relay",
+    customAgentId: "helper",
+    conversationId: "helper-conversation",
+    run: null,
+    events: [],
+    directory: "/private/helper",
+    updates: { paused: false, pending: 0 },
+    error: null,
+  } as unknown as OrchestrationChat;
+  const pending = { chats: [assistant, chatA] };
+  expect(campaignAssistantProject(pending, assistant)).toBeNull();
+  // Relay's own chat is never an assistant, whether or not they are known.
+  expect(campaignAssistantProject(pending, { kind: "relay" })).toBeUndefined();
+  const { customAgents: _, ...unknown } = { ...snapshot, chats: [assistant, chatA] };
+  const state = applyUpdate(undefined, unknown as Snapshot);
+  expect(shownProjectId(state, relayChatKey("helper"), a)).toBeUndefined();
+  // Once known to belong to no campaign, it keeps the project the window showed last.
+  const known = applyUpdate(undefined, {
+    ...snapshot,
+    customAgents: [{ id: "helper", name: "Helper" }] as unknown as NonNullable<
+      Snapshot["customAgents"]
+    >,
+    chats: [assistant, chatA],
+  });
+  expect(shownProjectId(known, relayChatKey("helper"), a)).toBe(a);
 });
