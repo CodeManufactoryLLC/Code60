@@ -9,27 +9,28 @@ import {
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
+import type { TabIntent } from "./chat-tabs.js";
 import { formatDateTime } from "./date-format.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
 import type { SettingsSectionId } from "./navigation.js";
 import { useOpenPage } from "./open-page.js";
-import { PageTitle } from "./page-title.js";
 import {
   citationSelection,
   highlights,
   matchRole,
   previewMatches,
   scopeLabels,
+  searchDestination,
   searchExcerpt,
   summaryParts,
 } from "./search.js";
 import {
   noProviderOverview,
   type SearchApi,
+  type SearchView as SearchScopeView,
   SearchSession,
   type SearchState,
-  type SearchView,
 } from "./search-session.js";
 import { SelectProjectButton } from "./select-project-button.js";
 
@@ -60,6 +61,68 @@ const sortLabels = { relevance: "Best match", newest: "Newest" };
 const COLLAPSED_MATCHES = 2;
 /** Overviews longer than this start clamped behind Show more. */
 const OVERVIEW_CLAMP = 480;
+
+/** What a click on a result asks of its tab: a Ctrl, Command or middle click opens a new kept one. */
+export function clickIntent(
+  event: Pick<MouseEvent, "button" | "metaKey" | "ctrlKey">,
+): TabIntent | undefined {
+  return event.metaKey || event.ctrlKey || event.button === 1 ? "new" : undefined;
+}
+
+type LinkEvent = Pick<MouseEvent, "button" | "metaKey" | "ctrlKey" | "preventDefault">;
+
+/**
+ * The handlers of a link that opens a result, or a citation's source, as a tab: a plain click in
+ * the preview tab, a double-click keeps it, a Ctrl, Command or middle click opens a new kept one.
+ * A destination page (help, a memory, a Settings section) is a page entry, whose tab the Main Tab
+ * Area chooses from the click itself (`data-page-tab-choice`), as for every page entry.
+ */
+export function resultLink(
+  page: boolean,
+  open: (how?: TabIntent) => void,
+  keep: () => void,
+): {
+  "data-page-tab-choice"?: "";
+  onClick(event: LinkEvent): void;
+  onAuxClick?: (event: LinkEvent) => void;
+  onDoubleClick?: () => void;
+} {
+  if (page)
+    return {
+      "data-page-tab-choice": "",
+      onClick: (event) => {
+        event.preventDefault();
+        open(undefined);
+      },
+    };
+  return {
+    onClick: (event) => {
+      event.preventDefault();
+      open(clickIntent(event));
+    },
+    onAuxClick: (event) => {
+      if (event.button !== 1) return;
+      event.preventDefault();
+      open("new");
+    },
+    onDoubleClick: keep,
+  };
+}
+
+/** Whether a source opens a page, rather than a project's chat or file. */
+function opensPage(source: Pick<ProjectSearchSource, "ref">) {
+  const type = searchDestination(source)?.type;
+  return type === "page" || type === "settings";
+}
+
+/** The handlers that open `source` as a tab (`resultLink`). */
+function sourceLink(source: ProjectSearchSource, session: Pick<SearchSession, "open" | "keep">) {
+  return resultLink(
+    opensPage(source),
+    (how) => void session.open(source, how),
+    () => session.keep(),
+  );
+}
 
 function resultTitle(result: ProjectSearchResult) {
   return result.conversation?.title ?? result.title;
@@ -102,7 +165,7 @@ function SearchResultItem({
   expanded: boolean;
   focused: boolean;
   opening: boolean;
-  session: Pick<SearchSession, "open" | "toggle">;
+  session: Pick<SearchSession, "open" | "keep" | "toggle">;
 }) {
   const conversation = result.conversation;
   const matches = previewMatches(result);
@@ -123,8 +186,10 @@ function SearchResultItem({
         <button
           type="button"
           className="search-link"
-          disabled={opening}
-          onClick={() => void session.open(matches[0] ?? result)}
+          // Not `disabled`: a disabled button would swallow the double-click that keeps the tab
+          // of the result being opened. The session ignores another open meanwhile.
+          aria-disabled={opening || undefined}
+          {...sourceLink(matches[0] ?? result, session)}
         >
           <Highlight text={resultTitle(result)} query={query} />
         </button>
@@ -136,8 +201,8 @@ function SearchResultItem({
               <button
                 type="button"
                 className="search-link search-match-link"
-                disabled={opening}
-                onClick={() => void session.open(match)}
+                aria-disabled={opening || undefined}
+                {...sourceLink(match, session)}
               >
                 {matchRole(match) || kindLabels[match.kind]}
                 {match.at && <time dateTime={match.at}>, {formatDateTime(match.at)}</time>}
@@ -196,7 +261,7 @@ export function SearchResultsView({
   state: SearchState;
   session: Pick<
     SearchSession,
-    "overview" | "showCitation" | "clear" | "open" | "toggle" | "loadMore"
+    "overview" | "showCitation" | "clear" | "open" | "keep" | "toggle" | "loadMore"
   >;
   onProviders?: (() => void) | undefined;
   /** Controls for the result count row, such as sort. */
@@ -251,10 +316,11 @@ export function SearchResultsView({
                     key={part.start}
                     aria-label={`Source ${(part.source ?? 0) + 1}: ${source.title}${source.project ? ` (${source.project.name})` : ""}`}
                     title={source.project?.name ?? source.label}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      void session.showCitation(source);
-                    }}
+                    {...resultLink(
+                      opensPage(source),
+                      (how) => void session.showCitation(source, how),
+                      () => session.keep(),
+                    )}
                   >
                     {part.text}
                   </Link>
@@ -347,7 +413,56 @@ export function SearchResultsView({
   );
 }
 
-export function SearchPage({
+/**
+ * Asks the Search view to put the cursor in its field. A stable object, so asking re-renders
+ * nothing: the view listens while mounted, and an ask before it mounts waits for it.
+ */
+export interface FocusRequest {
+  ask(): void;
+  listen(focus: () => void): () => void;
+}
+
+export function createFocusRequest(): FocusRequest {
+  const listeners = new Set<() => void>();
+  let pending = false;
+  return {
+    ask() {
+      if (listeners.size === 0) pending = true;
+      for (const focus of listeners) focus();
+    },
+    listen(focus) {
+      listeners.add(focus);
+      if (pending) {
+        pending = false;
+        focus();
+      }
+      return () => void listeners.delete(focus);
+    },
+  };
+}
+
+export interface SearchViewProps {
+  api: SearchApi;
+  provider: string | null;
+  database: string | null;
+  databaseEpoch: number;
+  hasProjects: boolean;
+  onProjects(): void;
+  /** Opens a result's target as a tab, in the tab `how` asks for. */
+  onOpen(result: ProjectSearchOpened, how?: TabIntent): void;
+  /** Keeps the tab on show, for a double-click on a result that has opened. */
+  onKeep?(): void;
+  onOpenSettings?(section: SettingsSectionId): void;
+  /** Each time Search is asked for, the cursor goes to its field. */
+  focus?: FocusRequest | undefined;
+}
+
+/**
+ * Search, a Primary Sidebar view: the query field, the result types and the results, which are
+ * places to go. Each result, and each citation in the overview, opens what it found as a tab in
+ * the Main Tab Area, and the results stay here.
+ */
+export function SearchView({
   api,
   provider,
   database,
@@ -355,23 +470,16 @@ export function SearchPage({
   hasProjects,
   onProjects,
   onOpen,
+  onKeep,
   onOpenSettings,
-}: {
-  api: SearchApi;
-  provider: string | null;
-  database: string | null;
-  databaseEpoch: number;
-  hasProjects: boolean;
-  onProjects(): void;
-  onOpen(result: ProjectSearchOpened): void;
-  onOpenSettings?(section: SettingsSectionId): void;
-}) {
+  focus,
+}: SearchViewProps) {
   const openPage = useOpenPage();
   const [query, setQuery] = useState("");
   const providerRef = useRef(provider);
   providerRef.current = provider;
-  const ports = useRef({ onOpen, openPage, onOpenSettings });
-  ports.current = { onOpen, openPage, onOpenSettings };
+  const ports = useRef({ onOpen, onKeep, openPage, onOpenSettings });
+  ports.current = { onOpen, onKeep, openPage, onOpenSettings };
   const [state, setState] = useState<SearchState>();
   const session = useMemo(
     () =>
@@ -380,7 +488,8 @@ export function SearchPage({
           api,
           databaseEpoch,
           provider: () => providerRef.current,
-          onOpen: (target) => ports.current.onOpen(target),
+          onOpen: (target, how) => ports.current.onOpen(target, how),
+          keep: () => ports.current.onKeep?.(),
           openPage: (page) => ports.current.openPage?.(page),
           openSettings: (section) => ports.current.onOpenSettings?.(section),
         },
@@ -395,7 +504,7 @@ export function SearchPage({
   const page = view.submitted?.page;
   const searching = !!view.submitted && !view.submitted.error && !page;
   const expanded = view.submitted !== null;
-  const changeView = (next: SearchView) => void session.changeView(next);
+  const changeView = (next: SearchScopeView) => void session.changeView(next);
 
   // A new search or result type starts at the top of the one scrolling column.
   const content = useRef<HTMLDivElement>(null);
@@ -406,10 +515,15 @@ export function SearchPage({
   useLayoutEffect(() => {
     content.current?.scrollTo?.({ top: 0 });
   }, [page?.scope, page?.sort, view.submitted?.requestId]);
+  // Asking for Search (its icon, a link, Commands) puts the cursor in the field.
+  // The view shows in the commit after the ask, so the field takes focus on the next frame.
+  useEffect(
+    () => focus?.listen(() => requestAnimationFrame(() => queryBox.current?.focus())),
+    [focus],
+  );
 
   return (
-    <main className="search-page" aria-label="Search" data-expanded={expanded}>
-      <PageTitle page="search" className="table-title" />
+    <aside id="search-view" className="search-page" aria-label="Search" data-expanded={expanded}>
       <div className="search-entry">
         <form
           onSubmit={(event) => {
@@ -513,7 +627,10 @@ export function SearchPage({
                   value={view.view.sort}
                   disabled={view.pageLoading}
                   onChange={(event) =>
-                    changeView({ ...view.view, sort: event.target.value as SearchView["sort"] })
+                    changeView({
+                      ...view.view,
+                      sort: event.target.value as SearchScopeView["sort"],
+                    })
                   }
                 >
                   {Object.entries(sortLabels).map(([value, label]) => (
@@ -527,6 +644,6 @@ export function SearchPage({
           />
         </div>
       </div>
-    </main>
+    </aside>
   );
 }

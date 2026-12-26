@@ -6,7 +6,7 @@ import type {
   ProjectSearchResult,
   ProjectSearchSource,
 } from "../bridge/index.js";
-import { SearchPage, SearchResultsView } from "./search-page.js";
+import { clickIntent, resultLink, SearchResultsView, SearchView } from "./search-page.js";
 import {
   initialSearchState,
   noProviderOverview,
@@ -41,7 +41,7 @@ const help: ProjectSearchResult = {
   text: "Search all projects",
   at: "",
   project: null,
-  label: "Header → Search",
+  label: "Activity bar → Search",
   ref: "help:search",
 };
 const counts = {
@@ -106,7 +106,7 @@ function create(api: SearchApi = fakeApi(), provider: string | null = "claude") 
 }
 
 describe("SearchSession", () => {
-  it("submits, writes an overview and expands the result a citation names", async () => {
+  it("submits, writes an overview, and a citation opens its source and marks its result", async () => {
     const api = fakeApi();
     const { session, onOpen } = create(api);
     await session.submit("  parser ");
@@ -122,10 +122,18 @@ describe("SearchSession", () => {
     expect(session.state.overview).toMatchObject({ status: "complete", text: "Fixed [1]." });
     await session.showCitation(message("m2"));
     expect(session.state).toMatchObject({ expanded: ["m1"], focus: { id: "m1", seq: 1 } });
-    await session.showCitation(message("m2"));
+    expect(api.openSearchSource).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sourceId: "m2" }),
+    );
+    expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "p" }), undefined);
+    await session.showCitation(message("m2"), "new");
     expect(session.state).toMatchObject({ expanded: ["m1"], focus: { id: "m1", seq: 2 } });
+    expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "p" }), "new");
     await session.showCitation(message("elsewhere"));
-    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p" }));
+    expect(api.openSearchSource).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sourceId: "elsewhere" }),
+    );
+    expect(onOpen).toHaveBeenCalledTimes(3);
     await session.submit("   ");
     expect(api.searchProjects).toHaveBeenCalledTimes(1);
   });
@@ -232,7 +240,55 @@ describe("SearchSession", () => {
     const open = create();
     await open.session.submit("parser");
     await open.session.open(conversation);
-    expect(open.onOpen).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p" }));
+    expect(open.onOpen).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: "p" }),
+      undefined,
+    );
+  });
+
+  it("says how a result's tab opens, and keeps the tab a double-click asked for", async () => {
+    let answer: (() => void) | undefined;
+    const target: ProjectSearchOpened = {
+      revision: 1,
+      projectId: "p",
+      databaseEpoch: 3,
+      source: { ...message("m2"), project },
+      conversation: true,
+    };
+    const api = fakeApi({
+      openSearchSource: vi.fn(
+        () =>
+          new Promise<ProjectSearchOpened | null>((resolve) => {
+            answer = () => resolve(target);
+          }),
+      ),
+    });
+    const keep = vi.fn();
+    const onOpen = vi.fn();
+    const session = new SearchSession({
+      api,
+      databaseEpoch: 3,
+      provider: () => null,
+      onOpen,
+      keep,
+    });
+    await session.submit("parser");
+    // A plain click opens the preview tab; the double-click that follows keeps it, though the
+    // backend has not answered yet.
+    const opening = session.open(conversation);
+    session.keep();
+    expect(keep).not.toHaveBeenCalled();
+    answer?.();
+    await opening;
+    expect(onOpen).toHaveBeenCalledWith(target, "keep");
+    // Once it opened, a double-click keeps the tab on show.
+    session.keep();
+    expect(keep).toHaveBeenCalledTimes(1);
+    // A Ctrl, Command or middle click opens a new kept tab.
+    const next = session.open(conversation, "new");
+    answer?.();
+    await next;
+    expect(onOpen).toHaveBeenLastCalledWith(target, "new");
   });
 
   it("opens help and memories locally", async () => {
@@ -262,6 +318,13 @@ describe("SearchSession", () => {
     expect(api.cancelProjectSearch).toHaveBeenCalled();
   });
 
+  it("emits nothing for a provider change when there is no overview to retire", () => {
+    const { session, states } = create();
+    session.providerChanged();
+    expect(states).toEqual([]);
+    expect(session.state).toBe(initialSearchState);
+  });
+
   it("drops answers for a retired submission", async () => {
     let release: (value: ProjectSearchPage) => void = () => {};
     const api = fakeApi({
@@ -287,6 +350,7 @@ describe("SearchResultsView", () => {
     showCitation: async () => {},
     clear: () => {},
     open: async () => {},
+    keep: () => {},
     toggle: () => {},
     loadMore: async () => {},
   };
@@ -374,7 +438,7 @@ describe("SearchResultsView", () => {
       overview: { status: "generating" },
       pageLoading: true,
     });
-    expect(helpMarkup).toContain("Help › Header → Search");
+    expect(helpMarkup).toContain("Help › Activity bar → Search");
     expect(helpMarkup).toContain("Writing an overview");
     // The overview being written holds a clamped overview's box, so the results stay put.
     expect(helpMarkup).toMatch(/class="search-overview-pending"><div[^>]*cds--inline-loading/);
@@ -407,10 +471,10 @@ describe("SearchResultsView", () => {
   });
 });
 
-describe("SearchPage", () => {
+describe("SearchView", () => {
   it("renders the query and result-type tabs before any search", () => {
     const markup = renderToStaticMarkup(
-      <SearchPage
+      <SearchView
         api={fakeApi()}
         provider="claude"
         database="/db.sqlite"
@@ -439,6 +503,23 @@ describe("SearchPage", () => {
     ).toHaveLength(7);
   });
 
+  it("is a Primary Sidebar view: a labelled region with no page title of its own", () => {
+    const markup = renderToStaticMarkup(
+      <SearchView
+        api={fakeApi()}
+        provider="claude"
+        database="/db.sqlite"
+        databaseEpoch={1}
+        hasProjects
+        onProjects={() => {}}
+        onOpen={() => {}}
+      />,
+    );
+    expect(markup).toMatch(/^<aside[^>]*id="search-view"[^>]*aria-label="Search"/);
+    expect(markup).not.toContain("<main");
+    expect(markup).not.toContain("page-breadcrumbs");
+  });
+
   it("asks for a database or a project first", () => {
     const props = {
       api: fakeApi(),
@@ -448,10 +529,75 @@ describe("SearchPage", () => {
       onOpen: () => {},
     };
     expect(
-      renderToStaticMarkup(<SearchPage {...props} database={null} hasProjects={false} />),
+      renderToStaticMarkup(<SearchView {...props} database={null} hasProjects={false} />),
     ).toContain("Connect to a database to search.");
     expect(
-      renderToStaticMarkup(<SearchPage {...props} database="/db.sqlite" hasProjects={false} />),
+      renderToStaticMarkup(<SearchView {...props} database="/db.sqlite" hasProjects={false} />),
     ).toContain("No projects in this database");
+  });
+});
+
+describe("a result's link", () => {
+  const click = (extra: Partial<MouseEvent> = {}) =>
+    ({ button: 0, metaKey: false, ctrlKey: false, preventDefault: vi.fn(), ...extra }) as never;
+
+  it("asks for a new kept tab on a Ctrl, Command or middle click, and the preview tab otherwise", () => {
+    expect(clickIntent(click())).toBeUndefined();
+    expect(clickIntent(click({ ctrlKey: true }))).toBe("new");
+    expect(clickIntent(click({ metaKey: true }))).toBe("new");
+    expect(clickIntent(click({ button: 1 }))).toBe("new");
+  });
+
+  it("opens a project source as a tab: plain, kept by a double-click, or new", () => {
+    const open = vi.fn();
+    const keep = vi.fn();
+    const link = resultLink(false, open, keep);
+    expect(link).not.toHaveProperty("data-page-tab-choice");
+    const plain = click();
+    link.onClick(plain);
+    expect(open).toHaveBeenLastCalledWith(undefined);
+    expect((plain as unknown as MouseEvent).preventDefault).toHaveBeenCalled();
+    link.onClick(click({ metaKey: true }));
+    expect(open).toHaveBeenLastCalledWith("new");
+    link.onDoubleClick?.();
+    expect(keep).toHaveBeenCalledTimes(1);
+    const middle = click({ button: 1 });
+    link.onAuxClick?.(middle);
+    expect(open).toHaveBeenLastCalledWith("new");
+    expect((middle as unknown as MouseEvent).preventDefault).toHaveBeenCalled();
+    link.onAuxClick?.(click({ button: 2 }));
+    expect(open).toHaveBeenCalledTimes(3);
+  });
+
+  it("leaves a page destination to the Main Tab Area, as every page entry does", () => {
+    const open = vi.fn();
+    const link = resultLink(true, open, vi.fn());
+    expect(link["data-page-tab-choice"]).toBe("");
+    expect(link.onAuxClick).toBeUndefined();
+    expect(link.onDoubleClick).toBeUndefined();
+    link.onClick(click({ ctrlKey: true }));
+    expect(open).toHaveBeenCalledWith(undefined);
+  });
+
+  it("marks only page destinations as page entries in the results", () => {
+    const markup = renderToStaticMarkup(
+      <SearchResultsView
+        state={{
+          ...initialSearchState,
+          submitted: { requestId: "r", query: "parser", page: page() },
+        }}
+        session={{
+          overview: async () => {},
+          showCitation: async () => {},
+          clear: () => {},
+          open: async () => {},
+          keep: () => {},
+          toggle: () => {},
+          loadMore: async () => {},
+        }}
+      />,
+    );
+    // The help result opens the Search view's own page entry; the conversation opens a chat tab.
+    expect(markup.match(/data-page-tab-choice=""/g)).toHaveLength(1);
   });
 });

@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { loadedProjects } from "../src/bridge/index.js";
 import {
   createDatabase,
   newProjectSession,
@@ -17,11 +18,15 @@ import { CAMPAIGN_JOURNEY_BUDGET_MS } from "./support/budgets.js";
 
 test.describe.configure({ timeout: CAMPAIGN_JOURNEY_BUDGET_MS });
 
-/** A committed repository named `name` inside the fixture's folder. */
-async function repository(directory: string, name: string) {
+/** A committed repository named `name` inside the fixture's folder, with `readme` if given. */
+async function repository(directory: string, name: string, readme?: string) {
   const repo = join(directory, name);
   await mkdir(repo);
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+  if (readme !== undefined) {
+    await writeFile(join(repo, "README.md"), readme);
+    execFileSync("git", ["add", "README.md"], { cwd: repo });
+  }
   commitFixture(repo);
 }
 
@@ -227,6 +232,131 @@ test("browser: the Projects view opens each project's page as a tab beside the c
     await expect(projects).toBeVisible();
     await expect(list).toBeVisible();
     await expect(projectsButton).toHaveAttribute("aria-current", "page");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: Search lists its results in the Primary Sidebar and opens each result or citation as a tab", async ({
+  browser,
+}, info) => {
+  const fixture = await browserApp(browser);
+  try {
+    for (const name of ["alpha", "beta"])
+      await repository(fixture.directory, name, `${name} sidebar search evidence\n`);
+    const { page } = await fixture.open();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "alpha");
+    await openProject(page, fixture.directory, "beta");
+    await openChat(page);
+    const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
+    const tabs = strip.getByRole("tab");
+    const previews = strip.locator(".chat-tab[data-preview]");
+    await expect(tabs).not.toHaveCount(0);
+    const before = await tabs.count();
+    const selected = async () =>
+      (await strip.locator('[role="tab"][aria-selected="true"]').getAttribute("id")) ?? "";
+    const shownBefore = await selected();
+
+    // The Search icon changes only the Primary Sidebar (O3): no tab opens, and the field is ready.
+    const searchButton = page
+      .locator("#activity-bar")
+      .getByRole("button", { name: "Search", exact: true });
+    await searchButton.click();
+    const search = page.locator("#navigation-sidebar #search-view");
+    await expect(search).toBeVisible();
+    await expect(searchButton).toHaveAttribute("aria-current", "page");
+    await expect(page.locator('#navigation-sidebar [aria-label="Chat history"]')).toBeHidden();
+    const query = search.getByRole("searchbox", { name: "Query", exact: true });
+    await expect(query).toBeFocused();
+    await expect(page.locator("#panel-search")).toHaveCount(0);
+    await expect(tabs).toHaveCount(before);
+    expect(await selected()).toBe(shownBefore);
+
+    await query.fill("sidebar search evidence");
+    await query.press("Enter");
+    const results = search.getByRole("list", { name: "Search results", exact: true });
+    await expect(results).toContainText("alpha");
+    await expect(results).toContainText("beta");
+    const title = (name: string) =>
+      results
+        .getByRole("listitem")
+        .filter({ hasText: name })
+        .locator(".search-result-title button")
+        .first();
+    // The project whose chat the selected tab shows: a file result opens its project's chat, with
+    // the file chosen in that chat's File Explorer.
+    const shownProject = async () => {
+      const id = await strip
+        .locator('[role="tab"][aria-selected="true"]')
+        .getAttribute("data-chat-tab");
+      const snapshot = await page.evaluate(() => window.code60.snapshot());
+      const chat = snapshot.chats.find(
+        (entry) => entry.conversationId === id || entry.run?.id === id,
+      );
+      const project = loadedProjects(snapshot).find((entry) => entry.id === chat?.projectId);
+      return project?.path.split("/").at(-1);
+    };
+
+    // A plain click opens the result in the one preview tab; the results stay in the sidebar.
+    await title("alpha").click();
+    await expect.poll(shownProject).toBe("alpha");
+    await expect(previews).toHaveCount(1);
+    const opened = await tabs.count();
+    expect(opened).toBeLessThanOrEqual(before + 1);
+    await expect(results).toBeVisible();
+    await expect(query).toHaveValue("sidebar search evidence");
+    await page.screenshot({ path: info.outputPath("search-view-result-tab.png") });
+
+    // A Ctrl or Command click opens a new kept tab beside it, leaving the preview tab alone.
+    await title("beta").click({ modifiers: ["ControlOrMeta"] });
+    await expect.poll(shownProject).toBe("beta");
+    await expect(tabs).toHaveCount(opened + 1);
+    await expect(previews).toHaveCount(1);
+    await expect(results).toBeVisible();
+
+    // A citation in the overview opens its source as a tab too, and the results stay. From the
+    // other project's tab, the citation focuses its own project's tab rather than adding one.
+    const citation = search.locator(".search-overview .search-citation").first();
+    await expect(citation).toBeVisible();
+    const cited = (await citation.getAttribute("aria-label"))?.match(/\((\w+)\)$/)?.[1];
+    expect(["alpha", "beta"]).toContain(cited);
+    if (cited === "beta") {
+      await tabs.first().click();
+      await expect.poll(shownProject).toBe("alpha");
+    }
+    await citation.click();
+    await expect.poll(shownProject).toBe(cited);
+    await expect(tabs).toHaveCount(opened + 1);
+    await expect(results).toBeVisible();
+    await expect(page.locator("#panel-search")).toHaveCount(0);
+
+    // A double-click keeps the tab its result opened.
+    await title("alpha").dblclick();
+    await expect.poll(shownProject).toBe("alpha");
+    await expect(previews).toHaveCount(0);
+    await expect(results).toBeVisible();
+    await page.screenshot({ path: info.outputPath("search-view-results.png") });
+
+    // Back on Chat History and back again, the results are where they were left.
+    await page.locator("#activity-chats").click();
+    await expect(search).toBeHidden();
+    await searchButton.click();
+    await expect(results).toContainText("alpha");
+    await expect(query).toHaveValue("sidebar search evidence");
+
+    // A saved destination on the removed Retrieval Tests page, which opened Search, shows the
+    // Search view and its field instead of a page (I1).
+    await page.evaluate(
+      (key) => localStorage.setItem(key, JSON.stringify({ page: "rag" })),
+      `code60.resume.${JSON.stringify(join(fixture.directory, "projects.sqlite"))}`,
+    );
+    await page.reload();
+    await expect(search).toBeVisible();
+    await expect(query).toBeFocused();
+    await expect(page.locator("#panel-search")).toHaveCount(0);
   } finally {
     await fixture.close();
   }

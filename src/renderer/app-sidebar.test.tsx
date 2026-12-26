@@ -117,6 +117,27 @@ describe("the left sidebar", () => {
     expect(html).not.toContain('id="relay-view"');
   });
 
+  it("shows the Search view when the Activity Bar chose it, with the field the app hands it", () => {
+    const search = {
+      key: "db",
+      props: {
+        api: {} as never,
+        provider: null,
+        database: "/db",
+        databaseEpoch: 1,
+        hasProjects: true,
+        onProjects: () => {},
+        onOpen: () => {},
+      },
+    };
+    const html = published({ database: "/db", view: "search", search });
+    expect(html).toContain('data-primary-sidebar="search"');
+    expect(html).toMatch(/<aside id="search-view" class="search-page" aria-label="Search"/);
+    expect(html).not.toContain('aria-label="Chat history"');
+    // Without its inputs, the view shows nothing.
+    expect(published({ database: "/db", view: "search" })).not.toContain("search-view");
+  });
+
   it("shows the backend and service marks at its foot, each leading to its page", () => {
     const html = sidebar({
       connected: true,

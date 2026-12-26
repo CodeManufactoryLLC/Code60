@@ -281,6 +281,32 @@ describe("visual stability hooks", () => {
     expect(page.tabs.entries).toEqual([{ id: "page:settings", kind: "page", kept: false }]);
   });
 
+  it("gives a choice made for one chat to that chat only, so it never carries over to another", () => {
+    let input = {
+      shown: "a" as string | undefined,
+      chatDisplayed: false,
+      page: "page:settings" as string | undefined,
+      opens: 0,
+      known: "a\nb\nc",
+      ready: true,
+    };
+    const render = () => harness().render(() => useMainTabs(input));
+    const shape = () => {
+      render();
+      return render().tabs.entries.map(({ id, kept }) => (kept ? id.toUpperCase() : id));
+    };
+    expect(shape()).toEqual(["page:settings"]);
+    // A search result asked for a new tab for chat "a", which never came on show (the New tab
+    // stayed in front). The next chat opened, "b", is a plain choice: it takes the preview tab.
+    render().intend("new", "a");
+    input = { ...input, chatDisplayed: true, page: undefined, shown: "b", opens: 1 };
+    expect(shape()).toEqual(["b"]);
+    // A choice for no chat in particular goes to whichever chat shows next.
+    render().intend("new", "");
+    input = { ...input, shown: "c", opens: 2 };
+    expect(shape()).toEqual(["b", "C"]);
+  });
+
   it("drops the tab of a project that is gone, once the chat lists have loaded", () => {
     let input = {
       shown: undefined as string | undefined,

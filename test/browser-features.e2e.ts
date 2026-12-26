@@ -977,7 +977,7 @@ test("browser: navigation retains two projects and searches their real files", a
         .sort(),
     ).toEqual(repositories.sort());
     await openSearch(page);
-    const search = page.getByRole("main", { name: "Search", exact: true });
+    const search = page.locator("#search-view");
     await search
       .getByRole("searchbox", { name: "Query", exact: true })
       .fill("browser search evidence");
@@ -1019,12 +1019,18 @@ test("browser: resumes a verified destination per database and recovers a remove
     await expect(page.locator("#panel-chat")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
     await expect(page.locator("#panel-home")).toBeHidden();
-    await openSearch(page);
+    // Search is a Primary Sidebar view, not a page, so the Inbox is the page saved here.
+    const openInbox = async () => {
+      await page.getByRole("button", { name: /^Alerts/ }).click();
+      await page.getByRole("button", { name: "View all", exact: true }).click();
+      await expect(page.locator("#panel-inbox")).toBeVisible();
+    };
+    await openInbox();
     await expect
       .poll(() => page.evaluate((key) => localStorage.getItem(key), first))
-      .toBe(JSON.stringify({ page: "search" }));
+      .toBe(JSON.stringify({ page: "inbox" }));
     await page.reload();
-    await expect(page.locator("#panel-search")).toBeVisible();
+    await expect(page.locator("#panel-inbox")).toBeVisible();
     const launches = await readdir(fixture.processLog);
     await page.evaluate(
       (key) =>
@@ -1042,7 +1048,7 @@ test("browser: resumes a verified destination per database and recovers a remove
     await page.reload();
     await expect(page.locator("#panel-chat")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
-    await openSearch(page);
+    await openInbox();
     await page.getByRole("button", { name: "Workspace", exact: true }).click();
     await page.locator(".footer-database-create").click();
     const chooser = page.getByRole("dialog", { name: "Create database", exact: true });
@@ -1061,7 +1067,7 @@ test("browser: resumes a verified destination per database and recovers a remove
       .poll(() => page.evaluate((key) => localStorage.getItem(key), scope("second.sqlite")))
       .toBe(JSON.stringify({ page: "chat", chat: relayId }));
     expect(await page.evaluate((key) => localStorage.getItem(key), first)).toBe(
-      JSON.stringify({ page: "search" }),
+      JSON.stringify({ page: "inbox" }),
     );
     expect(await readdir(fixture.processLog)).toEqual(launches);
   } finally {
@@ -1086,7 +1092,7 @@ test("browser: reads a search result in place under the query and recovers from 
     await openSearch(page);
     await expect(page.getByRole("heading", { name: "No projects in this database" })).toBeVisible();
     await page
-      .getByRole("main", { name: "Search" })
+      .locator("#search-view")
       .getByRole("button", { name: "Select Project", exact: true })
       .click();
     const selector = page.getByRole("dialog", { name: "Projects", exact: true });
@@ -1095,7 +1101,7 @@ test("browser: reads a search result in place under the query and recovers from 
     await expect(selector).toHaveCount(0);
     await openProject(page, fixture.directory, project);
     await openSearch(page);
-    const panel = page.locator("#panel-search");
+    const panel = page.locator("#search-view");
     const query = panel.getByRole("searchbox", { name: "Query", exact: true });
     await query.fill("cedar");
     await query.press("Enter");

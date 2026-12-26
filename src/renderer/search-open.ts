@@ -1,4 +1,5 @@
 import type { OrchestrationChat, ProjectSearchOpened } from "../bridge/index.js";
+import type { TabIntent } from "./chat-tabs.js";
 import { errorMessage } from "./error-message.js";
 
 /** The parts of the window's view that decide whether a search result can open yet. */
@@ -53,4 +54,57 @@ export function searchResultReady<View extends SearchOpenView>(
       ports.setError(errorMessage(cause));
     });
   return false;
+}
+
+/** `useMainTabs`'s `intend`: no `how` drops a choice that is waiting. */
+type Intend = (how: TabIntent | undefined, id: string) => void;
+
+/**
+ * Says which tab a result's chat takes, when the result asked for one (`useMainTabs`): `id` names
+ * that chat when it is known, and "" lets whichever chat shows next take it.
+ */
+export function intendNext(how: TabIntent | undefined, intend: Intend, id = "") {
+  if (how) intend(how, id);
+}
+
+/**
+ * The chat a run's result opens, when that chat is the one on show (`shown` by its history id,
+ * with `shownRun` its run): it is named, so it is kept at once and the choice never waits for
+ * another chat. Otherwise "", as the run's chat is not known until it shows.
+ */
+export function runChat(runId: string, shown: string | undefined, shownRun: string | undefined) {
+  return shown !== undefined && (runId === shown || runId === shownRun) ? shown : "";
+}
+
+/**
+ * The ports' `showProject`, saying first which tab the result asked for, so the project's chat
+ * it shows takes that tab.
+ */
+export function intendingShow(
+  showProject: SearchOpenPorts["showProject"],
+  how: TabIntent | undefined,
+  intend: Intend,
+): SearchOpenPorts["showProject"] {
+  return (...args) => {
+    intendNext(how, intend);
+    // A project that cannot be shown shows no chat: its choice lapses rather than wait for one.
+    return showProject(...args).catch((cause: unknown) => {
+      if (how) intend(undefined, "");
+      throw cause;
+    });
+  };
+}
+
+/**
+ * A file opens in its project's chat, which is on show: either it already was, so the chat on
+ * show (`shown`) takes the tab asked for, or it was shown for the file (`asked`), and that show
+ * took it already. A double-click that came after the chat showed still keeps its tab.
+ */
+export function intendFile(
+  how: TabIntent | undefined,
+  asked: boolean,
+  shown: string | undefined,
+  intend: Intend,
+) {
+  if (how && (how === "keep" || !asked)) intend(how, shown ?? "");
 }
