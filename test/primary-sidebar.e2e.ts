@@ -946,6 +946,30 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       .toBeLessThan(200);
     await page.mouse.move(0, 0);
     await shots("narrowest");
+    // The campaign's name is a size above its rows', and at the narrowest width it is still cut
+    // off with an ellipsis before the chevron.
+    const sizes = await card.evaluate((node) => {
+      const size = (selector: string) => {
+        const found = node.querySelector(selector);
+        return found ? Number.parseFloat(getComputedStyle(found).fontSize) : 0;
+      };
+      const name = node.querySelector(".campaign-card-header .campaign-row-name") as HTMLElement;
+      const chevron = node.querySelector(".campaign-card-header .campaign-toggle > svg");
+      const style = getComputedStyle(name);
+      return {
+        header: size(".campaign-card-header .campaign-row-name"),
+        rows: [...node.querySelectorAll(".campaign-card-body .campaign-row-name")].map((each) =>
+          Number.parseFloat(getComputedStyle(each).fontSize),
+        ),
+        cut: `${style.textOverflow} ${style.whiteSpace} ${style.overflowX}`,
+        before:
+          !!chevron && name.getBoundingClientRect().right <= chevron.getBoundingClientRect().left,
+      };
+    });
+    expect(sizes.header).toBe(16);
+    expect(new Set(sizes.rows)).toEqual(new Set([14]));
+    expect(sizes.cut).toBe("ellipsis nowrap hidden");
+    expect(sizes.before).toBe(true);
 
     // At the narrowest width the marker still fits inside the header, before its chevron.
     await page.emulateMedia({ colorScheme: "light" });
