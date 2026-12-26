@@ -1332,6 +1332,42 @@ describe("the accordions", () => {
     expect((await card()).props.open).toBe(false);
   });
 
+  it("keeps what is remembered for an archived campaign, which the database still lists", async () => {
+    const key = 'code60.campaignAccordion:["/a.sqlite"]';
+    const remembered = {
+      old: { closed: true, open: ["owner"], folded: ["tasks"] },
+      w: { open: ["owner"] },
+      gone: { closed: true },
+    };
+    const stored = new Map<string, string>([[key, JSON.stringify(remembered)]]);
+    vi.stubGlobal("localStorage", {
+      getItem: (name: string) => stored.get(name) ?? null,
+      setItem: (name: string, value: string) => stored.set(name, value),
+    });
+    const listed = [view(), view({ id: "old", title: "Past work", archived: true })];
+    const output = await shown(() =>
+      CampaignList({
+        views: listed,
+        error: "",
+        query: "",
+        database: "/a.sqlite",
+        selected: undefined,
+        disabled: false,
+        ...handlers(),
+      }),
+    );
+    // The archived one is not drawn (REQ-016), but the database lists it, so restoring it from
+    // Settings, Archive brings it back as the person left it. Only the campaign it no longer
+    // lists is forgotten.
+    expect(
+      all(output)
+        .filter((each) => each.type === CampaignCard)
+        .map((each) => (each.props.view as { summary: { id: string } }).summary.id),
+    ).toEqual(["w"]);
+    const { gone: _, ...kept } = remembered;
+    expect(JSON.parse(stored.get(key) ?? "")).toEqual(kept);
+  });
+
   it("remembers each campaign's folded sections per database, as its own open state", async () => {
     const key = (database: string) => `code60.campaignAccordion:${JSON.stringify([database])}`;
     const stored = new Map<string, string>([
