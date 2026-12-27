@@ -457,7 +457,12 @@ export class HostChatTools {
         conversations.sessions.find((each) => each.chatGeneration === worker.generation)) ??
       conversations.sessions.find((each) => each.retiredWorkers.has(id));
     // Else the campaign whose task it was dispatched for.
-    const campaign = session ? session.campaign?.id : this.ports.campaigns().campaignOfAgent(id);
+    const project = this.ports.projects.current.state.workspace?.dir;
+    const campaign = session
+      ? session.campaign?.id
+      : project === undefined
+        ? undefined
+        : this.ports.campaigns().campaignOfAgent(project, id);
     if (campaign === undefined) return {};
     return { campaignRules: () => this.ports.campaigns().rulesText(campaign) };
   }

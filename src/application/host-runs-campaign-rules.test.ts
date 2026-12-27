@@ -37,10 +37,17 @@ function project(campaign: boolean) {
   );
   /** The campaign whose task lists a run as one of its agents. */
   const linked = new Map<string, string>();
-  const projects = { current: { state: { conversations: coordinator } } };
+  const projects = {
+    current: { state: { conversations: coordinator, workspace: { dir: "/project" } } },
+  };
   const chatTools = new HostChatTools({
     projects,
-    campaigns: () => ({ rulesText, campaignOfAgent: (runId: string) => linked.get(runId) }),
+    campaigns: () => ({
+      rulesText,
+      // Only the worker's own project's campaigns are asked about it.
+      campaignOfAgent: (folder: string, runId: string) =>
+        folder === "/project" ? linked.get(runId) : undefined,
+    }),
   } as unknown as HostChatToolsPorts);
   return { chatTools, projects, rulesText, coordinator, session, linked };
 }

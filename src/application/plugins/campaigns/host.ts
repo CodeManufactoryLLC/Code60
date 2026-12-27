@@ -843,17 +843,30 @@ export class HostCampaigns {
     return record && texts.length ? renderCampaignRules(texts) : undefined;
   }
 
-  /** The campaign one of whose tasks lists this run as its agent; undefined when none does. */
-  campaignOfAgent(runId: string): string | undefined {
+  /**
+   * The campaign of `project` one of whose tasks lists this run as its agent; undefined when
+   * none does. A campaign that cannot be read is warned of, as rulesText does.
+   */
+  campaignOfAgent(project: string, runId: string): string | undefined {
+    const warn = (error: unknown) =>
+      process.emitWarning(`Could not read a campaign's rules: ${diagnosticMessage(error)}`);
+    let records: CampaignRecord[];
     try {
-      return this.store()
+      records = this.store()
         .all()
-        .find((record) =>
-          this.tasks(record).some(({ task }) => task.agents?.some(({ id }) => id === runId)),
-        )?.id;
-    } catch {
+        .filter((record) => record.project === project);
+    } catch (error) {
+      warn(error);
       return undefined;
     }
+    for (const record of records)
+      try {
+        const { tasks } = listTasks(this.root(record));
+        if (tasks.some(({ task }) => task.agents?.some(({ id }) => id === runId))) return record.id;
+      } catch (error) {
+        warn(error);
+      }
+    return undefined;
   }
 
   /** The rule tools of a campaign's Work Owner and assistants (REQ-014, A-006). */

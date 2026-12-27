@@ -464,8 +464,25 @@ describe("campaign rules", () => {
       owner,
     )) as { task: { id: string } };
     await plugins.campaigns.linkAgent(owner, task.id, { id: "run-7" });
-    expect(plugins.campaigns.campaignOfAgent("run-7")).toBe(id);
-    expect(plugins.campaigns.campaignOfAgent("run-8")).toBeUndefined();
+    expect(plugins.campaigns.campaignOfAgent(project, "run-7")).toBe(id);
+    expect(plugins.campaigns.campaignOfAgent(project, "run-8")).toBeUndefined();
+    // Only campaigns of the worker's own project are looked at.
+    expect(plugins.campaigns.campaignOfAgent(join(home, "other"), "run-7")).toBeUndefined();
+  });
+
+  it("2: warns, as rulesText does, when the campaigns cannot be read", async () => {
+    const { plugins, store } = await setup();
+    const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    store.run("ALTER TABLE code60_campaigns RENAME TO code60_campaigns_away");
+    try {
+      expect(plugins.campaigns.campaignOfAgent(project, "run-7")).toBeUndefined();
+      expect(warning).toHaveBeenCalledWith(
+        expect.stringMatching(/^Could not read a campaign's rules: /),
+      );
+    } finally {
+      store.run("ALTER TABLE code60_campaigns_away RENAME TO code60_campaigns");
+      warning.mockRestore();
+    }
   });
 
   it("3: refuses hidden and reordering characters on a save, an approval and a proposal", async () => {
