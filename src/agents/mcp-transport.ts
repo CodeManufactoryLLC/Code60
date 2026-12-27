@@ -178,9 +178,14 @@ export async function connectMcpUpstream(input: {
   const transport: Transport =
     definition.type === "stdio"
       ? new OwnedStdio(() =>
-          spawnOwnedProcess([definition.command, ...definition.args], input.cwd, {
-            ...input.environment,
-          }),
+          // A server holding the person's secrets in its environment must not outlive the
+          // backend when it crashes or is killed.
+          spawnOwnedProcess(
+            [definition.command, ...definition.args],
+            input.cwd,
+            { ...input.environment },
+            { endWithOwner: true },
+          ),
         )
       : new StreamableHTTPClientTransport(new URL(definition.url), {
           requestInit: { headers: { ...input.headers }, redirect: "error" },
