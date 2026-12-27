@@ -300,17 +300,17 @@ it("opens Campaign Home beside its own chat, and its subagent beside the subagen
     ...{ scope: context.scope, requestId: "typo", prompt: "Fix the typo" },
     campaignTask: task.id,
   });
-  // Its session is offered the one-tool server; the call below shows whose chat that server is for.
+  // Its session is offered the one-tool server. With these fakes the subagent's provider never
+  // starts, so Code60 closes what that session was given: a call through it is then withdrawn at
+  // once and leaves nothing for the page to take. (Whose chat a live subagent's open is for is
+  // tested in src/application/host-chat-tools-campaign-home.test.ts.)
   await vi.waitFor(() => expect(offered).toHaveLength(1), wait);
-  const fromWorker = offered[0]?.(CAMPAIGN_HOME_TOOL_NAME, {});
-  expect(await take(false)).toMatchObject({
-    campaign,
-    chat: { kind: "worker", id: worker.runId },
-  });
-  await expect(fromWorker).resolves.toEqual({
-    content: [{ type: "text", text: CAMPAIGN_HOME_RESULTS.opened }],
+  expect(worker.runId).toEqual(expect.any(String));
+  await expect(offered[0]?.(CAMPAIGN_HOME_TOOL_NAME, {})).resolves.toEqual({
+    content: [{ type: "text", text: CAMPAIGN_HOME_RESULTS.unshown }],
     isError: false,
   });
+  expect(homeTabs.requests()).toEqual([]);
 
   // An archived campaign is refused, and no request is made.
   await archive(true);

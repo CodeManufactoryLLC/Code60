@@ -3332,7 +3332,7 @@ export class RelayService {
     }
     if (isCampaignHomeTool(name)) {
       if (!this.campaign) throw new Error(CAMPAIGN_HOME_REFUSALS.none);
-      return this.campaign.openHome(args);
+      return this.campaign.openHome(args, signal);
     }
     if (isCampaignRuleTool(name)) {
       if (!this.campaign)

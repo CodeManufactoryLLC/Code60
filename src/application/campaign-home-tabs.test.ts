@@ -92,6 +92,24 @@ describe("an agent's open of the Campaign Home tab", () => {
     expect(home.claim({ id: request?.id, already: false })).toBe(false);
   });
 
+  it("withdraws the request when the call is cancelled, so the page can take nothing", async () => {
+    const { home, changed } = tabs();
+    const cancel = new AbortController();
+    const result = home.open(OWNER, {}, cancel.signal);
+    const [request] = home.requests();
+    expect(request).toBeDefined();
+    cancel.abort();
+    expect(home.requests()).toEqual([]);
+    // The page is told the request is gone, and a late claim changes no tab.
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(home.claim({ id: request?.id, already: false })).toBe(false);
+    await expect(result).resolves.toBe(CAMPAIGN_HOME_RESULTS.unshown);
+    // A call cancelled before it starts asks the page for nothing at all.
+    await expect(home.open(OWNER, {}, cancel.signal)).resolves.toBe(CAMPAIGN_HOME_RESULTS.unshown);
+    expect(home.requests()).toEqual([]);
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+
   it("refuses a chat that belongs to no campaign, asking the page for nothing", async () => {
     const { home, changed } = tabs();
     await expect(home.open(undefined, {})).rejects.toThrow(CAMPAIGN_HOME_REFUSALS.none);
@@ -178,6 +196,36 @@ describe("the tool of a campaign's subagents", () => {
       content: [{ type: "text", text: CAMPAIGN_HOME_RESULTS.opened }],
       isError: false,
     });
+  });
+
+  it("withdraws what waits when the call is cancelled or the session's resources are closed", async () => {
+    const { expose, exposed } = exposing();
+    const { home } = tabs(undefined, () => expose);
+    const resources = await home.resources(() => WORKER)?.(context("run-1"));
+    const cancel = new AbortController();
+    const cancelled = exposed[0]?.call(CAMPAIGN_HOME_TOOL_NAME, {}, cancel.signal);
+    expect(home.requests()).toHaveLength(1);
+    cancel.abort();
+    expect(home.requests()).toEqual([]);
+    await expect(cancelled).resolves.toMatchObject({ isError: false });
+
+    // The session ends while its open waits: nothing is left for the page to claim.
+    const waiting = exposed[0]?.call(CAMPAIGN_HOME_TOOL_NAME, {}, new AbortController().signal);
+    const [request] = home.requests();
+    await resources?.close();
+    expect(home.requests()).toEqual([]);
+    expect(home.claim({ id: request?.id, already: false })).toBe(false);
+    await expect(waiting).resolves.toEqual({
+      content: [{ type: "text", text: CAMPAIGN_HOME_RESULTS.unshown }],
+      isError: false,
+    });
+    // Another session's waiting open is not touched by that.
+    const other = await home.resources(() => WORKER)?.(context("run-2"));
+    void exposed[1]?.call(CAMPAIGN_HOME_TOOL_NAME, {}, new AbortController().signal);
+    await resources?.close();
+    expect(home.requests()).toHaveLength(1);
+    await other?.close();
+    expect(home.requests()).toEqual([]);
   });
 
   it("answers a refusal as an error result, and refuses any other tool", async () => {

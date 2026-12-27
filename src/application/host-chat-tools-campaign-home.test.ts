@@ -107,6 +107,21 @@ describe("a Work Owner's open of Campaign Home", () => {
     expect(owner.changed).toHaveBeenCalledTimes(2);
   });
 
+  it("withdraws its request when its call is cancelled", async () => {
+    const owner = project(true);
+    const cancel = new AbortController();
+    const result = owner.chatTools.callChatTool(
+      CAMPAIGN_HOME_TOOL_NAME,
+      {},
+      owner.session,
+      cancel.signal,
+    );
+    expect(owner.home.requests()).toHaveLength(1);
+    cancel.abort();
+    expect(owner.home.requests()).toEqual([]);
+    await expect(result).resolves.toEqual({ result: CAMPAIGN_HOME_RESULTS.unshown });
+  });
+
   it("refuses a chat that leads no campaign, and any input", async () => {
     const plain = project(false);
     await expect(
@@ -135,6 +150,26 @@ describe("a Work Owner's subagent", () => {
       content: [{ type: "text", text: CAMPAIGN_HOME_RESULTS.already }],
       isError: false,
     });
+  });
+
+  it("is refused once its Work Owner's chat is revoked, as that Work Owner is", async () => {
+    const owner = project(true);
+    await owner.chatTools.workerHomeResources()?.(context("worker"));
+    owner.session.revoked = true;
+    await expect(owner.call()).resolves.toEqual({
+      content: [{ type: "text", text: CAMPAIGN_HOME_REFUSALS.none }],
+      isError: true,
+    });
+    // The Work Owner of a revoked chat is refused every tool, this one included.
+    await expect(
+      owner.chatTools.callChatTool(CAMPAIGN_HOME_TOOL_NAME, {}, owner.session),
+    ).rejects.toThrow("no longer current");
+    expect(owner.home.requests()).toEqual([]);
+    // A session that starts under a revoked chat is offered nothing.
+    const late = await owner.chatTools.workerHomeResources()?.(context("worker"));
+    expect(late?.servers).toEqual([]);
+    // Its campaign's rules still lead its turns: only the tool is refused.
+    expect(owner.chatTools.workerCampaignRules("worker")).toHaveProperty("campaignRules");
   });
 
   it("is offered nothing when its chat leads no campaign", async () => {
@@ -168,6 +203,16 @@ describe("a campaign assistant", () => {
       CAMPAIGN,
       "assistant-1",
     );
+
+  it("withdraws its request when its call is cancelled", async () => {
+    const { home } = homeTabs();
+    const cancel = new AbortController();
+    const result = assistant(home).openHome({}, cancel.signal);
+    expect(home.requests()).toHaveLength(1);
+    cancel.abort();
+    expect(home.requests()).toEqual([]);
+    await expect(result).resolves.toEqual({ result: CAMPAIGN_HOME_RESULTS.unshown });
+  });
 
   it("opens the tab of its own chat for its own campaign", async () => {
     const { home, take } = homeTabs();

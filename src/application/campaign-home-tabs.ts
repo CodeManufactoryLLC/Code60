@@ -62,22 +62,29 @@ export class CampaignHomeTabs {
 
   /**
    * Asks the page to open the tab of `target`'s chat and says what happened. Refuses a chat of no
-   * campaign, an archived campaign and any input.
+   * campaign, an archived campaign and any input. When `cancelled` fires (the call was cancelled,
+   * or its session ended) the request is withdrawn, so no page can take it afterwards.
    */
-  async open(target: CampaignHomeTarget | undefined, args: unknown): Promise<string> {
+  async open(
+    target: CampaignHomeTarget | undefined,
+    args: unknown,
+    cancelled?: AbortSignal,
+  ): Promise<string> {
     parseCampaignHomeArgs(args);
     const state = target && this.ports.state(target.campaign);
     if (!target || !state) throw new Error(CAMPAIGN_HOME_REFUSALS.none);
     if (state === "archived") throw new Error(CAMPAIGN_HOME_REFUSALS.archived);
+    if (cancelled?.aborted) return CAMPAIGN_HOME_RESULTS.unshown;
     const request: CampaignHomeRequest = { id: randomUUID(), ...target };
     const result = new Promise<string>((resolve) => {
-      const stop = (this.ports.wait ?? waitForPage)(() =>
-        this.waiting.get(request.id)?.finish(CAMPAIGN_HOME_RESULTS.unshown),
-      );
+      const withdraw = () => this.waiting.get(request.id)?.finish(CAMPAIGN_HOME_RESULTS.unshown);
+      const stop = (this.ports.wait ?? waitForPage)(withdraw);
+      cancelled?.addEventListener("abort", withdraw, { once: true });
       this.waiting.set(request.id, {
         request,
         finish: (text) => {
           stop();
+          cancelled?.removeEventListener("abort", withdraw);
           this.waiting.delete(request.id);
           resolve(text);
           this.ports.changed();
@@ -126,14 +133,17 @@ export class CampaignHomeTabs {
     );
     return async ({ runId }) => {
       if (!target(runId)) return { servers: [], beginTurn() {}, endTurn() {}, async close() {} };
+      // Ends with the session, so an open that still waits then is withdrawn.
+      const ended = new AbortController();
       const exposed = await expose({
         id: CAMPAIGN_HOME_SERVER_NAME,
         owner: randomUUID(),
         tools,
-        call: async (name, args) => {
+        call: async (name, args, signal) => {
           try {
             if (name !== CAMPAIGN_HOME_TOOL_NAME) throw new Error(`Unknown tool ${name}.`);
-            const text = await this.open(target(runId), args);
+            const cancelled = AbortSignal.any([signal, ended.signal]);
+            const text = await this.open(target(runId), args, cancelled);
             return { content: [{ type: "text", text }], isError: false };
           } catch (error) {
             const text = error instanceof Error ? error.message : "Could not open Campaign Home.";
@@ -145,7 +155,10 @@ export class CampaignHomeTabs {
         servers: [exposed.descriptor],
         beginTurn() {},
         endTurn() {},
-        close: () => exposed.revoke(),
+        close: () => {
+          ended.abort();
+          return exposed.revoke();
+        },
       };
     };
   }

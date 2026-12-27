@@ -99,11 +99,11 @@ export class AssistantCampaign {
   }
 
   /** Opens the Campaign Home tab of this assistant's own chat, for its own campaign. */
-  async openHome(args: unknown): Promise<{ result: string }> {
+  async openHome(args: unknown, cancelled?: AbortSignal): Promise<{ result: string }> {
     const home = this.ports.home?.();
     const chat = { kind: "assistant", id: this.assistantId } as const;
     const result = home
-      ? await home.open({ campaign: this.id, chat }, args)
+      ? await home.open({ campaign: this.id, chat }, args, cancelled)
       : CAMPAIGN_HOME_RESULTS.unshown;
     return { result };
   }

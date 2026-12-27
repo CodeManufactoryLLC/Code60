@@ -349,7 +349,7 @@ export class HostChatTools {
     if (isCampaignHomeTool(name)) {
       const campaign = session.revoked ? undefined : session.campaign?.id;
       const target = campaign === undefined ? undefined : { campaign, chat: OWNER_CHAT };
-      return { result: await this.campaignHome.open(target, args) };
+      return { result: await this.campaignHome.open(target, args, signal) };
     }
     // The campaign a chat leads comes from the session Code60 keeps, never from the call.
     if (isAssistantTool(name)) {
@@ -497,13 +497,17 @@ export class HostChatTools {
     const { projects } = this.ports;
     const owner = projects.current;
     return this.campaignHome.resources((runId) => {
-      const campaign = projects.run(owner, () => this.workerCampaign(runId));
+      // A revoked chat's Work Owner is refused the tool, and so are that chat's subagents.
+      const campaign = projects.run(owner, () => this.workerCampaign(runId, true));
       return campaign === undefined ? undefined : { campaign, chat: { kind: "worker", id: runId } };
     });
   }
 
-  /** The campaign a worker of this project belongs to, if any. */
-  private workerCampaign(id: string): string | undefined {
+  /**
+   * The campaign a worker of this project belongs to, if any. With `current`, none for a worker
+   * whose chat is revoked.
+   */
+  private workerCampaign(id: string, current = false): string | undefined {
     const conversations = this.ports.projects.current.state.conversations;
     const worker = conversations.worker(id);
     // The chat that dispatched it, or the one that took its place after a restart or rewind,
@@ -514,6 +518,7 @@ export class HostChatTools {
       conversations.sessions.find((each) => each.retiredWorkers.has(id));
     // Else the campaign whose task it was dispatched for.
     const project = this.ports.projects.current.state.workspace?.dir;
+    if (current && session?.revoked) return undefined;
     return session
       ? session.campaign?.id
       : project === undefined
