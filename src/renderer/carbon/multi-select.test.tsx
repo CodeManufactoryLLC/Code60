@@ -51,11 +51,52 @@ it("renders one closed, named combobox with the count of selected entries and no
   expect(html).not.toContain("cds--autoalign");
 });
 
-it("shows no count tag with nothing selected, and disables the trigger", () => {
+it("shows the count 0 with nothing selected, as a tag that is not a control", () => {
+  const html = renderToStaticMarkup(
+    <MultiSelect label="Fruit" options={options} selected={[]} onChange={() => {}} />,
+  );
+  // One count, reading 0, inside the trigger before the control's label.
+  expect(html.match(/cds--tag__label/g)).toHaveLength(1);
+  expect(html).toMatch(
+    /<button[^>]*role="combobox"[^>]*><span[^>]*class="cds--list-box__label"[^>]*><span class="cds--tag cds--tag--high-contrast code60-multi-select-none"><span class="cds--tag__label">0<\/span><\/span>Fruit<\/span>/,
+  );
+  // Nothing to clear, and nothing to focus but the trigger.
+  expect(html).not.toContain("Clear selected item");
+  expect(html).not.toContain("cds--tag__close-icon");
+  expect(html.match(/<button|role="button"|tabindex="0"/g)).toHaveLength(2);
+  expect(html.match(/role="combobox"/g)).toHaveLength(1);
+  // The name starts with the label and says that none are selected, as Carbon does for a count.
+  const labelId = html.match(/<button[^>]*aria-labelledby="([^"]+)"/)?.[1];
+  expect(html).toMatch(
+    new RegExp(
+      `<label[^>]*id="${labelId}"[^>]*>Fruit<span class="cds--visually-hidden"> Total items selected: 0</span></label>`,
+    ),
+  );
+  // A selection that names no listed entry is also none.
+  expect(
+    renderToStaticMarkup(
+      <MultiSelect label="Fruit" options={options} selected={["z"]} onChange={() => {}} />,
+    ),
+  ).toBe(html);
+});
+
+it("draws Carbon's own count, and no 0, with an entry selected", () => {
+  const html = renderToStaticMarkup(
+    <MultiSelect label="Fruit" options={options} selected={["c"]} onChange={() => {}} />,
+  );
+  expect(html).toMatch(/class="cds--tag__label" title="1">1</);
+  expect(html.match(/cds--tag__label/g)).toHaveLength(1);
+  expect(html).not.toContain("code60-multi-select-none");
+  expect(html).toContain("Total items selected:  1");
+});
+
+it("disables the trigger and dims the 0 with nothing selected", () => {
   const html = renderToStaticMarkup(
     <MultiSelect label="Fruit" options={options} selected={[]} disabled onChange={() => {}} />,
   );
-  expect(html).not.toContain("cds--tag__label");
+  expect(html).toContain(
+    'class="cds--tag cds--tag--high-contrast code60-multi-select-none cds--tag--disabled"',
+  );
   expect(html).toMatch(/<button(?=[^>]*role="combobox")(?=[^>]*disabled="")[^>]*>/);
   expect(html).toContain("cds--list-box--disabled");
 });

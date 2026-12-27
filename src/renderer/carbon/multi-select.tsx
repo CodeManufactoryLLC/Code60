@@ -22,6 +22,9 @@ const optionElement = (item: MultiSelectOption) => (
   </span>
 );
 
+/** The words Carbon adds to the control's name before the count when entries are selected. */
+const SELECTED_COUNT = "Total items selected:";
+
 /**
  * Carbon owns the menu, its checkboxes, keyboard selection, dismissal and the count tag whose
  * clear button unchecks everything. Callers keep the selection as option ids, which come back in
@@ -30,6 +33,11 @@ const optionElement = (item: MultiSelectOption) => (
  * The menu is placed by CSS: `autoAlign` stays off, because it attaches Floating UI's size and
  * scroll observers, and a control in a retained hidden view must not measure or re-render itself.
  * Entries exist only while the menu is open.
+ *
+ * Carbon draws its count tag, and adds the count to the control's name, only when an entry is
+ * selected. With none selected the adapter shows the count itself: a tag reading 0 that starts
+ * where Carbon's starts, inside the trigger, so it is not a control (there is nothing to clear) and
+ * not a focus stop, and the same words in the control's name.
  */
 export function MultiSelect({
   label,
@@ -53,12 +61,35 @@ export function MultiSelect({
     ...(detail === undefined ? {} : { detail }),
     ...(name === undefined ? {} : { name }),
   }));
+  const none = !items.some((item) => selected.includes(item.id));
   return (
     <CarbonMultiSelect<MultiSelectOption>
       id={id}
-      titleText={label}
+      titleText={
+        none ? (
+          <>
+            {label}
+            <span className="cds--visually-hidden"> {SELECTED_COUNT} 0</span>
+          </>
+        ) : (
+          label
+        )
+      }
       hideLabel
-      label={label}
+      label={
+        none ? (
+          <>
+            <span
+              className={`cds--tag cds--tag--high-contrast code60-multi-select-none${disabled ? " cds--tag--disabled" : ""}`}
+            >
+              <span className="cds--tag__label">0</span>
+            </span>
+            {label}
+          </>
+        ) : (
+          label
+        )
+      }
       items={items}
       selectedItems={items.filter((item) => selected.includes(item.id))}
       selectionFeedback="fixed"

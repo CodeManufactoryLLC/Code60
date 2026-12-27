@@ -1380,8 +1380,12 @@ test("browser: Search result types are one multi-select dropdown, by keyboard an
       panel.getByText("Select at least one result type.", { exact: true }),
     ).toBeVisible();
     await expect(list).toHaveCount(0);
-    await expect(selectedCount).toHaveCount(0);
+    // Closed with nothing selected, the control still shows a count, 0, and says so in its name.
+    await expect(types).toHaveAttribute("aria-expanded", "false");
+    await expect(selectedCount).toHaveText("0");
     await expect(types).toContainText("Result type");
+    await expect(types).toHaveAccessibleName("Result type Total items selected: 0");
+    await expect(panel.getByRole("button", { name: /^Clear selected/ })).toHaveCount(0);
     await expect(panel.getByRole("alert")).toHaveCount(0);
     await expect(panel.locator(".transcript-errors")).toHaveCount(0);
     expect(sent("project-search-page")).toBe(pagesCleared);
@@ -1415,6 +1419,97 @@ test("browser: Search result types are one multi-select dropdown, by keyboard an
     await types.click();
     expect(await checked()).toEqual(["Memories, 0 results", "Files, 0 results"]);
     await page.screenshot({ path: test.info().outputPath("search-result-types-empty.png") });
+    await page.keyboard.press("Escape");
+
+    // The count going to zero and back never resizes or moves the control or its trigger, at the
+    // narrowest sidebar in the light theme and the widest in the dark one, with the menu closed or
+    // open: the 0 stands where Carbon's count stands, and looks like it.
+    const look = () =>
+      panel.locator(".search-types").evaluate((column) => {
+        const box = (element: Element | null) => {
+          const rect = element?.getBoundingClientRect();
+          return rect ? [rect.x, rect.y, rect.width, rect.height].map(Math.round).join(" ") : null;
+        };
+        const tag = column.querySelector(".cds--tag");
+        return {
+          column: box(column),
+          control: box(column.querySelector(".cds--multi-select")),
+          // The trigger itself, and inside the control the count, the label and the arrow.
+          trigger: box(column.querySelector("[role=combobox]")),
+          count: box(tag),
+          label: box(column.querySelector(".cds--list-box__label")),
+          arrow: box(column.querySelector(".cds--list-box__menu-icon")),
+          // The count's look: its fill, its text color, its corners and its type size.
+          paint: ["background-color", "color", "border-radius", "font-size"]
+            .map((property) => (tag ? getComputedStyle(tag).getPropertyValue(property) : ""))
+            .join(", "),
+        };
+      });
+    const clear = panel.getByRole("button", { name: /^Clear selected/ });
+    const handle = page.getByRole("separator", { name: "Resize sidebar", exact: true });
+    const widths: string[] = [];
+    const paints: string[] = [];
+    for (const [key, colorScheme] of [
+      ["Home", "light"],
+      ["End", "dark"],
+    ] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      await handle.press(key);
+      await expect(selectedCount).toHaveText("2");
+      const some = await look();
+      for (const [part, value] of Object.entries(some))
+        if (part !== "paint") expect(value).toMatch(/^\d+ \d+ \d+ \d+$/);
+      paints.push(some.paint);
+      widths.push(some.trigger ?? "");
+      // The same with focus on the trigger, as Escape leaves it.
+      await types.focus();
+      const focused = await look();
+      // The count tag's clear button, menu closed.
+      await clear.click();
+      await expect(selectedCount).toHaveText("0");
+      await expect(types).toHaveAttribute("aria-expanded", "false");
+      await expect(clear).toHaveCount(0);
+      expect(await look()).toEqual(some);
+      await page.screenshot({
+        path: test.info().outputPath(`search-result-types-none-${key.toLowerCase()}.png`),
+      });
+      // Back to one type, then unchecking that last one, menu open and then closed.
+      await types.click();
+      await options.nth(1).click();
+      await expect(selectedCount).toHaveText("1");
+      expect(await look()).toEqual(some);
+      await options.nth(1).click();
+      await expect(selectedCount).toHaveText("0");
+      await expect(types).toHaveAttribute("aria-expanded", "true");
+      expect(await look()).toEqual(some);
+      await page.keyboard.press("Escape");
+      await expect(types).toHaveAttribute("aria-expanded", "false");
+      await expect(selectedCount).toHaveText("0");
+      await expect(types).toHaveAccessibleName("Result type Total items selected: 0");
+      await expect(types).toBeFocused();
+      expect(await look()).toEqual(focused);
+      // Tab stops on the trigger alone: the 0 is not a control.
+      expect(
+        await panel
+          .locator(".search-types")
+          .evaluate((column) =>
+            Array.from(
+              column.querySelectorAll("button, input, a[href], [role=button], [tabindex]"),
+            ).map(
+              (element) => `${element.getAttribute("role")} ${(element as HTMLElement).tabIndex}`,
+            ),
+          ),
+      ).toEqual(["combobox 0"]);
+      // Two types again for the next width.
+      await types.click();
+      await options.nth(1).click();
+      await options.nth(2).click();
+      await page.keyboard.press("Escape");
+    }
+    // The two widths and the two themes differ, so the checks above ran on two different looks.
+    expect(new Set(widths).size).toBe(2);
+    expect(new Set(paints).size).toBe(2);
   } finally {
     await fixture.close();
   }
