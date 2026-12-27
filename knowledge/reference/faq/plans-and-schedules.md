@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on asking for a plan, provider planning modes, conversation schedules, and how Scheduled Jobs run and recover.
-updated: 2026-12-24
+updated: 2026-12-27
 code_refs:
   - src/contracts/commands.ts
   - src/automation/scheduler.ts
@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Plans, Schedules, and Scheduled Jobs
 
-> **Applies to:** Code60 `v1.0.0-alpha.25` · **Last update:** `2026-12-24`
+> **Applies to:** Code60 `v1.0.0-alpha.26` · **Last update:** `2026-12-27`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Plans
@@ -88,6 +88,7 @@ Yes. **Relay**, a **Custom Assistant** or a project chat can set a schedule with
 Yes. **Relay**, a **Custom Assistant**, a **Work Owner** or a project chat can show a card with one to five questions. Each question asks you to pick one option, pick several, or write a short text.
 
 - **Answering:** **Next** and **Previous** move between questions and keep your answers. **Send** sends them all as one message. **Other** takes your own words.
-- **Skipping:** **Skip All** and the close button dismiss the card and tell the agent to use its own judgment.
-- **Waiting:** The agent is not paused. The card stays through a restart and when you write something else, until you answer or skip it or the agent withdraws it.
+- **Skipping:** **You decide** tells the agent to make the choice itself. **Not now** folds the card and sends nothing. **Answer now** opens it again.
+- **Waiting:** The agent keeps working. The card stays through a restart and when you write something else. It closes once your answer reaches the agent, or when the agent withdraws it.
+- **Changing an answer:** An answer waits while the agent's current reply runs. **Change answer** takes it back until Code60 sends it.
 - **Undo:** Undo of the request that led to the card removes it. Undo of your answer opens it again.

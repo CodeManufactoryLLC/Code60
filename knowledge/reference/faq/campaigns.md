@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on campaigns, their Work Owner, limits, pull requests, change review and daily time, and on how Code60's agents send each other messages.
-updated: 2026-12-26
+updated: 2026-12-27
 code_refs:
   - src/application/plugins/campaigns/host.ts
   - src/gateway/campaign-delivery.ts
@@ -24,7 +24,7 @@ tags:
 
 # FAQ: Campaigns and Agent Messages
 
-> **Applies to:** Code60 `v1.0.0-alpha.25` · **Last update:** `2026-12-26`
+> **Applies to:** Code60 `v1.0.0-alpha.26` · **Last update:** `2026-12-27`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Campaigns
@@ -75,6 +75,14 @@ The pull request shows whether its latest commit was reviewed. A merge without a
 Yes. **Limits** has a time for each day, with no limit by default. It counts the turns of the Work Owner, its subagents and its reviews since midnight.
 
 At the limit no new turn, subagent or review starts by itself. Turns in progress finish, and the Work Owner still answers you. Work goes on after midnight, or when you raise the limit.
+
+### Can a campaign have its own rules?
+
+Yes. Campaign Home has a Rules card to add, edit or delete a rule. Code60 sends those rules to the campaign's Work Owner, its assistants and their subagents at the start of each turn.
+
+- **Proposals:** An agent of the campaign can propose a rule. Nothing changes until you choose **Approve** on its card, and **Decline** refuses it.
+- **Order:** The rules in **Settings → Rules** win over a campaign's rules.
+- **Limits:** A campaign holds up to 50 rules, each up to 1,000 characters, and 8,000 characters in all.
 
 ### What can Relay do with campaigns?
 
