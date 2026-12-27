@@ -44,7 +44,7 @@ Schema version: 1
 - Access: Sidebar → Chats → Custom Assistants → New Assistant; assistant row or chat → Actions → Edit, Pause or Resume, Archive, Delete; Settings → Archive → row → Restore; Relay and Work Owner agents → code60_list_assistants and code60_change_assistant
 - Prerequisite: none
 - Agent access: existing-tools
-- Confirmation: Menu archive, pause, resume and delete ask in the page first; delete stops a busy one, then removes its history, schedules and worktrees. An agent change waits for Confirm on a card in its chat (edit shows old beside new; delete is a danger card, Cancel by default), warning of a schedule under 30 minutes or 6+ campaign assistants.
+- Confirmation: Menu archive, pause, resume and delete ask in the page first; delete stops a busy one, then removes its history, schedules and worktrees. An agent change waits for the person's approval on a card in its chat (edit shows old beside new; delete is a danger card, Cancel by default), warning of a schedule under 30 minutes or 6+ campaign assistants.
 - Limits: Up to 64 assistants, 120-character names and 32,000-character instructions. Each has a provider (default the primary) and model (default the provider's). Independent histories, workspaces, workers and memory scope; no automatic task resumption. Stop it before editing; edits apply on next human Send, preserving history. Paused: no messages or schedules. Agents change assistants only when the person asks: Relay any, a Work Owner only its campaign's; workers, campaign assistants, other Custom Assistants and project chats have no such tools. Refused: a name clash in the same scope, a busy one's edit, a change to the calling chat.
 - Pages: `custom-agents`, `assistants`
 - Settings sections: none

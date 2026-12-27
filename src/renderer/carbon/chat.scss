@@ -10,6 +10,11 @@
     --chat-column-width: 50rem;
     --chat-inline: #{space.$spacing-06};
     --chat-row-gap: #{space.$spacing-05};
+    --chat-agent-avatar-size: 1.25rem;
+    --chat-agent-byline-gap: #{space.$spacing-03};
+    --chat-byline-rule-color: var(--code60-oxblood, #4a0404);
+    --chat-byline-rule-space: 0.3125rem;
+    --chat-byline-reply-gap: 0.0625rem;
     // The transcript reserves its scrollbar; the composer aligns to the same column.
     --chat-scrollbar: 14px;
     display: flex;
@@ -75,7 +80,16 @@
 
   // Containment clips paint to the row, and Copy, menus and the search outline reach past it,
   // so the row the reader is using or was taken to draws normally.
-  .chat-row[data-finished][data-settled]:is(:hover, :focus-within, :has(.search-match)) {
+  .chat-row[data-finished][data-settled]:is(
+      :hover,
+      :focus-within,
+      :has(.search-match),
+      :has(+ .chat-row[data-kind='reply']:is(:hover, :focus-within)),
+      :has(
+          + .chat-row:not([data-kind='prompt'], [data-kind='steps'])
+            + .chat-row[data-kind='reply']:is(:hover, :focus-within)
+        )
+    ) {
     content-visibility: visible;
   }
 
@@ -92,14 +106,17 @@
 
   .chat-row[data-kind='prompt'] {
     display: flex;
-    justify-content: flex-end;
   }
 
   // Restored prompts sit inside a saved-message wrapper, outside the live row's flex layout.
   .chat-row .event.prompt {
-    inline-size: fit-content;
-    max-inline-size: 85%;
-    margin-inline-start: auto;
+    inline-size: 100%;
+    max-inline-size: 100%;
+    margin-inline: 0;
+  }
+
+  .chat-row .event.prompt:has(> .sent-message) > :first-child {
+    justify-self: stretch;
   }
 
   // Time and Copy appear in the space between rows instead of adding to it.
@@ -126,9 +143,81 @@
     padding-block-end: calc(max(24px, 1.5 * var(--text-size, 13px)) + 2px - #{space.$spacing-04});
   }
 
-  // Steps belong to the reply that follows them.
+  .carbon-app[data-color-scheme='dark'] .chat-surface {
+    --chat-byline-rule-color: #8d8d8d;
+  }
+
+  // Carbon AI Chat top-left byline row above flush-left assistant text.
+  .chat-agent-byline {
+    display: flex;
+    align-items: center;
+    gap: var(--chat-agent-byline-gap);
+    inline-size: 100%;
+    min-block-size: var(--chat-agent-avatar-size);
+  }
+
+  .chat-agent-avatar {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: flex-start;
+    inline-size: var(--chat-agent-avatar-size);
+    block-size: var(--chat-agent-avatar-size);
+  }
+
+  .chat-agent-icon {
+    display: block;
+    inline-size: var(--chat-agent-avatar-size);
+    block-size: var(--chat-agent-avatar-size);
+    object-fit: contain;
+  }
+
+  .carbon-app[data-color-scheme='dark'] .chat-agent-icon[data-agent-mark='relay'] {
+    content: url('../agent-logos/code60-dark.svg');
+  }
+
+  .chat-row[data-kind='steps']:has(+ .chat-row[data-kind='reply']) .chat-agent-byline,
+  .event.message > .chat-agent-byline,
+  .saved-message > .chat-agent-byline {
+    padding-block-end: var(--chat-byline-rule-space);
+    border-block-end: 2px solid var(--chat-byline-rule-color);
+  }
+
+  .chat-agent-byline > .message-copy {
+    margin-inline-start: auto;
+    margin-inline-end: -0.25rem;
+    margin-block: -0.125rem;
+
+    .message-copy-feedback {
+      inset-inline: auto 0;
+    }
+  }
+
+  .event.message:is(:hover, :focus-within) > .chat-agent-byline > .message-copy,
+  .chat-row[data-kind='steps']:is(
+      :hover,
+      :focus-within,
+      :has(+ .chat-row[data-kind='reply']:is(:hover, :focus-within)),
+      :has(
+          + .chat-row:not([data-kind='prompt'], [data-kind='steps'])
+            + .chat-row[data-kind='reply']:is(:hover, :focus-within)
+        )
+    )
+    .chat-agent-byline
+    > .message-copy {
+    opacity: 1;
+  }
+
+  .event.message > .chat-agent-byline,
+  .saved-message > .chat-agent-byline {
+    margin-block-end: var(--chat-byline-reply-gap);
+  }
+
+  // Steps belong to the reply that follows them; top padding instead of a gap keeps hover
+  // continuous when moving from the agent message up to Copy on the signature byline.
   .chat-row[data-kind='steps'] + .chat-row[data-kind='reply'] {
-    margin-block-start: calc(#{space.$spacing-03} - var(--chat-row-gap));
+    margin-block-start: calc(-1 * var(--chat-row-gap));
+    padding-block-start: var(--chat-byline-reply-gap);
   }
 
   // A request's changes link is one line of text, not a 48px Carbon button.
@@ -190,6 +279,10 @@
     @include type.type-style('body-compact-01');
     margin: 0;
     color: var(--cds-text-secondary);
+  }
+
+  .chat-steps-summary {
+    margin: 0;
   }
 
   .chat-steps-toggle {
@@ -427,6 +520,7 @@
   }
 
   .chat-composer {
+    --cds-layer-hover-01: #e3e3e3;
     position: relative;
     box-sizing: border-box;
     display: flex;
@@ -435,8 +529,33 @@
     inline-size: var(--chat-composer-size);
     margin-block: 0 #{space.$spacing-05};
     margin-inline: calc((100% - var(--chat-scrollbar) - var(--chat-composer-size)) / 2) auto;
-    border: 1px solid var(--cds-border-strong-01);
-    background: var(--cds-field-01);
+    border: 0;
+    border-radius: 3px;
+    background: #efefef;
+    box-shadow:
+      0 1px 2px 0 rgb(0 0 0 / 14%),
+      0 0 1px 0 rgb(0 0 0 / 10%);
+  }
+
+  .carbon-app[data-color-scheme='light'] .app-sidebar .chat-composer {
+    --cds-layer-hover-01: #e0e0e0;
+    background: #eaeaea;
+  }
+
+  .carbon-app[data-color-scheme='dark'] .chat-composer {
+    --cds-layer-hover-01: var(--cds-layer-hover-02);
+    --cds-layer-accent-01: var(--cds-layer-accent-02);
+    background: var(--cds-layer-02);
+    box-shadow:
+      0 1px 2px 0 rgb(0 0 0 / 45%),
+      0 0 1px 0 rgb(0 0 0 / 35%);
+  }
+
+  @media (forced-colors: active) {
+    .chat-composer {
+      border: 1px solid CanvasText;
+      box-shadow: none;
+    }
   }
 
   // Typing is shown by the caret; the frame keeps one steady outline (no focus ring).
@@ -552,7 +671,7 @@
   .chat-composer .command-picker {
     position: absolute;
     inset-block-end: 100%;
-    inset-inline: -1px;
+    inset-inline: 0;
     z-index: 2;
     padding: space.$spacing-02;
     border: 1px solid var(--cds-border-strong-01);

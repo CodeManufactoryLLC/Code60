@@ -116,6 +116,9 @@ describe("history shadow styles", () => {
     expect(HISTORY_SHADOW_CSS).toMatch(
       /cds-overflow-menu-item:not\(\[danger\], \[disabled\]\)\) \.cds--overflow-menu-options__btn:focus-visible \{ background-color: var\(--cds-layer-hover\); \}/,
     );
+    expect(HISTORY_SHADOW_CSS).toContain(
+      ":host(cds-search) .cds--search-input { border-block-end: 0; }",
+    );
   });
 
   it("covers the history row, its panel overlay and the controls inside it", () => {

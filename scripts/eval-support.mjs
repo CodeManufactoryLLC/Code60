@@ -15,6 +15,28 @@ export function fill(template, values) {
   return text;
 }
 
+/**
+ * What a live run says about the built-in Code60 Agent's OpenRouter key before it starts.
+ * `source` is "environment" (OPENROUTER_API_KEY in this shell) or the key store's status.
+ * `fatal` when the run cannot work: an OpenRouter model was asked for and there is no key. With
+ * no key and another model, the agent may still be signed in through its own settings.
+ */
+export function keyNotice(source, model) {
+  const lines = {
+    environment: "OpenRouter key: OPENROUTER_API_KEY in this shell.",
+    configured: "OpenRouter key: the one saved on Code60's Providers page (system keychain).",
+    missing:
+      "OpenRouter key: none. Enter one on Code60's Providers page, or set OPENROUTER_API_KEY in this shell.",
+    locked:
+      "OpenRouter key: the system keychain is locked. Unlock it, or set OPENROUTER_API_KEY in this shell.",
+  };
+  const line = Object.hasOwn(lines, source)
+    ? lines[source]
+    : "OpenRouter key: none, and no system keychain can be used here. Set OPENROUTER_API_KEY in this shell.";
+  const found = source === "environment" || source === "configured";
+  return { line, fatal: !found && !!model?.startsWith("openrouter/") };
+}
+
 /** The session's model control, or undefined when the provider offers no model choice. */
 export function modelControl(state) {
   const controls = state?.settings?.controls ?? [];

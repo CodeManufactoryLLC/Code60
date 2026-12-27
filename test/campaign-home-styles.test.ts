@@ -51,6 +51,11 @@ it("lays Campaign Home's two columns on shared rows so side-by-side section titl
   expect(band).toContain("background: #0f2447");
   expect(band).toMatch(/padding:.*4\.25rem/);
   expect(band).not.toContain("linear-gradient");
+  const darkBand = rule(
+    css,
+    ".carbon-app[data-color-scheme=dark] .campaign-home-banner .campaign-home-banner-band",
+  );
+  expect(darkBand).toContain("background: #000000");
   expect(rule(css, ".campaign-home")).toContain("background: #f7f8fa");
   expect(rule(css, ".carbon-app[data-color-scheme=dark] .campaign-home")).toContain(
     "background: var(--cds-background)",

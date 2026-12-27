@@ -20,6 +20,7 @@ import {
 import { Icon } from "./icons.js";
 import type { SashGeometry } from "./mission-control-geometry.js";
 import { type SashFactory, WorkbenchSashes } from "./mission-control-sashes.js";
+import { useTabStripDrag } from "./tab-drag.js";
 import type { TerminalSource } from "./terminal-source.js";
 
 export const DEFAULT_SIDECAR_RATIO = 0.38;
@@ -86,6 +87,15 @@ export function ChatSidecarStrip({
 }) {
   const views = fileTabViews(tabs.entries);
   const [announcement, setAnnouncement] = useState("");
+  const drag = useTabStripDrag({
+    sidecar: {
+      keys: views.map((view) => String(view.id)),
+      move(key, to, count) {
+        onAction({ type: "move", id: Number(key), to });
+        setAnnouncement(`Tab moved to position ${to + 1} of ${count}.`);
+      },
+    },
+  });
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -120,7 +130,7 @@ export function ChatSidecarStrip({
   };
 
   return (
-    <div className="chat-tab-strip chat-sidecar-tab-strip">
+    <div className="chat-tab-strip chat-sidecar-tab-strip" {...drag.stripProps}>
       {views.length > 0 && (
         <>
           <div
@@ -131,10 +141,15 @@ export function ChatSidecarStrip({
             aria-orientation="horizontal"
             onKeyDown={onKeyDown}
           >
-            {views.map((view) => {
+            {views.map((view, index) => {
               const selected = tabs.active === view.id;
               return (
-                <div key={view.id} className="chat-tab" data-selected={selected || undefined}>
+                <div
+                  key={view.id}
+                  className="chat-tab"
+                  {...drag.itemProps("sidecar", String(view.id), index)}
+                  data-selected={selected || undefined}
+                >
                   <button
                     type="button"
                     role="tab"

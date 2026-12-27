@@ -272,10 +272,13 @@ test("browser: chats open as tabs and each chat switches its own views", async (
     await expect(sidecar.locator(".file-panel-terminal-slot")).toHaveCount(2);
     await page.screenshot({ path: test.info().outputPath("files-view.png") });
 
-    // Alt+Left reorders a Sidecar tab, and closing tabs works individually.
+    // Alt+Left and drag-and-drop reorder Sidecar tabs, and closing tabs works individually.
     await two.click();
     await two.press("Alt+ArrowLeft");
     await expect(row.locator("[data-sidecar-tab]").nth(1)).toHaveText("two.txt");
+    await one.dragTo(two);
+    await expect(row.locator("[data-sidecar-tab]").nth(1)).toHaveText("one.txt");
+    await expect(row.locator("[data-sidecar-tab]").nth(2)).toHaveText("two.txt");
     for (const closeLabel of [
       "Close Terminal 2",
       "Close Terminal",
@@ -710,9 +713,16 @@ test("browser: pages open as tabs beside chats, and closing every tab shows the 
     await expect(tabs).toHaveCount(2);
     await expect(appearance).toHaveAttribute("aria-selected", "true");
 
-    // Tabs cannot be dragged, and there is no split view.
-    for (const tab of await strip.locator(".chat-tab, .chat-tab-button").all())
-      expect(await tab.getAttribute("draggable")).not.toBe("true");
+    // Tabs can be dragged to reposition them in the strip, and there is no split view.
+    for (const tab of await strip.locator(".chat-tab").all())
+      expect(await tab.getAttribute("draggable")).toBe("true");
+    await appearance.dragTo(tabs.first());
+    await expect(tabs.nth(0)).toHaveAttribute("data-page-tab", "page:settings:appearance");
+    await expect(tabs.nth(1)).toHaveAttribute("data-chat-tab", /.+/);
+    await expect(appearance).toHaveAttribute("aria-selected", "true");
+    await appearance.dragTo(tabs.nth(1));
+    await expect(tabs.nth(0)).toHaveAttribute("data-chat-tab", /.+/);
+    await expect(tabs.nth(1)).toHaveAttribute("data-page-tab", "page:settings:appearance");
     await expect(page.locator("#panel-chat")).toBeHidden();
 
     // Every tab can be closed, the last one too; then the default page shows.

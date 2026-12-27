@@ -42,6 +42,7 @@ export const HISTORY_SHADOW_CSS = [
   "*, *::before, *::after { transition: none !important; }",
   ":host(cds-overflow-menu-item:not([danger], [disabled])) .cds--overflow-menu-options__btn:focus-visible { background-color: var(--cds-layer-hover); }",
   ":host(cds-overflow-menu-item) .cds--overflow-menu-options__btn:focus { box-shadow: none; }",
+  ":host(cds-aichat-history-header), :host(cds-aichat-history-toolbar[search-off]), :host(cds-aichat-history-toolbar) cds-search::part(input), :host(cds-search) .cds--search-input { border-block-end: 0; }",
 ].join("\n");
 
 /** The parts of a Lit element this needs. */

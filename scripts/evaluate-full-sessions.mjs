@@ -7,9 +7,9 @@ import { promisify } from "node:util";
 import { ApplicationHost } from "../dist/application/controller.js";
 import { openProjectDatabase } from "../dist/application/projects.js";
 import { commandIdentity } from "../dist/application/provider-catalog.js";
-import { defaultDeps, loadConfig } from "../dist/core/index.js";
+import { loadConfig } from "../dist/core/index.js";
 import { estimateTurnUsage } from "../dist/usage/usage-estimator.js";
-import { caseRows, liveOptions, settleRun } from "./eval-live.mjs";
+import { caseRows, liveDeps, liveOptions, settleRun } from "./eval-live.mjs";
 import {
   modelControl,
   summarizeChecks,
@@ -44,7 +44,8 @@ if (options["dry-run"]) {
 }
 const observations = [];
 // Code60's own usage observer; it reports token counts and cost, never prompt or reply text.
-const deps = defaultDeps(undefined, (observation) => observations.push(observation));
+// The built-in agent gets its saved OpenRouter key as in the other evals; see `liveDeps`.
+const { deps, announceKey } = liveDeps((observation) => observations.push(observation));
 const config = await loadConfig(deps.fs, process.env);
 // The config default (Code60 Agent unless config.json changes it), as in the other evals.
 const provider = options.provider ?? config.defaultAgent;
@@ -52,6 +53,7 @@ if (!Object.hasOwn(config.agents, provider))
   throw new Error(
     `Unknown provider '${provider}'. Configured: ${Object.keys(config.agents).join(", ")}`,
   );
+await announceKey(provider, config.agents[provider].command, options.model);
 // Each session is its own private Code60 with this one provider enabled; the desktop app's saved
 // provider setup is neither read nor changed.
 const verified = {
