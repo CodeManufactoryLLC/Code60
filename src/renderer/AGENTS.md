@@ -646,6 +646,8 @@ transitions. Carbon's focus rings and the older focus highlight borders stay off
 highlight border setting and command have been removed. Keyboard focus shows one
 1px inset line instead (`--code60-focus`, drawn by `accessibility.css` on
 `:focus-visible`; on filled controls it sits 3px inside in the label's color).
+A control that hides the input taking focus (switch, checkbox, radio button,
+project row, segmented option) needs its own rule there, on the part that shows.
 
 This change adds no capability, so the self-knowledge catalog, availability rules
 and generated capability artifacts need no changes.

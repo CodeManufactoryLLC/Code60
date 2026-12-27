@@ -456,6 +456,19 @@
     outline-color: var(--code60-focus-inverse);
     outline-offset: -3px;
   }
+  /* A switch, checkbox, radio button, project row and segmented option hide the input that takes
+     focus, so the line goes on the part that shows. Around a small mark it sits 1px outside. */
+  .cds--checkbox:focus-visible + .cds--checkbox-label::before,
+  .cds--radio-button:focus-visible + .cds--radio-button__label .cds--radio-button__appearance,
+  .cds--toggle__button:focus-visible + .cds--toggle__label .cds--toggle__switch::after,
+  .project-selector-row > label:has(:focus-visible) {
+    outline: 1px solid var(--code60-focus);
+    outline-offset: 1px;
+  }
+  .segmented-option:has(input:focus-visible) {
+    outline: 1px solid var(--code60-focus);
+    outline-offset: -1px;
+  }
 }
 
 /* Text at 12px and under takes the body text color: the secondary gray is under 7:1 on tinted

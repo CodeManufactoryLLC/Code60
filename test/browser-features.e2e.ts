@@ -855,7 +855,8 @@ test("browser: Carbon application navigation, appearance controls and retained d
     await picker.fill("#813051");
     await expect(otherTab.locator("html")).toHaveCSS("--code60-accent", "#813051");
     await otherTab.close();
-    await expect(reset).toHaveCSS("color", "rgb(129, 48, 81)");
+    // A dark accent is lifted to the ink floor, so its pressed fill stays inside the contrast cap.
+    await expect(reset).toHaveCSS("color", "rgb(131, 57, 86)");
     await page.reload();
     await expect(picker).toHaveValue("#813051");
     await appearance.getByRole("combobox", { name: "Theme", exact: true }).selectOption("dark");
@@ -2121,7 +2122,7 @@ test("browser: the worker prompt line owns its permission decision and follow-up
   }
 });
 
-test("browser: removes focus highlight borders across Carbon controls, shadow chat, and settings", async ({
+test("browser: keyboard focus draws one thin line; Carbon rings and pointer focus borders stay off", async ({
   browser,
 }) => {
   const fixture = await browserApp(browser);
@@ -2135,7 +2136,22 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
       await page.evaluate(() => document.documentElement.dataset.focusHighlight),
     ).toBeUndefined();
 
-    const expectNoFocusBorder = async (label: string) => {
+    // Light body ink, Dark body ink, and the label color used on filled controls.
+    const focusLineColors = ["rgb(57, 57, 57)", "rgb(208, 208, 208)", "rgb(244, 244, 244)"];
+    const invisible = (outline: {
+      outlineStyle: string;
+      outlineWidth: string;
+      outlineColor: string;
+    }) =>
+      outline.outlineStyle === "none" ||
+      outline.outlineWidth === "0px" ||
+      outline.outlineColor === "rgba(0, 0, 0, 0)";
+    /**
+     * Carbon's inset rings never show. Focus that came from the keyboard, or that sits in a field
+     * that takes typing, settles on the 1px line; any other focus shows no outline at all.
+     * `keyboard` states which of the two the control must be in.
+     */
+    const expectFocus = async (label: string, keyboard?: boolean) => {
       const samples = await page.evaluate(
         () =>
           new Promise<
@@ -2143,6 +2159,7 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
               frame: number;
               tag: string;
               className: string;
+              focusVisible: boolean;
               outlineStyle: string;
               outlineWidth: string;
               outlineColor: string;
@@ -2153,6 +2170,7 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
               frame: number;
               tag: string;
               className: string;
+              focusVisible: boolean;
               outlineStyle: string;
               outlineWidth: string;
               outlineColor: string;
@@ -2168,6 +2186,7 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
                   frame,
                   tag: active.tagName.toLowerCase(),
                   className: typeof active.className === "string" ? active.className : "",
+                  focusVisible: active.matches(":focus-visible"),
                   outlineStyle: style.outlineStyle,
                   outlineWidth: style.outlineWidth,
                   outlineColor: style.outlineColor,
@@ -2175,7 +2194,7 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
                 });
               }
               frame += 1;
-              if (frame < 8) requestAnimationFrame(capture);
+              if (frame < 12) requestAnimationFrame(capture);
               else resolve(results);
             };
             capture();
@@ -2183,26 +2202,34 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
       );
       expect(samples.length, `${label}: expected an active element`).toBeGreaterThan(0);
       for (const state of samples) {
-        const outlineInvisible =
-          state.outlineStyle === "none" ||
-          state.outlineWidth === "0px" ||
-          state.outlineColor === "rgba(0, 0, 0, 0)";
-        expect(
-          outlineInvisible,
-          `${label} frame ${state.frame} outline: ${JSON.stringify(state)}`,
-        ).toBe(true);
         expect(state.boxShadow, `${label} frame ${state.frame} box-shadow`).not.toMatch(
           /inset 0px 0px 0px [12]px/,
         );
+      }
+      // Carbon fades an outline in over 70ms, so the last frame is the settled one.
+      const settled = samples[samples.length - 1];
+      if (!settled) return;
+      const detail = `${label}: ${JSON.stringify(settled)}`;
+      if (keyboard !== undefined) expect(settled.focusVisible, detail).toBe(keyboard);
+      if (settled.focusVisible) {
+        expect(settled.outlineStyle, detail).toBe("solid");
+        expect(settled.outlineWidth, detail).toBe("1px");
+        expect(focusLineColors, detail).toContain(settled.outlineColor);
+      } else {
+        for (const state of samples) {
+          expect(invisible(state), `${label} frame ${state.frame}: ${JSON.stringify(state)}`).toBe(
+            true,
+          );
+        }
       }
     };
 
     const verifySurface = async (scheme: "light" | "dark") => {
       const projectsIcon = page.locator("#tab-projects");
       await projectsIcon.click();
-      await expectNoFocusBorder(`${scheme} header Projects icon (click)`);
+      await expectFocus(`${scheme} header Projects icon (click)`, false);
       await projectsIcon.focus();
-      await expectNoFocusBorder(`${scheme} header Projects icon (focus)`);
+      await expectFocus(`${scheme} header Projects icon (focus)`);
       await openSettingsPage(page, "Appearance");
 
       const appearancePanel = page.locator("#panel-settings-appearance");
@@ -2215,34 +2242,27 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
       await themeSelect.selectOption(scheme);
       await expect(page.locator("html")).toHaveAttribute("data-color-scheme", scheme);
       await themeSelect.focus();
-      await expectNoFocusBorder(`${scheme} Theme select`);
+      await expectFocus(`${scheme} Theme select`);
 
       const signalsSwitch = appearancePanel.getByRole("switch", { name: "Signal colors" });
       await signalsSwitch.focus();
       await signalsSwitch.press("Space");
-      await expectNoFocusBorder(`${scheme} Signal colors switch`);
-      const switchAfterOutline = await appearancePanel
-        .locator(".cds--toggle__switch")
-        .first()
-        .evaluate((el) => {
-          const after = getComputedStyle(el, "::after");
-          return {
-            style: after.outlineStyle,
-            width: after.outlineWidth,
-            color: after.outlineColor,
-          };
-        });
-      expect(
-        switchAfterOutline.style === "none" ||
-          switchAfterOutline.width === "0px" ||
-          switchAfterOutline.color === "rgba(0, 0, 0, 0)",
-        `${scheme} Carbon switch ::after outline: ${JSON.stringify(switchAfterOutline)}`,
-      ).toBe(true);
+      // A switch hides the button that takes focus, so its line is drawn around the visible track.
+      await expect
+        .poll(() =>
+          signalsSwitch.evaluate((button) => {
+            const track = button.parentElement?.querySelector(".cds--toggle__switch");
+            if (!track) return "no track";
+            const after = getComputedStyle(track, "::after");
+            return `${after.outlineStyle} ${after.outlineWidth} ${after.outlineColor}`;
+          }),
+        )
+        .toBe(`solid 1px ${scheme === "light" ? "rgb(57, 57, 57)" : "rgb(208, 208, 208)"}`);
       await signalsSwitch.press("Space");
 
       const headerBrand = page.getByRole("link", { name: "Code60", exact: true });
       await headerBrand.focus();
-      await expectNoFocusBorder(`${scheme} header brand link`);
+      await expectFocus(`${scheme} header brand link`, true);
 
       const commandsButton = page.getByRole("button", { name: "Commands", exact: true });
       await commandsButton.click();
@@ -2251,7 +2271,7 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
       const paletteInput = palette.getByRole("combobox");
       await paletteInput.fill("Focus highlight");
       await expect(palette.getByRole("option", { name: /Focus highlight/i })).toHaveCount(0);
-      await expectNoFocusBorder(`${scheme} command palette input`);
+      await expectFocus(`${scheme} command palette input`, true);
       await page.keyboard.press("Escape");
       await expect(palette).toBeHidden();
 
@@ -2261,7 +2281,7 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
       await expect(workspaceDialog).toBeVisible();
       const closeModal = workspaceDialog.locator(".cds--modal-close");
       await closeModal.focus();
-      await expectNoFocusBorder(`${scheme} modal close button`);
+      await expectFocus(`${scheme} modal close button`);
       await page.keyboard.press("Escape");
       await expect(workspaceDialog).toBeHidden();
 
@@ -2269,21 +2289,21 @@ test("browser: removes focus highlight borders across Carbon controls, shadow ch
       const chat = page.locator(".orchestration-chat-page:visible");
       const input = chat.getByRole("textbox", { name: "Message", exact: true });
       await input.click();
-      await expectNoFocusBorder(`${scheme} AI Chat composer input`);
+      await expectFocus(`${scheme} AI Chat composer input`, true);
       await input.fill("Focus check");
       const sendButton = chat.getByRole("button", { name: "Send", exact: true });
       await sendButton.focus();
-      await expectNoFocusBorder(`${scheme} AI Chat shadow Send button`);
+      await expectFocus(`${scheme} AI Chat shadow Send button`);
       const modelButton = chat.getByRole("button", { name: "Model", exact: true });
       await modelButton.focus();
-      await expectNoFocusBorder(`${scheme} chat Model button`);
+      await expectFocus(`${scheme} chat Model button`);
       const newTab = page.getByRole("button", { name: "New tab", exact: true });
       await newTab.focus();
-      await expectNoFocusBorder(`${scheme} New tab button`);
+      await expectFocus(`${scheme} New tab button`);
       await input.fill("");
 
       await page.keyboard.press("Tab");
-      await expectNoFocusBorder(`${scheme} keyboard Tab focus`);
+      await expectFocus(`${scheme} keyboard Tab focus`, true);
     };
 
     await verifySurface("light");

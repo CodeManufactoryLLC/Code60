@@ -350,6 +350,11 @@ it("draws one thin keyboard focus line and keeps the older focus borders and Car
   expect(accessibility).toMatch(
     /:focus-visible:not\([^{]*\) \{ outline: 1px solid var\(--code60-focus\); outline-offset: -1px; \}/,
   );
+  // A control that hides the input taking focus shows the line on the part that is visible.
+  expect(accessibility).toMatch(
+    /\.cds--toggle__button:focus-visible \+ \.cds--toggle__label \.cds--toggle__switch::after, \.project-selector-row > label:has\(:focus-visible\) \{ outline: 1px solid var\(--code60-focus\); outline-offset: 1px; \}/,
+  );
+  expect(accessibility).toContain(".segmented-option:has(input:focus-visible) {");
 });
 
 it("keeps the resize-driven title bar environment variables out of every style sheet", () => {
