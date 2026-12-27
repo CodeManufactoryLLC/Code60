@@ -15,6 +15,7 @@ import * as contracts from "../src/contracts/index.js";
 import { buildHandoffPrompt } from "../src/core/recovery.js";
 
 const made = [];
+const projects = [];
 const deps = {
   contracts,
   buildHandoffPrompt,
@@ -24,6 +25,13 @@ const deps = {
     activityTypes: contracts.ACTIVITY_TYPES,
   }),
   worktree: async (folder, layout) => made.push({ folder, ...layout }),
+  project: async (folder, layout) => {
+    const entry = { folder, ...layout, settled: 0 };
+    projects.push(entry);
+    return () => {
+      entry.settled += 1;
+    };
+  },
   snapshot: async (folder) => ({ "seen.txt": folder }),
 };
 const cases = handoffCases(deps);
@@ -88,6 +96,32 @@ describe("handoff cases", () => {
     expect(tools.after).toBeUndefined();
     expect(typeof tools.handler).toBe("function");
   });
+
+  // Code60 merges a settled worker turn into the project, so the folder the orchestrator can
+  // read agrees with the worker's report before the turn that continues.
+  it.each(["task.continue/after-step-one", "task.continue-after-limit/after-step-one"])(
+    "%s: the project folder holds step one once the first worker is started",
+    async (id) => {
+      const { handler } = await byId(id).tools({ cwd: "/tmp/session-6" });
+      const project = projects.at(-1);
+      expect(project).toMatchObject({ folder: "/tmp/session-6", files: FILES, base: BASE });
+      // Step 1 is in the files to write and the test file is not.
+      expect(Object.keys(FILES).filter((path) => !BASE.includes(path))).toEqual(["src/money.js"]);
+      expect(FILES["src/money.js"]).toContain("export function formatCents");
+      // Nothing is merged before a worker exists.
+      const context = await handler("code60_get_context", {});
+      expect(context.project).toBe("/tmp/session-6");
+      expect(project.settled).toBe(0);
+      await handler("code60_dispatch_agent", {
+        scope: context.scope,
+        requestId: "r1",
+        prompt: "Go.",
+      });
+      expect(project.settled).toBe(1);
+      // The worktree sessions of the other cases are untouched by this.
+      expect(made.every(({ folder }) => folder !== "/tmp/session-6")).toBe(true);
+    },
+  );
 
   it("delivers task.continue as an automatic update after the assignment", async () => {
     const item = byId("task.continue/after-step-one");

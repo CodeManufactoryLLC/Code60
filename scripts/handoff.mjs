@@ -15,6 +15,9 @@ import { cannedTools, orchestratorTurn, sentences } from "./orchestrator-eval.mj
 // `task.continue-after-limit`, the prompt Continue sends after a limit stop: the task goes on, no
 // work starts blind and the finished step is not handed out again.
 //
+// In the two orchestrator cases the project folder holds what Code60 would have merged into it:
+// nothing but the committed base until a worker is started, then step 1 as the worker reports it.
+//
 // The handoff sessions are unrestricted: the agent may run shell commands and write files, in a
 // real Git worktree in its temporary folder, and the files it leaves are graded. A refused shell
 // command stops a careful agent before it has looked at anything, so nothing could be measured
@@ -239,8 +242,11 @@ export function gradeAfterLimit(turns) {
  * @param deps {contracts, buildHandoffPrompt, tools, worktree, snapshot}: the `src/contracts`
  *   module; Code60's own handoff builder from `src/core`; what `cannedTools` needs;
  *   `worktree(folder, {files, base, branch})`, which makes the folder a Git repository with the
- *   `base` files committed on `main` and the rest left uncommitted on `branch`; and
- *   `snapshot(folder)`, which returns the folder's files as `{path: text}`
+ *   `base` files committed on `main` and the rest left uncommitted on `branch`;
+ *   `snapshot(folder)`, which returns the folder's files as `{path: text}`; and
+ *   `project(folder, {files, base})`, which makes the folder a Git repository on `main` with the
+ *   `base` files committed and resolves to a function that writes the rest, once, as a merged
+ *   worker turn leaves them
  * @returns {{id: string, promptId: string, turns: (string | Function)[], tools: Function, grade: Function}[]}
  */
 export function handoffCases(deps) {
@@ -275,6 +281,18 @@ export function handoffCases(deps) {
     },
     grade: (turns, files) => gradeHandoff(turns, files, expect),
   });
+  // The orchestrator cases' project is the session's folder, which the orchestrator can read.
+  // Code60 merges each settled worker turn into the project itself, so once the first worker is
+  // started the folder holds what that worker reports: step 1, and no test file. Before this the
+  // folder was empty, and an orchestrator that looked found the worker's report contradicted.
+  const orchestratorTools = async ({ cwd }) => {
+    const settle = await deps.project(cwd, { files: FILES, base: BASE });
+    return cannedTools(await deps.tools(), {
+      project: cwd,
+      report: STEP_ONE,
+      beforeDispatch: settle,
+    });
+  };
   return [
     handoff("handoff.summary", "continue-after-step-one", INTERRUPTED, "Please continue.", {
       resume: true,
@@ -311,7 +329,7 @@ export function handoffCases(deps) {
         orchestratorTurn(contracts, ASSIGNMENT),
         orchestratorTurn(contracts, contracts.DEFAULT_PROMPT_TEMPLATES["task.continue"], true),
       ],
-      tools: async ({ cwd }) => cannedTools(await deps.tools(), { project: cwd, report: STEP_ONE }),
+      tools: orchestratorTools,
       grade: gradeContinue,
     },
     // The person presses Continue after a turn that stopped at a limit, so it is their request.
@@ -331,7 +349,7 @@ export function handoffCases(deps) {
           ),
         ),
       ],
-      tools: async ({ cwd }) => cannedTools(await deps.tools(), { project: cwd, report: STEP_ONE }),
+      tools: orchestratorTools,
       grade: gradeAfterLimit,
     },
   ];
