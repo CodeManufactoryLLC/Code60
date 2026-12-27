@@ -101,9 +101,22 @@ function flushLater(path: string): void {
   waitingDirectories.add(dirname(directory));
 }
 
-/** A durable file keeps waiting under its new name, wherever a rename takes it. */
+/**
+ * The files the latest flush that had any took, until the next such flush. A writer writes a
+ * temporary file and then renames it, and a flush can start between the two steps: it takes the
+ * temporary name out of `waitingFiles`, and without this set the rename would find nothing to
+ * move, so the file would never wait under its real name.
+ */
+let takenFiles = new Set<string>();
+
+/**
+ * A durable file keeps waiting under its new name, wherever a rename takes it. That holds for a
+ * file a flush has just taken too: the flush may have missed it under the old name, and even
+ * when it did flush the contents, the new name is not durable until its folder is flushed.
+ */
 function moved(from: string, to: string): void {
-  if (waitingFiles.delete(from)) flushLater(to);
+  const waited = waitingFiles.delete(from);
+  if (takenFiles.delete(from) || waited) flushLater(to);
 }
 
 /** What one `flushPrivateWrites` did. */
@@ -124,15 +137,14 @@ const gone = (error: unknown) =>
  * Flushes every file written with `durable` since the last flush, each once, then the folders
  * that hold them (nothing on Windows, where NTFS journals a rename itself). Never rejects: what
  * could not be flushed is returned, and is not tried again. Flushes run one at a time, so one
- * that starts while another runs takes only what was written since.
+ * that starts while another runs takes only what was written since. A file renamed while a flush
+ * holds its old name, or after one, waits for the next flush under its new name.
  */
 export function flushPrivateWrites(): Promise<PrivateFlush> {
   const flush = flushes.then(async () => {
     const result: PrivateFlush = { files: [], directories: [], failures: [] };
     const host = runningAdapter();
-    const each = async (waiting: Set<string>, done: string[], sync: (path: string) => unknown) => {
-      const paths = [...waiting];
-      waiting.clear();
+    const each = async (paths: string[], done: string[], sync: (path: string) => unknown) => {
       for (const path of paths)
         try {
           await sync(path);
@@ -141,8 +153,15 @@ export function flushPrivateWrites(): Promise<PrivateFlush> {
           if (!gone(error)) result.failures.push({ path, error });
         }
     };
-    await each(waitingFiles, result.files, (path) => host.syncFile(path));
-    await each(waitingDirectories, result.directories, (path) => host.syncDirectory(path));
+    const files = [...waitingFiles];
+    waitingFiles.clear();
+    // A flush with nothing to take leaves the earlier one's files where a rename finds them.
+    if (files.length) takenFiles = new Set(files);
+    await each(files, result.files, (path) => host.syncFile(path));
+    // Taken after the files, so a folder a rename named meanwhile is flushed by this flush.
+    const directories = [...waitingDirectories];
+    waitingDirectories.clear();
+    await each(directories, result.directories, (path) => host.syncDirectory(path));
     return result;
   });
   flushes = flush;

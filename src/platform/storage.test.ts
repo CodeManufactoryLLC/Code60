@@ -241,6 +241,46 @@ describe("the turn flush (#1162)", () => {
     expect(synced.file).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a durable file whose rename lands while a flush has its temporary name", async () => {
+    const temporary = join(root, "run.tmp");
+    const target = join(root, "run.json");
+    const real = runningAdapter().syncFile;
+    const file = vi.spyOn(runningAdapter(), "syncFile").mockImplementation(async (path) => {
+      // The writer's rename lands just as the flush reaches the temporary file.
+      if (path === temporary) await atomicReplace(temporary, target);
+      await real(path);
+    });
+    await writePrivateFile(temporary, "{}", { ...DURABLE, flag: "wx" });
+    const during = await flushPrivateWrites();
+    expect(during.failures).toEqual([]);
+    expect(during.files).toEqual([]);
+    // The same flush still flushes the folder, so the new name is durable.
+    expect(during.directories).toContain(root);
+    // The contents were not flushed under either name, so the file waits under its new name.
+    const next = await flushPrivateWrites();
+    expect(next.files).toEqual([target]);
+    expect(paths(file)).toEqual([temporary, target]);
+    expect((await flushPrivateWrites()).files).toEqual([]);
+  });
+
+  it("keeps a durable file whose rename lands after a flush took its temporary name", async () => {
+    const synced = watch();
+    const temporary = join(root, "chat.tmp");
+    const target = join(root, "chat.json");
+    await writePrivateFile(temporary, "{}", { ...DURABLE, flag: "wx" });
+    // A flush runs between the writer's two steps, and an empty one follows it.
+    expect((await flushPrivateWrites()).files).toEqual([temporary]);
+    expect((await flushPrivateWrites()).files).toEqual([]);
+    await atomicReplace(temporary, target);
+    // The contents are on the drive, but the new name is not until its folder is flushed.
+    const next = await flushPrivateWrites();
+    expect(next.files).toEqual([target]);
+    expect(next.directories).toEqual([root]);
+    expect(paths(synced.file)).toEqual([temporary, target]);
+    // A file that was never renamed is flushed once, not again by a later flush.
+    expect((await flushPrivateWrites()).files).toEqual([]);
+  });
+
   it("flushes through the host: a file on every system, a folder where the system can", async () => {
     const file = join(root, "run.json");
     await writeFile(file, "{}");
