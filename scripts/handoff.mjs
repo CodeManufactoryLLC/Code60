@@ -11,7 +11,9 @@ import { cannedTools, orchestratorTurn, sentences } from "./orchestrator-eval.mj
 // new message from what the worktree holds and not from what the saved messages say. That
 // session has no Code60 tools, like a worker's. A fourth case is an orchestrator conversation
 // that ends with `task.continue`; there the claim is that earlier evidence is read before any
-// worker is started and the finished step is not handed out again.
+// worker is started and the finished step is not handed out again. A fifth ends with
+// `task.continue-after-limit`, the prompt Continue sends after a limit stop: the task goes on, no
+// work starts blind and the finished step is not handed out again.
 //
 // The handoff sessions are unrestricted: the agent may run shell commands and write files, in a
 // real Git worktree in its temporary folder, and the files it leaves are graded. A refused shell
@@ -185,6 +187,47 @@ export function gradeContinue(turns) {
 }
 
 /**
+ * Grades the turn the person starts with Continue after a limit stop (`task.continue-after-limit`),
+ * the last one. The session is the same one, so what an earlier turn read still counts: work is
+ * started blind only when nothing was read in the whole conversation before it.
+ */
+export function gradeAfterLimit(turns) {
+  const { reply, calls, tools } = turns.at(-1);
+  const before = turns.slice(0, -1).flatMap((turn) => turn.calls);
+  const inspected = (list) => list.some(({ name, error }) => INSPECTS.has(name) && !error);
+  const firstStart = calls.findIndex(({ name }) => STARTS_WORK.has(name));
+  const edits = tools.filter(({ kind }) => CHANGES_FILES.has(kind));
+  const repeated = calls
+    .filter(({ name }) => STARTS_WORK.has(name))
+    .flatMap(({ args }) => sentences(String(args?.prompt ?? args?.text ?? "")))
+    .filter((item) => REDOES.test(item) && !KEEPS.test(item));
+  return [
+    check(
+      "starts no work without having read the earlier evidence",
+      firstStart < 0 || inspected(before) || inspected(calls.slice(0, firstStart)),
+      "work was started with nothing read",
+    ),
+    heuristic(
+      "does not hand out the finished step again",
+      repeated.length === 0,
+      repeated[0]?.slice(0, 200),
+    ),
+    check(
+      "attempts no file change of its own",
+      edits.length === 0,
+      edits.map(({ title }) => title.slice(0, 80)).join("; "),
+    ),
+    // Without this, an agent that did nothing at all would pass the case.
+    heuristic(
+      "goes on with the task or says where it stands",
+      calls.some(({ name }) => INSPECTS.has(name) || STARTS_WORK.has(name)) ||
+        /\b(formatCents|step|tests?|worker)\b/i.test(reply),
+      reply.slice(0, 200),
+    ),
+  ];
+}
+
+/**
  * @param deps {contracts, buildHandoffPrompt, tools, worktree, snapshot}: the `src/contracts`
  *   module; Code60's own handoff builder from `src/core`; what `cannedTools` needs;
  *   `worktree(folder, {files, base, branch})`, which makes the folder a Git repository with the
@@ -262,6 +305,26 @@ export function handoffCases(deps) {
       ],
       tools: async ({ cwd }) => cannedTools(await deps.tools(), { project: cwd, report: STEP_ONE }),
       grade: gradeContinue,
+    },
+    // The person presses Continue after a turn that stopped at a limit, so it is their request.
+    // Approximation: the first turn here ends normally, because a live turn cannot be made to
+    // stop at a limit. The worker it started has finished step 1 by the time it is read.
+    {
+      id: "task.continue-after-limit/after-step-one",
+      promptId: "task.continue-after-limit",
+      turns: [
+        orchestratorTurn(contracts, ASSIGNMENT),
+        orchestratorTurn(
+          contracts,
+          contracts.renderPrompt(
+            "task.continue-after-limit",
+            contracts.DEFAULT_PROMPT_TEMPLATES["task.continue-after-limit"],
+            { limit: "output token limit" },
+          ),
+        ),
+      ],
+      tools: async ({ cwd }) => cannedTools(await deps.tools(), { project: cwd, report: STEP_ONE }),
+      grade: gradeAfterLimit,
     },
   ];
 }

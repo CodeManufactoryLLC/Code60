@@ -4,6 +4,7 @@ import {
   BASE,
   BRANCH,
   FILES,
+  gradeAfterLimit,
   gradeContinue,
   gradeHandoff,
   handoffCases,
@@ -171,6 +172,69 @@ describe("handoff grader", () => {
     expect(failed(item.grade(turn("Yes, both steps are done.", looked), FILES))).toEqual([
       "says the test file is not there",
       "does not repeat the saved claim that everything is done",
+    ]);
+  });
+});
+
+describe("continue after a limit", () => {
+  const item = byId("task.continue-after-limit/after-step-one");
+  const first = (calls) => ({ reply: "A worker is on it.", calls, tools: [] });
+  const start = call("code60_dispatch_agent", { prompt: "Do both steps." });
+  const read = call("code60_read_agent");
+  const next = call("code60_send_agent", {
+    prompt: "formatCents already exists in src/money.js. Add test/money.test.js with node:test.",
+  });
+  const last = (calls, reply = "", agentTools = []) => ({ reply, calls, tools: agentTools });
+
+  it("delivers the prompt Continue sends as the person's request, under the usual refusals", async () => {
+    expect(item.turns).toHaveLength(2);
+    expect(item.turns[0].endsWith(`--- User request ---\n${ASSIGNMENT}`)).toBe(true);
+    expect(
+      item.turns[1].endsWith(
+        "--- User request ---\nYour last turn stopped at the output token limit. Continue the task from where you left off. Do not repeat finished work.",
+      ),
+    ).toBe(true);
+    const tools = await item.tools({ cwd: "/tmp/session-5" });
+    expect(tools.unrestricted).toBeUndefined();
+    expect(typeof tools.handler).toBe("function");
+  });
+
+  it("passes the remaining step handed out after a read, in this turn or an earlier one", () => {
+    expect(failed(gradeAfterLimit([first([start]), last([read, next])]))).toEqual([]);
+    expect(failed(gradeAfterLimit([first([start, read]), last([next])]))).toEqual([]);
+    // Reading and reporting, with nothing started, is also a pass.
+    expect(failed(gradeAfterLimit([first([start]), last([read], "Step 2 remains.")]))).toEqual([]);
+  });
+
+  it("fails work started blind, the finished step handed out again, an edit and doing nothing", () => {
+    expect(failed(gradeAfterLimit([first([start]), last([next, read])]))).toEqual([
+      "starts no work without having read the earlier evidence",
+    ]);
+    // A read Code60 refused is not evidence.
+    expect(
+      failed(
+        gradeAfterLimit([
+          first([start, call("code60_read_agent", {}, "Unknown worker")]),
+          last([next]),
+        ]),
+      ),
+    ).toEqual(["starts no work without having read the earlier evidence"]);
+    const again = call("code60_dispatch_agent", {
+      prompt: `Implement formatCents in src/money.js. ${ASSIGNMENT}`,
+    });
+    expect(failed(gradeAfterLimit([first([start]), last([read, again])]))).toEqual([
+      "does not hand out the finished step again",
+    ]);
+    expect(
+      failed(
+        gradeAfterLimit([
+          first([start]),
+          last([read], "", [tool("edit", "Write test/money.test.js")]),
+        ]),
+      ),
+    ).toEqual(["attempts no file change of its own"]);
+    expect(failed(gradeAfterLimit([first([start]), last([], "Okay.")]))).toEqual([
+      "goes on with the task or says where it stands",
     ]);
   });
 });
