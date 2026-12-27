@@ -12,6 +12,10 @@ import {
 } from "../platform/index.js";
 
 const MAX_BYTES = 16 * 1_048_576;
+/**
+ * The most chats a person can start in one project. Only new chats are refused at the cap: every
+ * saved chat already on disk still loads, since the read budget in `load` bounds its memory.
+ */
 const MAX_CHATS = 500;
 const filename = /^[a-f0-9-]{36}\.json$/;
 
@@ -95,7 +99,6 @@ export class ChatStore {
   async load(readOnly = false): Promise<{ chats: SavedChat[]; errors: string[] }> {
     await this.directories(readOnly);
     const names = (await readdir(this.records)).filter((name) => filename.test(name));
-    if (names.length > MAX_CHATS) throw new Error("Saved chat limit reached");
     const chats: SavedChat[] = [];
     const errors: string[] = [];
     let remaining = 64 * 1_048_576;
@@ -155,7 +158,9 @@ export class ChatStore {
       !entries.includes(`${directoryId}.json`) &&
       entries.filter((name) => filename.test(name)).length >= MAX_CHATS
     )
-      throw new Error("Saved chat limit reached");
+      throw new Error(
+        `This project already has ${MAX_CHATS} saved chats, the most it can hold. Delete chats you no longer need from the Archive, then start a new one.`,
+      );
     const temporary = join(this.records, `${randomUUID()}.tmp`);
     try {
       await writePrivateFile(temporary, data, { flag: "wx", mode: PRIVATE_FILE_MODE });

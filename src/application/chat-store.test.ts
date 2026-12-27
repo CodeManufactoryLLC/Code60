@@ -238,3 +238,23 @@ it("shares one store, and so one write queue, per chat root", async () => {
   expect(ChatStore.at(root)).toBe(ChatStore.at(root));
   expect(ChatStore.at(join(root, "other"))).not.toBe(ChatStore.at(root));
 });
+
+it("loads every saved chat past the new-chat cap and refuses the next one with a reason (#1160)", async () => {
+  const { root, record, store } = await setup();
+  await store.save(record);
+  // More chat files than the store lets a person create, as an older build or a copy can leave.
+  const extra = Array.from({ length: 501 }, () => ({ ...record, directoryId: randomUUID() }));
+  await Promise.all(
+    extra.map((chat) =>
+      writeFile(join(root, "chats", `${chat.directoryId}.json`), JSON.stringify(chat)),
+    ),
+  );
+  const loaded = await new ChatStore(root).load();
+  expect(loaded.errors).toEqual([]);
+  expect(loaded.chats).toHaveLength(502);
+  // An existing chat still saves; a new one is refused with what to do about it.
+  await expect(store.save({ ...record, title: "Renamed" })).resolves.toBeUndefined();
+  await expect(store.save({ ...record, directoryId: randomUUID() })).rejects.toThrow(
+    /500 saved chats.*Delete/,
+  );
+});
