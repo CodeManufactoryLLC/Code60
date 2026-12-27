@@ -89,6 +89,9 @@ export function fileOpenerTarget(
 ): { projectId: string; root: string } | null {
   const projectId = fileOpenerProject(snapshot);
   if (!snapshot || !projectId || !root) return null;
+  // Both normally come from the same shown project, so this fails only for a root left from an
+  // earlier snapshot or taken from another source (a private or another project's folder). It
+  // fails closed: no opener, so no Open or Open with.
   if (snapshot.chat.kind === "relay" && root !== snapshot.directory) return null;
   return { projectId, root };
 }
