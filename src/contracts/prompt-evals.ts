@@ -93,6 +93,12 @@ export const PROMPT_EVALS = [
     script: "test:option-cards:live",
     tier: "conversation",
   },
+  {
+    name: "tool-descriptions",
+    claimsId: "E25",
+    script: "test:tool-descriptions:live",
+    tier: "conversation",
+  },
 ] as const satisfies readonly PromptEvalDefinition[];
 
 export type PromptEvalName = (typeof PROMPT_EVALS)[number]["name"];
