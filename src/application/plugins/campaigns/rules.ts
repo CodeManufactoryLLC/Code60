@@ -90,6 +90,9 @@ const readProposal = (row: Record<string, unknown>): CampaignRuleProposal => ({
 function ruleTextProblem(text: string): string | undefined {
   if (text.trim() === "") return "A rule cannot be empty.";
   if (text.includes("\0")) return "A rule cannot contain a NUL character.";
+  // The rules go between delimiter lines of this shape, so a rule may not hold one (A-005).
+  if (text.split(/\r?\n|\r/).some((line) => /^--- .* ---$/.test(line.trim())))
+    return 'A rule cannot have a line that starts with "--- " and ends with " ---", because Code60 marks where the rules begin and end with such lines. Reword or remove that line.';
   if (text.length > CAMPAIGN_RULE_LIMITS.rule)
     return `A rule is at most ${CAMPAIGN_RULE_LIMITS.rule} characters; this one has ${text.length}.`;
   return undefined;
