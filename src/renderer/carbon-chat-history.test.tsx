@@ -548,12 +548,23 @@ describe("Carbon chat history assistants", () => {
     ).toBeUndefined();
   });
 
-  it("edits and archives an assistant from its row, and offers no Restore (REQ-015)", () => {
+  it("edits, pauses, archives and deletes an assistant from its row, and offers no Restore (REQ-015)", () => {
     const items = historyItems(render(true), "HistoryPanelItem");
     const reviewer = items.get("custom-run-1");
-    expect(
-      (reviewer?.actions as { text: string }[] | undefined)?.map((action) => action.text),
-    ).toEqual(["Edit", "Archive"]);
+    const actions = reviewer?.actions as { text: string; delete?: boolean }[] | undefined;
+    expect(actions?.map((action) => action.text)).toEqual(["Edit", "Pause", "Archive", "Delete"]);
+    expect(actions?.filter((action) => action.delete).map((action) => action.text)).toEqual([
+      "Archive",
+      "Delete",
+    ]);
+    (reviewer?.onMenuAction as ((event: Event) => void) | undefined)?.(
+      new CustomEvent("action", { detail: { action: "Delete" } }),
+    );
+    expect(assistants.run).toHaveBeenLastCalledWith("Delete", {
+      id: "agent-1",
+      revision: 1,
+      archived: false,
+    });
     (reviewer?.onMenuAction as ((event: Event) => void) | undefined)?.(
       new CustomEvent("action", { detail: { action: "Edit" } }),
     );
