@@ -33,6 +33,8 @@ export interface KnownProject {
   chats?: IndexedChat[];
   /** Some of its saved chats could not be read. */
   chatsUnreadable?: true;
+  /** Some of its saved chats were left out by the total size limit; they are not broken. */
+  chatsNotLoaded?: true;
 }
 
 /** A saved chat listed from storage; `id` is its run ID, as in `OpenProject.chatIds`. */

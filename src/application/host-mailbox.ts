@@ -1,7 +1,8 @@
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import {
   type AlertTarget,
   isMailAddress,
+  isOwnerAddress,
   MAILBOX_PREVIEW_CHARACTERS,
   type MailAddress,
   type MailSender,
@@ -15,7 +16,8 @@ import type { AlertInput } from "./alerts.js";
 import type { ApplicationAgents } from "./application-agents.js";
 import type { Projects } from "./host-project-state.js";
 import type { HostRuns } from "./host-runs.js";
-import { withdrawnWhenSpent } from "./mail/post.js";
+import { HeldMail } from "./mail/held-mail.js";
+import { postAutomatic, withdrawnWhenSpent } from "./mail/post.js";
 import {
   MAILBOX_STORE_ALERT,
   Mailbox,
@@ -66,6 +68,11 @@ export class HostMailbox {
   private relayHooks: Parameters<Relay["attachMail"]>[0] | undefined;
   /** Project chats and Work Owners as receivers; the update scheduler of each project asks it. */
   readonly chats: ChatMailReceivers<ReturnType<Projects["all"]>[number]>;
+  /**
+   * Worker results this mailbox refused for now (not started, off or full), kept on disk next to
+   * it so a restart does not lose them, and posted again when it starts.
+   */
+  readonly held: HeldMail;
 
   constructor(
     private readonly env: Readonly<Record<string, string | undefined>>,
@@ -75,6 +82,8 @@ export class HostMailbox {
     /** Tells the host that what waits in some mailbox changed, so the snapshot is sent again. */
     private readonly changed: () => void = () => {},
   ) {
+    this.held = new HeldMail(join(dirname(code60Paths(env).mailbox), "held-mail.json"));
+    void this.held.load();
     this.chats = new ChatMailReceivers({
       projects: () => this.projects.all(),
       run: (project, operation) => this.projects.run(project, operation),
@@ -116,6 +125,7 @@ export class HostMailbox {
       turnEnded: (address) => this.kick(address),
       closed: (address) => this.closedText(address),
       worker,
+      held: this.held,
       // Relay's and the assistants' automatic mail (worker results, schedule runs, briefs,
       // messages and feedback) is posted here and lasts a restart.
       mailbox: {
@@ -143,7 +153,9 @@ export class HostMailbox {
       });
       this.service = new Mailbox(store, this.ports(), this.options);
       this.service.start();
-      // Senders that waited for the mailbox look again now that it takes mail.
+      // Worker results an earlier process could not post go first, then senders that waited for
+      // the mailbox look again now that it takes mail.
+      void this.held.load().then(() => this.postHeld());
       if (this.relayHooks) this.relay.attachMail(this.relayHooks);
       this.changed();
     } catch (cause) {
@@ -194,11 +206,51 @@ export class HostMailbox {
 
   /** A conversation was deleted or ended for good: its waiting mail is passed on at once. */
   closed(address: MailAddress): Promise<void> {
+    this.postHeld(address);
+    this.dropHeld(address, "its conversation ended for good");
     return this.service?.closed(address) ?? Promise.resolve();
+  }
+
+  /**
+   * The receiver never comes back, so held results the running mailbox would not take now never
+   * go: they are dropped with a warning that counts them, rather than kept and retried forever.
+   * Before the mailbox started they stay, and its start posts them, to be passed on.
+   */
+  private dropHeld(address: MailAddress, why: string): void {
+    if (!this.service || !isOwnerAddress(address)) return;
+    const dropped = this.held.drop(address);
+    if (dropped)
+      process.emitWarning(
+        `${dropped} held worker result${dropped === 1 ? "" : "s"} for ${address} could not be posted and ${dropped === 1 ? "was" : "were"} dropped: ${why}`,
+        { code: "CODE60_MAILBOX" },
+      );
+  }
+
+  /**
+   * Posts the held worker results of one receiver, or of all, oldest first, each receiver's
+   * stopping at the first refusal.
+   */
+  private postHeld(only?: MailAddress): void {
+    const service = this.service;
+    if (!service) return;
+    for (const to of this.held.receivers()) {
+      if (only !== undefined && to !== only) continue;
+      this.held.flush(to, ({ route, key, text }) => {
+        try {
+          if (route === "worker.stall") postAutomatic("worker.stall", to, { text, key }, service);
+          else postAutomatic("worker.updates", to, { text, key }, service);
+          return true;
+        } catch {
+          return false;
+        }
+      });
+    }
   }
 
   /** A conversation was deleted: its waiting mail is passed on, then its mailbox goes. */
   forget(address: MailAddress): Promise<number> {
+    this.postHeld(address);
+    this.dropHeld(address, "its conversation was deleted");
     return this.service?.forget(address) ?? Promise.resolve(0);
   }
 

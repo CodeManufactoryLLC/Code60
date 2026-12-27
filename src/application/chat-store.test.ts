@@ -1,5 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, mkdtemp, open, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  open,
+  readFile,
+  rm,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -36,7 +46,7 @@ async function setup() {
 }
 it("roundtrips private records with frozen tasks and reads what tactic-era chats carry", async () => {
   const { root, record, store, file } = await setup();
-  expect(await store.load()).toEqual({ chats: [], errors: [] });
+  expect(await store.load()).toEqual({ chats: [], errors: [], notLoaded: 0 });
   await store.save(record);
   expect((await store.load()).chats[0]).not.toHaveProperty("tactic");
   const task = captureTask("Review task", 1, "/project");
@@ -72,6 +82,7 @@ it("loads the chat of an unreleased workstream as a campaign's", async () => {
   expect(await new ChatStore(root).load()).toEqual({
     chats: [{ ...record, campaign: { id } }],
     errors: [],
+    notLoaded: 0,
   });
 });
 it("reports malformed, oversized, and wrong-identity records without deleting them", async () => {
@@ -237,4 +248,75 @@ it("shares one store, and so one write queue, per chat root", async () => {
   const { root } = await setup();
   expect(ChatStore.at(root)).toBe(ChatStore.at(root));
   expect(ChatStore.at(join(root, "other"))).not.toBe(ChatStore.at(root));
+});
+
+it("loads every saved chat past the new-chat cap and refuses the next one with a reason (#1160)", async () => {
+  const { root, record, store } = await setup();
+  await store.save(record);
+  // More chat files than the store lets a person create, as an older build or a copy can leave.
+  const extra = Array.from({ length: 501 }, () => ({ ...record, directoryId: randomUUID() }));
+  await Promise.all(
+    extra.map((chat) =>
+      writeFile(join(root, "chats", `${chat.directoryId}.json`), JSON.stringify(chat)),
+    ),
+  );
+  const loaded = await new ChatStore(root).load();
+  expect(loaded.errors).toEqual([]);
+  expect(loaded.chats).toHaveLength(502);
+  // An existing chat still saves; a new one is refused with what to do about it.
+  await expect(store.save({ ...record, title: "Renamed" })).resolves.toBeUndefined();
+  await expect(store.save({ ...record, directoryId: randomUUID() })).rejects.toThrow(
+    /500 saved chats.*Delete/,
+  );
+});
+
+it("loads healthy chats up to the total size limit and reports the rest as not loaded, never unreadable (#1161)", async () => {
+  const { root, record, store } = await setup();
+  await store.save(record);
+  // Six healthy records of 0.9 MiB (trailing whitespace is valid JSON) against a 4 MiB total.
+  const padding = " ".repeat(0.9 * 1_048_576);
+  const large = Array.from({ length: 6 }, () => ({ ...record, directoryId: randomUUID() }));
+  for (const chat of large)
+    await writeFile(
+      join(root, "chats", `${chat.directoryId}.json`),
+      `${JSON.stringify(chat)}${padding}`,
+    );
+  const loaded = await new ChatStore(root, {
+    recordBytes: 1_048_576,
+    totalBytes: 4 * 1_048_576,
+  }).load();
+  // Four large ones and the small one fit; the other two are past the total, and say so.
+  expect(loaded.chats).toHaveLength(5);
+  expect(loaded.errors).toHaveLength(2);
+  for (const error of loaded.errors) {
+    expect(error).toMatch(/was not loaded: .*total size limit/);
+    expect(error).not.toMatch(/could not be read/);
+  }
+  // With the default limits every one of them loads.
+  expect((await new ChatStore(root).load()).chats).toHaveLength(7);
+});
+
+it("leaves out the least recently used chats past the total size limit, and counts them (#1161)", async () => {
+  const { root, record } = await setup();
+  await privateDirectory(join(root, "chats"));
+  const padding = " ".repeat(0.9 * 1_048_576);
+  // The oldest sorts first by name, so reading in directory order would load it.
+  const ids = [
+    "00000000-0000-4000-8000-000000000001",
+    "77777777-0000-4000-8000-000000000002",
+    "ffffffff-0000-4000-8000-000000000003",
+  ];
+  for (const [index, directoryId] of ids.entries()) {
+    const path = join(root, "chats", `${directoryId}.json`);
+    await writeFile(path, `${JSON.stringify({ ...record, directoryId })}${padding}`);
+    const when = new Date(Date.UTC(2026, 0, 1 + index));
+    await utimes(path, when, when);
+  }
+  const loaded = await new ChatStore(root, {
+    recordBytes: 1_048_576,
+    totalBytes: 2 * 1_048_576,
+  }).load();
+  expect(loaded.chats.map((chat) => chat.directoryId)).toEqual([ids[2], ids[1]]);
+  expect(loaded.notLoaded).toBe(1);
+  expect(loaded.errors).toEqual([expect.stringContaining("(00000000) was not loaded")]);
 });

@@ -27,6 +27,7 @@ import {
   type ScheduleDelivery,
   scheduleMailKey,
 } from "./conversation-schedules.js";
+import type { HeldMail, HeldPost } from "./mail/held-mail.js";
 import { postAutomatic } from "./mail/post.js";
 import type { MailTurnEnd } from "./mailbox.js";
 import { chatMailAddresses } from "./mailbox-chat-receiver.js";
@@ -126,16 +127,6 @@ function watchTurn(chat: Orchestrator): { ended: Promise<MailTurnEnd>; dispose()
   void ended.then(() => dispose());
   return { ended, dispose: () => dispose() };
 }
-
-/** A worker result or stall notice whose post the mailbox refused for now. */
-interface UnpostedWorker {
-  route: "worker.updates" | "worker.stall";
-  update: WorkerUpdate;
-  what: string;
-}
-
-/** Worker results kept per chat while the mailbox refuses them, at most. */
-const UNPOSTED_LIMIT = 256;
 
 /** All mutable state and capabilities belong to one orchestration conversation. */
 export class ChatSession {
@@ -285,6 +276,12 @@ interface CoordinationDeps {
   workerEnded?(session: ChatSession, runId: string): void;
   /** Time for the stall watch and held turns; tests pass a fake one. */
   timerClock?: TimerClock;
+  /**
+   * Where worker results the mailbox refused for now wait, in order and on disk, until a later
+   * pass posts them; read when used, since the host builds the mailbox later. Without it they
+   * wait in this process only.
+   */
+  held?(): HeldMail | undefined;
 }
 
 /** In-memory conversation authority and delivery; process lifecycle stays in the controller. */
@@ -319,8 +316,11 @@ export class ConversationCoordinator {
    * runs: a delivery read across a pause or end of one of its runs is stale and is not posted.
    */
   private readonly withdrawnWhileReading = new WeakMap<ConversationSchedules, Set<string>>();
-  /** Worker results the mailbox refused for now, posted again at the next pass. */
-  private readonly unposted = new WeakMap<ChatSession, UnpostedWorker[]>();
+  /**
+   * Worker results the mailbox refused for now while the chat has no address or nothing holds
+   * them, posted again at the next pass. With an address they wait in `held` instead.
+   */
+  private readonly unposted = new WeakMap<ChatSession, HeldPost[]>();
   /** Notices workers that stop making progress in the middle of a turn. */
   private readonly stalls: WorkerStallWatch;
 
@@ -444,22 +444,36 @@ export class ConversationCoordinator {
     update: WorkerUpdate,
     what: string,
   ): void {
-    if (this.tryPostWorker({ route, update, what }, session)) return;
-    // Refused (the mailbox has not started yet, is off or full): kept, and posted again on the
-    // next pass, so a result is never lost because it ended at the wrong moment.
-    const kept = this.unposted.get(session) ?? [];
-    kept.push({ route, update, what });
-    if (kept.length > UNPOSTED_LIMIT) kept.shift();
-    this.unposted.set(session, kept);
+    const entry: HeldPost = {
+      route,
+      text: this.deps.formatUpdates([update]),
+      key: ConversationCoordinator.workerKey(update.runId, update.turn, what),
+    };
+    // Whatever waits from before goes first, so results keep their order.
+    this.repostWorkers(session);
+    if (!this.waitingToPost(session) && this.tryPostWorker(entry, session)) return;
+    // Refused (the mailbox has not started yet, is off or full): kept, on disk once the chat has
+    // an address, and posted again on the next pass, so a result is never lost because it ended
+    // at the wrong moment, however many wait.
+    const to = this.mailAddress(session);
+    const held = this.deps.held?.();
+    if (to && held) held.hold(to, entry);
+    else this.unposted.set(session, [...(this.unposted.get(session) ?? []), entry]);
   }
 
-  private tryPostWorker(entry: UnpostedWorker, session: ChatSession): boolean {
+  /** Whether results refused earlier still wait to be posted for the chat. */
+  private waitingToPost(session: ChatSession): boolean {
+    const to = this.mailAddress(session);
+    return (
+      !!this.unposted.get(session)?.length || (!!to && !!this.deps.held?.()?.has(to, "worker:"))
+    );
+  }
+
+  private tryPostWorker(entry: HeldPost, session: ChatSession): boolean {
     const mail = this.deps.mail?.();
     const to = this.mailAddress(session);
     if (!mail || !to) return false;
-    const { update, what } = entry;
-    const text = this.deps.formatUpdates([update]);
-    const key = ConversationCoordinator.workerKey(update.runId, update.turn, what);
+    const { key, text } = entry;
     try {
       if (entry.route === "worker.stall") postAutomatic("worker.stall", to, { text, key }, mail);
       else postAutomatic("worker.updates", to, { text, key }, mail);
@@ -481,6 +495,15 @@ export class ConversationCoordinator {
       kept.shift();
     }
     this.unposted.delete(session);
+    const to = this.mailAddress(session);
+    if (to) this.deps.held?.()?.flush(to, (entry) => this.tryPostWorker(entry, session));
+  }
+
+  /** The chat's held worker results are withdrawn: a rewind made them stale. */
+  private dropUnposted(session: ChatSession): void {
+    this.unposted.delete(session);
+    const to = this.mailAddress(session);
+    if (to) this.deps.held?.()?.drop(to, (entry) => entry.key.startsWith("worker:"));
   }
 
   /**
@@ -900,7 +923,7 @@ export class ConversationCoordinator {
       session.queue.length > 0 ||
       !!this.deps.mail?.()?.due(session) ||
       this.openWorkerMail(session).length > 0 ||
-      !!this.unposted.get(session)?.length ||
+      this.waitingToPost(session) ||
       this.schedulesDue(session) ||
       session.deliveryPending ||
       session.mailDelivering ||
@@ -920,6 +943,7 @@ export class ConversationCoordinator {
     session.revoked = true;
     session.activity.invalidate();
     session.workerScope = randomUUID();
+    // Held results stay on disk: a project switch revokes its chats, and the mailbox posts them.
     this.unposted.delete(session);
     session.dispatches.clear();
   }
@@ -975,7 +999,7 @@ export class ConversationCoordinator {
     // Released workers lose their ownership too: no saved task entry grants it any more.
     for (const task of session.tasks) for (const entry of task.workers) this.origins.delete(entry);
     this.withdrawWorkerMail(session);
-    this.unposted.delete(session);
+    this.dropUnposted(session);
     // A rewind may end schedules (`retain`): their waiting run is offered again if still due.
     this.withdrawScheduleMail(session);
     session.dispatches.clear();

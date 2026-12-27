@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApplicationAgents } from "../src/application/application-agents.js";
-import type { MailReceiver } from "../src/application/mailbox.js";
+import { HeldMail } from "../src/application/mail/held-mail.js";
+import { Mailbox, type MailReceiver } from "../src/application/mailbox.js";
 import { relayMailReceiver, type SystemTurns } from "../src/application/mailbox-relay-receiver.js";
 import { type MailAddress, systemActor } from "../src/bridge/index.js";
 import { DEFAULT_CONFIG, defaultDeps, type PromptSender } from "../src/core/index.js";
@@ -58,9 +59,8 @@ async function tool(name: string, args: unknown = {}) {
   return body.result as Record<string, unknown>;
 }
 
-beforeEach(async () => {
-  root = await realpath(await mkdtemp(join(tmpdir(), "code60-mailbox-relay-")));
-  await mkdir(join(root, "target"));
+/** Relay and the assistants of one backend process, over the state under `root`. */
+async function startHost(before?: () => void): Promise<void> {
   agents = new FakeAgents((text) => (text.includes(HANG) ? "hang" : "end_turn"));
   const git = new FakeGit();
   git.repoInfo = async () => {
@@ -73,10 +73,40 @@ beforeEach(async () => {
     { confirm: async () => true },
     undefined,
   );
+  // What a test wires before Relay first connects, as the backend attaches its mailbox.
+  before?.();
   await host.sync("claude", config);
   await relayIdle();
+}
+
+/**
+ * Holds every held-mail file read until the returned function is called, so the read can finish
+ * after Relay or an assistant first connected.
+ */
+function gateHeldReads(): () => void {
+  let open = () => {};
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  vi.spyOn(heldPrototype, "read").mockImplementation(async function (this: HeldMail) {
+    await opened;
+    return heldRead.call(this);
+  });
+  return open;
+}
+
+/** The real read, taken once: a second spy on the same method would wrap the first. */
+const heldPrototype = HeldMail.prototype as unknown as { read(): Promise<void> };
+const heldRead = heldPrototype.read;
+
+beforeEach(async () => {
+  root = await realpath(await mkdtemp(join(tmpdir(), "code60-mailbox-relay-")));
+  await mkdir(join(root, "target"));
+  await startHost();
 });
 afterEach(async () => {
+  // A test's refusing mailbox or held read gate must not reach the next test.
+  vi.restoreAllMocks();
   await host.shutdown(true);
   await rm(root, { recursive: true, force: true });
 });
@@ -185,6 +215,166 @@ it("sends a waiting Debugger brief before other mail, and other mail before work
     scope: (await tool("code60_get_context")).scope,
     runId: worker.runId,
   });
+});
+
+it("holds a worker result a full mailbox refused on disk, and posts it after a restart (#1159)", async () => {
+  vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+  const env = { XDG_STATE_HOME: join(root, "state") };
+  const first = attachRelayMailbox(host, env);
+  await send("First task");
+  await relayIdle();
+  const context = await tool("code60_get_context");
+  const worker = await tool("code60_dispatch_agent", {
+    scope: context.scope,
+    requestId: "full",
+    cwd: join(root, "target"),
+    workspaceMode: "direct",
+    prompt: `${HANG} work`,
+  });
+  await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true), wait);
+  // The mailbox is full when the worker's turn ends, and still full when Code60 starts again.
+  const full = vi.spyOn(Mailbox.prototype, "post").mockImplementation(() => {
+    throw new Error("The mailbox at relay is full");
+  });
+  agents.sessions[1]?.endTurn("end_turn");
+  await vi.waitFor(() => expect(full).toHaveBeenCalled(), wait);
+  expect(first.read("relay").some((row) => row.kind === "result")).toBe(false);
+  await first.held.saved();
+  // Code60 stops, and a new process starts over the same files: the mailbox is attached before
+  // Relay first connects, and its file is still being read when Relay connects.
+  await host.shutdown(true);
+  first.close();
+  const read = gateHeldReads();
+  let again = first;
+  await startHost(() => {
+    again = attachRelayMailbox(host, env);
+  });
+  read();
+  await again.held.saved(); // Relay connected and its mailbox started; the result is still held, not dropped.
+  expect(again.held.waiting("relay").map((post) => post.text)).toEqual([
+    expect.stringContaining(`Worker ${worker.runId} `),
+  ]);
+  // Once the mailbox takes mail, the next pass posts it, and Relay is sent it.
+  full.mockRestore();
+  const before = relaySession().prompts.length;
+  await send("Second task");
+  await vi.waitFor(
+    () =>
+      expect(relaySession().prompts.slice(before).join("\n")).toContain(`Worker ${worker.runId} `),
+    wait,
+  );
+  expect(again.held.receivers()).toEqual([]);
+});
+
+it("keeps an assistant's held worker results through a restart and its first connect (#1159)", async () => {
+  vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+  const env = { XDG_STATE_HOME: join(root, "state") };
+  const first = attachRelayMailbox(host, env);
+  const { agent } = await host.manage({ type: "create", name: "Helper", instructions: "Help." });
+  const address: MailAddress = `assistant:${agent!.id}`;
+  // An earlier process held a result of one of the assistant's tasks, the mailbox being full.
+  const full = vi.spyOn(Mailbox.prototype, "post").mockImplementation(() => {
+    throw new Error("The mailbox is full");
+  });
+  first.held.hold(address, {
+    route: "worker.updates",
+    key: "worker.updates:earlier-task:earlier-run:1",
+    text: "- Worker earlier-run: idle after turn 1",
+  });
+  await first.held.saved();
+  await host.shutdown(true);
+  first.close();
+  // The new process attaches its mailbox, still full, and the assistant connects while the file
+  // is still being read.
+  const read = gateHeldReads();
+  let again = first;
+  await startHost(() => {
+    again = attachRelayMailbox(host, env);
+  });
+  const receiver = await open(address);
+  await vi.waitFor(() => expect(receiver.free()).toBe(true), wait);
+  read();
+  await again.held.saved();
+  expect(again.held.waiting(address).map((post) => post.key)).toEqual([
+    "worker.updates:earlier-task:earlier-run:1",
+  ]);
+  full.mockRestore();
+});
+
+it("withdraws an assistant's held worker results when a person pauses it (#1159)", async () => {
+  vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+  const mailbox = attachRelayMailbox(host, { XDG_STATE_HOME: join(root, "state") });
+  await mailbox.held.load();
+  const { agent } = await host.manage({ type: "create", name: "Helper", instructions: "Help." });
+  const address: MailAddress = `assistant:${agent!.id}`;
+  const receiver = await open(address);
+  await vi.waitFor(() => expect(receiver.free()).toBe(true), wait);
+  // A result of its worker waits, held while the mailbox is full; then the person pauses it.
+  vi.spyOn(Mailbox.prototype, "post").mockImplementation(() => {
+    throw new Error("The mailbox is full");
+  });
+  mailbox.held.hold(address, {
+    route: "worker.updates",
+    key: "worker.updates:its-task:its-run:1",
+    text: "- Worker its-run: idle after turn 1",
+  });
+  await host.manage({ type: "pause", id: agent!.id, revision: agent!.revision });
+  expect(mailbox.held.waiting(address)).toEqual([]);
+  await mailbox.held.saved();
+});
+
+it("keeps Relay's waiting worker results through a shutdown, for the next start (#1159)", async () => {
+  const env = { XDG_STATE_HOME: join(root, "state") };
+  const mailbox = attachRelayMailbox(host, env);
+  await send("First task");
+  await relayIdle();
+  const context = await tool("code60_get_context");
+  await tool("code60_dispatch_agent", {
+    scope: context.scope,
+    requestId: "waiting",
+    cwd: join(root, "target"),
+    workspaceMode: "direct",
+    prompt: `${HANG} work`,
+  });
+  await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true), wait);
+  // Relay is in a turn when the worker's result arrives, so the result waits.
+  await send(`${HANG} busy`);
+  await vi.waitFor(() => expect(relayRun().status).toBe("running"), wait);
+  agents.sessions[1]?.endTurn("end_turn");
+  const waiting = () => mailbox.read("relay").filter((row) => row.kind === "result");
+  await vi.waitFor(() => expect(waiting()).toHaveLength(1), wait);
+  await host.shutdown(true);
+  expect(waiting()).toHaveLength(1);
+});
+
+it("holds a worker result past 256 waiting, with no capacity error (#1159)", async () => {
+  vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+  const mailbox = attachRelayMailbox(host, { XDG_STATE_HOME: join(root, "state") });
+  await send("First task");
+  await relayIdle();
+  const context = await tool("code60_get_context");
+  const worker = await tool("code60_dispatch_agent", {
+    scope: context.scope,
+    requestId: "many",
+    cwd: join(root, "target"),
+    workspaceMode: "direct",
+    prompt: `${HANG} work`,
+  });
+  await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true), wait);
+  // The mailbox is full, and 256 results of an earlier process already wait for Relay.
+  vi.spyOn(Mailbox.prototype, "post").mockImplementation(() => {
+    throw new Error("The mailbox at relay is full");
+  });
+  for (let index = 0; index < 256; index += 1)
+    mailbox.held.hold("relay", {
+      route: "worker.updates",
+      key: `worker.updates:earlier:run-${index}:1`,
+      text: `- Worker run-${index}`,
+    });
+  agents.sessions[1]?.endTurn("end_turn");
+  await vi.waitFor(() => expect(mailbox.held.waiting("relay")).toHaveLength(257), wait);
+  expect(mailbox.held.waiting("relay").at(-1)?.text).toContain(`Worker ${worker.runId} `);
+  expect(host.snapshots()[0]?.error ?? null).toBeNull();
 });
 
 it("is unreachable while Stop holds Relay, escalation is off or no system turns are left", async () => {
