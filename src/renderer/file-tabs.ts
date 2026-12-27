@@ -5,7 +5,8 @@ import type { ReviewAddress } from "./review-content.js";
 import { reviewScopeKey } from "./review-session.js";
 
 /** Primary chat-associated tab types offered on the Sidecar's New Tab page and `+` dropdown. */
-export type SidecarChoiceKind = "explorer" | "workspace" | "terminal" | "changes" | "recall";
+export type SidecarChoiceKind =
+  "campaign-home" | "explorer" | "workspace" | "terminal" | "changes" | "recall";
 
 export const sidecarChoices: readonly {
   kind: SidecarChoiceKind;
@@ -18,27 +19,35 @@ export const sidecarChoices: readonly {
   { kind: "recall", label: "Memory Recall", icon: "book" },
 ];
 
+const campaignHomeChoice = { kind: "campaign-home", label: "Campaign Home", icon: "home" } as const;
+
 /**
  * The Sidecar's choices for one chat. A campaign's Work Owner and assistants also browse the
- * campaign's workspace folder, in a Workspace tab beside the File Explorer.
+ * campaign's workspace folder, in a Workspace tab beside the File Explorer. Every chat of a
+ * campaign (its Work Owner's, its assistants' and its subagents') is offered Campaign Home first;
+ * the other choices keep their labels and order.
  */
-export function sidecarChoicesFor(workspace: boolean): typeof sidecarChoices {
-  if (!workspace) return sidecarChoices;
-  return sidecarChoices.flatMap((choice) =>
-    choice.kind === "explorer"
-      ? [choice, { kind: "workspace", label: "Workspace", icon: "workspace" } as const]
-      : [choice],
-  );
+export function sidecarChoicesFor(workspace: boolean, campaignHome = false): typeof sidecarChoices {
+  const choices = workspace
+    ? sidecarChoices.flatMap((choice) =>
+        choice.kind === "explorer"
+          ? [choice, { kind: "workspace", label: "Workspace", icon: "workspace" } as const]
+          : [choice],
+      )
+    : sidecarChoices;
+  return campaignHome ? [campaignHomeChoice, ...choices] : choices;
 }
 
 /**
  * A tab open in a chat's Sidecar:
- * - At most one each of `explorer`, `workspace`, `changes`, and `recall`.
+ * - At most one each of `explorer`, `workspace`, `changes`, `recall`, and `campaign-home`.
  * - One or more `terminal` tabs (each owning an independent PTY session).
  * - One or more associated `file`, `revision`, or `application` preview tabs (deduplicated by source).
  * - One or more `workspace-file` tabs: files of the campaign's workspace, by relative path.
  */
 export type FileTab =
+  /** Campaign Home of the campaign the chat belongs to, which the tab itself does not name. */
+  | { id: number; kind: "campaign-home" }
   | { id: number; kind: "explorer" }
   | { id: number; kind: "workspace" }
   | { id: number; kind: "workspace-file"; path: string }
@@ -86,6 +95,8 @@ export type FileTabAction =
   | { type: "workspace-file"; path: string }
   /** Opens or focuses the single Changes or Memory Recall tab. */
   | { type: "changes" | "recall" }
+  /** Opens or focuses the chat's single Campaign Home tab. */
+  | { type: "campaign-home" }
   /** Opens a new Terminal tab and focuses it. */
   | { type: "terminal"; target: TerminalTarget | null; label: string }
   | { type: "file"; path: string; source?: ReviewAddress }
@@ -108,6 +119,7 @@ function sameTab(tab: FileTab, action: FileTabAction): boolean {
     return tab.kind === "workspace-file" && tab.path === action.path;
   if (action.type === "changes") return tab.kind === "changes";
   if (action.type === "recall") return tab.kind === "recall";
+  if (action.type === "campaign-home") return tab.kind === "campaign-home";
   if (action.type === "application")
     return (
       tab.kind === "application" && JSON.stringify(tab.preview) === JSON.stringify(action.preview)
@@ -158,6 +170,8 @@ function newTab(
       return { id, kind: "changes" };
     case "recall":
       return { id, kind: "recall" };
+    case "campaign-home":
+      return { id, kind: "campaign-home" };
     case "terminal":
       return {
         id,
@@ -259,6 +273,11 @@ export function workspacePairAction(action: FileTabAction): FileTabAction {
     : action;
 }
 
+/** The chat's Campaign Home tab, if it has one. */
+export function campaignHomeTab(state: FileTabs): FileTab | undefined {
+  return state.entries.find((tab) => tab.kind === "campaign-home");
+}
+
 export function activeSidecarTab(state: FileTabs): FileTab | undefined {
   if (state.active === null) return undefined;
   return state.entries.find((tab) => tab.id === state.active);
@@ -280,6 +299,8 @@ export function fileTabLabel(tab: FileTab, entries: readonly FileTab[]): string 
       return "Changes";
     case "recall":
       return "Memory Recall";
+    case "campaign-home":
+      return "Campaign Home";
     case "terminal":
       return tab.ordinal === 1 ? "Terminal" : `Terminal ${tab.ordinal}`;
     case "application":
@@ -330,6 +351,8 @@ export function fileTabViews(entries: readonly FileTab[]): {
         return { id: tab.id, label, title: "Changes", icon: "file--diff" };
       case "recall":
         return { id: tab.id, label, title: "Memory Recall", icon: "book" };
+      case "campaign-home":
+        return { id: tab.id, label, title: "Campaign Home", icon: "home" };
       case "terminal":
         return {
           id: tab.id,
@@ -369,6 +392,8 @@ export function sidecarPanelLabel(tabs: FileTabs): {
       return { name: "Changes", emptyLabel: "Changes" };
     case "recall":
       return { name: "Memory Recall", emptyLabel: "Memory Recall" };
+    case "campaign-home":
+      return { name: "Campaign Home", emptyLabel: "Campaign Home" };
     case "terminal": {
       const label = fileTabLabel(active, tabs.entries);
       return { name: label, emptyLabel: label };

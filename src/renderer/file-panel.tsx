@@ -45,6 +45,7 @@ export function FilePanel({
   changedFiles: sharedChangedFiles,
   opener,
   workspace,
+  campaignHome,
 }: {
   tabs: FileTabs;
   onAction(action: FileTabAction): void;
@@ -70,6 +71,11 @@ export function FilePanel({
   opener?: TreeOpener | undefined;
   /** A campaign's workspace, for its Work Owner and assistants: the Workspace tab and its files. */
   workspace?: { browser: FileBrowser; opener?: TreeOpener | undefined } | undefined;
+  /**
+   * What the Campaign Home tab shows: the Home of the campaign the chat belongs to. Undefined for
+   * a chat of no campaign, which is then offered no Campaign Home choice either.
+   */
+  campaignHome?: ReactNode;
 }) {
   const shown = open;
   useKnowledgePanel(api, knowledgeOwner, {
@@ -177,9 +183,11 @@ export function FilePanel({
           )}
           {!selected ? (
             <SidecarNewTabPage
-              choices={sidecarChoicesFor(!!workspace)}
+              choices={sidecarChoicesFor(!!workspace, campaignHome !== undefined)}
               onPick={(choice) => act(sidecarChoiceAction(choice, terminalSource))}
             />
+          ) : selected.kind === "campaign-home" ? (
+            <div className="chat-sidecar-campaign-home">{campaignHome}</div>
           ) : disabled && selected.kind !== "terminal" && selected.kind !== "recall" ? (
             <p className="file-panel-empty">Connect a database to use files.</p>
           ) : selected.kind === "terminal" ? null : selected.kind === "recall" ? (

@@ -568,3 +568,62 @@ describe("Chat Sidecar Workspace tab", () => {
     );
   });
 });
+
+describe("Chat Sidecar Campaign Home tab", () => {
+  afterEach(() => {
+    runtime.current?.unmount();
+    vi.unstubAllGlobals();
+  });
+
+  it("opens from the New Tab page of a campaign chat, in a project's or Relay's own Sidecar", () => {
+    const harness = runtime.current!;
+    vi.stubGlobal("document", {
+      visibilityState: "visible",
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    const onAction = vi.fn();
+    const home = "Campaign Home of Orders";
+    const panel = harness.render(() =>
+      FilePanel({
+        tabs: emptyFileTabs(),
+        onAction,
+        browser: {} as FileBrowser,
+        open: true,
+        active: true,
+        onOpenProject: vi.fn(),
+        campaignHome: home,
+      }),
+    );
+    const newTab = elements((panel.props.children as () => unknown)()).find(
+      (el) => el.type === SidecarNewTabPage,
+    )!;
+    const choices = newTab.props.choices as { kind: string; label: string }[];
+    expect(choices.map(({ label }) => label)).toEqual([
+      "Campaign Home",
+      "File Explorer",
+      "Terminal",
+      "Changes",
+      "Memory Recall",
+    ]);
+    (newTab.props.onPick as (choice: "campaign-home") => void)("campaign-home");
+    expect(onAction).toHaveBeenCalledWith({ type: "campaign-home" });
+
+    // A campaign assistant's subagent keeps its tabs in Relay's panel, which shows the same Home.
+    harness.unmount();
+    const relay = harness.render(() =>
+      RelayPanel({
+        api: {} as ApplicationClient,
+        conversationId: "conv-1",
+        active: true,
+        open: true,
+        tabs: updateFileTabs(emptyFileTabs(), { type: "campaign-home" }),
+        setTabs: vi.fn(),
+        onAction,
+        snapshot: undefined,
+        campaignHome: home,
+      }),
+    );
+    expect(elements(relay).find((el) => el.type === FilePanel)?.props.campaignHome).toBe(home);
+  });
+});

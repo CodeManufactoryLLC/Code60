@@ -1,3 +1,4 @@
+import type React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import type { ApplicationClient, ReviewSummary } from "../bridge/index.js";
@@ -67,6 +68,38 @@ it("shows the New Tab empty page when no Sidecar tabs are open yet", () => {
   expect(html).toContain(">New Tab<");
   for (const label of ["File Explorer", "Terminal", "Changes", "Memory Recall"])
     expect(html).toContain(`>${label}<`);
+});
+
+it("shows a campaign's Home in its tab, and offers it first on the New Tab page of a campaign chat", () => {
+  const panel = (tabs: ReturnType<typeof emptyFileTabs>, campaignHome?: React.ReactNode) =>
+    renderToStaticMarkup(
+      <FilePanel
+        tabs={tabs}
+        onAction={() => {}}
+        browser={{} as FileBrowser}
+        open
+        active
+        onOpenProject={() => {}}
+        campaignHome={campaignHome}
+      />,
+    );
+  const home = <section aria-label="Orders home">Agents</section>;
+  const offered = panel(emptyFileTabs(), home);
+  expect(offered.indexOf(">Campaign Home<")).toBeGreaterThan(-1);
+  expect(offered.indexOf(">Campaign Home<")).toBeLessThan(offered.indexOf(">File Explorer<"));
+  expect(offered).not.toContain("Orders home");
+  // A chat of no campaign is offered no such choice.
+  expect(panel(emptyFileTabs())).not.toContain("Campaign Home");
+
+  const tabs = updateFileTabs(emptyFileTabs(), { type: "campaign-home" });
+  const shown = panel(tabs, home);
+  expect(shown).toContain('class="chat-sidecar-campaign-home"');
+  expect(shown).toContain('aria-label="Orders home"');
+  expect(shown).toContain('aria-label="Campaign Home"');
+  // Without a database the tab still shows the campaign, which needs no project files.
+  expect(shown).not.toContain("Connect a database");
+  // The chat stopped belonging to a campaign: nothing of one is shown while the tab closes.
+  expect(panel(tabs)).not.toContain("Orders home");
 });
 
 it("lists Changes by file without reading reviews during render", () => {

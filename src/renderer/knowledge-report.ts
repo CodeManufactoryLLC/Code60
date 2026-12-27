@@ -51,8 +51,10 @@ function reportedTab(tab: FileTab): ReportedTab | null {
       : null;
   if (tab.kind === "revision")
     return { id: tab.id, kind: "revision", reviewId: tab.reviewId, revisionId: tab.revisionId };
-  // A campaign workspace is not the project's knowledge, so its tabs are not reported.
-  if (tab.kind === "workspace" || tab.kind === "workspace-file") return null;
+  // A campaign workspace is not the project's knowledge, so its tabs are not reported. Nor is
+  // Campaign Home, which shows a campaign and no file.
+  if (tab.kind === "workspace" || tab.kind === "workspace-file" || tab.kind === "campaign-home")
+    return null;
   return { id: tab.id, kind: tab.kind };
 }
 
