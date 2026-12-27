@@ -443,6 +443,19 @@ export class HostChatTools {
     };
   }
 
+  /**
+   * The campaign rules a chat's worker leads its turns with once it is resumed or handed off:
+   * its Work Owner's campaign's, and none for any other chat's worker (B1, REQ-012).
+   */
+  workerCampaignRules(id: string): { campaignRules?: () => string | undefined } {
+    const conversations = this.ports.projects.current.state.conversations;
+    const worker = conversations.worker(id);
+    const session =
+      worker && conversations.sessions.find((each) => each.chatGeneration === worker.generation);
+    const campaignRules = session && this.campaignRules(session);
+    return campaignRules ? { campaignRules } : {};
+  }
+
   /** A Work Owner's campaign rules, read at each turn of its subagents (REQ-012). */
   private campaignRules(session: ChatSession): (() => string | undefined) | undefined {
     const campaign = session.campaign?.id;

@@ -504,6 +504,8 @@ export async function prepareRecovery(
   /** Desktop-only saved session-option defaults for a fresh handoff session. */
   initialSettings?: readonly SessionSelection[],
   sessionResources?: SessionResourceFactory,
+  /** What the run's later turns lead with, as its first one did: its campaign's rules. */
+  continued: { campaignRules?: () => string | undefined } = {},
 ): Promise<PreparedRecovery> {
   if (ACTIVE_STATUSES.has(record.status)) {
     throw new RefusedError(
@@ -534,6 +536,7 @@ export async function prepareRecovery(
       prompts: { ...config.prompts, ...prompts },
       ...(initialSettings?.length ? { initialSettings: () => initialSettings } : {}),
       ...(sessionResources ? { sessionResources } : {}),
+      ...(continued.campaignRules ? { campaignRules: continued.campaignRules } : {}),
     },
   );
   return { orchestrator, config };

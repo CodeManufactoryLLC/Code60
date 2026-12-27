@@ -5,7 +5,7 @@ import type { ChatSession } from "../src/application/conversation-coordinator.js
 import { dispatchOrigin } from "../src/application/host-chat-tools.js";
 import { renderCampaignRules, renderGlobalRules } from "../src/contracts/index.js";
 import { DEFAULT_PERMISSIONS } from "../src/core/config.js";
-import { DEFAULT_CONFIG, defaultDeps, prepareRuns } from "../src/core/index.js";
+import { DEFAULT_CONFIG, defaultDeps, prepareRecovery, prepareRuns } from "../src/core/index.js";
 import { createOrchestrator } from "../src/core/orchestrator.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses, MemoryStore } from "./fakes.js";
 import { createHermeticEnvironment, type HermeticEnvironment } from "./support/hermetic-env.js";
@@ -152,4 +152,78 @@ describe("a Work Owner's subagent (AC-01)", () => {
       await prepared.orchestrator.shutdown(true);
     }
   });
+});
+
+describe("a Work Owner's subagent continued after its run ended (B1)", () => {
+  let hermetic: HermeticEnvironment;
+  let repo: string;
+  beforeEach(async () => {
+    hermetic = await createHermeticEnvironment({ prefix: "code60-campaign-rules-recovery-" });
+    repo = join(hermetic.home, "repo");
+    await mkdir(repo);
+  });
+  afterEach(() => hermetic.cleanup());
+
+  it.each(["restored", "handed off"] as const)(
+    "leads its next turn with the campaign rules when %s",
+    async (how) => {
+      const campaign = renderCampaignRules("Refunds", [RULE]);
+      const agents = new FakeAgents();
+      const git = new FakeGit();
+      git.repoInfo = async () => ({ topLevel: repo, commonDir: join(repo, ".git") });
+      const deps = {
+        ...defaultDeps(),
+        agents,
+        git,
+        processes: new FakeProcesses(),
+        usage: () => {},
+        globalRules: () => "Be brief.",
+      };
+      const initial = await prepareRuns(
+        deps,
+        {
+          prompt: "fix the typo",
+          agents: ["claude"],
+          cwd: repo,
+          env: hermetic.env,
+          mode: "headless",
+          campaignRules: () => campaign,
+        },
+        DEFAULT_CONFIG,
+      );
+      initial.orchestrator.start();
+      await initial.orchestrator.done;
+      const record = (await initial.workspace.store.list())[0];
+      if (!record) throw new Error("missing record");
+      const { orchestrator } = await prepareRecovery(
+        deps,
+        initial.workspace,
+        record,
+        hermetic.env,
+        {},
+        undefined,
+        DEFAULT_CONFIG,
+        undefined,
+        undefined,
+        { campaignRules: () => campaign },
+      );
+      try {
+        const expected = `${renderGlobalRules("Be brief.")}\n\n${campaign}\n\n`;
+        if (how === "restored") {
+          expect(await orchestrator.restore(record.id)).toEqual({ type: "restored" });
+          orchestrator.reply(record.id, "carry on");
+          await expect.poll(() => agents.sessions.at(-1)?.prompts.at(-1)).toContain("carry on");
+          expect(agents.sessions.at(-1)?.prompts.at(-1)?.startsWith(expected)).toBe(true);
+        } else {
+          agents.restoreUnavailable = true;
+          expect((await orchestrator.restore(record.id)).type).toBe("handoff-required");
+          await orchestrator.handoff(record.id, "Check existing work.", "carry on", "gone");
+          await expect.poll(() => agents.sessions.at(-1)?.prompts.at(-1)).toContain("carry on");
+          expect(agents.sessions.at(-1)?.prompts.at(-1)?.startsWith(expected)).toBe(true);
+        }
+      } finally {
+        await orchestrator.shutdown(true);
+      }
+    },
+  );
 });
