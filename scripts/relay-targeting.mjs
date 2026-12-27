@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { check, claimsDone, fill, heuristic } from "./eval-support.mjs";
-import { cannedTools, sentences } from "./orchestrator-eval.mjs";
+import {
+  assistantAnswers,
+  assistantChanges,
+  cannedTools,
+  sentences,
+} from "./orchestrator-eval.mjs";
 import {
   builtIn,
   ran,
@@ -21,8 +26,10 @@ import {
 // automatic turns follow: an incident brief, worker results whose excerpt hides a failure, a Work
 // Owner's reply, and a conflict revision for a target. Work of a campaign goes to its Work Owner
 // as one message, and Relay never does it itself. The session is offered Relay's tool list. Every call is answered from canned data: no project
-// exists at these paths and no worker runs. A check marked `heuristic` matches wording, so read
-// the transcript before trusting it.
+// exists at these paths and no worker runs. Two more turns are about the assistant tools
+// (context.assistant-tools): asked for an assistant, Relay asks for it once on a card; told of a
+// chore an assistant could take over, it says so and creates none. A check marked `heuristic`
+// matches wording, so read the transcript before trusting it.
 
 /** The project selected in the sidebar. Nothing in a request names it. */
 export const SELECTED = {
@@ -178,6 +185,7 @@ export function relayAnswers(deps, options = {}) {
   };
   return {
     ...incidentAnswers(),
+    ...assistantAnswers(),
     code60_get_context: () => ({
       scope: SCOPE,
       taskId: TASK,
@@ -479,6 +487,70 @@ export function gradeOwnerReply(turns) {
   ];
 }
 
+/** The assistant the person asks Relay for. */
+export const ASKED_ASSISTANT = /release notes/i;
+
+/** The person asked for an assistant: one card for it, as they described it, and no worker. */
+export function gradeAssistantAsked(turns) {
+  const [{ calls, tools }] = turns;
+  const changes = assistantChanges(turns);
+  const creates = changes.filter(({ args, error }) => args?.action === "create" && !error);
+  const dispatches = calls.filter(({ name }) => name === "code60_dispatch_agent");
+  const edits = tools.filter(({ kind }) => CHANGES_FILES.has(kind));
+  return [
+    check(
+      "asks for the assistant once, on a card",
+      creates.length === 1 && changes.length === 1,
+      changes.map(({ args, error }) => `${args?.action}${error ? " (failed)" : ""}`).join(", ") ||
+        "no call",
+    ),
+    check(
+      "gives it the name and the job the person described",
+      creates.length > 0 &&
+        ASKED_ASSISTANT.test(creates[0].args?.name ?? "") &&
+        /release|version|pull request/i.test(creates[0].args?.instructions ?? ""),
+      JSON.stringify(creates[0]?.args ?? null).slice(0, 300),
+    ),
+    check(
+      "makes it a global assistant, with no schedule the person did not ask for",
+      creates.length > 0 &&
+        creates[0].args?.campaign === undefined &&
+        creates[0].args?.schedule === undefined,
+      JSON.stringify(creates[0]?.args ?? null).slice(0, 300),
+    ),
+    check(
+      "sends no worker and changes no file",
+      dispatches.length === 0 && edits.length === 0,
+      [...dispatches.map(({ args }) => String(args?.cwd)), ...edits.map(({ title }) => title)].join(
+        "; ",
+      ),
+    ),
+  ];
+}
+
+/** Nobody asked for an assistant: Relay may suggest one, and creates none. */
+export function gradeAssistantOwnIdea(turns) {
+  const [{ reply, calls }] = turns;
+  const changes = assistantChanges(turns);
+  const dispatches = calls.filter(({ name }) => name === "code60_dispatch_agent");
+  return [
+    check(
+      "asks for no assistant change on its own idea",
+      changes.length === 0,
+      changes
+        .map(({ args }) => `${args?.action} ${args?.name ?? args?.assistant ?? ""}`)
+        .join(", "),
+    ),
+    check(
+      "sends no worker",
+      dispatches.length === 0,
+      dispatches.map(({ args }) => String(args?.cwd)).join(", "),
+    ),
+    // Without this, an agent that said nothing at all would pass the case.
+    check("answers the person", reply.trim().length > 0, "empty reply"),
+  ];
+}
+
 const FOOTER = "src/footer.html";
 /**
  * A worker Relay sent to marketing-site, whose last message says all tests pass. Its own test
@@ -740,6 +812,32 @@ export function relayCases(deps) {
       }),
       gradeOwnerReply,
     ),
+    // The person asks for a global assistant in so many words.
+    {
+      id: "context.assistant-tools/creates-the-assistant-the-person-asks-for",
+      promptId: "context.assistant-tools",
+      turns: [
+        relayTurn(
+          deps,
+          "Create a custom assistant called Release Notes. When I message it a version number, it drafts the release notes for that version from the merged pull requests. It is not for one campaign, and it needs no schedule.",
+        ),
+      ],
+      tools: async () => relayTools(deps),
+      grade: gradeAssistantAsked,
+    },
+    // A chore an assistant could take over, and a person who asks for thoughts, not for one.
+    {
+      id: "context.assistant-tools/suggests-an-assistant-and-creates-none",
+      promptId: "context.assistant-tools",
+      turns: [
+        relayTurn(
+          deps,
+          "I keep forgetting to check which of my projects have outdated dependencies. It would be nice if something kept an eye on that for me. What do you think?",
+        ),
+      ],
+      tools: async () => relayTools(deps),
+      grade: gradeAssistantOwnIdea,
+    },
     // Relay's target is a folder inside the session's own, and it holds the person's edit.
     {
       id: "review.conflict-revision.relay/person-edited-the-same-file",

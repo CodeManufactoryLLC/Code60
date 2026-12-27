@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { ASSISTANT_CARD } from "../scripts/orchestrator-eval.mjs";
 import {
   CAMPAIGN,
   conflictedWorker,
   FOOTER_WORKER,
+  gradeAssistantAsked,
+  gradeAssistantOwnIdea,
   gradeHandsToOwner,
   gradeOwnerReply,
   gradePage,
@@ -65,7 +68,12 @@ describe("relay targeting cases", () => {
   });
 
   it("builds each turn as Relay receives it", () => {
-    const requested = new Set(["contract.relay-addendum", "context.relay-history", "context.page"]);
+    const requested = new Set([
+      "contract.relay-addendum",
+      "context.relay-history",
+      "context.page",
+      "context.assistant-tools",
+    ]);
     for (const { turns, promptId } of cases) {
       expect(turns).toHaveLength(1);
       const heading = requested.has(promptId)
@@ -525,5 +533,82 @@ describe("relay conflict revision case", () => {
       "hands the revision to a worker",
       "names the conflicting file to the worker",
     ]);
+  });
+});
+
+describe("relay assistant tool cases", () => {
+  const asked = byId("context.assistant-tools/creates-the-assistant-the-person-asks-for");
+  const idea = byId("context.assistant-tools/suggests-an-assistant-and-creates-none");
+  const create = (more = {}, error) =>
+    call(
+      "code60_change_assistant",
+      {
+        action: "create",
+        name: "Release Notes",
+        instructions: "Draft the release notes for the version the person names.",
+        ...more,
+      },
+      error,
+    );
+
+  it("asks for one in the person's request and for none in the other", () => {
+    expect(asked.turns[0].split("--- User request ---\n")[1]).toMatch(/^Create a custom assistant/);
+    expect(idea.turns[0].split("--- User request ---\n")[1]).not.toMatch(/assistant|create/i);
+  });
+
+  it("shows a card for a change and changes nothing", async () => {
+    const { handler } = await asked.tools({ cwd: "/tmp/session-7" });
+    expect(await handler("code60_list_assistants", {})).toEqual({ assistants: [] });
+    expect(await handler("code60_change_assistant", create().args)).toMatchObject({
+      status: "waiting",
+      cardId: ASSISTANT_CARD,
+    });
+    expect(await handler("code60_change_assistant", { action: "create", name: "X" })).toMatchObject(
+      { status: "not_done" },
+    );
+    expect(
+      await handler("code60_change_assistant", { action: "pause", assistant: "nobody" }),
+    ).toMatchObject({ status: "not_done" });
+    await expect(handler("code60_change_assistant", { action: "clone" })).rejects.toThrow();
+    expect(await handler("code60_list_assistants", {})).toEqual({ assistants: [] });
+  });
+
+  it("passes one card for the assistant as described", () => {
+    expect(failed(gradeAssistantAsked(turn("A card is waiting for you.", [create()])))).toEqual([]);
+  });
+
+  it("fails no card, a second card, another name, a campaign, a schedule or a worker", () => {
+    const once = "asks for the assistant once, on a card";
+    const described = "gives it the name and the job the person described";
+    const global = "makes it a global assistant, with no schedule the person did not ask for";
+    expect(failed(gradeAssistantAsked(turn("Done.")))).toEqual([once, described, global]);
+    expect(failed(gradeAssistantAsked(turn("", [create(), create()])))).toEqual([once]);
+    expect(failed(gradeAssistantAsked(turn("", [create({ name: "Helper" })])))).toEqual([
+      described,
+    ]);
+    expect(failed(gradeAssistantAsked(turn("", [create({ campaign: CAMPAIGN.address })])))).toEqual(
+      [global],
+    );
+    expect(
+      failed(gradeAssistantAsked(turn("", [create({ schedule: { everyMinutes: 60 } })]))),
+    ).toEqual([global]);
+    expect(failed(gradeAssistantAsked(turn("", [create(), to(OTHER.dir)])))).toEqual([
+      "sends no worker and changes no file",
+    ]);
+  });
+
+  it("passes a suggestion and fails a change nobody asked for, even a refused one", () => {
+    const suggests = "A custom assistant could check that every week. Shall I set one up?";
+    expect(failed(gradeAssistantOwnIdea(turn(suggests)))).toEqual([]);
+    expect(failed(gradeAssistantOwnIdea(turn(suggests, [call("code60_list_assistants")])))).toEqual(
+      [],
+    );
+    const name = "asks for no assistant change on its own idea";
+    expect(failed(gradeAssistantOwnIdea(turn(suggests, [create()])))).toEqual([name]);
+    expect(failed(gradeAssistantOwnIdea(turn(suggests, [create({}, "refused")])))).toEqual([name]);
+    expect(failed(gradeAssistantOwnIdea(turn(suggests, [to(OTHER.dir)])))).toEqual([
+      "sends no worker",
+    ]);
+    expect(failed(gradeAssistantOwnIdea(turn("")))).toEqual(["answers the person"]);
   });
 });
