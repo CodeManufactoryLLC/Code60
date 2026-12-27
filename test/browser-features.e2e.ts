@@ -1199,6 +1199,227 @@ test("browser: reads a search result in place under the query and recovers from 
   }
 });
 
+test("browser: Search result types are one multi-select dropdown, by keyboard and pointer", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const project = "cedar-release";
+    const path = join(fixture.directory, project);
+    await mkdir(path);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: path });
+    // Enough matching files for a list longer than the sidebar is tall.
+    for (let index = 0; index < 24; index++)
+      await writeFile(
+        join(path, `note-${String(index).padStart(2, "0")}.md`),
+        `# Cedar note ${index}\nReview the cedar release checklist.\n`,
+      );
+    execFileSync("git", ["add", "."], { cwd: path });
+    commitFixture(path);
+    const { page } = await fixture.open();
+    await page.setViewportSize({ width: 1280, height: 640 });
+    await start(page, fixture.directory);
+    await openProject(page, fixture.directory, project);
+    await openSearch(page);
+    const panel = page.locator("#search-view");
+    const query = panel.getByRole("searchbox", { name: "Query", exact: true });
+    const types = panel.getByRole("combobox", { name: /^Result type/ });
+    // The Sort by select holds options of its own, so these are the dropdown's.
+    const options = panel.locator(".search-types").getByRole("option");
+    const names = () => options.evaluateAll((all) => all.map((one) => one.ariaLabel));
+    const checked = () =>
+      options.evaluateAll((all) =>
+        all.filter((one) => one.ariaSelected === "true").map((one) => one.ariaLabel),
+      );
+    const active = async () => {
+      const id = await types.getAttribute("aria-activedescendant");
+      return id ? page.locator(`[id="${id}"]`).getAttribute("aria-label") : null;
+    };
+    const selectedCount = panel.locator(".search-types .cds--tag__label");
+    const all = ["Conversations", "Memories", "Files", "Help", "Projects", "Thinking"];
+
+    // One dropdown named Result type, no row of buttons or tabs, closed, five types selected.
+    await expect(types).toHaveCount(1);
+    await expect(panel.locator(".search-scope, [role=tab], [aria-pressed]")).toHaveCount(0);
+    await expect(types).toHaveAttribute("aria-expanded", "false");
+    await expect(types).toContainText("Result type");
+    await expect(selectedCount).toHaveText("5");
+    await expect(options).toHaveCount(0);
+
+    // Tab reaches it after the query field; Enter, Space and Arrow Down each open it, and Escape
+    // closes it with focus back on it.
+    await expect(query).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(types).toBeFocused();
+    for (const key of ["Enter", "Space", "ArrowDown"]) {
+      await page.keyboard.press(key);
+      await expect(types).toHaveAttribute("aria-expanded", "true");
+      await expect(options).toHaveCount(6);
+      await page.keyboard.press("Escape");
+      await expect(types).toHaveAttribute("aria-expanded", "false");
+      await expect(types).toBeFocused();
+      await expect(selectedCount).toHaveText("5");
+    }
+
+    await page.screenshot({ path: test.info().outputPath("search-result-types-closed.png") });
+    // Carbon's look: the count of selected types, then the label beside it.
+    const gap = await panel.locator(".search-types").evaluate((control) => {
+      const tag = control.querySelector(".cds--tag")?.getBoundingClientRect();
+      const label = control.querySelector(".cds--list-box__label")?.getBoundingClientRect();
+      return tag && label ? label.left - tag.right : null;
+    });
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(32);
+    // Open: six entries in order with a checkbox each, no All entry, and no counts before a search.
+    await page.keyboard.press("Enter");
+    expect(await names()).toEqual(all);
+    // All six show at once: the menu does not scroll.
+    expect(
+      await panel
+        .locator(".search-types [role=listbox]")
+        .evaluate((menu) => menu.scrollHeight <= menu.clientHeight),
+    ).toBe(true);
+    await expect(options.locator("input[type=checkbox]")).toHaveCount(6);
+    expect(await options.allInnerTexts()).toEqual(all);
+    expect(await checked()).toEqual(all.slice(0, 5));
+    // Arrow keys move between entries; Space and Enter check and uncheck the one they are on.
+    expect(await active()).toBe("Conversations");
+    await page.keyboard.press("ArrowDown");
+    expect(await active()).toBe("Memories");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowUp");
+    expect(await active()).toBe("Memories");
+    await page.keyboard.press("Space");
+    await expect.poll(checked).toEqual(["Conversations", "Files", "Help", "Projects"]);
+    await expect(selectedCount).toHaveText("4");
+    await page.keyboard.press("Enter");
+    await expect.poll(checked).toEqual(all.slice(0, 5));
+    // Checking and unchecking leaves the menu open.
+    await expect(types).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(types).toBeFocused();
+
+    // A search: disabled while it runs, then every entry shows and names its count.
+    const operations: string[] = [];
+    page.on("request", (request) => {
+      if (!request.url().endsWith("/api/operation") || request.method() !== "POST") return;
+      const operation = request.postDataJSON()?.operation;
+      if (typeof operation === "string" && operation.startsWith("project-search"))
+        operations.push(operation);
+    });
+    const sent = (operation: string) => operations.filter((one) => one === operation).length;
+    await query.fill("cedar");
+    await query.press("Enter");
+    const list = panel.getByRole("list", { name: "Search results" });
+    const rows = list.getByRole("listitem");
+    const total = panel.locator(".search-stats [role=status]");
+    await expect(rows.first()).toBeVisible();
+    await expect(types).toBeEnabled();
+    await expect(selectedCount).toHaveText("5");
+    await types.click();
+    await expect(options).toHaveCount(6);
+    const counted = await names();
+    expect(counted.map((name) => name?.replace(/, \d+ results?$/, ""))).toEqual(all);
+    for (const name of counted) expect(name).toMatch(/^[A-Z][a-z]+, \d+ results?$/);
+    const count = (label: string) =>
+      Number(counted.find((name) => name?.startsWith(`${label}, `))?.match(/, (\d+) /)?.[1]);
+    // File matches are bounded per project; these still fill more than the sidebar's height.
+    expect(count("Files")).toBeGreaterThanOrEqual(5);
+    expect(count("Projects")).toBe(1);
+    expect(count("Memories")).toBe(0);
+    // The visible entry shows the same count after the label.
+    await expect(options.nth(4)).toHaveText(/^Projects\s*1$/);
+    // One list of the selected types together, each row naming its type; the count line is the
+    // number of rows in them.
+    const shown = count("Conversations") + count("Files") + count("Help") + count("Projects");
+    await expect(total).toHaveText(`${shown} results`);
+    await expect(panel.locator("#search-results")).toHaveCount(1);
+    await expect(list.locator(".search-result-source").filter({ hasText: /^Project/ })).toHaveCount(
+      1,
+    );
+    await expect(
+      list.locator(".search-result-source").filter({ hasText: /^File/ }),
+    ).not.toHaveCount(0);
+
+    // Unchecking a type reads the submitted search again (it is not run again), leaves the menu
+    // open and starts the list at the top.
+    const content = panel.locator(".search-content");
+    await content.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    expect(await content.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    const pagesBefore = sent("project-search-page");
+    await options.nth(4).click();
+    await expect(total).toHaveText(`${shown - 1} results`);
+    await expect(types).toHaveAttribute("aria-expanded", "true");
+    await expect(types).toBeEnabled();
+    expect(await content.evaluate((element) => element.scrollTop)).toBe(0);
+    expect(sent("project-search")).toBe(1);
+    expect(sent("project-search-page")).toBe(pagesBefore + 1);
+    await expect(list.locator(".search-result-source").filter({ hasText: /^Project/ })).toHaveCount(
+      0,
+    );
+    await expect(selectedCount).toHaveText("4");
+
+    // More results continues the same selection and order, and repeats no row.
+    const more = panel.getByRole("button", { name: "More results", exact: true });
+    if (await more.count()) {
+      const before = await rows.count();
+      await more.click();
+      await expect.poll(() => rows.count()).toBeGreaterThan(before);
+    }
+    const titles = await list.locator(".search-result-title").allInnerTexts();
+    expect(new Set(titles).size).toBe(titles.length);
+
+    // The count tag's clear button unchecks everything: no rows, one message, no error, and no
+    // request for the empty selection.
+    await page.keyboard.press("Escape");
+    const pagesCleared = sent("project-search-page");
+    await panel.getByRole("button", { name: "Clear selected items", exact: true }).click();
+    await expect(
+      panel.getByText("Select at least one result type.", { exact: true }),
+    ).toBeVisible();
+    await expect(list).toHaveCount(0);
+    await expect(selectedCount).toHaveCount(0);
+    await expect(types).toContainText("Result type");
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await expect(panel.locator(".transcript-errors")).toHaveCount(0);
+    expect(sent("project-search-page")).toBe(pagesCleared);
+
+    // Only a type with no matches, while other types have some.
+    await types.click();
+    await options.nth(1).click();
+    await expect(
+      panel.getByText("No matches in the selected types. Try another type.", { exact: true }),
+    ).toBeVisible();
+    await expect(selectedCount).toHaveText("1");
+    // With Files as well, its rows are back without another search.
+    await options.nth(2).click();
+    await expect(total).toHaveText(`${count("Files")} results`);
+    expect(sent("project-search")).toBe(1);
+    expect(await checked()).toEqual([
+      expect.stringMatching(/^Memories, /),
+      expect.stringMatching(/^Files, /),
+    ]);
+    await page.screenshot({ path: test.info().outputPath("search-result-types-open.png") });
+    await page.keyboard.press("Escape");
+
+    // A new query keeps the selection and applies it to the new results.
+    await query.fill("unmatched446247ceacd");
+    await query.press("Enter");
+    await expect(
+      panel.getByText("Nothing matches “unmatched446247ceacd”. Try fewer or different words."),
+    ).toBeVisible();
+    await expect(selectedCount).toHaveText("2");
+    expect(sent("project-search")).toBe(2);
+    await types.click();
+    expect(await checked()).toEqual(["Memories, 0 results", "Files, 0 results"]);
+    await page.screenshot({ path: test.info().outputPath("search-result-types-empty.png") });
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: concurrent project conversations retain their own streaming response and draft", async ({
   browser,
 }) => {

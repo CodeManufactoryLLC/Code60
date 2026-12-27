@@ -144,6 +144,7 @@ $activity-bar-width: 3rem;
     @include meta.load-css('@carbon/react/scss/components/menu');
     @include meta.load-css('@carbon/styles/scss/components/menu-button');
     @include meta.load-css('@carbon/react/scss/components/dropdown');
+    @include meta.load-css('@carbon/react/scss/components/multiselect');
     @include meta.load-css('@carbon/react/scss/components/pagination');
     @include meta.load-css('@carbon/react/scss/components/notification');
     @include meta.load-css('@carbon/react/scss/components/tag');
@@ -232,6 +233,26 @@ $activity-bar-width: 3rem;
     }
     .cds--list-box__menu-item {
       list-style: none;
+    }
+    // The app's base button rule centers a button's content, and Carbon does not say otherwise:
+    // a multi-select's label starts beside its count tag, as Carbon draws it.
+    .cds--multi-select .cds--list-box__field {
+      justify-content: flex-start;
+    }
+    // A short list shows whole: up to eight entries before the menu scrolls (Carbon stops at
+    // five and a half).
+    .cds--multi-select.cds--list-box--expanded .cds--list-box__menu {
+      max-block-size: calc(var(--cds-layout-size-height-local) * 8);
+    }
+    // A multi-select entry: its label, then a short detail such as a count.
+    .code60-multi-select-option {
+      display: inline-flex;
+      gap: space.$spacing-03;
+      min-inline-size: 0;
+    }
+    .code60-multi-select-option-detail {
+      color: var(--cds-text-secondary);
+      font-variant-numeric: tabular-nums;
     }
     // Keep labels and switches together even in full-width settings rows.
     .code60-switch {

@@ -2,13 +2,16 @@ import { Link, Search } from "@carbon/react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type ProjectSearchOpened,
+  type ProjectSearchPage,
   type ProjectSearchResult,
   type ProjectSearchSource,
   SEARCH_QUERY_LIMIT,
   SEARCH_SCOPES,
+  type SearchScope,
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
+import { MultiSelect, type MultiSelectOption } from "./carbon/multi-select.js";
 import { formatDateTime } from "./date-format.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
@@ -115,6 +118,36 @@ function resultTitle(result: ProjectSearchResult) {
 
 function plural(count: number, one: string, many = `${one}s`) {
   return `${count} ${count === 1 ? one : many}`;
+}
+
+/**
+ * The Result type entries, in list order. Once a search has a page each entry shows its type's
+ * result count and is named with it; before any search there is no count.
+ */
+export function resultTypeOptions(
+  counts: Readonly<Record<SearchScope, number>> | undefined,
+): MultiSelectOption[] {
+  return SEARCH_SCOPES.map((scope) => ({
+    id: scope,
+    label: scopeLabels[scope],
+    ...(counts
+      ? {
+          detail: String(counts[scope]),
+          name: `${scopeLabels[scope]}, ${plural(counts[scope], "result")}`,
+        }
+      : {}),
+  }));
+}
+
+/** Why a page has no rows: nothing selected, nothing in the selected types, or nothing at all. */
+export function emptyResultsMessage(
+  page: Pick<ProjectSearchPage, "scopes" | "counts">,
+  query: string,
+) {
+  if (!page.scopes.length) return "Select at least one result type.";
+  return Object.values(page.counts).some(Boolean)
+    ? "No matches in the selected types. Try another type."
+    : `Nothing matches “${query}”. Try fewer or different words.`;
 }
 
 /** One match of a result: the snippet around the query, or the whole text when expanded. */
@@ -271,7 +304,6 @@ export function SearchResultsView({
   const page = submitted?.page;
   const searching = Boolean(submitted && !submitted.error && !page);
   if (!submitted || submitted.error || (!searching && (!page || !results))) return null;
-  const counts = page?.counts;
   const clamped =
     overview?.status === "complete" && overview.text.length > OVERVIEW_CLAMP && !overviewOpen;
   return (
@@ -356,12 +388,11 @@ export function SearchResultsView({
           )}
           {!results.length && !state.pageLoading ? (
             <section className="search-empty">
-              <p role="status">
-                {page.total === 0 && counts && Object.values(counts).some(Boolean)
-                  ? `No ${scopeLabels[page.scope].toLocaleLowerCase()} match. Try another type.`
-                  : `Nothing matches “${submitted.query}”. Try fewer or different words.`}
-              </p>
-              <AppButton onClick={onClear ?? (() => session.clear())}>Clear search</AppButton>
+              <p role="status">{emptyResultsMessage(page, submitted.query)}</p>
+              {/* With nothing selected the remedy is the Result type control, not a new search. */}
+              {page.scopes.length > 0 && (
+                <AppButton onClick={onClear ?? (() => session.clear())}>Clear search</AppButton>
+              )}
             </section>
           ) : (
             <>
@@ -499,7 +530,7 @@ export function SearchView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: Scroll only when a new page arrives.
   useLayoutEffect(() => {
     content.current?.scrollTo?.({ top: 0 });
-  }, [page?.scope, page?.sort, view.submitted?.requestId]);
+  }, [page?.scopes.join(), page?.sort, view.submitted?.requestId]);
   // Asking for Search (its icon, a link, Commands) puts the cursor in the field.
   // The view shows in the commit after the ask, so the field takes focus on the next frame.
   useEffect(
@@ -540,31 +571,21 @@ export function SearchView({
             </AppButton>
           </div>
         </form>
-        {/* Plain toggle buttons: Carbon Tabs observe their own size and re-render while hidden. */}
-        <nav className="search-scopes" aria-label="Result type">
-          {SEARCH_SCOPES.map((scope) => (
-            <button
-              key={scope}
-              type="button"
-              className="search-scope"
-              aria-pressed={view.view.scope === scope}
-              disabled={view.pageLoading || searching}
-              onClick={() => {
-                if (view.view.scope !== scope) changeView({ ...view.view, scope });
-              }}
-            >
-              {scopeLabels[scope]}
-              {/* A hidden one-digit count holds the tab's width until the counts arrive. */}
-              <span
-                className="search-scope-count"
-                data-pending={!page || undefined}
-                aria-hidden={!page || undefined}
-              >
-                {page ? page.counts[scope] : 0}
-              </span>
-            </button>
-          ))}
-        </nav>
+        {/*
+          One dropdown of result types. It stays usable while a page read is in flight (the latest
+          selection wins), so the open menu never disables under the cursor; only a running search
+          disables it. Closed, it shows the number of selected types and no result counts, so
+          arriving counts and results never resize it.
+        */}
+        <div className="search-types">
+          <MultiSelect
+            label="Result type"
+            options={resultTypeOptions(page?.counts)}
+            selected={view.view.scopes}
+            disabled={searching}
+            onChange={(scopes) => changeView({ ...view.view, scopes: scopes as SearchScope[] })}
+          />
+        </div>
       </div>
       <div className="search-content" ref={content} hidden={!expanded && !!database && hasProjects}>
         <div className="search-column">

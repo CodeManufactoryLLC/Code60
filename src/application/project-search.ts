@@ -5,6 +5,7 @@ import { basename, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import {
   CONVERSATION_KINDS,
+  normalizeSearchScopes,
   type ProjectEntry,
   type ProjectSearchIdentity,
   type ProjectSearchPage,
@@ -26,7 +27,7 @@ const digest = (value: string) => createHash("sha256").update(value).digest("hex
 const PAGE_SIZE = 50;
 /** Matches carried per conversation row; the row still reports how many there are. */
 const CONVERSATION_MATCHES = 8;
-type View = Pick<ProjectSearchQuery, "scope" | "sort">;
+type View = Pick<ProjectSearchQuery, "scopes" | "sort">;
 /** Evidence that belongs to no project, such as help and memories. */
 export type GlobalEvidenceReader = (
   query: string,
@@ -44,8 +45,11 @@ interface Query {
   warnings: Set<string>;
   partial: boolean;
   roots: Map<string, { dev: bigint; ino: bigint }>;
-  cursors: Map<string, View & { offset: number }>;
+  /** Each cursor's place: the selection and sort it belongs to, and the rows before it. */
+  cursors: Map<string, { selection: string; sort: View["sort"]; offset: number }>;
   pages: Map<string, string>;
+  /** Distinct rows per selection, counted once: the search is immutable. */
+  totals: Map<string, number>;
   counts: Record<SearchScope, number>;
   closed: boolean;
   cleanup: Promise<void> | undefined;
@@ -95,6 +99,7 @@ export class ProjectSearch {
           roots: new Map(),
           cursors: new Map(),
           pages: new Map(),
+          totals: new Map(),
           counts: Object.fromEntries(SEARCH_SCOPES.map((scope) => [scope, 0])) as Record<
             SearchScope,
             number
@@ -307,10 +312,23 @@ export class ProjectSearch {
   }
   page(identity: ProjectSearchIdentity, view: View, cursor?: string): ProjectSearchPage {
     const state = this.query(identity);
-    const position = cursor === undefined ? { ...view, offset: 0 } : state.cursors.get(cursor);
-    if (!position || position.scope !== view.scope || position.sort !== view.sort)
+    const scopes = normalizeSearchScopes(view.scopes);
+    // The order of checking never matters: one selection has one key, one total and one cursor chain.
+    const selection = scopes.join(",");
+    const position =
+      cursor === undefined ? { selection, sort: view.sort, offset: 0 } : state.cursors.get(cursor);
+    if (!position || position.selection !== selection || position.sort !== view.sort)
       throw new Error("Invalid search cursor");
-    const kinds = SEARCH_SCOPE_KINDS[view.scope];
+    const shared = {
+      requestId: identity.requestId,
+      scopes,
+      sort: view.sort,
+      counts: { ...state.counts },
+      partial: state.partial,
+      warnings: [...state.warnings],
+    };
+    const kinds = [...new Set(scopes.flatMap((scope) => SEARCH_SCOPE_KINDS[scope]))];
+    if (!kinds.length) return { ...shared, results: [], nextCursor: null, total: 0 };
     const marks = kinds.map(() => "?").join(",");
     const order = view.sort === "newest" ? "latest DESC,grp" : "best DESC,latest DESC,grp";
     const groups = state.db
@@ -343,26 +361,28 @@ export class ProjectSearch {
         },
       ];
     });
-    const total = state.counts[view.scope];
+    // Counted over the union of kinds: Conversations and Thinking share conversation rows, so
+    // their separate counts cannot be added.
+    let total = state.totals.get(selection);
+    if (total === undefined) {
+      total = Number(
+        state.db
+          .prepare(
+            `SELECT COUNT(DISTINCT grp) AS n FROM sources WHERE matched=1 AND kind IN (${marks})`,
+          )
+          .get(...kinds)?.n,
+      );
+      state.totals.set(selection, total);
+    }
     const next = position.offset + groups.length;
     let nextCursor: string | null = null;
     if (next < total) {
-      const key = `${view.scope}:${view.sort}:${next}`;
+      const key = `${selection}:${view.sort}:${next}`;
       nextCursor = state.pages.get(key) ?? randomUUID();
       state.pages.set(key, nextCursor);
-      state.cursors.set(nextCursor, { ...view, offset: next });
+      state.cursors.set(nextCursor, { selection, sort: view.sort, offset: next });
     }
-    return {
-      requestId: identity.requestId,
-      scope: view.scope,
-      sort: view.sort,
-      results,
-      nextCursor,
-      total,
-      counts: { ...state.counts },
-      partial: state.partial,
-      warnings: [...state.warnings],
-    };
+    return { ...shared, results, nextCursor, total };
   }
   evidence(identity: ProjectSearchIdentity): { query: string; sources: ProjectSearchSource[] } {
     const state = this.query(identity);
