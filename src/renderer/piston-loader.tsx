@@ -4,16 +4,15 @@ import {
   CRANK,
   type EngineFrame,
   HEAD_SHAPE,
-  HUB_RADIUS,
   PIN_RADIUS,
   playEngine,
-  RIM,
   ROOM,
   STRIKE,
   TILTS,
   WALL_WIDTH,
   WALLS,
   WAVES,
+  WHEEL,
 } from "./piston-engine.js";
 
 const STILL = "(prefers-reduced-motion: reduce), (forced-colors: active)";
@@ -124,8 +123,8 @@ export function PistonLoader() {
           <circle className="piston-loader-pin-hole" r={PIN_RADIUS} />
         </mask>
       </defs>
-      <path className="piston-loader-rim" d={RIM} />
-      <circle className="piston-loader-hub" r={HUB_RADIUS} />
+      <path className="piston-loader-rim" d={WHEEL.rim} />
+      <circle className="piston-loader-hub" r={WHEEL.hub} />
       {TILTS.map((tilt) => (
         <g key={tilt} className="piston-loader-cylinder">
           <g transform={`rotate(${tilt})`}>

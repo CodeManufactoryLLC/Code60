@@ -50,25 +50,31 @@ export const HEAD_SHAPE = (() => {
 /** The cross that carries the pin around. */
 export const CRANK = { shape: "M0 -56V56M-56 0H56", width: 22 };
 
-/** The wheel: a solid hub, a gap, and a rim split into eight teeth. */
 const WHEEL_RADIUS = 199;
-const RIM_INNER = 170.5;
-export const HUB_RADIUS = 149.6;
-export const RIM = (() => {
+/**
+ * The wheel: a solid hub, a gap, and a rim split into eight teeth. `teeth` is their share of the
+ * radius left beside the gap, 0 to 1.
+ */
+export function wheelShape(teeth: number) {
+  const gap = 20.9;
   const notch = 55.8;
+  const hub = Number(((WHEEL_RADIUS - gap) * (1 - teeth)).toFixed(1));
+  const rimInner = Number((hub + gap).toFixed(1));
   const at = (radius: number, angle: number) =>
     `${(radius * Math.sin(angle)).toFixed(2)} ${(-radius * Math.cos(angle)).toFixed(2)}`;
   const outer = Math.asin(notch / 2 / WHEEL_RADIUS);
-  const inner = Math.asin(notch / 2 / RIM_INNER);
-  return Array.from({ length: 8 }, (_, index) => {
+  const inner = Math.asin(notch / 2 / rimInner);
+  const rim = Array.from({ length: 8 }, (_, index) => {
     const from = (index * TAU) / 8;
     const to = from + TAU / 8;
     return (
       `M${at(WHEEL_RADIUS, from + outer)}A${WHEEL_RADIUS} ${WHEEL_RADIUS} 0 0 1 ${at(WHEEL_RADIUS, to - outer)}` +
-      `L${at(RIM_INNER, to - inner)}A${RIM_INNER} ${RIM_INNER} 0 0 0 ${at(RIM_INNER, from + inner)}Z`
+      `L${at(rimInner, to - inner)}A${rimInner} ${rimInner} 0 0 0 ${at(rimInner, from + inner)}Z`
     );
   }).join("");
-})();
+  return { hub, rim };
+}
+export const WHEEL = wheelShape(0.16);
 /** Half the width of the drawing. */
 export const ROOM = WHEEL_RADIUS + 1;
 

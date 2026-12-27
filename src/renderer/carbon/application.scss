@@ -708,7 +708,10 @@ $activity-bar-width: 3rem;
       outline: 2px solid var(--cds-focus);
       outline-offset: 1px;
     }
+    // One animation for the turn and the four flashes in it, so wheels kept in step also flash together.
     @keyframes wheel-spin {
+      0%, 25%, 50%, 75%, 100% { opacity: 1; }
+      12.5%, 37.5%, 62.5%, 87.5% { opacity: 0.15; }
       to { transform: rotate(1turn); }
     }
     &[data-color-scheme='dark'] { --wheel-spinner-color: #d0d0d0; }

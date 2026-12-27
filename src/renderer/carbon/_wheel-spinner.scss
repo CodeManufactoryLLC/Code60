@@ -1,12 +1,13 @@
-// The 16px turning wheel that says something is under way. The drawing is `wheel-spinner.svg`; every
-// place that shows it includes this mixin, so all of them look and turn alike.
+// The 16px wheel that turns and flashes while something is under way. The drawing is
+// `wheel-spinner.svg`; every place that shows it includes this mixin, so all of them look and move
+// alike.
 @mixin wheel-spinner {
   inline-size: 1rem;
   block-size: 1rem;
   background-color: var(--wheel-spinner-color);
   mask: url('../wheel-spinner.svg') center / contain no-repeat;
-  animation: wheel-spin 667ms linear infinite;
-  will-change: transform;
+  animation: wheel-spin 6s linear infinite;
+  will-change: transform, opacity;
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }
