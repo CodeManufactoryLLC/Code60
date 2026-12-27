@@ -747,6 +747,12 @@ $pulse: 1.6s;
     font-size: 0;
     text-align: center;
 
+    // Inside a removal or an addition the mark takes its colour, so the two tell apart.
+    del &,
+    ins & {
+      color: inherit;
+    }
+
     &::before {
       content: attr(data-mark) / "";
       font-size: var(--cds-body-01-font-size, 0.875rem);
