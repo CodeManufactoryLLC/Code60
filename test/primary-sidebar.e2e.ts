@@ -1038,64 +1038,67 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       await page.keyboard.press("Space");
     }
     await expect(approval).not.toBeChecked();
-    await openCampaigns(page);
-    // The first campaign: only its Campaign Manager has subagents, outside Assistants.
-    const tracking = section.locator(".campaign-card").filter({
-      has: page.getByRole("list", { name: "Subagents of Campaign Manager", exact: true }),
-    });
-    await expect(tracking).toHaveCount(1);
-    await tracking.getByRole("button", { name: /^Bug Tracker/ }).click();
-    await message.fill("Start an asking checker");
-    await page.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(page.getByText("An asking checker is on it.", { exact: true })).toBeVisible({
-      timeout: PROCESS_CONDITION_WAIT_MS,
-    });
-    const asking = tracking.getByRole("button", { name: /^Asking checker, Needs you/ });
-    await expect(asking).toBeVisible({ timeout: PROCESS_CONDITION_WAIT_MS });
-    // Shown elsewhere, so nothing in Assistants is kept for being on show.
-    await tracking.getByRole("button", { name: /^Campaign Manager/ }).click();
-    const folding = tracking
-      .getByRole("heading", { name: "Assistants", exact: true })
-      .getByRole("button", { name: "Assistants", exact: true });
-    await folding.click();
-    await expect(folding).toHaveAttribute("aria-expanded", "false");
-    await expect(asking).toBeVisible();
-    await expect(tracking.getByRole("button", { name: /^Bug Tracker/ })).toBeVisible();
-    await expect(tracking.getByRole("button", { name: /^Orchestrator/ })).toHaveCount(0);
-    await expect(tracking.getByRole("button", { name: /^Bug checker/ })).toHaveCount(0);
-    // At the narrowest width the indented row's name wins over its state word: the word is not
-    // drawn, the name keeps room for more than a few letters, and the row's accessible name and
-    // tooltip still say Needs you.
-    await expect(asking.locator(".campaign-row-detail")).toBeHidden();
-    const room = await asking.evaluate((node) => {
-      const name = node.querySelector(".campaign-row-name") as HTMLElement;
-      return {
-        width: name.getBoundingClientRect().width,
-        em: Number.parseFloat(getComputedStyle(name).fontSize),
-      };
-    });
-    expect(room.width).toBeGreaterThanOrEqual(5 * room.em);
-    await expect(asking).toHaveAccessibleName(/^Asking checker, Needs you/);
-    await expect(asking).toHaveAttribute("data-tooltip", /^Needs you/);
-    await page.mouse.move(0, 0);
-    for (const colorScheme of ["light", "dark"] as const) {
-      await page.emulateMedia({ colorScheme });
-      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
-      const name = `campaign-accordion-assistants-folded-waiting-narrowest-${colorScheme}`;
-      const path = info.outputPath(`${name}.png`);
-      await page.screenshot({ path });
-      await info.attach(name, { path, contentType: "image/png" });
+    try {
+      await openCampaigns(page);
+      // The first campaign: only its Campaign Manager has subagents, outside Assistants.
+      const tracking = section.locator(".campaign-card").filter({
+        has: page.getByRole("list", { name: "Subagents of Campaign Manager", exact: true }),
+      });
+      await expect(tracking).toHaveCount(1);
+      await tracking.getByRole("button", { name: /^Bug Tracker/ }).click();
+      await message.fill("Start an asking checker");
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      await expect(page.getByText("An asking checker is on it.", { exact: true })).toBeVisible({
+        timeout: PROCESS_CONDITION_WAIT_MS,
+      });
+      const asking = tracking.getByRole("button", { name: /^Asking checker, Needs you/ });
+      await expect(asking).toBeVisible({ timeout: PROCESS_CONDITION_WAIT_MS });
+      // Shown elsewhere, so nothing in Assistants is kept for being on show.
+      await tracking.getByRole("button", { name: /^Campaign Manager/ }).click();
+      const folding = tracking
+        .getByRole("heading", { name: "Assistants", exact: true })
+        .getByRole("button", { name: "Assistants", exact: true });
+      await folding.click();
+      await expect(folding).toHaveAttribute("aria-expanded", "false");
+      await expect(asking).toBeVisible();
+      await expect(tracking.getByRole("button", { name: /^Bug Tracker/ })).toBeVisible();
+      await expect(tracking.getByRole("button", { name: /^Orchestrator/ })).toHaveCount(0);
+      await expect(tracking.getByRole("button", { name: /^Bug checker/ })).toHaveCount(0);
+      // At the narrowest width the indented row's name wins over its state word: the word is not
+      // drawn, the name keeps room for more than a few letters, and the row's accessible name and
+      // tooltip still say Needs you.
+      await expect(asking.locator(".campaign-row-detail")).toBeHidden();
+      const room = await asking.evaluate((node) => {
+        const name = node.querySelector(".campaign-row-name") as HTMLElement;
+        return {
+          width: name.getBoundingClientRect().width,
+          em: Number.parseFloat(getComputedStyle(name).fontSize),
+        };
+      });
+      expect(room.width).toBeGreaterThanOrEqual(5 * room.em);
+      await expect(asking).toHaveAccessibleName(/^Asking checker, Needs you/);
+      await expect(asking).toHaveAttribute("data-tooltip", /^Needs you/);
+      await page.mouse.move(0, 0);
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+        const name = `campaign-accordion-assistants-folded-waiting-narrowest-${colorScheme}`;
+        const path = info.outputPath(`${name}.png`);
+        await page.screenshot({ path });
+        await info.attach(name, { path, contentType: "image/png" });
+      }
+    } finally {
+      // Auto-approve goes back to how the journey found it, even when a check above fails.
+      await page.emulateMedia({ colorScheme: "light" });
+      await openSettingsPage(page, "Auto-Approve");
+      await expect(approval).toBeEnabled();
+      if ((await approval.isChecked()) !== autoApproved) {
+        await approval.focus();
+        await page.keyboard.press("Space");
+      }
+      if (autoApproved) await expect(approval).toBeChecked();
+      else await expect(approval).not.toBeChecked();
     }
-    // Auto-approve goes back to how the journey found it.
-    await page.emulateMedia({ colorScheme: "light" });
-    await openSettingsPage(page, "Auto-Approve");
-    await expect(approval).toBeEnabled();
-    if ((await approval.isChecked()) !== autoApproved) {
-      await approval.focus();
-      await page.keyboard.press("Space");
-    }
-    if (autoApproved) await expect(approval).toBeChecked();
-    else await expect(approval).not.toBeChecked();
   } finally {
     await fixture.close();
   }
