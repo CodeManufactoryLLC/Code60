@@ -367,6 +367,34 @@ describe("campaign rules", () => {
     expect((await summary()).rules).toHaveLength(1);
   });
 
+  it("M4: a message that cannot be queued rolls the change back, so a retry still works", async () => {
+    const { propose, save, answer, summary, store } = await setup();
+    const { rules } = await save({ action: "create", text: "Keep PRs small." });
+    const rule = rules[0]?.id as string;
+    const { proposal } = await propose({ action: "create", text: RULE });
+    const stale = await propose({ action: "update", rule, text: "Keep PRs tiny." });
+    store.run("ALTER TABLE code60_campaign_updates RENAME TO code60_campaign_updates_away");
+    await expect(answer(proposal, "approve")).rejects.toThrow();
+    await expect(
+      save({
+        action: "update",
+        ruleId: rule,
+        text: "Keep PRs short.",
+        expected: "Keep PRs small.",
+      }),
+    ).rejects.toThrow();
+    store.run("ALTER TABLE code60_campaign_updates_away RENAME TO code60_campaign_updates");
+    const kept = await summary();
+    expect(kept.rules.map(({ text }) => text)).toEqual(["Keep PRs small."]);
+    expect(kept.ruleHistory).toHaveLength(1);
+    expect(kept.ruleProposals.map(({ id, state }) => [id, state])).toEqual([
+      [proposal, "pending"],
+      [stale.proposal, "pending"],
+    ]);
+    await answer(proposal, "approve");
+    expect((await summary()).rules).toHaveLength(2);
+  });
+
   it("refuses a note over its limit and an approval the limits no longer allow", async () => {
     const { propose, answer, save, store, summary } = await setup();
     const { proposal } = await propose({ action: "create", text: "Late" });

@@ -895,19 +895,18 @@ export class HostCampaigns {
         if (now?.text !== request.expected)
           throw new Error("This rule changed since you opened it. Look at it again first.");
       }
-      const { messages } = this.ports
-        .storage()
-        .transaction(() =>
-          rules.save(
-            request.action === "create"
-              ? { action: "create", text: request.text }
-              : request.action === "update"
-                ? { action: "update", ruleId: request.ruleId, text: request.text }
-                : { action: "delete", ruleId: request.ruleId },
-            at,
-          ),
+      // The change and the messages it causes commit together, or neither does (A-008).
+      this.ports.storage().transaction(() => {
+        const { messages } = rules.save(
+          request.action === "create"
+            ? { action: "create", text: request.text }
+            : request.action === "update"
+              ? { action: "update", ruleId: request.ruleId, text: request.text }
+              : { action: "delete", ruleId: request.ruleId },
+          at,
         );
-      this.sendRuleMessages(record, messages);
+        this.sendRuleMessages(record, messages);
+      });
       this.store().touch(record.id, at);
       return this.summary(this.record(project, record.id), request.projectId);
     });
@@ -920,8 +919,9 @@ export class HostCampaigns {
   answerRule(request: AnswerCampaignRule): Promise<CampaignSummary> {
     return this.write(request, (project, at) => {
       const record = this.record(project, request.id);
-      const messages = this.ports.storage().transaction(() =>
-        this.rules(record.id).answer(
+      // The answer, its change and the agents' messages commit together, or none does (A-008).
+      this.ports.storage().transaction(() => {
+        const messages = this.rules(record.id).answer(
           request.proposalId,
           {
             outcome: request.outcome,
@@ -929,9 +929,9 @@ export class HostCampaigns {
             ...(request.note === undefined ? {} : { note: request.note }),
           },
           at,
-        ),
-      );
-      this.sendRuleMessages(record, messages);
+        );
+        this.sendRuleMessages(record, messages);
+      });
       this.store().touch(record.id, at);
       return this.summary(this.record(project, record.id), request.projectId);
     });
