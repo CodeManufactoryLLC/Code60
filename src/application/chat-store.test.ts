@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import type { SavedChat } from "../bridge/index.js";
-import { hostPlatform, privateDirectory } from "../platform/index.js";
+import { flushPrivateWrites, hostPlatform, privateDirectory } from "../platform/index.js";
 import { ChatStore } from "./chat-store.js";
 import { captureTask } from "./task-context.js";
 
@@ -319,4 +319,18 @@ it("leaves out the least recently used chats past the total size limit, and coun
   expect(loaded.chats.map((chat) => chat.directoryId)).toEqual([ids[2], ids[1]]);
   expect(loaded.notLoaded).toBe(1);
   expect(loaded.errors).toEqual([expect.stringContaining("(00000000) was not loaded")]);
+});
+
+it("leaves a saved chat record for the turn flush, which flushes it once (#1162)", async () => {
+  const { record, store, file } = await setup();
+  await flushPrivateWrites();
+  await store.save(record);
+  await store.save({ ...record, title: "Renamed" });
+  await store.save({ ...record, title: "Renamed again" });
+  // Three saves replaced one file: it is flushed once, with the folder that holds its name.
+  const flushed = await flushPrivateWrites();
+  expect(flushed.files).toEqual([file]);
+  expect(flushed.directories).toContain(join(file, ".."));
+  expect(flushed.failures).toEqual([]);
+  expect(await flushPrivateWrites()).toEqual({ files: [], directories: [], failures: [] });
 });

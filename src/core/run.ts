@@ -262,6 +262,7 @@ export class Run {
   private turnOperation = this.lifecycleOperation;
   private turnStarted = 0;
   private persistenceReported = false;
+  private flushReported = false;
   readonly finished: Promise<void>;
   private resolveFinished!: () => void;
   private session: AgentSession | undefined;
@@ -1646,7 +1647,37 @@ export class Run {
     settle?.(sent);
   }
 
-  private async runTurn(
+  /**
+   * One turn, then the turn's flush to the drive. Every caller starts a turn here, so however
+   * the turn ends (answered, failed, stopped, timed out, paused), what it wrote is flushed once.
+   * A turn that ends the run leaves the flush to `end`, which runs it before the run is reported
+   * over.
+   */
+  private async runTurn(...turn: Parameters<typeof Run.prototype.turn>): Promise<void> {
+    try {
+      await this.turn(...turn);
+    } finally {
+      if (!this.ending) await this.flushTurn();
+    }
+  }
+
+  /**
+   * Makes what this run wrote durable: its record, its events, and whatever else the host wrote
+   * to private storage meanwhile. Writes are not flushed one by one (a flush takes milliseconds),
+   * so a power loss loses at most the turn in progress. A failed flush never fails the turn: what
+   * was written is still written, and the run warns once.
+   */
+  private async flushTurn(): Promise<void> {
+    try {
+      await this.deps.store.flush?.(this.id);
+    } catch (error) {
+      if (this.flushReported) return;
+      this.flushReported = true;
+      this.deps.warn(`could not flush the records of run ${this.id} to disk: ${message(error)}`);
+    }
+  }
+
+  private async turn(
     text: string,
     setInitialPrompt = true,
     preserveInterruptedOnFailure = false,
@@ -1951,6 +1982,8 @@ export class Run {
         );
       this.record.autoContinues = used + 1;
       await this.save();
+      // The turn that just ended is flushed before the next one starts.
+      await this.flushTurn();
       this.emit({
         type: "note",
         text: `Automatic continue ${used + 1} of ${limit}: ${outcome.reason}`,
@@ -2149,6 +2182,8 @@ export class Run {
     if (outcome.status === "interrupted") delete this.record.endedAt;
     else this.record.endedAt = clock.now().toISOString();
     await this.setStatus(outcome.status, outcome.reason, timing);
+    // The run's last writes are durable before anything is told that it ended.
+    await this.flushTurn();
     this.memory?.dispose();
     this.settlePauseWaiters();
     this.resolveFinished();

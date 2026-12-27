@@ -5,7 +5,7 @@ import { win32 } from "node:path";
 import type { EntryIdentity, HostPlatform, StoppableProcess } from "./host.js";
 import { win32OpenNoFollow } from "./open-no-follow.js";
 import { type HelperRunner, runsAsProgram, win32OpenPath, win32OpenWith } from "./open-with.js";
-import { replaceWithRetry } from "./private-directory.js";
+import { replaceWithRetry, syncFileContents } from "./private-directory.js";
 import { runWindowsHelper, runWindowsHelperAsync } from "./win32-helper.js";
 
 /**
@@ -338,6 +338,7 @@ export function win32Host(
       replaceWithRetry(from, to, rename ? { replace: rename } : {}),
     // Node cannot open a directory on Windows, and NTFS journals the rename itself.
     syncDirectory: async () => {},
+    syncFile: syncFileContents,
     processExists: (pid) => Number.isSafeInteger(pid) && pid > 0 && probe(pid),
     processGroupExists: (group) => isAgentRoot(group) && probe(group),
     stopProcessGroup(group) {

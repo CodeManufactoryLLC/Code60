@@ -44,6 +44,7 @@ import {
 } from "../core/index.js";
 import {
   diagnosticMessage,
+  flushPrivateWrites,
   privateDirectory,
   readPrivateJson,
   writePrivateJson,
@@ -273,6 +274,22 @@ export class HostRuns {
   /** Waits for worker queue saves already started, so shutdown never leaves one writing. */
   async settleQueueWrites(): Promise<void> {
     await Promise.all([...this.queueFiles.values()].map((file) => file.settled()));
+  }
+
+  /**
+   * The last writes of a clean quit: waits for the queue saves and the held worker results being
+   * written, then flushes to the drive what was written since the last agent turn ended (a chat
+   * renamed, a queue changed or a result held between turns). It costs a few milliseconds per
+   * file, and nothing when no such file was written. A failure only warns; quitting goes on.
+   */
+  async settleWritesAtQuit(held: { saved(): Promise<void> }): Promise<void> {
+    await Promise.all([this.settleQueueWrites(), held.saved()]);
+    const { failures } = await flushPrivateWrites();
+    const first = failures[0];
+    if (first)
+      process.emitWarning(
+        `${failures.length} saved file${failures.length === 1 ? "" : "s"} could not be flushed to disk at quit, the first '${first.path}': ${diagnosticMessage(first.error)}`,
+      );
   }
 
   /** A human reply to an idle project worker. Call inside the action queue. */

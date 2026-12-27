@@ -203,7 +203,12 @@ export class ChatStore {
       );
     const temporary = join(this.records, `${randomUUID()}.tmp`);
     try {
-      await writePrivateFile(temporary, data, { flag: "wx", mode: PRIVATE_FILE_MODE });
+      // Flushed to the drive with the next turn flush, not here: see `flushPrivateWrites`.
+      await writePrivateFile(temporary, data, {
+        flag: "wx",
+        mode: PRIVATE_FILE_MODE,
+        durable: true,
+      });
       await atomicReplace(temporary, path);
     } finally {
       await rm(temporary, { force: true });

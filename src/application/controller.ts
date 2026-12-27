@@ -2189,7 +2189,7 @@ export class ApplicationHost {
       this.search.clearSearch(),
       this.shutdownOwners(force),
     ]);
-    await this.runs.settleQueueWrites();
+    await this.runs.settleWritesAtQuit(this.mailbox.held);
     this.mailbox.close();
     if (results.some((result) => result.status === "rejected"))
       throw new Error(

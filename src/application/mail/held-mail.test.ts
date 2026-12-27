@@ -2,6 +2,7 @@ import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { flushPrivateWrites } from "../../platform/index.js";
 import { HeldMail, type HeldPost } from "./held-mail.js";
 
 // The platform's replace, so one test can make moving a bad file aside fail.
@@ -121,4 +122,19 @@ it("says so truthfully when a bad file cannot be moved aside, and leaves it (#11
   );
   expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("moved to"), expect.anything());
   expect(await readFile(path, "utf8")).toBe("not json");
+});
+
+it("leaves the held-mail file for the turn flush, which flushes it once (#1162)", async () => {
+  const path = join(root, "held-mail.json");
+  await flushPrivateWrites();
+  const held = new HeldMail(path);
+  held.hold("relay", post("first"));
+  await held.saved();
+  held.hold("relay", post("second"));
+  await held.saved();
+  const flushed = await flushPrivateWrites();
+  expect(flushed.files).toEqual([path]);
+  expect(flushed.directories).toContain(root);
+  expect(flushed.failures).toEqual([]);
+  expect(await flushPrivateWrites()).toEqual({ files: [], directories: [], failures: [] });
 });
