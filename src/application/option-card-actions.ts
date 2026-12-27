@@ -46,17 +46,26 @@ export async function answerOptionCard<T>(
 export function answerChatCard<T>(
   request:
     | { type: "answer-options"; cardId: string; answers?: readonly OptionAnswer[] | undefined }
-    | { type: "answer-assistant-change"; cardId: string; confirmed: boolean },
+    | { type: "answer-assistant-change"; id: string; cardId: string; confirmed: boolean },
   chat: {
     session(): Parameters<typeof answerOptionCard>[1] extends { session(): infer S }
-      ? S & { campaign?: { id: string } | undefined; archived: boolean; revoked: boolean }
+      ? S & {
+          campaign?: { id: string } | undefined;
+          archived: boolean;
+          revoked: boolean;
+          run?: { id: string } | null | undefined;
+        }
       : never;
     changes: Pick<AssistantChanges, "answer">;
     send(text: string): Promise<T>;
   },
 ): Promise<T> {
   if (request.type === "answer-options") return answerOptionCard(request, chat);
-  return answerInChat(chat.changes, chat.session(), request, chat.send);
+  // As in Relay's chat, an answer counts only from the chat's current run.
+  const session = chat.session();
+  if (session.run?.id !== request.id)
+    return Promise.reject(new Error("This orchestration chat is no longer current"));
+  return answerInChat(chat.changes, session, request, chat.send);
 }
 
 /** The open cards as a chat's snapshot carries them: absent when there are none. */

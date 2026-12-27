@@ -55,12 +55,13 @@ it("answers an assistant card in a Work Owner's chat, and none outside a campaig
   const answer = vi.fn(async () => "Declined: Create assistant N\n\nNothing was changed.");
   const send = vi.fn(async (text: string) => text);
   const chat = (campaign?: { id: string }) => ({
-    session: () => ({ campaign }) as never,
+    session: () => ({ campaign, run: { id: "r" } }) as never,
     changes: { answer },
     send,
   });
   const request = {
     type: "answer-assistant-change" as const,
+    id: "r",
     cardId: "c",
     confirmed: false,
   };
@@ -87,14 +88,38 @@ it("shows and answers a campaign's cards only in its current Work Owner chat", a
     expect(workOwnerCards(earlier, changes)).toEqual([]);
 
   const send = vi.fn(async (text: string) => text);
-  const request = { type: "answer-assistant-change" as const, cardId: "c", confirmed: true };
+  const request = {
+    type: "answer-assistant-change" as const,
+    id: "r",
+    cardId: "c",
+    confirmed: true,
+  };
   await expect(
     answerChatCard(request, {
-      session: () => ({ campaign, archived: true, revoked: false }) as never,
+      session: () => ({ campaign, archived: true, revoked: false, run: { id: "r" } }) as never,
       changes,
       send,
     }),
   ).rejects.toThrow("This chat has no assistant cards.");
   expect(changes.answer).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
+});
+
+it("refuses an answer from a run that is no longer the chat's current one", async () => {
+  const answer = vi.fn(async () => "Confirmed");
+  const send = vi.fn(async (text: string) => text);
+  const chat = {
+    session: () =>
+      ({ campaign: { id: "w" }, archived: false, revoked: false, run: { id: "new" } }) as never,
+    changes: { answer },
+    send,
+  };
+  const request = { type: "answer-assistant-change" as const, cardId: "c", confirmed: true };
+  await expect(answerChatCard({ ...request, id: "old" }, chat)).rejects.toThrow(
+    "This orchestration chat is no longer current",
+  );
+  expect(answer).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  await answerChatCard({ ...request, id: "new" }, chat);
+  expect(answer).toHaveBeenCalledWith("campaign:w", "c", true);
 });
