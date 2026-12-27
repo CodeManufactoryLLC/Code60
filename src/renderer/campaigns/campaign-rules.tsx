@@ -337,6 +337,8 @@ export function CampaignRulesCard({
   const [historyOpen, setHistoryOpen] = useState(false);
   /** The rule the person asked to delete, until they confirm or cancel (M5). */
   const [deleting, setDeleting] = useState<CampaignRule>();
+  /** The text of an edit whose rule was deleted meanwhile, shown until dismissed (L1). */
+  const [lost, setLost] = useState<string>();
   const run = async (save: RuleSave) => {
     if (busy) return;
     setBusy(true);
@@ -401,15 +403,21 @@ export function CampaignRulesCard({
     draft && draft.ruleId !== null && !rules.some(({ id }) => id === draft.ruleId)
       ? draft
       : undefined;
+  // Its text moves to a notice of its own, which stays until the person dismisses it (L1).
+  if (gone) {
+    setLost(gone.text);
+    setDraft(undefined);
+  }
   const editing = gone ? undefined : draft;
+  const unsaved = gone?.text ?? lost;
   // Add and History lead the card, so they show whatever the card's height cuts off below.
   return (
     <div className="campaign-rules">
-      {gone && (
+      {unsaved !== undefined && (
         <ErrorNotice
           title="This rule was deleted"
-          message={`It was deleted while you edited it, so your text was not saved: ${gone.text}`}
-          action={{ label: "Dismiss", onClick: () => setDraft(undefined) }}
+          message={`It was deleted while you edited it, so your text was not saved: ${unsaved}`}
+          action={{ label: "Dismiss", onClick: () => setLost(undefined) }}
         />
       )}
       {draft?.ruleId === null && editor(draft)}

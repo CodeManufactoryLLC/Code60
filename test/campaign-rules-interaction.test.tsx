@@ -349,7 +349,14 @@ describe("the Rules card on Home", () => {
     expect(notice?.props.message).toContain("Keep PRs under 400 lines.");
     // Nothing else is held up while the notice shows.
     expect(button(gone, "Add")?.props.disabled).toBe(false);
-    ((notice as Node).props.action as { onClick(): void }).onClick();
+    // Add starts a new rule and keeps the notice, with the text, until it is dismissed.
+    await click(gone, "Add");
+    const adding = await show();
+    expect(field(adding, "New rule").props.value).toBe("");
+    const kept = elements(adding).find((each) => each.props.title === "This rule was deleted");
+    expect(kept?.props.message).toContain("Keep PRs under 400 lines.");
+    ((kept as Node).props.action as { onClick(): void }).onClick();
+    await click(await show(), "Cancel");
     const after = await show();
     expect(elements(after).some((each) => each.props.title === "This rule was deleted")).toBe(
       false,
