@@ -17,6 +17,7 @@ vi.mock("react", async (original) => {
 import {
   CampaignRulesCard,
   changeSource,
+  markWhitespace,
   proposalTitle,
   RuleDiff,
   RuleProposalCard,
@@ -113,6 +114,40 @@ describe("a rule's diff", () => {
     expect(html).toContain("<del>");
     expect(html).toContain("Removed: </span>small</del>");
     expect(html).toContain("Added: </span>tiny</ins>");
+  });
+});
+
+describe("whitespace in a rule (L3)", () => {
+  it("marks whitespace inside a change, and at a rule's start and end, and nowhere else", () => {
+    // Only a double space became one: the change is whitespace alone.
+    const html = renderToStaticMarkup(
+      <RuleDiff before="Keep  PRs small." after="Keep PRs small." />,
+    );
+    expect(html).toContain("Removed: </span>");
+    expect(html).toMatch(/<del>.*·.*<\/del>/);
+    // A change from one line to two shows the new line.
+    expect(renderToStaticMarkup(<RuleDiff before="One. Two." after={"One.\nTwo."} />)).toContain(
+      "↵",
+    );
+    // Words and the spaces between them that did not change stay as they are.
+    expect(
+      renderToStaticMarkup(<RuleDiff before="Keep PRs small." after="Keep PRs tiny." />),
+    ).not.toContain("·");
+    expect(markWhitespace("Keep PRs small.")).toBe("Keep PRs small.");
+    expect(renderToStaticMarkup(<>{markWhitespace(" Keep PRs small.\n")}</>)).toMatch(
+      /^<span[^>]*>·<\/span>.*Keep PRs small\.<span[^>]*>↵<\/span>/s,
+    );
+  });
+
+  it("shows a new rule's leading and trailing spaces on its card", async () => {
+    const view = await shown(() =>
+      RuleProposalCard({
+        proposal: proposal({ text: "Keep PRs small. " }),
+        rules,
+        onAnswer: vi.fn() as never,
+      }),
+    );
+    expect(renderToStaticMarkup(view as never)).toContain("Keep PRs small.<span");
   });
 });
 

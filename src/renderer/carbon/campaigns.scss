@@ -731,6 +731,12 @@ $pulse: 1.6s;
     }
   }
 
+  // Whitespace a reader could not see otherwise: a space, tab or line break that changed, or
+  // that starts or ends a rule.
+  .campaign-rule-space {
+    color: var(--cds-text-secondary);
+  }
+
   .campaign-rule-proposal-header {
     display: flex;
     flex-direction: column;

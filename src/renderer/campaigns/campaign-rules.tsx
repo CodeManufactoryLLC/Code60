@@ -1,5 +1,5 @@
 import { Accordion, AccordionItem } from "@carbon/react";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import {
   CAMPAIGN_RULE_LIMITS,
   type CampaignRule,
@@ -65,25 +65,65 @@ export function ruleDiff(before: string, after: string): DiffPart[] {
   return parts;
 }
 
+const MARKS: Record<string, string> = { " ": "·", "\t": "→", "\n": "↵", "\r": "↵" };
+
+/**
+ * Whitespace a reader could not otherwise see, marked: a middle dot for a space, an arrow for a
+ * tab and a return symbol before a line break (L3). `all` marks every one; otherwise only the
+ * runs at the start and the end of the text, as `start` and `end` allow. Text with nothing to
+ * mark comes back as it is.
+ */
+export function markWhitespace(
+  text: string,
+  { all = false, start = true, end = true }: { all?: boolean; start?: boolean; end?: boolean } = {},
+): ReactNode {
+  const lead = start ? (/^\s*/.exec(text)?.[0].length ?? 0) : 0;
+  const trail = end ? (/\s*$/.exec(text)?.[0].length ?? 0) : 0;
+  const marked = (at: number) =>
+    /\s/.test(text[at] ?? "") && (all || at < lead || at >= text.length - trail);
+  if (![...text].some((_char, at) => marked(at))) return text;
+  const nodes: ReactNode[] = [];
+  let plain = "";
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at] ?? "";
+    if (!marked(at)) {
+      plain += char;
+      continue;
+    }
+    if (plain) nodes.push(plain);
+    plain = "";
+    nodes.push(
+      <span key={at} className="campaign-rule-space" aria-hidden="true">
+        {MARKS[char] ?? "·"}
+      </span>,
+    );
+    if (char === "\n") plain = "\n";
+  }
+  if (plain) nodes.push(plain);
+  return nodes;
+}
+
 /** A rule's change marked word by word: removed text struck through, added text underlined. */
 export function RuleDiff({ before, after }: { before: string; after: string }) {
   return (
     <p className="campaign-rule-text campaign-rule-diff">
-      {ruleDiff(before, after).map((part, index) =>
+      {ruleDiff(before, after).map((part, index, parts) =>
         part.kind === "same" ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: The parts never move.
-          <span key={index}>{part.text}</span>
+          <span key={index}>
+            {markWhitespace(part.text, { start: index === 0, end: index === parts.length - 1 })}
+          </span>
         ) : part.kind === "removed" ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: The parts never move.
           <del key={index}>
             <span className="cds--visually-hidden">Removed: </span>
-            {part.text}
+            {markWhitespace(part.text, { all: true })}
           </del>
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: The parts never move.
           <ins key={index}>
             <span className="cds--visually-hidden">Added: </span>
-            {part.text}
+            {markWhitespace(part.text, { all: true })}
           </ins>
         ),
       )}
@@ -172,7 +212,7 @@ export function RuleProposalCard({
           onChange={(event) => setText(event.target.value)}
         />
       ) : proposal.action === "create" ? (
-        <p className="campaign-rule-text">{proposal.text}</p>
+        <p className="campaign-rule-text">{markWhitespace(proposal.text ?? "")}</p>
       ) : (
         <RuleDiff
           before={proposal.current ?? ""}
@@ -397,7 +437,7 @@ export function CampaignRulesCard({
                     {changeSource(change)}
                   </span>
                   {change.action === "create" ? (
-                    <p className="campaign-rule-text">{change.after}</p>
+                    <p className="campaign-rule-text">{markWhitespace(change.after ?? "")}</p>
                   ) : (
                     <RuleDiff before={change.before ?? ""} after={change.after ?? ""} />
                   )}
@@ -415,7 +455,7 @@ export function CampaignRulesCard({
                 editor(draft)
               ) : (
                 <>
-                  <p className="campaign-rule-text">{rule.text}</p>
+                  <p className="campaign-rule-text">{markWhitespace(rule.text)}</p>
                   <div className="campaign-rule-actions">
                     <Button
                       variant="quiet"
@@ -472,7 +512,7 @@ export function CampaignRulesCard({
             </>
           }
         >
-          <p className="campaign-rule-text">{deleting.text}</p>
+          <p className="campaign-rule-text">{markWhitespace(deleting.text)}</p>
           <p>The campaign's agents no longer get it from their next turn.</p>
           {error && <ErrorNotice message={error} />}
         </Modal>
