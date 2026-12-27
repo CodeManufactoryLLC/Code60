@@ -253,9 +253,9 @@ export class DesktopKnowledge {
       action = `Open ${cap.access}.`;
     } else if (cap.id === "custom-agents") {
       reason =
-        "Assistant management is database-independent and human-only. Chat requires the shared verified provider; saved history grants no execution authority.";
+        "Assistant management is database-independent. Agents change assistants only through code60_change_assistant, each change after the person's Confirm on a card. Chat requires the shared verified provider; saved history grants no execution authority.";
       action =
-        "Sidebar → Chats → Custom Assistants; New Assistant; stop work before Edit; Archived → Restore.";
+        "Sidebar → Chats → Custom Assistants; New Assistant; an assistant's Actions → Edit, Pause, Resume, Archive or Delete; Settings → Archive → row → Restore.";
     } else if (cap.id === "memory-recall") {
       reason =
         "Read-only tab available in Relay, project chats and workers, including without a database for Relay. Only recorded recall IDs are resolved. Memory contents are human-only.";

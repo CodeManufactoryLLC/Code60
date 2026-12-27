@@ -275,7 +275,7 @@ describe("DesktopKnowledge", () => {
       }),
     ]);
   });
-  it("discovers bounded human-only custom assistants without a database or verified provider", async () => {
+  it("discovers custom assistants without a database or verified provider, changed by agents only on the person's Confirm", async () => {
     const { knowledge } = setup({ database: null, providers: [] });
     const capabilities = result(
       await knowledge.call("code60_get_capabilities", { query: "Custom Assistants" }, relay),
@@ -286,8 +286,10 @@ describe("DesktopKnowledge", () => {
           id: "custom-agents",
           availability: expect.objectContaining({
             status: "available",
-            reason: expect.stringContaining("human-only"),
-            action: expect.stringContaining("Sidebar → Chats → Custom Assistants"),
+            reason: expect.stringMatching(/code60_change_assistant.*the person's Confirm/),
+            action: expect.stringMatching(
+              /^Sidebar → Chats → Custom Assistants;.*Pause.*Resume.*Delete.*Settings → Archive → row → Restore/,
+            ),
           }),
         }),
       ]),
