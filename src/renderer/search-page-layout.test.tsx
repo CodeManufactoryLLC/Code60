@@ -194,11 +194,10 @@ const source = {
   runId: "run",
 } as const;
 
-it("opens a result or a citation as a tab, and a double-click keeps it", () => {
+it("opens a result or a citation as a tab", () => {
   const spy = {
     ...session,
     open: vi.fn(async () => {}),
-    keep: vi.fn(),
     showCitation: vi.fn(async () => {}),
   };
   const shown = state("Fixed [1].");
@@ -215,18 +214,14 @@ it("opens a result or a citation as a tab, and a double-click keeps it", () => {
     }),
   );
   const title = tree.find((node) => node.props.className === "search-link");
-  call(title, "onClick", event({ metaKey: true }));
-  expect(spy.open).toHaveBeenCalledWith(source, "new");
-  call(title, "onDoubleClick");
-  expect(spy.keep).toHaveBeenCalledTimes(1);
+  call(title, "onClick", event());
+  expect(spy.open).toHaveBeenCalledWith(source);
   const citation = tree.find((node) => node.props.className === "search-citation");
   call(citation, "onClick", event());
-  expect(spy.showCitation).toHaveBeenCalledWith(source, undefined);
-  call(citation, "onDoubleClick");
-  expect(spy.keep).toHaveBeenCalledTimes(2);
+  expect(spy.showCitation).toHaveBeenCalledWith(source);
 });
 
-it("hands its session's opens and keeps to the app, and sorts the submitted search", async () => {
+it("hands its session's opens to the app, and sorts the submitted search", async () => {
   const target = { projectId: "p", revision: 1, databaseEpoch: 1 };
   const api = {
     searchProjects: vi.fn(async (request: { requestId: string }) => ({
@@ -245,7 +240,6 @@ it("hands its session's opens and keeps to the app, and sorts the submitted sear
     cancelSearchSummary: vi.fn(async () => {}),
   };
   const onOpen = vi.fn();
-  const onKeep = vi.fn();
   const tree = elements(
     SearchView({
       api: api as never,
@@ -255,16 +249,13 @@ it("hands its session's opens and keeps to the app, and sorts the submitted sear
       hasProjects: true,
       onProjects: () => {},
       onOpen,
-      onKeep,
     }),
   );
   const results = tree.find((node) => node.type === SearchResultsView);
   const live = results?.props.session as import("./search-session.js").SearchSession;
-  live.keep();
-  expect(onKeep).toHaveBeenCalledTimes(1);
   await live.submit("cedar");
-  await live.open(source, "new");
-  expect(onOpen).toHaveBeenCalledWith(target, "new");
+  await live.open(source);
+  expect(onOpen).toHaveBeenCalledWith(target);
   const sort = elements(results?.props.tools).find((node) => node.props.labelText === "Sort by");
   call(sort, "onChange", { target: { value: "newest" } });
   await vi.waitFor(() =>

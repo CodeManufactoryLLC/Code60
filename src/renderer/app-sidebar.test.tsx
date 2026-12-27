@@ -12,16 +12,7 @@ import type { ChatHistoryPanelProps } from "./chat-history-panel.js";
 
 const sidebar = (props: Partial<Parameters<typeof AppSidebar>[0]> = {}) =>
   renderToStaticMarkup(
-    <AppSidebar
-      hidden={false}
-      connected={undefined}
-      services={[]}
-      appVersion={undefined}
-      database={null}
-      onSelect={() => {}}
-      onSettingsSectionSelect={() => {}}
-      {...props}
-    />,
+    <AppSidebar hidden={false} appVersion={undefined} database={null} {...props} />,
   );
 
 describe("the left sidebar", () => {
@@ -47,7 +38,7 @@ describe("the left sidebar", () => {
       home: false,
       assistants: undefined,
       campaigns: () => "campaign list",
-      onTabIntent: undefined,
+      onTabChoice: undefined,
     });
     return sidebar({
       ...props,
@@ -138,23 +129,7 @@ describe("the left sidebar", () => {
     expect(published({ database: "/db", view: "search" })).not.toContain("search-view");
   });
 
-  it("shows the backend and service marks at its foot, each leading to its page", () => {
-    const html = sidebar({
-      connected: true,
-      services: [
-        { id: "scheduler", label: "Scheduler", state: "up", summary: "Running." },
-        { id: "heartbeat", label: "Heartbeat", state: "idle", summary: "Off." },
-      ],
-    });
-    // The dot is a button that leads to Services; the words stay a live region.
-    expect(html).toMatch(
-      /class="product-navigation-status"><button type="button" class="backend-status" data-tooltip="Backend connected\. Open Services\." data-connected="true">/,
-    );
-    expect(html.match(/class="backend-status"/g)).toHaveLength(1);
-    expect(html).toMatch(
-      /class="backend-status".*data-service="scheduler" data-state="up".*data-service="heartbeat" data-state="idle"/,
-    );
-    expect(html).toContain('data-tooltip="Heartbeat: Off. Open Maintenance."');
+  it("leaves status dots out of the sidebar foot (they live in the app header)", () => {
     expect(sidebar()).not.toContain("product-navigation-status");
   });
 
@@ -175,7 +150,7 @@ function Probe() {
     home: false,
     assistants: undefined,
     campaigns: undefined,
-    onTabIntent: undefined,
+    onTabChoice: undefined,
   });
   return null;
 }
@@ -191,7 +166,7 @@ describe("the sidebar's chat history store", () => {
       home: false,
       assistants: undefined,
       campaigns: undefined,
-      onTabIntent: undefined,
+      onTabChoice: undefined,
     };
     store.publish(owned);
     expect(store.read()).toBe(owned);

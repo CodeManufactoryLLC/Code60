@@ -21,6 +21,7 @@ import { Icon } from "./icons.js";
 import type { SashGeometry } from "./mission-control-geometry.js";
 import { type SashFactory, WorkbenchSashes } from "./mission-control-sashes.js";
 import { useTabStripDrag } from "./tab-drag.js";
+import { TabLabel } from "./tab-label.js";
 import type { TerminalSource } from "./terminal-source.js";
 
 export const DEFAULT_SIDECAR_RATIO = 0.38;
@@ -162,7 +163,7 @@ export function ChatSidecarStrip({
                     onClick={() => onAction({ type: "select", id: view.id })}
                   >
                     <Icon name={view.icon} />
-                    <span className="chat-tab-label">{view.label}</span>
+                    <TabLabel text={view.label} />
                   </button>
                   <button
                     type="button"

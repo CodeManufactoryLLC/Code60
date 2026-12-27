@@ -23,7 +23,6 @@ import {
 import type { NavigationActions } from "./navigation-actions.js";
 import { SIDEBAR_ID, toggleDockedNavigation, useNavigationHidden } from "./navigation-dock.js";
 import type { NavigationTarget } from "./navigation-tree.js";
-import { BackendStatus, ServiceStatus, statusDestinations, statusOpener } from "./page-tabs.js";
 import type { PluginProject } from "./plugins/index.js";
 import { PrimarySidebar } from "./primary-sidebar.js";
 import {
@@ -35,7 +34,6 @@ import {
 import { ProjectsView, type SidebarProjects } from "./projects-view.js";
 import { SidebarRelay } from "./relay-view.js";
 import { createFocusRequest, SearchView, type SearchViewProps } from "./search-page.js";
-import type { ServiceDot } from "./service-status.js";
 import { SettingsSidebar, settingsEntryOf, settingsOpening } from "./settings-sidebar.js";
 import type { ShownChat } from "./shown-view.js";
 import { type PageId, type PageTabs, type SettingsSectionId, shownPage } from "./tabs.js";
@@ -54,7 +52,7 @@ export interface SidebarHistoryOwned {
   assistants: ChatHistoryPanelProps["assistants"];
   campaigns: ChatHistoryPanelProps["campaigns"];
   onCreateCampaign?: ChatHistoryPanelProps["onCreateCampaign"];
-  onTabIntent: ChatHistoryPanelProps["onTabIntent"];
+  onTabChoice: ChatHistoryPanelProps["onTabChoice"];
 }
 
 /** Holds the latest `SidebarHistoryOwned` for the sidebar, which subscribes to it. */
@@ -97,7 +95,7 @@ type SharedHistoryProps = Omit<
   | "assistants"
   | "campaigns"
   | "onCreateCampaign"
-  | "onTabIntent"
+  | "onTabChoice"
   | "conversationVisible"
 >;
 
@@ -201,16 +199,16 @@ export function useOwnedForwarders(store: SidebarHistoryStore, owned: SidebarHis
     () => (createCampaign ? () => latest.current.onCreateCampaign?.() : undefined),
     [createCampaign],
   );
-  const tabIntent = owned.onTabIntent !== undefined;
-  const onTabIntent = useMemo(
+  const tabChoice = owned.onTabChoice !== undefined;
+  const onTabChoice = useMemo(
     () =>
-      tabIntent
-        ? (...args: Parameters<NonNullable<typeof owned.onTabIntent>>) =>
-            latest.current.onTabIntent?.(...args)
+      tabChoice
+        ? (...args: Parameters<NonNullable<typeof owned.onTabChoice>>) =>
+            latest.current.onTabChoice?.(...args)
         : undefined,
-    [tabIntent],
+    [tabChoice],
   );
-  return { assistants: forwarded, campaigns: list, onCreateCampaign, onTabIntent };
+  return { assistants: forwarded, campaigns: list, onCreateCampaign, onTabChoice };
 }
 
 /**
@@ -323,9 +321,9 @@ interface SidebarSettings {
 
 /**
  * The left sidebar: the Primary Sidebar, showing the view the Activity Bar chose, then the
- * backend and service marks and the version at its foot. It is open until the person hides it
- * with the header's panel button, which is the only thing that hides it; a very narrow window
- * shows it over the page instead of beside it. Hiding it keeps every view as it was.
+ * version at its foot. It is open until the person hides it with the header's panel button, which
+ * is the only thing that hides it; a very narrow window shows it over the page instead of beside
+ * it. Hiding it keeps every view as it was.
  */
 const noProjects: SidebarProjects = { list: [], shown: undefined, open: () => {} };
 
@@ -342,12 +340,8 @@ export const AppSidebar = memo(function AppSidebar({
   projects = noProjects,
   search,
   settings,
-  connected,
-  services,
   appVersion,
   database,
-  onSelect,
-  onSettingsSectionSelect,
 }: {
   hidden: boolean;
   /** The Primary Sidebar view the Activity Bar chose. */
@@ -360,12 +354,8 @@ export const AppSidebar = memo(function AppSidebar({
   search?: SidebarSearch | undefined;
   /** The Settings view's shown entry and opener. */
   settings?: SidebarSettings | undefined;
-  connected: boolean | undefined;
-  services: readonly ServiceDot[];
   appVersion: string | undefined;
   database: string | null;
-  onSelect(id: PageId): void;
-  onSettingsSectionSelect(id: SettingsSectionId | null): void;
 }) {
   return (
     <div id={SIDEBAR_ID} className="app-sidebar" hidden={hidden}>
@@ -381,46 +371,11 @@ export const AppSidebar = memo(function AppSidebar({
           />
         )}
       </div>
-      {connected !== undefined && (
-        <SidebarStatus
-          connected={connected}
-          services={services}
-          database={database}
-          onSelect={onSelect}
-          onSettingsSectionSelect={onSettingsSectionSelect}
-        />
-      )}
       {appVersion && (
         <div className="product-navigation-version" role="note" aria-label="Code60 version">
           {appVersion.startsWith("v") ? appVersion : `v${appVersion}`}
         </div>
       )}
-    </div>
-  );
-});
-
-/** The backend and service marks; they render again only when one of them changes. */
-const SidebarStatus = memo(function SidebarStatus({
-  connected,
-  services,
-  database,
-  onSelect,
-  onSettingsSectionSelect,
-}: {
-  connected: boolean;
-  services: readonly ServiceDot[];
-  database: string | null;
-  onSelect(id: PageId): void;
-  onSettingsSectionSelect(id: SettingsSectionId | null): void;
-}) {
-  const opens = (to: (typeof statusDestinations)[keyof typeof statusDestinations]) =>
-    statusOpener(to, database, { close: () => {}, onSelect, onSettingsSectionSelect });
-  return (
-    <div className="product-navigation-status">
-      <BackendStatus connected={connected} onOpen={opens(statusDestinations.backend)} />
-      {services.map((dot) => (
-        <ServiceStatus key={dot.id} dot={dot} onOpen={opens(statusDestinations[dot.id])} />
-      ))}
     </div>
   );
 });

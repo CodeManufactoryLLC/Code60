@@ -124,10 +124,6 @@
   margin: 0;
 }
 
-.search-warnings {
-  overflow-wrap: anywhere;
-}
-
 .search-stats {
   display: flex;
   flex-wrap: wrap;

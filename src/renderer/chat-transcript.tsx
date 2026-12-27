@@ -15,7 +15,7 @@ import { PendingApprovals } from "./pending-approvals.js";
 import { keptScrollTop, nearTop } from "./relay-scrollback.js";
 import { SavedMessage } from "./saved-message.js";
 import { DeliveredTextContext } from "./sent-message.js";
-import { createRowSettler, resizeObserve } from "./settled-rows.js";
+import { createRowSettler, intersectionObserve, resizeObserve } from "./settled-rows.js";
 import { useStickToBottom } from "./stick-to-bottom.js";
 import type { Block } from "./transcript.js";
 
@@ -138,10 +138,16 @@ export function ChatTranscript({
   // Off-screen finished rows skip layout and paint, so a streamed chunk costs the same in a long
   // conversation; see settled-rows.ts for why nothing moves.
   const [settler] = useState(() =>
-    typeof ResizeObserver === "function" ? createRowSettler(resizeObserve) : undefined,
+    typeof ResizeObserver === "function"
+      ? createRowSettler(
+          resizeObserve,
+          typeof IntersectionObserver === "function" ? intersectionObserve : undefined,
+        )
+      : undefined,
   );
   useLayoutEffect(() => {
     settler?.list(list.current);
+    settler?.viewport(viewport.current);
     return () => settler?.disconnect();
   }, [settler]);
   useLayoutEffect(() => settler?.update());

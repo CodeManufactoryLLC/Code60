@@ -60,12 +60,43 @@ test("browser: a long chat skips off-screen rows yet follows, jumps and scrolls 
     await frames(page, 4);
     expect(await height()).toBe(laidOut);
     expect(await fromBottom()).toBeLessThanOrEqual(2);
-    // The content of off-screen rows is skipped; the newest rows never are.
+    // The content of off-screen rows is skipped; visible settled rows and the newest rows stay
+    // uncontained so hovering or focusing a message never swaps containment or shifts pixels.
     const skipped = (row: Element) =>
       row.firstElementChild?.checkVisibility({ contentVisibilityAuto: true }) === false;
+    await expect(rows.nth(10)).toHaveAttribute("data-offscreen", "");
     expect(await rows.nth(10).evaluate(skipped)).toBe(true);
+    const visibleSettled = transcript.locator(".chat-row[data-settled]:not([data-offscreen])");
+    expect(await visibleSettled.count()).toBeGreaterThan(3);
     expect(await rows.last().evaluate(skipped)).toBe(false);
     await expect(rows.last()).not.toHaveAttribute("data-settled");
+
+    await page.mouse.move(1, 1);
+    await frames(page);
+    await page.evaluate(() => {
+      const tracker = window as Window & { hoverLayoutShifts?: number };
+      tracker.hoverLayoutShifts = 0;
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          tracker.hoverLayoutShifts =
+            (tracker.hoverLayoutShifts ?? 0) +
+            ((entry as PerformanceEntry & { value?: number }).value ?? 0);
+        }
+      }).observe({ type: "layout-shift", buffered: false });
+    });
+    const visibleCount = await visibleSettled.count();
+    for (let index = Math.max(0, visibleCount - 4); index < visibleCount; index++) {
+      const row = visibleSettled.nth(index);
+      await expect(row).toHaveCSS("content-visibility", "visible");
+      await row.hover();
+      await frames(page);
+      await expect(row).toHaveCSS("content-visibility", "visible");
+    }
+    expect(
+      await page.evaluate(
+        () => (window as Window & { hoverLayoutShifts?: number }).hoverLayoutShifts,
+      ),
+    ).toBe(0);
 
     // A reply streams: the reader stays at the bottom, the rows above it do not move, and the
     // final text shows once the stream ends.

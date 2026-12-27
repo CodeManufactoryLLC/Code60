@@ -73,24 +73,10 @@
   }
 
   // Off-screen finished rows skip style, layout and paint, so a long chat streams as cheaply
-  // as a short one. One page scroll stays: this adds no scroll area.
-  .chat-row[data-finished][data-settled] {
+  // as a short one. Rows in or near the view stay uncontained, so hovering, focusing or
+  // revealing Copy, menus and search outlines never shifts their paint origin or clips them.
+  .chat-row[data-finished][data-settled][data-offscreen]:not(:has(.search-match)) {
     content-visibility: auto;
-  }
-
-  // Containment clips paint to the row, and Copy, menus and the search outline reach past it,
-  // so the row the reader is using or was taken to draws normally.
-  .chat-row[data-finished][data-settled]:is(
-      :hover,
-      :focus-within,
-      :has(.search-match),
-      :has(+ .chat-row[data-kind='reply']:is(:hover, :focus-within)),
-      :has(
-          + .chat-row:not([data-kind='prompt'], [data-kind='steps'])
-            + .chat-row[data-kind='reply']:is(:hover, :focus-within)
-        )
-    ) {
-    content-visibility: visible;
   }
 
   .chat-row:empty {

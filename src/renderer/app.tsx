@@ -525,7 +525,6 @@ export function App({
     databaseEpoch: snapshot?.databaseEpoch ?? 0,
     databaseKey: JSON.stringify([database, state?.databaseGeneration ?? 0]),
     hasProjects: recentProjects(snapshot ?? {}).length > 0,
-    mainTabs: mainTabArea,
     focus: sidebar.searchFocus,
     onProjects: openProjectSelector,
     setSettingsSection,
@@ -792,6 +791,8 @@ export function App({
               available: sidecarAvailable,
               onToggle: toggleSidecar,
             }}
+            connected={connected}
+            services={services}
             workspace={(close) => (
               <>
                 {footer(close)}
@@ -821,12 +822,8 @@ export function App({
             projects={sidebar.projects}
             search={search.sidebar}
             settings={sidebar.settings}
-            connected={connected}
-            services={services}
             appVersion={snapshot?.versions.code60}
             database={database}
-            onSelect={sidebar.onSelect}
-            onSettingsSectionSelect={sidebar.onSettingsSectionSelect}
           />
         )}
         <AppPages

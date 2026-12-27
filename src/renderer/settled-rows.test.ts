@@ -1,7 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TimelineItem } from "./chat-timeline.js";
 import { finishedRow } from "./chat-transcript.js";
-import { createRowSettler, FINISHED, resizeObserve, SETTLED } from "./settled-rows.js";
+import {
+  createRowSettler,
+  FINISHED,
+  type Intersect,
+  type IntersectEntry,
+  intersectionObserve,
+  OFFSCREEN,
+  OFFSCREEN_MARGIN,
+  resizeObserve,
+  SETTLED,
+} from "./settled-rows.js";
 
 type Entry = { target: FakeRow; width: number };
 
@@ -23,11 +33,19 @@ class FakeRow {
   get settled() {
     return this.attributes.has(SETTLED);
   }
+  get offscreen() {
+    return this.attributes.has(OFFSCREEN);
+  }
 }
 
 /** Observers that report only when the test lays rows out, as the browser does after layout. */
 function observers() {
   const made: { callback: (entries: Entry[]) => void; observed: Set<unknown> }[] = [];
+  const proximity: {
+    root: Element;
+    callback: (entries: readonly IntersectEntry[]) => void;
+    observed: Set<unknown>;
+  }[] = [];
   const observe = (callback: (entries: readonly Entry[]) => void) => {
     const observed = new Set<unknown>();
     made.push({ callback, observed });
@@ -37,10 +55,21 @@ function observers() {
       disconnect: () => observed.clear(),
     };
   };
+  const intersect: Intersect = (root, callback) => {
+    const observed = new Set<unknown>();
+    proximity.push({ root, callback, observed });
+    return {
+      observe: (target: unknown) => void observed.add(target),
+      unobserve: (target: unknown) => void observed.delete(target),
+      disconnect: () => observed.clear(),
+    };
+  };
   return {
     observe: observe as unknown as Parameters<typeof createRowSettler>[0],
+    intersect,
     rows: () => made[0],
     list: () => made[1],
+    viewport: () => proximity.at(-1),
     /** Lays out every observed row at `width`, as a frame does. */
     layout(width = 600) {
       const rows = made[0];
@@ -50,6 +79,9 @@ function observers() {
     resize(width: number) {
       const list = made[1];
       list?.callback([...list.observed].map((target) => ({ target: target as FakeRow, width })));
+    },
+    reportProximity(entries: readonly IntersectEntry[]) {
+      proximity.at(-1)?.callback(entries);
     },
   };
 }
@@ -111,13 +143,57 @@ describe("createRowSettler", () => {
     expect(rows.every((row) => row.settled)).toBe(true);
   });
 
+  it("marks only rows outside an active scrollport as off-screen and preserves state while hidden", () => {
+    const frames = observers();
+    const settler = createRowSettler(frames.observe, frames.intersect);
+    const far = new FakeRow(true);
+    const near = new FakeRow(true);
+    // Child refs attach before the parent viewport effect runs.
+    const forgetFar = settler.row(element(far));
+    settler.viewport({} as Element);
+    const later = new FakeRow(true);
+    settler.row(element(near));
+    settler.row(element(later));
+    expect(frames.viewport()?.observed.size).toBe(3);
+
+    frames.reportProximity([
+      { target: far, isIntersecting: false, active: true },
+      { target: near, isIntersecting: true, active: true },
+      { target: later, isIntersecting: false, active: true },
+    ]);
+    expect(far.offscreen).toBe(true);
+    expect(near.offscreen).toBe(false);
+    expect(later.offscreen).toBe(true);
+
+    // Hiding the conversation tab reports zero-sized rootBounds (`active: false`): visible rows
+    // stay uncontained so showing the tab again never swaps containment on its first frame.
+    frames.reportProximity([{ target: near, isIntersecting: false, active: false }]);
+    expect(near.offscreen).toBe(false);
+
+    // Scrolling brings `later` near the viewport, while a detached row is ignored.
+    far.isConnected = false;
+    frames.reportProximity([
+      { target: far, isIntersecting: true, active: true },
+      { target: later, isIntersecting: true, active: true },
+    ]);
+    expect(far.offscreen).toBe(true);
+    expect(later.offscreen).toBe(false);
+
+    forgetFar?.();
+    expect(frames.viewport()?.observed.has(far)).toBe(false);
+    settler.viewport(null);
+    expect(near.offscreen).toBe(false);
+  });
+
   it("forgets rows that unmount, and skips rows that left before their layout", () => {
     const frames = observers();
-    const settler = createRowSettler(frames.observe);
+    const settler = createRowSettler(frames.observe, frames.intersect);
+    settler.viewport({} as Element);
     const gone = new FakeRow(true);
     const forget = settler.row(element(gone));
     forget?.();
     expect(frames.rows()?.observed.has(gone)).toBe(false);
+    expect(frames.viewport()?.observed.has(gone)).toBe(false);
     const detached = new FakeRow(true);
     settler.row(element(detached));
     detached.isConnected = false;
@@ -128,6 +204,7 @@ describe("createRowSettler", () => {
     settler.disconnect();
     expect(frames.rows()?.observed.size).toBe(0);
     expect(frames.list()?.observed.size).toBe(0);
+    expect(frames.viewport()?.observed.size).toBe(0);
   });
 });
 
@@ -166,6 +243,40 @@ it("reads each row's laid-out inline size from the browser's observer", () => {
       { target, borderBoxSize: [], contentRect: { width: 300 } },
     ]);
     expect(seen.map((entry) => entry.width)).toEqual([320, 300]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("reads scrollport proximity and active rootBounds from IntersectionObserver", () => {
+  let report: ((entries: unknown[]) => void) | undefined;
+  let options: IntersectionObserverInit | undefined;
+  class Observer {
+    constructor(callback: (entries: unknown[]) => void, init?: IntersectionObserverInit) {
+      report = callback;
+      options = init;
+    }
+    observe = vi.fn();
+    unobserve = vi.fn();
+    disconnect = vi.fn();
+  }
+  vi.stubGlobal("IntersectionObserver", Observer);
+  try {
+    const root = {} as Element;
+    const seen: IntersectEntry[] = [];
+    intersectionObserve(root, (entries) => seen.push(...entries));
+    expect(options).toEqual({ root, rootMargin: OFFSCREEN_MARGIN });
+    const target = {} as FakeRow;
+    report?.([
+      { target, isIntersecting: false, rootBounds: { width: 640, height: 480 } },
+      { target, isIntersecting: false, rootBounds: { width: 0, height: 0 } },
+      { target, isIntersecting: true, rootBounds: null },
+    ]);
+    expect(seen).toEqual([
+      { target, isIntersecting: false, active: true },
+      { target, isIntersecting: false, active: false },
+      { target, isIntersecting: true, active: false },
+    ]);
   } finally {
     vi.unstubAllGlobals();
   }

@@ -12,6 +12,9 @@ $on-banner: #ffffff;
 
 // The columns every row of a campaign's accordion shares: its loader, its icon, then its label.
 $row-inset: space.$spacing-04;
+// Where the sidebar draws its scrollbar over the cards' right edge, what a row holds keeps clear
+// of it: the cards run to the edge, and their content stops this far short (0 elsewhere).
+$row-inset-end: calc(#{$row-inset} + var(--overlay-scrollbar-size, 0px));
 $loader: 1rem;
 $icon: 1rem;
 $column-gap: space.$spacing-03;
@@ -104,8 +107,8 @@ $pulse: 1.6s;
     }
   }
 
-  // Every row of an accordion, and the Quiet group's heading, is one plain button.
-  .carbon-app :is(.campaign-row, .campaign-group-toggle) {
+  // Every row of an accordion is one plain button.
+  .carbon-app .campaign-row {
     @include type.type-style('body-compact-01');
     display: flex;
     align-items: center;
@@ -114,7 +117,7 @@ $pulse: 1.6s;
     inline-size: 100%;
     min-inline-size: 0;
     min-block-size: 2rem;
-    padding: space.$spacing-02 $row-inset;
+    padding: space.$spacing-02 $row-inset-end space.$spacing-02 $row-inset;
     border: 0;
     border-radius: 0;
     margin: 0;
@@ -150,7 +153,7 @@ $pulse: 1.6s;
     align-items: center;
     justify-content: flex-end;
     min-block-size: 2rem;
-    padding: 0 $row-inset 0 space.$spacing-03;
+    padding: 0 $row-inset-end 0 space.$spacing-03;
     border: 0;
     border-radius: 0;
     margin: 0;
@@ -160,6 +163,8 @@ $pulse: 1.6s;
 
     > svg {
       flex: none;
+      inline-size: $icon;
+      block-size: $icon;
       fill: currentColor;
     }
 
@@ -262,10 +267,9 @@ $pulse: 1.6s;
   .campaign-card-body {
     display: flex;
     flex-direction: column;
-    padding-block-end: space.$spacing-03;
 
     > .cds--inline-notification {
-      margin: space.$spacing-03 $row-inset;
+      margin: space.$spacing-03 $row-inset-end space.$spacing-03 $row-inset;
     }
   }
 
@@ -280,12 +284,6 @@ $pulse: 1.6s;
 
   .campaign-row-icon {
     flex: none;
-  }
-
-  // In an accordion the name keeps only its own width, so the unread mark follows it and the
-  // detail goes to the right edge.
-  .campaign-card .campaign-row-name {
-    flex: 0 1 auto;
   }
 
   .campaign-card .campaign-row-icon {
@@ -304,11 +302,19 @@ $pulse: 1.6s;
   // An unread reply: a round dot in the row's own text color, in both themes. It is an SVG circle
   // filled with currentColor, so where the system picks the colors it still takes the row's text
   // color as the system draws it (HighlightText on a highlighted row included).
+  // Every unread dot sits in one shared column just left of the chevron slot, after any state word,
+  // whether or not its row has a chevron.
   .campaign-unread {
     flex: none;
+    order: 1;
     inline-size: 0.375rem;
     block-size: 0.375rem;
+    margin-inline-end: calc(#{$icon} + #{$column-gap});
     fill: currentColor;
+  }
+
+  .campaign-row:has(+ .campaign-toggle) > .campaign-unread {
+    margin-inline-end: 0;
   }
 
   // On the campaign's header, before its chevron: it waits on the person, or its day is used up.
@@ -457,8 +463,8 @@ $pulse: 1.6s;
 
   // Each part sits under a header that folds it, as a section of VS Code's Explorer does: a thin
   // line above it, then a chevron in the icon column and the uppercase label in the label column.
+  // No margin above the line so the row above fills cleanly right down to the divider.
   .campaign-section {
-    margin-block-start: space.$spacing-03;
     border-block-start: 1px solid var(--cds-border-subtle-01);
   }
 
@@ -520,33 +526,9 @@ $pulse: 1.6s;
     white-space: nowrap;
   }
 
-  .carbon-app .campaign-group-toggle {
-    justify-content: space-between;
-    color: var(--cds-text-secondary);
-
-    > svg {
-      @include turn;
-    }
-
-    &[aria-expanded='true'] > svg {
-      transform: rotate(180deg);
-    }
-  }
-
-  // Quiet holds whole accordions.
-  .campaign-list > .campaign-group > .campaign-reveal > div {
-    display: flex;
-    flex-direction: column;
-    gap: space.$spacing-03;
-
-    > .campaign-card:first-child {
-      margin-block-start: space.$spacing-03;
-    }
-  }
-
   .campaign-card-empty {
     @include type.type-style('helper-text-01');
-    padding: space.$spacing-02 $row-inset space.$spacing-02 $label-start;
+    padding: space.$spacing-02 $row-inset-end space.$spacing-02 $label-start;
     margin: 0;
     color: var(--cds-text-secondary);
   }

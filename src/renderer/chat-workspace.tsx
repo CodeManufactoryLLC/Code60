@@ -23,7 +23,6 @@ import { ChatHistoryPanel } from "./chat-history-panel.js";
 import { ChatPage } from "./chat-page.js";
 import { ChatSidecarStrip, sidecarChoiceAction, useSidecarSash } from "./chat-sidecar.js";
 import { ChatTabStrip } from "./chat-tab-strip.js";
-import type { TabIntent } from "./chat-tabs.js";
 import {
   chatEventKey,
   conversationId,
@@ -462,10 +461,9 @@ export function ChatWorkspace({
     assistants,
     campaigns: campaigns.list,
     onCreateCampaign: campaigns.create,
-    onTabIntent: (how: TabIntent | undefined, id: string) => {
+    onTabChoice: () => {
       // Any choice of a chat shows the chat, not the document that was over it.
       tabActions.leaveDocument();
-      workArea.intend(how, id);
     },
   };
   const inSidebar = usePublishSidebarHistory({
@@ -524,7 +522,6 @@ export function ChatWorkspace({
               )}
               owner={selectedHistoryId}
               onTab={tabActions.openTab}
-              onKeepTab={tabActions.keepTab}
               onCloseTab={tabActions.closeTab}
               onMoveTab={tabActions.moveTab}
               onDocument={tabActions.openDocument}
@@ -714,7 +711,6 @@ export function ChatWorkspace({
               )}
               onOpen={(id) => {
                 blank.set({ open: false, shown: false });
-                workArea.intend("new", id);
                 void navigation.open({ kind: "conversation", id });
               }}
             />

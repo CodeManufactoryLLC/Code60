@@ -20,7 +20,6 @@ import {
   campaignViews,
   checkCounts,
   homeWaiting,
-  isQuiet,
   matchingViews,
   provisionalTitle,
   pullStats,
@@ -128,13 +127,13 @@ describe("the campaign list", () => {
       [run],
     );
     expect(views.map((view) => [view.summary.id, view.waiting])).toEqual([
-      ["two", 1],
       ["one", 0],
+      ["two", 1],
     ]);
-    expect(views[0]?.agents).toEqual([]);
-    expect(views[1]?.agents).toHaveLength(2);
-    const [, one] = views;
-    if (!one) throw new Error("no view");
+    expect(views[0]?.agents).toHaveLength(2);
+    expect(views[1]?.agents).toEqual([]);
+    const [one, two] = views;
+    if (!one || !two) throw new Error("no view");
     // The Work Owner always has a row; the agents it started show when it is opened.
     expect(names(cardTab(one, "agents"))).toEqual(["Campaign Manager"]);
     expect(names(cardTab(one, "agents", { subagents: true }))).toHaveLength(2);
@@ -145,7 +144,7 @@ describe("the campaign list", () => {
     const asking = one.agents.map((agent) => ({ ...agent, state: "waiting" as const }));
     expect(names(cardTab({ ...one, agents: asking }, "agents"))).toHaveLength(2);
     // A campaign without a chat yet still offers its Work Owner, with nothing to open under it.
-    const none = cardTab(views[0] as CampaignView, "agents");
+    const none = cardTab(two, "agents");
     expect(names(none)).toEqual(["Campaign Manager"]);
     expect(none).not.toContain("Expand Campaign Manager");
   });
@@ -248,7 +247,6 @@ describe("a campaign's card", () => {
     const [first] = views;
     expect(first?.summary.id).toBe("one");
     expect(first?.waiting).toBe(1);
-    expect(isQuiet({ ...(first as CampaignView), waiting: 0 })).toBe(false);
     // A card of questions needs the person too.
     const asking = { ...chat, optionCards: [{ id: "c" }] } as unknown as OrchestrationChat;
     const [held] = campaignViews([summary("one")], [asking], [], [agent("Tracker")]);
@@ -727,29 +725,18 @@ describe("a campaign's card", () => {
     expect(header(calm as CampaignView)).not.toContain("campaign-attention");
   });
 
-  it("puts a campaign with nothing going on in Quiet, and none that needs a look", () => {
+  it("keeps every non-archived campaign in place with no Quiet group until archived", () => {
     const done = task("t", { status: "done" });
     const views = (change: Partial<CampaignSummary>) =>
       campaignViews([summary("one", { tasks: [done], ...change })], [], []);
-    const resting = (change: Partial<CampaignSummary>) => list(views(change)).includes("Quiet (1)");
-    expect(resting({})).toBe(true);
-    expect(list(views({}))).not.toContain("campaign-card");
-    for (const busy of [
-      { tasks: [done, task("u")] },
-      { questions: [asked] },
-      { unreadable: [{ id: "x", problem: "bad" }] },
-      { problem: "gone" },
-      { briefing: "waiting" as const },
-      { reviewing: true },
-    ])
-      expect(resting(busy)).toBe(false);
-    const [view] = views({});
-    if (!view) throw new Error("no view");
-    const agents = [{ id: "a", label: "Work Owner", state: "working" as const }];
-    expect(isQuiet({ ...view, agents })).toBe(false);
-    // A search shows what it found, not a closed group.
-    expect(list([view], "one")).toContain('aria-label="one"');
+    const rendered = list(views({}));
+    expect(rendered).toContain("campaign-card");
+    expect(rendered).toContain('aria-label="one"');
+    expect(rendered).not.toContain("Quiet");
+    // A search still finds the campaign directly.
+    expect(list(views({}), "one")).toContain('aria-label="one"');
     // One the person archived is not listed: only Settings, Archive lists it (REQ-016).
+    expect(list(views({ archived: true }))).not.toContain("campaign-card");
     expect(list(views({ archived: true }))).not.toContain("Archived");
     expect(list(views({ archived: true }))).not.toContain("Reopen");
   });

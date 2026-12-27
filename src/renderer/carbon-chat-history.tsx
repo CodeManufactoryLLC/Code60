@@ -36,6 +36,7 @@ import { Icon } from "./icons.js";
 import { itemAttributes, useItemSource } from "./item-commands.js";
 import { Modal } from "./modal.js";
 import type { NavigationActions } from "./navigation-actions.js";
+import { OverlayScrollbar } from "./overlay-scrollbar.js";
 import { pathLabel } from "./path-label.js";
 import { SelectProjectButton } from "./select-project-button.js";
 
@@ -303,7 +304,8 @@ export default function CarbonChatHistory({
             }
           }}
         />
-        <HistoryContent>
+        <HistoryContent data-overlay-scroll="">
+          <OverlayScrollbar />
           {navigation.error && (
             <ErrorNotice message={navigation.error} className="chat-history-error" />
           )}

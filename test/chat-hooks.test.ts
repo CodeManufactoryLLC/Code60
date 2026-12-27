@@ -272,39 +272,13 @@ describe("visual stability hooks", () => {
     const result = harness().render(() =>
       useMainTabs({ ...base, shown: "relay", chatDisplayed: true, page: undefined }),
     );
-    expect(result.tabs.entries).toEqual([{ id: "relay", kind: "chat", kept: false }]);
+    expect(result.tabs.entries).toEqual([{ id: "relay", kind: "chat" }]);
     harness().unmount();
     // A page on show is the first tab when Chats is not.
     const page = harness().render(() =>
       useMainTabs({ ...base, shown: "relay", chatDisplayed: false, page: "page:settings" }),
     );
-    expect(page.tabs.entries).toEqual([{ id: "page:settings", kind: "page", kept: false }]);
-  });
-
-  it("gives a choice made for one chat to that chat only, so it never carries over to another", () => {
-    let input = {
-      shown: "a" as string | undefined,
-      chatDisplayed: false,
-      page: "page:settings" as string | undefined,
-      opens: 0,
-      known: "a\nb\nc",
-      ready: true,
-    };
-    const render = () => harness().render(() => useMainTabs(input));
-    const shape = () => {
-      render();
-      return render().tabs.entries.map(({ id, kept }) => (kept ? id.toUpperCase() : id));
-    };
-    expect(shape()).toEqual(["page:settings"]);
-    // A search result asked for a new tab for chat "a", which never came on show (the New tab
-    // stayed in front). The next chat opened, "b", is a plain choice: it takes the preview tab.
-    render().intend("new", "a");
-    input = { ...input, chatDisplayed: true, page: undefined, shown: "b", opens: 1 };
-    expect(shape()).toEqual(["b"]);
-    // A choice for no chat in particular goes to whichever chat shows next.
-    render().intend("new", "");
-    input = { ...input, shown: "c", opens: 2 };
-    expect(shape()).toEqual(["b", "C"]);
+    expect(page.tabs.entries).toEqual([{ id: "page:settings", kind: "page" }]);
   });
 
   it("drops the tab of a project that is gone, once the chat lists have loaded", () => {
@@ -318,15 +292,14 @@ describe("visual stability hooks", () => {
       ready: true,
     };
     const render = () => harness().render(() => useMainTabs(input));
-    const shape = () => {
+    const ids = () => {
       render();
-      return render().tabs.entries.map(({ id, kept }) => (kept ? id.toUpperCase() : id));
+      return render().tabs.entries.map(({ id }) => id);
     };
-    render().dispatch({ type: "keep", id: "page:projects:gone" });
-    expect(shape()).toEqual(["PAGE:PROJECTS:GONE"]);
+    expect(ids()).toEqual(["page:projects:gone"]);
     // Its project is forgotten: the page shows the first project, and the old tab goes.
     input = { ...input, page: "page:projects:p-1", projects: "page:projects:p-1" };
-    expect(shape()).toEqual(["page:projects:p-1"]);
+    expect(ids()).toEqual(["page:projects:p-1"]);
   });
 
   it("follows the chat or page on show with one strip of tabs, and reopens a closed chat", () => {
@@ -346,18 +319,17 @@ describe("visual stability hooks", () => {
     };
     const render = () => harness().render(() => useMainTabs(input));
     // Effects change state after a render; the next render returns it.
-    const shape = () => {
+    const ids = () => {
       render();
-      return render().tabs.entries.map(({ id, kept }) => (kept ? id.toUpperCase() : id));
+      return render().tabs.entries.map(({ id }) => id);
     };
-    expect(shape()).toEqual(["a"]);
-    // A page on show takes the preview tab; a chat chosen to be kept takes it back.
+    expect(ids()).toEqual(["a"]);
+    // Every opened page or chat gets its own tab beside the current one (no preview replacement).
     input = { ...input, chatDisplayed: false, page: "page:settings" };
-    expect(shape()).toEqual(["page:settings"]);
-    render().intend("keep", "b");
+    expect(ids()).toEqual(["a", "page:settings"]);
     input = { ...input, chatDisplayed: true, page: undefined, shown: "b", opens: 1 };
-    expect(shape()).toEqual(["B"]);
-    // A middle click on a page entry opens its page in a new kept tab.
+    expect(ids()).toEqual(["a", "page:settings", "b"]);
+    // A middle click on a page entry activates it so its page opens as a tab.
     const entry = {
       getAttribute: (name: string) => (name === "data-page-tab-choice" ? "" : null),
       hasAttribute: (name: string) => name === "data-page-tab-choice",
@@ -367,34 +339,24 @@ describe("visual stability hooks", () => {
       listeners.get(type)?.({
         type,
         button: 0,
-        metaKey: false,
-        ctrlKey: false,
         isTrusted: true,
         ...change,
         composedPath: () => [entry],
       } as unknown as Event);
     click("auxclick", { button: 1 });
     expect(entry.click).toHaveBeenCalledOnce();
-    // The click it makes is not a person's, so it changes nothing.
-    click("click", { isTrusted: false });
+    // Untrusted events do nothing.
+    click("auxclick", { button: 1, isTrusted: false });
+    expect(entry.click).toHaveBeenCalledOnce();
     input = { ...input, chatDisplayed: false, page: "page:inbox" };
-    expect(shape()).toEqual(["B", "PAGE:INBOX"]);
-    // A double-click on the entry of the page on show keeps its tab.
-    click("click");
-    input = { ...input, page: "page:usage" };
-    expect(shape()).toEqual(["B", "PAGE:INBOX", "page:usage"]);
-    click("dblclick");
-    expect(shape()).toEqual(["B", "PAGE:INBOX", "PAGE:USAGE"]);
+    expect(ids()).toEqual(["a", "page:settings", "b", "page:inbox"]);
     // With its tab closed, the chat on show comes back with a tab when it is opened again.
     render().dispatch({ type: "close", id: "b" });
     input = { ...input, chatDisplayed: true, page: undefined };
-    expect(shape()).toEqual(["PAGE:INBOX", "PAGE:USAGE", "b"]);
+    expect(ids()).toEqual(["a", "page:settings", "page:inbox", "b"]);
     render().dispatch({ type: "close", id: "b" });
     input = { ...input, opens: 2 };
-    expect(shape()).toEqual(["PAGE:INBOX", "PAGE:USAGE", "b"]);
-    // The shown chat is kept at once by a kept choice of it.
-    render().intend("keep", "b");
-    expect(shape()).toEqual(["PAGE:INBOX", "PAGE:USAGE", "B"]);
+    expect(ids()).toEqual(["a", "page:settings", "page:inbox", "b"]);
     harness().unmount();
     expect(listeners.size).toBe(0);
   });

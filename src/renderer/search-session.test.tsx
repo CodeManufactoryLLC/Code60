@@ -6,7 +6,7 @@ import type {
   ProjectSearchResult,
   ProjectSearchSource,
 } from "../bridge/index.js";
-import { clickIntent, resultLink, SearchResultsView, SearchView } from "./search-page.js";
+import { resultLink, SearchResultsView, SearchView } from "./search-page.js";
 import {
   initialSearchState,
   noProviderOverview,
@@ -125,10 +125,10 @@ describe("SearchSession", () => {
     expect(api.openSearchSource).toHaveBeenLastCalledWith(
       expect.objectContaining({ sourceId: "m2" }),
     );
-    expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "p" }), undefined);
-    await session.showCitation(message("m2"), "new");
+    expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "p" }));
+    await session.showCitation(message("m2"));
     expect(session.state).toMatchObject({ expanded: ["m1"], focus: { id: "m1", seq: 2 } });
-    expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "p" }), "new");
+    expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "p" }));
     await session.showCitation(message("elsewhere"));
     expect(api.openSearchSource).toHaveBeenLastCalledWith(
       expect.objectContaining({ sourceId: "elsewhere" }),
@@ -240,55 +240,7 @@ describe("SearchSession", () => {
     const open = create();
     await open.session.submit("parser");
     await open.session.open(conversation);
-    expect(open.onOpen).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: "p" }),
-      undefined,
-    );
-  });
-
-  it("says how a result's tab opens, and keeps the tab a double-click asked for", async () => {
-    let answer: (() => void) | undefined;
-    const target: ProjectSearchOpened = {
-      revision: 1,
-      projectId: "p",
-      databaseEpoch: 3,
-      source: { ...message("m2"), project },
-      conversation: true,
-    };
-    const api = fakeApi({
-      openSearchSource: vi.fn(
-        () =>
-          new Promise<ProjectSearchOpened | null>((resolve) => {
-            answer = () => resolve(target);
-          }),
-      ),
-    });
-    const keep = vi.fn();
-    const onOpen = vi.fn();
-    const session = new SearchSession({
-      api,
-      databaseEpoch: 3,
-      provider: () => null,
-      onOpen,
-      keep,
-    });
-    await session.submit("parser");
-    // A plain click opens the preview tab; the double-click that follows keeps it, though the
-    // backend has not answered yet.
-    const opening = session.open(conversation);
-    session.keep();
-    expect(keep).not.toHaveBeenCalled();
-    answer?.();
-    await opening;
-    expect(onOpen).toHaveBeenCalledWith(target, "keep");
-    // Once it opened, a double-click keeps the tab on show.
-    session.keep();
-    expect(keep).toHaveBeenCalledTimes(1);
-    // A Ctrl, Command or middle click opens a new kept tab.
-    const next = session.open(conversation, "new");
-    answer?.();
-    await next;
-    expect(onOpen).toHaveBeenLastCalledWith(target, "new");
+    expect(open.onOpen).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p" }));
   });
 
   it("opens help and memories locally", async () => {
@@ -380,7 +332,6 @@ describe("SearchResultsView", () => {
     showCitation: async () => {},
     clear: () => {},
     open: async () => {},
-    keep: () => {},
     toggle: () => {},
     loadMore: async () => {},
   };
@@ -394,9 +345,11 @@ describe("SearchResultsView", () => {
     );
   const submitted = { requestId: "r", query: "parser", page: page() };
 
-  it("renders nothing before results arrive", () => {
+  it("renders nothing before a search is submitted or after a search error", () => {
     expect(render({})).toBe("");
-    expect(render({ submitted: { ...submitted, page: null } })).toBe("");
+    expect(render({ submitted: { ...submitted, page: null, error: "Could not search." } })).toBe(
+      "",
+    );
   });
 
   it("renders one column of results with site-link matches and inline citations", () => {
@@ -448,11 +401,19 @@ describe("SearchResultsView", () => {
     };
     const results = [file, chat];
     const collapsed = render({
-      submitted: { ...submitted, page: page({ results, partial: true }) },
+      submitted: {
+        ...submitted,
+        page: page({ results, partial: true, warnings: ["Code60 Live: unreadable"] }),
+      },
     });
     expect(collapsed).toContain("Show more");
     expect(collapsed).toContain("Show all 3 matches");
-    expect(collapsed).toContain("(some sources could not be searched)");
+    // Partial warnings are omitted; only the result count is shown, below the overview/loader.
+    expect(collapsed).toContain('<p role="status">2 results</p>');
+    expect(collapsed).not.toContain("some sources could not be searched");
+    expect(collapsed).not.toContain("Some sources could not be searched");
+    expect(collapsed).not.toContain("search-warnings");
+    expect(collapsed.indexOf("search-overview")).toBeLessThan(collapsed.indexOf("search-stats"));
     expect(collapsed).not.toContain("docs/README.md");
     const open = render({
       submitted: { ...submitted, page: page({ results }) },
@@ -460,6 +421,12 @@ describe("SearchResultsView", () => {
     });
     expect(open).toContain("docs/README.md");
     expect(open).toContain('data-full="true"');
+    // While searching, the spinner holds the exact same overview box so results arriving below it
+    // never displace the loading indicator.
+    const searching = render({ submitted: { requestId: "r", query: "parser", page: null } });
+    expect(searching).toMatch(/class="search-overview-pending"><div class="piston-loading"/);
+    expect(searching).toContain("Searching…");
+    expect(searching).not.toContain("search-stats");
   });
 
   it("renders help with its destination and overview states", () => {
@@ -569,44 +536,31 @@ describe("SearchView", () => {
 
 describe("a result's link", () => {
   const click = (extra: Partial<MouseEvent> = {}) =>
-    ({ button: 0, metaKey: false, ctrlKey: false, preventDefault: vi.fn(), ...extra }) as never;
+    ({ button: 0, preventDefault: vi.fn(), ...extra }) as never;
 
-  it("asks for a new kept tab on a Ctrl, Command or middle click, and the preview tab otherwise", () => {
-    expect(clickIntent(click())).toBeUndefined();
-    expect(clickIntent(click({ ctrlKey: true }))).toBe("new");
-    expect(clickIntent(click({ metaKey: true }))).toBe("new");
-    expect(clickIntent(click({ button: 1 }))).toBe("new");
-  });
-
-  it("opens a project source as a tab: plain, kept by a double-click, or new", () => {
+  it("opens a project source as a tab on click or middle-click", () => {
     const open = vi.fn();
-    const keep = vi.fn();
-    const link = resultLink(false, open, keep);
+    const link = resultLink(false, open);
     expect(link).not.toHaveProperty("data-page-tab-choice");
     const plain = click();
     link.onClick(plain);
-    expect(open).toHaveBeenLastCalledWith(undefined);
+    expect(open).toHaveBeenCalledTimes(1);
     expect((plain as unknown as MouseEvent).preventDefault).toHaveBeenCalled();
-    link.onClick(click({ metaKey: true }));
-    expect(open).toHaveBeenLastCalledWith("new");
-    link.onDoubleClick?.();
-    expect(keep).toHaveBeenCalledTimes(1);
     const middle = click({ button: 1 });
     link.onAuxClick?.(middle);
-    expect(open).toHaveBeenLastCalledWith("new");
+    expect(open).toHaveBeenCalledTimes(2);
     expect((middle as unknown as MouseEvent).preventDefault).toHaveBeenCalled();
     link.onAuxClick?.(click({ button: 2 }));
-    expect(open).toHaveBeenCalledTimes(3);
+    expect(open).toHaveBeenCalledTimes(2);
   });
 
   it("leaves a page destination to the Main Tab Area, as every page entry does", () => {
     const open = vi.fn();
-    const link = resultLink(true, open, vi.fn());
+    const link = resultLink(true, open);
     expect(link["data-page-tab-choice"]).toBe("");
     expect(link.onAuxClick).toBeUndefined();
-    expect(link.onDoubleClick).toBeUndefined();
-    link.onClick(click({ ctrlKey: true }));
-    expect(open).toHaveBeenCalledWith(undefined);
+    link.onClick(click());
+    expect(open).toHaveBeenCalledTimes(1);
   });
 
   it("marks only page destinations as page entries in the results", () => {
@@ -621,7 +575,6 @@ describe("a result's link", () => {
           showCitation: async () => {},
           clear: () => {},
           open: async () => {},
-          keep: () => {},
           toggle: () => {},
           loadMore: async () => {},
         }}

@@ -104,7 +104,7 @@ function workOver(run: DesktopRun, tasks: readonly CampaignTaskFile[]): boolean 
     : status === "finished" || status === "cancelled";
 }
 
-/** Each campaign with its agents, those that need the person first. */
+/** Each campaign with its agents, preserving the store's fixed campaign order. */
 export function campaignViews(
   list: readonly CampaignSummary[],
   chats: readonly OrchestrationChat[],
@@ -196,8 +196,8 @@ export function campaignViews(
       held: timeReached(summary),
     };
   });
-  // The list arrives most recently changed first; sorting keeps that order within each part.
-  return views.sort((a, b) => Number(b.waiting > 0) - Number(a.waiting > 0));
+  // Keep every campaign in its fixed position until it is manually archived or deleted.
+  return views;
 }
 
 /** Where a pull request stands, in a word or two. */
@@ -310,22 +310,6 @@ export function splitTasks(summary: Pick<CampaignSummary, "tasks">) {
     open: sorted.filter((task) => !isFinishedTask(task.status)),
     finished: sorted.filter((task) => isFinishedTask(task.status)),
   };
-}
-
-/**
- * Whether nothing in a campaign goes on or waits (REQ-1.5): no unfinished tasks, no agent at
- * work and nothing for the person. What cannot be read is not taken for finished.
- */
-export function isQuiet({ summary, agents, assistants, waiting }: CampaignView): boolean {
-  return (
-    waiting === 0 &&
-    !summary.problem &&
-    !summary.briefing &&
-    !summary.reviewing &&
-    summary.unreadable.length === 0 &&
-    summary.tasks.every(({ task }) => isFinishedTask(task.status)) &&
-    [...agents, ...assistants].every(({ state }) => state === "idle")
-  );
 }
 
 /** Campaigns whose name, a task's title or an assistant's name holds the search text. */

@@ -125,9 +125,8 @@ export function useListedProjectOpen(
 }
 
 /**
- * The project list of the Projects view. Each row is a page entry (`data-page-tab-choice`), so a
- * plain click shows its page in the preview tab, a double-click keeps it, and a Ctrl, Command or
- * middle click opens it in a new kept tab.
+ * The project list of the Projects view. Each row is a page entry (`data-page-tab-choice`), so
+ * clicking (or middle-clicking) it opens its project page in its own tab.
  */
 export function ProjectsList({
   projects,

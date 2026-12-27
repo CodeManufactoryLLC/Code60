@@ -23,13 +23,15 @@
     scrollbar-width: none;
   }
 
+  // Every tab asks for the same width, whatever its title, and gives it up only once the strip is
+  // full: they then all shrink together, by the same amount, down to a minimum (as in Chrome).
   .chat-tab {
     position: relative;
     display: flex;
     flex: 0 1 auto;
     align-items: stretch;
+    inline-size: 14rem;
     min-inline-size: 5rem;
-    max-inline-size: 14rem;
     border: 0;
     box-shadow: none;
     color: var(--cds-text-secondary);
@@ -49,10 +51,6 @@
     // While a document fills the work area, its chat's tab says whose documents the strip lists.
     &[data-owner] {
       color: var(--cds-text-primary);
-    }
-
-    &[data-preview] .chat-tab-label {
-      font-style: italic;
     }
 
     &[data-dragging] {
@@ -112,16 +110,32 @@
   .carbon-app .chat-tab-strip .chat-tab-button {
     @include type.type-style('body-compact-01');
     flex: 1 1 auto;
+    justify-content: flex-start;
     gap: space.$spacing-02;
     min-inline-size: 0;
-    padding-inline: space.$spacing-03;
+    // Left-align tab content with 15px leading padding and run the title right up to the close button.
+    padding-inline: 15px 0;
     text-transform: none;
+
+    > .agent-working-slot:not([data-working]) {
+      display: none;
+    }
   }
 
+  // A title that does not fit fades out at its end (`tab-label.tsx` marks it), which shows it is cut
+  // off for the width of a few pixels, where an ellipsis would take several letters' room.
   .chat-tab-label {
     overflow: hidden;
-    text-overflow: ellipsis;
+    text-overflow: clip;
     white-space: nowrap;
+
+    &[data-clipped] {
+      mask-image: linear-gradient(to right, #000 calc(100% - 1rem), transparent);
+
+      &:dir(rtl) {
+        mask-image: linear-gradient(to left, #000 calc(100% - 1rem), transparent);
+      }
+    }
   }
 
   .carbon-app .chat-tab-strip .chat-tab-close {
@@ -312,9 +326,9 @@
     }
 
     .chat-sidecar-tab-strip .chat-tab {
-      flex: 0 0 auto;
-      min-inline-size: 0;
-      max-inline-size: 11rem;
+      flex: 0 1 auto;
+      inline-size: 11rem;
+      min-inline-size: 4rem;
     }
 
     :is(.files-header, .terminal-header) {

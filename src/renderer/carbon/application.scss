@@ -1361,6 +1361,48 @@ $activity-bar-width: 3rem;
       .carbon-chat-history-shell > cds-aichat-history-content {
         scrollbar-gutter: stable;
       }
+      // The campaign list draws its scrollbar over its own right edge (`overlay-scrollbar.tsx`), so
+      // its cards run to that edge, and what they hold keeps clear of it by padding of its width.
+      // Where the page keeps its own scrollbars, the area keeps its gutter and its own scrollbar.
+      @media (forced-colors: none) {
+        .carbon-chat-history-shell > cds-aichat-history-content[data-overlay-scroll] {
+          --overlay-scrollbar-size: 14px;
+          scrollbar-gutter: auto;
+          scrollbar-width: none;
+        }
+        .overlay-scrollbar {
+          position: sticky;
+          inset-block-start: 0;
+          z-index: 1;
+          flex: none;
+          inline-size: 100%;
+          block-size: 0;
+        }
+        .overlay-scrollbar-track {
+          position: absolute;
+          inset-block-start: 0;
+          inset-inline-end: 0;
+          inline-size: var(--overlay-scrollbar-size);
+          &[hidden] {
+            display: none;
+          }
+        }
+        .overlay-scrollbar-thumb {
+          box-sizing: border-box;
+          inline-size: 100%;
+          min-block-size: 32px;
+          border: 3px solid transparent;
+          background: var(--scrollbar-thumb) padding-box;
+          &:is(:hover, [data-dragging]) {
+            background-color: var(--scrollbar-thumb-hover);
+          }
+        }
+      }
+      @media (forced-colors: active) {
+        .overlay-scrollbar {
+          display: none;
+        }
+      }
       .chat-history-loading {
         flex: 1;
         background: var(--cds-layer-01);
@@ -1476,6 +1518,59 @@ $activity-bar-width: 3rem;
     .sidebar-history button:hover:not(:disabled),
     .product-utilities button:hover:not(:disabled):not([aria-current]) {background:var(--cds-background-hover);}
     .product-utilities button[aria-current] {background:var(--cds-layer-selected-01);}
+    // The backend and service marks sit in the upper-left app header, to the right of the left icons.
+    .product-navigation-status {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      gap: space.$spacing-03;
+      margin-inline-start: space.$spacing-02;
+      -webkit-app-region: no-drag;
+      app-region: no-drag;
+    }
+    // Support colors hold their contrast on the header background in both themes.
+    .backend-status, .service-status {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      inline-size: 2rem;
+      block-size: 2rem;
+      color: var(--cds-support-success);
+      &[data-connected='false'] { color: var(--cds-support-error); }
+    }
+    // Healthy is the usual state, so it reads as a quiet dot; only reconnecting earns a glyph.
+    .backend-status-dot, .service-status-dot {
+      inline-size: .5rem;
+      block-size: .5rem;
+      border-radius: 50%;
+      background: currentColor;
+      // High-contrast themes drop backgrounds; keep the dot painted in the forced text color.
+      forced-color-adjust: none;
+    }
+    // Service dots sit closer together than the backend dot's 2rem box, so the row stays compact.
+    .service-status {
+      // 1.5rem wide so each dot is a 24px target; the negative margin cancels the row gap.
+      inline-size: 1.5rem;
+      margin-inline-start: -.5rem;
+      &[data-state='degraded'] { color: var(--cds-support-warning); }
+      &[data-state='down'] { color: var(--cds-support-error); }
+      &[data-state='idle'], &[data-state='unknown'] { color: var(--cds-border-strong-01); }
+      // Off by choice reads as a hollow ring, apart from a reading that has not arrived yet.
+      &[data-state='idle'] .service-status-dot {
+        border: 1px solid currentColor;
+        background: transparent;
+      }
+    }
+    // The backend dot sits in a 2rem box; pull the first service in so all four space evenly.
+    .backend-status + .service-status { margin-inline-start: -.75rem; }
+    // As buttons the marks lead to their service's page; they keep the look of a plain dot.
+    button.backend-status, button.service-status {
+      padding: 0;
+      border: 0;
+      background: none;
+      cursor: pointer;
+      &:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+    }
     :is([role="dialog"], [role="menu"], #header-alerts-panel) { color: var(--cds-text-primary); }
     .header-counts {
       display:flex;
@@ -1919,58 +2014,6 @@ $activity-bar-width: 3rem;
         }
       }
     }
-    // The backend and service marks sit centered at the foot of the navigation, above the version.
-    .product-navigation-status {
-      flex: 0 0 auto;
-      display:flex;
-      align-items:center;
-      justify-content:center;
-      gap:space.$spacing-03;
-      padding-block-start: space.$spacing-03;
-    }
-    // Support colors hold their contrast on the navigation's layer in both themes.
-    .backend-status, .service-status {
-      display:inline-flex;
-      align-items:center;
-      justify-content:center;
-      inline-size:2rem;
-      block-size:2rem;
-      color:var(--cds-support-success);
-      &[data-connected='false'] { color:var(--cds-support-error); }
-    }
-    // Healthy is the usual state, so it reads as a quiet dot; only reconnecting earns a glyph.
-    .backend-status-dot, .service-status-dot {
-      inline-size:.5rem;
-      block-size:.5rem;
-      border-radius:50%;
-      background:currentColor;
-      // High-contrast themes drop backgrounds; keep the dot painted in the forced text color.
-      forced-color-adjust:none;
-    }
-    // Service dots sit closer together than the backend dot's 2rem box, so the row stays compact.
-    .service-status {
-      // 1.5rem wide so each dot is a 24px target; the negative margin cancels the row gap.
-      inline-size:1.5rem;
-      margin-inline-start:-.5rem;
-      &[data-state='degraded'] { color:var(--cds-support-warning); }
-      &[data-state='down'] { color:var(--cds-support-error); }
-      &[data-state='idle'], &[data-state='unknown'] { color:var(--cds-border-strong-01); }
-      // Off by choice reads as a hollow ring, apart from a reading that has not arrived yet.
-      &[data-state='idle'] .service-status-dot {
-        border:1px solid currentColor;
-        background:transparent;
-      }
-    }
-    // The backend dot sits in a 2rem box; pull the first service in so all four space evenly.
-    .backend-status + .service-status { margin-inline-start:-.75rem; }
-    // As buttons the marks lead to their service's page; they keep the look of a plain dot.
-    button.backend-status, button.service-status {
-      padding:0;
-      border:0;
-      background:none;
-      cursor:pointer;
-      &:focus-visible { outline:2px solid var(--cds-focus); outline-offset:-2px; }
-    }
     .product-navigation-version {
       flex: 0 0 auto;
       padding: space.$spacing-03 space.$spacing-04;
@@ -2073,6 +2116,7 @@ $activity-bar-width: 3rem;
       .cds--header__action--menu {inline-size:2.25rem;}
       .cds--header__name {padding-inline:.25rem;}
       .sidebar-history button {inline-size:1.5rem;min-inline-size:1.5rem;padding:0;}
+      .product-navigation-status {margin-inline-start:0;}
       .header-counts > span {padding-inline:2px;gap:2px;}
       .product-utilities {margin-inline-end:0;}
       .product-utilities button {padding-inline:.25rem;}

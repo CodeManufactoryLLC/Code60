@@ -1,13 +1,13 @@
 import { type KeyboardEvent, useState } from "react";
 import { Icon, type IconName } from "./icons.js";
 import { useTabStripDrag } from "./tab-drag.js";
+import { TabLabel } from "./tab-label.js";
 
 /** A chat's or a page's tab (`chat-tabs.ts`). */
 export interface StripTab {
   id: string;
   kind: "chat" | "page";
   label: string;
-  kept: boolean;
   working?: boolean | undefined;
   /** Origami figure or Work Owner flag URL; replaces the generic chat icon when present. */
   iconUrl?: string | undefined;
@@ -48,7 +48,6 @@ export function ChatTabStrip({
   selected,
   owner,
   onTab,
-  onKeepTab,
   onCloseTab,
   onMoveTab,
   onDocument,
@@ -65,7 +64,6 @@ export function ChatTabStrip({
   /** The chat the listed documents belong to; marked while one of them fills the work area. */
   owner?: string | undefined;
   onTab(id: string): void;
-  onKeepTab(id: string): void;
   onCloseTab(id: string): void;
   onMoveTab(id: string, to: number): void;
   onDocument(id: number): void;
@@ -156,7 +154,6 @@ export function ChatTabStrip({
               {...drag.itemProps("tab", tab.id, index)}
               data-selected={active || undefined}
               data-owner={(!active && tab.id === owner) || undefined}
-              data-preview={!tab.kept || undefined}
             >
               <button
                 type="button"
@@ -167,11 +164,8 @@ export function ChatTabStrip({
                 {...(tab.kind === "page"
                   ? { "data-page-tab": tab.id }
                   : { "data-chat-tab": tab.id })}
-                title={
-                  tab.kept ? tab.label : `${tab.label} (preview; double-click to keep this tab)`
-                }
+                title={tab.label}
                 onClick={() => onTab(tab.id)}
-                onDoubleClick={() => onKeepTab(tab.id)}
               >
                 {tab.kind === "page" ? (
                   <Icon name={tab.icon ?? "document"} />
@@ -196,7 +190,7 @@ export function ChatTabStrip({
                     )}
                   </>
                 )}
-                <span className="chat-tab-label">{tab.label}</span>
+                <TabLabel text={tab.label} />
               </button>
               <button
                 type="button"
@@ -231,7 +225,7 @@ export function ChatTabStrip({
                 onClick={() => onDocument(document.id)}
               >
                 <Icon name={document.icon} />
-                <span className="chat-tab-label">{document.label}</span>
+                <TabLabel text={document.label} />
               </button>
               <button
                 type="button"
@@ -258,7 +252,7 @@ export function ChatTabStrip({
               onClick={onBlank}
             >
               <Icon name="add" />
-              <span className="chat-tab-label">New tab</span>
+              <TabLabel text="New tab" />
             </button>
             <button
               type="button"

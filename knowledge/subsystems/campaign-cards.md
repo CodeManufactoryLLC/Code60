@@ -4,8 +4,8 @@ title: Campaign Cards
 domain: subsystems
 kind: subsystem
 status: active
-summary: How the Campaigns sidebar shows a campaign as one accordion of its agents, pull requests and tasks, its Home in the chat's place, and the Quiet group.
-updated: 2026-12-26
+summary: How the Campaigns sidebar shows a campaign as one accordion of its agents, pull requests and tasks, and its Home in the chat's place.
+updated: 2026-12-27
 code_refs:
   - src/renderer/campaigns/campaign-list.tsx
   - src/renderer/campaigns/campaign-card.tsx
@@ -36,10 +36,9 @@ The Campaigns sidebar (opened from the flag icon in the activity bar, separate f
 - Home, in the chat's place, shows its agents, tasks with a bar for their finished steps, pull requests, and merges of the last 24 hours. Only the name shows it; creating or reopening one opens the Work Owner's chat. **Work Owner** on Home, or the Campaign Manager row, opens the chat. Home ends when any conversation is opened.
 - An assistant's chat header has Edit and Archive. An archived assistant leaves the list; Settings, Archive restores or deletes it.
 
-## 2. Quiet
+## 2. Ordering
 
-- Chat History lists a campaign under Quiet when it has no unfinished task, no agent at work, no review or brief under way, and nothing that waits on the person. Nobody sets this. One whose folder or tasks cannot be read is never quiet.
-- The group is closed at first. A quiet campaign the person opens keeps its place until they leave it. Any message or new work brings it back.
+- Campaigns stay in their fixed creation order (`created_at DESC, id`) with no Quiet group and no automatic reordering when tasks finish or agents wait. A campaign leaves the sidebar only when manually archived or deleted.
 
 ## 3. Verification
 
