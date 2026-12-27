@@ -129,6 +129,10 @@ describe("whitespace in a rule (L3)", () => {
     expect(renderToStaticMarkup(<RuleDiff before="One. Two." after={"One.\nTwo."} />)).toContain(
       "↵",
     );
+    // Added words keep their spaces as they are; only a change of whitespace alone is marked.
+    expect(
+      renderToStaticMarkup(<RuleDiff before="Keep PRs." after="Keep PRs, unless small." />),
+    ).not.toContain("·");
     // Words and the spaces between them that did not change stay as they are.
     expect(
       renderToStaticMarkup(<RuleDiff before="Keep PRs small." after="Keep PRs tiny." />),

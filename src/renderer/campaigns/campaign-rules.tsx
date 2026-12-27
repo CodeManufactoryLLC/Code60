@@ -69,9 +69,9 @@ const MARKS: Record<string, string> = { " ": "·", "\t": "→", "\n": "↵", "\r
 
 /**
  * Whitespace a reader could not otherwise see, marked: a middle dot for a space, an arrow for a
- * tab and a return symbol before a line break (L3). `all` marks every one; otherwise only the
- * runs at the start and the end of the text, as `start` and `end` allow. Text with nothing to
- * mark comes back as it is.
+ * tab and a return symbol before a line break (L3). `all` marks every one, for a change of
+ * whitespace alone; otherwise only the runs at the start and the end of the text, as `start` and
+ * `end` allow. Text with nothing to mark comes back as it is.
  */
 export function markWhitespace(
   text: string,
@@ -117,13 +117,13 @@ export function RuleDiff({ before, after }: { before: string; after: string }) {
           // biome-ignore lint/suspicious/noArrayIndexKey: The parts never move.
           <del key={index}>
             <span className="cds--visually-hidden">Removed: </span>
-            {markWhitespace(part.text, { all: true })}
+            {markWhitespace(part.text, { all: !part.text.trim() })}
           </del>
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: The parts never move.
           <ins key={index}>
             <span className="cds--visually-hidden">Added: </span>
-            {markWhitespace(part.text, { all: true })}
+            {markWhitespace(part.text, { all: !part.text.trim() })}
           </ins>
         ),
       )}
