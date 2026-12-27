@@ -159,10 +159,19 @@ describe("whitespace in a rule", () => {
 
   it("copying marked text gives the text itself, and marks follow emoji", () => {
     // The page's text is what a copy takes; marks are drawn from an attribute, never text.
-    const copied = (text: string) =>
-      renderToStaticMarkup(<>{markWhitespace(text, { all: true })}</>).replace(/<[^>]+>/g, "");
-    for (const text of ["a b", "a\tb", "a\nb", "  Keep PRs small.\n"])
-      expect(copied(text)).toBe(text);
+    // These tests have no DOM, so the text is read from the rendered nodes, as textContent
+    // reads it: the text nodes in document order, and no attribute.
+    for (const text of ["a b", "a\tb", "a\nb", "  Keep PRs small.\n"]) {
+      const nodes = markWhitespace(text, { all: true });
+      expect(words(nodes)).toBe(text);
+      const spans = elements(nodes);
+      expect(spans.length).toBeGreaterThan(0);
+      for (const span of spans) {
+        expect(span.type).toBe("span");
+        expect(span.props["data-mark"]).toMatch(/^[·→↵]$/);
+        expect(words(span)).not.toMatch(/[·→↵]/);
+      }
+    }
     // Trailing whitespace after astral characters is marked too.
     expect(renderToStaticMarkup(<>{markWhitespace("😀😀 ")}</>)).toContain('data-mark="·"');
   });
