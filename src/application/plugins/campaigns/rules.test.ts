@@ -455,6 +455,18 @@ describe("campaign rules", () => {
     }
   });
 
+  it("2: finds the campaign whose task a subagent was dispatched for", async () => {
+    const { plugins, owner, id } = await setup();
+    const { task } = (await plugins.campaigns.tool(
+      "code60_tasks",
+      { action: "create", task: { title: "Fix it" } },
+      owner,
+    )) as { task: { id: string } };
+    await plugins.campaigns.linkAgent(owner, task.id, { id: "run-7" });
+    expect(plugins.campaigns.campaignOfAgent("run-7")).toBe(id);
+    expect(plugins.campaigns.campaignOfAgent("run-8")).toBeUndefined();
+  });
+
   it("refuses a note over its limit and an approval the limits no longer allow", async () => {
     const { propose, answer, save, store, summary } = await setup();
     const { proposal } = await propose({ action: "create", text: "Late" });

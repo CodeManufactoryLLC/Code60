@@ -450,10 +450,16 @@ export class HostChatTools {
   workerCampaignRules(id: string): { campaignRules?: () => string | undefined } {
     const conversations = this.ports.projects.current.state.conversations;
     const worker = conversations.worker(id);
+    // The chat that dispatched it, or the one that took its place after a restart or rewind,
+    // which keeps its workers as retired ones.
     const session =
-      worker && conversations.sessions.find((each) => each.chatGeneration === worker.generation);
-    const campaignRules = session && this.campaignRules(session);
-    return campaignRules ? { campaignRules } : {};
+      (worker &&
+        conversations.sessions.find((each) => each.chatGeneration === worker.generation)) ??
+      conversations.sessions.find((each) => each.retiredWorkers.has(id));
+    // Else the campaign whose task it was dispatched for.
+    const campaign = session ? session.campaign?.id : this.ports.campaigns().campaignOfAgent(id);
+    if (campaign === undefined) return {};
+    return { campaignRules: () => this.ports.campaigns().rulesText(campaign) };
   }
 
   /** A Work Owner's campaign rules, read at each turn of its subagents (REQ-012). */

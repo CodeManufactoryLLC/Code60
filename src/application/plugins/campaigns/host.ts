@@ -836,6 +836,19 @@ export class HostCampaigns {
     return record && texts.length ? renderCampaignRules(record.title, texts) : undefined;
   }
 
+  /** The campaign one of whose tasks lists this run as its agent; undefined when none does. */
+  campaignOfAgent(runId: string): string | undefined {
+    try {
+      return this.store()
+        .all()
+        .find((record) =>
+          this.tasks(record).some(({ task }) => task.agents?.some(({ id }) => id === runId)),
+        )?.id;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** The rule tools of a campaign's Work Owner and assistants (REQ-014, A-006). */
   async ruleTool(
     name: CampaignRuleTool,
