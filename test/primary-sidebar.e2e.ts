@@ -1033,12 +1033,13 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     });
     await expect(approval).toBeEnabled();
     const autoApproved = await approval.isChecked();
-    if (autoApproved) {
-      await approval.focus();
-      await page.keyboard.press("Space");
-    }
-    await expect(approval).not.toBeChecked();
     try {
+      // Turned off inside try, so finally puts it back on every path after the press.
+      if (autoApproved) {
+        await approval.focus();
+        await page.keyboard.press("Space");
+      }
+      await expect(approval).not.toBeChecked();
       await openCampaigns(page);
       // The first campaign: only its Campaign Manager has subagents, outside Assistants.
       const tracking = section.locator(".campaign-card").filter({
