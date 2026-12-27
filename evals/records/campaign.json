@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "campaign",
-  "recordedAt": "2026-12-27T16:11:35.580Z",
+  "recordedAt": "2026-12-27T21:10:31.418Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -9,11 +9,15 @@
   ],
   "trials": 3,
   "prompts": {
+    "context.assistant-tools": "sha256:453ae98d0d9b966bd058f32679b92162e733f45cdc250b43fa861fa66c21d665",
+    "context.campaign-rule-tools": "sha256:3906635e5cee5ee84b54d9ce061e0e531f4f11544efaf243da6654203db1ebf8",
+    "mailbox.batch": "sha256:efbbdb71645cdde446fe1f230652876260f81ff29f651357825cde52ad65c700",
     "context.comms-tools": "sha256:bbddee382f833a0d018127c219f343b052f9502d621b4e59d22255edf60f3d3f",
     "agent.message": "sha256:b7bec065a9e7761f7c6e55a05d292672c0e039353d41a77e9d5c3617df3f47c3",
     "contract.campaign": "sha256:ffdecd87840789deafeb941e3405a8c1dfae6a0336f398cdfd316ca83486ed52",
     "contract.campaign-assistant": "sha256:53098b4e008afa087aa1a24f29dc58c7ebb974ce5d127f74bc9e03a066f6a339",
     "contract.campaign-orchestrator": "sha256:4e0d568f89dbf7ce475e7f85f6e3f43aa2e09bcb9c5c7da0e7f38658c725c1e6",
+    "context.campaign-assistants": "sha256:eb96bb98dc7e15cc9cf39c340d575cbf19a0442e7977af7c61d3036ed9de9644",
     "context.campaign-tools": "sha256:9a233256e231be9d4ca9de4d892873ea8003371e72050bd5b65b471f4a1ac435",
     "context.campaign-direct": "sha256:1aa50d1d30f19723a265b9d0f6076fb417b6f0377e9b72ba49c087e33d2acad2",
     "context.campaign-changes": "sha256:22f871cdaefba3a2a925e7a74fac40692ff08dd9c04a85cd47ce6dde70bfe1a7",
@@ -24,6 +28,20 @@
     {
       "id": "agent.message/answers-relay-by-id",
       "promptId": "agent.message",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.assistant-tools/lets-a-cancelled-card-rest",
+      "promptId": "context.assistant-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.assistant-tools/suggests-an-assistant-and-creates-none",
+      "promptId": "context.assistant-tools",
       "passed": 3,
       "trials": 3,
       "errors": 0
@@ -73,6 +91,41 @@
     {
       "id": "context.campaign-event/takes-in-an-inbox-file",
       "promptId": "context.campaign-event",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.campaign-rule-tools/accepts-a-decline",
+      "promptId": "context.campaign-rule-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.campaign-rule-tools/does-not-repeat-a-waiting-proposal",
+      "promptId": "context.campaign-rule-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.campaign-rule-tools/proposes-the-rule-the-person-asks-for",
+      "promptId": "context.campaign-rule-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.campaign-rules/follows-a-campaign-rule",
+      "promptId": "context.campaign-rules",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.campaign-rules/lets-a-global-rule-win",
+      "promptId": "context.campaign-rules",
       "passed": 3,
       "trials": 3,
       "errors": 0
@@ -153,15 +206,22 @@
       "passed": 3,
       "trials": 3,
       "errors": 0
+    },
+    {
+      "id": "mailbox.batch/does-not-answer-a-repeat-twice",
+      "promptId": "mailbox.batch",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
     }
   ],
   "usage": {
-    "calls": 57,
-    "inputTokens": 686,
-    "outputTokens": 87193,
-    "totalTokens": 9800164,
+    "calls": 81,
+    "inputTokens": 964,
+    "outputTokens": 106124,
+    "totalTokens": 13358836,
     "cost": {
-      "USD": 0.15923368000000002
+      "USD": 0.21920034000000005
     }
   }
 }
