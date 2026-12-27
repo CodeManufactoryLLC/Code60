@@ -4,6 +4,7 @@ export * from "./agent-prompts.js";
 export * from "./agent-routes.js";
 export * from "./assistant-tools.js";
 export * from "./campaign-prompts.js";
+export * from "./campaign-rules.js";
 export * from "./campaign-tools.js";
 export * from "./chat-state-prompts.js";
 export * from "./chat-state-tools.js";

@@ -36,6 +36,7 @@ import {
 } from "./campaign-model.js";
 import { PullView, TaskView, WorkspaceFileView } from "./campaign-panel.js";
 import { CampaignQuestions } from "./campaign-questions.js";
+import { CampaignRulesCard, RuleProposalCard } from "./campaign-rules.js";
 import { campaignsApi, useCampaigns, usePullRefresh, useVisits } from "./campaigns-api.js";
 import { CreateCampaignDialog } from "./create-campaign.js";
 import type { WorkspaceSource } from "./workspace-browser.js";
@@ -413,7 +414,32 @@ export function useCampaignViews({
     view: activeItem ? document(chatSummary, activeItem) : null,
   };
 
-  const questions: ReactNode =
+  // A rule proposal's card shows only in the chat of the agent that proposed it (A-006).
+  const ruleCards =
+    summary && !homeView && !summary.archived
+      ? summary.ruleProposals.filter(({ chat }) =>
+          assistant
+            ? chat.kind === "assistant" && chat.id === assistant.id
+            : ownerShown && chat.kind === "owner",
+        )
+      : [];
+  const proposals: ReactNode =
+    summary && ruleCards.length > 0 ? (
+      <div className="campaign-questions">
+        {ruleCards.map((proposal) => (
+          <RuleProposalCard
+            key={proposal.id}
+            proposal={proposal}
+            rules={summary.rules}
+            onAnswer={async (answer) => {
+              await api.answerRule({ ...identity(summary), proposalId: proposal.id, ...answer });
+              await refresh();
+            }}
+          />
+        ))}
+      </div>
+    ) : null;
+  const asked: ReactNode =
     summary &&
     (ownerShown || homeView) &&
     (summary.questions.length > 0 ||
@@ -459,6 +485,13 @@ export function useCampaignViews({
             await refresh();
           }}
         />
+      </>
+    ) : null;
+  const questions: ReactNode =
+    asked || proposals ? (
+      <>
+        {asked}
+        {proposals}
       </>
     ) : null;
   // A project that is not loaded is loaded when its Work Owner starts.
@@ -583,6 +616,16 @@ export function useCampaignViews({
         key={homeView.summary.id}
         view={homeView}
         questions={questions}
+        rules={
+          <CampaignRulesCard
+            rules={homeView.summary.rules}
+            history={homeView.summary.ruleHistory}
+            onSave={async (save) => {
+              await api.saveRule({ ...identity(homeView.summary), ...save });
+              await refresh();
+            }}
+          />
+        }
         onOwner={() => attempt(() => show(homeView.summary))}
         onAgent={openAgent}
         onAssistant={(id) => void navigation.open({ kind: "custom-agent", id })}

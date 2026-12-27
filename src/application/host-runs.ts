@@ -495,6 +495,7 @@ export class HostRuns {
           this.ports.connectorResources("worker", workspace.dir),
           this.ports.codebaseSessionResources(workspace.dir),
         ),
+        this.ports.chatTools.workerCampaignRules(id),
       );
     } catch (error) {
       if (
@@ -562,6 +563,7 @@ export class HostRuns {
         this.ports.connectorResources("worker", workspace.dir),
         this.ports.codebaseSessionResources(workspace.dir),
       ),
+      this.ports.chatTools.workerCampaignRules(id),
     );
     const summary = buildHandoffPrompt(
       run.record,

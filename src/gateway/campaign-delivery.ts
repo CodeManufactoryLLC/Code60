@@ -88,12 +88,24 @@ export function campaignDelivery({
       const commit = await github.fetchBase(project, base);
       return need(git.mergeBase)(path, branch, commit);
     },
-    async review(project, { branch, commit, base, title, brief, instructions }, conversationId) {
+    async review(
+      project,
+      { branch, commit, base, title, brief, instructions, campaignRules },
+      conversationId,
+    ) {
       const from = await github.fetchBase(project, base);
       const diff = await need(git.commitDiff)(project, from, commit);
       if (!diff.trim()) throw new Error(`${branch} has no committed changes against ${base}.`);
       return review(
-        { instructions, title, intent: brief, requirements: [], notes: "", diff },
+        {
+          instructions,
+          title,
+          intent: brief,
+          requirements: [],
+          notes: "",
+          diff,
+          ...(campaignRules ? { campaignRules } : {}),
+        },
         (dest, signal) => need(git.exportTree)(project, commit, dest, signal),
         conversationId,
       );

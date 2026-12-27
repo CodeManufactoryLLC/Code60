@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   CAMPAIGN_ANSWERS,
   CAMPAIGN_LIMITS,
+  CAMPAIGN_RULE_LIMITS,
+  type CampaignRuleTool,
   campaignFileEntrySchema,
   campaignFileSchema,
   campaignLimitsSchema,
@@ -51,6 +53,31 @@ const limitsSchema = z.strictObject({
 });
 const refreshSchema = z.strictObject(one);
 const confirmSchema = z.strictObject({ ...one, actionId: id, confirmed: z.boolean() });
+const ruleId = z.string().min(1).max(64);
+const ruleText = z.string().min(1).max(CAMPAIGN_RULE_LIMITS.rule);
+/**
+ * The person's own change on the Rules card (A-001). An edit or delete names the text it was
+ * made from, so a change saved meanwhile is never overwritten unseen.
+ */
+const saveRuleSchema = z.discriminatedUnion("action", [
+  z.strictObject({ ...one, action: z.literal("create"), text: ruleText }),
+  z.strictObject({
+    ...one,
+    action: z.literal("update"),
+    ruleId,
+    text: ruleText,
+    expected: z.string(),
+  }),
+  z.strictObject({ ...one, action: z.literal("delete"), ruleId, expected: z.string() }),
+]);
+/** The person's answer to a rule proposal's card, with the text as they last edited it. */
+const answerRuleSchema = z.strictObject({
+  ...one,
+  proposalId: id,
+  outcome: z.enum(["approve", "edit", "decline"]),
+  text: ruleText.optional(),
+  note: z.string().max(CAMPAIGN_RULE_LIMITS.note).optional(),
+});
 const renameSchema = z.strictObject({ ...one, title });
 const archiveSchema = z.strictObject({ ...one, archived: z.boolean() });
 const filesSchema = z.strictObject({ ...one, path: z.string().max(1_024) });
@@ -99,6 +126,8 @@ export type LimitCampaign = z.infer<typeof limitsSchema>;
 export type RefreshCampaign = z.infer<typeof refreshSchema>;
 export type ConfirmCampaignAction = z.infer<typeof confirmSchema>;
 export type RenameCampaign = z.infer<typeof renameSchema>;
+export type SaveCampaignRule = z.infer<typeof saveRuleSchema>;
+export type AnswerCampaignRule = z.infer<typeof answerRuleSchema>;
 export type ArchiveCampaign = z.infer<typeof archiveSchema>;
 export type CampaignFilesRequest = z.infer<typeof filesSchema>;
 export type ReadCampaignFile = z.infer<typeof readFileSchema>;
@@ -145,4 +174,61 @@ export const CAMPAIGNS_METHODS = {
    * the message the browser sends to the Work Owner.
    */
   confirm: method(confirmSchema, z.strictObject({ message: z.string() })),
+  /** The person adds, edits or deletes a rule on the Rules card; no card is shown (A-001). */
+  saveRule: method(saveRuleSchema, campaignSummarySchema),
+  /**
+   * The person approves, edits then approves, or declines a rule proposal. Code60 tells the
+   * proposing agent the outcome itself.
+   */
+  answerRule: method(answerRuleSchema, campaignSummarySchema),
 } as const;
+
+/** One change to a campaign's rules, as the person saved it or approved it. */
+export type RuleEdit =
+  | { action: "create"; text: string }
+  | { action: "update"; ruleId: string; text: string }
+  | { action: "delete"; ruleId: string };
+
+const proposedRuleId = z.string().trim().min(1).max(64);
+const proposeArgs = z
+  .strictObject({
+    action: z.enum(["create", "update", "delete", "withdraw"]),
+    rule: proposedRuleId.optional(),
+    text: z.string().optional(),
+    proposal: z.string().trim().min(1).max(64).optional(),
+  })
+  .transform((args, context) => {
+    const fail = (message: string) => {
+      context.addIssue({ code: "custom", message });
+      return z.NEVER;
+    };
+    if (args.action === "withdraw")
+      return args.proposal && args.rule === undefined && args.text === undefined
+        ? { action: "withdraw" as const, proposal: args.proposal }
+        : fail("To withdraw, give only proposal: the id of your proposal that waits.");
+    if (args.proposal !== undefined) return fail("proposal is only for withdraw.");
+    if (args.action === "create")
+      return args.text !== undefined && args.rule === undefined
+        ? { action: "create" as const, text: args.text }
+        : fail("To create a rule, give its text and no rule id.");
+    if (!args.rule) return fail(`To ${args.action} a rule, name it by its id in rule.`);
+    if (args.action === "delete")
+      return args.text === undefined
+        ? { action: "delete" as const, ruleId: args.rule }
+        : fail("To delete a rule, give no text.");
+    return args.text !== undefined
+      ? { action: "update" as const, ruleId: args.rule, text: args.text }
+      : fail("To update a rule, give its whole new text.");
+  });
+
+/** A rule tool's call, checked: a listing, a withdrawal, or one proposed edit. */
+export function parseCampaignRuleToolArgs(
+  name: CampaignRuleTool,
+  args: unknown,
+): { action: "list" } | { action: "withdraw"; proposal: string } | RuleEdit {
+  if (name === "code60_campaign_rules") {
+    parseValue(z.strictObject({}), args ?? {});
+    return { action: "list" };
+  }
+  return parseValue(proposeArgs, args);
+}

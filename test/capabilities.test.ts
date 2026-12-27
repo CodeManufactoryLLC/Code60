@@ -4,6 +4,7 @@ import {
   APPLICATION_CAPABILITIES,
   ASSISTANT_TOOLS,
   BUILTIN_COMMANDS,
+  CAMPAIGN_RULE_TOOLS,
   CAMPAIGN_TOOLS,
   CAPABILITY_CATEGORIES,
   capabilityDocuments,
@@ -598,18 +599,22 @@ describe("the tools of a campaign's agents", () => {
     ];
     // Only Relay and Work Owners manage assistants.
     const assistantTools: string[] = [...ASSISTANT_TOOLS];
-    const relayTools = without(all, ...campaign, ...projectChatControl);
+    // Only a campaign's Work Owner and assistants read and propose its rules (A-006).
+    const ruleTools: string[] = [...CAMPAIGN_RULE_TOOLS];
+    const relayTools = without(all, ...campaign, ...projectChatControl, ...ruleTools);
     const assistant = without(relayTools, "code60_list_campaigns", ...assistantTools);
     expect(names("work-owner")).toEqual(without(all, "code60_list_campaigns"));
     expect(names("project")).toEqual(
-      without(all, "code60_list_campaigns", ...campaign, ...assistantTools),
+      without(all, "code60_list_campaigns", ...campaign, ...assistantTools, ...ruleTools),
     );
     expect(names("assistant")).toEqual(assistant);
     expect(names("relay")).toEqual(relayTools);
     expect(names("campaign-assistant")).toEqual(
       all.filter(
         (name) =>
-          assistant.includes(name) || (campaign.includes(name) && name !== "code60_ask_person"),
+          assistant.includes(name) ||
+          ruleTools.includes(name) ||
+          (campaign.includes(name) && name !== "code60_ask_person"),
       ),
     );
   });

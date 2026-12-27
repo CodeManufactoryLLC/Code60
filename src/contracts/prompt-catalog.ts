@@ -17,6 +17,7 @@ import {
   CAMPAIGN_ORCHESTRATOR_INSTRUCTIONS,
   CAMPAIGN_OWNER_TEMPLATE,
 } from "./campaign-prompts.js";
+import { CAMPAIGN_RULES_TEMPLATE } from "./campaign-rules.js";
 import {
   CHAT_STATE_EMPTY,
   CHAT_STATE_FOOTER,
@@ -75,6 +76,7 @@ import {
 import { renderShowImageToolText } from "./shown-images.js";
 import {
   renderAssistantToolText,
+  renderCampaignRuleToolText,
   renderCampaignToolText,
   renderMemoryToolText,
   renderOptionCardToolText,
@@ -134,6 +136,8 @@ export const READONLY_PROMPT_IDS = [
   "context.campaign-event",
   "context.campaign-brief",
   "context.assistant-tools",
+  "context.campaign-rules",
+  "context.campaign-rule-tools",
   "task.context",
   "task.schedule-run",
   "task.schedule-changed",
@@ -461,6 +465,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     ["rules"],
   ),
   readOnlyEntry(
+    "context.campaign-rules",
+    "context",
+    "Campaign rules wrapper",
+    "Delimits one campaign's rules, saved or approved by the person on its Rules card or an approval card, after the global rules at the start of each turn of that campaign's agents.",
+    "Campaign agents: Work Owner, campaign assistants, their subagents and the independent reviewer",
+    "The rules are the person's own words; the delimiters and what wins over them stay fixed, with no text an agent can set.",
+    CAMPAIGN_RULES_TEMPLATE,
+    ["rules"],
+  ),
+  readOnlyEntry(
     "context.authored",
     "context",
     "Text written by another agent",
@@ -604,6 +618,15 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Relay and campaign Work Owners",
     "Tool descriptions state that a change waits for the person's approval on a card and what Code60 refuses, and Code60 enforces both.",
     renderAssistantToolText(),
+  ),
+  readOnlyEntry(
+    "context.campaign-rule-tools",
+    "context",
+    "Campaign rule tool descriptions",
+    "Describes the tools that list a campaign's rules and propose a change to one, which waits for the person's approval on a card.",
+    "Campaign Work Owners and campaign assistants",
+    "Tool descriptions state that a change waits for the person's approval and what Code60 refuses, and Code60 enforces both.",
+    renderCampaignRuleToolText(),
   ),
   readOnlyEntry(
     "context.memory-tools",

@@ -261,6 +261,8 @@ export class HostChats {
     return {
       sessionResources: this.ports.connectorResources("project-chat", dir),
       promptContext: () => this.chatPromptContext(session),
+      // A Work Owner's turns lead with its campaign's rules, after the global rules (A-004).
+      campaignRules: () => this.ports.campaigns().rulesText(session.campaign?.id),
       // A chat whose provider cannot connect moves to the next one in the saved order and stays
       // there (saved); only the person switches it back.
       providerFallback: providerFallback(this.ports.fallback, "orchestrator", async (_from, to) => {

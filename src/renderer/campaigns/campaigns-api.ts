@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   AnswerCampaign,
+  AnswerCampaignRule,
   ApplicationClient,
   ArchiveCampaign,
   BriefCampaign,
@@ -20,6 +21,7 @@ import type {
   ReadCampaignFile,
   RefreshCampaign,
   RenameCampaign,
+  SaveCampaignRule,
   SaveCampaignTask,
   VisitCampaign,
   WriteCampaignFile,
@@ -45,6 +47,8 @@ export interface CampaignsApi {
   visit(request: VisitCampaign): Promise<null>;
   brief(request: BriefCampaign): Promise<null>;
   confirm(request: ConfirmCampaignAction): Promise<{ message: string }>;
+  saveRule(request: SaveCampaignRule): Promise<CampaignSummary>;
+  answerRule(request: AnswerCampaignRule): Promise<CampaignSummary>;
 }
 
 const adapters = new WeakMap<object, CampaignsApi>();
@@ -71,6 +75,8 @@ export function campaignsApi(client: Pick<ApplicationClient, "pluginCall">): Cam
       visit: (request) => client.pluginCall("campaigns", "visit", request),
       brief: (request) => client.pluginCall("campaigns", "brief", request),
       confirm: (request) => client.pluginCall("campaigns", "confirm", request),
+      saveRule: (request) => client.pluginCall("campaigns", "saveRule", request),
+      answerRule: (request) => client.pluginCall("campaigns", "answerRule", request),
     };
     adapters.set(client, api);
   }

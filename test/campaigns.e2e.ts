@@ -468,12 +468,15 @@ test("browser: Campaign Home cuts long names off, scrolls fixed-height cards and
       home
         .getByRole("heading", { name, exact: true })
         .evaluate((node) => Math.round(node.getBoundingClientRect().top));
-    // In reading order: the left column, then the right.
+    // In reading order: the left column, then the right, where Rules leads (A-011).
     const tops = () =>
-      Promise.all(["Agents", "Tasks", "Pull Requests", "Stats"].map((name) => titleTop(name)));
-    const [agentsTop, tasksTop, pullsTop, statsTop] = await tops();
-    expect(pullsTop).toBe(agentsTop);
-    expect(statsTop).toBe(tasksTop);
+      Promise.all(
+        ["Agents", "Tasks", "Rules", "Pull Requests", "Stats"].map((name) => titleTop(name)),
+      );
+    const [agentsTop, tasksTop, rulesTop, pullsTop, statsTop] = await tops();
+    expect(rulesTop).toBe(agentsTop);
+    expect(pullsTop).toBe(tasksTop);
+    expect(statsTop).toBeGreaterThan(pullsTop ?? 0);
     // Narrow, the columns stack in reading order.
     const viewport = page.viewportSize();
     await page.setViewportSize({ width: 480, height: viewport?.height ?? 800 });

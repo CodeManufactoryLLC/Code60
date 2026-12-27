@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   type AllCampaignsRequest,
   type AnswerCampaign,
+  type AnswerCampaignRule,
   type ArchiveCampaign,
   type BriefCampaign,
   CAMPAIGN_ASSISTANT_FOLDER,
@@ -23,6 +24,7 @@ import {
   type CampaignOpenWithAppsRequest,
   type CampaignOpenWithRequest,
   type CampaignPull,
+  type CampaignRuleTool,
   type CampaignSummary,
   type CampaignTask,
   type CampaignTaskOwner,
@@ -39,6 +41,7 @@ import {
   type LimitCampaign,
   type OpenWithApps,
   type OpenWithOutcome,
+  parseCampaignRuleToolArgs,
   parseCampaignToolArgs,
   parseTaskOwnerAddress,
   parseValue,
@@ -49,6 +52,8 @@ import {
   renderCampaignBrief,
   renderCampaignEvent,
   renderCampaignFile,
+  renderCampaignRules,
+  type SaveCampaignRule,
   type SaveCampaignTask,
   sameTaskOwner,
   taskOwnerLabel,
@@ -83,6 +88,7 @@ import {
   updateTask,
 } from "./files.js";
 import { readable } from "./readable.js";
+import { campaignRules, lfText, type RuleMessage, ruleTextProblem } from "./rules.js";
 import { type CampaignRecord, campaignStore } from "./store.js";
 import { CampaignWakeups, versions } from "./wakeups.js";
 import { CampaignWatch, watched } from "./watch.js";
@@ -279,6 +285,7 @@ export class HostCampaigns {
       wake: (record, text, assistant) => this.wakeups.add(record, text, assistant),
       conversationId: ({ project, id }) => this.#chats?.turns(project, id).conversationIds[0],
       reviewInstructions: (record) => this.ownPrompt(record, CHANGE_REVIEW_FILE),
+      campaignRules: (record) => this.rulesText(record.id),
     });
   }
 
@@ -810,6 +817,202 @@ export class HostCampaigns {
     this.store().visited(id, now);
   }
 
+  /**
+   * The campaign's rules as they lead each turn of its agents, after the global rules (A-004);
+   * undefined outside a campaign and while it has none. Read at each turn, so a change applies
+   * from the next one (A-014). A pending proposal's text is never in it (INV-003).
+   */
+  rulesText(id: string | undefined): string | undefined {
+    if (id === undefined) return undefined;
+    let record: CampaignRecord | undefined;
+    let texts: { number: number; text: string }[];
+    try {
+      record = this.store().get(id);
+      // A rule stored before a check it now fails is left out and keeps its number, so the
+      // others keep theirs; its campaign and its row on the Rules card show why.
+      texts = record
+        ? this.rules(id)
+            .texts()
+            .map((text, index) => ({ number: index + 1, text }))
+            .filter(({ text }) => !ruleTextProblem(text))
+        : [];
+    } catch (error) {
+      process.emitWarning(`Could not read a campaign's rules: ${diagnosticMessage(error)}`);
+      return undefined;
+    }
+    return record && texts.length ? renderCampaignRules(texts) : undefined;
+  }
+
+  /**
+   * The campaign of `project` one of whose tasks lists this run as its agent; undefined when
+   * none does. A campaign that cannot be read is warned of, as rulesText does.
+   */
+  campaignOfAgent(project: string, runId: string): string | undefined {
+    const warn = (error: unknown) =>
+      process.emitWarning(`Could not read a campaign's rules: ${diagnosticMessage(error)}`);
+    let records: CampaignRecord[];
+    try {
+      records = this.store()
+        .all()
+        .filter((record) => record.project === project);
+    } catch (error) {
+      warn(error);
+      return undefined;
+    }
+    for (const record of records)
+      try {
+        const { tasks } = listTasks(this.root(record));
+        if (tasks.some(({ task }) => task.agents?.some(({ id }) => id === runId))) return record.id;
+      } catch (error) {
+        warn(error);
+      }
+    return undefined;
+  }
+
+  /** The rule tools of a campaign's Work Owner and assistants (REQ-014, A-006). */
+  async ruleTool(
+    name: CampaignRuleTool,
+    args: unknown,
+    scope: CampaignToolScope,
+  ): Promise<unknown> {
+    const parsed = parseCampaignRuleToolArgs(name, args);
+    const mine = (proposal: { chat: { kind: string; id?: string } }) =>
+      scope.assistantId === undefined
+        ? proposal.chat.kind === "owner"
+        : proposal.chat.kind === "assistant" && proposal.chat.id === scope.assistantId;
+    if (parsed.action === "list") {
+      const record = this.scoped(scope);
+      const rules = this.rules(record.id);
+      return {
+        campaign: record.title,
+        rules: rules.rules().map(({ id, text }, index) => ({ id, number: index + 1, text })),
+        // Only ids and actions: a proposal's text is not the campaign's rule (INV-003).
+        waiting: rules
+          .proposals()
+          .filter(mine)
+          .map(({ id, action, ruleId, state }) => ({
+            proposal: id,
+            action,
+            ...(ruleId ? { rule: ruleId } : {}),
+            state: state === "stale" ? "out of date" : "waiting",
+          })),
+      };
+    }
+    return this.toolWrite(scope, (record, at) => {
+      const rules = this.rules(record.id);
+      if (parsed.action === "withdraw") {
+        rules.withdraw(parsed.proposal, scope.assistantId);
+        return { status: "withdrawn", proposal: parsed.proposal };
+      }
+      const agent =
+        scope.assistantId === undefined
+          ? "Work Owner"
+          : (this.#assistants?.list(record.id).find(({ id }) => id === scope.assistantId)?.name ??
+            "Campaign assistant");
+      const proposal = rules.propose(parsed, { agent, assistantId: scope.assistantId }, at);
+      return {
+        status: "waiting",
+        proposal: proposal.id,
+        note: "The person sees a card in this chat. Nothing changes until they approve it. Their answer arrives as an automatic message: do not repeat the proposal or ask about it again before then.",
+      };
+    });
+  }
+
+  /** The person's own add, edit or delete on the Rules card: applied with no card (A-001). */
+  saveRule(request: SaveCampaignRule): Promise<CampaignSummary> {
+    return this.write(request, (project, at) => {
+      const record = this.record(project, request.id);
+      const rules = this.rules(record.id);
+      if (request.action !== "create") {
+        const now = rules.rules().find(({ id }) => id === request.ruleId);
+        if (now?.text !== lfText(request.expected))
+          throw new Error("This rule changed since you opened it. Look at it again first.");
+      }
+      // The change and the messages it causes commit together, or neither does (A-008).
+      this.ports.storage().transaction(() => {
+        const { messages } = rules.save(
+          request.action === "create"
+            ? { action: "create", text: request.text }
+            : request.action === "update"
+              ? { action: "update", ruleId: request.ruleId, text: request.text }
+              : { action: "delete", ruleId: request.ruleId },
+          at,
+        );
+        this.sendRuleMessages(record, messages);
+      });
+      this.store().touch(record.id, at);
+      return this.summary(this.record(project, record.id), request.projectId);
+    });
+  }
+
+  /**
+   * The person's answer to a rule card. The proposing agent is told the outcome, the rule's
+   * final text and the note (A-008); agents whose proposals went out of date are told so (A-009).
+   */
+  answerRule(request: AnswerCampaignRule): Promise<CampaignSummary> {
+    return this.write(request, (project, at) => {
+      const record = this.record(project, request.id);
+      // The answer, its change and the agents' messages commit together, or none does (A-008).
+      this.ports.storage().transaction(() => {
+        const messages = this.rules(record.id).answer(
+          request.proposalId,
+          {
+            outcome: request.outcome,
+            ...(request.text === undefined ? {} : { text: request.text }),
+            ...(request.note === undefined ? {} : { note: request.note }),
+          },
+          at,
+        );
+        this.sendRuleMessages(record, messages);
+      });
+      this.store().touch(record.id, at);
+      return this.summary(this.record(project, record.id), request.projectId);
+    });
+  }
+
+  /** Each agent's message waits in the campaign's updates until it is delivered. */
+  private sendRuleMessages(record: CampaignRecord, messages: readonly RuleMessage[]): void {
+    for (const { text, assistantId } of messages) this.wakeups.add(record, text, assistantId);
+  }
+
+  private rules(id: string) {
+    return campaignRules(this.ports.storage(), id);
+  }
+
+  /**
+   * The rules part of a campaign's summary. Rules that cannot be read are a campaign problem the
+   * person sees on its card, since its agents' turns then go without them.
+   */
+  private ruleSummary(id: string) {
+    try {
+      const rules = this.rules(id);
+      const listed = rules.rules().map((rule) => {
+        const problem = ruleTextProblem(rule.text);
+        return problem ? { ...rule, problem } : rule;
+      });
+      const unsent = listed.flatMap((rule, index) =>
+        "problem" in rule
+          ? [
+              `Campaign rule ${index + 1} is not sent to the campaign's agents: ${rule.problem} Edit or delete it on the Rules card.`,
+            ]
+          : [],
+      );
+      return {
+        rules: listed,
+        ruleHistory: rules.history(),
+        ruleProposals: rules.proposals(),
+        ...(unsent.length ? { problem: unsent.join(" ") } : {}),
+      };
+    } catch (error) {
+      return {
+        rules: [],
+        ruleHistory: [],
+        ruleProposals: [],
+        problem: `The campaign rules could not be read, so its agents' turns go without them: ${diagnosticMessage(error)}`,
+      };
+    }
+  }
+
   /** Whether a chat may be started or kept as this campaign's Work Owner. */
   owns(project: string, id: string): boolean {
     const record = this.store().get(id);
@@ -1291,6 +1494,7 @@ export class HostCampaigns {
         : { minutesToday: Math.floor(this.spent(record) / 60_000) }),
       confirmations: this.deliveries.confirmations(record),
       pullRequests: this.deliveries.pulls(record),
+      ...this.ruleSummary(id),
     };
     const questions = this.store()
       .waiting(id)
@@ -1298,7 +1502,8 @@ export class HostCampaigns {
     try {
       return { ...base, ...listTasks(this.root(record)), questions };
     } catch (error) {
-      return { ...base, tasks: [], unreadable: [], questions, problem: diagnosticMessage(error) };
+      const problem = [diagnosticMessage(error), base.problem].filter(Boolean).join(" ");
+      return { ...base, tasks: [], unreadable: [], questions, problem };
     }
   }
 

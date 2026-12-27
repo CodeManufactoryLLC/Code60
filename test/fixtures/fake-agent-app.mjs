@@ -534,6 +534,22 @@ export function createFakeAgent(options = {}) {
             ]),
           });
           steps = [{ message: "Work has started on the export." }];
+        } else if (request.startsWith("Rule: ")) {
+          // The person asks for a campaign rule change: `find` names the rule by its text.
+          const { find, ...args } = JSON.parse(request.slice("Rule: ".length));
+          if (find) {
+            const { rules } = await tool("code60_campaign_rules");
+            args.rule = rules.find((rule) => rule.text === find)?.id ?? find;
+          }
+          const result = await tool("code60_propose_campaign_rule", args);
+          steps = [{ message: `Proposal ${result.status}; waiting for your answer on the card.` }];
+        } else if (request.startsWith("Which rules")) {
+          // The campaign rules this turn was sent ahead of the request, on one line.
+          const block = /--- Campaign rules[^\n]*---\n([\s\S]*?)--- End campaign rules ---/.exec(
+            text,
+          );
+          const listed = (block?.[1] ?? "").split("\n").filter((line) => /^\d+\. /.test(line));
+          steps = [{ message: `Rules I was sent: ${listed.join(" | ") || "none"}` }];
         } else if (request.startsWith("Merge pull request")) {
           const { status } = await tool("code60_deliver", { action: "merge", number: 412 });
           steps = [{ message: `The merge is ${status}.` }];

@@ -5,6 +5,11 @@ import {
   MCP_ASSISTANT_TOOL_DEFINITIONS,
 } from "./assistant-tools.js";
 import { BROWSER_TOOL } from "./browser.js";
+import {
+  CAMPAIGN_RULE_TOOL_ROLES,
+  isCampaignRuleTool,
+  MCP_CAMPAIGN_RULE_TOOL_DEFINITIONS,
+} from "./campaign-rules.js";
 import { isCampaignTool, MCP_CAMPAIGN_TOOL_DEFINITIONS } from "./campaign-tools.js";
 import { MCP_CHAT_STATE_TOOL_DEFINITIONS } from "./chat-state-tools.js";
 import {
@@ -89,9 +94,12 @@ const OWNER_ONLY = new Set<string>(["code60_ask_person"]);
  * tools and every campaign tool, and is told of the task where it starts a subagent.
  */
 export function mcpToolsForRole(role: McpRole) {
-  // Only Relay and Work Owners manage assistants, and only when the person asks.
+  // Only Relay and Work Owners manage assistants, and only when the person asks. Only a
+  // campaign's Work Owner and assistants read and propose its rules.
   return toolsForRole(role).filter(
-    (tool) => !isAssistantTool(tool.name) || ASSISTANT_TOOL_ROLES.has(role),
+    (tool) =>
+      (!isAssistantTool(tool.name) || ASSISTANT_TOOL_ROLES.has(role)) &&
+      (!isCampaignRuleTool(tool.name) || CAMPAIGN_RULE_TOOL_ROLES.has(role)),
   );
 }
 
@@ -319,6 +327,7 @@ export type McpToolDefinition =
   | (typeof MCP_OPTION_CARD_TOOL_DEFINITIONS)[number]
   | (typeof MCP_CAMPAIGN_TOOL_DEFINITIONS)[number]
   | (typeof MCP_ASSISTANT_TOOL_DEFINITIONS)[number]
+  | (typeof MCP_CAMPAIGN_RULE_TOOL_DEFINITIONS)[number]
   | McpTableToolDefinition
   | McpControlToolDefinition
   | McpActivityToolDefinition;
@@ -762,6 +771,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   ...MCP_OPTION_CARD_TOOL_DEFINITIONS,
   ...MCP_CAMPAIGN_TOOL_DEFINITIONS,
   ...MCP_ASSISTANT_TOOL_DEFINITIONS,
+  ...MCP_CAMPAIGN_RULE_TOOL_DEFINITIONS,
   ...MCP_TABLE_TOOL_DEFINITIONS,
   ...MCP_CONTROL_TOOL_DEFINITIONS,
 ];

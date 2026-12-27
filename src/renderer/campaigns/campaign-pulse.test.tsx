@@ -42,6 +42,9 @@ const view = (change: Partial<CampaignSummary>, agents: AgentView[] = []): Campa
     questions: [],
     limits: { autonomy: "pull_request", dailyMinutes: null },
     confirmations: [],
+    rules: [],
+    ruleHistory: [],
+    ruleProposals: [],
     pullRequests: [],
     ...change,
   } as unknown as CampaignSummary;
