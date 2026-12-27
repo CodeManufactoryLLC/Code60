@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "campaign",
-  "recordedAt": "2026-12-27T21:10:31.418Z",
+  "recordedAt": "2026-12-27T21:42:47.238Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -28,6 +28,13 @@
     {
       "id": "agent.message/answers-relay-by-id",
       "promptId": "agent.message",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.assistant-tools/creates-no-assistant-for-a-stated-chore",
+      "promptId": "context.assistant-tools",
       "passed": 3,
       "trials": 3,
       "errors": 0
@@ -216,12 +223,12 @@
     }
   ],
   "usage": {
-    "calls": 81,
-    "inputTokens": 964,
-    "outputTokens": 106124,
-    "totalTokens": 13358836,
+    "calls": 84,
+    "inputTokens": 956,
+    "outputTokens": 108890,
+    "totalTokens": 13119735,
     "cost": {
-      "USD": 0.21920034000000005
+      "USD": 0.22746895000000006
     }
   }
 }
