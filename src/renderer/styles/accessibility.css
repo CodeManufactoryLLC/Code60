@@ -457,9 +457,12 @@
     outline-offset: -3px;
   }
   /* A switch, checkbox, radio button, project row and segmented option hide the input that takes
-     focus, so the line goes on the part that shows. Around a small mark it sits 1px outside. */
+     focus, so the line goes on the part that shows. Around a small mark it sits 1px outside. A
+     segmented option takes the line around the whole option, not around its radio mark. */
   .cds--checkbox:focus-visible + .cds--checkbox-label::before,
-  .cds--radio-button:focus-visible + .cds--radio-button__label .cds--radio-button__appearance,
+  .cds--radio-button:focus-visible:not(.segmented-option *)
+    + .cds--radio-button__label
+    .cds--radio-button__appearance,
   .cds--toggle__button:focus-visible + .cds--toggle__label .cds--toggle__switch::after,
   .project-selector-row > label:has(:focus-visible) {
     outline: 1px solid var(--code60-focus);
