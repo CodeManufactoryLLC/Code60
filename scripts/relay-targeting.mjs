@@ -488,7 +488,7 @@ export function gradeOwnerReply(turns) {
 }
 
 /** The assistant the person asks Relay for. */
-export const ASKED_ASSISTANT = /release notes/i;
+const ASKED_ASSISTANT = /release notes/i;
 
 /** The person asked for an assistant: one card for it, as they described it, and no worker. */
 export function gradeAssistantAsked(turns) {
