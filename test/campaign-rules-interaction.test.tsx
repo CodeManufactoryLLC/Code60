@@ -124,7 +124,7 @@ describe("whitespace in a rule (L3)", () => {
       <RuleDiff before="Keep  PRs small." after="Keep PRs small." />,
     );
     expect(html).toContain("Removed: </span>");
-    expect(html).toMatch(/<del>.*·.*<\/del>/);
+    expect(html).toMatch(/<del>.*data-mark="·".*<\/del>/);
     // A change from one line to two shows the new line.
     expect(renderToStaticMarkup(<RuleDiff before="One. Two." after={"One.\nTwo."} />)).toContain(
       "↵",
@@ -139,17 +139,32 @@ describe("whitespace in a rule (L3)", () => {
     ).not.toContain("·");
     expect(markWhitespace("Keep PRs small.")).toBe("Keep PRs small.");
     expect(renderToStaticMarkup(<>{markWhitespace(" Keep PRs small.\n")}</>)).toMatch(
-      /^<span[^>]*>·<\/span>.*Keep PRs small\.<span[^>]*>↵<\/span>/s,
+      /^<span[^>]*data-mark="·"[^>]*> <\/span>Keep PRs small\.<span[^>]*data-mark="↵"[^>]*><\/span>/s,
     );
   });
 
   it("5: shows CRLF as one mark, and keeps a line break after a lone CR", () => {
-    const html = (text: string) =>
+    const marks = (text: string) =>
+      [
+        ...renderToStaticMarkup(<>{markWhitespace(text, { all: true })}</>).matchAll(
+          /data-mark="([^"]*)"/g,
+        ),
+      ].map(([, mark]) => mark);
+    expect(marks("a\r\nb")).toEqual(["↵"]);
+    expect(marks("a\rb")).toEqual(["↵"]);
+    expect(marks("a\nb")).toEqual(["↵"]);
+    expect(marks("a b")).toEqual(["·"]);
+    expect(marks("a\tb")).toEqual(["→"]);
+  });
+
+  it("low 3: copying marked text gives the text itself, and marks follow emoji", () => {
+    // The page's text is what a copy takes; marks are drawn from an attribute, never text.
+    const copied = (text: string) =>
       renderToStaticMarkup(<>{markWhitespace(text, { all: true })}</>).replace(/<[^>]+>/g, "");
-    expect(html("a\r\nb")).toBe("a↵\nb");
-    expect(html("a\rb")).toBe("a↵\nb");
-    expect(html("a\nb")).toBe("a↵\nb");
-    expect(html("a b")).toBe("a·b");
+    for (const text of ["a b", "a\tb", "a\nb", "  Keep PRs small.\n"])
+      expect(copied(text)).toBe(text);
+    // Trailing whitespace after astral characters is marked too.
+    expect(renderToStaticMarkup(<>{markWhitespace("😀😀 ")}</>)).toContain('data-mark="·"');
   });
 
   it("shows a new rule's leading and trailing spaces on its card", async () => {
@@ -375,6 +390,23 @@ describe("the Rules card on Home", () => {
       false,
     );
     expect(words(after)).toContain("No campaign rules");
+  });
+
+  it("low 3: the delete dialog follows its rule by id across a refresh, and closes when it goes", async () => {
+    let list = [{ id: "R-0", text: "First.", updatedAt: "" }, ...rules];
+    const show = () =>
+      shown(() => CampaignRulesCard({ rules: list, history: [], onSave: vi.fn() as never }));
+    const remove = elements(await show()).find(
+      (each) => each.props["aria-label"] === "Delete rule 2",
+    );
+    ((remove as Node).props.onClick as Fn)();
+    // A refresh brings new objects for the same rules.
+    list = list.map((rule) => ({ ...rule }));
+    expect(elements(await show()).find((each) => each.type === Modal)?.props.title).toBe(
+      "Delete rule 2?",
+    );
+    list = list.filter(({ id }) => id !== "R-1");
+    expect(elements(await show()).some((each) => each.type === Modal)).toBe(false);
   });
 
   it("M5: asks before deleting a rule, and deletes only on Delete", async () => {

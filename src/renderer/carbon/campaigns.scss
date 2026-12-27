@@ -734,12 +734,24 @@ $pulse: 1.6s;
   // Whitespace a reader could not see otherwise: a space, tab or line break that changed, or
   // that starts or ends a rule.
   // A mark is boxed, so it does not read as a real dot, arrow or return symbol by colour alone.
+  // It is drawn over the whitespace it stands for, which stays as text, so a copy of the rule
+  // is the rule; the mark itself cannot be selected.
   .campaign-rule-space {
+    display: inline-block;
+    min-inline-size: 0.6em;
     padding-inline: 1px;
     outline: 1px solid var(--cds-border-subtle-01);
     outline-offset: -1px;
     background: var(--cds-layer-accent-01);
     color: var(--cds-text-secondary);
+    font-size: 0;
+    text-align: center;
+
+    &::before {
+      content: attr(data-mark) / "";
+      font-size: var(--cds-body-01-font-size, 0.875rem);
+      user-select: none;
+    }
   }
 
   .campaign-rule-proposal-header {

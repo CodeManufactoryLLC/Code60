@@ -81,7 +81,10 @@ export function markWhitespace(
   const trail = end ? (/\s*$/.exec(text)?.[0].length ?? 0) : 0;
   const marked = (at: number) =>
     /\s/.test(text[at] ?? "") && (all || at < lead || at >= text.length - trail);
-  if (![...text].some((_char, at) => marked(at))) return text;
+  // By code unit throughout, as the lengths above are, so emoji before a space do not shift it.
+  let any = false;
+  for (let at = 0; at < text.length && !any; at++) any = marked(at);
+  if (!any) return text;
   const nodes: ReactNode[] = [];
   let plain = "";
   for (let at = 0; at < text.length; at++) {
@@ -92,14 +95,16 @@ export function markWhitespace(
     }
     if (plain) nodes.push(plain);
     plain = "";
+    const breaks = char === "\n" || char === "\r";
+    // The mark is drawn from data-mark, so the page's text, and a copy of it, stays the rule's
+    // own; a line break is kept as text after its mark, and CRLF is one break with one mark.
     nodes.push(
-      <span key={at} className="campaign-rule-space" aria-hidden="true">
-        {MARKS[char] ?? "·"}
+      <span key={at} className="campaign-rule-space" data-mark={MARKS[char] ?? "·"}>
+        {breaks ? "" : char}
       </span>,
     );
-    // A line break keeps its break after its mark; CRLF is one break with one mark.
     if (char === "\r" && text[at + 1] === "\n") at++;
-    if (char === "\n" || char === "\r") plain = "\n";
+    if (breaks) plain = "\n";
   }
   if (plain) nodes.push(plain);
   return nodes;
@@ -336,7 +341,10 @@ export function CampaignRulesCard({
   const [error, setError] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
   /** The rule the person asked to delete, until they confirm or cancel (M5). */
-  const [deleting, setDeleting] = useState<CampaignRule>();
+  const [deletingId, setDeleting] = useState<string>();
+  // Found by id, as a refresh brings new objects; a rule gone meanwhile closes the dialog.
+  const deleting = rules.find(({ id }) => id === deletingId);
+  if (deletingId !== undefined && !deleting) setDeleting(undefined);
   /** The text of an edit whose rule was deleted meanwhile, shown until dismissed (L1). */
   const [lost, setLost] = useState<string>();
   const run = async (save: RuleSave) => {
@@ -491,7 +499,7 @@ export function CampaignRulesCard({
                       aria-label={`Delete rule ${rules.indexOf(rule) + 1}`}
                       onClick={() => {
                         setError("");
-                        setDeleting(rule);
+                        setDeleting(rule.id);
                       }}
                     >
                       Delete
