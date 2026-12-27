@@ -74,18 +74,18 @@ Code60 keeps all application data locally on the host machine. New run directori
 - **Codebase search index:** Vector Codebase Search saves repository embeddings and full-text chunks in `$XDG_STATE_HOME/code60/codebase-index/index.sqlite` with private permissions (`0600`).
 - **Credentials:** Provider logins stay in each provider's own backend-user storage. MCP secrets stay in macOS Keychain, Linux Secret Service, or explicit temporary backend memory.
 
-
 ### What survives a power loss?
 
-Every finished agent turn. Code60 writes files as the agent works, and flushes them to the drive once when each turn ends.
+The record and transcript of every finished agent turn. Code60 writes files as the agent works, and flushes them to the drive when each turn ends.
 
 - **What is flushed:** Run records, transcripts, delivered texts, shown images, saved chat records and held worker results (`held-mail.json`).
-- **When:** At the end of each agent turn, however it ends. Also when a run ends, and when Code60 quits cleanly.
-- **What can be lost:** A power loss or kernel panic can lose the turn in progress. It can also lose a change made between turns, such as a renamed chat, until the next turn ends.
+- **When:** At the end of each agent turn, however it ends. Also when a run ends, and when Code60 quits cleanly (`flushPrivateWrites` in `src/platform/storage.ts`).
+- **What can be lost:** A power loss or kernel panic can lose the turn in progress. It can also lose a chat record or held worker result saved between turns, until the next turn ends.
 - **What a crash of Code60 loses:** Nothing already written. The files are on disk as soon as they are written.
 - **Why not every write:** A flush takes several milliseconds on macOS, because it empties the whole drive's cache.
 - **If a flush fails:** The turn keeps its result, and Code60 warns once for that run.
-- **Other files:** Relay's journal is flushed on every write. Preferences, logs, Relay state and reviews are replaced atomically but not flushed (`flushPrivateWrites` in `src/platform/storage.ts`).
+- **Flushed on every write:** Relay's journal, worker reply queues and other private state files written with `writePrivateJson`.
+- **Never flushed:** Preferences, Relay state and reviews are replaced atomically but not flushed. Logs are appended and not flushed.
 
 ### Can I save a chat as a file?
 
