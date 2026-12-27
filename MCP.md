@@ -314,6 +314,27 @@ the session Code60 keeps, never from the call.
 A Work Owner can also pass `campaignTask` to `code60_dispatch_agent`, which links the
 subagent to that task.
 
+### Campaign Home tab
+
+`code60_open_campaign_home` opens the Campaign Home tab in the Chat Sidecar of the calling
+agent's own chat, for that agent's own campaign. A campaign's Work Owner and assistants are
+offered it with their other tools. A campaign's subagents, which have no other Code60 tool
+server, get it from a one-tool server named `code60-campaign`. No chat outside a campaign is
+offered it.
+
+It takes no input, so no call can name a campaign or a chat, and it needs no confirmation.
+It returns only one of these texts, never anything Campaign Home shows:
+
+- `Opened the Campaign Home tab beside this chat.`
+- `The Campaign Home tab was already open beside this chat.`
+- `The Campaign Home tab could not be shown: no Code60 window answered.` Code60 waits ten
+  seconds for its page to take the request.
+
+It is refused, with no tab changed, when the chat belongs to no campaign or the campaign is
+archived. It selects the tab in that chat's Sidecar only. A closed Sidecar is opened only
+while that chat is the one on show; otherwise the tab is there when the person next shows the
+chat. It cannot close a tab, open another kind of tab or read a tab.
+
 ## Messages between agents
 
 Relay and Work Owners can message each other with `code60_send` and answer once with

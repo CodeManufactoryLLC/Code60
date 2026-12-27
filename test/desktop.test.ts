@@ -7319,6 +7319,26 @@ describe("orchestrated workers over ACP", {
 
       // The person writes to the subagent; its owner hears of it in one turn only.
       await vi.waitFor(() => expect(session(worker)?.turnActive).toBe(true));
+      // The dispatched run's own session is offered the one Campaign Home tool and no Code60
+      // gateway, and its open is for its own chat in the Work Owner's campaign.
+      const servers = agents.specs.find((spec) => spec.cwd.endsWith(worker))?.mcpServers;
+      expect(servers?.map((server) => server.name)).toContain("code60-campaign");
+      expect(servers?.map((server) => server.name)).not.toContain("code60");
+      const offered = exposures.filter((exposure) => exposure.id === "code60-campaign");
+      expect(offered).toHaveLength(1);
+      const homeTabs = controller.chatTools.campaignHome;
+      const opened = offered[0]?.call(
+        "code60_open_campaign_home",
+        {},
+        new AbortController().signal,
+      );
+      const [request] = homeTabs.requests();
+      expect(request).toMatchObject({ campaign: id, chat: { kind: "worker", id: worker } });
+      expect(homeTabs.claim({ id: request?.id, already: false })).toBe(true);
+      await expect(opened).resolves.toMatchObject({
+        content: [{ type: "text", text: "Opened the Campaign Home tab beside this chat." }],
+        isError: false,
+      });
       session(worker)?.endTurn("end_turn");
       await vi.waitFor(() => expect(session(worker)?.turnActive).toBe(false));
       await controller.runs.action({ type: "reply", id: worker, text: "Use a semicolon" });

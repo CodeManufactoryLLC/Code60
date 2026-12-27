@@ -565,6 +565,15 @@ describe("the tools of a campaign's agents", () => {
     expect(dispatchFor("assistant").schema.properties).not.toHaveProperty("campaignTask");
   });
 
+  it("say that a campaign's subagents have one of its tools, where the others are refused", () => {
+    const campaigns = APPLICATION_CAPABILITIES.find((item) => item.id === "campaigns");
+    expect(TOOL_CAPABILITIES.code60_open_campaign_home).toBe("campaigns");
+    // The capability lists the tool, so its limits must not say workers are refused all of them.
+    expect(campaigns?.limitations).toContain(
+      "Relay, other Custom Assistants, workers and other chats are refused; subagents get only code60_open_campaign_home.",
+    );
+  });
+
   it("give an assistant the campaign's tools, but not the Work Owner's questions to the person", () => {
     const names = (role: Parameters<typeof mcpToolsForRole>[0]) =>
       mcpToolsForRole(role).map(({ name }) => name as string);
@@ -601,11 +610,15 @@ describe("the tools of a campaign's agents", () => {
     const assistantTools: string[] = [...ASSISTANT_TOOLS];
     // Only a campaign's Work Owner and assistants read and propose its rules (A-006).
     const ruleTools: string[] = [...CAMPAIGN_RULE_TOOLS];
-    const relayTools = without(all, ...campaign, ...projectChatControl, ...ruleTools);
+    // Only a campaign's Work Owner and assistants open its Home tab; its subagents get the same
+    // tool from a server of their own, and no chat outside a campaign is offered it.
+    const home = "code60_open_campaign_home";
+    expect(all).toContain(home);
+    const relayTools = without(all, ...campaign, ...projectChatControl, ...ruleTools, home);
     const assistant = without(relayTools, "code60_list_campaigns", ...assistantTools);
     expect(names("work-owner")).toEqual(without(all, "code60_list_campaigns"));
     expect(names("project")).toEqual(
-      without(all, "code60_list_campaigns", ...campaign, ...assistantTools, ...ruleTools),
+      without(all, "code60_list_campaigns", ...campaign, ...assistantTools, ...ruleTools, home),
     );
     expect(names("assistant")).toEqual(assistant);
     expect(names("relay")).toEqual(relayTools);
@@ -614,6 +627,7 @@ describe("the tools of a campaign's agents", () => {
         (name) =>
           assistant.includes(name) ||
           ruleTools.includes(name) ||
+          name === home ||
           (campaign.includes(name) && name !== "code60_ask_person"),
       ),
     );

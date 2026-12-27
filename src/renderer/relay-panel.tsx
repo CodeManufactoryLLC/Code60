@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { ApplicationClient } from "../bridge/index.js";
 import { FilePanel } from "./file-panel.js";
 import {
@@ -29,6 +29,8 @@ export function RelayPanel({
   recallSource,
   terminalSource,
   revisionPreview,
+  campaignHome,
+  campaignHomeStatus,
 }: {
   api: ApplicationClient;
   conversationId: string | undefined;
@@ -43,6 +45,9 @@ export function RelayPanel({
   recallSource?: RecallSource | undefined;
   terminalSource?: TerminalSource | undefined;
   revisionPreview?: { id: number; preview: ReviewPreview } | undefined;
+  /** Campaign Home for a campaign assistant's subagent, whose tabs this panel keeps. */
+  campaignHome?: ReactNode;
+  campaignHomeStatus?: ReactNode;
 }) {
   const inactivePanelId = useId();
   const [root, setRoot] = useState("workspace");
@@ -117,6 +122,8 @@ export function RelayPanel({
         api={api}
         recallSource={recallSource}
         terminalSource={terminalSource}
+        campaignHome={campaignHome}
+        campaignHomeStatus={campaignHomeStatus}
         knowledgeOwner={
           conversationId && generation !== undefined
             ? { kind: "relay", conversationId, generation }

@@ -30,6 +30,7 @@ import type {
 import {
   type AssistantChangeCard,
   assembleOperatingContract,
+  CAMPAIGN_HOME_REFUSALS,
   type CommsTool,
   DEFAULT_PROMPT_TEMPLATES,
   type DecisionRef,
@@ -37,6 +38,7 @@ import {
   type IncidentTool,
   isActivityTool,
   isAssistantTool,
+  isCampaignHomeTool,
   isCampaignRuleTool,
   isCampaignTool,
   isChatQueueAction,
@@ -562,6 +564,8 @@ export class RelayService {
             changed();
           }),
           this.codebaseSessionResources?.(target.cwd),
+          // A campaign assistant's subagents open Campaign Home in their own chats.
+          campaign?.homeResources(),
         ),
       warning: () => {
         this.error = "A worker record could not be saved. Inspect the worker before retrying work.";
@@ -3325,6 +3329,10 @@ export class RelayService {
     if (isCampaignTool(name)) {
       if (!this.campaign) throw new Error("This tool is only for campaigns.");
       return this.campaign.tool(name, args, signal);
+    }
+    if (isCampaignHomeTool(name)) {
+      if (!this.campaign) throw new Error(CAMPAIGN_HOME_REFUSALS.none);
+      return this.campaign.openHome(args, signal);
     }
     if (isCampaignRuleTool(name)) {
       if (!this.campaign)

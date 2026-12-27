@@ -779,6 +779,7 @@ export class ApplicationHost {
     this.relay.attachCampaigns({
       campaigns: () => this.plugins.campaigns,
       databaseEpoch: () => this.projectHost.databaseEpoch,
+      home: () => this.chatTools.campaignHome,
     });
     this.heartbeat = new HostHeartbeat({
       summary: () => this.snapshot(false, true),
@@ -840,6 +841,7 @@ export class ApplicationHost {
       loadedOnDemand: (owner) => this.onDemand.has(owner),
       indexedChats: (path) => this.chatIndex.chats(path),
       plugins: () => this.plugins,
+      campaignHomeRequests: () => this.chatTools.campaignHome.requests(),
       commands: () => this.commands,
       config: () => this.config,
       savedPrompts: () => this.savedPrompts,
@@ -997,6 +999,7 @@ export class ApplicationHost {
       liveBatch: (id) => this.runs.liveBatch(id),
       agentMessages: () => this.chats.agentMessages,
       campaigns: () => this.plugins.campaigns,
+      expose: () => this.storage.mcpRuntime?.expose,
       taskLoop: (store) => this.changes.taskLoop(store),
       mergedEvents: (workspace, runId, live) => this.runs.mergedEvents(workspace, runId, live),
       startBatch: (...a) => this.runs.startBatch(...a),
