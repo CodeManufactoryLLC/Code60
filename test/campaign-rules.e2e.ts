@@ -150,6 +150,14 @@ test("browser: campaign rules are written on Home and changed by an agent only t
     await expect(rules.getByRole("button", { name: "Add", exact: true })).toBeInViewport();
     await expect(rules.getByRole("button", { name: /^History/ })).toBeInViewport();
     await shot("rules-card", rules);
+    // M5: Delete asks first; Cancel keeps the rule.
+    await rules.getByRole("button", { name: "Delete rule 1", exact: true }).click();
+    const confirm = page.getByRole("dialog", { name: "Delete rule 1?", exact: true });
+    await expect(confirm).toContainText("Keep PRs under 400 lines.");
+    await shot("rules-delete-confirm", confirm);
+    await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(rules).toContainText("Keep PRs under 400 lines.");
     await rules.getByRole("button", { name: /^History/ }).click();
     await expect(rules).toContainText("Approved, proposed by Work Owner");
     await shot("rules-history", rules);

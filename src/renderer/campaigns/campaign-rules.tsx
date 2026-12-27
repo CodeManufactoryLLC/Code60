@@ -10,6 +10,7 @@ import { Button } from "../carbon/button.js";
 import { Textarea } from "../carbon/textarea.js";
 import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
+import { Modal } from "../modal.js";
 
 /** One piece of a diff: text both have, text only the old one has, or only the new one. */
 export interface DiffPart {
@@ -289,6 +290,8 @@ export function CampaignRulesCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
+  /** The rule the person asked to delete, until they confirm or cancel (M5). */
+  const [deleting, setDeleting] = useState<CampaignRule>();
   const run = async (save: RuleSave) => {
     if (busy) return;
     setBusy(true);
@@ -296,6 +299,7 @@ export function CampaignRulesCard({
     try {
       await onSave(save);
       setDraft(undefined);
+      setDeleting(undefined);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -346,7 +350,7 @@ export function CampaignRulesCard({
   return (
     <div className="campaign-rules">
       {draft?.ruleId === null && editor(draft)}
-      {error && <ErrorNotice message={error} />}
+      {error && !deleting && <ErrorNotice message={error} />}
       {!draft && rules.length < CAMPAIGN_RULE_LIMITS.rules && (
         <Button
           variant="secondary"
@@ -406,9 +410,10 @@ export function CampaignRulesCard({
                       className="small"
                       disabled={busy || !!draft}
                       aria-label={`Delete rule ${rules.indexOf(rule) + 1}`}
-                      onClick={() =>
-                        void run({ action: "delete", ruleId: rule.id, expected: rule.text })
-                      }
+                      onClick={() => {
+                        setError("");
+                        setDeleting(rule);
+                      }}
                     >
                       Delete
                     </Button>
@@ -420,6 +425,34 @@ export function CampaignRulesCard({
         </ol>
       ) : (
         !draft && <p className="campaign-home-empty">No campaign rules</p>
+      )}
+      {deleting && (
+        <Modal
+          title={`Delete rule ${rules.indexOf(deleting) + 1}?`}
+          size="sm"
+          busy={busy}
+          onClose={() => setDeleting(undefined)}
+          footer={
+            <>
+              <Button variant="secondary" disabled={busy} onClick={() => setDeleting(undefined)}>
+                Cancel
+              </Button>
+              <Button
+                className="destructive"
+                disabled={busy}
+                onClick={() =>
+                  void run({ action: "delete", ruleId: deleting.id, expected: deleting.text })
+                }
+              >
+                Delete
+              </Button>
+            </>
+          }
+        >
+          <p className="campaign-rule-text">{deleting.text}</p>
+          <p>The campaign's agents no longer get it from their next turn.</p>
+          {error && <ErrorNotice message={error} />}
+        </Modal>
       )}
     </div>
   );

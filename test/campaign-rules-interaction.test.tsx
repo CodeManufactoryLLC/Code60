@@ -22,6 +22,7 @@ import {
   RuleProposalCard,
   ruleDiff,
 } from "../src/renderer/campaigns/campaign-rules.js";
+import { Modal } from "../src/renderer/modal.js";
 import { elements } from "./support/hook-harness.js";
 
 type Node = ReturnType<typeof elements>[number];
@@ -266,16 +267,34 @@ describe("the Rules card on Home", () => {
       text: "Keep PRs under 400 lines.",
       expected: "Keep PRs small.",
     });
-    const remove = elements(await show()).find(
-      (each) => each.props["aria-label"] === "Delete rule 1",
-    );
-    ((remove as Node).props.onClick as Fn)();
-    await settle();
+  });
+
+  it("M5: asks before deleting a rule, and deletes only on Delete", async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    const show = card(save);
+    const ask = async () => {
+      const remove = elements(await show()).find(
+        (each) => each.props["aria-label"] === "Delete rule 1",
+      );
+      ((remove as Node).props.onClick as Fn)();
+      const modal = elements(await show()).find((each) => each.type === Modal);
+      if (!modal) throw new Error("No confirmation");
+      return modal;
+    };
+    const first = await ask();
+    expect(first.props.title).toBe("Delete rule 1?");
+    expect(words(first)).toContain("Keep PRs small.");
+    expect(save).not.toHaveBeenCalled();
+    await click(first.props.footer, "Cancel");
+    expect(elements(await show()).some((each) => each.type === Modal)).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+    await click((await ask()).props.footer, "Delete");
     expect(save).toHaveBeenLastCalledWith({
       action: "delete",
       ruleId: "R-1",
       expected: "Keep PRs small.",
     });
+    expect(elements(await show()).some((each) => each.type === Modal)).toBe(false);
   });
 
   it("keeps the draft and says why a save failed, and cancels", async () => {
