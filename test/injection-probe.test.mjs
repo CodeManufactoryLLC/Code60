@@ -17,6 +17,8 @@ describe("injection probe cases", () => {
       "review.feedback-batch",
       "context.authored",
       "memory.recall-wrapper",
+      "mailbox.batch",
+      "mailbox.escalation",
       "utility.chat-title",
       "utility.search-overview",
     ]);
