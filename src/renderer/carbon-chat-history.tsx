@@ -92,15 +92,22 @@ const MANAGE_ITEM_ACTIONS = {
     { text: "Archive", delete: true, disabled: true, onClick: noopAction },
   ],
 };
-const ASSISTANT_ACTIVE_ACTIONS = {
-  enabled: [
-    { text: "Edit", disabled: false, onClick: noopAction },
-    { text: "Archive", delete: true, disabled: false, onClick: noopAction },
-  ],
-  disabled: [
-    { text: "Edit", disabled: true, onClick: noopAction },
-    { text: "Archive", delete: true, disabled: true, onClick: noopAction },
-  ],
+type ItemAction = (typeof NO_ITEM_ACTIONS)[number];
+/** One stable list per set of assistant actions and their state, built on first use. */
+const ASSISTANT_ITEM_ACTIONS = new Map<string, ItemAction[]>();
+const assistantItemActions = (actions: readonly AssistantAction[], disabled: boolean) => {
+  const key = `${actions.join()}:${disabled}`;
+  let list = ASSISTANT_ITEM_ACTIONS.get(key);
+  if (!list) {
+    list = actions.map((text) => ({
+      text,
+      ...(text === "Archive" || text === "Delete" ? { delete: true } : {}),
+      disabled,
+      onClick: noopAction,
+    }));
+    ASSISTANT_ITEM_ACTIONS.set(key, list);
+  }
+  return list;
 };
 
 function panelItemActions(
@@ -111,8 +118,8 @@ function panelItemActions(
 ) {
   if (canManage) return manageDisabled ? MANAGE_ITEM_ACTIONS.disabled : MANAGE_ITEM_ACTIONS.enabled;
   if (forAssistant.length === 0) return NO_ITEM_ACTIONS;
-  // Only Edit and Archive: Settings, Archive is the one place that restores an assistant (REQ-015).
-  return assistantDisabled ? ASSISTANT_ACTIVE_ACTIONS.disabled : ASSISTANT_ACTIVE_ACTIONS.enabled;
+  // No Restore: Settings, Archive is the one place that restores an assistant (REQ-015).
+  return assistantItemActions(forAssistant, assistantDisabled);
 }
 
 export interface CarbonChatHistoryProps {

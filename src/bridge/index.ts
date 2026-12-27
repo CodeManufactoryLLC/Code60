@@ -235,6 +235,9 @@ import {
 
 export {
   type AgentAddress,
+  ASSISTANT_TOOL_LIMITS,
+  type AssistantChangeAction,
+  type AssistantChangeCard,
   asSentence,
   CHANGE_REVIEW_FILE,
   type ChangeReview,
@@ -248,6 +251,7 @@ export {
   type CommsTool,
   type CommsToolArgs,
   formatAddress,
+  isAssistantTool,
   isCommsTool,
   isMailAddress,
   isSignInRequired,
@@ -276,6 +280,7 @@ export {
   parseProjectSearchQuery,
   renderAgentMessage,
   renderAgentReply,
+  renderAssistantChangeAnswer,
   renderMailBatch,
   renderMailEscalation,
   replyAllowed,
@@ -284,6 +289,8 @@ export {
   SEARCH_SCOPES,
   type SearchProject,
   type SearchScope,
+  scheduleInterval,
+  sessionValueSchema,
   signInRequiredMessage,
 } from "../contracts/index.js";
 
@@ -1109,6 +1116,8 @@ export interface OrchestrationChat {
   schedules?: ScheduleSummary[];
   /** Cards of questions that wait for the person, oldest first; absent when none do. */
   optionCards?: OptionCard[];
+  /** Changes to assistants that wait for the person's Confirm, oldest first; absent when none do. */
+  assistantCards?: import("../contracts/index.js").AssistantChangeCard[];
 }
 
 export type OrchestrationChatAction = z.infer<typeof orchestrationChatActionSchema>;
@@ -1240,6 +1249,13 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
     id: runIdSchema,
     cardId: z.string().uuid(),
     answers: z.array(optionAnswerSchema).min(1).max(OPTION_CARD_LIMITS.questions).optional(),
+  }),
+  /** The person confirms or declines a change to an assistant the conversation asked for. */
+  z.strictObject({
+    type: z.literal("answer-assistant-change"),
+    id: runIdSchema,
+    cardId: z.string().uuid(),
+    confirmed: booleanSchema,
   }),
   z.strictObject({
     type: z.enum(["restart", "stop", "cancel"]),

@@ -1,8 +1,8 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import type { ApplicationClient, CustomAgent } from "../bridge/index.js";
+import type { AgentSetupSnapshot, ApplicationClient, CustomAgent } from "../bridge/index.js";
 import { GoalFields, goalReady, goalRequest, NEW_GOAL } from "./campaigns/campaign-assistant.js";
 import { Button as AppButton } from "./carbon/button.js";
-import { TextInput as CarbonTextInput } from "./carbon/fields.js";
+import { TextInput as CarbonTextInput, Select } from "./carbon/fields.js";
 import { Textarea as CarbonTextArea } from "./carbon/textarea.js";
 import {
   type AssistantAction,
@@ -21,6 +21,9 @@ interface NewAssistant {
   onCreated(agent: CustomAgent): void;
 }
 
+/** The providers an assistant may run on, as the Providers page has them connected. */
+export type AssistantProviders = Pick<AgentSetupSnapshot, "primary" | "enabled" | "providers">;
+
 /**
  * Creates and changes Custom Assistants from Chats: `manager` runs the history's assistant
  * actions, and `editor` is the New or Edit Assistant dialog to render while one is open.
@@ -28,8 +31,11 @@ interface NewAssistant {
 export function useAssistantManager(
   api: ApplicationClient,
   onError: (message: string) => void,
+  providers?: AssistantProviders | undefined,
 ): { manager: AssistantManager | undefined; editor: ReactNode } {
   const [editor, setEditor] = useState<CustomAgent | NewAssistant | "new">();
+  /** The provider the edited assistant runs on now, when it has its own. */
+  const [runsOn, setRunsOn] = useState<string>();
   const [pending, setPending] = useState(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -43,7 +49,10 @@ export function useAssistantManager(
     setPending(true);
     try {
       const result = await api.customAgent(assistantRequest(action, assistant));
-      if (alive.current && action === "Edit" && result.agent) setEditor(result.agent);
+      if (alive.current && action === "Edit" && result.agent) {
+        setRunsOn(result.provider);
+        setEditor(result.agent);
+      }
     } catch (cause) {
       if (alive.current) onError(errorMessage(cause, assistantFailure(action)));
     } finally {
@@ -70,6 +79,8 @@ export function useAssistantManager(
       <AgentEditor
         key={editor === "new" ? "new" : "id" in editor ? editor.id : editor.campaign}
         agent={editor}
+        provider={editor !== "new" && "id" in editor ? runsOn : undefined}
+        providers={providers}
         api={api}
         onProblem={onError}
         onClose={() => setEditor(undefined)}
@@ -80,11 +91,17 @@ export function useAssistantManager(
 
 export function AgentEditor({
   agent: edited,
+  provider: current,
+  providers,
   api,
   onProblem,
   onClose,
 }: {
   agent: CustomAgent | NewAssistant | "new";
+  /** The provider an edited assistant saved as its own; absent when it follows the primary. */
+  provider?: string | undefined;
+  /** The connected providers; absent, the editor offers no provider choice. */
+  providers?: AssistantProviders | undefined;
   api: ApplicationClient;
   /** The assistant is saved, but something asked for with it failed. */
   onProblem?(message: string): void;
@@ -96,9 +113,26 @@ export function AgentEditor({
   const [goal, setGoal] = useState(NEW_GOAL);
   const [name, setName] = useState(agent === "new" ? "" : agent.name);
   const [instructions, setInstructions] = useState(agent === "new" ? "" : agent.instructions);
+  // Its saved provider as it is: empty only when it follows the primary one.
+  const initialProvider = current ?? "";
+  const [provider, setProvider] = useState(initialProvider);
+  const [model, setModel] = useState(agent === "new" ? "" : (agent.model ?? ""));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const changed = agent === "new" || name !== agent.name || instructions !== agent.instructions;
+  const changed =
+    agent === "new" ||
+    name !== agent.name ||
+    instructions !== agent.instructions ||
+    provider !== initialProvider ||
+    model.trim() !== (agent.model ?? "");
+  // An edit sends the whole form, so a provider or model it does not show stays as it was.
+  const runsOn = {
+    ...(provider ? { provider } : {}),
+    ...(model.trim() ? { model: model.trim() } : {}),
+  };
+  const choices = providers?.enabled.length ? providers : undefined;
+  const providerName = (id: string) =>
+    providers?.providers.find((each) => each.id === id)?.name ?? id;
   return (
     <Modal
       footer={
@@ -142,10 +176,18 @@ export function AgentEditor({
                     type: "create",
                     name,
                     instructions,
+                    ...runsOn,
                     ...(added ? { campaign: added.campaign } : {}),
                     ...(schedule ? { goal: schedule } : {}),
                   }
-                : { type: "edit", id: agent.id, revision: agent.revision, name, instructions },
+                : {
+                    type: "edit",
+                    id: agent.id,
+                    revision: agent.revision,
+                    name,
+                    instructions,
+                    ...runsOn,
+                  },
             )
             .then(
               ({ agent: saved, problem }) => {
@@ -169,6 +211,39 @@ export function AgentEditor({
           value={name}
           disabled={busy}
           onChange={(e) => setName(e.target.value)}
+        />
+        {choices && (
+          <Select
+            className="field-name"
+            labelText="Provider"
+            value={provider}
+            disabled={busy}
+            onChange={(event) => setProvider(event.target.value)}
+          >
+            <option value="">
+              {choices.primary ? `Primary (${providerName(choices.primary)})` : "Primary"}
+            </option>
+            {choices.enabled
+              .filter((id) => id !== choices.primary || id === provider)
+              .map((id) => (
+                <option key={id} value={id}>
+                  {providerName(id)}
+                </option>
+              ))}
+            {provider && !choices.enabled.includes(provider) && (
+              <option value={provider}>{providerName(provider)} (not connected)</option>
+            )}
+          </Select>
+        )}
+        <CarbonTextInput
+          className="field-name"
+          labelText="Model"
+          placeholder="The provider's default"
+          helperText="As the provider names it, such as in the chat's model menu. Leave it empty for the provider's default."
+          maxLength={256}
+          value={model}
+          disabled={busy}
+          onChange={(event) => setModel(event.target.value)}
         />
         {added && <GoalFields value={goal} disabled={busy} onChange={setGoal} />}
         <label htmlFor={`${id}-instructions`}>Special instructions</label>

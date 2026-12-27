@@ -11,6 +11,7 @@
  * This file must not construct Zod schemas; `index.ts` enables jitless mode before it builds them.
  */
 
+import { MCP_ASSISTANT_TOOL_DEFINITIONS } from "./assistant-tools.js";
 import { MCP_CAMPAIGN_TOOL_DEFINITIONS } from "./campaign-tools.js";
 import { MCP_CHAT_STATE_TOOL_DEFINITIONS } from "./chat-state-tools.js";
 import { MCP_MEMORY_TOOL_DEFINITIONS } from "./memory-tools.js";
@@ -33,6 +34,7 @@ export const renderStateToolText = (): string => renderToolText(MCP_CHAT_STATE_T
 export const renderOptionCardToolText = (): string =>
   renderToolText(MCP_OPTION_CARD_TOOL_DEFINITIONS);
 export const renderCampaignToolText = (): string => renderToolText(MCP_CAMPAIGN_TOOL_DEFINITIONS);
+export const renderAssistantToolText = (): string => renderToolText(MCP_ASSISTANT_TOOL_DEFINITIONS);
 
 /**
  * The catalog entry that holds the descriptions of each kind of MCP tool. Code
@@ -45,6 +47,7 @@ export const TOOL_KIND_PROMPTS = {
   options: "context.option-tools",
   campaign: "context.campaign-tools",
   comms: "context.comms-tools",
+  assistants: "context.assistant-tools",
 } as const;
 
 /**

@@ -15,6 +15,7 @@ import {
 import type { RunEvent } from "../core/index.js";
 import { AskPageBar, sentPage } from "./ask-page-bar.js";
 import type { AskPage } from "./ask-store.js";
+import { AssistantChangeCardForm } from "./assistant-change-card.js";
 import { AttachButton } from "./attach-button.js";
 import { Button } from "./carbon/button.js";
 import type { ChangedFilesStore } from "./changed-files.js";
@@ -266,7 +267,9 @@ export function ChatPage({
   const notices: SessionNotice[] = [
     ...(notice ? [{ id: "project", tone: "warning" as const, text: "" }] : []),
     ...(questions ? [{ id: "questions", tone: "info" as const, text: "" }] : []),
-    ...(chat?.optionCards?.length ? [{ id: "options", tone: "info" as const, text: "" }] : []),
+    ...(chat?.optionCards?.length || chat?.assistantCards?.length
+      ? [{ id: "options", tone: "info" as const, text: "" }]
+      : []),
     ...(failure ? [{ id: "failure", tone: "error" as const, text: failure }] : []),
     ...(error ? [{ id: "action-error", tone: "error" as const, text: error }] : []),
     ...(relay && chat?.historySaving === "unavailable"
@@ -743,6 +746,18 @@ export function ChatPage({
         }
       />
     ));
+  const assistantCards =
+    run &&
+    chat?.assistantCards?.map((card) => (
+      <AssistantChangeCardForm
+        key={card.id}
+        card={card}
+        busy={busy || !available}
+        onAnswer={(confirmed) =>
+          action({ type: "answer-assistant-change", id: run.id, cardId: card.id, confirmed })
+        }
+      />
+    ));
   return (
     <main
       className="orchestration-chat-page"
@@ -847,7 +862,7 @@ export function ChatPage({
               : item.id === "questions"
                 ? questions
                 : item.id === "options"
-                  ? optionCards
+                  ? [...(optionCards ?? []), ...(assistantCards ?? [])]
                   : undefined
           }
           noticeActions={(item) =>

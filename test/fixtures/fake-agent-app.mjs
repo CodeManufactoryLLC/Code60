@@ -338,6 +338,7 @@ export function createFakeAgent(options = {}) {
       }
       if (options.relayWorkflow && gateway.CODE60_MCP_GATEWAY_URL) {
         const request = text.split("--- User request ---\n").at(-1);
+        const latest = text.split(/--- (?:User request|New human request) ---\n/).at(-1);
         const readable =
           /^Change (.+)\nCreate result\.txt containing "requested target" followed by a newline\. Use an isolated worktree\.$/.exec(
             request,
@@ -401,6 +402,25 @@ export function createFakeAgent(options = {}) {
           steps = [{ message: "Building the export with your answers." }];
         } else if (request.endsWith("Skipped. Use your own judgment.")) {
           steps = [{ message: "I decided it myself." }];
+        } else if (request.startsWith("Assistant: ")) {
+          // The person asks for a change to an assistant: `find` names the one to change.
+          const { find, ...args } = JSON.parse(request.slice("Assistant: ".length));
+          if (find) {
+            const { assistants } = await tool("code60_list_assistants");
+            args.assistant = assistants.find(({ name }) => name === find)?.id ?? find;
+          }
+          const result = await tool("code60_change_assistant", args);
+          steps = [
+            {
+              message:
+                result.status === "waiting"
+                  ? "Waiting for your answer on the card."
+                  : `Code60 refused: ${result.reason}`,
+            },
+          ];
+        } else if (/^(?:Confirmed|Declined): /.test(latest)) {
+          // The person's answer to an assistant card, which arrives as their next message.
+          steps = [{ message: `Heard: ${latest.split("\n")[0]}` }];
         } else if (readable) {
           const { scope } = await tool("code60_get_context");
           await tool("code60_dispatch_agent", {

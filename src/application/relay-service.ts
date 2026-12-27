@@ -27,12 +27,14 @@ import type {
   SequencedEvent,
 } from "../bridge/index.js";
 import {
+  type AssistantChangeCard,
   assembleOperatingContract,
   type CommsTool,
   DEFAULT_PROMPT_TEMPLATES,
   formatOwner,
   type IncidentTool,
   isActivityTool,
+  isAssistantTool,
   isCampaignTool,
   isChatQueueAction,
   isChatStateTool,
@@ -85,6 +87,7 @@ import { code60Paths } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
 import type { AgentCaller } from "./agent-messages.js";
 import type { AssistantCampaign } from "./assistant-campaign.js";
+import { assistantCardView, type CallerDefaults, runModel } from "./assistant-changes.js";
 import { BrowserAutomation } from "./browser-automation.js";
 import { ChatCheckpoints, undoDetail, undoDraft } from "./chat-checkpoints.js";
 import { validateImages } from "./chat-images.js";
@@ -472,7 +475,14 @@ export class RelayService {
       confirm: async () => false,
     },
     private readonly memory?: MemoryService,
-    private readonly identity?: { id: string; name: string; instructions: string; root: string },
+    private readonly identity?: {
+      id: string;
+      name: string;
+      instructions: string;
+      root: string;
+      /** The model a Custom Assistant starts with, chosen once its session offers it. */
+      model?: string | undefined;
+    },
     private readonly modelDefaults?: ModelDefaults,
     private readonly orchestrationAutoApproval: () => boolean = () => true,
     private readonly connectorResources?: (
@@ -1803,6 +1813,29 @@ export class RelayService {
     return count;
   }
 
+  private assistantTools:
+    | {
+        call(name: string, args: unknown, defaults: CallerDefaults): Promise<unknown>;
+        cards(): AssistantChangeCard[];
+        answer(cardId: string, confirmed: boolean): Promise<string>;
+      }
+    | undefined;
+  /** The assistant tools, their cards in this chat and the person's answers to them. */
+  attachAssistantTools(tools: NonNullable<RelayService["assistantTools"]>): void {
+    this.assistantTools = tools;
+  }
+
+  /** What a new assistant gets from this chat when the call does not say. */
+  private callerDefaults(): CallerDefaults {
+    const run = this.chat?.runs()[0];
+    return { provider: this.provider, model: runModel(run?.sessionState) };
+  }
+
+  /** The provider this conversation runs on now, once it has synced. */
+  get currentProvider(): string | undefined {
+    return this.provider;
+  }
+
   async sync(provider: string | undefined, config: Config | undefined): Promise<void> {
     if (this.closing) return;
     this.config = config
@@ -2131,6 +2164,7 @@ export class RelayService {
       this.disposers = [
         chat.onEvent((event) => this.event(event)),
         chat.onChange(() => {
+          if (chat) this.applyOwnModel(chat);
           this.changed();
           this.wakeMail();
         }),
@@ -2152,6 +2186,28 @@ export class RelayService {
       });
     }
     this.changed();
+  }
+
+  /** The session its own model was chosen for, so the person's later choice stands. */
+  private ownModelFor: string | undefined;
+
+  /**
+   * Chooses a Custom Assistant's own model once its new session is idle and offers it, the way
+   * the person's model menu does. One the provider does not offer leaves its current model.
+   */
+  private applyOwnModel(chat: Orchestrator): void {
+    const model = this.identity?.model;
+    const run = chat.runs()[0];
+    if (!model || !run || this.ownModelFor === run.id) return;
+    const settings = run.sessionState?.settings;
+    if (!settings?.confirmed || run.status !== "idle" || run.modeChanging) return;
+    this.ownModelFor = run.id;
+    const control = settings.controls.find((item) => item.category === "model");
+    if (!control || control.currentValue === model) return;
+    if (!control.options.some((option) => option.value === model)) return;
+    void chat
+      .setMode(run.id, { source: "config", configId: control.id, value: model })
+      .catch(() => undefined);
   }
 
   snapshot(summary = false): OrchestrationChat {
@@ -2203,6 +2259,7 @@ export class RelayService {
       ...queueView(this.messages, summary),
       ...(this.schedules?.list.length ? { schedules: this.schedules.list } : {}),
       ...optionCardView(this.workingState),
+      ...assistantCardView(this.assistantTools?.cards()),
       activity: this.activity.snapshot(
         this.chat?.runs()[0] ?? null,
         this.error,
@@ -2322,6 +2379,15 @@ export class RelayService {
       if (this.closing || !schedules || request.id !== this.chat?.runs()[0]?.id)
         return Promise.reject(new Error("This session is no longer current"));
       return runScheduleAction(schedules, request);
+    }
+    if (request.type === "answer-assistant-change") {
+      const tools = this.assistantTools;
+      if (this.closing || !tools || request.id !== this.chat?.runs()[0]?.id)
+        return Promise.reject(new Error("This session is no longer current"));
+      return tools
+        .answer(request.cardId, request.confirmed)
+        .then((text) => this.action({ type: "send", id: request.id, text }))
+        .finally(() => this.changed());
     }
     if (request.type === "answer-options") {
       if (this.closing || request.id !== this.chat?.runs()[0]?.id)
@@ -3148,6 +3214,10 @@ export class RelayService {
     if (isIncidentTool(name)) {
       if (!this.incidents) throw new Error("Incident tools are unavailable");
       return this.incidents.call(name, args);
+    }
+    if (isAssistantTool(name)) {
+      if (!this.assistantTools) throw new Error("Assistant tools are unavailable");
+      return this.assistantTools.call(name, args, this.callerDefaults());
     }
     if (isCommsTool(name)) {
       if (!this.projectTools) throw new Error("Messages are unavailable");

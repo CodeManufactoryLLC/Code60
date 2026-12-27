@@ -3,7 +3,7 @@ import type { AssistantGoal } from "../../bridge/index.js";
 import { Checkbox } from "../carbon/choices.js";
 import { Select } from "../carbon/fields.js";
 import { Textarea } from "../carbon/textarea.js";
-import type { AssistantAction } from "../chat-history-assistants.js";
+import { type AssistantAction, actionsFor } from "../chat-history-assistants.js";
 import { ContentPageHeader } from "../content-page-header.js";
 
 /** What the person sets for a new assistant's check-ins. */
@@ -106,11 +106,13 @@ export function GoalFields({
 export function AssistantHeader({
   id,
   name,
+  paused,
   timers,
   onAction,
 }: {
   id: string;
   name: string;
+  paused?: boolean | undefined;
   /** Receives the place for the chat's timers. */
   timers?: Ref<HTMLElement>;
   onAction(action: AssistantAction): void;
@@ -123,10 +125,12 @@ export function AssistantHeader({
         title={name}
         actionBarItems={<span ref={timers} />}
         actionsBesideTitle
-        actions={[
-          { id: "edit", label: "Edit", run: () => onAction("Edit") },
-          { id: "archive", label: "Archive", danger: true, run: () => onAction("Archive") },
-        ]}
+        actions={actionsFor(!!paused).map((action) => ({
+          id: action.toLowerCase(),
+          label: action,
+          ...(action === "Archive" || action === "Delete" ? { danger: true } : {}),
+          run: () => onAction(action),
+        }))}
       />
     </div>
   );

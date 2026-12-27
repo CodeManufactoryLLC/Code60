@@ -14,6 +14,7 @@ import {
   formatOwner,
   type IncidentTool,
   isActivityTool,
+  isAssistantTool,
   isCampaignTool,
   isChatStateTool,
   isCodebaseSearchTool,
@@ -52,6 +53,8 @@ import {
 import { diagnosticMessage, samePath } from "../platform/index.js";
 import type { AgentCaller } from "./agent-messages.js";
 import type { AgentSetup } from "./agent-setup.js";
+import type { ApplicationAgents } from "./application-agents.js";
+import { runModel } from "./assistant-changes.js";
 import { BrowserAutomation } from "./browser-automation.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
 import type { ChatSession } from "./conversation-coordinator.js";
@@ -137,6 +140,8 @@ const timeSetting = (milliseconds: number | null) =>
 /** What a chat's worker-control tools read from the application host that owns them. */
 export interface HostChatToolsPorts {
   deps: CoreDeps;
+  /** The assistant tools, which a Work Owner calls for its own campaign. */
+  assistants(): Pick<ApplicationAgents, "workOwnerAssistantTool">;
   env: Readonly<Record<string, string | undefined>>;
   projects: Projects;
   git: HostGit;
@@ -307,6 +312,14 @@ export class HostChatTools {
     if (isCampaignTool(name))
       return this.ports.campaigns().tool(name, args, this.campaignScope(session), signal);
     // The campaign a chat leads comes from the session Code60 keeps, never from the call.
+    if (isAssistantTool(name)) {
+      const { campaignId } = this.campaignScope(session);
+      const run = session.run;
+      return this.ports.assistants().workOwnerAssistantTool(campaignId, name, args, {
+        provider: run?.agent,
+        model: runModel(run?.sessionState),
+      });
+    }
     if (isCommsTool(name))
       return this.commsTool(name, args, { type: "chat", campaignId: session.campaign?.id });
     if (name === "code60_browser") {

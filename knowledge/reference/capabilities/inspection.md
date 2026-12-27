@@ -4,7 +4,7 @@ title: "Capabilities: Data, Search, Self-Knowledge, and Experiments"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, and Mission Control.
+summary: Generated capability specs for Data Viewer, Search, Vector Codebase Search, Diagnostic Logs, Self-Knowledge, Mission Control and agent images.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -103,6 +103,20 @@ Schema version: 1
 - Confirmation: Read-only telemetry view; chat interactions in the sidebar drawer follow standard conversation confirmation rules.
 - Limits: Database- and provider-independent. Samples host CPU utilization, disk space used, running/working agent counts, open Debugger cases, and per-interval ACP/turn event spikes (tool calls, thoughts, ACP payloads, turns started, turns ended) every second into a bounded 24-hour in-memory backend ring buffer plus a 200-record newest-first live event stream; cumulative estimated token spend is hydrated from local UsageStore history across selectable 30s, 1m, 2m, 5m, 15m, 1h, and 24h windows with honest pre-startup gaps; each Trends panel has its own window, metrics and curve/smoothing settings, and each window in use is fetched once. The layout persists in browser storage with Default, Monitoring and Terminal focus presets and Reset; every drag action has a keyboard path (group menu, Alt+Left/Right, Delete, focusable sashes). Terminal and Heartbeat are single-instance. Includes a collapsible left Chat History sidebar opening chats in a narrow drawer. Telemetry RPC is read-only; no agent or MCP access.
 - Pages: `mission-control`
+- Settings sections: none
+- Tools: none
+
+## Images in agent replies
+
+- ID: `shown-images`
+- Status: shipped
+- Purpose: An agent shows an image, such as a screenshot, inline in its chat turn. Click it to enlarge.
+- Access: Any chat or worker agent → ACP image block, or code60_show_image (path, caption)
+- Prerequisite: runtime
+- Agent access: existing-tools
+- Confirmation: Existing permissions apply.
+- Limits: Only files in the agent's working folder, symlinks resolved; no '..', URLs or data URLs. PNG, JPEG, GIF or WebP by signature, up to 5 MiB; shown at most 2560 px, 1 MiB. 8 per turn. Kept privately by hash across restarts; never in titles, memory, briefs, reviews, telemetry or exports. Caption is plain text.
+- Pages: none
 - Settings sections: none
 - Tools: none
 

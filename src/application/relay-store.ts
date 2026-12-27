@@ -150,6 +150,25 @@ export async function savedConversationId(root: string): Promise<string | undefi
   }
 }
 
+/** The provider a closed conversation runs on when it opens, when it has its own. */
+export async function savedProvider(root: string): Promise<string | undefined> {
+  try {
+    return stateSchema.parse(await readRelayState(join(root, "state.json"))).provider;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Sets the provider a closed conversation opens on; undefined is the primary one. */
+export async function saveProvider(root: string, provider: string | undefined): Promise<void> {
+  const store = await RelayStore.open(root);
+  try {
+    await store.setProvider(provider);
+  } finally {
+    await store.close();
+  }
+}
+
 export class RelayStore {
   private tail: Promise<unknown> = Promise.resolve();
   private closed = false;

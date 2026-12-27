@@ -141,10 +141,45 @@ it("keeps format 1 until an assistant has a campaign, then writes format 3", asy
     campaign,
   });
   await store.close();
-  const newer = JSON.stringify({ ...JSON.parse(await readFile(path, "utf8")), format: 5 });
+  const newer = JSON.stringify({ ...JSON.parse(await readFile(path, "utf8")), format: 6 });
   await writeFile(path, newer);
   await expect(open()).rejects.toThrow(/newer/i);
   expect(await readFile(path, "utf8")).toBe(newer);
+});
+
+it("writes format 5 once one is paused or has its own model, and keeps both across edits", async () => {
+  let store = await open();
+  const path = join(store.root, "agents.json");
+  const format = async () => JSON.parse(await readFile(path, "utf8")).format;
+  const plain = await store.save({ name: "Reviewer", instructions: "Review" });
+  expect(await format()).toBe(1);
+  const modelled = await store.save({ name: "Writer", instructions: "Write", model: "opus" });
+  expect(modelled.model).toBe("opus");
+  expect(await format()).toBe(5);
+  const paused = await store.setPaused(plain.id, 1, { schedules: ["sched-0123abcd"] });
+  expect(paused).toMatchObject({ revision: 2, paused: { schedules: ["sched-0123abcd"] } });
+  // An edit keeps the pause; a model left out of the form is the default again.
+  const edited = await store.save({ name: "Reviewer 2", instructions: "Review" }, plain.id, 2);
+  expect(edited).toMatchObject({ revision: 3, paused: { schedules: ["sched-0123abcd"] } });
+  expect((await store.save({ name: "Writer", instructions: "Write" }, modelled.id, 1)).model).toBe(
+    undefined,
+  );
+  await expect(store.setPaused(plain.id, 2, undefined)).rejects.toThrow(/changed/);
+  const resumed = await store.setPaused(plain.id, 3, undefined);
+  expect(resumed.paused).toBeUndefined();
+  await store.close();
+  store = await open();
+  expect(store.list().map(({ name, paused }) => [name, paused])).toEqual([
+    ["Reviewer 2", undefined],
+    ["Writer", undefined],
+  ]);
+  // Nothing needs format 5 now, so it went back to the lowest format that holds them.
+  expect(await format()).toBe(1);
+  await store.setPaused(modelled.id, 2, { schedules: [] });
+  expect(await format()).toBe(5);
+  // The person may delete one that is not archived.
+  expect(await store.remove(plain.id, true)).toEqual([]);
+  expect(store.list().map(({ name }) => name)).toEqual(["Writer"]);
 });
 
 it("loads every assistant when some belong to an unreleased workstream", async () => {

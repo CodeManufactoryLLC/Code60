@@ -1,4 +1,9 @@
 import type { ActivityTool } from "./activity.js";
+import {
+  ASSISTANT_TOOL_ROLES,
+  isAssistantTool,
+  MCP_ASSISTANT_TOOL_DEFINITIONS,
+} from "./assistant-tools.js";
 import { BROWSER_TOOL } from "./browser.js";
 import { isCampaignTool, MCP_CAMPAIGN_TOOL_DEFINITIONS } from "./campaign-tools.js";
 import { MCP_CHAT_STATE_TOOL_DEFINITIONS } from "./chat-state-tools.js";
@@ -84,6 +89,13 @@ const OWNER_ONLY = new Set<string>(["code60_ask_person"]);
  * tools and every campaign tool, and is told of the task where it starts a subagent.
  */
 export function mcpToolsForRole(role: McpRole) {
+  // Only Relay and Work Owners manage assistants, and only when the person asks.
+  return toolsForRole(role).filter(
+    (tool) => !isAssistantTool(tool.name) || ASSISTANT_TOOL_ROLES.has(role),
+  );
+}
+
+function toolsForRole(role: McpRole) {
   // A project chat gets the schedule tools too; the scheduler refuses it a goal.
   if (role === "project" || role === "work-owner") {
     const tools = MCP_TOOL_DEFINITIONS.filter((tool) => !isRelayOnlyTool(tool.name));
@@ -306,6 +318,7 @@ export type McpToolDefinition =
   | (typeof MCP_CHAT_STATE_TOOL_DEFINITIONS)[number]
   | (typeof MCP_OPTION_CARD_TOOL_DEFINITIONS)[number]
   | (typeof MCP_CAMPAIGN_TOOL_DEFINITIONS)[number]
+  | (typeof MCP_ASSISTANT_TOOL_DEFINITIONS)[number]
   | McpTableToolDefinition
   | McpControlToolDefinition
   | McpActivityToolDefinition;
@@ -748,6 +761,7 @@ export const MCP_TOOL_DEFINITIONS: readonly McpToolDefinition[] = [
   ...MCP_CHAT_STATE_TOOL_DEFINITIONS,
   ...MCP_OPTION_CARD_TOOL_DEFINITIONS,
   ...MCP_CAMPAIGN_TOOL_DEFINITIONS,
+  ...MCP_ASSISTANT_TOOL_DEFINITIONS,
   ...MCP_TABLE_TOOL_DEFINITIONS,
   ...MCP_CONTROL_TOOL_DEFINITIONS,
 ];

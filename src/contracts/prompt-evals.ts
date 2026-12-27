@@ -245,6 +245,15 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     added: "2026-12-24",
     expires: "2027-01-07",
   },
+  "context.assistant-tools": {
+    kind: "waiver",
+    reason:
+      "New tools; every change waits for the person's Confirm on a card, which Code60 enforces in code. Needs an eval where Relay and a Work Owner create an assistant only when the person asks, never on their own idea, and stop after the person refuses, then a rerun with --record.",
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-26",
+    expires: "2027-01-09",
+  },
   "context.memory-tools": {
     kind: "waiver",
     reason:

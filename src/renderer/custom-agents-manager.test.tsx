@@ -59,11 +59,12 @@ describe("useAssistantManager", () => {
     expect(shown.manager?.pending).toBe(true);
   });
 
-  it("reads an assistant into the Edit editor", async () => {
-    const customAgent = vi.fn(async () => ({ agent }));
+  it("reads an assistant into the Edit editor, with the provider it runs on", async () => {
+    const customAgent = vi.fn(async () => ({ agent, provider: "codex" }));
     const { use } = setup(customAgent);
     use().manager?.run("Edit", ref);
     await vi.waitFor(() => expect(editorOf(use().editor)).toEqual(agent));
+    expect((use().editor as ReactElement<{ provider?: string }>).props.provider).toBe("codex");
     expect(customAgent).toHaveBeenCalledWith({ type: "read", id: "a" });
   });
 

@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { assistantHandleSchema, parseValue, SCHEDULE_LIMITS } from "../contracts/index.js";
+import {
+  assistantHandleSchema,
+  parseValue,
+  SCHEDULE_LIMITS,
+  scheduleIdSchema,
+  sessionValueSchema,
+} from "../contracts/index.js";
 
 z.config({ jitless: true });
 const fields = {
@@ -26,6 +32,16 @@ export const customAgentSchema = z.strictObject({
   campaign: z.string().uuid().optional(),
   /** Randomly generated origami handle using non-animal shapes; absent in older records. */
   handle: assistantHandleSchema.optional(),
+  /**
+   * Paused: it takes no messages and its schedules do not run until resumed. `schedules` are the
+   * ones the pause turned off, which resuming turns on again. Absent when it is not paused.
+   */
+  paused: z.strictObject({ schedules: z.array(scheduleIdSchema).max(64) }).optional(),
+  /**
+   * The model it starts with, as its provider names the value; absent for the provider's own
+   * default. Its provider is kept with its conversation, where the chat's provider switch saves it.
+   */
+  model: sessionValueSchema.optional(),
 });
 /** What a new assistant looks after, and how often it checks (REQ-8.1). */
 const goalSchema = z.strictObject({
@@ -41,16 +57,39 @@ const goalSchema = z.strictObject({
   runNow: z.boolean().optional(),
 });
 const identity = { id: z.string().uuid(), revision: customAgentSchema.shape.revision };
+const runsOn = {
+  /** The provider it runs on; absent for the person's primary provider. */
+  provider: z
+    .string()
+    .regex(/^[\w-]+$/)
+    .max(100)
+    .optional(),
+  model: customAgentSchema.shape.model,
+};
 const requestSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("read"), id: identity.id }),
   z.strictObject({
     type: z.literal("create"),
     ...fields,
+    ...runsOn,
     campaign: customAgentSchema.shape.campaign,
     goal: goalSchema.optional(),
   }),
-  z.strictObject({ type: z.literal("edit"), ...identity, ...fields }),
-  z.strictObject({ type: z.enum(["archive", "restore"]), ...identity }),
+  /**
+   * The whole of what the person sees in the form: a provider or model left out is the default.
+   * `schedule` changes its check-ins: left out they stay, null takes them away.
+   */
+  z.strictObject({
+    type: z.literal("edit"),
+    ...identity,
+    ...fields,
+    ...runsOn,
+    schedule: goalSchema.nullable().optional(),
+  }),
+  z.strictObject({
+    type: z.enum(["archive", "restore", "pause", "resume", "delete"]),
+    ...identity,
+  }),
   z.strictObject({ type: z.literal("open"), id: identity.id }),
 ]);
 export type CustomAgent = z.infer<typeof customAgentSchema>;
@@ -59,9 +98,62 @@ export type CustomAgentRequest = z.infer<typeof requestSchema>;
 export type AssistantGoal = z.infer<typeof goalSchema>;
 export interface CustomAgentResponse {
   agent?: CustomAgent;
+  /** With read: the assistant's check-ins, when it has them. */
+  schedule?: AssistantGoal;
+  /** With read: the provider it runs on, when it has its own. */
+  provider?: string;
+  /** With delete: it is gone for good. */
+  deleted?: true;
   /** The assistant was made, but not everything asked for with it. */
   problem?: string;
   conversationId?: string;
 }
+/**
+ * What the page asks before the person pauses, resumes or deletes an assistant from its menu,
+ * and before archiving it; nothing for an edit, which is its own form.
+ */
+export function assistantChangeText(
+  type: CustomAgentRequest["type"],
+  name: string,
+  busy: boolean,
+):
+  | {
+      presentation:
+        | "archive-assistant"
+        | "pause-assistant"
+        | "resume-assistant"
+        | "delete-assistant";
+      detail: string;
+    }
+  | undefined {
+  const working = (what: string) =>
+    busy ? ` It is working now: ${what} stops its current turn first.` : "";
+  switch (type) {
+    case "archive":
+      return {
+        presentation: "archive-assistant",
+        detail:
+          "Stop this assistant and its workers and hide it from navigation? History and files will be preserved.",
+      };
+    case "pause":
+      return {
+        presentation: "pause-assistant",
+        detail: `Pause ${name}? It takes no messages and its schedules do not run until you resume it.${working("pausing")}`,
+      };
+    case "resume":
+      return {
+        presentation: "resume-assistant",
+        detail: `Resume ${name}? It takes messages again and its schedules run again.`,
+      };
+    case "delete":
+      return {
+        presentation: "delete-assistant",
+        detail: `Delete ${name} for good? Its chat history and schedules are lost.${working("deleting")}`,
+      };
+    default:
+      return undefined;
+  }
+}
+
 export const parseCustomAgentRequest = (value: unknown): CustomAgentRequest =>
   parseValue(requestSchema, value);

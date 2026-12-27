@@ -2,6 +2,7 @@ import { join } from "node:path";
 import {
   type AgentHandle,
   type AssistantGoal,
+  assistantChangeText,
   type CustomAgent,
   type CustomAgentRequest,
   type CustomAgentResponse,
@@ -15,6 +16,12 @@ import {
 import type { SessionResourceFactory } from "../core/index.js";
 import { code60Paths, diagnosticMessage } from "../platform/index.js";
 import { AssistantCampaign, type AssistantCampaignPorts } from "./assistant-campaign.js";
+import {
+  type AssistantCaller,
+  AssistantChanges,
+  type CallerDefaults,
+  callerKey,
+} from "./assistant-changes.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
 import type { ScheduleHub } from "./conversation-schedules.js";
 import { CustomAgentStore } from "./custom-agent-store.js";
@@ -31,7 +38,7 @@ import {
   type RelayMailbox,
   RelayService,
 } from "./relay-service.js";
-import { savedConversationId } from "./relay-store.js";
+import { savedConversationId, savedProvider, saveProvider } from "./relay-store.js";
 import type { WorkerMailHooks, WorkerMessages } from "./worker-messages.js";
 
 type Args = ConstructorParameters<typeof RelayService>;
@@ -49,6 +56,15 @@ export interface AgentMailHooks {
   worker?: WorkerMailHooks;
   /** The lasting mailbox Relay and the assistants post their automatic mail to. */
   mailbox?: RelayMailbox;
+}
+
+const ASSISTANT_PAUSED = "The assistant is paused";
+
+/** An interval as `scheduleWhenText` words it, such as "every 2 hours", in minutes. */
+export function intervalMinutes(when: string): number | undefined {
+  const match = /^every (\d+) (minute|hour|day)s?$/.exec(when);
+  if (!match) return undefined;
+  return Number(match[1]) * { minute: 1, hour: 60, day: 1_440 }[match[2] as "minute"];
 }
 
 /** Routes by captured owner, never by the UI's selection. Only snapshot() is presentation. */
@@ -71,6 +87,38 @@ export class ApplicationAgents {
   /** The conversation ids of campaign assistants that are not open, for their agent time. */
   private readonly saved = new Map<string, string>();
   private closing = false;
+  /** The assistant tools' cards, which wait for the person's Confirm. */
+  readonly changes = new AssistantChanges({
+    root: async () => {
+      await this.load();
+      if (!this.store) throw new Error("Custom assistants are unavailable");
+      return this.store.root;
+    },
+    summaries: () => this.summaries(),
+    get: async (id) => {
+      await this.load();
+      if (!this.store) throw new Error("Custom assistants are unavailable");
+      return this.store.get(id);
+    },
+    busy: (id) => this.busy(id),
+    providerOf: (id) => this.providerOf(id),
+    ownProvider: async (id) => {
+      await this.load();
+      return this.store ? savedProvider(join(this.store.root, id)) : undefined;
+    },
+    primaryProvider: () => this.provider,
+    providers: () => Object.keys(this.config?.agents ?? {}),
+    checkIn: (id) => this.checkIn(id),
+    campaigns: () => {
+      try {
+        return (this.campaigns?.campaigns().active() ?? []).map(({ id, title }) => ({ id, title }));
+      } catch {
+        return [];
+      }
+    },
+    apply: (request) => this.applyConfirmed(request),
+    changed: () => this.notify(),
+  });
   private providerTransition = false;
   private pendingSends = 0;
   private epoch = 0;
@@ -122,6 +170,30 @@ export class ApplicationAgents {
     );
     this.selected = this.relay;
     this.wireMail(this.relay, "relay");
+    this.relay.attachAssistantTools(this.assistantTools({ kind: "relay" }));
+  }
+
+  /** The assistant tools as one conversation calls them, with its cards and their answers. */
+  private assistantTools(caller: AssistantCaller) {
+    const key = callerKey(caller);
+    return {
+      call: (name: string, args: unknown, defaults: CallerDefaults) =>
+        name === "code60_list_assistants"
+          ? this.changes.list(caller, args)
+          : this.changes.change(caller, args, defaults),
+      cards: () => this.changes.cards(key),
+      answer: (cardId: string, confirmed: boolean) => this.changes.answer(key, cardId, confirmed),
+    };
+  }
+
+  /** A campaign Work Owner's call of an assistant tool; its campaign comes from its session. */
+  workOwnerAssistantTool(
+    campaignId: string,
+    name: string,
+    args: unknown,
+    defaults: CallerDefaults,
+  ) {
+    return this.assistantTools({ kind: "work-owner", campaignId }).call(name, args, defaults);
   }
 
   /** The schedules of every conversation, so the mailbox can withdraw a paused one's run. */
@@ -250,6 +322,13 @@ export class ApplicationAgents {
     if (this.incidents) runtime.attachIncidents(this.incidents);
     if (this.providerOrder) runtime.attachProviderOrder(this.providerOrder);
     if (this.projectTools) runtime.attachProjectTools(this.projectTools);
+    runtime.attachAssistantTools(
+      this.assistantTools({
+        kind: "assistant",
+        id: definition.id,
+        campaignId: definition.campaign,
+      }),
+    );
     this.wireMail(runtime, `assistant:${definition.id}`);
     return runtime;
   }
@@ -304,6 +383,8 @@ export class ApplicationAgents {
         : this.relay;
     const id = address.startsWith("assistant:") ? address.slice("assistant:".length) : "";
     if (!id) return "gone";
+    if (this.summaries().find((agent) => agent.id === id)?.paused)
+      return { unreachable: ASSISTANT_PAUSED };
     const open = this.agents.get(id);
     if (open)
       return this.suspended.has(open) ? { unreachable: "The assistant is being changed" } : open;
@@ -312,6 +393,7 @@ export class ApplicationAgents {
       const agent = await this.store?.get(id);
       if (agent?.archived !== false) return "gone";
       if (!this.usable(agent)) return { unreachable: "Its campaign is archived or not available" };
+      if (agent.paused) return { unreachable: ASSISTANT_PAUSED };
     } catch {
       return this.store ? "gone" : { unreachable: "Custom Assistants could not be read" };
     }
@@ -339,7 +421,8 @@ export class ApplicationAgents {
       const store = this.store;
       if (this.closing || !store || this.agents.has(id)) return;
       const definition = await store.get(id);
-      if (!this.usable(definition) || this.agents.has(id)) return;
+      // A paused one runs no schedules and takes no messages until the person resumes it.
+      if (!this.usable(definition) || definition.paused || this.agents.has(id)) return;
       const runtime = this.assistantRuntime(definition, store.root);
       this.agents.set(id, runtime);
       await runtime.sync(this.provider, this.config);
@@ -382,6 +465,11 @@ export class ApplicationAgents {
           }
         this.store = store;
         this.error = undefined;
+        // Cards that waited across a restart are shown again; a damaged file shows none.
+        void this.changes.load().then(
+          () => this.notify(),
+          () => undefined,
+        );
       })
       .catch((error) => {
         this.opening = undefined;
@@ -406,7 +494,17 @@ export class ApplicationAgents {
   remove(id: string, campaign?: { id: string; archived(): boolean }): Promise<string[]> {
     if (this.providerTransition)
       return Promise.reject(new Error("Wait for the provider change to finish"));
-    const result = this.tail.then(async () => {
+    const result = this.tail.then(() => this.removeNow(id, campaign));
+    this.tail = result.catch(() => {});
+    return result;
+  }
+
+  /** `remove`'s work, in its turn; `true` is the person deleting this one itself. */
+  private async removeNow(
+    id: string,
+    campaign: { id: string; archived(): boolean } | true | undefined,
+  ): Promise<string[]> {
+    {
       await this.load();
       const store = this.store;
       if (this.closing || !store) throw new Error("Custom assistants are unavailable");
@@ -417,6 +515,7 @@ export class ApplicationAgents {
       const deletable = () => {
         const entry = store.list().find((agent) => agent.id === id);
         if (!entry) throw new Error("Custom assistant is unavailable");
+        if (campaign === true) return;
         // A campaign's delete takes its assistants with it, archived or not.
         if (campaign && !campaign.archived())
           throw new Error("Its campaign was restored, so this assistant stays.");
@@ -457,13 +556,19 @@ export class ApplicationAgents {
           `${reason.replace(/\.?$/, ".")} Already ended for this assistant: ${ended.join(" and ")}.`,
         );
       }
-      const notRemoved = await store.remove(id, campaign?.id);
+      const notRemoved = await store.remove(id, campaign === true ? true : campaign?.id);
       this.saved.delete(id);
       this.notify();
+      if (campaign === true && this.removeWorkers)
+        notRemoved.push(...(await this.removeWorkers(id)));
       return notRemoved;
-    });
-    this.tail = result.catch(() => {});
-    return result;
+    }
+  }
+
+  /** Removes the worktrees of the workers an assistant dispatched, when the person deletes it. */
+  private removeWorkers: ((id: string) => Promise<string[]>) | undefined;
+  attachWorkerCleanup(cleanup: (id: string) => Promise<string[]>): void {
+    this.removeWorkers = cleanup;
   }
   snapshots(summary = false) {
     return this.all().map((agent) => agent.snapshot(summary));
@@ -564,17 +669,63 @@ export class ApplicationAgents {
       );
   }
   manage(value: unknown): Promise<CustomAgentResponse> {
+    return this.manageParsed(parseCustomAgentRequest(value), false);
+  }
+
+  /**
+   * A change the person already confirmed on an agent's card: no dialog is asked again, and a
+   * busy assistant is stopped first where the card said so.
+   */
+  applyConfirmed(request: CustomAgentRequest): Promise<CustomAgentResponse> {
+    return this.manageParsed(request, true);
+  }
+
+  private manageParsed(request: CustomAgentRequest, confirmed: boolean) {
     if (this.providerTransition)
       return Promise.reject(new Error("Wait for the provider change to finish"));
-    const request = parseCustomAgentRequest(value);
     const epoch = this.epoch;
-    const result = this.tail.then(() => this.manageOne(request, epoch));
+    const result = this.tail.then(() => this.manageOne(request, epoch, confirmed));
     this.tail = result.catch(() => {});
     return result;
   }
+
+  /** Whether an assistant is working now: its chat or one of its workers is in a turn. */
+  busy(id: string): boolean {
+    return this.agents.get(id)?.active === true;
+  }
+
+  /** The provider an assistant runs on: its open chat's, else the one it opens on. */
+  async providerOf(id: string): Promise<string | undefined> {
+    const open = this.agents.get(id);
+    if (open) return open.currentProvider;
+    await this.load();
+    return this.store ? savedProvider(join(this.store.root, id)) : undefined;
+  }
+
+  /** The check-ins the person gave an assistant, when it has them. */
+  async checkIn(id: string): Promise<AssistantGoal | undefined> {
+    const found = (await this.ownSchedules(id)).find(
+      (schedule) => schedule.setBy === "person" && schedule.goal && schedule.name === "Check-in",
+    );
+    const every = found && intervalMinutes(found.when);
+    if (!found?.goal || every === undefined) return undefined;
+    return {
+      statement: found.goal.statement,
+      everyMinutes: every,
+      onlyIfChanged: found.onlyIfChanged,
+    };
+  }
+
+  private async ownSchedules(id: string): Promise<ScheduleSummary[]> {
+    if (!this.scheduleHub) return [];
+    const all = await this.scheduleHub.list().catch(() => []);
+    return all.filter(({ owner }) => owner.kind === "assistant" && owner.id === id);
+  }
+
   private async manageOne(
     request: CustomAgentRequest,
     epoch: number,
+    confirmed = false,
   ): Promise<CustomAgentResponse> {
     if (this.closing) throw new Error("Custom assistants are unavailable");
     await this.load();
@@ -583,9 +734,15 @@ export class ApplicationAgents {
     let agent: CustomAgent | undefined;
     let conversationId: string | undefined;
     let problem: string | undefined;
+    let schedule: AssistantGoal | undefined;
+    let provider: string | undefined;
+    let deleted = false;
     switch (request.type) {
       case "read":
         agent = await store.get(request.id);
+        schedule = await this.checkIn(request.id);
+        // Its own saved provider, so the editor keeps a pin to the provider that is primary now.
+        provider = await savedProvider(join(store.root, request.id));
         break;
       case "create":
         if (request.campaign && !this.campaignOpen(request.campaign))
@@ -593,32 +750,49 @@ export class ApplicationAgents {
         // Asked first, so that no assistant is left without the goal it was made for.
         if (request.goal) await this.scheduleHub?.list();
         agent = await store.save(request);
-        problem = request.goal && (await this.setGoal(agent, request.goal));
+        problem = await this.runsOn(agent, request.provider);
+        problem ??= request.goal && (await this.setGoal(agent, request.goal));
         break;
       case "edit":
       case "archive":
-      case "restore": {
-        await store.get(request.id, request.revision);
+      case "restore":
+      case "pause":
+      case "resume":
+      case "delete": {
+        const before = await store.get(request.id, request.revision);
         const runtime = this.agents.get(request.id);
         if (runtime) this.suspended.add(runtime);
         try {
-          if (request.type === "archive") {
-            if (
-              !(await this.dialogs.confirm(
-                "archive-assistant",
-                "Stop this assistant and its workers and hide it from navigation? History and files will be preserved.",
-              ))
-            )
-              break;
-          } else if (runtime?.active)
+          if (!confirmed && !(await this.confirmChange(request.type, before, !!runtime?.active)))
+            break;
+          if (request.type === "edit" && runtime?.active)
             throw new Error("Stop this assistant and its workers before editing.");
+          if (request.type === "resume" && !before.paused) throw new Error("It is not paused.");
+          if (request.type === "pause" && before.paused) throw new Error("It is already paused.");
+          // Pausing or deleting a busy one stops its current turn first, as its card said.
           if (runtime) await runtime.shutdown();
           if (this.closing) throw new Error("Application is stopping");
           if (runtime === this.selected) this.selected = this.relay;
           this.agents.delete(request.id);
-          if (request.type === "edit")
+          if (request.type === "edit") {
+            const previous = await this.providerOf(request.id);
             agent = await store.save(request, request.id, request.revision);
-          else await store.archive(request.id, request.revision, request.type === "archive");
+            if (request.provider !== previous)
+              problem = await this.runsOn(agent, request.provider ?? null);
+            if (request.schedule !== undefined)
+              problem ??= await this.replaceCheckIn(agent, request.schedule);
+          } else if (request.type === "pause") {
+            const schedules = await this.pauseSchedules(request.id);
+            agent = await store.setPaused(request.id, request.revision, { schedules });
+          } else if (request.type === "resume") {
+            agent = await store.setPaused(request.id, request.revision, undefined);
+            await this.resumeSchedules(request.id, before.paused?.schedules ?? []);
+          } else if (request.type === "delete") {
+            await this.campaignOf(request.id)?.ended("the assistant was deleted");
+            const notRemoved = await this.removeNow(request.id, true);
+            deleted = true;
+            if (notRemoved.length) problem = notRemoved.join(" ");
+          } else await store.archive(request.id, request.revision, request.type === "archive");
           // An archived assistant runs no schedules; restoring it does not bring them back.
           if (request.type === "archive") {
             await this.scheduleHub?.endAll({ kind: "assistant", id: request.id });
@@ -663,10 +837,65 @@ export class ApplicationAgents {
     }
     this.notify();
     return {
-      ...(agent ? { agent } : {}),
+      ...(agent && !deleted ? { agent } : {}),
+      ...(deleted ? { deleted: true as const } : {}),
       ...(conversationId ? { conversationId } : {}),
       ...(problem ? { problem } : {}),
+      ...(schedule ? { schedule } : {}),
+      ...(provider ? { provider } : {}),
     };
+  }
+
+  /** Asks the person in the page before a change from the assistant's own menu. */
+  private confirmChange(
+    type: "edit" | "archive" | "restore" | "pause" | "resume" | "delete",
+    agent: CustomAgent,
+    busy: boolean,
+  ): Promise<boolean> {
+    const text = assistantChangeText(type, agent.name, busy);
+    if (!text) return Promise.resolve(true);
+    return this.dialogs.confirm(text.presentation, text.detail);
+  }
+
+  /** Sets the provider a closed assistant opens on; null is back to the primary one. */
+  private async runsOn(agent: CustomAgent, provider: string | null | undefined) {
+    if (provider === undefined || !this.store) return undefined;
+    try {
+      await saveProvider(join(this.store.root, agent.id), provider ?? undefined);
+      return undefined;
+    } catch (cause) {
+      return `The assistant was saved, but its provider could not be set: ${diagnosticMessage(cause)}`;
+    }
+  }
+
+  /** Ends the person's check-ins and sets the new ones, or none. */
+  private async replaceCheckIn(agent: CustomAgent, goal: AssistantGoal | null) {
+    try {
+      for (const found of await this.ownSchedules(agent.id))
+        if (found.setBy === "person" && found.name === "Check-in")
+          await this.scheduleHub?.end(found.scheduleId);
+    } catch (cause) {
+      return `The assistant was saved, but its check-ins could not be changed: ${diagnosticMessage(cause)}`;
+    }
+    return goal ? this.setGoal(agent, { ...goal, runNow: false }) : undefined;
+  }
+
+  /** Turns off the schedules that run now, and gives back which, for resuming. */
+  private async pauseSchedules(id: string): Promise<string[]> {
+    const turnedOff: string[] = [];
+    for (const schedule of await this.ownSchedules(id))
+      if (!schedule.paused) {
+        await this.scheduleHub?.setEnabled(schedule.scheduleId, false);
+        turnedOff.push(schedule.scheduleId);
+      }
+    return turnedOff;
+  }
+
+  /** Turns on again the schedules a pause turned off that are still there and still off. */
+  private async resumeSchedules(id: string, turnedOff: readonly string[]): Promise<void> {
+    for (const schedule of await this.ownSchedules(id))
+      if (schedule.paused && turnedOff.includes(schedule.scheduleId))
+        await this.scheduleHub?.setEnabled(schedule.scheduleId, true).catch(() => undefined);
   }
 
   private campaignOpen(id: string): boolean {
@@ -719,6 +948,10 @@ export class ApplicationAgents {
           : this.require(request.id);
     if (this.suspended.has(owner) || this.closing) throw new Error("Agent is unavailable");
     if (request.type !== "send") return owner.action(request);
+    const id =
+      owner === this.relay ? undefined : [...this.agents].find(([, a]) => a === owner)?.[0];
+    if (id && this.summaries().find((agent) => agent.id === id)?.paused)
+      throw new Error("This assistant is paused. Resume it to send it a message.");
     this.pendingSends++;
     this.notify();
     return owner.action(request).finally(() => {

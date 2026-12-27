@@ -83,7 +83,7 @@ import { desktopPath } from "./environment.js";
 import type { GitSetup } from "./git-setup.js";
 import { GithubService } from "./github.js";
 import { HelperDirectory } from "./helper-directory.js";
-import { archiveSources, HostArchive } from "./host-archive.js";
+import { archiveSources, assistantWorkerCleanup, HostArchive } from "./host-archive.js";
 import { HostChatChanges } from "./host-chat-changes.js";
 import { HostChatTools } from "./host-chat-tools.js";
 import { HostChats } from "./host-chats.js";
@@ -967,6 +967,7 @@ export class ApplicationHost {
     });
     this.chatTools = new HostChatTools({
       deps: this.deps,
+      assistants: () => this.relay,
       env: this.env,
       projects: this.projectHost,
       git: this.git,
@@ -1150,6 +1151,9 @@ export class ApplicationHost {
       },
       changed: () => this.changed(),
     });
+    this.relay.attachWorkerCleanup(
+      assistantWorkerCleanup({ knownProjects: known, folderExists, workers }),
+    );
     const assertDatabase = (epoch: number | undefined) => void this.assertDatabaseRequest(epoch);
     this.archive = new HostArchive(
       {

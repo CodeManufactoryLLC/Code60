@@ -5,10 +5,11 @@ domain: subsystems
 kind: subsystem
 status: active
 summary: The Orchestrator a new campaign starts with, what an assistant in a campaign may do, when a check-in is skipped, how it reports to the Work Owner, how the limits cover it, and what archiving does.
-updated: 2026-12-25
+updated: 2026-12-26
 code_refs:
   - src/application/assistant-campaign.ts
   - src/application/application-agents.ts
+  - src/application/assistant-changes.ts
   - src/application/custom-agent-store.ts
   - src/application/plugins/campaigns/watch.ts
   - src/contracts/campaign-prompts.ts
@@ -35,10 +36,13 @@ An assistant looks after one thing in a campaign, such as running its work or wa
 - A project can choose other assistants in `Campaigns/<project>/templates/assistants/`: one Markdown file for each, with the name as the file name and the special instructions as its text. An empty folder means none. A project without that folder, but with its own `templates/prompts/WORK-OWNER-RULES.md`, also starts with none, because those rules may know no Orchestrator.
 - A campaign made before this keeps its rules and assistants. When the assistants cannot be added, the campaign is still made.
 
-## 2. Add, edit and archive
+## 2. Add, change and remove
 
-- After that only a person adds, changes, archives or restores one. No agent has a tool for it.
-- A new one needs a name, special instructions and a goal, and how often it checks: from every 15 minutes to once a day.
+- The person adds one, and edits, pauses, resumes, archives or deletes it from its chat's **Actions** menu; Code60 asks in the page before a pause, resume, archive or delete. Only Settings, Archive restores one.
+- The Work Owner and Relay can do the same with `code60_change_assistant`, and only when the person asks. Each change waits as a card in the asking chat until the person presses its button; Cancel changes nothing, and a delete is a danger card. The Work Owner reaches only its own campaign's assistants. An assistant has no such tool, so it can never change its own chat.
+- Code60 refuses a name another assistant in the campaign has, and an edit of one that is working. The card warns, without refusing, of check-ins under every 30 minutes and of a campaign that would have 6 or more assistants.
+- Paused, it takes no messages and its schedules stop until it is resumed. Deleting stops its turn first, then removes its history, schedules and its subagents' worktrees.
+- A new one needs a name, special instructions and a goal, and how often it checks: from every 15 minutes to once a day. It runs on the primary provider and that provider's default model unless the person picks others. One an agent makes takes that agent's provider and model, and no schedule unless asked.
 - **Check in as soon as the assistant is added** is on by default: the first check-in then starts at once, and the others follow at their interval. When it cannot start, the assistant is still added and the page says so.
 - It keeps one lasting chat. It stays in the campaign it was made in, and shows only there.
 - When the check-ins cannot be set, the assistant is still added and the page says so.
