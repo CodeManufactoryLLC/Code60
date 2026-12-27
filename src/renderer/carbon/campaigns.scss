@@ -325,8 +325,15 @@ $pulse: 1.6s;
   }
 
   // Too narrow for the words, the marker becomes a small yellow square so the name keeps its
-  // room. (The round dot after a row's name is the unread mark, a different thing.)
+  // room. (The round dot after a row's name is the unread mark, a different thing.) An agent row's
+  // state word (Needs you, Working) is not drawn either, so the name, an indented subagent's most
+  // of all, keeps room for more than a few letters; the row's accessible name and tooltip still
+  // say it, and its loader still spins while it works.
   @container campaign (max-width: 15rem) {
+    .campaign-agent .campaign-row-detail {
+      display: none;
+    }
+
     .campaign-attention {
       inline-size: 0.5rem;
       block-size: 0.5rem;

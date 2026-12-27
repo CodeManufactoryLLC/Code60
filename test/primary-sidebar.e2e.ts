@@ -1062,6 +1062,20 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(tracking.getByRole("button", { name: /^Bug Tracker/ })).toBeVisible();
     await expect(tracking.getByRole("button", { name: /^Orchestrator/ })).toHaveCount(0);
     await expect(tracking.getByRole("button", { name: /^Bug checker/ })).toHaveCount(0);
+    // At the narrowest width the indented row's name wins over its state word: the word is not
+    // drawn, the name keeps room for more than a few letters, and the row's accessible name and
+    // tooltip still say Needs you.
+    await expect(asking.locator(".campaign-row-detail")).toBeHidden();
+    const room = await asking.evaluate((node) => {
+      const name = node.querySelector(".campaign-row-name") as HTMLElement;
+      return {
+        width: name.getBoundingClientRect().width,
+        em: Number.parseFloat(getComputedStyle(name).fontSize),
+      };
+    });
+    expect(room.width).toBeGreaterThanOrEqual(5 * room.em);
+    await expect(asking).toHaveAccessibleName(/^Asking checker, Needs you/);
+    await expect(asking).toHaveAttribute("data-tooltip", /^Needs you/);
     await page.mouse.move(0, 0);
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });

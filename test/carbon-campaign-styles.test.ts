@@ -240,13 +240,16 @@ it("stills pulsing bars for reduced motion and in high contrast", () => {
   }
 });
 
-it("marks a campaign that waits on the person with a yellow pill that becomes a dot when narrow", () => {
+it("marks a campaign that waits on the person with a yellow pill that becomes a square when narrow", () => {
   const pill = rule(".campaign-attention", forced.rest);
   expect(pill).toContain("background: #f1c21b");
   expect(pill).toContain("margin-inline-start: auto");
   expect(rule(".campaign-card", forced.rest)).toContain("container: campaign/inline-size");
-  expect(css).toMatch(
-    /@container campaign \(max-width: 15rem\)\s*\{\s*\.campaign-attention\s*\{[^}]*inline-size: 0\.5rem/,
-  );
+  const narrow = /@container campaign \(max-width: 15rem\)\s*\{((?:[^{}]*\{[^}]*\})*)\s*\}/.exec(
+    css,
+  )?.[1];
+  expect(narrow).toMatch(/\.campaign-attention\s*\{[^}]*inline-size: 0\.5rem/);
+  // There an agent row's state word gives way, so its name keeps its room.
+  expect(narrow).toMatch(/\.campaign-agent \.campaign-row-detail\s*\{\s*display: none/);
   expect(forced.blocks).toMatch(/\.campaign-attention\s*\{\s*border: 1px solid CanvasText/);
 });

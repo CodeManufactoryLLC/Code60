@@ -145,7 +145,11 @@ function AgentLine({
         <button
           type="button"
           className="campaign-row"
-          data-tooltip={activityTooltip(unsaid, row.handle?.name)}
+          // The state word leads the tooltip, since a narrow sidebar hides it on the row.
+          data-tooltip={
+            [detail, activityTooltip(unsaid, row.handle?.name)].filter(Boolean).join(" · ") ||
+            undefined
+          }
           aria-label={named(row.label, detail, activityLabel(unsaid), row.unread && "Unread")}
           aria-current={chosen || undefined}
           disabled={disabled && row.kind !== "subagent"}

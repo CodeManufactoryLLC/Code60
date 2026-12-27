@@ -182,7 +182,7 @@ describe("the campaign list", () => {
 
     // The shown one, whose work is over, and the one at work both carry their origami icon and
     // hover tooltip.
-    expect(row("Test runner")).toContain('data-tooltip="humble-dragonfly"');
+    expect(row("Test runner")).toContain('data-tooltip="Working · humble-dragonfly"');
     expect(row("Test runner")).toMatch(/class="campaign-row-icon" aria-hidden="true"><img/);
     expect(row("Docs writer")).toContain('data-tooltip="calm-fox"');
     expect(row("Docs writer")).toMatch(/class="campaign-row-icon" aria-hidden="true"><img/);
@@ -654,6 +654,15 @@ describe("a campaign's card", () => {
         sectionOpen: (section) => !(folded && section === "assistants"),
       });
     expect(names(draw(false, false))).toEqual(["Bug Tracker", "Asker", "Asking", "Calm"]);
+    // The state word, which a narrow sidebar hides, is in each row's name and tooltip too.
+    for (const label of ["Asker", "Asking"]) {
+      const button =
+        draw(false, false)
+          .split("<button")
+          .find((each) => each.includes(`>${label}<`)) ?? "";
+      expect(button).toContain(`aria-label="${label}, Needs you"`);
+      expect(button).toMatch(/data-tooltip="Needs you( · [^"]+)?"/);
+    }
     // Folded, it lists only what waits on the person: an assistant that does, and a subagent
     // that does under the assistant that started it, whether that row is open or closed.
     for (const rowsOpen of [false, true])
@@ -1145,11 +1154,12 @@ describe("the Work Owner's activity diamond", () => {
     expect(row).toContain('aria-label="Campaign Manager"');
   });
 
-  it("says Working in its detail while its own turn runs, so the tooltip does not repeat it", () => {
+  it("says Working in its detail while its own turn runs, and in its tooltip once", () => {
     const row = ownerRow(view("running", "running", "finished"));
     expect(row).toContain('data-activity="working"');
     expect(row).toContain(">Working<");
-    expect(row).not.toContain("data-tooltip");
+    // A narrow sidebar hides the word, so hover still says it, without saying it twice.
+    expect(row).toContain('data-tooltip="Working"');
   });
 
   it("on Home, is a focusable icon whose tooltip names the activity", () => {
