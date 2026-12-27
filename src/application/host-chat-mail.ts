@@ -69,24 +69,27 @@ function mailTurn(
  * transcript shows, the batch alone is what the agent is sent. A saved chat with no live session
  * is taken up again for it, as a person's message would. False when the chat did not take it.
  */
-export function sendChatMail(
+export async function sendChatMail(
   chats: ChatMailHost,
   ports: Ports,
   session: ChatSession,
   label: string,
   batch: string,
 ): Promise<boolean> {
-  return ports.exclusive(async () => {
+  // The turn is started under the controller lock, but the lock is never held until the agent has
+  // it: a long chat first waits for a context handoff, which a model takes minutes to write, and
+  // every other chat must open meanwhile. `mailDelivering` keeps this chat's own mail in order.
+  const { dispatched } = await ports.exclusive(async () => {
     const run = session.run;
     if (!run) throw new Error("This chat has no session to take up.");
     const { text, delivered, sender } = mailTurn(ports, session, `${label}\n\n${batch}`, batch);
     if (session.chat && !session.restored) {
       // Worker results in the batch keep their originating task (`ChatSession.mailTask`).
       const taskId = session.mailTask ?? null;
-      const taken = await (await chats.sendTask(session, text, sender, taskId, delivered))
-        .dispatched;
-      if (taken) ports.changed();
-      return taken;
+      const receipt = await chats.sendTask(session, text, sender, taskId, delivered);
+      // Attach a handler before releasing the controller queue.
+      void receipt.dispatched.catch(() => {});
+      return receipt;
     }
     await chats.ensureChatHistory(session);
     const task = captureTask(
@@ -104,7 +107,9 @@ export function sendChatMail(
       throw cause;
     }
     session.updatesPaused = false;
-    ports.changed();
-    return true;
+    return { dispatched: Promise.resolve(true) };
   });
+  const taken = await dispatched;
+  if (taken) ports.changed();
+  return taken;
 }

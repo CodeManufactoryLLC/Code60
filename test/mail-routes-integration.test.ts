@@ -125,6 +125,8 @@ describe("project chats and Work Owners through the mailbox (application host, f
   let agents: FakeAgents;
   /** Turns whose prompt contains this text hang until the test ends them. */
   let hangOn: string | undefined;
+  /** What a turn waits for before its agent gets it, given the signal that cancels the wait. */
+  let prepare: (signal: AbortSignal) => Promise<void>;
   /** Every turn a chat's mail was sent as: its text and `PromptSender`. */
   let sends: MockInstance<HostChats["sendTask"]>;
 
@@ -133,13 +135,28 @@ describe("project chats and Work Owners through the mailbox (application host, f
     project = join(directory, "project");
     await fs.mkdir(project);
     hangOn = undefined;
+    prepare = async () => {};
     agents = new FakeAgents((text) => (hangOn && text.includes(hangOn) ? "hang" : "end_turn"));
     const git = new FakeGit();
     git.repoInfo = async () => ({ topLevel: project, commonDir: join(project, ".git") });
     const processes = new FakeProcesses();
     processes.alive.add(process.pid);
     controller = new ApplicationHost(
-      { ...defaultDeps(), agents, git, ownerPid: process.pid, processes },
+      {
+        ...defaultDeps(),
+        agents,
+        git,
+        ownerPid: process.pid,
+        processes,
+        memory: () => ({
+          event: () => {},
+          dispose: () => {},
+          prepare: async (_turn, signal) => {
+            await prepare(signal);
+            return { context: "", rollover: false, used: [] };
+          },
+        }),
+      },
       {
         HOME: join(directory, "home"),
         PATH: join(directory, "bin"),
@@ -326,6 +343,80 @@ describe("project chats and Work Owners through the mailbox (application host, f
     expect(at).toEqual([...at].sort((a, b) => a - b));
     expect(turns[2]).toEqual({ text: message.text, sender: message.sender });
     expect(turns[2]?.sender.from).toEqual({ kind: "agent", role: "relay" });
+  });
+
+  /**
+   * Posts a worker result to a chat whose turns wait for their context handoff, which a model takes
+   * minutes to write for a long chat, until the returned `finish`. Resolves once the mail waits.
+   */
+  async function mailDuringHandoff(to: `chat:${string}`) {
+    let finish = () => {};
+    const handoff = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const waiting = vi.fn(
+      (signal: AbortSignal) =>
+        new Promise<void>((resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          void handoff.then(resolve);
+        }),
+    );
+    prepare = waiting;
+    postAutomatic(
+      "worker.updates",
+      to,
+      { text: formatWorkerUpdate(update), key: "worker:worker-1:2:idle" },
+      controller.mailbox,
+    );
+    await vi.waitFor(() => expect(waiting).toHaveBeenCalledTimes(1), settled);
+    return { finish };
+  }
+
+  it("opens other chats while one chat's mail waits for its context handoff", async () => {
+    const { session, provider } = await start();
+    const { session: other } = await start();
+    const to = `chat:${session.run?.id}` as const;
+    const { finish } = await mailDuringHandoff(to);
+
+    const opened = vi.fn();
+    const opening = controller.chats
+      .orchestrationChatAction({ type: "open", projectId, id: other.run?.id as string })
+      .then(opened);
+    try {
+      await vi.waitFor(() => expect(opened).toHaveBeenCalled(), settled);
+      // The mail still holds its own chat until its turn starts.
+      expect(provider.prompts).toEqual([]);
+      expect(session.mailDelivering).toBe(true);
+      expect(mail(to).map((row) => row.state)).toEqual(["in_turn"]);
+    } finally {
+      finish();
+      await opening;
+    }
+    await vi.waitFor(
+      () => expect(mail(to).map((row) => row.state)).toEqual(["delivered"]),
+      settled,
+    );
+    expect(turnsOf(session)).toHaveLength(1);
+  });
+
+  it("stops a chat during its context handoff and keeps the mail for later", async () => {
+    const { session, provider } = await start();
+    const to = `chat:${session.run?.id}` as const;
+    const { finish } = await mailDuringHandoff(to);
+    try {
+      await controller.chats.orchestrationChatAction({
+        type: "cancel",
+        id: session.run?.id as string,
+      });
+      await vi.waitFor(() => {
+        expect(session.mailDelivering).toBe(false);
+        expect(session.run?.status).toBe("idle");
+        expect(mail(to).map((row) => row.state)).toEqual(["waiting"]);
+      }, settled);
+      expect(provider.prompts).toEqual([]);
+    } finally {
+      finish();
+    }
   });
 
   it("lets a Work Owner start a worker in a turn Code60 began, under its latest task", async () => {
