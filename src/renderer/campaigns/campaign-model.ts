@@ -354,6 +354,26 @@ export function workspaceCampaign(
   return id ? views.find(({ summary }) => summary.id === id)?.summary : undefined;
 }
 
+/**
+ * The campaign of a subagent that a campaign chat keeps only as retired: its Work Owner's or
+ * assistant's chat was restarted or rewound, so the chat no longer lists it as a worker. Code60's
+ * host still counts it as the campaign's (`workerCampaign`), so the page does too.
+ */
+export function retiredWorkerCampaign<View extends Pick<CampaignView, "summary" | "assistants">>(
+  views: readonly View[],
+  chats: readonly Pick<OrchestrationChat, "campaign" | "customAgentId" | "retiredWorkers">[],
+  workerId: string | undefined,
+): View | undefined {
+  if (!workerId) return undefined;
+  const chat = chats.find(({ retiredWorkers }) => retiredWorkers?.includes(workerId));
+  if (!chat) return undefined;
+  return views.find(
+    ({ summary, assistants }) =>
+      chat.campaign?.id === summary.id ||
+      assistants.some(({ agent }) => agent.id === chat.customAgentId),
+  );
+}
+
 export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 /** Tasks have their own tab, so their files are not listed twice. */
 export const workspaceEntries = (path: string, entries: readonly CampaignFileEntry[]) =>

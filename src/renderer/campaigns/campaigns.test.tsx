@@ -23,6 +23,7 @@ import {
   matchingViews,
   provisionalTitle,
   pullStats,
+  retiredWorkerCampaign,
   splitPulls,
   statText,
   stepMarks,
@@ -1214,5 +1215,29 @@ describe("the Work Owner's activity spinner", () => {
         .find((each) => each.includes(">Reviewer<")) ?? "";
     expect(row).toContain('data-activity="monitoring"');
     expect(row).toContain('data-tooltip="Monitoring 1 agent"');
+  });
+});
+
+describe("a subagent a restarted or rewound chat keeps as retired", () => {
+  const view = (id: string, assistants: string[] = []) => ({
+    summary: { id } as CampaignSummary,
+    assistants: assistants.map((assistant) => ({ agent: { id: assistant } })) as never,
+  });
+  const views = [view("w"), view("x", ["bugs"])];
+
+  it("belongs to the campaign of the Work Owner's or assistant's chat that retired it", () => {
+    const chats = [
+      { campaign: { id: "w" }, retiredWorkers: ["a"] },
+      { customAgentId: "bugs", retiredWorkers: ["b"] },
+      { retiredWorkers: ["c"] },
+      { customAgentId: "outside", retiredWorkers: ["d"] },
+    ] as never;
+    expect(retiredWorkerCampaign(views, chats, "a")?.summary.id).toBe("w");
+    expect(retiredWorkerCampaign(views, chats, "b")?.summary.id).toBe("x");
+    // Retired by a chat of no campaign, by an assistant outside every campaign, or by no chat.
+    expect(retiredWorkerCampaign(views, chats, "c")).toBeUndefined();
+    expect(retiredWorkerCampaign(views, chats, "d")).toBeUndefined();
+    expect(retiredWorkerCampaign(views, chats, "e")).toBeUndefined();
+    expect(retiredWorkerCampaign(views, chats, undefined)).toBeUndefined();
   });
 });

@@ -455,6 +455,8 @@ function page(
     /** The Work Owner's subagents, and the one whose chat is on show. */
     runs?: object[];
     workerId?: string;
+    /** Subagents the Work Owner's chat keeps only as retired, after a restart or a rewind. */
+    retired?: string[];
   } = {},
 ) {
   const owner = {
@@ -462,7 +464,10 @@ function page(
     kind: "project",
     run: { id: "owner", status: "idle", pending: [] },
     campaign: { id: "w" },
-    workers: (options.runs ?? []).map((run) => (run as { record: { id: string } }).record.id),
+    workers: (options.runs ?? [])
+      .map((run) => (run as { record: { id: string } }).record.id)
+      .filter((id) => !options.retired?.includes(id)),
+    ...(options.retired ? { retiredWorkers: options.retired } : {}),
   };
   const pluginCall = vi.fn(async (_plugin: string, method: string, _input: unknown) => {
     if (method === "listAll") return list as unknown;
@@ -1089,6 +1094,27 @@ describe("Campaign Home in the Sidecar", () => {
     const tab = tabOf(await subagent.show());
     expect(tab).toMatchObject({ campaign: "w", archived: false });
     expect(tab.node.type).toBe(CampaignHome);
+  });
+
+  it("is there for a subagent the Work Owner's chat keeps as retired after a restart", async () => {
+    // Code60's host counts such a subagent as the campaign's and offers it the tool, so the page
+    // must too: no task links it, and the restarted chat no longer lists it as a worker.
+    const { show } = page([summary()], { runs: [worker], workerId: "sub", retired: ["sub"] });
+    const tab = tabOf(await show());
+    expect(tab).toMatchObject({ campaign: "w", archived: false });
+    expect(tab.node.type).toBe(CampaignHome);
+    // Home itself lists what it listed before: the retired subagent is not added to its agents.
+    const view = tab.node.props.view as { agents: { id: string }[] };
+    expect(view.agents.map(({ id }) => id)).toEqual(["owner"]);
+    // Another chat's retired subagent belongs to no campaign.
+    harness().unmount();
+    const stray = page([summary()], {
+      chat: { ...other, retiredWorkers: ["sub"] },
+      shownOwner: false,
+      runs: [worker],
+      workerId: "sub",
+    });
+    expect((await stray.show()).sidecarHome).toBe("none");
   });
 
   it("is none for a chat that belongs to no campaign, and unknown until campaigns are read", async () => {

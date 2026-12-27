@@ -32,6 +32,7 @@ import {
   campaignViews,
   noCampaignTabs,
   provisionalTitle,
+  retiredWorkerCampaign,
   rowKey,
   updateCampaignTabs,
   workspaceCampaign,
@@ -576,19 +577,22 @@ export function useCampaignViews({
     ? !runs.some((run) => run.record.id === workerId)
     : !!snapshot?.chat.campaign?.id ||
       !!customAgents?.find((agent) => agent.id === shownAssistant)?.campaign;
-  const sidecarHome: SidecarHome = !chatView
+  // Membership as Code60's host decides it for the open tool: a subagent its chat keeps only as
+  // retired, after a restart or a rewind, still belongs to that chat's campaign.
+  const tabView = chatView ?? retiredWorkerCampaign(views ?? [], chats ?? [], workerId);
+  const sidecarHome: SidecarHome = !tabView
     ? connected && (views === undefined || tied)
       ? "unknown"
       : "none"
     : {
-        campaign: chatView.summary.id,
-        archived: chatView.summary.archived,
-        node: chatView.summary.archived ? (
+        campaign: tabView.summary.id,
+        archived: tabView.summary.archived,
+        node: tabView.summary.archived ? (
           <p className="file-panel-empty" role="status">
             This campaign is archived.
           </p>
         ) : (
-          homeOf(chatView, waitingOf(chatView.summary))
+          homeOf(tabView, waitingOf(tabView.summary))
         ),
       };
   // A project that is not loaded is loaded when its Work Owner starts.
