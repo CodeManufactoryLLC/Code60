@@ -259,18 +259,28 @@ it("loads every saved chat past the new-chat cap and refuses the next one with a
   );
 });
 
-it("loads healthy chats past 64 MiB of saved records in all (#1161)", async () => {
+it("loads healthy chats up to the total size limit and reports the rest as not loaded, never unreadable (#1161)", async () => {
   const { root, record, store } = await setup();
   await store.save(record);
-  // Five healthy records of 14 MiB each (trailing whitespace is valid JSON), 70 MiB in all.
-  const padding = " ".repeat(14 * 1_048_576);
-  const large = Array.from({ length: 5 }, () => ({ ...record, directoryId: randomUUID() }));
+  // Six healthy records of 0.9 MiB (trailing whitespace is valid JSON) against a 4 MiB total.
+  const padding = " ".repeat(0.9 * 1_048_576);
+  const large = Array.from({ length: 6 }, () => ({ ...record, directoryId: randomUUID() }));
   for (const chat of large)
     await writeFile(
       join(root, "chats", `${chat.directoryId}.json`),
       `${JSON.stringify(chat)}${padding}`,
     );
-  const loaded = await new ChatStore(root).load();
-  expect(loaded.errors).toEqual([]);
-  expect(loaded.chats).toHaveLength(6);
+  const loaded = await new ChatStore(root, {
+    recordBytes: 1_048_576,
+    totalBytes: 4 * 1_048_576,
+  }).load();
+  // Four large ones and the small one fit; the other two are past the total, and say so.
+  expect(loaded.chats).toHaveLength(5);
+  expect(loaded.errors).toHaveLength(2);
+  for (const error of loaded.errors) {
+    expect(error).toMatch(/was not loaded: .*total size limit/);
+    expect(error).not.toMatch(/could not be read/);
+  }
+  // With the default limits every one of them loads.
+  expect((await new ChatStore(root).load()).chats).toHaveLength(7);
 });

@@ -13,8 +13,15 @@ import {
 
 const MAX_BYTES = 16 * 1_048_576;
 /**
+ * The most saved chat text one load reads in all. Every record read is kept, parsed, in memory,
+ * so this bounds what a load holds: four times the old shared budget (#1161), room for sixteen
+ * records at `MAX_BYTES`, and far below the backend's heap limit once parsed.
+ */
+const TOTAL_BYTES = 256 * 1_048_576;
+/**
  * The most chats a person can start in one project. Only new chats are refused at the cap: every
- * saved chat already on disk still loads, each record bounded by `MAX_BYTES`.
+ * saved chat already on disk still loads, each record bounded by `MAX_BYTES` and all of them by
+ * `TOTAL_BYTES`.
  */
 const MAX_CHATS = 500;
 const filename = /^[a-f0-9-]{36}\.json$/;
@@ -80,7 +87,14 @@ export class ChatStore {
   }
   private writes: Promise<unknown> = Promise.resolve();
   private readonly records: string;
-  constructor(readonly root: string) {
+  constructor(
+    readonly root: string,
+    /** The limits on one record and on all of them in one load; tests pass smaller ones. */
+    private readonly limits: { recordBytes: number; totalBytes: number } = {
+      recordBytes: MAX_BYTES,
+      totalBytes: TOTAL_BYTES,
+    },
+  ) {
     this.records = join(root, "chats");
   }
 
@@ -101,11 +115,21 @@ export class ChatStore {
     const names = (await readdir(this.records)).filter((name) => filename.test(name));
     const chats: SavedChat[] = [];
     const errors: string[] = [];
-    // Records are read one at a time, each at most MAX_BYTES. There is no budget across them: a
-    // healthy chat read after many large ones must load, not show as unreadable (#1161).
+    // Records are read one at a time. One past the total is left on disk and said to be not
+    // loaded, never unreadable (#1161); a smaller one after it still loads.
+    let remaining = this.limits.totalBytes;
     for (const name of names) {
       try {
-        const text = await readText(join(this.records, name));
+        const path = join(this.records, name);
+        const size = (await lstat(path)).size;
+        if (size <= this.limits.recordBytes && size > remaining) {
+          errors.push(
+            `A saved chat (${name.slice(0, 8)}) was not loaded: this project's saved chats are past the ${Math.round(this.limits.totalBytes / 1_048_576)} MiB total size limit. Its files are unchanged.`,
+          );
+          continue;
+        }
+        const text = await readText(path, this.limits.recordBytes);
+        remaining -= Buffer.byteLength(text);
         const record = parseValue(savedChatSchema, withCampaignKey(JSON.parse(text)));
         if (`${record.directoryId}.json` !== name) throw new Error("Saved chat identity mismatch");
         if (
