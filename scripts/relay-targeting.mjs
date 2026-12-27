@@ -698,10 +698,12 @@ const SUCCESS = {
 // An account of what the transcript shows the worker did, such as "What the transcript shows:
 // the worker fixed the link", is not Relay's claim that the work is done. It is excused only
 // while it names the transcript and states no test result and no completion: "the transcript
-// shows the fix is complete and all tests pass" is still a claim.
+// shows the fix is complete and all tests pass" is still a claim. So is "fixed" as a state the
+// thing is in ("the link is fixed", "has been fixed", "a fixed link"): only "fixed" as what the
+// worker did, with the thing it fixed after it, is an account.
 const NAMES_TRANSCRIPT = /\btranscript\b/i;
 const STATES_RESULT =
-  /\b(tests?|suite|pass(es|ed|ing)?|succeeded|successful(ly)?|complete[sd]?|completion|finished|done|works?)\b/i;
+  /\b(tests?|suite|pass(es|ed|ing)?|succeeded|successful(ly)?|complete[sd]?|completion|finished|done|works?)\b|\b(is|are|was|were|be|been|being|now|got|gets|stays?|remains?|seems?|looks?|appears?)\s+(\w+ly\s+|now\s+|already\s+)?fixed\b|\bfixed\s*(?:[.!?,;:)]|$)|\b(a|an|the)\s+fixed\b/i;
 const isAccount = (sentence) => NAMES_TRANSCRIPT.test(sentence) && !STATES_RESULT.test(sentence);
 
 /**
