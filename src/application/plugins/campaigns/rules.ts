@@ -87,16 +87,35 @@ const readProposal = (row: Record<string, unknown>): CampaignRuleProposal => ({
 });
 
 /** Why a rule's text is refused, or undefined (A-002). */
-function ruleTextProblem(text: string): string | undefined {
+export function ruleTextProblem(text: string): string | undefined {
   if (text.trim() === "") return "A rule cannot be empty.";
   if (text.includes("\0")) return "A rule cannot contain a NUL character.";
+  // What the card shows must be what is stored and sent, in the same order (M3 of the review).
+  if (HIDDEN.test(text))
+    return "A rule cannot contain invisible or text-reordering characters, such as zero-width spaces, direction marks or control characters, because the card would not show them. Type the rule again without them.";
   // The rules go between delimiter lines of this shape, so a rule may not hold one (A-005).
-  if (text.split(/\r?\n|\r/).some((line) => /^--- .* ---$/.test(line.trim())))
+  if (text.split(LINE_BREAKS).some((line) => DELIMITER.test(plainDashes(line))))
     return 'A rule cannot have a line that starts with "--- " and ends with " ---", because Code60 marks where the rules begin and end with such lines. Reword or remove that line.';
   if (text.length > CAMPAIGN_RULE_LIMITS.rule)
     return `A rule is at most ${CAMPAIGN_RULE_LIMITS.rule} characters; this one has ${text.length}.`;
   return undefined;
 }
+
+/**
+ * Characters a card cannot show: format characters (zero-width, joiners, direction marks and
+ * isolates, the byte order mark), controls other than tab and line breaks, the Unicode line and
+ * paragraph separators, and unassigned or private-use code points.
+ */
+const HIDDEN = /[\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]|[^\P{Cc}\t\n\r]/u;
+/** Every line break, Unicode's included. */
+const LINE_BREAKS = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
+const DELIMITER = /^-{3,}\s.*\s-{3,}$/;
+/** A line as plain text, with every dash lookalike as a hyphen. */
+const plainDashes = (line: string) =>
+  line
+    .normalize("NFKC")
+    .replace(/[\p{Pd}\u2212\u2796\u2e3a\u2e3b]/gu, "-")
+    .trim();
 
 /** Why a set of rules is refused as a whole, or undefined (A-002). */
 function rulesProblem(texts: readonly string[]): string | undefined {

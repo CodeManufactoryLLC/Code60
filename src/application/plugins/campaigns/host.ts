@@ -88,7 +88,7 @@ import {
   updateTask,
 } from "./files.js";
 import { readable } from "./readable.js";
-import { campaignRules, type RuleMessage } from "./rules.js";
+import { campaignRules, type RuleMessage, ruleTextProblem } from "./rules.js";
 import { type CampaignRecord, campaignStore } from "./store.js";
 import { CampaignWakeups, versions } from "./wakeups.js";
 import { CampaignWatch, watched } from "./watch.js";
@@ -828,7 +828,12 @@ export class HostCampaigns {
     let texts: string[];
     try {
       record = this.store().get(id);
-      texts = record ? this.rules(id).texts() : [];
+      // A rule stored before a check it now fails is left out; its campaign shows why.
+      texts = record
+        ? this.rules(id)
+            .texts()
+            .filter((text) => !ruleTextProblem(text))
+        : [];
     } catch (error) {
       process.emitWarning(`Could not read a campaign's rules: ${diagnosticMessage(error)}`);
       return undefined;
@@ -966,10 +971,20 @@ export class HostCampaigns {
   private ruleSummary(id: string) {
     try {
       const rules = this.rules(id);
+      const listed = rules.rules();
+      const unsent = listed.flatMap(({ text }, index) => {
+        const problem = ruleTextProblem(text);
+        return problem
+          ? [
+              `Campaign rule ${index + 1} is not sent to the campaign's agents: ${problem} Edit or delete it on the Rules card.`,
+            ]
+          : [];
+      });
       return {
-        rules: rules.rules(),
+        rules: listed,
         ruleHistory: rules.history(),
         ruleProposals: rules.proposals(),
+        ...(unsent.length ? { problem: unsent.join(" ") } : {}),
       };
     } catch (error) {
       return {
