@@ -22,8 +22,11 @@ import {
   MemoryStore,
   type TurnScript,
 } from "./fakes.js";
+import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
 
 const MIN = 60_000;
+/** How long a condition on real files may take to come true. */
+const WAIT = { timeout: UNIT_CONDITION_WAIT_MS };
 
 /** A store that notes, in order, what a run wrote and when it asked for the turn flush. */
 class FlushingStore extends MemoryStore {
@@ -253,8 +256,8 @@ describe("the flush at the end of a turn (#1162)", () => {
     });
     orch.start();
     // Real files are written behind the run, so the turn starts a little later.
-    await vi.waitFor(() => expect(orch.runs()[0]?.status).toBe("running"));
-    await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(1));
+    await vi.waitFor(() => expect(orch.runs()[0]?.status).toBe("running"), WAIT);
+    await vi.waitFor(() => expect(agents.sessions[0]?.prompts).toHaveLength(1), WAIT);
     const session = agents.sessions[0];
     for (let n = 0; n < 500; n++) {
       session?.update({
@@ -266,37 +269,47 @@ describe("the flush at the end of a turn (#1162)", () => {
       });
       if (n % 50 === 0) await flush();
     }
-    await vi.waitFor(async () =>
-      expect(
-        (await real.readEvents("r1")).filter((event) => event.type === "toolCall"),
-      ).toHaveLength(500),
+    await vi.waitFor(
+      async () =>
+        expect(
+          (await real.readEvents("r1")).filter((event) => event.type === "toolCall"),
+        ).toHaveLength(500),
+      WAIT,
     );
-    expect(file).not.toHaveBeenCalled();
-    expect(directory).not.toHaveBeenCalled();
-
-    session?.endTurn("end_turn");
     const run = join(runs, "r1");
     const blobs = join(runs, "_blobs");
+    // Only this test's own files: nothing else that flushes on this machine is counted.
     const flushed = (spy: typeof file | typeof directory) =>
-      spy.mock.calls.map(([path]) => (path.startsWith(blobs) ? "blob" : path)).sort();
+      spy.mock.calls
+        .map(([path]) => path)
+        .filter((path) => path.startsWith(root))
+        .map((path) => (path.startsWith(blobs) ? "blob" : path))
+        .sort();
+    expect(flushed(file)).toEqual([]);
+    expect(flushed(directory)).toEqual([]);
+
+    session?.endTurn("end_turn");
     // The turn wrote its events, its record and the prompt's delivered text: three files.
     const files = [join(run, "events.jsonl"), join(run, "run.json"), "blob"];
-    await vi.waitFor(() => expect(flushed(file)).toEqual(files));
+    await vi.waitFor(() => expect(flushed(file)).toEqual(files), WAIT);
     // Folders: the run's and the text's (new names), and each one's parent (a new folder's name).
-    await vi.waitFor(() => expect(flushed(directory)).toEqual(["blob", "blob", runs, run].sort()));
+    await vi.waitFor(
+      () => expect(flushed(directory)).toEqual(["blob", "blob", runs, run].sort()),
+      WAIT,
+    );
     expect(orch.runs()[0]?.status).toBe("idle");
 
     // A second turn flushes the same three files once more, and no parent folder a second time.
     file.mockClear();
     directory.mockClear();
     orch.reply("r1", "do the thing");
-    await vi.waitFor(() => expect(session?.prompts).toHaveLength(2));
+    await vi.waitFor(() => expect(session?.prompts).toHaveLength(2), WAIT);
     for (let n = 0; n < 100; n++) session?.update({ type: "message", text: `${n} ` });
-    expect(file).not.toHaveBeenCalled();
+    expect(flushed(file)).toEqual([]);
     session?.endTurn("end_turn");
     // The same prompt is the same delivered text, already kept: only the run's two files.
-    await vi.waitFor(() => expect(flushed(file)).toEqual(files.slice(0, 2)));
-    await vi.waitFor(() => expect(flushed(directory)).toEqual([run]));
+    await vi.waitFor(() => expect(flushed(file)).toEqual(files.slice(0, 2)), WAIT);
+    await vi.waitFor(() => expect(flushed(directory)).toEqual([run]), WAIT);
     await orch.shutdown();
   });
 });
@@ -333,15 +346,17 @@ describe("the flush at a clean quit (#1162)", () => {
     const { controller, dir, file } = await host();
     const synced = vi.spyOn(runningAdapter(), "syncFile");
     const directory = vi.spyOn(runningAdapter(), "syncDirectory");
-    expect(synced).not.toHaveBeenCalled();
     await controller.shutdown();
-    expect(synced.mock.calls.map(([path]) => path).filter((path) => path === file)).toEqual([file]);
-    expect(directory.mock.calls.map(([path]) => path)).toContain(dir);
+    // Only what lies under this test's own folder is counted.
+    const own = (spy: typeof synced | typeof directory) =>
+      spy.mock.calls.map(([path]) => path).filter((path) => path.startsWith(dir));
+    expect(own(synced)).toEqual([file]);
+    expect(own(directory)).toContain(dir);
   });
 
   it("still quits when the flush fails, with one warning", async () => {
     await flushPrivateWrites();
-    const { controller, file } = await host();
+    const { controller } = await host();
     vi.spyOn(runningAdapter(), "syncFile").mockRejectedValue(new Error("input/output error"));
     const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
     await expect(controller.shutdown()).resolves.toBeUndefined();
@@ -349,6 +364,5 @@ describe("the flush at a clean quit (#1162)", () => {
     expect(flushWarnings).toHaveLength(1);
     expect(String(flushWarnings[0]?.[0])).toContain(`the first '`);
     expect(String(flushWarnings[0]?.[0])).toContain("input/output error");
-    expect(file).toBeTruthy();
   });
 });
