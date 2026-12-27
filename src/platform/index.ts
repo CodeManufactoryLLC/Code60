@@ -186,6 +186,8 @@ export {
   atomicReplace,
   createPrivateDirectory,
   createPrivateFileSync,
+  flushPrivateWrites,
+  type PrivateFlush,
   privateDirectory,
   privateDirectorySync,
   renameFile,

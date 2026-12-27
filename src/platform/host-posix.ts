@@ -7,6 +7,7 @@ import {
   posixMakePrivateDirectory,
   posixMakePrivateDirectorySync,
   posixSyncDirectory,
+  syncFileContents,
 } from "./private-directory.js";
 
 /** What differs between the POSIX operating systems; everything else is shared below. */
@@ -131,6 +132,7 @@ export function posixHost(
     makePrivateDirectorySync: posixMakePrivateDirectorySync,
     replaceFile: (from, to, { rename: replace = rename } = {}) => replace(from, to),
     syncDirectory: posixSyncDirectory,
+    syncFile: syncFileContents,
     processExists: (pid) => Number.isSafeInteger(pid) && pid > 0 && probe(pid),
     processGroupExists: (group) => isAgentGroup(group) && probe(-group),
     stopProcessGroup(group, force) {

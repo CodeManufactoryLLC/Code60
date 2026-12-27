@@ -45,7 +45,8 @@ const READ_LIMIT = 256 * 1_048_576;
  * What is held is written to the file in the background: each change is in memory at once and
  * in the file once the write that follows it has renamed its temporary file into place (one or
  * two rewrites of the file later, a few milliseconds for a small file). From then on it lasts a
- * crash of the process; the file is not synced, so a power loss may still lose it (#1162).
+ * crash of the process. It lasts a power loss once it has been flushed to the drive: that
+ * happens when the next agent turn ends, with that turn's own files, and at a clean quit (#1162).
  */
 export class HeldMail {
   private readonly held = new Map<OwnerAddress, HeldPost[]>();
@@ -209,7 +210,12 @@ export class HeldMail {
       const temporary = join(dirname(path), `${randomUUID()}.tmp`);
       try {
         await privateDirectory(dirname(path));
-        await writePrivateFile(temporary, data, { flag: "wx", mode: PRIVATE_FILE_MODE });
+        // Flushed to the drive when the next agent turn ends, with that turn's own files.
+        await writePrivateFile(temporary, data, {
+          flag: "wx",
+          mode: PRIVATE_FILE_MODE,
+          durable: true,
+        });
         await atomicReplace(temporary, path);
       } catch (cause) {
         await rm(temporary, { force: true }).catch(() => {});

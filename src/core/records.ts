@@ -6,8 +6,10 @@ import {
   appendPrivateFile,
   atomicReplace,
   devTelemetry,
+  flushPrivateWrites,
   PRIVATE_DIRECTORY_MODE,
   PRIVATE_FILE_MODE,
+  type PrivateFlush,
   privateDirectory,
   renameFile,
   writePrivateFile,
@@ -29,6 +31,11 @@ export interface RecordFs {
   readFile(path: string, encoding: "utf8"): Promise<string>;
   readdir(path: string): Promise<string[]>;
   rm(path: string, options: { force: true }): Promise<void>;
+  /**
+   * Makes what was written since the last flush durable, where this filesystem can lose it to a
+   * power loss. Absent for an injected filesystem that keeps nothing on a drive.
+   */
+  flush?(): Promise<PrivateFlush>;
 }
 
 const privateStoreScope = {};
@@ -40,8 +47,13 @@ export function privateRecordFs(): RecordFs {
     recordStoreScope: privateStoreScope,
     mkdir: async (path: string) => privateDirectory(path),
     rename: renameFile,
-    writeFile: writePrivateFile,
-    appendFile: appendPrivateFile,
+    // Run records and events are history a person would lose. They are flushed to the drive
+    // once per turn (`RecordStore.flush`), not per write: a flush takes milliseconds.
+    writeFile: (path: string, data: string, options: { mode: number; flag: "wx" }) =>
+      writePrivateFile(path, data, { ...options, durable: true }),
+    appendFile: (path: string, data: string, options: { mode: number }) =>
+      appendPrivateFile(path, data, { ...options, durable: true }),
+    flush: flushPrivateWrites,
   } as unknown as RecordFs;
 }
 
@@ -65,6 +77,12 @@ export interface RecordStore {
   putBlob(text: string): Promise<string>;
   /** The text stored under a hash, or undefined when this store never held it. */
   readBlob(sha256: string): Promise<string | undefined>;
+  /**
+   * Waits for the writes queued for run `id`, then flushes to the drive what was written since
+   * the last flush (`flushPrivateWrites`). A run calls it once when a turn ends, never per
+   * write. Rejects when something could not be flushed; what was written stays written.
+   */
+  flush?(id: string): Promise<void>;
 }
 
 /** Where delivered texts live, beside the run directories. Never a valid run ID. */
@@ -388,6 +406,18 @@ export function createRecordStore(fs: RecordFs, dir: string): RecordStore {
       });
       appends.set(key, batch);
       return batch.next;
+    },
+    async flush(id) {
+      // Behind the run's queued saves and appends, so the flush covers them.
+      await enqueue(id, async () => {});
+      const failures = (await fs.flush?.())?.failures ?? [];
+      const first = failures[0];
+      if (first)
+        throw new Error(
+          `${failures.length} of the files written could not be flushed, the first '${first.path}': ${
+            first.error instanceof Error ? first.error.message : String(first.error)
+          }`,
+        );
     },
     async read(id) {
       let text: string;

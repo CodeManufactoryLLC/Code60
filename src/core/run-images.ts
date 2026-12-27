@@ -138,6 +138,8 @@ export function shownImageStore(dir: string): ShownImageStore {
           await writePrivateFile(tmp, data.toString("base64"), {
             mode: PRIVATE_FILE_MODE,
             flag: "wx",
+            // An image belongs to its turn, and is flushed with it.
+            durable: true,
           });
           await atomicReplace(tmp, target);
         } catch (error) {

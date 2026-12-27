@@ -116,6 +116,7 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
     makePrivateDirectorySync: (path) => runningAdapter().makePrivateDirectorySync(path),
     replaceFile: (...args) => runningAdapter().replaceFile(...args),
     syncDirectory: (...args) => runningAdapter().syncDirectory(...args),
+    syncFile: (path) => runningAdapter().syncFile(path),
     processExists: (pid) => Number.isSafeInteger(pid) && pid > 0 && processes.has(pid),
     processGroupExists: (group) => agentGroup(group) && groups.has(group),
     stopProcessGroup(group, force) {

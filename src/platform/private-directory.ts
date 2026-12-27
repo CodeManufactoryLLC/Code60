@@ -28,6 +28,19 @@ export async function posixSyncDirectory(
   }
 }
 
+/**
+ * Flushes one file's contents. Opened for writing too, since Windows refuses to flush a handle
+ * that can only read; the file is never written through it.
+ */
+export async function syncFileContents(path: string): Promise<void> {
+  const handle = await open(path, "r+");
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
 /** Errors Windows reports while another process has the source or destination open. */
 const TRANSIENT_REPLACE = new Set(["EBUSY", "EPERM", "EACCES"]);
 /** How long a replace keeps retrying before it reports the last error. */
