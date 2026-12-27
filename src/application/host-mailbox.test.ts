@@ -8,6 +8,7 @@ import { code60Paths, privateDirectory } from "../platform/index.js";
 import type { AlertInput } from "./alerts.js";
 import { legacyScheduleMailKey, ScheduleHub, scheduleMailKey } from "./conversation-schedules.js";
 import { HostMailbox } from "./host-mailbox.js";
+import { HeldMail } from "./mail/held-mail.js";
 import { MAILBOX_STORE_ALERT, mailAlertKey } from "./mailbox.js";
 import { MAIL_PERSON, type MailPost, openMailboxStore } from "./mailbox-store.js";
 import { sqliteAvailable } from "./projects.js";
@@ -114,6 +115,32 @@ afterEach(async () => {
 
 // Node.js 22.12 needs a flag for node:sqlite; the desktop app runs on Electron's newer Node.js.
 describe.skipIf(!sqliteAvailable())("host mailbox", () => {
+  it("posts the worker results an earlier process held, in order, when it starts (#1159)", async () => {
+    // What an earlier process held while its mailbox was full, before it stopped.
+    const earlier = new HeldMail(join(dirname(code60Paths(env).mailbox), "held-mail.json"));
+    for (const turn of [1, 2, 3])
+      earlier.hold(CHAT, {
+        route: "worker.updates",
+        key: `worker:run-worker:${turn}:idle`,
+        text: `turn ${turn}`,
+      });
+    await earlier.saved();
+    const mailbox = host();
+    mailbox.start();
+    await vi.waitFor(() =>
+      expect(mailbox.list(CHAT, ["waiting"]).map((row) => row.key)).toEqual([
+        "worker:run-worker:1:idle",
+        "worker:run-worker:2:idle",
+        "worker:run-worker:3:idle",
+      ]),
+    );
+    expect(mailbox.held.receivers()).toEqual([]);
+    await mailbox.held.saved();
+    const after = new HeldMail(join(dirname(code60Paths(env).mailbox), "held-mail.json"));
+    await after.load();
+    expect(after.receivers()).toEqual([]);
+  });
+
   it("accepts mail only once started, and only for conversations that exist", () => {
     const mailbox = host();
     expect(() => mailbox.post(post("relay"))).toThrow("The mailbox has not started");

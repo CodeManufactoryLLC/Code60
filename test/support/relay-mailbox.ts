@@ -39,6 +39,7 @@ function single(service: RelayService): Agents {
         turnEnded: () => hooks.turnEnded?.(address),
         ...(hooks.worker ? { worker: hooks.worker } : {}),
         ...(hooks.mailbox ? { mailbox: hooks.mailbox } : {}),
+        ...(hooks.held ? { held: hooks.held } : {}),
       }),
     mailSpent: (row) => service.mailSpent(row),
   };

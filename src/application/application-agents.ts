@@ -25,6 +25,7 @@ import {
 import type { CodebaseIndexService } from "./codebase-service.js";
 import type { ScheduleHub } from "./conversation-schedules.js";
 import { CustomAgentStore } from "./custom-agent-store.js";
+import type { HeldMail } from "./mail/held-mail.js";
 import { postAutomatic } from "./mail/post.js";
 import { relayMail } from "./mail/relay-mail.js";
 import type { MailRecord } from "./mailbox-store.js";
@@ -56,6 +57,8 @@ export interface AgentMailHooks {
   worker?: WorkerMailHooks;
   /** The lasting mailbox Relay and the assistants post their automatic mail to. */
   mailbox?: RelayMailbox;
+  /** Where worker results that mailbox refused for now wait, on disk, until posted. */
+  held?: HeldMail;
 }
 
 const ASSISTANT_PAUSED = "The assistant is paused";
@@ -343,6 +346,9 @@ export class ApplicationAgents {
       },
       get mailbox() {
         return agents.mailHooks?.mailbox;
+      },
+      get held() {
+        return agents.mailHooks?.held;
       },
     });
   }

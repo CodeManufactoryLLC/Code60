@@ -11,6 +11,7 @@ import {
   type Worker,
 } from "./conversation-coordinator.js";
 import type { ConversationSchedules, ScheduleDelivery } from "./conversation-schedules.js";
+import { HeldMail } from "./mail/held-mail.js";
 import { agentMailKey, BRIEF_MAIL, withdrawnWhenSpent } from "./mail/post.js";
 import { chatMailAddresses } from "./mailbox-chat-receiver.js";
 import { type MailboxStore, openMailboxStore } from "./mailbox-store.js";
@@ -782,6 +783,97 @@ describe.skipIf(!sqliteAvailable())("project chat mail", () => {
     await vi.advanceTimersByTimeAsync(50);
     expect(posts(h.mail, h.session).map((post) => post.key)).toEqual(["worker:worker:1:idle"]);
     h.coordinator.stop();
+  });
+
+  it("keeps every refused worker result in memory past 256 without a held store (#1159)", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    const m = storeMail();
+    const coordinator = new ConversationCoordinator({
+      directory: () => "/project",
+      view: (id) => ({ id, status: "idle", turns: 1, stopping: false }) as unknown as RunView,
+      closing: () => false,
+      changed: vi.fn(),
+      formatUpdates: JSON.stringify,
+      deliver: vi.fn(() => Promise.resolve(true)),
+      mail: () => m.mail,
+    });
+    const session = coordinator.current;
+    session.chat = { runs: () => [{ id: "chat", status: "running" } as RunView] } as Orchestrator;
+    const refuse = vi.spyOn(m.mail, "post").mockImplementation(() => {
+      throw new Error("The mailbox has not started");
+    });
+    const ids = Array.from({ length: 300 }, (_, index) => `w${index}`);
+    for (const id of ids) {
+      coordinator.register(id, session, "/project", "claude");
+      coordinator.trackWorker({
+        type: "status",
+        runId: id,
+        at: "2026-01-01",
+        status: "idle",
+        reason: "turn 1 ended",
+      });
+    }
+    refuse.mockRestore();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(m.store.list("chat:chat", ["waiting"]).map((row) => row.key)).toEqual(
+      ids.map((id) => `worker:${id}:1:idle`),
+    );
+    coordinator.stop();
+  });
+
+  it("drops no refused worker result, however many, and keeps them on disk past a restart (#1159)", async () => {
+    vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    const m = storeMail();
+    const path = join(root, "held-mail.json");
+    const held = new HeldMail(path);
+    const view = (id: string) =>
+      ({ id, status: "idle", turns: 1, stopping: false }) as unknown as RunView;
+    const coordinator = new ConversationCoordinator({
+      directory: () => "/project",
+      view,
+      closing: () => false,
+      changed: vi.fn(),
+      formatUpdates: JSON.stringify,
+      deliver: vi.fn(() => Promise.resolve(true)),
+      mail: () => m.mail,
+      held: () => held,
+    });
+    const session = coordinator.current;
+    session.chat = { runs: () => [{ id: "chat", status: "running" } as RunView] } as Orchestrator;
+    // The mailbox is full the whole time 300 workers end.
+    const refuse = vi.spyOn(m.mail, "post").mockImplementation(() => {
+      throw new Error("The mailbox at chat:chat is full");
+    });
+    const ids = Array.from({ length: 300 }, (_, index) => `w${index}`);
+    for (const id of ids) {
+      coordinator.register(id, session, "/project", "claude");
+      coordinator.trackWorker({
+        type: "status",
+        runId: id,
+        at: "2026-01-01",
+        status: "idle",
+        reason: "turn 1 ended",
+      });
+    }
+    coordinator.stop();
+    await held.saved();
+    // Code60 restarts: what was held is read back, every result in the order it ended.
+    const again = new HeldMail(path);
+    await again.load();
+    expect(again.waiting("chat:chat").map((post) => post.key)).toEqual(
+      ids.map((id) => `worker:${id}:1:idle`),
+    );
+    // Once the mailbox takes mail, all of them are posted, oldest first.
+    refuse.mockRestore();
+    again.flush("chat:chat", ({ route, key, text }) => {
+      m.mail.post({ from: "code60", to: "chat:chat", kind: "result", trust: "data", text, key });
+      return route === "worker.updates";
+    });
+    expect(m.store.list("chat:chat", ["waiting"]).map((row) => row.key)).toEqual(
+      ids.map((id) => `worker:${id}:1:idle`),
+    );
+    expect(again.receivers()).toEqual([]);
   });
 
   it("runs a mail turn under the task of the oldest worker result it carries", async () => {

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApplicationAgents } from "../src/application/application-agents.js";
+import { HeldMail } from "../src/application/mail/held-mail.js";
 import type { MailReceiver } from "../src/application/mailbox.js";
 import { relayMailReceiver, type SystemTurns } from "../src/application/mailbox-relay-receiver.js";
 import { type MailAddress, systemActor } from "../src/bridge/index.js";
@@ -181,6 +182,51 @@ it("sends a waiting Debugger brief before other mail, and other mail before work
   expect(relaySession().prompts[before + 2]).toContain("Incident brief first");
   expect(relaySession().prompts[before + 3]).toContain("the checks passed");
   await relayIdle();
+  await tool("code60_stop_agent", {
+    scope: (await tool("code60_get_context")).scope,
+    runId: worker.runId,
+  });
+});
+
+it("holds a worker result a full mailbox refused on disk, and posts it after a restart (#1159)", async () => {
+  vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+  const env = { XDG_STATE_HOME: join(root, "state") };
+  const first = attachRelayMailbox(host, env);
+  await send("First task");
+  await relayIdle();
+  const context = await tool("code60_get_context");
+  const worker = await tool("code60_dispatch_agent", {
+    scope: context.scope,
+    requestId: "full",
+    cwd: join(root, "target"),
+    workspaceMode: "direct",
+    prompt: `${HANG} work`,
+  });
+  await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true), wait);
+  // The mailbox is full when the worker's turn ends.
+  const full = vi.spyOn(first, "post").mockImplementation(() => {
+    throw new Error("The mailbox at relay is full");
+  });
+  agents.sessions[1]?.endTurn("end_turn");
+  await vi.waitFor(() => expect(full).toHaveBeenCalled(), wait);
+  expect(first.read("relay").some((row) => row.kind === "result")).toBe(false);
+  await first.held?.saved();
+  // It is on disk, so a new process finds it.
+  const onDisk = new HeldMail(join(root, "state", "code60", "held-mail.json"));
+  await onDisk.load();
+  expect(onDisk.waiting("relay").map((post) => post.text)).toEqual([
+    expect.stringContaining(`Worker ${worker.runId} `),
+  ]);
+  first.close();
+  // Code60 restarts: the result held on disk is posted when the new mailbox starts, and Relay,
+  // idle, is sent it.
+  const before = relaySession().prompts.length;
+  attachRelayMailbox(host, env);
+  await vi.waitFor(
+    () =>
+      expect(relaySession().prompts.slice(before).join("\n")).toContain(`Worker ${worker.runId} `),
+    wait,
+  );
   await tool("code60_stop_agent", {
     scope: (await tool("code60_get_context")).scope,
     runId: worker.runId,

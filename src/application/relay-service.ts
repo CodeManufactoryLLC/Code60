@@ -102,6 +102,7 @@ import { ExecutionHost, type ExecutionOwner, type ExecutionWorker } from "./exec
 import { migrateSavedGoals } from "./goal-migration.js";
 import { withWorkingState } from "./host-messages.js";
 import type { DesktopKnowledge, KnowledgeCaller } from "./knowledge.js";
+import type { HeldMail, HeldPost } from "./mail/held-mail.js";
 import { postAutomatic } from "./mail/post.js";
 import {
   AGENT_ROUTES,
@@ -233,6 +234,11 @@ export interface RelayMailHooks {
    * is refused and asked again by its sender.
    */
   readonly mailbox?: RelayMailbox | undefined;
+  /**
+   * Where worker results the attached mailbox refused (it is off or full) wait on disk, in order,
+   * until a later pass posts them, so a restart does not lose them.
+   */
+  readonly held?: HeldMail | undefined;
 }
 
 /** The Debugger's side of a brief: whether its cases are still open, and counting it. */
@@ -265,9 +271,6 @@ interface RelayBatch {
   accept(accepted: boolean, held?: boolean): void;
   end(outcome: Awaited<MailTurn["ended"]>): void;
 }
-
-/** Worker results kept while the mailbox refuses them, at most. */
-const UNPOSTED_LIMIT = 256;
 
 const MAIL_STOPPED = "The person stopped it; it takes mail again once they write to it";
 const MAIL_NOT_CONNECTED = "The conversation is not connected";
@@ -381,12 +384,11 @@ export class RelayService {
   /** Tasks with a Relay tool call still running, by number of calls. */
   private readonly toolHolds = new Map<string, number>();
   private paused = true;
-  /** Worker results the mailbox refused for now (it was not started yet), posted again later. */
-  private readonly unposted: {
-    route: "worker.updates" | "worker.stall";
-    key: string;
-    text: string;
-  }[] = [];
+  /**
+   * Worker results the mailbox refused before one was attached (it was not started yet), posted
+   * again later. Refused by an attached one, they wait in its `held` mail instead.
+   */
+  private readonly unposted: HeldPost[] = [];
   /** Rows whose turn ended and that the mailbox is about to mark delivered or return. */
   private readonly finished = new Set<string>();
   /** A schedule run's delivery, read when its turn starts, until that turn is over. */
@@ -3680,12 +3682,17 @@ export class RelayService {
    * has not started yet, is off or full): kept, and posted again at the next pass.
    */
   private postWorker(route: "worker.updates" | "worker.stall", key: string, text: string): void {
-    if (this.tryPostWorker({ route, key, text })) return;
-    this.unposted.push({ route, key, text });
-    if (this.unposted.length > UNPOSTED_LIMIT) this.unposted.shift();
+    // Whatever waits from before goes first, so results keep their order.
+    this.repostWorkers();
+    const held = this.mailHooks.held;
+    const waiting = this.unposted.length > 0 || !!held?.has(this.ownerAddress, "worker.");
+    if (!waiting && this.tryPostWorker({ route, key, text })) return;
+    // Kept however many wait: nothing is dropped for being old or many.
+    if (held) held.hold(this.ownerAddress, { route, key, text });
+    else this.unposted.push({ route, key, text });
   }
 
-  private tryPostWorker(entry: (typeof this.unposted)[number]): boolean {
+  private tryPostWorker(entry: HeldPost): boolean {
     const to = this.ownerAddress;
     const { key, text } = entry;
     return !!this.postOwn((mailbox) =>
@@ -3695,24 +3702,31 @@ export class RelayService {
     );
   }
 
-  /** Posts the worker results a refused post kept, oldest first, stopping at the first refusal. */
+  /**
+   * Posts the worker results a refused post kept, oldest first, stopping at the first refusal.
+   * Results of a task this conversation no longer knows are dropped: their worker is gone.
+   */
   private repostWorkers(): void {
+    const take = (entry: HeldPost) =>
+      !this.tasks.has(entry.key.split(":")[1] ?? "") || this.tryPostWorker(entry);
     while (this.unposted.length) {
       const head = this.unposted[0];
-      if (!head || !this.tasks.has(head.key.split(":")[1] ?? "") || this.tryPostWorker(head))
-        this.unposted.shift();
+      if (!head || take(head)) this.unposted.shift();
       else return;
     }
+    this.mailHooks.held?.flush(this.ownerAddress, take);
   }
 
   /** Worker results and stall notices waiting for this conversation, posted or kept. */
   private workerMailOpen(): { runId: string; taskId: string }[] {
     return [
       ...this.ownOpen(WORKER_ROUTES).flatMap(({ mail }) => ("runId" in mail ? [mail] : [])),
-      ...this.unposted.flatMap((entry) => {
-        const mail = relayMail({ from: "code60", key: entry.key });
-        return mail && "runId" in mail ? [mail] : [];
-      }),
+      ...[...this.unposted, ...(this.mailHooks.held?.waiting(this.ownerAddress) ?? [])].flatMap(
+        (entry) => {
+          const mail = relayMail({ from: "code60", key: entry.key });
+          return mail && "runId" in mail ? [mail] : [];
+        },
+      ),
     ];
   }
 
@@ -3723,6 +3737,7 @@ export class RelayService {
    */
   private withdrawWorkerMail(): void {
     this.unposted.length = 0;
+    this.mailHooks.held?.drop(this.ownerAddress, (entry) => entry.key.startsWith("worker."));
     for (const { row, mail } of this.ownOpen(WORKER_ROUTES))
       if (
         row.state === "waiting" &&

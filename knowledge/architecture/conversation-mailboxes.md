@@ -15,6 +15,7 @@ code_refs:
   - src/application/mailbox-relay-receiver.ts
   - src/application/mail/relay-mail.ts
   - src/application/mail/chat-mail.ts
+  - src/application/mail/held-mail.ts
   - src/application/agent-messages.ts
   - src/application/mailbox-worker-receiver.ts
   - src/contracts/mail-routes.ts
@@ -47,6 +48,8 @@ Every conversation has one lasting mailbox. A part of Code60 posts a message to 
 `src/application/mailbox-store.ts` keeps all mailboxes in one SQLite file, `$XDG_STATE_HOME/code60/mailbox.sqlite`, stamped with `MAILBOX_STORE_FORMAT` and registered as `mailbox-store` in `src/contracts/versions.ts`. A file with a newer format is left unchanged: mail is off and one Inbox alert says so. One backend process writes the file.
 
 A post is refused when its receiver has no mailbox here, its text is longer than 32,000 characters, or the mailbox already holds 500 undelivered messages or 4 MiB of text. Finished messages are kept 7 days, at most 1,000 per mailbox.
+
+A worker result or stall notice the mailbox refuses for now (not started, off or full) is never dropped. `HeldMail` (`src/application/mail/held-mail.ts`) keeps it per receiver, in order, in `held-mail.json` beside `mailbox.sqlite` (`held-mail` in `src/contracts/versions.ts`). The sender posts it again at its next pass, `HostMailbox` posts what an earlier process held when it starts, and a rewind or Relay's withdrawal drops it.
 
 ## 3. Delivery
 
