@@ -123,7 +123,10 @@ function moved(from: string, to: string): void {
 export interface PrivateFlush {
   /** The files flushed, each once. */
   files: string[];
-  /** The directories flushed, each once. */
+  /**
+   * The directories flushed, each once. On Windows the host's folder flush does nothing (NTFS
+   * journals a rename itself), so every waiting folder is listed, a deleted one included.
+   */
   directories: string[];
   /** What could not be flushed. A file or directory that is gone is not a failure. */
   failures: { path: string; error: unknown }[];

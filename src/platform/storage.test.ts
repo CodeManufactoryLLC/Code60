@@ -205,7 +205,14 @@ describe("the turn flush (#1162)", () => {
     const flushed = await flushPrivateWrites();
     expect(flushed.failures).toEqual([]);
     expect(flushed.files).toEqual([kept]);
-    expect(flushed.directories.sort()).toEqual([dirname(root), root].sort());
+    // Where the system can open a folder (macOS, Linux), the deleted one is found missing and
+    // left out. Windows cannot: its folder flush does nothing and never looks at the folder, so
+    // the deleted one is listed with the others, and still nothing fails.
+    const cannotOpenFolders = process.platform === "win32";
+    expect(flushed.directories.sort()).toEqual(
+      [dirname(root), root, ...(cannotOpenFolders ? [folder] : [])].sort(),
+    );
+    expect(paths(synced.directory).sort()).toEqual([dirname(root), folder, root].sort());
     expect(synced.file).toHaveBeenCalledTimes(3);
   });
 
