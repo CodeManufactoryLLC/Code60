@@ -11,11 +11,8 @@
     align-items: stretch;
     min-inline-size: 0;
     block-size: 2.5rem;
-    // The line under the strip is a shadow, not a border, so the selected tab can paint over it
-    // and read as one surface with the content below. Whatever else fills the strip draws it too.
-    box-shadow: var(--chat-tab-strip-line);
-    background: var(--cds-layer-01);
-    --chat-tab-strip-line: inset 0 -1px 0 var(--cds-border-subtle-01);
+    box-shadow: none;
+    background: var(--code60-tab-strip-surface, var(--cds-layer-01));
   }
 
   .chat-tab-list {
@@ -27,13 +24,14 @@
   }
 
   .chat-tab {
+    position: relative;
     display: flex;
     flex: 0 1 auto;
     align-items: stretch;
     min-inline-size: 5rem;
     max-inline-size: 14rem;
-    border-inline-end: 1px solid var(--cds-border-subtle-01);
-    box-shadow: var(--chat-tab-strip-line);
+    border: 0;
+    box-shadow: none;
     color: var(--cds-text-secondary);
 
     &:hover {
@@ -55,6 +53,28 @@
 
     &[data-preview] .chat-tab-label {
       font-style: italic;
+    }
+
+    &[data-dragging] {
+      opacity: 0.5;
+    }
+
+    &[data-drop]::after {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      z-index: 1;
+      inline-size: 2px;
+      background: var(--cds-focus);
+      pointer-events: none;
+    }
+
+    &[data-drop="before"]::after {
+      inset-inline-start: 0;
+    }
+
+    &[data-drop="after"]::after {
+      inset-inline-end: 0;
     }
   }
 
@@ -124,8 +144,8 @@
   .chat-tab-divider {
     flex: 0 0 auto;
     inline-size: space.$spacing-03;
-    border-inline-end: 1px solid var(--cds-border-subtle-01);
-    box-shadow: var(--chat-tab-strip-line);
+    border: 0;
+    box-shadow: none;
     background: var(--cds-layer-accent-01);
   }
 
@@ -133,7 +153,7 @@
     flex: 0 0 auto;
     justify-content: center;
     inline-size: 2.5rem;
-    box-shadow: var(--chat-tab-strip-line);
+    box-shadow: none;
     color: var(--cds-icon-secondary);
 
     &:hover {
@@ -282,14 +302,27 @@
     inline-size: var(--chat-sidecar-share, 38%);
     min-inline-size: 0;
     min-block-size: 0;
-    border-inline-start: 1px solid var(--cds-border-subtle-01);
-    background: var(--cds-background);
+    border-inline-start: 0;
+    background: var(--code60-sidebar-surface, var(--cds-layer-01));
     overflow: hidden;
+
+    .chat-sidecar-tab-strip {
+      --cds-background: var(--code60-sidebar-surface, var(--cds-layer-01));
+      background: var(--code60-sidecar-strip-surface, var(--cds-layer-01));
+    }
 
     .chat-sidecar-tab-strip .chat-tab {
       flex: 0 0 auto;
       min-inline-size: 0;
       max-inline-size: 11rem;
+    }
+
+    :is(.files-header, .terminal-header) {
+      border-block-end: 0;
+    }
+
+    .cds--accordion__item:first-child {
+      border-block-start: 0;
     }
 
     &[hidden] {
@@ -357,8 +390,13 @@
       forced-color-adjust: none;
     }
 
+    .chat-tab[data-drop]::after {
+      background: Highlight;
+      forced-color-adjust: none;
+    }
+
     .chat-sidecar {
-      border-inline-start-color: CanvasText;
+      border-inline-start: 1px solid CanvasText;
     }
   }
 }

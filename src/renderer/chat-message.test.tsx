@@ -107,6 +107,32 @@ describe("shared chat presentation", () => {
     expect(
       sameMessage(row("$review", { prompt: <mark>a</mark> }), row("$review", { prompt: "a" })),
     ).toBe(false);
+    expect(
+      sameMessage(
+        row("A reply", { bylineIcon: { url: "/fox.svg", mark: "handle" as const } }),
+        row("A reply", { bylineIcon: { url: "/fox.svg", mark: "handle" as const } }),
+      ),
+    ).toBe(true);
+    expect(
+      sameMessage(
+        row("A reply", { bylineIcon: { url: "/fox.svg", mark: "handle" as const } }),
+        row("A reply"),
+      ),
+    ).toBe(false);
+
+    const withByline = renderToStaticMarkup(
+      <ChatMessage
+        block={{ key: "reply", type: "message", text: "Hello" }}
+        bylineIcon={{ url: "/fox.svg", mark: "handle" }}
+        openLink={vi.fn()}
+      />,
+    );
+    expect(withByline).toContain('class="chat-agent-byline"');
+    expect(withByline).toContain('src="/fox.svg"');
+    expect(withByline).toMatch(
+      /class="chat-agent-byline"[\s\S]*class="message-copy"[\s\S]*agent-message-bubble/,
+    );
+    expect(withByline).not.toMatch(/agent-message-bubble[\s\S]*class="message-copy"/);
   });
   it("omits Copy and time while a prompt is only a local echo", () => {
     const html = renderToStaticMarkup(

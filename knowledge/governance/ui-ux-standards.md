@@ -5,7 +5,7 @@ domain: governance
 kind: normative
 status: active
 summary: Normative RFC 2119 standards governing Code60's browser interface layout, interaction behavior, onboarding, chat experience, error messages, and accessibility.
-updated: 2026-12-22
+updated: 2026-12-26
 rule_prefix: UX
 code_refs:
   - src/renderer/app.tsx
@@ -66,7 +66,7 @@ This policy governs Code60's browser interface. [SECURITY.md](../../SECURITY.md)
 - `UX-2.1.4` Pending approvals, then session notices, MUST follow the history and precede the live status row.
 - `UX-2.1.5` Chat content MUST NOT animate: rows, status, disclosures, and conversation switches MUST change without transitions; only a loading spinner MAY move.
 - `UX-2.1.6` A transcript MUST follow new content, without easing, only while the reader is at the bottom, and MUST offer "Jump to latest" otherwise.
-- `UX-2.1.7` Every chat surface MUST share row styles: a right-aligned user bubble, borderless assistant text, a one-line step summary with unframed rows, and one notice style.
+- `UX-2.1.7` Every chat surface MUST share row styles: a full-width 3px-rounded user bubble with left-aligned, vertically centered text; an agent icon byline (with any step summary, unframed step rows, and hover-revealed age and Copy) above a 2px rule (oxblood in light, light gray in dark) and flush-left assistant text; and one notice style.
 - `UX-2.1.8` A sent prompt MUST appear at once and be replaced in place by its record; a rejected prompt MUST be removed, keeping the draft.
 
 ### 2.2 Composer and prompt controls

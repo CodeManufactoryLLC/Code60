@@ -639,7 +639,7 @@ describe("orchestration chat contract", () => {
     );
     expect(html).toMatch(/<pre[^>]*>user source<\/pre><div class="message-copy">/);
     expect(html).toMatch(
-      /<div class="chat-markdown"><p>assistant source<\/p><\/div><\/div><div class="message-copy">/,
+      /class="chat-agent-byline">[\s\S]*?<div class="message-copy">[\s\S]*?<div class="chat-markdown"><p>assistant source<\/p><\/div><\/div><\/article>/,
     );
     // The automatic prompt is a step of its own turn, never a second "You" message.
     expect(rows(html)).toEqual(["prompt", "reply", "steps", "notice"]);

@@ -49,6 +49,7 @@ import { FilePanel } from "../src/renderer/file-panel.js";
 import { emptyFileTabs, type FileTabs, updateFileTabs } from "../src/renderer/file-tabs.js";
 import { type FileBrowser, FileInspector, FilesPage } from "../src/renderer/files.js";
 import { RelayPanel } from "../src/renderer/relay-panel.js";
+import { TAB_DRAG_MIMES } from "../src/renderer/tab-drag.js";
 import { createHookHarness, elements } from "./support/hook-harness.js";
 
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -142,6 +143,28 @@ describe("Chat Sidecar interactive behaviors", () => {
     // Alt+ArrowRight moves first tab to index 1 and announces position.
     fireKey(firstEl, "ArrowRight", true);
     expect(onAction).toHaveBeenCalledWith({ type: "move", id: 1, to: 1 });
+
+    // Drag-and-drop on the Sidecar strip reorders tabs as well.
+    onAction.mockClear();
+    const stripRoot = nodes.find((el) =>
+      String(el.props.className ?? "").includes("chat-sidecar-tab-strip"),
+    );
+    if (!stripRoot) throw new Error("missing sidecar tab strip");
+    (stripRoot.props.onDrop as (event: unknown) => void)({
+      clientX: 20,
+      currentTarget: {
+        querySelectorAll: () => [
+          { getBoundingClientRect: () => ({ left: 0, width: 100 }) },
+          { getBoundingClientRect: () => ({ left: 100, width: 100 }) },
+        ],
+      },
+      dataTransfer: {
+        types: [TAB_DRAG_MIMES.sidecar],
+        getData: (mime: string) => (mime === TAB_DRAG_MIMES.sidecar ? "2" : ""),
+      },
+      preventDefault: vi.fn(),
+    });
+    expect(onAction).toHaveBeenCalledWith({ type: "move", id: 2, to: 0 });
 
     // Delete closes focused tab.
     fireKey(secondEl, "Delete");

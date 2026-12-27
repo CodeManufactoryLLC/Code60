@@ -303,7 +303,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "none",
     "existing-tools",
     "Up to 64 assistants, 120-character names and 32,000-character instructions. Each has a provider (default the primary) and model (default the provider's). Independent histories, workspaces, workers and memory scope; no automatic task resumption. Stop it before editing; edits apply on next human Send, preserving history. Paused: no messages or schedules. Agents change assistants only when the person asks: Relay any, a Work Owner only its campaign's; workers, campaign assistants, other Custom Assistants and project chats have no such tools. Refused: a name clash in the same scope, a busy one's edit, a change to the calling chat.",
-    "Menu archive, pause, resume and delete ask in the page first; delete stops a busy one, then removes its history, schedules and worktrees. An agent change waits for Confirm on a card in its chat (edit shows old beside new; delete is a danger card, Cancel by default), warning of a schedule under 30 minutes or 6+ campaign assistants.",
+    "Menu archive, pause, resume and delete ask in the page first; delete stops a busy one, then removes its history, schedules and worktrees. An agent change waits for the person's approval on a card in its chat (edit shows old beside new; delete is a danger card, Cancel by default), warning of a schedule under 30 minutes or 6+ campaign assistants.",
   ),
   feature(
     "projects",
@@ -387,7 +387,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Chat → Chat Sidecar → New Tab or + menu → File Explorer, Terminal, Changes or Memory Recall (toggle via upper-right header panel icon)",
     "runtime",
     "read",
-    "Sidecar tabs, order and selection are independent per session, retained during navigation until project close or renderer reload. Chat and page tabs belong to the window and are not kept across a reload. Chat and its Sidecar sit side by side across a resizable dividing line. Tabs that are not on show release file subscriptions and terminal reads. Archived reviews remain read-only in a reachable file tab. Arrow keys move between tabs; Enter/Space chooses a tab. Delete closes the focused tab and Alt+Left/Right reorders it. Tabs cannot be dragged. Every tab can be closed. Closing the last Sidecar tab closes the Sidecar; closing the last chat or page tab shows a Code60 default page. Awareness can read only authorized open cached previews from the exact active file subscription, not arbitrary paths.",
+    "Sidecar tabs, order and selection are independent per session, retained during navigation until project close or renderer reload. Chat and page tabs belong to the window and are not kept across a reload. Chat and its Sidecar sit side by side across a resizable dividing line. Tabs that are not on show release file subscriptions and terminal reads. Archived reviews remain read-only in a reachable file tab. Arrow keys move between tabs; Enter/Space chooses a tab. Delete closes the focused tab, and dragging a tab or Alt+Left/Right reorders it. Every tab can be closed. Closing the last Sidecar tab closes the Sidecar; closing the last chat or page tab shows a Code60 default page. Awareness can read only authorized open cached previews from the exact active file subscription, not arbitrary paths.",
   ),
   feature(
     "open-with",

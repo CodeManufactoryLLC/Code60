@@ -9,6 +9,7 @@ import {
 } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 import { Button } from "./carbon/button.js";
+import { resolveWorkerAgentIcon } from "./chat-agent-icon.js";
 import { ChatComposer } from "./chat-composer.js";
 import { useChatDraft } from "./chat-draft.js";
 import { planTracker } from "./chat-plan.js";
@@ -251,6 +252,7 @@ export function WorkerChat({
     />
   );
   const relayDetail = run.relay?.exploratory ? "Exploratory" : undefined;
+  const agentIcon = useMemo(() => resolveWorkerAgentIcon(run), [run]);
   return (
     <main
       className="orchestration-chat-page worker-chat-page"
@@ -291,6 +293,7 @@ export function WorkerChat({
           active={active}
           label={label ?? "Worker conversation"}
           items={items}
+          agentIcon={agentIcon}
           earlier={earlier}
           onShowEarlier={() => setVisible((count) => count + 300)}
           empty={

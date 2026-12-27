@@ -10,7 +10,14 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { alive, exists, isolatedHome, until, within } from "./desktop-test-support.mjs";
+import {
+  alive,
+  exists,
+  isolatedHome,
+  launchArguments,
+  until,
+  within,
+} from "./desktop-test-support.mjs";
 
 const execute = promisify(execFile);
 const repository = fileURLToPath(new URL("..", import.meta.url));
@@ -66,10 +73,12 @@ async function commandLine(pid) {
  * Launches the app, checks its backend and interface, and asks it to quit the way an installer or
  * a script does: a second launch with `--quit`, which the running app treats as its Quit action.
  */
-async function launchAndQuit({ executable, resources, env, state }) {
-  // Chromium's own sandbox needs a privileged helper that an unpacked CI build does not have.
-  const args = process.platform === "linux" ? ["--no-sandbox"] : [];
-  const app = spawn(executable, args, { env, stdio: ["ignore", "inherit", "inherit"] });
+async function launchAndQuit({ executable, resources, env, state, userData }) {
+  // Its own user data folder lets the run start beside a Code60 the machine is already running.
+  const app = spawn(executable, launchArguments({ userData }), {
+    env,
+    stdio: ["ignore", "inherit", "inherit"],
+  });
   const exited = new Promise((done) => app.once("exit", done));
   let backendPid;
   try {
@@ -120,7 +129,10 @@ async function launchAndQuit({ executable, resources, env, state }) {
 
     // The quit request is itself a launch that ends at once; the running app then stops its
     // backend and exits. No signal and no forced end, on any operating system.
-    const request = spawn(executable, [...args, "--quit"], { env, stdio: "ignore" });
+    const request = spawn(executable, launchArguments({ userData, extra: ["--quit"] }), {
+      env,
+      stdio: "ignore",
+    });
     const [code] = await within(
       new Promise((done) => request.once("exit", (...result) => done(result))),
       "the quit request to return",
@@ -151,7 +163,7 @@ async function installer(output) {
  * quit, and a silent uninstall that removes the program and keeps the user's data.
  */
 async function installJourney(setup) {
-  const { home, env, state, remove } = await isolatedHome({ xdg: false });
+  const { home, env, state, userData, remove } = await isolatedHome({ xdg: false });
   const directory = join(home, "Code60");
   const executable = join(directory, "Code60.exe");
   const uninstaller = join(directory, "Uninstall Code60.exe");
@@ -164,7 +176,13 @@ async function installJourney(setup) {
     });
     assert.ok(await exists(executable), `the installer put the app in ${directory}`);
     assert.ok(await exists(uninstaller), "the installer wrote an uninstaller");
-    await launchAndQuit({ executable, resources: join(directory, "resources"), env, state });
+    await launchAndQuit({
+      executable,
+      resources: join(directory, "resources"),
+      env,
+      state,
+      userData,
+    });
     assert.ok(await exists(join(state, "gateway")), "the installed app wrote its state");
 
     // `_?=` keeps the uninstaller in place instead of handing over to a copy, so it can be awaited.
@@ -188,7 +206,7 @@ const output = resolve(
 const unpacked = await locate(output);
 const run = await isolatedHome({ xdg: true });
 try {
-  await launchAndQuit({ ...unpacked, env: run.env, state: run.state });
+  await launchAndQuit({ ...unpacked, env: run.env, state: run.state, userData: run.userData });
 } finally {
   await run.remove();
 }

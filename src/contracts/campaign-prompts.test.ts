@@ -124,9 +124,9 @@ it("starts campaign.md from a template, with the campaign's name", () => {
   );
 });
 
-it("tells the Work Owner its assistants change through code60_change_assistant, on the person's Confirm", () => {
+it("tells the Work Owner its assistants change through code60_change_assistant, on the person's approval", () => {
   const rule =
-    "Changes to them go through code60_change_assistant, and each waits for the person's Confirm.";
+    "Changes to them go through code60_change_assistant, and each waits for the person's approval on a card.";
   expect(CAMPAIGN_ASSISTANTS_TEMPLATE).toContain(rule);
   expect(CAMPAIGN_ASSISTANTS_TEMPLATE).not.toContain("Only the person adds");
   const text = renderCampaignAssistants([{ name: "Docs", address: "assistant:docs" }]);

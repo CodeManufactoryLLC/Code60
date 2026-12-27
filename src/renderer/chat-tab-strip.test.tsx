@@ -2,12 +2,15 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { ChatTabStrip, stripFocusTarget } from "./chat-tab-strip.js";
+import { TAB_DRAG_MIMES } from "./tab-drag.js";
 
-// The strip is called as a function here, outside a render, so its one state hook is stubbed.
+// The strip is called as a function here, outside a render, so its hooks are stubbed.
 const announce = vi.hoisted(() => vi.fn());
+const setDragView = vi.hoisted(() => vi.fn());
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
-  useState: (initial: unknown) => [initial, announce],
+  useRef: (initial: unknown) => ({ current: initial }),
+  useState: (initial: unknown) => [initial, typeof initial === "string" ? announce : setDragView],
 }));
 
 type StripProps = Parameters<typeof ChatTabStrip>[0];
@@ -116,10 +119,10 @@ it("replaces the generic chat icon with the origami figure or Work Owner flag wh
     />,
   );
   expect(html).toMatch(
-    /data-chat-tab="a"[^>]*><span class="agent-working-slot" aria-hidden="true"><\/span><img class="chat-tab-icon" src="\/icons\/location\.svg" alt="" width="16" height="16"\/><span class="chat-tab-label">Work Owner<\/span>/,
+    /data-chat-tab="a"[^>]*><span class="agent-working-slot" aria-hidden="true"><\/span><img class="chat-tab-icon" src="\/icons\/location\.svg" alt="" width="16" height="16" draggable="false"\/><span class="chat-tab-label">Work Owner<\/span>/,
   );
   expect(html).toMatch(
-    /data-chat-tab="b"[^>]*><span class="agent-working-slot" aria-hidden="true"><\/span><img class="chat-tab-icon" src="\/icons\/fox-blue\.svg" alt="" width="16" height="16"\/><span class="chat-tab-label">Subagent<\/span>/,
+    /data-chat-tab="b"[^>]*><span class="agent-working-slot" aria-hidden="true"><\/span><img class="chat-tab-icon" src="\/icons\/fox-blue\.svg" alt="" width="16" height="16" draggable="false"\/><span class="chat-tab-label">Subagent<\/span>/,
   );
   expect(html).toMatch(
     /data-chat-tab="c"[^>]*><span class="agent-working-slot" aria-hidden="true"><\/span><svg[^>]*>.*<span class="chat-tab-label">Relay<\/span>/,
@@ -261,4 +264,42 @@ it("moves focus with the arrow keys and closes the focused tab with Delete", () 
     preventDefault: vi.fn(),
   });
   expect(single.onCloseTab).toHaveBeenCalledWith("a");
+});
+
+it("reorders chat/page tabs and campaign documents via drag and drop within their own group", () => {
+  const value = props();
+  const strip = find(value, (p) => p.className === "chat-tab-strip");
+  const currentTarget = {
+    querySelectorAll: (selector: string) =>
+      selector.includes('"tab"') || selector.includes('"document"')
+        ? [
+            { getBoundingClientRect: () => ({ left: 0, width: 100 }) },
+            { getBoundingClientRect: () => ({ left: 100, width: 100 }) },
+          ]
+        : [],
+  };
+
+  strip.onDrop?.({
+    clientX: 160,
+    currentTarget,
+    dataTransfer: {
+      types: [TAB_DRAG_MIMES.tab],
+      getData: (mime: string) => (mime === TAB_DRAG_MIMES.tab ? "a" : ""),
+    },
+    preventDefault: vi.fn(),
+  });
+  expect(value.onMoveTab).toHaveBeenCalledWith("a", 1);
+  expect(announce).toHaveBeenLastCalledWith("Tab moved to position 2 of 2.");
+
+  strip.onDrop?.({
+    clientX: 20,
+    currentTarget,
+    dataTransfer: {
+      types: [TAB_DRAG_MIMES.document],
+      getData: (mime: string) => (mime === TAB_DRAG_MIMES.document ? "2" : ""),
+    },
+    preventDefault: vi.fn(),
+  });
+  expect(value.onMoveDocument).toHaveBeenCalledWith(2, 0);
+  expect(announce).toHaveBeenLastCalledWith("Tab moved to position 1 of 2.");
 });

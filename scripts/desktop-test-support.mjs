@@ -36,6 +36,22 @@ export const within = (promise, description, budgetMs) => {
 };
 
 /**
+ * The command line for one launch of the packaged app. Electron keeps its single-instance lock in
+ * the user data folder, and on macOS and Windows that folder is found from the account rather
+ * than from HOME, so a run that did not name its own would hand over to a Code60 already running
+ * on the machine and end at once (or, given `--quit`, quit that one). Every launch in a run names
+ * the same folder, so a quit request reaches the app the run started and nothing else.
+ */
+export function launchArguments({ userData, platform = process.platform, extra = [] }) {
+  // Chromium's own sandbox needs a privileged helper that an unpacked CI build does not have.
+  return [
+    ...(platform === "linux" ? ["--no-sandbox"] : []),
+    `--user-data-dir=${userData}`,
+    ...extra,
+  ];
+}
+
+/**
  * A private home for one run. With `xdg`, Code60's folders are named outright; without it they
  * fall where the operating system puts them, which on Windows is under the profile's application
  * data folders: the places an uninstall must leave alone.
@@ -71,11 +87,13 @@ export async function isolatedHome({ xdg }) {
     for (const folder of [env.APPDATA, env.LOCALAPPDATA, env.TEMP])
       await mkdir(folder, { recursive: true });
   const state = join(xdg ? env.XDG_STATE_HOME : env.LOCALAPPDATA, "code60");
+  // Electron's own folder for the run, inside the home so it goes when the home does.
+  const userData = join(home, "electron-user-data");
   const remove = () =>
     // A process that has just ended can hold a file for a moment on Windows. Cleanup retries, and
     // never replaces the test's own result with an error of its own.
     rm(home, { recursive: true, force: true, maxRetries: 10 }).catch((error) =>
       console.warn(`Could not remove the smoke-test home ${home}: ${error.message}`),
     );
-  return { home, env, state, remove };
+  return { home, env, state, userData, remove };
 }

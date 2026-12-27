@@ -1,6 +1,7 @@
 import { isValidElement, memo, type ReactNode } from "react";
 import type { ApplicationClient } from "../bridge/index.js";
 import { BubbleContent } from "./carbon/transcript-content.js";
+import { ChatAgentAvatar, type ChatAgentIcon, sameChatAgentIcon } from "./chat-agent-icon.js";
 import { ChatMarkdown } from "./chat-markdown.js";
 import { MessageCopy } from "./message-controls.js";
 import { SentMessage, senderLine } from "./sent-message.js";
@@ -38,6 +39,10 @@ export function sameMessage(before: ChatMessageProps, after: ChatMessageProps): 
   >;
   for (const key of keys) {
     if (key === "block") continue;
+    if (key === "bylineIcon") {
+      if (!sameChatAgentIcon(before.bylineIcon, after.bylineIcon)) return false;
+      continue;
+    }
     if (key === "prompt" || key === "actions") {
       if (!sameNode(before[key], after[key])) return false;
       continue;
@@ -65,8 +70,10 @@ function ChatMessageRow({
   visible = true,
   onCopied,
   copyable = true,
+  copyText,
   readSource,
   actions,
+  bylineIcon,
 }: {
   block: Block;
   at?: string | undefined;
@@ -79,12 +86,27 @@ function ChatMessageRow({
   visible?: boolean;
   onCopied?: (() => void) | undefined;
   copyable?: boolean;
+  /** Full turn text to copy when a standalone byline represents multiple reply blocks. */
+  copyText?: string | undefined;
   readSource?: (() => Promise<string>) | undefined;
   actions?: ReactNode;
+  /** Agent icon rendered on a top-left Carbon byline row when no steps row precedes this reply. */
+  bylineIcon?: ChatAgentIcon | undefined;
 }) {
   const reply = block.type === "message";
   // A worker's prompt may be its orchestrator's, not the person's: say whose it is.
   const sender = block.message && block.message.from.kind !== "person" ? block.message : undefined;
+  const copyControls = copyable ? (
+    <MessageCopy
+      text={copyText ?? block.text}
+      at={at}
+      visible={visible}
+      onCopied={onCopied}
+      readSource={readSource}
+      actions={actions}
+    />
+  ) : null;
+  const byline = Boolean(reply && bylineIcon);
   return (
     <article
       className={`event ${reply ? "message" : "prompt"}${className ? ` ${className}` : ""}`}
@@ -92,6 +114,12 @@ function ChatMessageRow({
       tabIndex={tabIndex}
       aria-label={reply ? "Assistant" : sender ? senderLine(sender) : "You"}
     >
+      {reply && bylineIcon && (
+        <div className="chat-agent-byline">
+          <ChatAgentAvatar icon={bylineIcon} />
+          {copyControls}
+        </div>
+      )}
       {reply ? (
         <BubbleContent as="div" variant="agent" className="agent-message-bubble">
           <ChatMarkdown text={block.text} openLink={openLink} />
@@ -100,16 +128,7 @@ function ChatMessageRow({
         <BubbleContent>{prompt ?? block.text}</BubbleContent>
       )}
       {!reply && block.message && <SentMessage message={block.message} />}
-      {copyable && (
-        <MessageCopy
-          text={block.text}
-          at={at}
-          visible={visible}
-          onCopied={onCopied}
-          readSource={readSource}
-          actions={actions}
-        />
-      )}
+      {!byline && copyControls}
     </article>
   );
 }
