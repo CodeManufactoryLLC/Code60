@@ -136,6 +136,22 @@ test("browser: campaign rules are written on Home and changed by an agent only t
     await stale.getByRole("button", { name: "Decline", exact: true }).click();
     await expect(stale).toHaveCount(0);
 
+    // L3: a change of whitespace alone shows its marks.
+    await say(
+      `Rule: ${JSON.stringify({
+        action: "update",
+        find: "Keep PRs under 400 lines.",
+        text: "Keep PRs  under 400 lines.",
+      })}`,
+    );
+    const spaced = card("Change campaign rule 1");
+    // One space became two: the removed space and the two added ones are each marked.
+    await expect(spaced.locator("del .campaign-rule-space")).toHaveCount(1);
+    await expect(spaced.locator("ins .campaign-rule-space")).toHaveCount(2);
+    await shot("approval-whitespace", spaced);
+    await spaced.getByRole("button", { name: "Decline", exact: true }).click();
+    await expect(spaced).toHaveCount(0);
+
     await openHome();
     await expect(rules).toContainText(SKIP_UNLESS);
     await expect(rules).toContainText(COMBINE);
