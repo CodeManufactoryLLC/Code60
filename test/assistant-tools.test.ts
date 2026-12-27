@@ -437,3 +437,47 @@ it("keeps waiting cards across a restart and refuses more than ten in one chat",
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it("refuses on Confirm a provider that was disconnected while the card waited", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "code60-assistant-cards-")));
+  try {
+    let connected = ["claude", "codex"];
+    const agent: CustomAgent = {
+      id: crypto.randomUUID(),
+      revision: 1,
+      archived: false,
+      name: "Docs",
+      instructions: "x",
+    };
+    const apply = vi.fn(async () => ({ agent }));
+    const changes = new AssistantChanges({
+      root: async () => root,
+      summaries: () => [agent],
+      get: async () => agent,
+      busy: () => false,
+      providerOf: async () => undefined,
+      primaryProvider: () => "claude",
+      providers: () => connected,
+      checkIn: async () => undefined,
+      campaigns: () => [],
+      apply,
+      changed: () => undefined,
+    });
+    const relay = { kind: "relay" } as const;
+    await changes.change(
+      relay,
+      { action: "create", name: "New", instructions: "x", provider: "codex" },
+      {},
+    );
+    await changes.change(relay, { action: "edit", assistant: agent.id, provider: "codex" }, {});
+    const [create, edit] = changes.cards("relay");
+    connected = ["claude"];
+    for (const card of [create!, edit!])
+      expect(await changes.answer("relay", card.id, true)).toContain(
+        "Not done: codex is no longer a connected provider. Ask again for a new card.",
+      );
+    expect(apply).not.toHaveBeenCalled();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

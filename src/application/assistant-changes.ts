@@ -550,6 +550,15 @@ export class AssistantChanges {
 
   /** Checks a confirmed change again against the assistants as they are now. */
   private async recheck(request: CustomAgentRequest): Promise<void> {
+    // A provider the card named may have been disconnected while it waited.
+    if (
+      (request.type === "create" || request.type === "edit") &&
+      request.provider &&
+      !this.ports.providers().includes(request.provider)
+    )
+      throw new Error(
+        `${request.provider} is no longer a connected provider. Ask again for a new card.`,
+      );
     if (request.type === "create") {
       if (request.campaign && !this.ports.campaigns().some(({ id }) => id === request.campaign))
         throw new Error("Its campaign is archived or not available now.");
