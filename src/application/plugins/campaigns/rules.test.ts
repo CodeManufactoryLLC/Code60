@@ -395,6 +395,27 @@ describe("campaign rules", () => {
     expect((await summary()).rules).toHaveLength(2);
   });
 
+  it("M2: rules that cannot be read leave turns without them and show as a campaign problem", async () => {
+    const { save, store, summary, delivered } = await setup();
+    await save({ action: "create", text: RULE });
+    const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    store.run("ALTER TABLE code60_campaign_rules RENAME TO code60_campaign_rules_away");
+    try {
+      expect(delivered()).toBeUndefined();
+      const listed = await summary();
+      expect(listed.problem).toMatch(
+        /^The campaign rules could not be read, so its agents' turns go without them: /,
+      );
+      expect(listed.rules).toEqual([]);
+      // The rest of the campaign still lists.
+      expect(listed.title).toBe("Refunds");
+    } finally {
+      store.run("ALTER TABLE code60_campaign_rules_away RENAME TO code60_campaign_rules");
+      warning.mockRestore();
+    }
+    expect((await summary()).problem).toBeUndefined();
+  });
+
   it("refuses a note over its limit and an approval the limits no longer allow", async () => {
     const { propose, answer, save, store, summary } = await setup();
     const { proposal } = await propose({ action: "create", text: "Late" });

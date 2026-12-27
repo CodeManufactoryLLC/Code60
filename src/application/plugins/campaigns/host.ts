@@ -946,13 +946,26 @@ export class HostCampaigns {
     return campaignRules(this.ports.storage(), id);
   }
 
+  /**
+   * The rules part of a campaign's summary. Rules that cannot be read are a campaign problem the
+   * person sees on its card, since its agents' turns then go without them (M2).
+   */
   private ruleSummary(id: string) {
-    const rules = this.rules(id);
-    return {
-      rules: rules.rules(),
-      ruleHistory: rules.history(),
-      ruleProposals: rules.proposals(),
-    };
+    try {
+      const rules = this.rules(id);
+      return {
+        rules: rules.rules(),
+        ruleHistory: rules.history(),
+        ruleProposals: rules.proposals(),
+      };
+    } catch (error) {
+      return {
+        rules: [],
+        ruleHistory: [],
+        ruleProposals: [],
+        problem: `The campaign rules could not be read, so its agents' turns go without them: ${diagnosticMessage(error)}`,
+      };
+    }
   }
 
   /** Whether a chat may be started or kept as this campaign's Work Owner. */
@@ -1444,7 +1457,8 @@ export class HostCampaigns {
     try {
       return { ...base, ...listTasks(this.root(record)), questions };
     } catch (error) {
-      return { ...base, tasks: [], unreadable: [], questions, problem: diagnosticMessage(error) };
+      const problem = [diagnosticMessage(error), base.problem].filter(Boolean).join(" ");
+      return { ...base, tasks: [], unreadable: [], questions, problem };
     }
   }
 
