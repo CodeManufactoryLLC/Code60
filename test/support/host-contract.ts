@@ -388,6 +388,21 @@ export function describeHostContract(name: string, create: () => HostContractHar
       else await expect(missing).rejects.toMatchObject({ code: "ENOENT" });
     });
 
+    it("makes a file's contents durable, and reports a file that is gone", async () => {
+      const { host } = use();
+      const directory = await temporary();
+      const file = join(directory, "events.jsonl");
+      await writeFile(file, "{}\n");
+      // On every system, Windows included: there a handle that can only read cannot be flushed.
+      await expect(host.syncFile(file)).resolves.toBeUndefined();
+      // Flushing never changes the file.
+      expect(await readFile(file, "utf8")).toBe("{}\n");
+      // A missing file is reported, never silently treated as flushed.
+      await expect(host.syncFile(join(directory, "missing"))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+    });
+
     it("reports a started process and its group, then their absence after a polite stop", async () => {
       const { host, start } = use();
       const { pid } = await start();

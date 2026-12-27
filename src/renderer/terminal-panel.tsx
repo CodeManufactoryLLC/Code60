@@ -48,7 +48,8 @@ function readTerminalTheme(element?: Element | null): ITheme {
       blue: "#78a9ff",
       magenta: "#d4bbff",
       cyan: "#3ddbd9",
-      white: "#f4f4f4",
+      // Off-white: pure white on the dark terminal is past the 15:1 ceiling.
+      white: "#d0d0d0",
       brightBlack: "#8d8d8d",
       brightRed: "#ff8389",
       brightGreen: "#6fdc8c",
@@ -56,7 +57,7 @@ function readTerminalTheme(element?: Element | null): ITheme {
       brightBlue: "#a6c8ff",
       brightMagenta: "#e8daff",
       brightCyan: "#82cfff",
-      brightWhite: "#ffffff",
+      brightWhite: "#e0e0e0",
     };
   }
   return {
@@ -75,8 +76,8 @@ function readTerminalTheme(element?: Element | null): ITheme {
     white: "#525252",
     brightBlack: "#6f6f6f",
     brightRed: "#a2191f",
-    brightGreen: "#24a148",
-    brightYellow: "#b28600",
+    brightGreen: "#0e6027",
+    brightYellow: "#684e00",
     brightBlue: "#0043ce",
     brightMagenta: "#6929c4",
     brightCyan: "#005d5d",
@@ -301,6 +302,8 @@ export function TerminalPanel({
       lineHeight: 1.25,
       scrollback: 5000,
       theme: readTerminalTheme(container),
+      // Lifts any foreground a program picks (ANSI black on the dark surface) to 4.5:1.
+      minimumContrastRatio: 4.5,
       allowProposedApi: false,
     });
     const fitAddon = new FitAddon();

@@ -569,3 +569,64 @@ describe("worker owners on run records (REQ-1.4, REQ-1.6, REQ-2.1, REQ-2.2)", ()
     }
   });
 });
+
+describe("the turn flush (#1162)", () => {
+  const event = { runId: "r1", at: "t", type: "message" as const, text: "one" };
+
+  it("flushes once, after the run's queued writes, and never while they are written", async () => {
+    const fs = memoryFs();
+    const order: string[] = [];
+    const flush = vi.fn(async () => {
+      order.push("flush");
+      return { files: [], directories: [], failures: [] };
+    });
+    const append = fs.appendFile.getMockImplementation();
+    if (!append) throw new Error("Missing fixture writer");
+    const release = deferred();
+    fs.appendFile.mockImplementation(async (path, data) => {
+      await release.promise;
+      await append(path, data);
+      order.push("append");
+    });
+    const store = createRecordStore({ ...fs, flush }, root);
+    await store.save(record());
+    const writing = Promise.all(
+      Array.from({ length: 500 }, (_, seq) => store.appendEvent({ ...event, seq: seq + 1 })),
+    );
+    const flushing = store.flush?.("r1");
+    release.resolve();
+    await writing;
+    await flushing;
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(order.at(-1)).toBe("flush");
+    expect(order.filter((entry) => entry === "flush")).toHaveLength(1);
+    expect(await store.readEvents("r1")).toHaveLength(500);
+  });
+
+  it("rejects when a file could not be flushed, naming the first, and keeps what was written", async () => {
+    const fs = memoryFs();
+    const failures = [
+      { path: join(root, "r1", "events.jsonl"), error: new Error("input/output error") },
+      { path: join(root, "r1", "run.json"), error: "EIO" },
+    ];
+    const store = createRecordStore(
+      { ...fs, flush: async () => ({ files: [], directories: [], failures }) },
+      root,
+    );
+    await store.appendEvent(event);
+    await expect(store.flush?.("r1")).rejects.toThrow(
+      `2 of the files written could not be flushed, the first '${failures[0]?.path}': input/output error`,
+    );
+    expect(await store.readEvents("r1")).toEqual([event]);
+  });
+
+  it("does nothing on a filesystem that has nothing to flush", async () => {
+    const store = createRecordStore(memoryFs(), root);
+    await store.appendEvent(event);
+    await expect(store.flush?.("r1")).resolves.toBeUndefined();
+  });
+
+  it("flushes the real private filesystem's writes through the platform", () => {
+    expect(defaultDeps().fs).toHaveProperty("flush");
+  });
+});

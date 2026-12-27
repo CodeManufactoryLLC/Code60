@@ -190,6 +190,11 @@ export interface HostPlatform {
     path: string,
     options?: { open?: (path: string, flags: number) => Promise<FileHandle> },
   ): Promise<void>;
+  /**
+   * Makes the contents of the file at `path` durable. A flush is slow (on macOS it empties the
+   * whole drive's cache, several milliseconds), so callers batch: see `flushPrivateWrites`.
+   */
+  syncFile(path: string): Promise<void>;
 
   /** Whether a process exists. Existence does not establish ownership. */
   processExists(pid: number): boolean;

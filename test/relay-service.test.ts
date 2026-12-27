@@ -37,6 +37,12 @@ import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
 import { attachMemoryScheduler } from "./support/memory-scheduler.js";
 import { attachRelayMailbox } from "./support/relay-mailbox.js";
 
+// These tests run thousands of agent turns on real private files. The turn flush still runs
+// once per turn; only its flushes to the drive do nothing here (see the helper for why).
+vi.mock("../src/platform/storage.js", async (original) =>
+  (await import("./support/quiet-turn-flush.js")).quietTurnFlush(original),
+);
+
 // Native helper launches make real private writes/stream-draining slower than
 // POSIX. The Windows log already has passing lifecycle cases taking 4–5 s.
 

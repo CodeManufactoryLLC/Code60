@@ -54,6 +54,12 @@ import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
 import * as hostView from "./support/host-view.js";
 import { attachMemoryScheduler } from "./support/memory-scheduler.js";
 
+// These tests run thousands of agent turns on real private files. The turn flush still runs
+// once per turn; only its flushes to the drive do nothing here (see the helper for why).
+vi.mock("../src/platform/storage.js", async (original) =>
+  (await import("./support/quiet-turn-flush.js")).quietTurnFlush(original),
+);
+
 /**
  * Budget for the journeys below that persist private records. On POSIX it is Vitest's own
  * default, stated so the suites can name it. On Windows every private write runs the host helper

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { SHOWN_IMAGE_LIMITS } from "../contracts/index.js";
-import { hostPlatform } from "../platform/index.js";
+import { flushPrivateWrites, hostPlatform } from "../platform/index.js";
 import { prepareShownImage, ShownImageError, shownImageStore } from "./run-images.js";
 
 const png = (width: number, height: number) =>
@@ -94,6 +94,19 @@ describe("shownImageStore", () => {
       mimeType: "image/png",
       data: data.toString("base64"),
     });
+  });
+
+  it("leaves a shown image for the turn flush, which flushes it once (#1162)", async () => {
+    const dir = await folder();
+    await flushPrivateWrites();
+    const store = shownImageStore(dir);
+    const data = await png(12, 10);
+    const sha = await store.put({ data });
+    await store.put({ data });
+    const flushed = await flushPrivateWrites();
+    expect(flushed.files).toEqual([join(dir, sha.slice(0, 2), sha)]);
+    expect(flushed.failures).toEqual([]);
+    expect(await flushPrivateWrites()).toEqual({ files: [], directories: [], failures: [] });
   });
 
   it("reads nothing for an unknown or invalid hash and refuses a changed copy", async () => {

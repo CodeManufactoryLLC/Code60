@@ -1,15 +1,17 @@
 import { randomBytes } from "node:crypto";
 import { lstat, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runningAdapter } from "./host.js";
 import {
   appendPrivateFile,
   atomicReplace,
   createPrivateDirectory,
   createPrivateFileSync,
+  flushPrivateWrites,
   hostAdapterFor,
+  renameFile,
   verifyPrivateSync,
   writePrivateFile,
 } from "./index.js";
@@ -104,4 +106,198 @@ it("replaces through the host with a caller's own rename, as it does without one
   } finally {
     replaceFile.mockRestore();
   }
+});
+
+describe("the turn flush (#1162)", () => {
+  const PRIVATE = { mode: 0o600 } as const;
+  const DURABLE = { ...PRIVATE, durable: true } as const;
+  let root: string;
+
+  /** Spies on the two flushes the host does; they still run, unless a test replaces one. */
+  function watch() {
+    return {
+      file: vi.spyOn(runningAdapter(), "syncFile"),
+      directory: vi.spyOn(runningAdapter(), "syncDirectory"),
+    };
+  }
+  const paths = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map(([path]) => path);
+
+  beforeEach(async () => {
+    root = await privateTemporaryDirectory("code60-flush-");
+    directories.push(root);
+    // The pending set is the module's: start each test with nothing waiting.
+    await flushPrivateWrites();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("flushes nothing while files are written, then each written file once", async () => {
+    const synced = watch();
+    const record = join(root, "run.json");
+    const events = join(root, "events.jsonl");
+    for (let save = 0; save < 3; save++) {
+      const temporary = join(root, `${save}.tmp`);
+      await writePrivateFile(temporary, `{"save":${save}}\n`, { ...DURABLE, flag: "wx" });
+      await atomicReplace(temporary, record);
+    }
+    for (let line = 0; line < 500; line++) await appendPrivateFile(events, "{}\n", DURABLE);
+    expect(synced.file).not.toHaveBeenCalled();
+    expect(synced.directory).not.toHaveBeenCalled();
+
+    const flushed = await flushPrivateWrites();
+    expect(paths(synced.file).sort()).toEqual([events, record]);
+    // The folder holds the renamed and the new names; its parent holds the folder's own name.
+    expect(paths(synced.directory).sort()).toEqual([dirname(root), root].sort());
+    expect(flushed).toEqual({
+      files: expect.arrayContaining([events, record]),
+      directories: expect.arrayContaining([root, dirname(root)]),
+      failures: [],
+    });
+    expect(await readFile(record, "utf8")).toBe('{"save":2}\n');
+
+    // Nothing is left waiting, and a folder already flushed is not flushed for its name again.
+    await flushPrivateWrites();
+    expect(synced.file).toHaveBeenCalledTimes(2);
+    await appendPrivateFile(events, "{}\n", DURABLE);
+    await flushPrivateWrites();
+    expect(paths(synced.file).slice(2)).toEqual([events]);
+    expect(paths(synced.directory).slice(2)).toEqual([root]);
+  });
+
+  it("follows a durable file through a plain rename and a caller's own rename", async () => {
+    const synced = watch();
+    const first = join(root, "first.tmp");
+    const second = join(root, "second.tmp");
+    await writePrivateFile(first, "1", { ...DURABLE, flag: "wx" });
+    await renameFile(first, join(root, "first.json"));
+    await writePrivateFile(second, "2", { ...DURABLE, flag: "wx" });
+    await atomicReplace(second, join(root, "second.json"), renameFile);
+    await flushPrivateWrites();
+    expect(paths(synced.file).sort()).toEqual([
+      join(root, "first.json"),
+      join(root, "second.json"),
+    ]);
+  });
+
+  it("leaves a file written without the durable option alone", async () => {
+    const synced = watch();
+    const temporary = join(root, "cache.tmp");
+    await writePrivateFile(temporary, "{}", { ...PRIVATE, flag: "wx" });
+    await atomicReplace(temporary, join(root, "cache.json"));
+    await appendPrivateFile(join(root, "log.jsonl"), "{}\n", PRIVATE);
+    expect(await flushPrivateWrites()).toEqual({ files: [], directories: [], failures: [] });
+    expect(synced.file).not.toHaveBeenCalled();
+    expect(synced.directory).not.toHaveBeenCalled();
+  });
+
+  it("does not fail on a file or a folder that was deleted before the flush", async () => {
+    const synced = watch();
+    const kept = join(root, "kept.jsonl");
+    const gone = join(root, "gone.tmp");
+    const folder = join(root, "chat");
+    await createPrivateDirectory(folder);
+    await appendPrivateFile(kept, "{}\n", DURABLE);
+    await writePrivateFile(gone, "{}", { ...DURABLE, flag: "wx" });
+    await appendPrivateFile(join(folder, "events.jsonl"), "{}\n", DURABLE);
+    await rm(gone);
+    await rm(folder, { recursive: true });
+    const flushed = await flushPrivateWrites();
+    expect(flushed.failures).toEqual([]);
+    expect(flushed.files).toEqual([kept]);
+    // Where the system can open a folder (macOS, Linux), the deleted one is found missing and
+    // left out. Windows cannot: its folder flush does nothing and never looks at the folder, so
+    // the deleted one is listed with the others, and still nothing fails.
+    const cannotOpenFolders = process.platform === "win32";
+    expect(flushed.directories.sort()).toEqual(
+      [dirname(root), root, ...(cannotOpenFolders ? [folder] : [])].sort(),
+    );
+    expect(paths(synced.directory).sort()).toEqual([dirname(root), folder, root].sort());
+    expect(synced.file).toHaveBeenCalledTimes(3);
+  });
+
+  it("reports a flush that fails, flushes the rest, and does not throw", async () => {
+    const refused = join(root, "refused.jsonl");
+    const fine = join(root, "fine.jsonl");
+    const error = Object.assign(new Error("input/output error"), { code: "EIO" });
+    const real = runningAdapter().syncFile;
+    const file = vi
+      .spyOn(runningAdapter(), "syncFile")
+      .mockImplementation((path) => (path === refused ? Promise.reject(error) : real(path)));
+    await appendPrivateFile(refused, "{}\n", DURABLE);
+    await appendPrivateFile(fine, "{}\n", DURABLE);
+    const flushed = await flushPrivateWrites();
+    expect(flushed.failures).toEqual([{ path: refused, error }]);
+    expect(flushed.files).toEqual([fine]);
+    // A failed file is not kept for the next flush: it would fail every turn.
+    file.mockClear();
+    expect((await flushPrivateWrites()).failures).toEqual([]);
+    expect(file).not.toHaveBeenCalled();
+  });
+
+  it("runs one flush at a time, and a later one takes only what was written since", async () => {
+    const synced = watch();
+    const first = join(root, "first.jsonl");
+    const second = join(root, "second.jsonl");
+    await appendPrivateFile(first, "{}\n", DURABLE);
+    const one = flushPrivateWrites();
+    await appendPrivateFile(second, "{}\n", DURABLE);
+    const [a, b] = await Promise.all([one, flushPrivateWrites()]);
+    expect(a.files).toEqual([first]);
+    expect(b.files).toEqual([second]);
+    expect(synced.file).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a durable file whose rename lands while a flush has its temporary name", async () => {
+    const temporary = join(root, "run.tmp");
+    const target = join(root, "run.json");
+    const real = runningAdapter().syncFile;
+    const file = vi.spyOn(runningAdapter(), "syncFile").mockImplementation(async (path) => {
+      // The writer's rename lands just as the flush reaches the temporary file.
+      if (path === temporary) await atomicReplace(temporary, target);
+      await real(path);
+    });
+    await writePrivateFile(temporary, "{}", { ...DURABLE, flag: "wx" });
+    const during = await flushPrivateWrites();
+    expect(during.failures).toEqual([]);
+    expect(during.files).toEqual([]);
+    // The same flush still flushes the folder, so the new name is durable.
+    expect(during.directories).toContain(root);
+    // The contents were not flushed under either name, so the file waits under its new name.
+    const next = await flushPrivateWrites();
+    expect(next.files).toEqual([target]);
+    expect(paths(file)).toEqual([temporary, target]);
+    expect((await flushPrivateWrites()).files).toEqual([]);
+  });
+
+  it("keeps a durable file whose rename lands after a flush took its temporary name", async () => {
+    const synced = watch();
+    const temporary = join(root, "chat.tmp");
+    const target = join(root, "chat.json");
+    await writePrivateFile(temporary, "{}", { ...DURABLE, flag: "wx" });
+    // A flush runs between the writer's two steps, and an empty one follows it.
+    expect((await flushPrivateWrites()).files).toEqual([temporary]);
+    expect((await flushPrivateWrites()).files).toEqual([]);
+    await atomicReplace(temporary, target);
+    // The contents are on the drive, but the new name is not until its folder is flushed.
+    const next = await flushPrivateWrites();
+    expect(next.files).toEqual([target]);
+    expect(next.directories).toEqual([root]);
+    expect(paths(synced.file)).toEqual([temporary, target]);
+    // A file that was never renamed is flushed once, not again by a later flush.
+    expect((await flushPrivateWrites()).files).toEqual([]);
+  });
+
+  it("flushes through the host: a file on every system, a folder where the system can", async () => {
+    const file = join(root, "run.json");
+    await writeFile(file, "{}");
+    for (const os of ["darwin", "linux", "win32"]) {
+      const host = hostAdapterFor(os);
+      // Windows cannot open a folder from Node, and NTFS journals the rename itself.
+      if (os === "win32")
+        await expect(host.syncDirectory(join(root, "missing"))).resolves.toBeUndefined();
+      if (os === "win32" || os === process.platform) await host.syncFile(file);
+      await expect(host.syncFile(join(root, "missing"))).rejects.toMatchObject({ code: "ENOENT" });
+    }
+  });
 });

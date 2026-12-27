@@ -12,7 +12,7 @@ const FILTER_OPTIONS: readonly { id: EventStreamFilter; label: string }[] = [
 ];
 
 const EVENT_DISPLAY: Record<MissionControlEventKind, { label: string; color: string }> = {
-  tool_call: { label: "Tool call", color: "var(--mc-series-tool-calls, #ff832b)" },
+  tool_call: { label: "Tool call", color: "var(--mc-series-tool-calls, #ba4e00)" },
   thought: { label: "Thought", color: "var(--mc-series-thoughts, #1192e8)" },
   acp_payload: { label: "ACP payload", color: "var(--mc-series-acp-payloads, #9f1853)" },
   turn_started: { label: "Turn started", color: "var(--mc-series-turns-started, #005d5d)" },

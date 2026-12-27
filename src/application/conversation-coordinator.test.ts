@@ -876,6 +876,9 @@ describe.skipIf(!sqliteAvailable())("project chat mail", () => {
       ids.map((id) => `worker:${id}:1:idle`),
     );
     expect(again.receivers()).toEqual([]);
+    // The flush rewrites the file in the background: wait, so the test's folder is not removed
+    // under the write.
+    await again.saved();
   });
 
   it("runs a mail turn under the task of the oldest worker result it carries", async () => {
