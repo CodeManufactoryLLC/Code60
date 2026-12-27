@@ -97,7 +97,9 @@ export function markWhitespace(
         {MARKS[char] ?? "·"}
       </span>,
     );
-    if (char === "\n") plain = "\n";
+    // A line break keeps its break after its mark; CRLF is one break with one mark.
+    if (char === "\r" && text[at + 1] === "\n") at++;
+    if (char === "\n" || char === "\r") plain = "\n";
   }
   if (plain) nodes.push(plain);
   return nodes;

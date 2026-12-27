@@ -143,6 +143,15 @@ describe("whitespace in a rule (L3)", () => {
     );
   });
 
+  it("5: shows CRLF as one mark, and keeps a line break after a lone CR", () => {
+    const html = (text: string) =>
+      renderToStaticMarkup(<>{markWhitespace(text, { all: true })}</>).replace(/<[^>]+>/g, "");
+    expect(html("a\r\nb")).toBe("a↵\nb");
+    expect(html("a\rb")).toBe("a↵\nb");
+    expect(html("a\nb")).toBe("a↵\nb");
+    expect(html("a b")).toBe("a·b");
+  });
+
   it("shows a new rule's leading and trailing spaces on its card", async () => {
     const view = await shown(() =>
       RuleProposalCard({
