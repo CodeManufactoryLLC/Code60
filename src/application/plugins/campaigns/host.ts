@@ -88,7 +88,7 @@ import {
   updateTask,
 } from "./files.js";
 import { readable } from "./readable.js";
-import { campaignRules, type RuleMessage, ruleTextProblem } from "./rules.js";
+import { campaignRules, lfText, type RuleMessage, ruleTextProblem } from "./rules.js";
 import { type CampaignRecord, campaignStore } from "./store.js";
 import { CampaignWakeups, versions } from "./wakeups.js";
 import { CampaignWatch, watched } from "./watch.js";
@@ -910,7 +910,7 @@ export class HostCampaigns {
       const rules = this.rules(record.id);
       if (request.action !== "create") {
         const now = rules.rules().find(({ id }) => id === request.ruleId);
-        if (now?.text !== request.expected)
+        if (now?.text !== lfText(request.expected))
           throw new Error("This rule changed since you opened it. Look at it again first.");
       }
       // The change and the messages it causes commit together, or neither does (A-008).

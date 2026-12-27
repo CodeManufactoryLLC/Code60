@@ -470,30 +470,79 @@ describe("campaign rules", () => {
 
   it("3: refuses hidden and reordering characters on a save, an approval and a proposal", async () => {
     const { propose, save, answer, store, summary } = await setup();
-    const refused = "A rule cannot contain invisible or text-reordering characters";
-    for (const text of [
-      "Keep PRs \u202esmall.",
-      "Keep\u200bPRs small.",
-      "Keep PRs small.\u2066",
-      "Keep\ufeff PRs",
-      "Keep\u0007 PRs",
-    ]) {
-      await expect(save({ action: "create", text })).rejects.toThrow(refused);
-      await expect(propose({ action: "create", text })).rejects.toThrow(refused);
-    }
     const { proposal } = await propose({ action: "create", text: "Keep PRs small." });
-    await expect(answer(proposal, "edit", { text: "Keep \u202ePRs" })).rejects.toThrow(refused);
+    await expect(answer(proposal, "edit", { text: "Keep ‮PRs" })).rejects.toThrow("U+202E");
     // A proposal stored before the check is refused on plain Approve too.
     store.run(
       "UPDATE code60_campaign_rule_proposals SET text = ? WHERE id = ?",
-      "Keep\u200b PRs",
+      "Keep​ PRs",
       proposal,
     );
-    await expect(answer(proposal, "approve")).rejects.toThrow(refused);
+    await expect(answer(proposal, "approve")).rejects.toThrow("U+200B");
     expect((await summary()).rules).toEqual([]);
-    // Tabs and line breaks are fine.
-    await save({ action: "create", text: "Keep PRs small:\n\tunder 400 lines." });
-    expect((await summary()).rules).toHaveLength(1);
+  });
+
+  it("M: names each refused character as U+XXXX with where it is, on a save and a proposal", async () => {
+    const { propose, save } = await setup();
+    const refused: [string, string][] = [
+      ["Keep PRs ‮small.", "U+202E (right-to-left override) at line 1, column 10"],
+      ["Keep​PRs small.", "U+200B (zero width space) at line 1, column 5"],
+      ["One\nKeep PRs small.⁦", "U+2066 (left-to-right isolate) at line 2, column 16"],
+      ["Keep﻿ PRs", "U+FEFF (zero width no-break space) at line 1, column 5"],
+      ["Keep\u0007 PRs", "U+0007 at line 1, column 5"],
+      ["Keep­ PRs", "U+00AD (soft hyphen)"],
+      ["Keep\u{E0041} PRs", "U+E0041"],
+      ["Keep a︀ PRs", "U+FE00 (variation selector-1)"],
+      ["Keep a️ PRs", "U+FE0F (variation selector-16)"],
+      ["Keep a\u{E0100} PRs", "U+E0100"],
+      ["Keep͏ PRs", "U+034F (combining grapheme joiner)"],
+      ["Keepᅟ PRs", "U+115F (hangul choseong filler)"],
+      ["Keepᅠ PRs", "U+1160 (hangul jungseong filler)"],
+      ["Keepㅤ PRs", "U+3164 (hangul filler)"],
+      ["Keep⠀ PRs", "U+2800 (braille pattern blank)"],
+      ["Keep\ud800 PRs", "U+D800 (lone surrogate)"],
+      ["Keep‍PRs", "U+200D (zero width joiner)"],
+      ["Keep ‍ PRs", "U+200D (zero width joiner)"],
+      ["Keep‌ PRs", "U+200C (zero width non-joiner)"],
+    ];
+    for (const [text, named] of refused) {
+      await expect(save({ action: "create", text }), text).rejects.toThrow(named);
+      await expect(propose({ action: "create", text }), text).rejects.toThrow(named);
+    }
+  });
+
+  it("M: allows the joiners and selectors real words and emoji need", async () => {
+    const { save, summary } = await setup();
+    const allowed = [
+      "Write می‌خواهم as the users do.",
+      "Tag the family \u{1f468}‍\u{1f469}‍\u{1f467} release.",
+      "Mark it ❤️ and ⭐︎.",
+      "Keep PRs small:\n\tunder 400 lines.",
+    ];
+    for (const text of allowed) await save({ action: "create", text });
+    expect((await summary()).rules.map(({ text }) => text)).toEqual(allowed);
+  });
+
+  it("M: stores every line break as LF, so later edits compare the same text", async () => {
+    const { save, propose, answer, summary } = await setup();
+    const { rules } = await save({ action: "create", text: "One\r\nTwo\rThree" });
+    expect(rules[0]?.text).toBe("One\nTwo\nThree");
+    const rule = rules[0]?.id as string;
+    // The person's edit from the text they were shown is current.
+    // An edit made from the text with CRLF breaks, as a pasted copy has, is current too.
+    await save({
+      action: "update",
+      ruleId: rule,
+      text: "One\r\nTwo",
+      expected: "One\r\nTwo\r\nThree",
+    });
+    const { proposal } = await propose({ action: "update", rule, text: "One\r\nTwo\r\nThree" });
+    expect((await summary()).ruleProposals[0]).toMatchObject({
+      current: "One\nTwo",
+      text: "One\nTwo\nThree",
+    });
+    await answer(proposal, "edit", { text: "Uno\r\nDos" });
+    expect((await summary()).rules[0]?.text).toBe("Uno\nDos");
   });
 
   it("4: finds a delimiter line across every line break and dash lookalike", async () => {

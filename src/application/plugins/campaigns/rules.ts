@@ -86,13 +86,22 @@ const readProposal = (row: Record<string, unknown>): CampaignRuleProposal => ({
   createdAt: String(row.created_at),
 });
 
-/** Why a rule's text is refused, or undefined (A-002). */
-export function ruleTextProblem(text: string): string | undefined {
+/** An edit whose text, if any, has every line break as LF. */
+const lfEdit = (edit: RuleEdit): RuleEdit =>
+  edit.action === "delete" ? edit : { ...edit, text: lfText(edit.text) };
+
+/** A rule's text with every CR and CRLF line break as LF, as it is stored. */
+export const lfText = (text: string) => text.replace(/\r\n?/g, "\n");
+
+/** Why a rule's text is refused, or undefined (A-002). Checks the text as it is stored. */
+export function ruleTextProblem(raw: string): string | undefined {
+  const text = lfText(raw);
   if (text.trim() === "") return "A rule cannot be empty.";
   if (text.includes("\0")) return "A rule cannot contain a NUL character.";
-  // What the card shows must be what is stored and sent, in the same order (M3 of the review).
-  if (HIDDEN.test(text))
-    return "A rule cannot contain invisible or text-reordering characters, such as zero-width spaces, direction marks or control characters, because the card would not show them. Type the rule again without them.";
+  // What the card shows must be what is stored and sent, in the same order.
+  const hidden = hiddenCharacter(text);
+  if (hidden)
+    return `A rule cannot contain ${hidden.code}${hidden.name ? ` (${hidden.name})` : ""} at line ${hidden.line}, column ${hidden.column}: it is invisible or changes the order of the text, so the card would not show it. Remove it and try again.`;
   // The rules go between delimiter lines of this shape, so a rule may not hold one (A-005).
   if (text.split(LINE_BREAKS).some((line) => DELIMITER.test(plainDashes(line))))
     return 'A rule cannot have a line that starts with "--- " and ends with " ---", because Code60 marks where the rules begin and end with such lines. Reword or remove that line.';
@@ -101,12 +110,103 @@ export function ruleTextProblem(text: string): string | undefined {
   return undefined;
 }
 
+/** Short names of the characters a refusal names most often. */
+const NAMES: Record<number, string> = {
+  173: "soft hyphen",
+  847: "combining grapheme joiner",
+  4447: "hangul choseong filler",
+  4448: "hangul jungseong filler",
+  8203: "zero width space",
+  8204: "zero width non-joiner",
+  8205: "zero width joiner",
+  8206: "left-to-right mark",
+  8207: "right-to-left mark",
+  8234: "left-to-right embedding",
+  8235: "right-to-left embedding",
+  8236: "pop directional formatting",
+  8237: "left-to-right override",
+  8238: "right-to-left override",
+  8288: "word joiner",
+  8294: "left-to-right isolate",
+  8295: "right-to-left isolate",
+  8296: "first strong isolate",
+  8297: "pop directional isolate",
+  10240: "braille pattern blank",
+  12644: "hangul filler",
+  65279: "zero width no-break space",
+  65440: "halfwidth hangul filler",
+};
+/** Characters that show as nothing although Unicode does not class them as format characters. */
+const BLANKS = new Set([0x034f, 0x115f, 0x1160, 0x2800, 0x3164, 0xffa0]);
+const is = (pattern: RegExp, char: string | undefined) => char !== undefined && pattern.test(char);
+/** A letter or mark of a script that spells with joiners: any but Latin, Greek and Cyrillic. */
+const JOINING = /^[\p{L}\p{M}]$/u;
+const ALPHABETIC = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}]$/u;
+const joining = (char: string | undefined) => is(JOINING, char) && !is(ALPHABETIC, char);
+const PICTOGRAPH = /^\p{Extended_Pictographic}$/u;
+const EMOJI = /^\p{Emoji}$/u;
+
 /**
- * Characters a card cannot show: format characters (zero-width, joiners, direction marks and
- * isolates, the byte order mark), controls other than tab and line breaks, the Unicode line and
- * paragraph separators, and unassigned or private-use code points.
+ * Whether one character may stand where it is. Format characters, controls other than tab and
+ * line feed, line and paragraph separators, private-use and unassigned code points (a later
+ * Unicode version may make one invisible, which no table here can know), lone surrogates and
+ * the blanks above are refused, except where words and emoji need them:
+ * - U+200C and U+200D between two letters or marks of a script other than Latin, Greek and
+ *   Cyrillic, as Persian and Indic spelling uses them.
+ * - U+200D between two pictographs, the first optionally followed by U+FE0F, as in emoji
+ *   sequences such as a family.
+ * - U+FE0E and U+FE0F right after an emoji character, to choose its text or emoji look. Every
+ *   other variation selector is refused.
  */
-const HIDDEN = /[\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]|[^\P{Cc}\t\n\r]/u;
+function allowed(chars: readonly string[], at: number): boolean {
+  const char = chars[at] ?? "";
+  const code = char.codePointAt(0) ?? 0;
+  const before = chars[at - 1];
+  const after = chars[at + 1];
+  if (code >= 0xd800 && code <= 0xdfff) return false;
+  if (code === 0x200c || code === 0x200d) {
+    if (joining(before) && joining(after)) return true;
+    const emoji = before === "️" ? chars[at - 2] : before;
+    return code === 0x200d && is(PICTOGRAPH, emoji) && is(PICTOGRAPH, after);
+  }
+  if (code === 0xfe0e || code === 0xfe0f) return is(EMOJI, before);
+  if ((code >= 0xfe00 && code <= 0xfe0d) || (code >= 0xe0100 && code <= 0xe01ef)) return false;
+  if (BLANKS.has(code)) return false;
+  if (char === "\t" || char === "\n") return true;
+  return !/[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u.test(char);
+}
+
+/** The first character a card would not show, as U+XXXX with its line and column from 1. */
+function hiddenCharacter(
+  text: string,
+): { code: string; name?: string; line: number; column: number } | undefined {
+  const chars = [...text];
+  let line = 1;
+  let column = 0;
+  for (let at = 0; at < chars.length; at++) {
+    const char = chars[at] ?? "";
+    column++;
+    if (!allowed(chars, at)) {
+      const value = char.codePointAt(0) ?? 0;
+      const selector =
+        value >= 0xfe00 && value <= 0xfe0f ? `variation selector-${value - 0xfe00 + 1}` : undefined;
+      const surrogate = value >= 0xd800 && value <= 0xdfff ? "lone surrogate" : undefined;
+      const name = NAMES[value] ?? selector ?? surrogate;
+      return {
+        code: `U+${value.toString(16).toUpperCase().padStart(4, "0")}`,
+        ...(name ? { name } : {}),
+        line,
+        column,
+      };
+    }
+    if (char === "\n") {
+      line++;
+      column = 0;
+    }
+  }
+  return undefined;
+}
+
 /** Every line break, Unicode's included. */
 const LINE_BREAKS = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
 const DELIMITER = /^-{3,}\s.*\s-{3,}$/;
@@ -272,10 +372,11 @@ export function campaignRules(store: PluginStore, campaign: string) {
     texts: (): string[] => rules().map(({ text }) => text),
 
     /** The person's own save on the Rules card: no card (A-001). */
-    save: (edit: RuleEdit, at: string) => apply(edit, "person", at),
+    save: (edit: RuleEdit, at: string) => apply(lfEdit(edit), "person", at),
 
     /** Checks and records an agent's proposal; its card waits for the person (REQ-003). */
-    propose: (edit: RuleEdit, by: RuleProposer, at: string): CampaignRuleProposal => {
+    propose: (raw: RuleEdit, by: RuleProposer, at: string): CampaignRuleProposal => {
+      const edit = lfEdit(raw);
       const waiting = proposals();
       if (waiting.filter(({ state }) => state === "pending").length >= CAMPAIGN_RULE_LIMITS.pending)
         throw new Error(
@@ -374,7 +475,10 @@ export function campaignRules(store: PluginStore, campaign: string) {
         throw new Error("This proposal is out of date. It can only be declined.");
       if (answer.outcome === "edit" && proposal.action === "delete")
         throw new Error("A proposal to delete a rule has no text to edit.");
-      const text = answer.outcome === "edit" ? answer.text : proposal.text;
+      const text =
+        answer.outcome === "edit" && answer.text !== undefined
+          ? lfText(answer.text)
+          : proposal.text;
       if (answer.outcome === "edit" && text === undefined)
         throw new Error("Give the rule's edited text.");
       const edited = answer.outcome === "edit" && text !== proposal.text;
