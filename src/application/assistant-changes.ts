@@ -64,7 +64,7 @@ export type AssistantChangeResult =
 const OPEN_CARDS = 10;
 const LIMIT = 256 * 1024;
 const WAITING_NOTE =
-  "The person sees a card in this chat. Nothing changes until they press Confirm. Their answer arrives as their next message: do not repeat the request or ask about it again before then.";
+  "The person sees a card in this chat. Nothing changes until they approve it on the card. Their answer arrives as their next message: do not repeat the request or ask about it again before then.";
 
 const id = z.string().trim().min(1).max(128);
 const changeArgs = z.strictObject({

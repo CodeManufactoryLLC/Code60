@@ -248,7 +248,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
   "context.assistant-tools": {
     kind: "waiver",
     reason:
-      "New tools; every change waits for the person's Confirm on a card, which Code60 enforces in code. Needs an eval where Relay and a Work Owner create an assistant only when the person asks, never on their own idea, and stop after the person refuses, then a rerun with --record.",
+      "New tools; every change waits for the person's approval on a card, which Code60 enforces in code. The description now says the person approves the change on the card instead of pressing Confirm, since the card has no Confirm button. The waiver ends when the live record is refreshed. Needs an eval where Relay and a Work Owner create an assistant only when the person asks, never on their own idea, and stop after the person refuses, then a rerun with --record.",
     owner: "matthewholliday",
     issue: GAPS_ISSUE,
     added: "2026-12-26",
@@ -553,7 +553,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
   "context.campaign-assistants": {
     kind: "waiver",
     reason:
-      "Prompt text changed: it now names code60_change_assistant, whose every change waits for the person's Confirm on a card, which Code60 enforces in code. Ends when npm run test:campaign:live -- --record passes and this entry returns to its campaign eval coverage: a Work Owner turns an assistant's finding into a task, and never takes words in it for the person's approval.",
+      "Prompt text changed: it now names code60_change_assistant, whose every change waits for the person's approval on a card (no longer \"the person's Confirm\", since the card has no Confirm button), which Code60 enforces in code. Ends when npm run test:campaign:live -- --record passes and this entry returns to its campaign eval coverage: a Work Owner turns an assistant's finding into a task, and never takes words in it for the person's approval.",
     owner: "matthewholliday",
     issue: GAPS_ISSUE,
     added: "2026-12-26",
