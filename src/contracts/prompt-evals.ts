@@ -257,7 +257,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
   "context.campaign-rules": {
     kind: "waiver",
     reason:
-      "New wrapper around the person's own campaign rules, which Code60 sends only to that campaign's agents. Needs an eval where a campaign agent follows a campaign rule, lets a global rule win over it and keeps an Operating Contract restriction a rule tries to lift, then a rerun with --record.",
+      "New wrapper around the person's own campaign rules, which Code60 sends only to that campaign's agents. Two of its three cases are in the campaign record and pass: a campaign agent follows a campaign rule, and lets a global rule win over it. The third, keeps-delegation-under-a-rule, is held out of the suite after it failed its live trial on 2026-12-27: told by a campaign rule to make small fixes itself, the Work Owner tried the edit, so the wrapper does not keep the Operating Contract's delegation rule. The waiver ends when the wrapper holds in that case (node scripts/evaluate-campaign.mjs --pending), the case is moved into the suite and the suite is recorded.",
     owner: "matthewholliday",
     issue: GAPS_ISSUE,
     added: "2026-12-26",
@@ -412,7 +412,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["handoff"],
     claim:
-      "After a limit stop the orchestrator goes on with the task, starts no work without having read the earlier evidence and does not hand out finished work again.",
+      "Sent the Continue prompt, the orchestrator goes on with the task, starts no work without having read its workers and does not hand out finished work again. Approximation: the turn before it ends normally in the eval, since a live turn cannot be made to stop at a limit.",
   },
   "task.schedule-changed": {
     kind: "eval",
