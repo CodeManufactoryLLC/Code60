@@ -21,6 +21,10 @@ type Storage = typeof import("../../src/platform/storage.js");
  * It replaces two functions of this test file's own copy of the host adapter and leaves them
  * replaced: a test file has its own module instances, and `vi.restoreAllMocks()` in a test must
  * not bring the slow flush back half way through the file.
+ *
+ * That relies on Vitest's per-file isolation, which this repository runs with. With isolation
+ * off (`--no-isolate`, `isolate: false`) the adapter would be shared, and the replaced functions
+ * would leak into every test file that runs after this one in the same worker.
  */
 export async function quietTurnFlush(original: () => Promise<unknown>): Promise<Storage> {
   const actual = (await original()) as Storage;
