@@ -841,12 +841,17 @@ export class GithubService {
   async agentWrite(
     directory: string | null,
     write: GithubWrite,
-    approve: (title: string) => Promise<boolean>,
+    approve: (title: string) => Promise<boolean | "unanswered">,
   ): Promise<{ repository: string; done: true; rerun?: number }> {
     const approved = await this.target(directory);
     const name = `${approved.repository.owner}/${approved.repository.name}`;
-    if (!(await approve(githubWriteTitle(write, name))))
-      throw new Error("The user did not allow this GitHub change. Nothing was sent.");
+    const answer = await approve(githubWriteTitle(write, name));
+    // Nobody was asked, which is not the same as the user saying no.
+    if (answer === "unanswered")
+      throw new Error(
+        "Nobody was asked about this GitHub change, because this chat's turn is stopping or is not running. Nothing was sent. This is not a refusal: ask the user in your reply.",
+      );
+    if (!answer) throw new Error("The user did not allow this GitHub change. Nothing was sent.");
     // The approved change is sent even if the agent stops waiting: once allowed, it is the user's.
     const { token, repository } = await this.target(directory);
     if (`${repository.owner}/${repository.name}`.toLowerCase() !== name.toLowerCase())

@@ -1,7 +1,20 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { type ApplicationClient, BUILTIN_COMMANDS, type Command } from "../bridge/index.js";
-import { CommandMessage, commandSuggestions, invokedCommand } from "./command-composer.js";
+import {
+  type ApplicationClient,
+  BUILTIN_COMMANDS,
+  type Command,
+  expandCommand,
+  personWords,
+} from "../bridge/index.js";
+import {
+  CardAnswerMessage,
+  CommandMessage,
+  CommandPreview,
+  commandExpansion,
+  commandSuggestions,
+  invokedCommand,
+} from "./command-composer.js";
 import { CommandsPage } from "./commands-page.js";
 
 const command: Command = {
@@ -47,6 +60,39 @@ it("offers canonical tokens for Carbon suggestions and preserves typed arguments
   });
   expect(invokedCommand([command], "$review extra")).toEqual(command);
   expect(invokedCommand([command], "$rev")).toBeUndefined();
+});
+it("shows the text a command stands for before it is sent", () => {
+  const text = "$review the queue module";
+  expect(commandExpansion([command], text)).toBe(expandCommand(command, text));
+  expect(commandExpansion([command], "Review the queue module")).toBeUndefined();
+  const html = renderToStaticMarkup(<CommandPreview commands={[command]} text={text} />);
+  expect(html).toContain(
+    "Code60 sends the text of $review (Inspect changes) in place of the command",
+  );
+  // The saved prompt is shown as text, never as markup.
+  expect(html).toContain("Review &lt;script&gt; as text.");
+  expect(renderToStaticMarkup(<CommandPreview commands={[command]} text="No command" />)).toBe("");
+});
+it("marks an answer given on a card as sent by Code60 and hides the frame meant for the agent", () => {
+  const sent = [
+    "--- Answer on a card ---",
+    "The person gave this answer on a card in Code60.",
+    "Decision 01900000-0000-4000-8000-00000000d001: Export format",
+    "- Format: in the person's own words, below",
+    personWords("Format", "JSON Lines"),
+  ].join("\n");
+  for (const html of [
+    renderToStaticMarkup(<CardAnswerMessage text={sent} />),
+    renderToStaticMarkup(<CommandMessage commands={[command]} text={sent} />),
+  ]) {
+    expect(html).toContain("Answered on a card. Code60 sent this for you.");
+    expect(html).toContain('<p class="card-answer-subject">Export format</p>');
+    expect(html).toContain("JSON Lines");
+    expect(html).not.toContain("01900000-0000-4000-8000-00000000d001");
+    expect(html).not.toContain("--- Person");
+  }
+  // Text that is not such an answer is shown as it is.
+  expect(renderToStaticMarkup(<CardAnswerMessage text="Plain words" />)).toBe("Plain words");
 });
 it("offers and recognizes the built-in create-command with no saved commands", () => {
   expect(invokedCommand([], "$create-command Review SQL migrations")).toEqual(BUILTIN_COMMANDS[0]);

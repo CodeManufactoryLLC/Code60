@@ -8,6 +8,7 @@ import {
   type CampaignSummary,
   MCP_TOOL_DEFINITIONS,
   mcpToolsForRole,
+  personWords,
   renderCampaignRules,
 } from "../../../bridge/index.js";
 import {
@@ -148,8 +149,13 @@ describe("campaign rules", () => {
     expect(delivered()).toContain(`1. ${RULE}`);
     const [told] = messages();
     expect(told?.to).toBe("owner");
-    expect(told?.text).toContain("Approved: your proposal of a new campaign rule");
-    expect(told?.text).toContain(RULE);
+    expect(told?.text).toContain(`Decision ${proposal}: your proposal of a new campaign rule`);
+    expect(told?.text).toContain("Answer: Approved, as the card showed it.");
+    // The unchanged text is the agent's own wording, so it is not marked as the person's words.
+    expect(told?.text).toContain(
+      `Code60 reports: The rule is saved in the wording you proposed, which the person approved unchanged:\n${RULE}`,
+    );
+    expect(told?.text).not.toContain("--- Person's own words ---");
     expect(after.ruleHistory).toMatchObject([
       { action: "create", source: "approved", agent: "Work Owner", after: RULE },
     ]);
@@ -163,9 +169,10 @@ describe("campaign rules", () => {
     expect(after.ruleHistory).toEqual([]);
     expect(delivered()).toBeUndefined();
     const [told] = messages();
-    expect(told?.text).toContain("Declined: your proposal of a new campaign rule");
-    expect(told?.text).toContain("The campaign rules are unchanged.");
-    expect(told?.text).toContain("Note from the person:\n--- Person's text ---\nToo broad.\n");
+    expect(told?.text).toContain(`Decision ${proposal}: your proposal of a new campaign rule`);
+    expect(told?.text).toContain("Answer: Declined.");
+    expect(told?.text).toContain("Code60 reports: The campaign rules are unchanged.");
+    expect(told?.text).toContain(personWords("Note from the person", "Too broad."));
     // INV-001: an answered proposal is gone, so nothing applies it again.
     await expect(answer(proposal, "approve")).rejects.toThrow("already answered");
     expect((await summary()).rules).toEqual([]);
@@ -189,9 +196,10 @@ describe("campaign rules", () => {
     expect(delivered()).toContain(edited);
     const [told] = messages();
     expect(told?.to).toBe("a1");
-    expect(told?.text).toContain("Approved with edits");
-    expect(told?.text).toContain("The person edited the text before approving.");
-    expect(told?.text).toContain(edited);
+    expect(told?.text).toContain("Answer: Approved, with the person's own edits to the text.");
+    // Only the text the person changed is marked as theirs.
+    expect(told?.text).toContain(personWords("The rule as the person edited it", edited));
+    expect(told?.text).toContain("Code60 reports: The rule is saved as the person edited it.");
   });
 
   it("AC-04 and AC-05: an update and a delete change only the rule they name", async () => {
@@ -282,7 +290,9 @@ describe("campaign rules", () => {
     expect(delivered()).toContain("Keep PRs short.");
     const after = await answer(proposal, "decline");
     expect(after.ruleProposals).toEqual([]);
-    expect(messages()[1]?.text).toContain("It was out of date");
+    expect(messages()[1]?.text).toContain(
+      "Code60 reports: The proposal was out of date, and the campaign rules are unchanged by it.",
+    );
   });
 
   it("marks a proposal out of date when its rule is deleted, or another approval changes it", async () => {

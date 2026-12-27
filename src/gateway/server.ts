@@ -9,6 +9,7 @@ import {
   AlertService,
   ApplicationHost,
   collectApprovalAlerts,
+  collectDecisionAlerts,
   collectFinishedAlerts,
   collectHealthAlerts,
   collectRemovedJobsAlert,
@@ -801,6 +802,10 @@ export async function startGateway(options: GatewayOptions = {}) {
           const current = pendingAppAlertSnapshot;
           pendingAppAlertSnapshot = undefined;
           await alerts.syncSource(ALERT_PREFIXES.approval, collectApprovalAlerts(current));
+          await alerts.syncSource(
+            ALERT_PREFIXES.decision,
+            collectDecisionAlerts(current, application.plugins.campaigns.waitingDecisions()),
+          );
           await alerts.syncSource(ALERT_PREFIXES.workspace, collectWorkspaceAlerts(current));
           await alerts.syncSource(ALERT_PREFIXES.signIn, collectSignInAlerts(current));
           const finished = collectFinishedAlerts(finishedTurns, current);

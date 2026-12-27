@@ -67,7 +67,7 @@ The Orchestrator is an assistant, and a person can add others ([Assistants in a 
 
 ## 4. Agreement
 
-- `code60_ask_person` shows a question, or a file with approve, disagree and request changes. It pauses nothing. The answer arrives as the person's next message.
+- `code60_ask_person` shows a question, or a file with approve, disagree and request changes. It pauses nothing. The answer comes from its card and names it.
 - Code60 keeps the exact text the person approved. When the file changes later, the Work Owner reads both versions.
 - A new question about the same file replaces the one that waits.
 

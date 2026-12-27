@@ -455,6 +455,7 @@ export function campaignRules(store: PluginStore, campaign: string) {
         throw new Error(`A note is at most ${CAMPAIGN_RULE_LIMITS.note} characters.`);
       const reply = (outcome: CampaignRuleOutcome, text: string | undefined) =>
         renderCampaignRuleAnswer({
+          id,
           action: proposal.action,
           ruleId: proposal.ruleId,
           outcome,
@@ -494,6 +495,7 @@ export function campaignRules(store: PluginStore, campaign: string) {
       return [
         {
           text: renderCampaignRuleAnswer({
+            id,
             action: proposal.action,
             ruleId: applied.ruleId,
             outcome,

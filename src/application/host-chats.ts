@@ -11,6 +11,7 @@ import type {
 } from "../bridge/index.js";
 import {
   BUILTIN_COMMANDS,
+  type DecisionRef,
   isChatQueueAction,
   isMemoryTool,
   type MemoryTool,
@@ -25,7 +26,9 @@ import {
   buildHandoffPrompt,
   type Config,
   type CoreDeps,
+  continueByButton,
   type DescribedText,
+  isPersonTurn,
   type Orchestrator,
   personActionSender,
   prepareOrchestrationChat,
@@ -72,7 +75,7 @@ import type { McpConnectorRole } from "./mcp-configuration.js";
 import { createMcpGateway, recordGatewayCall } from "./mcp-gateway.js";
 import type { McpRuntime } from "./mcp-runtime.js";
 import type { MemoryService } from "./memory-service.js";
-import { MemoryToolHost } from "./memory-tool-host.js";
+import { chatMemoryTools } from "./memory-tool-host.js";
 import { completeChatAction } from "./message-queue.js";
 import type { ModelDefaults } from "./model-defaults.js";
 import { answerChatCard } from "./option-card-actions.js";
@@ -197,7 +200,10 @@ export class HostChats {
     saveChat: (session) => this.saveChat(session),
     persistChatSoon: (session) => this.persistChatSoon(session),
     continueChat: (...args) => this.continueChat(...args),
-    imageReplied: (id, text, at) => this.ports.campaigns().replied(id, text, at),
+    imageReplied: (id) => this.ports.campaigns().messaged(id),
+    cardAnswer: (text) => this.ports.campaigns().answerRef(text),
+    cardAnswerUnsent: (text, ref) => this.ports.campaigns().answerUnsent(text, ref),
+    continueButton: (reason) => continueByButton(reason, this.ports.activePrompts()),
     closing: () => this.ports.closing(),
     changed: () => this.ports.changed(),
   });
@@ -391,26 +397,11 @@ export class HostChats {
     return session.checkpoints;
   }
 
-  private memoryTools: MemoryToolHost | undefined;
-
-  /**
-   * The explicit memory tools for a project chat, scoped to that chat's own memory conversation.
-   * Routed here rather than from `HostChatTools` because this facade already owns
-   * the memory service and the confirmation dialogs the write tools gate on, and attaches every
-   * chat under the same `chatMemoryKey`.
-   */
-  private callMemoryTool(name: MemoryTool, args: unknown, session: ChatSession): Promise<unknown> {
-    this.ports.projects.current.state.conversations.assertCurrent(session);
-    if (!session.chatDirectory) throw new Error("This chat's memory is unavailable.");
-    this.memoryTools ??= new MemoryToolHost(this.ports.memory, (presentation, detail) =>
-      this.ports.dialogs.confirm(presentation, detail),
-    );
-    return this.memoryTools.call(
-      name,
-      args,
-      `project:${chatMemoryKey(session.chatDirectory, session.checkpoints?.revision)}`,
-    );
-  }
+  /** A project chat's memory tools: this facade owns the memory service and the dialogs. */
+  private readonly callMemoryTool = chatMemoryTools(
+    () => this.ports,
+    (session) => this.ports.projects.current.state.conversations.assertCurrent(session),
+  );
 
   private async mcpAgentServer(session: ChatSession): Promise<AgentMcpServer[]> {
     if (!session.mcpGateway) {
@@ -955,7 +946,7 @@ export class HostChats {
       session.chatError = null;
       session.historyRun = undefined;
       // Recovery does not authorize saved feedback or historical workers.
-      if (origin === undefined) {
+      if (isPersonTurn(origin)) {
         session.updatesPaused = false;
         if (chat.runs()[0]?.status === "idle") this.titles.titleChat(session);
       }
@@ -1271,7 +1262,11 @@ export class HostChats {
     return result;
   }
 
-  private chatAction(request: OrchestrationChatAction): Promise<OrchestrationChatResult> {
+  /** `decision`: an answer on a card. Only Code60's card handlers pass it, never a page. */
+  private chatAction(
+    request: OrchestrationChatAction,
+    decision?: DecisionRef,
+  ): Promise<OrchestrationChatResult> {
     const id = "id" in request && request.id ? request.id : undefined;
     // A chat belongs to the open project that holds its session, whichever project is shown.
     const holder = id
@@ -1323,7 +1318,7 @@ export class HostChats {
     }
     if (!owner) return Promise.reject(new Error("This orchestration chat is no longer current"));
     if (owner !== this.ports.projects.scope)
-      return this.ports.projects.run(owner, () => this.chatAction(request));
+      return this.ports.projects.run(owner, () => this.chatAction(request, decision));
     if (!owner.state.workspace)
       return Promise.reject(new Error("Open a project to create or use a project chat."));
     // A provider operation inside exclusive() may itself be waiting for this decision.
@@ -1348,7 +1343,7 @@ export class HostChats {
       return answerChatCard(request, {
         session: () => this.chatSession(request.id),
         changes: this.ports.relay.changes,
-        send: (text) => this.chatAction({ type: "send", id: request.id, text }),
+        send: (text, answered) => this.chatAction({ type: "send", id: request.id, text }, answered),
       }).finally(() => this.ports.changed());
     if (this.ports.orchestration.provider)
       this.ports.requireEnabled(this.ports.orchestration.provider);
@@ -1446,10 +1441,9 @@ export class HostChats {
           await this.sendTask(session, prompt, sender, task.id);
         else await this.continueChat(session, prompt, sender, undefined, task.id);
       } else if (request.type === "send") {
-        const at = new Date().toISOString();
-        const delivery = await this.messages.send(session, request);
+        const delivery = await this.messages.sendPerson(session, request, decision);
         if (session.campaign && !request.images?.length)
-          this.ports.campaigns().replied(session.campaign.id, request.text ?? "", at);
+          this.ports.campaigns().messaged(session.campaign.id);
         if (delivery) return delivery;
       } else if (!session.chat || !run) throw new Error("No orchestration session is available");
       else if (request.type === "cancel") {

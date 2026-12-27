@@ -9,6 +9,7 @@ import type {
   ChatQueueEditResult,
   ChatUndoResult,
   ConfirmationId,
+  ConfirmOutcome,
   DesktopRun,
   DetailScope,
   MailAddress,
@@ -31,6 +32,7 @@ import {
   assembleOperatingContract,
   type CommsTool,
   DEFAULT_PROMPT_TEMPLATES,
+  type DecisionRef,
   formatOwner,
   type IncidentTool,
   isActivityTool,
@@ -71,7 +73,9 @@ import {
   type Config,
   type CoreDeps,
   catalogPart,
+  continueByButton,
   type DescribedText,
+  decisionAnswerSender,
   defaultableSelections,
   measuredPart,
   type Orchestrator,
@@ -88,7 +92,12 @@ import { code60Paths } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
 import type { AgentCaller } from "./agent-messages.js";
 import type { AssistantCampaign } from "./assistant-campaign.js";
-import { assistantCardView, type CallerDefaults, runModel } from "./assistant-changes.js";
+import {
+  type AssistantAnswer,
+  assistantCardView,
+  type CallerDefaults,
+  runModel,
+} from "./assistant-changes.js";
 import { BrowserAutomation } from "./browser-automation.js";
 import { ChatCheckpoints, undoDetail, undoDraft } from "./chat-checkpoints.js";
 import { validateImages } from "./chat-images.js";
@@ -96,6 +105,7 @@ import { attachedChatFiles, displayedChatText, savedChatReferences } from "./cha
 import { isScheduleAction, runScheduleAction } from "./chat-schedule-actions.js";
 import { ChatStateLog } from "./chat-state-store.js";
 import { type CodebaseIndexService, composeSessionResources } from "./codebase-service.js";
+import { confirmOutcome, type OutcomeDialogs } from "./confirm-outcome.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import type { ConversationSchedules, ScheduleHub } from "./conversation-schedules.js";
 import { EventWindow } from "./event-window.js";
@@ -118,6 +128,7 @@ import {
   SYSTEM_ROUTES,
   WORKER_ROUTES,
 } from "./mail/relay-mail.js";
+import { relayFeedbackSender } from "./mail/senders.js";
 import type { MailPost, MailRecord } from "./mailbox-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import {
@@ -141,6 +152,7 @@ import {
   failQueued,
   holdQueue,
   type ImageDelivery,
+  keepUnsent,
   MAX_QUEUE_FILE_BYTES,
   type MessageQueueState,
   type QueuedContent,
@@ -154,9 +166,15 @@ import {
   takeQueued,
   trackImage,
   turnSettled,
+  withdrawQueued,
 } from "./message-queue.js";
 import type { ModelDefaults } from "./model-defaults.js";
-import { answerOptionCard, optionCardView } from "./option-card-actions.js";
+import {
+  answerOptionCard,
+  optionCardView,
+  queuedDecisions,
+  trackAnswer,
+} from "./option-card-actions.js";
 import { type ProviderFallbackSource, providerFallback } from "./provider-fallback.js";
 import { formatProviderHandoffNote, formatProviderHandoffSummary } from "./provider-handoff.js";
 import type { RelayFileRoot } from "./relay-files.js";
@@ -438,7 +456,7 @@ export class RelayService {
     },
     orchestrator: (runId) =>
       this.currentWorkers().find((entry) => entry.id === runId)?.orchestrator,
-    send: (runId, text) => this.replyToWorker(runId, text),
+    send: (runId, text, button) => this.replyToWorker(runId, text, button),
     sendMail: (runId, text, sender) => this.replyToWorker(runId, text, sender),
     mail: () => this.mailHooks.worker,
     save: () => {},
@@ -479,9 +497,7 @@ export class RelayService {
     private readonly deps: CoreDeps,
     private readonly env: Readonly<Record<string, string | undefined>>,
     private readonly notify: () => void,
-    private readonly dialogs: {
-      confirm(presentation: ConfirmationId, detail: string): Promise<boolean>;
-    } = {
+    private readonly dialogs: OutcomeDialogs = {
       confirm: async () => false,
     },
     private readonly memory?: MemoryService,
@@ -512,7 +528,7 @@ export class RelayService {
     this.activity = new ActivityDisplay({ changed });
     this.memoryTools = memory
       ? new MemoryToolHost(memory, (presentation, detail) =>
-          this.dialogs.confirm(presentation, detail),
+          confirmOutcome(this.dialogs, presentation, detail),
         )
       : undefined;
     this.execution = new ExecutionHost(memory?.attach(deps, "worker") ?? deps, env, {
@@ -874,6 +890,7 @@ export class RelayService {
         // Its record says whether it was answered; it goes until a turn takes it.
         return true;
       case "campaign.event":
+      case "decision.answer":
         return true;
     }
   }
@@ -1198,7 +1215,11 @@ export class RelayService {
           run,
           turn.text,
           turn.sender,
-          mail.route === "campaign.event" ? "Campaign update" : "Agent message",
+          mail.route === "campaign.event"
+            ? "Campaign update"
+            : mail.route === "decision.answer"
+              ? "Answer on a card"
+              : "Agent message",
         )
       );
     // Restricted before Relay can see the brief; the brief's own prompt event confirms it.
@@ -1522,10 +1543,14 @@ export class RelayService {
     );
     if (!worker) return Promise.reject(new Error("Unknown Relay worker"));
     if (isChatQueueAction(request)) return this.workerMessages.queueAction(request);
-    if (request.type === "reply")
+    if (request.type === "reply") {
+      const button = request.continueAfter
+        ? continueByButton(request.continueAfter, DEFAULT_PROMPT_TEMPLATES)
+        : undefined;
       return this.workerMessages
-        .reply(worker.id, request.text, request.delivery)
+        .reply(worker.id, button?.text ?? request.text, request.delivery, button?.sender)
         .then(() => undefined);
+    }
     if (request.type === "events")
       return Promise.resolve(
         this.workerEvents
@@ -1650,7 +1675,11 @@ export class RelayService {
         if (request.type === "clear-queue") clearQueue(this.messages);
         else resumeQueue(this.messages);
       } else {
-        const item = takeQueued(this.messages, request.itemId);
+        const item = withdrawQueued(
+          this.messages,
+          request.itemId,
+          request.type === "edit-queued" ? "edit" : "remove",
+        );
         if (request.type === "edit-queued") edited = { type: "queue-edited", item };
       }
       this.saveQueue();
@@ -1835,7 +1864,7 @@ export class RelayService {
     | {
         call(name: string, args: unknown, defaults: CallerDefaults): Promise<unknown>;
         cards(): AssistantChangeCard[];
-        answer(cardId: string, confirmed: boolean): Promise<string>;
+        answer(cardId: string, confirmed: boolean): Promise<AssistantAnswer>;
       }
     | undefined;
   /** The assistant tools, their cards in this chat and the person's answers to them. */
@@ -2279,7 +2308,7 @@ export class RelayService {
       },
       ...queueView(this.messages, summary),
       ...(this.schedules?.list.length ? { schedules: this.schedules.list } : {}),
-      ...optionCardView(this.workingState),
+      ...optionCardView(this.workingState, this.messages.queue),
       ...assistantCardView(this.assistantTools?.cards()),
       activity: this.activity.snapshot(
         this.chat?.runs()[0] ?? null,
@@ -2391,7 +2420,14 @@ export class RelayService {
       this.changed();
     }
   }
-  action(request: OrchestrationChatAction): Promise<OrchestrationChatResult> {
+  /**
+   * `decision` marks a send as an answer the person gave on a card. Only Code60's own card
+   * handlers pass it; a request from a page never carries one.
+   */
+  action(
+    request: OrchestrationChatAction,
+    decision?: DecisionRef,
+  ): Promise<OrchestrationChatResult> {
     if (request.type === "send" && request.delivery === "interrupt")
       return this.interrupt(undefined, request);
     if (isChatQueueAction(request)) return this.queueAction(request);
@@ -2407,15 +2443,15 @@ export class RelayService {
         return Promise.reject(new Error("This session is no longer current"));
       return tools
         .answer(request.cardId, request.confirmed)
-        .then((text) => this.action({ type: "send", id: request.id, text }))
+        .then(({ text, decision }) => this.action({ type: "send", id: request.id, text }, decision))
         .finally(() => this.changed());
     }
     if (request.type === "answer-options") {
       if (this.closing || request.id !== this.chat?.runs()[0]?.id)
         return Promise.reject(new Error("This session is no longer current"));
       return answerOptionCard(request, {
-        session: () => ({ workingState: this.workingState, checkpoints: this.checkpoints }),
-        send: (text) => this.action({ type: "send", id: request.id, text }),
+        session: () => ({ workingState: this.workingState, queue: this.messages.queue }),
+        send: (text, decision) => this.action({ type: "send", id: request.id, text }, decision),
       }).finally(() => this.changed());
     }
     if (request.type === "permission") {
@@ -2488,7 +2524,10 @@ export class RelayService {
         if (request.command) throw new Error("Relay does not use database command overrides.");
         if (busy(run) || this.messages.imageDelivery || this.messages.interrupting) {
           if (request.images?.length) await validateImages(request.images, run);
-          const item = enqueue(this.messages, contentOf(request));
+          const item = enqueue(
+            this.messages,
+            contentOf(decision ? { ...request, decision } : request),
+          );
           if (request.images?.length) {
             try {
               await this.queueFile?.save(new Map([["relay", this.messages]]));
@@ -2501,7 +2540,21 @@ export class RelayService {
         } else if (run.stopping || run.modeChanging)
           throw new Error("Wait for Relay to be idle before sending.");
         else {
-          const pending = await this.sendHuman(chat, run, request);
+          // Continue after a limit: Code60 writes the words and sends them for the person.
+          const button = request.continueAfter
+            ? continueByButton(request.continueAfter, DEFAULT_PROMPT_TEMPLATES)
+            : undefined;
+          const pending = await this.sendHuman(
+            chat,
+            run,
+            button
+              ? { ...request, text: button.text }
+              : decision
+                ? { ...request, decision }
+                : request,
+            false,
+            button?.sender,
+          );
           if (!pending) resumeAfterSend(this.messages);
           this.saveQueue();
           return pending;
@@ -2524,6 +2577,7 @@ export class RelayService {
     run: RunView,
     message: QueuedContent,
     cutMail = false,
+    button?: PromptSender,
   ): Promise<ImageDelivery | undefined> {
     if (!this.config || !this.store) throw new Error("Relay configuration is unavailable");
     if (!this.checkpoints) throw new Error("Safe request checkpoints are unavailable");
@@ -2628,13 +2682,30 @@ export class RelayService {
     };
     let replied = false;
     try {
+      // An answer given on a card is the person's turn, sent by Code60 on their behalf.
       const dispatched = chat.reply(
         run.id,
         shownText,
-        undefined,
+        message.decision ? decisionAnswerSender() : button,
         delivered,
         ...(message.images?.length ? ([message.images] as const) : []),
       );
+      const answered = message.decision;
+      // The card closes once its answer is delivered. An answer already recorded that was
+      // refused waits at the head of the queue, so it is never lost.
+      if (answered)
+        trackAnswer(
+          this.workingState,
+          answered,
+          checkpointId,
+          dispatched,
+          () => {
+            if (answered.reopens) return;
+            keepUnsent(this.messages, message);
+            this.saveQueue();
+          },
+          () => this.changed(),
+        );
       if (message.images?.length) {
         this.paused = false;
         this.systemHeld = false;
@@ -3291,7 +3362,9 @@ export class RelayService {
     }
     if (isOptionCardTool(name)) {
       if (!this.workingState) throw new Error("Questions are unavailable");
-      const result = await this.workingState.ask(args, this.checkpoints?.undoTarget?.id);
+      const result = await this.workingState.ask(args, this.checkpoints?.undoTarget?.id, (cardId) =>
+        queuedDecisions(this.messages.queue).has(cardId),
+      );
       this.changed();
       return result;
     }
@@ -3811,7 +3884,9 @@ export class RelayService {
       this.authorize(task.owner);
       this.task = task.owner;
       this.scope = randomUUID();
-      const sent = await chat.reply(run.id, turn.text, turn.sender);
+      // A conflict request is Code60's own, though it is saved and tracked with the feedback.
+      const sender = relayFeedbackSender(feedback.text, turn.sender);
+      const sent = await chat.reply(run.id, turn.text, sender);
       if (!sent) throw new Error("Relay did not send the feedback");
       accepted = true;
       this.feedback.splice(this.feedback.indexOf(feedback), 1);

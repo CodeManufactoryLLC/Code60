@@ -97,6 +97,7 @@ export {
   type TempCleanupFs,
 } from "./heartbeat.js";
 export type { Orchestrator } from "./orchestrator.js";
+export { decisionAnswerSender, isPersonTurn } from "./person-senders.js";
 export { recordedAgentAlive } from "./processes.js";
 export { buildHandoffPrompt, HANDOFF_PROMPT_LIMIT, keepEnd } from "./recovery.js";
 export * from "./recurrence.js";
@@ -106,6 +107,8 @@ export {
   agentMessageSender,
   briefSender,
   campaignEventSender,
+  conflictSender,
+  decisionMailSender,
   MAIL_SENDER_ID,
   mailSender,
   personActionSender,
@@ -118,6 +121,7 @@ export type {
   SessionResourceControls,
   SessionResourceFactory,
 } from "./session-resources.js";
+export { continueByButton } from "./stop-reasons.js";
 export { TaskLoop, type TaskProposal, type TaskSource } from "./task-loop.js";
 export type * from "./types.js";
 export { ACTIVE_STATUSES, RefusedError, UsageError } from "./types.js";

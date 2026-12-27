@@ -388,13 +388,13 @@ export class CampaignDeliveries {
       };
       if (!confirmed) {
         answered(`The person declined "${title}", which you asked for. Nothing was sent.`);
-        return renderCampaignConfirmation(title, false, "");
+        return renderCampaignConfirmation(id, title, false, "");
       }
       const { status, detail } = await this.send(context, { ...waiting, status: "started" });
       const result =
         status === "done" ? (detail ?? "Done.") : `Not done: ${detail ?? "It failed."}`;
       answered(`The person confirmed "${title}", which you asked for. ${result}`);
-      return renderCampaignConfirmation(title, true, result);
+      return renderCampaignConfirmation(id, title, true, result);
     });
   }
 

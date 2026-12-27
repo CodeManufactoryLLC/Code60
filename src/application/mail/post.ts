@@ -1,6 +1,7 @@
 import {
   type AgentAddress,
   formatAddress,
+  isDecisionAnswerText,
   MAIL_ROUTES,
   type MailRouteId,
   mailReceiver,
@@ -36,6 +37,32 @@ export function postAutomatic(
     text: payload.text,
     ...(payload.key === undefined ? {} : { key: payload.key }),
   });
+}
+
+/**
+ * Posts something a campaign tells one of its agents. An answer the person gave on a card goes as
+ * their answer (`decision.answer`), ahead of what Code60 reports by itself; anything else is a
+ * campaign update, which is information only. The text is Code60's own either way: no agent or
+ * page writes what a campaign posts.
+ */
+export function postCampaign(
+  to: OwnerAddress,
+  payload: { text: string; key: string },
+  mailbox: { post(post: MailPost): MailRecord },
+): MailRecord {
+  return isDecisionAnswerText(payload.text)
+    ? postAutomatic(
+        "decision.answer",
+        to,
+        { text: payload.text, key: `answer:${payload.key}` },
+        mailbox,
+      )
+    : postAutomatic(
+        "campaign.event",
+        to,
+        { text: payload.text, key: `campaign:${payload.key}` },
+        mailbox,
+      );
 }
 
 /** The routes of a message or reply between agents (`code60_send`, `code60_reply`). */

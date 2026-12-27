@@ -9,6 +9,7 @@ export * from "./campaign-tools.js";
 export * from "./chat-state-prompts.js";
 export * from "./chat-state-tools.js";
 export * from "./comms-tools.js";
+export * from "./decisions.js";
 export * from "./dev-telemetry.js";
 export * from "./logs.js";
 export * from "./mailbox.js";

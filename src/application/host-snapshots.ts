@@ -410,7 +410,7 @@ export class HostSnapshots {
       ),
       ...queueView(session, summary),
       ...(session.schedules?.list.length ? { schedules: session.schedules.list } : {}),
-      ...optionCardView(session.workingState),
+      ...optionCardView(session.workingState, session.queue),
       ...assistantCardView(workOwnerCards(session, this.ports.relay.changes)),
       activity: session.activity.snapshot(
         session.chat?.runs()[0] ?? null,

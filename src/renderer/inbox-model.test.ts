@@ -104,6 +104,8 @@ describe("inbox buckets", () => {
   it("puts decisions and sign-ins under Needs you, and outcomes under For your info", () => {
     expect(inboxBucket(alert({ source: "approval" }))).toBe("needs-you");
     expect(inboxBucket(alert({ source: "provider" }))).toBe("needs-you");
+    // A question card, an assistant change or a campaign decision waits for the person too.
+    expect(inboxBucket(alert({ source: "decision" }))).toBe("needs-you");
     // Alerts an earlier version saved for workflows and plans ask nothing any more.
     expect(inboxBucket(alert({ source: "workflow" }))).toBe("for-info");
     expect(inboxBucket(alert({ source: "plan" }))).toBe("for-info");

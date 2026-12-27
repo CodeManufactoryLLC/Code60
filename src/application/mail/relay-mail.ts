@@ -37,6 +37,7 @@ export type RelayRoute = Extract<
   | "agent.message"
   | "agent.reply"
   | "campaign.event"
+  | "decision.answer"
 >;
 
 /** One of Relay's own automatic messages, read from its sender key. */
@@ -45,7 +46,7 @@ export type RelayMail =
   | { route: "schedule.run" }
   | { route: "relay.brief"; caseIds: string[] }
   | { route: "review.feedback"; reviewId: string; batchId: string }
-  | { route: "campaign.event" }
+  | { route: "campaign.event" | "decision.answer" }
   | { route: "agent.message" | "agent.reply"; recordId: string; from: AgentAddress };
 
 export const WORKER_ROUTES: readonly RelayRoute[] = ["worker.updates", "worker.stall"];
@@ -61,6 +62,7 @@ export const AGENT_ROUTES: readonly RelayRoute[] = [
   "agent.message",
   "agent.reply",
   "campaign.event",
+  "decision.answer",
 ];
 
 /** Mail another conversation sent: after review feedback, before worker results. */
@@ -99,6 +101,8 @@ export function relayMail(row: Pick<MailRecord, "from" | "key">): RelayMail | un
       return parts.length === 1 && a ? { route: "schedule.run" } : undefined;
     case "campaign":
       return a ? { route: "campaign.event" } : undefined;
+    case "answer":
+      return a ? { route: "decision.answer" } : undefined;
     case "brief":
       return parts.length === 2 && b
         ? { route: "relay.brief", caseIds: (a ?? "").split(",").filter(Boolean) }

@@ -1,5 +1,6 @@
 import {
   type AgentAddress,
+  CONFLICT_REQUEST_MARK,
   type MailRouteId,
   type MailSenderSpec,
   mailReceiver,
@@ -11,6 +12,8 @@ import {
   agentMessageSender,
   briefSender,
   campaignEventSender,
+  conflictSender,
+  decisionMailSender,
   type PromptSender,
   personActionSender,
   reviewSender,
@@ -76,6 +79,10 @@ function buildSender(
       return campaignEventSender();
     case "campaignBriefSender":
       return personActionSender("context.campaign-brief");
+    case "decisionAnswerSender":
+      return decisionMailSender();
+    case "conflictSender":
+      return conflictSender(spec.promptId);
     case "reviewSender":
       return reviewSender(spec.promptId);
     case "briefSender":
@@ -88,3 +95,19 @@ function buildSender(
       return undefined;
   }
 }
+
+/** Whether a Relay feedback turn's text is one conflict request Code60 wrote, by its one line. */
+const isConflictRequestTurn = (text: string): boolean =>
+  (text.match(/^Feedback [0-9a-f-]{36}: /gm)?.length ?? 0) === 1 &&
+  text.includes(`: ${CONFLICT_REQUEST_MARK}`);
+
+/**
+ * The sender of a Relay feedback turn. A conflict request is saved and tracked with the review's
+ * feedback, but Code60 found the conflict and wrote the request, so it is sent as Code60's and
+ * never as feedback the person wrote.
+ */
+export const relayFeedbackSender = <T extends PromptSender | undefined>(
+  text: string,
+  sender: T,
+): PromptSender | T =>
+  isConflictRequestTurn(text) ? conflictSender("review.conflict-revision.relay") : sender;

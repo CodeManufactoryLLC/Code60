@@ -100,10 +100,13 @@ const schemas = {
         .refine((value) => !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value), "Give the title on one line"),
     }),
   ]),
-  code60_ask_person: z.strictObject({
-    question: z.string().trim().min(1).max(CAMPAIGN_LIMITS.question),
-    path: path.optional(),
-  }),
+  code60_ask_person: z.union([
+    z.strictObject({
+      question: z.string().trim().min(1).max(CAMPAIGN_LIMITS.question),
+      path: path.optional(),
+    }),
+    z.strictObject({ withdraw: z.uuid() }),
+  ]),
   code60_deliver: z.discriminatedUnion("action", [
     z.strictObject({ action: z.literal("status"), branch: branch.optional() }),
     z.strictObject({
@@ -278,12 +281,16 @@ export const MCP_CAMPAIGN_TOOL_DEFINITIONS = [
   definition(
     "code60_ask_person",
     "Ask the person",
-    "Only for a campaign's Work Owner. Show the person a question in this chat, with a workspace file when path is given. Without a file, ask with code60_ask_options instead when you can name the likely answers, also for a yes or no. With a file, the person can approve, disagree or ask for changes, and Code60 keeps the exact version they approved. It returns at once and nothing is paused. The answer arrives as the person's next message. Until then, continue only with work that does not depend on it.",
+    "Only for a campaign's Work Owner. Show the person a question on a card in this chat, with a workspace file when path is given. Without a file, ask with code60_ask_options instead when you can name the likely answers, also for a yes or no. With a file, the person can approve, disagree or ask for changes, and Code60 keeps the exact version they approved. Without one, they write their answer on the card. It returns at once with a questionId and nothing is paused. The answer arrives later as a message headed Answer on a card that names that questionId; other messages from the person do not answer it or close it. Until then, continue only with work that does not depend on it. When the person answered it in the chat instead, or it no longer matters, send withdraw with its questionId alone.",
     properties({
       question: { type: "string", maxLength: CAMPAIGN_LIMITS.question },
       path: { type: "string", description: "A workspace file to show with the question." },
+      withdraw: {
+        type: "string",
+        description: "The questionId of a waiting question to take back. Send it alone.",
+      },
     }),
-    ["question"],
+    [],
   ),
   definition(
     "code60_deliver",

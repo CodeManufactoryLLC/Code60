@@ -66,8 +66,11 @@ export interface WorkerMessagesPorts {
   exclusive<T>(runId: string, operation: () => Promise<T>): Promise<T>;
   /** The live orchestrator controlling this worker, if any. */
   orchestrator(runId: string): Orchestrator | undefined;
-  /** Sends a human reply through the owner's checks. Called inside `exclusive`. */
-  send(runId: string, text: string): Promise<void>;
+  /**
+   * Sends a human reply through the owner's checks. Called inside `exclusive`. `button` is the
+   * sender of words Code60 wrote for a button the person pressed.
+   */
+  send(runId: string, text: string, button?: PromptSender): Promise<void>;
   /**
    * Sends a batch of mail as one automatic turn from `sender`, through the owner's checks. Called
    * inside `exclusive`. An owner without it takes no mail for its workers.
@@ -123,7 +126,12 @@ export class WorkerMessages {
   }
 
   /** A human reply: queued while the worker's turn runs, unless it is Send now. */
-  async reply(runId: string, text: string, delivery?: ChatDelivery): Promise<void> {
+  async reply(
+    runId: string,
+    text: string,
+    delivery?: ChatDelivery,
+    button?: PromptSender,
+  ): Promise<void> {
     if (delivery === "interrupt") return this.interrupt(runId, undefined, text);
     await this.ports.exclusive(runId, async () => {
       const state = this.state(runId);
@@ -131,7 +139,7 @@ export class WorkerMessages {
         enqueue(state, { text });
         return;
       }
-      await this.ports.send(runId, text);
+      await this.ports.send(runId, text, button);
       resumeQueue(state);
     });
     this.settle(runId);

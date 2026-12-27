@@ -406,6 +406,7 @@ export function incidentBrief(
     ...(item.howToFix ? { howToFix: item.howToFix } : {}),
     ...(item.link ? { link: item.link.label } : {}),
     ...(item.question ? { question: item.question.text } : {}),
+    ...(item.relay?.handedAt ? { askedByPerson: true as const } : {}),
   };
 }
 

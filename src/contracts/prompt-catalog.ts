@@ -28,7 +28,8 @@ import {
 import { renderCodeModeToolText } from "./code-mode.js";
 import { BUILTIN_COMMANDS } from "./commands.js";
 import { renderCommsToolText } from "./comms-tools.js";
-import { renderOptionsAnswer, renderOptionsSkipped } from "./option-cards.js";
+import { renderDecisionAnswer } from "./decisions.js";
+import { renderOptionsAnswer, renderOptionsDelegated } from "./option-cards.js";
 import { PAGE_CONTEXT_TEMPLATE } from "./page-prompts.js";
 import {
   AUTHORED_TEMPLATE,
@@ -62,7 +63,7 @@ import {
   renderMemoryGenerationPrompt,
   SEARCH_OVERVIEW_GUARDRAIL,
 } from "./prompts.js";
-import { CHANGE_REVIEW_TEMPLATE } from "./review-prompts.js";
+import { CHANGE_REVIEW_TEMPLATE, renderConflictRequest } from "./review-prompts.js";
 import {
   SCHEDULE_CHANGED_FIELDS,
   SCHEDULE_CHANGED_FOOTER,
@@ -111,6 +112,7 @@ export const READONLY_PROMPT_IDS = [
   "context.chat-state",
   "context.option-tools",
   "context.options-answer",
+  "context.decision-answer",
   "context.turn-delimiter",
   "context.relay-history",
   "context.incident-brief",
@@ -149,6 +151,7 @@ export const READONLY_PROMPT_IDS = [
   "review.feedback-batch",
   "review.feedback-prefix.relay",
   "review.conflict-revision.relay",
+  "review.conflict-notice",
   "memory.recall-wrapper",
   "memory.checkpoint-extract",
   "utility.factory-review",
@@ -668,12 +671,13 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "context.options-answer",
     "context",
     "Answer to an option card",
-    "Sent as the person's message when they answer a card, or skip it: the second form.",
+    "Sent when the person answers an option card, or presses You decide: the second form. Both name the card by its id.",
     "Relay, Custom Assistants, Work Owners and project chats",
-    "The person's picks and words fill in the message, and a skipped card leaves the decision to the agent.",
+    "The person's picks and words fill in the message, and only You decide leaves the decision to the agent.",
     [
       renderOptionsAnswer(
         {
+          id: "{{cardId}}",
           title: "{{title}}",
           questions: [
             { label: "{{label1}}", question: "{{question1}}", answer: "text" },
@@ -685,8 +689,28 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
           { picked: [], text: "{{answer2}}" },
         ],
       ),
-      renderOptionsSkipped("{{title}}"),
+      renderOptionsDelegated({
+        id: "{{cardId}}",
+        title: "{{title}}",
+        questions: [{ label: "{{label1}}", question: "{{question1}}", answer: "text" }],
+      }),
     ].join("\n\n"),
+  ),
+  readOnlyEntry(
+    "context.decision-answer",
+    "context",
+    "Answer given on a card",
+    "The one form of every answer the person gives on a card: an option card, an assistant change, a Work Owner's question, a delivery confirmation or a rule proposal. Code60 sends it on the person's behalf. It names the decision by the id the agent got when it asked, and keeps the person's choice, the person's own words and Code60's reports apart.",
+    "Relay, Custom Assistants, Work Owners, campaign assistants and project chats",
+    "Code60 states whose decision it is and who wrote which words, so a click is never passed off as typed text.",
+    renderDecisionAnswer({
+      id: "{{id}}",
+      subject: "{{subject}}",
+      answer: ["Answer: {{answer}}"],
+      words: [{ label: "{{label}}", text: "{{words}}" }],
+      reports: ["{{report}}"],
+    }),
+    ["id", "subject", "answer", "label", "words", "report"],
   ),
 
   // Task
@@ -733,7 +757,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Sent automatically to Relay, a Custom Assistant or a project chat, between its turns, when runs of schedules it owns come due. When a schedule only runs if something changed and nothing did, the run is skipped while one of the conversation's workers is in a turn.",
     "Relay, Custom Assistants and project chats",
     SAFETY_REASON,
-    `${SCHEDULE_RUN_HEADER}\n${SCHEDULE_RUN_ITEM_TEMPLATE}\n${SCHEDULE_RUN_FOOTER}\n\n{{merged}} is empty, or says how many more times the schedule came due while the conversation was busy.\n{{eachRunDoneWhen}}, {{goal}} and {{changes}} are lines shown only when the schedule has them: "This run is done when: <text>", "Goal, set <time>: <statement>" with "Goal is achieved when: <text>", and "Changed since <time>:" with one line per change, such as worker turns that ended.`,
+    `${SCHEDULE_RUN_HEADER}\n${SCHEDULE_RUN_ITEM_TEMPLATE}\n${SCHEDULE_RUN_FOOTER}\n\n{{due}} is "due at <time>", or "started by the person with Run now at <time>, ahead of its time".\n{{merged}} is empty, or says how many more times the schedule came due while the conversation was busy.\n{{eachRunDoneWhen}}, {{goal}} and {{changes}} are lines shown only when the schedule has them: "This run is done when: <text>", "Goal, set <time>: <statement>" with "Goal is achieved when: <text>", and "Changed since <time>:" with one line per change, such as worker turns that ended.`,
     SCHEDULE_RUN_FIELDS,
   ),
   readOnlyEntry(
@@ -859,6 +883,19 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
       "{{conflicts}}",
     ].join("\n"),
     ["target", "conflicts"],
+  ),
+  readOnlyEntry(
+    "review.conflict-notice",
+    "review",
+    "Conflict request notice",
+    "The first line of every request to revise conflicting work. It says that Code60 wrote the request, and whether Code60 found the conflict itself or the person asked for the revision with a button.",
+    "Project chats, Relay & Custom Assistants",
+    "A conflict request travels with review feedback. Code60 marks it as its own so it is never taken for the person's comment.",
+    [
+      renderConflictRequest("found", "{{request}}"),
+      renderConflictRequest("asked", "{{request}}"),
+    ].join("\n\n"),
+    ["request"],
   ),
 
   // Mailbox

@@ -13,7 +13,13 @@ import {
   type TaskContext,
 } from "../bridge/index.js";
 import type { PromptSender } from "../core/index.js";
-import { ACTIVE_STATUSES, type Orchestrator, type RunEvent, type RunView } from "../core/index.js";
+import {
+  ACTIVE_STATUSES,
+  isPersonTurn,
+  type Orchestrator,
+  type RunEvent,
+  type RunView,
+} from "../core/index.js";
 import { diagnosticMessage } from "../platform/index.js";
 import { ActivityDisplay } from "./activity-display.js";
 import { BriefReader } from "./brief-reader.js";
@@ -878,7 +884,8 @@ export class ConversationCoordinator {
         ...(task.reviewId ? { reviewId: task.reviewId } : {}),
       };
     // Schedules the person changed since the chat's last message come first, so it stops on them.
-    const notices = origin === undefined ? session.schedules?.pendingNotices() : undefined;
+    const person = isPersonTurn(origin);
+    const notices = person ? session.schedules?.pendingNotices() : undefined;
     let dispatched: Promise<boolean>;
     try {
       dispatched = this.deps.deliver(
@@ -895,7 +902,7 @@ export class ConversationCoordinator {
       session.reviewTask = previousReview;
       throw cause;
     }
-    if (origin === undefined) {
+    if (person) {
       session.updatesPaused = false;
       // The person wrote: runs their Stop held may go again.
       session.schedules?.hold(false);

@@ -83,6 +83,8 @@ export interface IncidentBrief {
   /** Where a person would go, as a page or settings label. */
   link?: string;
   question?: string;
+  /** The person pressed Ask Relay on this case. Absent when Code60 handed it over by itself. */
+  askedByPerson?: true;
 }
 
 /** A tool result: the case after the call, and one fixed outcome code. */

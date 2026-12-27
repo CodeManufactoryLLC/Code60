@@ -237,7 +237,8 @@ export const campaignPullSchema = z.strictObject({
 });
 export type CampaignPull = z.infer<typeof campaignPullSchema>;
 
-export const CAMPAIGN_ANSWERS = ["approve", "disagree", "change"] as const;
+/** `reply` answers a question that has no file, in the person's own words. */
+export const CAMPAIGN_ANSWERS = ["approve", "disagree", "change", "reply"] as const;
 export type CampaignAnswer = (typeof CAMPAIGN_ANSWERS)[number];
 
 export const campaignQuestionSchema = z.strictObject({

@@ -512,11 +512,11 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     scheme: "format",
     public: false,
     sources: [
-      source("src/bridge/task-context.ts", "format: z.literal([1, 2, 3])"),
+      source("src/bridge/task-context.ts", "format: z.literal([1, 2, 3, 4])"),
       source("src/application/chat-checkpoints.ts", "format: z.literal([1, 2])"),
     ],
     mismatch:
-      "Format 2 carries queued images or private checkpoint blob references. Chat format 3 adds when an archived chat was archived. Read formats 1 and 2, preserve unknown formats.",
+      "Format 2 carries queued images or private checkpoint blob references. Chat format 3 adds when an archived chat was archived, and format 4 a queued answer to a card. Read earlier formats, preserve unknown formats.",
   },
   {
     id: "relay-queue",
@@ -524,9 +524,9 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     kind: "store",
     scheme: "format",
     public: false,
-    sources: [source("src/application/message-queue.ts", "format: z.literal([1, 2])")],
+    sources: [source("src/application/message-queue.ts", "format: z.literal([1, 2, 3])")],
     mismatch:
-      "Format 2 carries queued images. Format 1 remains readable. An unreadable queue is preserved and reported.",
+      "Format 2 carries queued images and format 3 a queued answer to a card. Earlier formats remain readable. An unreadable queue is preserved and reported.",
   },
   {
     id: "chat-goals",

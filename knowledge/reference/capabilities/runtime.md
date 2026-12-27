@@ -103,7 +103,7 @@ Schema version: 1
 - Prerequisite: none
 - Agent access: human-only
 - Confirmation: Allow once, per session or Deny; Done dismisses.
-- Limits: Database-independent, persisted privately in backend state; links target only internal destinations; never stores prompts, transcripts, credentials or paths, and never exposed to agents, MCP or awareness. Notifications are desktop-only; the backend reduces them to the chosen detail (full, kind, count) before the shell reads them. Inbox splits Needs you from For your info by project and reads approvals live; keys J/K/Enter/A/D/E/U.
+- Limits: Database-independent, persisted privately in backend state; links target only internal destinations; never stores prompts, transcripts, credentials or paths, and never exposed to agents, MCP or awareness. Notifications are desktop-only; the backend reduces them to the chosen detail (full, kind, count) before the shell reads them. Inbox splits Needs you from For your info by project and reads approvals live; cards that wait for an answer (questions, assistant changes, campaign questions, confirmations and rule proposals) are under Needs you until answered; keys J/K/Enter/A/D/E/U.
 - Pages: `inbox`
 - Settings sections: `notifications`
 - Tools: none

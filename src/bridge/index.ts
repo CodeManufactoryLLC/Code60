@@ -166,6 +166,7 @@ export * from "./code-mode-settings.js";
 export * from "./custom-agents.js";
 export * from "./database.js";
 export * from "./debugger.js";
+export * from "./decisions.js";
 export * from "./details.js";
 export * from "./dev-telemetry.js";
 export * from "./github.js";
@@ -243,6 +244,7 @@ export {
   type ChangeReview,
   COMMS_LIMITS,
   COMMS_UNTRUSTED_NOTICE,
+  CONFLICT_REQUEST_MARK,
   CONVERSATION_KINDS,
   type CommsCampaignsResult,
   type CommsDelivery,
@@ -281,6 +283,7 @@ export {
   renderAgentMessage,
   renderAgentReply,
   renderAssistantChangeAnswer,
+  renderConflictRequest,
   renderMailBatch,
   renderMailEscalation,
   replyAllowed,
@@ -315,6 +318,7 @@ export {
   CAMPAIGN_ASSISTANT_SEEDS,
   CAMPAIGN_AUTONOMY,
   CAMPAIGN_BRIEF_HEADING,
+  CAMPAIGN_BRIEF_TRIGGER_RULE,
   CAMPAIGN_FILE,
   CAMPAIGN_LIMITS,
   CAMPAIGN_PROMPT_FILES,
@@ -1127,7 +1131,7 @@ export interface OrchestrationChat {
   /** Schedules the conversation owns, next run first; absent when it has none. */
   schedules?: ScheduleSummary[];
   /** Cards of questions that wait for the person, oldest first; absent when none do. */
-  optionCards?: OptionCard[];
+  optionCards?: (OptionCard & { sending?: true })[];
   /** Changes to assistants that wait for the person's Confirm, oldest first; absent when none do. */
   assistantCards?: import("../contracts/index.js").AssistantChangeCard[];
 }
@@ -1156,6 +1160,9 @@ const providerIdSchema = z
   .max(100)
   .regex(/^[\w-]+$/, "Invalid provider ID");
 const attachmentLimit = `Attach at most ${MAX_CHAT_ATTACHMENTS} files or code references per message`;
+/** The limits a turn can stop at, as the Continue button names them. */
+const limitStopSchema = z.enum(["max_tokens", "max_turn_requests"]);
+
 const orchestrationChatActionSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("switch-provider"),
@@ -1224,6 +1231,11 @@ const orchestrationChatActionSchema = z.discriminatedUnion("type", [
       /** The page the person sent it from; Relay and Custom Assistants read it, chats ignore it. */
       page: chatPageSchema.optional(),
       text: boundedString("message", 1_000_000),
+      /**
+       * Set by the Continue button after a turn stopped at this limit. Code60 then writes the
+       * message itself and sends it on the person's behalf; `text` is only what the page shows.
+       */
+      continueAfter: limitStopSchema.optional(),
       /** Used only while a turn runs; a busy chat defaults to `queue`. */
       delivery: chatDeliverySchema.optional(),
     })
@@ -1385,6 +1397,8 @@ const actionSchema = z.discriminatedUnion(
         type: z.literal("reply"),
         id: runIdSchema,
         text: boundedString("prompt", 1_000_000),
+        /** Set by the Continue button: Code60 writes the message and sends it for the person. */
+        continueAfter: limitStopSchema.optional(),
         /** Used only while a turn runs; a busy worker defaults to `queue`. */
         delivery: chatDeliverySchema.optional(),
         ...runProject,

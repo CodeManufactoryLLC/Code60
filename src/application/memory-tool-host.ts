@@ -1,11 +1,19 @@
 import type {
   ConfirmationId,
+  ConfirmOutcome,
   MemoryToolRead,
   MemoryToolRecords,
   MemoryToolStatus,
   MemoryToolWrite,
 } from "../bridge/index.js";
-import { type MemoryTool, memoryToolRecord, parseMemoryToolArgs } from "../bridge/index.js";
+import {
+  CONFIRM_UNANSWERED_NOTE,
+  type MemoryTool,
+  memoryToolRecord,
+  parseMemoryToolArgs,
+} from "../bridge/index.js";
+import { confirmOutcome, type OutcomeDialogs } from "./confirm-outcome.js";
+import { type ChatSession, chatMemoryKey } from "./conversation-coordinator.js";
 import { scrub } from "./memory-runtime.js";
 import type { MemoryService, MemoryTarget } from "./memory-service.js";
 
@@ -25,8 +33,30 @@ type Scope = { cid: string; projectId: string | null; targets: MemoryTarget[] };
 export class MemoryToolHost {
   constructor(
     private readonly memory: MemoryService,
-    private readonly confirm: (presentation: ConfirmationId, detail: string) => Promise<boolean>,
+    private readonly ask: (presentation: ConfirmationId, detail: string) => Promise<ConfirmOutcome>,
   ) {}
+
+  /** For an edit, which asks nobody today; a question it ever asks counts only when accepted. */
+  private readonly confirm = async (presentation: ConfirmationId, detail: string) =>
+    (await this.ask(presentation, detail)) === "accepted";
+
+  /**
+   * Runs an action the person must confirm. When it was not applied, says whether they declined
+   * or nobody answered: a timeout or a missing page is never reported as their refusal.
+   */
+  private async confirmed(
+    action: Parameters<MemoryService["action"]>[0],
+  ): Promise<true | MemoryToolWrite> {
+    let outcome: ConfirmOutcome = "declined";
+    const applied = await this.memory.action(action, async (presentation, detail) => {
+      outcome = await this.ask(presentation, detail);
+      return outcome === "accepted";
+    });
+    if (applied) return true;
+    return (outcome as ConfirmOutcome) === "unanswered"
+      ? { outcome: "unanswered", note: CONFIRM_UNANSWERED_NOTE }
+      : { outcome: "declined" };
+  }
 
   async call(name: MemoryTool, args: unknown, key: string): Promise<unknown> {
     const scope = await this.memory.toolScope(key);
@@ -148,11 +178,12 @@ export class MemoryToolHost {
     this.assertWritable();
     const detail = await this.require(scope, id);
     if (detail.record.scope === "global") return this.written(scope, id, "promoted");
-    const applied = await this.memory.action(
-      { type: "promote", id, revision: detail.record.revision },
-      this.confirm,
-    );
-    return applied ? this.written(scope, id, "promoted") : { outcome: "declined" };
+    const applied = await this.confirmed({
+      type: "promote",
+      id,
+      revision: detail.record.revision,
+    });
+    return applied === true ? this.written(scope, id, "promoted") : applied;
   }
 
   private async forget(scope: Scope, args: unknown): Promise<MemoryToolWrite> {
@@ -164,11 +195,13 @@ export class MemoryToolHost {
       throw new Error(
         "This memory is pinned, so only a person can forget it. Correct it with code60_update_memory, or ask the person to unpin it.",
       );
-    const applied = await this.memory.action(
-      { type: "forget", id, revision: detail.record.revision, actor: "agent" },
-      this.confirm,
-    );
-    return applied ? { outcome: "forgotten" } : { outcome: "declined" };
+    const applied = await this.confirmed({
+      type: "forget",
+      id,
+      revision: detail.record.revision,
+      actor: "agent",
+    });
+    return applied === true ? { outcome: "forgotten" } : applied;
   }
 
   private assertWritable() {
@@ -197,4 +230,28 @@ export class MemoryToolHost {
       ...(detail ? { record: memoryToolRecord(detail.record) } : {}),
     };
   }
+}
+
+/**
+ * The explicit memory tools for project chats, each call scoped to that chat's own memory
+ * conversation under the `chatMemoryKey` every chat is attached with. The write tools ask the
+ * person through the host's dialogs, which say when nobody answered.
+ */
+export function chatMemoryTools(
+  ports: () => { memory: MemoryService; dialogs: OutcomeDialogs },
+  assertCurrent: (session: ChatSession) => void,
+) {
+  let host: MemoryToolHost | undefined;
+  return (name: MemoryTool, args: unknown, session: ChatSession): Promise<unknown> => {
+    assertCurrent(session);
+    if (!session.chatDirectory) throw new Error("This chat's memory is unavailable.");
+    host ??= new MemoryToolHost(ports().memory, (presentation, detail) =>
+      confirmOutcome(ports().dialogs, presentation, detail),
+    );
+    return host.call(
+      name,
+      args,
+      `project:${chatMemoryKey(session.chatDirectory, session.checkpoints?.revision)}`,
+    );
+  };
 }

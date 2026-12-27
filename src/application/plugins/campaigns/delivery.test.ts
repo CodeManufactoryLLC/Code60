@@ -8,6 +8,8 @@ import {
   CAMPAIGN_PROMPT_SEEDS,
   type CampaignAutonomy,
   type CampaignSummary,
+  DECISION_ANSWER_HEADING,
+  DECISION_ANSWER_RULE,
   DEFAULT_CAMPAIGN_LIMITS,
   renderCampaignRules,
 } from "../../../bridge/index.js";
@@ -468,15 +470,25 @@ describe("the limit on how far agents go", () => {
     expect(confirmations).toMatchObject([
       { title: `Open a pull request for ${BRANCH}`, about: "Add refunds\n\nB" },
     ]);
+    // The answer names the confirmation, and what came of it is reported as Code60's.
+    const [waiting] = confirmations;
     expect(await work.confirm()).toBe(
-      `Confirmed: Open a pull request for ${BRANCH}\n\nOpened pull request 412.`,
+      [
+        DECISION_ANSWER_HEADING,
+        DECISION_ANSWER_RULE,
+        `Decision ${waiting?.id}: Open a pull request for ${BRANCH}`,
+        "Answer: Confirmed.",
+        "Code60 reports: Opened pull request 412.",
+      ].join("\n"),
     );
     expect(work.remote.sent).toEqual([`push ${BRANCH}`, "open 412"]);
     // One yes covers one action.
     expect(await work.deliver({ action: "push", branch: BRANCH })).toMatchObject({
       status: "waiting",
     });
-    expect(await work.confirm(false)).toBe(`Declined: Push ${BRANCH}`);
+    expect(await work.confirm(false)).toMatch(
+      new RegExp(`: Push ${BRANCH}\nAnswer: Declined\\.\nCode60 reports: Nothing was sent\\.$`),
+    );
     await expect(work.confirm()).rejects.toThrow("already answered");
     expect(work.remote.sent).toHaveLength(2);
   });
@@ -639,7 +651,7 @@ describe("what an assistant asked for", () => {
     });
     await work.confirm(false);
     await work.byAssistant.open();
-    expect(await work.confirm()).toContain("Confirmed:");
+    expect(await work.confirm()).toContain("Answer: Confirmed.");
     await vi.waitFor(() => expect(work.told).toHaveLength(2));
     expect(work.told[0]?.text).toContain("The person declined");
     expect(work.told[1]?.text).toContain("Opened pull request 412.");

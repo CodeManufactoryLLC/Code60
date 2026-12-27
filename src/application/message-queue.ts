@@ -96,7 +96,7 @@ export function claimQueued(state: MessageQueueState, id: string): QueuedMessage
 
 export type QueuedContent = Pick<
   QueuedMessage,
-  "text" | "command" | "references" | "files" | "images" | "page"
+  "text" | "command" | "references" | "files" | "images" | "page" | "decision"
 >;
 
 /**
@@ -173,6 +173,31 @@ export function takeQueued(state: MessageQueueState, itemId: string): QueuedMess
   return item;
 }
 
+/**
+ * An answer whose decision is already recorded (a change made, a file approved) must reach the
+ * agent, so the message that reports it stays in the queue until it is sent.
+ */
+export const queueLocked = (item: Pick<QueuedMessage, "decision">): boolean =>
+  !!item.decision && !item.decision.reopens;
+
+/**
+ * Remove or Edit from the queue. An answer given on a card is never edited as text: one whose
+ * card is still open is removed, which leaves the card to be answered again, and one that is
+ * already recorded stays.
+ */
+export function withdrawQueued(
+  state: MessageQueueState,
+  itemId: string,
+  mode: "remove" | "edit",
+): QueuedMessage {
+  const item = state.queue.find((entry) => entry.id === itemId);
+  if (item && queueLocked(item))
+    throw new Error("This answer is already recorded, so it stays in the queue until it is sent.");
+  if (item?.decision && mode === "edit")
+    throw new Error("Remove this answer from the queue, then answer again on its card.");
+  return takeQueued(state, itemId);
+}
+
 export function requireQueued(state: MessageQueueState, itemId: string): void {
   if (!state.queue.some((item) => item.id === itemId))
     throw new Error("This queued message is no longer in the queue");
@@ -189,9 +214,24 @@ export function failQueued(state: MessageQueueState, item: QueuedMessage, cause:
   holdQueue(state);
 }
 
+/**
+ * An answer that is already recorded was refused on its way: it goes back to the head as failed,
+ * so the person can send it again and the agent still learns what they decided.
+ */
+export function keepUnsent(state: MessageQueueState, message: QueuedContent): void {
+  const id = message.decision?.id;
+  if (!id || state.queue.some((item) => item.decision?.id === id)) return;
+  failQueued(
+    state,
+    { id: randomUUID(), ...contentOf(message), queuedAt: Date.now(), state: "failed" },
+    new Error("The answer was not sent."),
+  );
+}
+
+/** Clears what the person typed. Answers that are already recorded stay to be sent. */
 export function clearQueue(state: MessageQueueState): void {
-  state.queue = [];
-  state.queueHeld = false;
+  state.queue = state.queue.filter(queueLocked);
+  if (!state.queue.length) state.queueHeld = false;
 }
 
 /** Claims the interrupt slot; a second Send now while one runs is rejected. */
@@ -239,6 +279,7 @@ export function contentOf(message: QueuedContent): QueuedContent {
     ...(message.images?.length ? { images: message.images } : {}),
     ...(message.files?.length ? { files: message.files } : {}),
     ...(message.page ? { page: message.page } : {}),
+    ...(message.decision ? { decision: message.decision } : {}),
   };
 }
 
@@ -290,7 +331,7 @@ const MAX_SAVED_QUEUES = 1_000;
 export const MAX_QUEUE_FILE_BYTES = 64 * 1_048_576;
 
 const savedQueuesSchema = z.strictObject({
-  format: z.literal([1, 2]),
+  format: z.literal([1, 2, 3]),
   queues: z
     .record(z.string().min(1).max(128), z.array(queuedMessageSchema).max(MAX_QUEUED_MESSAGES))
     .refine((queues) => Object.keys(queues).length <= MAX_SAVED_QUEUES, "Too many saved queues"),
@@ -328,11 +369,14 @@ export class QueueFile {
   /** Saves every non-empty queue; resolves once this write (and earlier ones) finished. */
   save(queues: ReadonlyMap<string, MessageQueueState>): Promise<void> {
     const next = {
-      format: [...queues.values()].some((state) =>
-        savedQueue(state).some((item) => item.images?.length),
-      )
-        ? 2
-        : 1,
+      // The lowest format that holds the queues: 3 with an answer to a card, 2 with images.
+      format: [...queues.values()].some((state) => savedQueue(state).some((item) => item.decision))
+        ? 3
+        : [...queues.values()].some((state) =>
+              savedQueue(state).some((item) => item.images?.length),
+            )
+          ? 2
+          : 1,
       queues: Object.fromEntries(
         [...queues]
           .filter(([, state]) => savedQueue(state).length)

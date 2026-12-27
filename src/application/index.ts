@@ -1,6 +1,7 @@
 export {
   ALERT_PREFIXES,
   collectApprovalAlerts,
+  collectDecisionAlerts,
   collectFinishedAlerts,
   collectHealthAlerts,
   collectRemovedJobsAlert,

@@ -207,7 +207,7 @@ it.each(["live", "recovered"] as const)(
 );
 
 it(
-  "leaves a Work Owner question open on refusal and answers it on an accepted image",
+  "leaves a Work Owner question open whatever is sent in the chat: only its card answers it",
   async () => {
     const { host, home, act, projectId, send } = await setup("project");
     const databaseEpoch = host.snapshot().databaseEpoch;
@@ -244,8 +244,21 @@ it(
     );
     await idle();
     expect(await questions()).toHaveLength(1);
+    // An accepted message about something else is not an answer either.
     await act({ ...send, id });
     await idle();
+    expect(await questions()).toHaveLength(1);
+    const [question] = (await questions()) ?? [];
+    const { message } = await host.plugins.invoke("campaigns", "answer", {
+      projectId,
+      databaseEpoch,
+      ...campaign,
+      questionId: question?.id as string,
+      answer: "reply",
+      note: "Two columns.",
+    });
+    expect(message).toContain(`Decision ${question?.id}: Which layout?`);
+    expect(message).toContain("Two columns.");
     expect(await questions()).toEqual([]);
   },
   PROCESS_CONDITION_WAIT_MS,

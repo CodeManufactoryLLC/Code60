@@ -35,6 +35,8 @@ export type MailSenderSpec =
   | { builder: "scheduleRunSender" }
   | { builder: "campaignEventSender" }
   | { builder: "campaignBriefSender" }
+  | { builder: "decisionAnswerSender" }
+  | { builder: "conflictSender"; promptId: InternalPromptId }
   | { builder: "reviewSender"; promptId: InternalPromptId }
   | { builder: "briefSender"; from: "supervisor" }
   /**
@@ -76,6 +78,8 @@ export interface MailRoute {
 const RANK = {
   /** A Debugger brief goes before any other automatic mail to Relay, as it always has. */
   brief: 5,
+  /** The person's own answer on a card: before everything Code60 sends by itself. */
+  answer: 8,
   /** The person asked for it by coming back, so it goes before other automatic mail. */
   campaignBrief: 10,
   feedback: 15,
@@ -195,6 +199,28 @@ export const MAIL_ROUTES = {
       },
     },
   },
+  /**
+   * The person's answer on a card that is saved with what it changed and delivered from the
+   * mailbox: a campaign rule proposal. Code60 sends it on the person's behalf, and the agent may
+   * act on it. It goes to the agent that asked.
+   */
+  "decision.answer": {
+    kind: "request",
+    trust: "act",
+    group: { mode: "alone" },
+    receivers: {
+      chat: {
+        promptIds: ["context.decision-answer"],
+        sender: { builder: "decisionAnswerSender" },
+        rank: RANK.answer,
+      },
+      assistant: {
+        promptIds: ["context.decision-answer"],
+        sender: { builder: "decisionAnswerSender" },
+        rank: RANK.answer,
+      },
+    },
+  },
   /** The person came back to a campaign, or pressed Catch Me Up: its Work Owner writes a brief. */
   "campaign.brief": {
     kind: "request",
@@ -227,6 +253,26 @@ export const MAIL_ROUTES = {
       chat: projectFeedback,
       relay: relayFeedback,
       assistant: relayFeedback,
+    },
+  },
+  /**
+   * A request to revise work that conflicts with the project. It is saved and tracked with the
+   * review's feedback, but Code60 wrote it, so it is sent as Code60's and never as the person's.
+   */
+  "review.conflict": {
+    kind: "request",
+    trust: "act",
+    group: { mode: "alone" },
+    receivers: {
+      chat: {
+        promptIds: [
+          "review.conflict-notice",
+          "review.conflict-revision.project",
+          "review.feedback-batch",
+        ],
+        sender: { builder: "conflictSender", promptId: "review.conflict-revision.project" },
+        rank: RANK.feedback,
+      },
     },
   },
   /**

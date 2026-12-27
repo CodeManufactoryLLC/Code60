@@ -6,7 +6,7 @@ import { diagnosticMessage } from "../platform/index.js";
 import { setArchived } from "./chat-saved.js";
 import type { ChatMail, ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
 import type { HostChatsPorts } from "./host-chats.js";
-import { BRIEF_MAIL, isBriefMail, postAutomatic } from "./mail/post.js";
+import { BRIEF_MAIL, isBriefMail, postAutomatic, postCampaign } from "./mail/post.js";
 import { chatMailAddresses } from "./mailbox-chat-receiver.js";
 import type { CampaignChats } from "./plugins/index.js";
 
@@ -159,7 +159,7 @@ export function campaignChats(
     },
     notify: (project, id, key, text) => {
       postToOwner(ports.projects, { project, id }, (to, mail) =>
-        postAutomatic("campaign.event", to, { text, key: `campaign:${key}` }, mail),
+        postCampaign(to, { text, key }, mail),
       );
     },
     wake: (projectId, project, id, key, text) =>
@@ -167,7 +167,7 @@ export function campaignChats(
         projectId,
         async () =>
           !!postToOwner(ports.projects, { project, id }, (to, mail) =>
-            postAutomatic("campaign.event", to, { text, key: `campaign:${key}` }, mail),
+            postCampaign(to, { text, key }, mail),
           ),
       ),
     brief: (project, id, text) =>

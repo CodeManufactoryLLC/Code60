@@ -1,5 +1,6 @@
 import type {
   AlertTarget,
+  DecisionEntry,
   DesktopRun,
   HealthDeepLink,
   HealthSnapshot,
@@ -7,6 +8,7 @@ import type {
   Snapshot,
 } from "../bridge/index.js";
 import {
+  DECISION_KIND_LABELS,
   FINISHED_ALERT_PREFIX,
   isSignInRequired,
   pages,
@@ -20,6 +22,7 @@ const SETTINGS_ID_SET = new Set<string>(settingsSections.map((section) => sectio
 
 export const ALERT_PREFIXES = {
   approval: "live:approval:",
+  decision: "live:decision:",
   workspace: "live:workspace:",
   automation: "live:automation:",
   health: "live:health:",
@@ -96,6 +99,62 @@ export function collectApprovalAlerts(snapshot: Snapshot): AlertInput[] {
     }
   }
 
+  return alerts;
+}
+
+/** What one campaign waits on from the person, as its plugin reports it. */
+export interface CampaignWaiting {
+  campaignId: string;
+  title: string;
+  conversationId?: string;
+  entries: readonly DecisionEntry[];
+}
+
+/**
+ * Every decision that waits for the person besides provider approvals: question cards and
+ * assistant changes in a chat, and a campaign's questions, confirmations and rule proposals.
+ * They go to the Inbox's Needs you list with the approvals, so nothing waits out of sight. An
+ * answer that is already given and only waits to be sent is not waiting for the person.
+ */
+export function collectDecisionAlerts(
+  snapshot: Snapshot,
+  campaigns: readonly CampaignWaiting[] = [],
+): AlertInput[] {
+  const alerts: AlertInput[] = [];
+  const seen = new Set<string>();
+  const add = (entry: DecisionEntry, label: string, target: AlertTarget) => {
+    const dedupeKey = `${ALERT_PREFIXES.decision}${entry.kind}:${entry.id}`.slice(0, 200);
+    if (seen.has(dedupeKey)) return;
+    seen.add(dedupeKey);
+    alerts.push({
+      dedupeKey,
+      source: "decision",
+      severity: "warning",
+      title: `${DECISION_KIND_LABELS[entry.kind]} waiting: ${label}`.slice(0, 200),
+      ...(entry.title.trim() ? { detail: entry.title.trim().slice(0, 500) } : {}),
+      target,
+    });
+  };
+  for (const chat of snapshot.chats) {
+    const target = chatAlertTarget(chat);
+    if (!target) continue;
+    const label = chatDisplayLabel(chat);
+    for (const card of chat.optionCards ?? [])
+      if (!card.sending)
+        add(
+          { id: card.id, kind: "options", title: card.title, askedAt: card.askedAt },
+          label,
+          target,
+        );
+    for (const card of chat.assistantCards ?? [])
+      add({ id: card.id, kind: "assistant-change", title: card.title }, label, target);
+  }
+  for (const campaign of campaigns) {
+    // Without an open chat there is no card to go to yet: the campaign's own page shows it.
+    if (!campaign.conversationId) continue;
+    const target: AlertTarget = { kind: "conversation", id: campaign.conversationId };
+    for (const entry of campaign.entries) add(entry, campaign.title, target);
+  }
   return alerts;
 }
 

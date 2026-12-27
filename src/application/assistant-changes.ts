@@ -10,6 +10,8 @@ import {
   type CustomAgentRequest,
   type CustomAgentResponse,
   type CustomAgentSummary,
+  DECISION_LIMITS,
+  type DecisionRef,
   parseCustomAgentRequest,
   parseValue,
   renderAssistantChangeAnswer,
@@ -57,6 +59,12 @@ export interface AssistantChangePorts {
   changed(): void;
 }
 
+/** An answer's text for the agent, with the decision it answers. */
+export interface AssistantAnswer {
+  text: string;
+  decision: DecisionRef;
+}
+
 /** What a tool call gives back right away. */
 export type AssistantChangeResult =
   { status: "waiting"; cardId: string; note: string } | { status: "not_done"; reason: string };
@@ -64,7 +72,7 @@ export type AssistantChangeResult =
 const OPEN_CARDS = 10;
 const LIMIT = 256 * 1024;
 const WAITING_NOTE =
-  "The person sees a card in this chat. Nothing changes until they approve it on the card. Their answer arrives as their next message: do not repeat the request or ask about it again before then.";
+  "The person sees a card in this chat. Nothing changes until they approve it on the card. Their answer arrives as a message headed Answer on a card that names this cardId: do not repeat the request or ask about it again before then.";
 
 const id = z.string().trim().min(1).max(128);
 const changeArgs = z.strictObject({
@@ -170,7 +178,9 @@ export class AssistantChanges {
 
   /** The cards waiting in one chat, oldest first. */
   cards(caller: string): AssistantChangeCard[] {
-    return (this.pending ?? []).filter((item) => item.caller === caller).map(({ card }) => card);
+    return (this.pending ?? [])
+      .filter((item) => item.caller === caller)
+      .map(({ card, createdAt }) => ({ ...card, askedAt: createdAt }));
   }
 
   /** Reads the cards that waited across a restart, so a chat shows them. */
@@ -247,7 +257,12 @@ export class AssistantChanges {
    * The person's answer to a card: the message their chat gets. A confirmed change is checked
    * again first, since the assistant may have changed while the card waited.
    */
-  async answer(caller: string, cardId: string, confirmed: boolean): Promise<string> {
+  /**
+   * The person's answer to a card: the change is made, or not, and the text that tells the agent
+   * comes back with the decision it answers. The change is settled here, so that text must be
+   * sent: its message cannot be taken out of the queue.
+   */
+  async answer(caller: string, cardId: string, confirmed: boolean): Promise<AssistantAnswer> {
     await this.read();
     const item = this.pending?.find((each) => each.caller === caller && each.card.id === cardId);
     if (!item || this.answering.has(cardId))
@@ -256,21 +271,26 @@ export class AssistantChanges {
     try {
       await this.write((pending) => pending.filter((each) => each.card.id !== cardId));
       this.ports.changed();
-      const { title } = item.card;
-      if (!confirmed) return renderAssistantChangeAnswer(title, { kind: "refused" });
+      const { card } = item;
+      const answered = (
+        outcome: Parameters<typeof renderAssistantChangeAnswer>[1],
+      ): AssistantAnswer => ({
+        text: renderAssistantChangeAnswer(card, outcome),
+        decision: {
+          id: card.id,
+          kind: "assistant-change",
+          title: card.title.slice(0, DECISION_LIMITS.title),
+          outcome: outcome.kind === "refused" ? "declined" : "approved",
+        },
+      });
+      if (!confirmed) return answered({ kind: "refused" });
       try {
         const request = parseCustomAgentRequest(item.request);
         await this.recheck(request);
         const result = await this.ports.apply(request);
-        return renderAssistantChangeAnswer(title, {
-          kind: "done",
-          detail: this.doneText(request, item.card, result),
-        });
+        return answered({ kind: "done", detail: this.doneText(request, item.card, result) });
       } catch (cause) {
-        return renderAssistantChangeAnswer(title, {
-          kind: "failed",
-          reason: diagnosticMessage(cause),
-        });
+        return answered({ kind: "failed", reason: diagnosticMessage(cause) });
       }
     } finally {
       this.answering.delete(cardId);
@@ -666,9 +686,11 @@ export function answerInChat<T>(
   changes: Pick<AssistantChanges, "answer">,
   chat: CardChat,
   request: { cardId: string; confirmed: boolean },
-  send: (text: string) => Promise<T>,
+  send: (text: string, decision: DecisionRef) => Promise<T>,
 ): Promise<T> {
   const campaign = cardCampaign(chat);
   if (!campaign) return Promise.reject(new Error("This chat has no assistant cards."));
-  return changes.answer(`campaign:${campaign.id}`, request.cardId, request.confirmed).then(send);
+  return changes
+    .answer(`campaign:${campaign.id}`, request.cardId, request.confirmed)
+    .then(({ text, decision }) => send(text, decision));
 }

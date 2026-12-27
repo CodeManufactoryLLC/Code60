@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute } from "node:path";
-import type { ConfirmationId, ProjectConfirmContext } from "../bridge/index.js";
+import type { ConfirmationId, ConfirmOutcome, ProjectConfirmContext } from "../bridge/index.js";
 import {
   type ChooserRequest,
   confirmationPresentation,
@@ -206,15 +206,27 @@ export class Interactions {
     detail: string,
     title: string = confirmationPresentation[presentation].title,
   ): Promise<boolean> {
-    return (
-      (await this.ask({
-        id: randomUUID(),
-        kind: "confirm",
-        presentation,
-        title,
-        detail,
-      })) === true
-    );
+    return (await this.confirmOutcome(presentation, detail, title)) === "accepted";
+  }
+
+  /**
+   * A confirmation with how it ended. The person's Cancel is `declined`; `unanswered` is no
+   * answer at all (no page to show it, too many waiting, a timeout, a page that left), which a
+   * caller that reports to an agent must never pass on as a refusal.
+   */
+  async confirmOutcome(
+    presentation: ConfirmationId,
+    detail: string,
+    title: string = confirmationPresentation[presentation].title,
+  ): Promise<ConfirmOutcome> {
+    const answer = await this.ask({
+      id: randomUUID(),
+      kind: "confirm",
+      presentation,
+      title,
+      detail,
+    });
+    return answer === true ? "accepted" : answer === false ? "declined" : "unanswered";
   }
 
   async confirmProject(

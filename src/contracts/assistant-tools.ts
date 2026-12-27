@@ -1,3 +1,4 @@
+import { renderDecisionAnswer } from "./decisions.js";
 import { SCHEDULE_LIMITS } from "./schedules.js";
 
 /**
@@ -157,18 +158,31 @@ export interface AssistantChangeCard {
   danger: boolean;
   /** The label of the button that makes the change. */
   confirm: string;
+  /** When the agent asked for the change. */
+  askedAt?: string | undefined;
 }
 
-/** The person's answer to a card, sent as their own message in the chat that asked. */
+/**
+ * The person's answer to a card, for the chat that asked. Approving or cancelling is the
+ * person's; whether the change was then made, and why not, is Code60's report.
+ */
 export function renderAssistantChangeAnswer(
-  title: string,
+  card: { id: string; title: string },
   outcome:
     | { kind: "done"; detail: string }
     | { kind: "refused" }
     | { kind: "failed"; reason: string },
 ): string {
-  if (outcome.kind === "refused") return `Declined: ${title}\n\nNothing was changed.`;
-  return outcome.kind === "done"
-    ? `Confirmed: ${title}\n\nDone: ${outcome.detail}`
-    : `Confirmed: ${title}\n\nNot done: ${outcome.reason}`;
+  return renderDecisionAnswer({
+    id: card.id,
+    subject: card.title,
+    answer: [outcome.kind === "refused" ? "Answer: Cancelled." : "Answer: Approved."],
+    reports: [
+      outcome.kind === "refused"
+        ? "Nothing was changed."
+        : outcome.kind === "done"
+          ? `Done: ${outcome.detail}`
+          : `Not done: ${outcome.reason}`,
+    ],
+  });
 }

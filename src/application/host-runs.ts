@@ -13,6 +13,7 @@ import type {
   StartRequest,
 } from "../bridge/index.js";
 import {
+  DEFAULT_PROMPT_TEMPLATES,
   emitLog,
   isChatQueueAction,
   parseDiffIdentity,
@@ -26,6 +27,7 @@ import {
   type Config,
   type CoreDeps,
   commandDeps,
+  continueByButton,
   type DispatchOrigin,
   discardRun,
   executeDiff,
@@ -214,7 +216,7 @@ export class HostRuns {
     queues: () => this.ports.projects.current.state.workerQueues,
     exclusive: (_runId, operation) => this.ports.exclusive(operation),
     orchestrator: (runId) => this.liveBatch(runId),
-    send: (runId, text) => this.sendReply(runId, text),
+    send: (runId, text, button) => this.sendReply(runId, text, button),
     sendMail: (runId, text, sender) => this.sendReply(runId, text, sender),
     mail: () => this.workerMail,
     save: () => this.saveWorkerQueues(),
@@ -858,10 +860,19 @@ export class HostRuns {
     if (owner !== this.ports.projects.scope)
       return this.ports.projects.run(owner, () => this.executeAction(action));
     if (isChatQueueAction(action)) return this.workerMessages.queueAction(action);
-    if (action.type === "reply")
+    if (action.type === "reply") {
+      // Continue after a limit: Code60 writes the words and sends them for the person, so the
+      // chat that owns this worker is not told the person wrote to it.
+      const button = action.continueAfter
+        ? continueByButton(action.continueAfter, {
+            ...DEFAULT_PROMPT_TEMPLATES,
+            ...this.ports.savedPrompts(),
+          })
+        : undefined;
       return this.workerMessages
-        .reply(action.id, action.text, action.delivery)
+        .reply(action.id, button?.text ?? action.text, action.delivery, button?.sender)
         .then(() => undefined);
+    }
     if (action.type === "permission") {
       if (this.ports.closing()) return Promise.reject(new Error("The app is stopping"));
       const answered = [...this.ports.projects.current.state.batches].some(

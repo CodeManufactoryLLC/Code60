@@ -1967,10 +1967,14 @@ it("keeps a card of questions until it is answered, and opens it again when that
   await relayIdle();
   expect(cards()).toEqual(["Export"]);
   await undo();
+  // You decide: the card closes once that answer is delivered, and the agent is told so plainly.
   await relay.action({ type: "answer-options", id: id(), cardId });
   await relayIdle();
-  expect(lastPrompt()).toContain("Export\nSkipped. Use your own judgment.");
-  expect(cards()).toEqual([]);
+  expect(lastPrompt()).toContain(
+    `Decision ${cardId}: What is the file called?\nAnswer: You decide. The person leaves this decision to you.`,
+  );
+  expect(lastPrompt()).not.toContain("Skipped");
+  await vi.waitFor(() => expect(cards()).toEqual([]));
   await undo();
   expect(cards()).toEqual(["Export"]);
   // Undo of the request that asked removes it.

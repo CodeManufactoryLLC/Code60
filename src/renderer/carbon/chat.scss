@@ -133,6 +133,12 @@
     }
   }
 
+  // A Sent by line that always shows (Code60 or an agent sent the prompt) stays inside its row:
+  // a finished row clips its paint, which would cut the line off.
+  .chat-row .event.prompt:has(> .sent-message:not([data-own])) {
+    margin-block-end: 0;
+  }
+
   // A sent prompt that is not yet recorded reads as provisional and reserves the net height of
   // MessageCopy so swapping to the recorded row never shifts the transcript vertically.
   .chat-row[data-pending] {
@@ -1122,6 +1128,40 @@
 
   .option-card .option-card-footer {
     block-size: 3rem;
+  }
+
+  // A card that is folded away (Not now) or already answered: its title and one line.
+  .option-card-folded .option-card-header {
+    padding-block: space.$spacing-03;
+  }
+
+  .option-card-folded-body {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: space.$spacing-05;
+    padding: 0 space.$spacing-05 space.$spacing-03;
+
+    p {
+      margin: 0;
+      color: var(--cds-text-secondary);
+    }
+  }
+
+  // Everything that waits for the person, oldest first, each under who asked and when.
+  .decision-stack {
+    display: grid;
+    gap: space.$spacing-05;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .decision-meta {
+    margin: 0 0 space.$spacing-02;
+    color: var(--cds-text-secondary);
+    font-size: 0.75rem;
+    letter-spacing: 0.32px;
   }
 
   .option-card .option-card-footer .cds--btn:not(.cds--skeleton) {

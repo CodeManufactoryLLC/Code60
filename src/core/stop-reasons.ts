@@ -1,4 +1,5 @@
-import { type PromptTemplates, renderPrompt } from "../contracts/index.js";
+import { type PromptSender, type PromptTemplates, renderPrompt } from "../contracts/index.js";
+import { personButtonSender } from "./person-senders.js";
 import type { FinalRunStatus, StopReason } from "./types.js";
 
 /** ACP stop reasons where the agent hit a limit rather than finishing or failing. */
@@ -42,6 +43,20 @@ export function classifyStop(
       throw new Error(`Unclassified stop reason: ${String(unhandled)}`);
     }
   }
+}
+
+/**
+ * What the Continue button sends after a turn stopped at a limit: the same prompt, written by
+ * Code60 and sent on the person's behalf. The page names only the limit, never the words.
+ */
+export function continueByButton(
+  reason: LimitStop,
+  templates: Readonly<Pick<PromptTemplates, "task.continue-after-limit">>,
+): { text: string; sender: PromptSender } {
+  return {
+    text: renderContinue(reason, templates),
+    sender: personButtonSender("task.continue-after-limit", templates["task.continue-after-limit"]),
+  };
 }
 
 /** The automatic continue prompt sent to the same session after a turn stops at a limit. */

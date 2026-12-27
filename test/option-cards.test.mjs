@@ -42,9 +42,26 @@ describe("option-cards eval", () => {
     const [uses, skips] = cases.slice(3);
     const tools = await uses.tools({ cwd });
     await expect(tools.handler("code60_ask_options", { title: "T" })).rejects.toThrow();
-    await tools.handler("code60_ask_options", card);
-    expect(uses.turns[1]({ cwd })).toContain(`Orders\n- Format: ${OWN_FORMAT}\n- Runs: JSON`);
-    expect(skips.turns[1]({ cwd: "/none" })).toContain("Skipped. Use your own judgment.");
+    const { cardId } = await tools.handler("code60_ask_options", card);
+    // The answer is the one production writes: it names the card and keeps typed words apart.
+    expect(uses.turns[1]({ cwd })).toContain(
+      [
+        contracts.DECISION_ANSWER_HEADING,
+        contracts.DECISION_ANSWER_RULE,
+        `Decision ${cardId}: Orders`,
+        "- Format: in the person's own words, below",
+        "- Runs: JSON",
+        contracts.personWords("Format", OWN_FORMAT),
+      ].join("\n"),
+    );
+    // A replaced card keeps its id, and its answer names the same card.
+    expect(
+      await tools.handler("code60_ask_options", { ...card, title: "Order files", replace: cardId }),
+    ).toMatchObject({ cardId });
+    expect(uses.turns[1]({ cwd })).toContain(`Decision ${cardId}: Order files`);
+    expect(skips.turns[1]({ cwd: "/none" })).toContain(
+      "Answer: You decide. The person leaves this decision to you.",
+    );
     expect((await cases[1].tools({ cwd })).role).toBe("relay");
   });
 

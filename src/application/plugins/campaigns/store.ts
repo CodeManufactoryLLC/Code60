@@ -214,15 +214,13 @@ export function campaignStore(store: PluginStore) {
           campaign,
         )
         .map(readQuestion),
-    /** The person wrote in the chat, which answers each question asked by then without a file. */
-    replied: (campaign: string, asked: string, at: string) =>
+    /** The Work Owner takes back one question that still waits. False when it does not. */
+    withdrawQuestion: (campaign: string, id: string) =>
       store.run(
-        "UPDATE code60_campaign_questions SET answer = 'reply', answered_at = ? " +
-          "WHERE campaign_id = ? AND path IS NULL AND answer IS NULL AND asked_at <= ?",
-        at,
+        "DELETE FROM code60_campaign_questions WHERE id = ? AND campaign_id = ? AND answer IS NULL",
+        id,
         campaign,
-        asked,
-      ),
+      ) > 0,
     /** Records the one answer a question gets. False when it already has one. */
     answer: (campaign: string, id: string, answer: CampaignAnswer, at: string) =>
       store.run(

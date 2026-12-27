@@ -23,7 +23,8 @@ export function CampaignConfirmations({
   );
 }
 
-function ConfirmationCard({
+/** One action past the limit, with the button that does exactly that. */
+export function ConfirmationCard({
   action,
   openLink,
   onConfirm,

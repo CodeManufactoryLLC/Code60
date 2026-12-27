@@ -47,8 +47,9 @@ import { ChatTimers } from "./chat-schedule-list.js";
 import { chatHistory, chatTail, type SessionNotice } from "./chat-timeline.js";
 import { ChatTranscript } from "./chat-transcript.js";
 import type { OpenChat } from "./chats.js";
-import { CommandMessage, invokedCommand } from "./command-composer.js";
+import { CardAnswerMessage, CommandMessage, invokedCommand } from "./command-composer.js";
 import { useConversationRevisions } from "./conversation-revisions.js";
+import { type DecisionItem, DecisionStack } from "./decision-stack.js";
 import { errorMessage } from "./error-message.js";
 import { ExportChatButton } from "./export-chat-button.js";
 import { MailboxTag } from "./mailbox-tag.js";
@@ -77,14 +78,14 @@ export function attachmentFields(attachments: readonly ChatAttachment[]) {
   };
 }
 
+/** The feedback submission a review delivered to this chat at this turn, if any. */
 function feedbackAt(review: ReviewSummary, chatId: string | undefined, turn: number) {
-  return (
-    review.chatId === chatId &&
-    review.submissions.some(
-      (batch) =>
-        (batch.deliveredChatId ?? review.originChatId) === chatId && batch.deliveredTurn === turn,
-    )
-  );
+  return review.chatId === chatId
+    ? review.submissions.find(
+        (batch) =>
+          (batch.deliveredChatId ?? review.originChatId) === chatId && batch.deliveredTurn === turn,
+      )
+    : undefined;
 }
 
 /** A chat action's target: the chat's ID, or the open project whose current chat it means. */
@@ -111,6 +112,7 @@ export function ChatPage({
   onCopied,
   notice,
   questions,
+  decisions,
   request,
   selectionPending = false,
   compact = false,
@@ -143,7 +145,10 @@ export function ChatPage({
   /** A project requirement, read with the session's other notices. */
   notice?: ReactNode;
   /** What the agent asks the person, at the end of the chat. */
+  /** Said above the cards that wait for the person, such as an answer that was not delivered. */
   questions?: ReactNode;
+  /** What else waits for the person in this chat: its campaign's questions and proposals. */
+  decisions?: readonly DecisionItem[] | undefined;
   request?: OpenChat | undefined;
   /** In the Relay view: the page the person is looking at, sent with each Relay message. */
   page?: AskPage | undefined;
@@ -272,7 +277,7 @@ export function ChatPage({
   const notices: SessionNotice[] = [
     ...(notice ? [{ id: "project", tone: "warning" as const, text: "" }] : []),
     ...(questions ? [{ id: "questions", tone: "info" as const, text: "" }] : []),
-    ...(chat?.optionCards?.length || chat?.assistantCards?.length
+    ...(chat?.optionCards?.length || chat?.assistantCards?.length || decisions?.length
       ? [{ id: "options", tone: "info" as const, text: "" }]
       : []),
     ...(failure ? [{ id: "failure", tone: "error" as const, text: failure }] : []),
@@ -493,7 +498,10 @@ export function ChatPage({
       const text = continueAfterLimitText(limited, continueTemplate);
       echo.begin(text);
       setFollow((count) => count + 1);
-      echo.settle(await action({ type: "send", id: run.id, text }));
+      // Code60 writes the words from the limit named here and sends them for the person.
+      echo.settle(
+        await action({ type: "send", id: run.id, text, continueAfter: limited.stopReason }),
+      );
     } finally {
       continuing.current = false;
     }
@@ -734,35 +742,74 @@ export function ChatPage({
         }
       />
     ) : null;
-  const optionCards =
-    run &&
-    chat?.optionCards?.map((card) => (
-      <OptionCardForm
-        key={card.id}
-        card={card}
-        busy={busy || !available}
-        onAnswer={(answers) =>
-          action({
-            type: "answer-options",
-            id: run.id,
-            cardId: card.id,
-            ...(answers ? { answers } : {}),
-          })
-        }
-      />
-    ));
-  const assistantCards =
-    run &&
-    chat?.assistantCards?.map((card) => (
-      <AssistantChangeCardForm
-        key={card.id}
-        card={card}
-        busy={busy || !available}
-        onAnswer={(confirmed) =>
-          action({ type: "answer-assistant-change", id: run.id, cardId: card.id, confirmed })
-        }
-      />
-    ));
+  // Who asks on this chat's own cards: the agent the chat belongs to.
+  const asker = relay ? title : chat?.campaign ? "Work Owner" : "This chat's agent";
+  // Every kind of decision that waits here goes in one list, which orders it by when it was
+  // asked: a campaign's questions and proposals, question cards and assistant changes.
+  const waiting: DecisionItem[] = [
+    ...(decisions ?? []),
+    ...((run &&
+      chat?.optionCards?.map(
+        (card): DecisionItem => ({
+          id: card.id,
+          kind: "options",
+          title: card.title,
+          askedAt: card.askedAt,
+          asker,
+          sending: card.sending,
+          node: (
+            <OptionCardForm
+              card={card}
+              busy={busy || !available}
+              onAnswer={(answers) =>
+                action({
+                  type: "answer-options",
+                  id: run.id,
+                  cardId: card.id,
+                  ...(answers ? { answers } : {}),
+                })
+              }
+              // Taking the answer out of the queue leaves the card to be answered again. An
+              // answer the agent is already being handed cannot be taken back.
+              {...(queued.some((each) => each.decision?.id === card.id)
+                ? {
+                    onTakeBack: () => {
+                      const item = queued.find((each) => each.decision?.id === card.id);
+                      if (item) void action({ type: "remove-queued", id: run.id, itemId: item.id });
+                    },
+                  }
+                : {})}
+            />
+          ),
+        }),
+      )) ||
+      []),
+    ...((run &&
+      chat?.assistantCards?.map(
+        (card): DecisionItem => ({
+          id: card.id,
+          kind: "assistant-change",
+          title: card.title,
+          askedAt: card.askedAt,
+          asker,
+          node: (
+            <AssistantChangeCardForm
+              card={card}
+              busy={busy || !available}
+              onAnswer={(confirmed) =>
+                action({
+                  type: "answer-assistant-change",
+                  id: run.id,
+                  cardId: card.id,
+                  confirmed,
+                })
+              }
+            />
+          ),
+        }),
+      )) ||
+      []),
+  ];
   return (
     <main
       className="orchestration-chat-page"
@@ -805,8 +852,12 @@ export function ChatPage({
               ? undefined
               : { eventIndex: target.eventIndex, serial: target.serial }
           }
-          promptContent={
-            relay ? undefined : (text) => <CommandMessage text={text} commands={stableCommands} />
+          promptContent={(text) =>
+            relay ? (
+              <CardAnswerMessage text={text} />
+            ) : (
+              <CommandMessage text={text} commands={stableCommands} />
+            )
           }
           promptActions={(item) =>
             item.index === latestRequest &&
@@ -830,14 +881,21 @@ export function ChatPage({
                 : revisionFlow.summaries.find((review) => feedbackAt(review, run?.id, turn));
             if (!feedback) return undefined;
             const matched = target?.eventIndex === item.index;
+            // A conflict request is Code60's own: it is never shown as the person's feedback.
+            const delivered = feedbackAt(feedback, run?.id, turn as number);
+            const conflict = !!delivered && !!feedback.conflictRequests?.includes(delivered.id);
             return (
               <article
                 className={`event prompt${matched ? " search-match" : ""}`}
                 data-event-index={item.index}
                 tabIndex={-1}
-                aria-label="Your review feedback"
+                aria-label={conflict ? "Merge conflict, sent by Code60" : "Your review feedback"}
               >
-                <p>Feedback on {feedback.title}</p>
+                <p>
+                  {conflict
+                    ? `Code60 asked for a revision: ${feedback.title} conflicts with the project`
+                    : `Feedback on ${feedback.title}`}
+                </p>
                 <Button
                   variant="quiet"
                   type="button"
@@ -852,7 +910,7 @@ export function ChatPage({
                     if (!relay) onReview?.(feedback.id);
                   }}
                 >
-                  View submitted feedback
+                  {conflict ? "View the conflict request" : "View submitted feedback"}
                 </Button>
               </article>
             );
@@ -863,13 +921,13 @@ export function ChatPage({
               : cards.find((card) => card.key === revisionId)?.content
           }
           noticeContent={(item) =>
-            item.id === "project"
-              ? notice
-              : item.id === "questions"
-                ? questions
-                : item.id === "options"
-                  ? [...(optionCards ?? []), ...(assistantCards ?? [])]
-                  : undefined
+            item.id === "project" ? (
+              notice
+            ) : item.id === "questions" ? (
+              questions
+            ) : item.id === "options" ? (
+              <DecisionStack items={waiting} />
+            ) : undefined
           }
           noticeActions={(item) =>
             item.id === "failure" ? (

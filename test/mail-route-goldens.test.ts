@@ -18,7 +18,9 @@ import {
   renderAgentMessage,
   renderAgentReply,
   renderCampaignBrief,
+  renderCampaignConfirmation,
   renderCampaignEvent,
+  renderConflictRequest,
   renderPrompt,
   renderRelayFeedbackPrefix,
   renderScheduleRun,
@@ -28,6 +30,8 @@ import {
   agentMessageSender,
   briefSender,
   campaignEventSender,
+  conflictSender,
+  decisionMailSender,
   personActionSender,
   reviewSender,
   scheduleRunSender,
@@ -49,6 +53,7 @@ const TASK = "task-1";
 const CAMPAIGN = "0b6f7f5e-2c1a-4c1e-9b7a-3f1d2e4c5a6b";
 const MESSAGE = "01900000-0000-4000-8000-00000000c0a1";
 const REPLY = "01900000-0000-4000-8000-00000000c0a2";
+const DECISION = "01900000-0000-4000-8000-00000000c0a3";
 /** The stamped sender of each message between agents, which its mail's sender key carries. */
 const AGENT_FROM = {
   "agent.message": { type: "relay" },
@@ -262,6 +267,33 @@ function todaysRoutes(): Golden[] {
       sender: campaignEventSender(),
     },
     {
+      // HostCampaigns -> postCampaign: the person's answer on a card, for a campaign's Work Owner.
+      route: "decision.answer",
+      to: "chat:run-1",
+      text: renderCampaignConfirmation(
+        DECISION,
+        "Open a pull request for code60/a",
+        true,
+        "Opened.",
+      ),
+      sender: decisionMailSender(),
+    },
+    {
+      // The same, for the assistant of a campaign that asked. Relay gets none.
+      route: "decision.answer",
+      to: "assistant:one",
+      text: renderCampaignConfirmation(DECISION, "Open a pull request for code60/a", false, ""),
+      sender: decisionMailSender(),
+    },
+    {
+      // HostReviews: a conflict request Code60 wrote, saved with the review's feedback. The text
+      // is the one `ReviewStore.feedback` returns, so this golden text is a stand-in.
+      route: "review.conflict",
+      to: "chat:run-1",
+      text: renderConflictRequest("found", "(the conflict request, passed through unchanged)"),
+      sender: conflictSender("review.conflict-revision.project"),
+    },
+    {
       // HostCampaigns.askBrief -> campaignChats.brief, for a campaign's Work Owner.
       route: "campaign.brief",
       to: "chat:run-1",
@@ -309,12 +341,14 @@ describe("automatic route goldens", () => {
 
   it("has a golden for every route and receiver in the table", () => {
     const covered = new Set(todaysRoutes().map((golden) => `${golden.route}@${golden.to}`));
-    // A Custom Assistant runs Relay's code: same senders.
+    // A Custom Assistant runs Relay's code: same senders. A campaign's assistant has routes of
+    // its own that Relay never gets.
     const sample = { relay: "relay", assistant: "relay", chat: "chat:run-1" };
+    const ASSISTANT_ONLY = new Set<string>(["campaign.event", "decision.answer"]);
     for (const route of MAIL_ROUTE_IDS)
       for (const kind of Object.keys(MAIL_ROUTES[route].receivers) as (keyof typeof sample)[])
         expect(covered, `${route} to ${kind}`).toContain(
-          `${route}@${route === "campaign.event" && kind === "assistant" ? "assistant:one" : sample[kind]}`,
+          `${route}@${ASSISTANT_ONLY.has(route) && kind === "assistant" ? "assistant:one" : sample[kind]}`,
         );
   });
 
