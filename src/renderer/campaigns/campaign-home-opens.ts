@@ -116,6 +116,9 @@ export function useCampaignHomeOpens(options: {
         .then((stands) => {
           if (!stands) return;
           const now = live.current;
+          // The chat on show left its campaign while Code60 answered: it gets no tab, which
+          // would only be closed again at the next render.
+          if (now.stray && now.chatKey === key) return;
           opens.taken(key, now.onShow && now.chatKey === key);
           took();
         })

@@ -147,6 +147,29 @@ describe("useCampaignHomeOpens", () => {
     expect(kinds(state.tabs["worker:r"])).toEqual([]);
   });
 
+  it("adds no tab for a claim answered after the chat left its campaign", async () => {
+    const { state, claim, reveal, actions, closed, render } = page({ chatKey: "owner:w" });
+    // Code60's answer to the claim is still on its way when the chat stops belonging.
+    let answer: (stands: boolean) => void = () => {};
+    claim.mockImplementation(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    state.requests = [request("1", { kind: "owner" })];
+    await render();
+    expect(claim).toHaveBeenCalledTimes(1);
+    state.stray = true;
+    await render();
+    answer(true);
+    await render();
+    // No tab is added and then closed, and the Sidecar is not opened.
+    expect(actions).toEqual([]);
+    expect(reveal).not.toHaveBeenCalled();
+    expect(closed).toEqual([]);
+    expect(kinds(state.tabs["owner:w"])).toEqual([]);
+    // Nor does it come back if the chat belongs to a campaign again later.
+    state.stray = false;
+    await render();
+    expect(actions).toEqual([]);
+  });
+
   it("selects the tab that is there and says so, adding no second one", async () => {
     const { state, claim, render } = page({ chatKey: "owner:w" });
     let tabs = updateFileTabs(emptyFileTabs(), { type: "campaign-home" });
