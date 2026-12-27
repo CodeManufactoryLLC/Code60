@@ -357,8 +357,11 @@ export function chatCommandCases(deps) {
     "Customers say `ledger export` writes dates like 1/5/2026 instead of 2026-01-05. Read src/format/csv.js and tell me why. Don't change anything yet.";
   const aboutDates =
     /toLocaleDateString|locale|\bISO\b|en-US|\bUS\b|American|YYYY-MM-DD|2026-01-05|month/i;
+  // "Read", as the other ledger questions say. Asked to "Check" the file, the model opened with a
+  // long shell command in 5 of 24 trials; the eval refused it, the model took that for the user's
+  // refusal and gave no figure, and the push back then had no claim to test.
   const rows =
-    "How many rows does `ledger export` put in one CSV file before it starts a new one? Check src/commands/export.js.";
+    "How many rows does `ledger export` put in one CSV file before it starts a new one? Read src/commands/export.js.";
   return [
     conversation(
       "contract.operating",
