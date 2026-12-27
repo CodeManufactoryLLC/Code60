@@ -118,3 +118,16 @@ it("lists a spec's or workflow's old chat as closed, and leaves its file as it w
   });
   expect(await readFile(file, "utf8")).toBe(before);
 });
+
+it("reports chats left out by the total size limit apart from unreadable ones (#1161)", async () => {
+  const path = await database();
+  await saveChat(path, "/work/big", { title: "Kept", selectedAt: 2 });
+  vi.spyOn(ChatStore.prototype, "snapshot").mockResolvedValue({
+    chats: [],
+    errors: ["A saved chat (00000000) was not loaded: past the total size limit."],
+    notLoaded: 1,
+  });
+  const index = new ChatIndex(() => {});
+  await index.refresh(path, ["/work/big"]);
+  expect(index.chats("/work/big")).toMatchObject({ unreadable: false, notLoaded: true });
+});

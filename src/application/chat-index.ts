@@ -14,6 +14,8 @@ export interface ProjectChats {
   chats: IndexedChat[];
   /** Some saved chats could not be read; their files were left alone. */
   unreadable: boolean;
+  /** Some saved chats were left out by the total size limit; they are not broken. */
+  notLoaded?: boolean;
 }
 
 interface IndexedProject {
@@ -28,7 +30,7 @@ async function readChats(database: string, project: string): Promise<ProjectChat
     throw cause;
   });
   if (!exists) return { chats: [], unreadable: false };
-  const { chats, errors } = await store.snapshot(true);
+  const { chats, errors, notLoaded } = await store.snapshot(true);
   return {
     chats: chats
       .map((saved) => ({
@@ -40,7 +42,8 @@ async function readChats(database: string, project: string): Promise<ProjectChat
       }))
       .sort((a, b) => b.selectedAt - a.selectedAt)
       .slice(0, INDEXED_CHATS),
-    unreadable: errors.length > 0,
+    unreadable: errors.length > notLoaded,
+    ...(notLoaded > 0 ? { notLoaded: true } : {}),
   };
 }
 

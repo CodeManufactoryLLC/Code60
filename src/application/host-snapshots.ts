@@ -314,6 +314,7 @@ export class HostSnapshots {
         ...entry,
         ...(indexed ? { chats: structuredClone(indexed.chats) } : {}),
         ...(indexed?.unreadable ? { chatsUnreadable: true as const } : {}),
+        ...(indexed?.notLoaded ? { chatsNotLoaded: true as const } : {}),
       };
     });
     for (const owner of loaded) {

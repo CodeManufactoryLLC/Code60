@@ -104,25 +104,41 @@ export class ChatStore {
   }
 
   /** Reserve a read-only metadata snapshot between this store's atomic writes. */
-  snapshot(readOnly = false): Promise<{ chats: SavedChat[]; errors: string[] }> {
+  snapshot(readOnly = false): Promise<{ chats: SavedChat[]; errors: string[]; notLoaded: number }> {
     const result = this.writes.then(() => this.load(readOnly));
     this.writes = result.catch(() => {});
     return result;
   }
 
-  async load(readOnly = false): Promise<{ chats: SavedChat[]; errors: string[] }> {
+  /**
+   * Every saved chat that fits, most recently changed first. `notLoaded` counts the chats left
+   * out by the total size limit; their messages are in `errors` too, worded apart from
+   * unreadable ones.
+   */
+  async load(
+    readOnly = false,
+  ): Promise<{ chats: SavedChat[]; errors: string[]; notLoaded: number }> {
     await this.directories(readOnly);
     const names = (await readdir(this.records)).filter((name) => filename.test(name));
     const chats: SavedChat[] = [];
     const errors: string[] = [];
+    let notLoaded = 0;
+    // Most recently changed first, so the chats past the total are the least recently used.
+    const files = await Promise.all(
+      names.map(async (name) => {
+        const path = join(this.records, name);
+        const info = await lstat(path).catch(() => undefined);
+        return { name, path, size: info?.size ?? 0, changed: info?.mtimeMs ?? 0 };
+      }),
+    );
+    files.sort((a, b) => b.changed - a.changed || a.name.localeCompare(b.name));
     // Records are read one at a time. One past the total is left on disk and said to be not
     // loaded, never unreadable (#1161); a smaller one after it still loads.
     let remaining = this.limits.totalBytes;
-    for (const name of names) {
+    for (const { name, path, size } of files) {
       try {
-        const path = join(this.records, name);
-        const size = (await lstat(path)).size;
         if (size <= this.limits.recordBytes && size > remaining) {
+          notLoaded += 1;
           errors.push(
             `A saved chat (${name.slice(0, 8)}) was not loaded: this project's saved chats are past the ${Math.round(this.limits.totalBytes / 1_048_576)} MiB total size limit. Its files are unchanged.`,
           );
@@ -144,7 +160,7 @@ export class ChatStore {
         );
       }
     }
-    return { chats, errors };
+    return { chats, errors, notLoaded };
   }
 
   async directory(id: string, readOnly = false) {
