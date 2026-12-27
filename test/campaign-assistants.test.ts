@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApplicationAgents } from "../src/application/application-agents.js";
+import { CampaignHomeTabs } from "../src/application/campaign-home-tabs.js";
 import { ScheduleHub } from "../src/application/conversation-schedules.js";
 import {
   HostPlugins,
@@ -11,7 +12,13 @@ import {
   PLUGIN_MIGRATIONS,
   sqliteStore,
 } from "../src/application/plugins/index.js";
-import type { CampaignTask, CustomAgent } from "../src/bridge/index.js";
+import {
+  CAMPAIGN_HOME_REFUSALS,
+  CAMPAIGN_HOME_RESULTS,
+  CAMPAIGN_HOME_TOOL_NAME,
+  type CampaignTask,
+  type CustomAgent,
+} from "../src/bridge/index.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { FakeAgents, FakeGit, FakeProcesses } from "./fakes.js";
 import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
@@ -37,6 +44,9 @@ let plugins: HostPlugins;
 let host: ApplicationAgents;
 let campaign: string;
 let minutes: number;
+let homeTabs: CampaignHomeTabs;
+/** The tools of the one-tool servers Code60 offered sessions, in the order it offered them. */
+let offered: ((name: string, args: Record<string, unknown>) => Promise<unknown>)[];
 const clock = () => new Date(Date.now() + minutes * 60_000);
 
 beforeEach(async () => {
@@ -77,7 +87,26 @@ beforeEach(async () => {
     ...([undefined, undefined, undefined, undefined, undefined, undefined] as const),
     hub,
   );
-  host.attachCampaigns({ campaigns: () => plugins.campaigns, databaseEpoch: () => 1 });
+  offered = [];
+  homeTabs = new CampaignHomeTabs({
+    state: (id) => {
+      const record = plugins.campaigns.records().find((each) => each.id === id);
+      return record && (record.archived ? "archived" : "active");
+    },
+    changed: () => {},
+    expose: () => async (input) => {
+      offered.push((name, args) => input.call(name, args, new AbortController().signal));
+      return {
+        descriptor: { name: input.id, command: "node", args: [], env: [] },
+        revoke: async () => {},
+      };
+    },
+  });
+  host.attachCampaigns({
+    campaigns: () => plugins.campaigns,
+    databaseEpoch: () => 1,
+    home: () => homeTabs,
+  });
   attachRelayMailbox(host, env);
   await host.sync("claude", config);
   // Relay opens its own session after this returns. It is the first one, before any assistant's.
@@ -237,6 +266,59 @@ it("starts a subagent only for a task, on a branch of its own in the campaign's 
   expect(saved.task.agents?.map((agent) => agent.id)).toEqual([worker.runId]);
   // What only the Work Owner may do stays with it.
   await expect(tool("code60_ask_person", { question: "OK?" })).rejects.toThrow();
+});
+
+it("opens Campaign Home beside its own chat, and its subagent beside the subagent's", async () => {
+  const { id } = await add("Fix small bugs yourself.");
+  const chat = await open(id);
+  await host.action({ type: "send", id: chat, text: "Fix the typo" });
+  await vi.waitFor(() => expect(chatOf(id)?.run?.status).toBe("idle"), wait);
+  /** The page takes the one request that waits. */
+  const take = async (already: boolean) => {
+    await vi.waitFor(() => expect(homeTabs.requests()).toHaveLength(1), wait);
+    const [request] = homeTabs.requests();
+    homeTabs.claim({ id: request?.id, already });
+    return request;
+  };
+  const opened = tool(CAMPAIGN_HOME_TOOL_NAME);
+  expect(await take(false)).toMatchObject({ campaign, chat: { kind: "assistant", id } });
+  await expect(opened).resolves.toEqual({ result: CAMPAIGN_HOME_RESULTS.opened });
+  const again = tool(CAMPAIGN_HOME_TOOL_NAME);
+  await take(true);
+  await expect(again).resolves.toEqual({ result: CAMPAIGN_HOME_RESULTS.already });
+  // No call names a campaign or a chat.
+  await expect(tool(CAMPAIGN_HOME_TOOL_NAME, { campaign: randomUUID() })).rejects.toThrow();
+  expect(homeTabs.requests()).toEqual([]);
+
+  // Its subagent has no gateway of its own: it gets the one tool, for its own chat.
+  const context = await tool("code60_get_context");
+  const { task } = (await tool("code60_tasks", {
+    action: "create",
+    task: { title: "Fix the typo" },
+  })) as unknown as CampaignTask;
+  const worker = await tool("code60_dispatch_agent", {
+    ...{ scope: context.scope, requestId: "typo", prompt: "Fix the typo" },
+    campaignTask: task.id,
+  });
+  // Its session is offered the one-tool server; the call below shows whose chat that server is for.
+  await vi.waitFor(() => expect(offered).toHaveLength(1), wait);
+  const fromWorker = offered[0]?.(CAMPAIGN_HOME_TOOL_NAME, {});
+  expect(await take(false)).toMatchObject({
+    campaign,
+    chat: { kind: "worker", id: worker.runId },
+  });
+  await expect(fromWorker).resolves.toEqual({
+    content: [{ type: "text", text: CAMPAIGN_HOME_RESULTS.opened }],
+    isError: false,
+  });
+
+  // An archived campaign is refused, and no request is made.
+  await archive(true);
+  await expect(offered[0]?.(CAMPAIGN_HOME_TOOL_NAME, {})).resolves.toEqual({
+    content: [{ type: "text", text: CAMPAIGN_HOME_REFUSALS.archived }],
+    isError: true,
+  });
+  expect(homeTabs.requests()).toEqual([]);
 });
 
 it("owns what it claims until it is archived, and its subagent until that run ends", async () => {

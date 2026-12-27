@@ -426,6 +426,7 @@ export function createBrowserClient(
     cancelSearchSummary: (requestId) => call("search-summary-cancel", requestId),
     deliveredText: (sha256) => call("delivered-text", sha256),
     readShownImage: (sha256) => call("shown-image", sha256),
+    claimCampaignHome: (claim) => call("campaign-home-claim", claim),
     // A lost reply to an accepted chat action must not read as a refusal: the draft would be
     // restored for a resend, or content taken out of the queue would be lost.
     orchestrationChatAction: (request) =>

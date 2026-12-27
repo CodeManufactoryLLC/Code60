@@ -1,4 +1,5 @@
 import {
+  CAMPAIGN_HOME_RESULTS,
   type CampaignRuleTool,
   type CampaignTaskOwnerRef,
   formatAddress,
@@ -6,7 +7,9 @@ import {
   parseGithubWriteTool,
   renderCampaignAssistant,
 } from "../bridge/index.js";
+import type { SessionResourceFactory } from "../core/index.js";
 import { diagnosticMessage, samePath } from "../platform/index.js";
+import type { CampaignHomeTabs } from "./campaign-home-tabs.js";
 import type { TargetDispatch } from "./execution-host.js";
 import { parseAssistantDispatch } from "./mcp-control.js";
 import type { ActiveCampaign, CampaignToolScope, HostCampaigns } from "./plugins/index.js";
@@ -14,6 +17,8 @@ import type { ActiveCampaign, CampaignToolScope, HostCampaigns } from "./plugins
 export interface AssistantCampaignPorts {
   campaigns(): HostCampaigns;
   databaseEpoch(): number;
+  /** Agents' opens of the Campaign Home tab; absent where no page can be asked. */
+  home?(): CampaignHomeTabs;
 }
 
 /** What one assistant may do in its campaign (REQ-8.1 to REQ-8.4). Its ids are Code60's own. */
@@ -91,6 +96,23 @@ export class AssistantCampaign {
     if (!isCampaignTool(name) || name === "code60_ask_person")
       throw new Error("Only a campaign's Work Owner can use this tool.");
     return this.ports.campaigns().tool(name, args, this.scope(), caller);
+  }
+
+  /** Opens the Campaign Home tab of this assistant's own chat, for its own campaign. */
+  async openHome(args: unknown): Promise<{ result: string }> {
+    const home = this.ports.home?.();
+    const chat = { kind: "assistant", id: this.assistantId } as const;
+    const result = home
+      ? await home.open({ campaign: this.id, chat }, args)
+      : CAMPAIGN_HOME_RESULTS.unshown;
+    return { result };
+  }
+
+  /** The Campaign Home tool for its subagents, each for the subagent's own chat. */
+  homeResources(): SessionResourceFactory | undefined {
+    return this.ports
+      .home?.()
+      .resources((runId) => ({ campaign: this.id, chat: { kind: "worker", id: runId } }));
   }
 
   /** A GitHub change goes through the campaign's limit; undefined for another project's. */
