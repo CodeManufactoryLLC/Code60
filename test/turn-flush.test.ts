@@ -189,6 +189,34 @@ describe("the flush at the end of a turn (#1162)", () => {
     await orch.shutdown();
   });
 
+  it("flushes before a run that paused during a shutdown is reported over", async () => {
+    const { orch, agents, store } = await setup({ mode: "interactive", script: () => "hang" });
+    orch.start();
+    await flush();
+    const session = agents.sessions[0];
+    if (!session) throw new Error("Missing session");
+    // The agent takes a moment to stop, so the shutdown arrives while the pause is in progress.
+    let release = () => {};
+    const stopped = new Promise<void>((done) => {
+      release = done;
+    });
+    const stop = session.stop.bind(session);
+    vi.spyOn(session, "stop").mockImplementation(async (grace) => {
+      await stopped;
+      await stop(grace);
+    });
+    const pausing = orch.pause("r1", { at: "now" });
+    await flush();
+    const stopping = orch.shutdown();
+    await flush();
+    expect(store.flushes()).toBe(0);
+    release();
+    await Promise.all([pausing, stopping, orch.done]);
+    expect(orch.runs()[0]?.status).toBe("paused");
+    expect(store.log.slice(-2)).toEqual(["save:paused", "flush:r1"]);
+    expect(store.flushes()).toBe(1);
+  });
+
   it("keeps the turn's result when the flush fails, and warns once", async () => {
     const { orch, agents, store, warnings } = await setup({
       mode: "interactive",

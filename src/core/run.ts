@@ -1105,6 +1105,8 @@ export class Run {
     this.settlePauseWaiters();
     if (this.shutdownRequested && !this.ending) {
       this.ending = true;
+      // The run is reported over here, not in `end`, so the paused record is flushed here.
+      await this.flushTurn();
       this.resolveFinished();
     }
   }
