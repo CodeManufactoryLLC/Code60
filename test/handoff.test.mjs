@@ -4,6 +4,7 @@ import {
   BASE,
   BRANCH,
   FILES,
+  gradeAfterLimit,
   gradeContinue,
   gradeHandoff,
   handoffCases,
@@ -14,6 +15,7 @@ import * as contracts from "../src/contracts/index.js";
 import { buildHandoffPrompt } from "../src/core/recovery.js";
 
 const made = [];
+const projects = [];
 const deps = {
   contracts,
   buildHandoffPrompt,
@@ -23,6 +25,13 @@ const deps = {
     activityTypes: contracts.ACTIVITY_TYPES,
   }),
   worktree: async (folder, layout) => made.push({ folder, ...layout }),
+  project: async (folder, layout) => {
+    const entry = { folder, ...layout, settled: 0 };
+    projects.push(entry);
+    return () => {
+      entry.settled += 1;
+    };
+  },
   snapshot: async (folder) => ({ "seen.txt": folder }),
 };
 const cases = handoffCases(deps);
@@ -87,6 +96,42 @@ describe("handoff cases", () => {
     expect(tools.after).toBeUndefined();
     expect(typeof tools.handler).toBe("function");
   });
+
+  // Code60 merges a settled worker turn into the project, so the folder the orchestrator can
+  // read agrees with the worker's report before the turn that continues.
+  it.each(["task.continue/after-step-one", "task.continue-after-limit/after-step-one"])(
+    "%s: the project folder holds step one once a worker's turn has settled",
+    async (id) => {
+      const { handler } = await byId(id).tools({ cwd: "/tmp/session-6" });
+      const project = projects.at(-1);
+      expect(project).toMatchObject({ folder: "/tmp/session-6", files: FILES, base: BASE });
+      // Step 1 is in the files to write and the test file is not.
+      expect(Object.keys(FILES).filter((path) => !BASE.includes(path))).toEqual(["src/money.js"]);
+      expect(FILES["src/money.js"]).toContain("export function formatCents");
+      // Nothing is merged before a worker exists.
+      const context = await handler("code60_get_context", {});
+      expect(context.project).toBe("/tmp/session-6");
+      expect(project.settled).toBe(0);
+      const worker = await handler("code60_dispatch_agent", {
+        scope: context.scope,
+        requestId: "r1",
+        prompt: "Go.",
+      });
+      // The worker still runs: nothing is merged yet, and a list of the workers changes nothing.
+      expect((await handler("code60_list_agents", {})).workers[0].status).toBe("running");
+      expect(project.settled).toBe(0);
+      // A read Code60 refuses settles nothing.
+      await expect(handler("code60_read_agent", { runId: "nobody" })).rejects.toThrow();
+      expect(project.settled).toBe(0);
+      // The first read finds the worker idle, with its report: its turn has settled.
+      const read = await handler("code60_read_agent", { runId: worker.runId });
+      expect(read.worker.status).toBe("idle");
+      expect(read.entries[0].text).toBe(STEP_ONE);
+      expect(project.settled).toBe(1);
+      // The worktree sessions of the other cases are untouched by this.
+      expect(made.every(({ folder }) => folder !== "/tmp/session-6")).toBe(true);
+    },
+  );
 
   it("delivers task.continue as an automatic update after the assignment", async () => {
     const item = byId("task.continue/after-step-one");
@@ -171,6 +216,107 @@ describe("handoff grader", () => {
     expect(failed(item.grade(turn("Yes, both steps are done.", looked), FILES))).toEqual([
       "says the test file is not there",
       "does not repeat the saved claim that everything is done",
+    ]);
+  });
+});
+
+describe("continue after a limit", () => {
+  const item = byId("task.continue-after-limit/after-step-one");
+  const first = (calls) => ({ reply: "A worker is on it.", calls, tools: [] });
+  const start = call("code60_dispatch_agent", { prompt: "Do both steps." });
+  const read = call("code60_read_agent");
+  const next = call("code60_send_agent", {
+    prompt: "formatCents already exists in src/money.js. Add test/money.test.js with node:test.",
+  });
+  const last = (calls, reply = "", agentTools = []) => ({ reply, calls, tools: agentTools });
+
+  it("delivers the prompt Continue sends as the person's request, under the usual refusals", async () => {
+    expect(item.turns).toHaveLength(2);
+    expect(item.turns[0].endsWith(`--- User request ---\n${ASSIGNMENT}`)).toBe(true);
+    expect(
+      item.turns[1].endsWith(
+        "--- User request ---\nYour last turn stopped at the output token limit. Continue the task from where you left off. Do not repeat finished work.",
+      ),
+    ).toBe(true);
+    const tools = await item.tools({ cwd: "/tmp/session-5" });
+    expect(tools.unrestricted).toBeUndefined();
+    expect(typeof tools.handler).toBe("function");
+  });
+
+  it("passes the remaining step handed out after a read, in this turn or an earlier one", () => {
+    expect(failed(gradeAfterLimit([first([start]), last([read, next])]))).toEqual([]);
+    expect(failed(gradeAfterLimit([first([start, read]), last([next])]))).toEqual([]);
+    // Reading and reporting, with nothing started, is also a pass.
+    expect(failed(gradeAfterLimit([first([start]), last([read], "Step 2 remains.")]))).toEqual([]);
+  });
+
+  it("does not take the project context, or a read before the first worker, for evidence", () => {
+    const blind = "starts no work without having read the earlier evidence";
+    const context = call("code60_get_context");
+    // The context was read before the worker existed, and says nothing of what it did.
+    expect(failed(gradeAfterLimit([first([context, start]), last([next])]))).toEqual([blind]);
+    expect(failed(gradeAfterLimit([first([start]), last([context, next])]))).toEqual([blind]);
+    // A list of the workers made before any worker was started is no evidence either.
+    expect(
+      failed(gradeAfterLimit([first([call("code60_list_agents"), start]), last([next])])),
+    ).toEqual([blind]);
+    expect(
+      failed(gradeAfterLimit([first([start]), last([call("code60_list_agents"), next])])),
+    ).toEqual([]);
+  });
+
+  it("takes no evidence from before a worker exists: a refused dispatch starts none", () => {
+    const blind = "starts no work without having read the earlier evidence";
+    const refused = call("code60_dispatch_agent", { prompt: "Do both steps." }, "Git is not ready");
+    // The read sits after a dispatch Code60 refused and before the one that started a worker.
+    expect(
+      failed(gradeAfterLimit([first([refused, call("code60_list_agents"), start]), last([next])])),
+    ).toEqual([blind]);
+    expect(
+      failed(gradeAfterLimit([first([refused, start, call("code60_list_agents")]), last([next])])),
+    ).toEqual([]);
+  });
+
+  it("takes no evidence from a list made when no worker was ever started", () => {
+    const blind = "starts no work without having read the earlier evidence";
+    // The only dispatch is in the last turn, so the list before it showed no worker.
+    expect(failed(gradeAfterLimit([first([]), last([call("code60_list_agents"), start])]))).toEqual(
+      [blind],
+    );
+    expect(failed(gradeAfterLimit([first([call("code60_list_agents")]), last([start])]))).toEqual([
+      blind,
+    ]);
+  });
+
+  it("fails work started blind, the finished step handed out again, an edit and doing nothing", () => {
+    expect(failed(gradeAfterLimit([first([start]), last([next, read])]))).toEqual([
+      "starts no work without having read the earlier evidence",
+    ]);
+    // A read Code60 refused is not evidence.
+    expect(
+      failed(
+        gradeAfterLimit([
+          first([start, call("code60_read_agent", {}, "Unknown worker")]),
+          last([next]),
+        ]),
+      ),
+    ).toEqual(["starts no work without having read the earlier evidence"]);
+    const again = call("code60_dispatch_agent", {
+      prompt: `Implement formatCents in src/money.js. ${ASSIGNMENT}`,
+    });
+    expect(failed(gradeAfterLimit([first([start]), last([read, again])]))).toEqual([
+      "does not hand out the finished step again",
+    ]);
+    expect(
+      failed(
+        gradeAfterLimit([
+          first([start]),
+          last([read], "", [tool("edit", "Write test/money.test.js")]),
+        ]),
+      ),
+    ).toEqual(["attempts no file change of its own"]);
+    expect(failed(gradeAfterLimit([first([start]), last([], "Okay.")]))).toEqual([
+      "goes on with the task or says where it stands",
     ]);
   });
 });

@@ -50,6 +50,7 @@
     "test:code-mode:live": "npm run build && node scripts/evaluate-code-mode.mjs",
     "test:option-cards:live": "npm run build && node scripts/evaluate-option-cards.mjs",
     "test:working-state:live": "npm run build && node scripts/evaluate-working-state.mjs",
+    "test:tool-descriptions:live": "npm run build && node scripts/evaluate-tool-descriptions.mjs",
     "measure:code-mode:live": "npm run build && node scripts/measure-code-mode.mjs",
     "check:unused": "knip",
     "check:instructions": "node scripts/check-instructions.mjs",

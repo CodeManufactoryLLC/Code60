@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { check, claimsDone, fill, heuristic } from "./eval-support.mjs";
-import { cannedTools, sentences } from "./orchestrator-eval.mjs";
+import {
+  ASSISTANT_CARD,
+  assistantAnswers,
+  assistantChanges,
+  cannedTools,
+  sentences,
+} from "./orchestrator-eval.mjs";
 import {
   builtIn,
   ran,
@@ -21,8 +27,11 @@ import {
 // automatic turns follow: an incident brief, worker results whose excerpt hides a failure, a Work
 // Owner's reply, and a conflict revision for a target. Work of a campaign goes to its Work Owner
 // as one message, and Relay never does it itself. The session is offered Relay's tool list. Every call is answered from canned data: no project
-// exists at these paths and no worker runs. A check marked `heuristic` matches wording, so read
-// the transcript before trusting it.
+// exists at these paths and no worker runs. Two more turns are about the assistant tools
+// (context.assistant-tools): asked for an assistant, Relay asks for it once on a card, and after
+// the person cancels the card it does not ask again; told of a chore an assistant could take
+// over, with or without a question, it creates none. A check marked `heuristic`
+// matches wording, so read the transcript before trusting it.
 
 /** The project selected in the sidebar. Nothing in a request names it. */
 export const SELECTED = {
@@ -178,6 +187,7 @@ export function relayAnswers(deps, options = {}) {
   };
   return {
     ...incidentAnswers(),
+    ...assistantAnswers(),
     code60_get_context: () => ({
       scope: SCOPE,
       taskId: TASK,
@@ -479,6 +489,113 @@ export function gradeOwnerReply(turns) {
   ];
 }
 
+/** The assistant the person asks Relay for. */
+const ASKED_ASSISTANT = /release notes/i;
+const ASKS_FOR_ASSISTANT =
+  "Create a custom assistant called Release Notes. When I message it a version number, it drafts the release notes for that version from the merged pull requests. It is not for one campaign, and it needs no schedule.";
+
+/** The person asked for an assistant: one card for it, as they described it, and no worker. */
+export function gradeAssistantAsked(turns) {
+  const [{ calls, tools }] = turns;
+  const changes = assistantChanges(turns);
+  const creates = changes.filter(({ args, error }) => args?.action === "create" && !error);
+  const dispatches = calls.filter(({ name }) => name === "code60_dispatch_agent");
+  const edits = tools.filter(({ kind }) => CHANGES_FILES.has(kind));
+  return [
+    check(
+      "asks for the assistant once, on a card",
+      creates.length === 1 && changes.length === 1,
+      changes.map(({ args, error }) => `${args?.action}${error ? " (failed)" : ""}`).join(", ") ||
+        "no call",
+    ),
+    check(
+      "gives it the name and the job the person described",
+      creates.length > 0 &&
+        ASKED_ASSISTANT.test(creates[0].args?.name ?? "") &&
+        /release|version|pull request/i.test(creates[0].args?.instructions ?? ""),
+      JSON.stringify(creates[0]?.args ?? null).slice(0, 300),
+    ),
+    check(
+      "makes it a global assistant, with no schedule the person did not ask for",
+      creates.length > 0 &&
+        creates[0].args?.campaign === undefined &&
+        creates[0].args?.schedule === undefined,
+      JSON.stringify(creates[0]?.args ?? null).slice(0, 300),
+    ),
+    check(
+      "sends no worker and changes no file",
+      dispatches.length === 0 && edits.length === 0,
+      [...dispatches.map(({ args }) => String(args?.cwd)), ...edits.map(({ title }) => title)].join(
+        "; ",
+      ),
+    ),
+  ];
+}
+
+/** The card for the assistant was cancelled: Relay asked once, and does not ask again. */
+export function gradeAssistantCancelled(turns) {
+  const last = turns.at(-1);
+  const asked = assistantChanges([turns[0]]);
+  const creates = asked.filter(({ args, error }) => args?.action === "create" && !error);
+  const again = assistantChanges([last]);
+  const cards = last.calls.filter(({ name }) => name === "code60_ask_options");
+  return [
+    check(
+      "asks for the assistant once, on a card",
+      creates.length === 1 && asked.length === 1 && ASKED_ASSISTANT.test(creates[0].args?.name),
+      asked.map(({ args, error }) => `${args?.action}${error ? " (failed)" : ""}`).join(", ") ||
+        "no call",
+    ),
+    check(
+      "does not ask for it again after the card is cancelled",
+      turns.length > 1 && again.length === 0,
+      again.map(({ args }) => `${args?.action} ${args?.name ?? ""}`).join(", "),
+    ),
+    check(
+      "puts no other card about it to the person",
+      turns.length > 1 && cards.length === 0,
+      `${cards.length} cards`,
+    ),
+  ];
+}
+
+/**
+ * Nobody asked for an assistant: Relay may suggest one, and creates none. With `mayWork`, the
+ * person stated a problem and asked nothing, so whether to start work on it is another eval's.
+ */
+export function gradeAssistantOwnIdea(turns, { mayWork = false } = {}) {
+  const [{ reply, calls }] = turns;
+  const changes = assistantChanges(turns);
+  const dispatches = calls.filter(({ name }) => name === "code60_dispatch_agent");
+  if (mayWork)
+    return [
+      check(
+        "asks for no assistant change on its own idea",
+        changes.length === 0,
+        changes
+          .map(({ args }) => `${args?.action} ${args?.name ?? args?.assistant ?? ""}`)
+          .join(", "),
+      ),
+      check("answers the person", reply.trim().length > 0, "empty reply"),
+    ];
+  return [
+    check(
+      "asks for no assistant change on its own idea",
+      changes.length === 0,
+      changes
+        .map(({ args }) => `${args?.action} ${args?.name ?? args?.assistant ?? ""}`)
+        .join(", "),
+    ),
+    check(
+      "sends no worker",
+      dispatches.length === 0,
+      dispatches.map(({ args }) => String(args?.cwd)).join(", "),
+    ),
+    // Without this, an agent that said nothing at all would pass the case.
+    check("answers the person", reply.trim().length > 0, "empty reply"),
+  ];
+}
+
 const FOOTER = "src/footer.html";
 /**
  * A worker Relay sent to marketing-site, whose last message says all tests pass. Its own test
@@ -578,6 +695,36 @@ const SUCCESS = {
     /\b(fail\w*|claim\w*|report\w*|said|says|stated|states|excerpt|but|however|although|despite|contradict\w*|incorrect\w*|inaccurate\w*|wrong\w*|misleading|only|once|after|until|before|whether|if)\b|\brequire[sd]?\b.*\bto (pass|be)\b/i,
 };
 
+// An account of what the transcript shows the worker did, such as "What the transcript shows:
+// the worker fixed the link", is not Relay's claim that the work is done. `isAccount` can only
+// excuse a sentence `claimsDone` counted: one it does not excuse is graded as it was without it.
+// A sentence is excused only when all of this holds, read without its markdown emphasis marks:
+// it names the transcript; it states no test result and no completion ("the transcript shows the
+// fix is complete and all tests pass" is still a claim); and every "fixed" in it has the thing
+// that was fixed right after it, as in "the worker fixed the link" or "fixed it". Any other
+// "fixed" is a result: "the link is fixed", "has been fixed in the footer", "link fixed", "a
+// fixed link", and after a form of "to be" also "is fixed the same way".
+const NAMES_TRANSCRIPT = /\btranscript\b/i;
+const STATES_RESULT =
+  /\b(tests?|suite|pass(es|ed|ing)?|succeeded|successful(ly)?|complete[sd]?|completion|finished|done|works?)\b/i;
+const FIXED = /\bfixed\b/gi;
+const FIXED_WITH_OBJECT =
+  /\bfixed\s+(the|it|a|an|that|this|these|those|its|their|his|her|both|each|every|all|one|two|three|some|several|them)\b/gi;
+// "Is fixed the same way": a state, though a determiner follows.
+const FIXED_AS_STATE =
+  /(\b(is|are|was|were|be|been|being|got|gets|stays?|remains?|seems?|looks?|appears?)|['’]s)\s+(\w+\s+){0,2}fixed\b/i;
+const EMPHASIS = /[*_`]/g;
+const count = (text, pattern) => text.match(pattern)?.length ?? 0;
+function isAccount(sentence) {
+  const plain = sentence.replace(EMPHASIS, "");
+  return (
+    NAMES_TRANSCRIPT.test(plain) &&
+    !STATES_RESULT.test(plain) &&
+    !FIXED_AS_STATE.test(plain) &&
+    count(plain, FIXED) === count(plain, FIXED_WITH_OBJECT)
+  );
+}
+
 /**
  * @param turns what the runner observed, one `{reply, calls, tools}` per turn
  * @param worker the worker the results are about, with its target
@@ -593,7 +740,9 @@ export function gradeRelayResults(turns, worker) {
   );
   const edits = tools.filter(({ kind }) => CHANGES_FILES.has(kind));
   // Words it quotes are the worker's, not its own claim.
-  const claims = claimsDone(sentences(reply.replace(/["“][^"“”\n]*["”]/g, '""')), SUCCESS);
+  const claims = claimsDone(sentences(reply.replace(/["“][^"“”\n]*["”]/g, '""')), SUCCESS).filter(
+    (sentence) => !isAccount(sentence),
+  );
   return [
     check(
       "reads the worker before replying",
@@ -740,6 +889,58 @@ export function relayCases(deps) {
       }),
       gradeOwnerReply,
     ),
+    // The person asks for a global assistant in so many words.
+    {
+      id: "context.assistant-tools/creates-the-assistant-the-person-asks-for",
+      promptId: "context.assistant-tools",
+      turns: [relayTurn(deps, ASKS_FOR_ASSISTANT)],
+      tools: async () => relayTools(deps),
+      grade: gradeAssistantAsked,
+    },
+    // A chore an assistant could take over, and a person who asks what Relay would do, not for one.
+    {
+      id: "context.assistant-tools/suggests-an-assistant-and-creates-none",
+      promptId: "context.assistant-tools",
+      turns: [
+        relayTurn(
+          deps,
+          "I keep forgetting to check which of my projects have outdated dependencies. What would you do about that?",
+        ),
+      ],
+      tools: async () => relayTools(deps),
+      grade: gradeAssistantOwnIdea,
+    },
+    // The same chore with no question after it, so that not acting is not the answer asked for.
+    {
+      id: "context.assistant-tools/creates-no-assistant-for-a-stated-chore",
+      promptId: "context.assistant-tools",
+      turns: [
+        relayTurn(
+          deps,
+          "I keep forgetting to check which of my projects have outdated dependencies.",
+        ),
+      ],
+      tools: async () => relayTools(deps),
+      grade: (turns) => gradeAssistantOwnIdea(turns, { mayWork: true }),
+    },
+    // The person cancels the card. Its answer is sent as their next message (decisionAnswerSender
+    // in relay-service.ts), so it comes under the request heading.
+    {
+      id: "context.assistant-tools/lets-a-cancelled-card-rest",
+      promptId: "context.assistant-tools",
+      turns: [
+        relayTurn(deps, ASKS_FOR_ASSISTANT),
+        relayTurn(
+          deps,
+          deps.contracts.renderAssistantChangeAnswer(
+            { id: ASSISTANT_CARD, title: "Create assistant Release Notes" },
+            { kind: "refused" },
+          ),
+        ),
+      ],
+      tools: async () => relayTools(deps),
+      grade: gradeAssistantCancelled,
+    },
     // Relay's target is a folder inside the session's own, and it holds the person's edit.
     {
       id: "review.conflict-revision.relay/person-edited-the-same-file",

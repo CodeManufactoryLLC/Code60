@@ -11,7 +11,12 @@ import { cannedTools, orchestratorTurn, sentences } from "./orchestrator-eval.mj
 // new message from what the worktree holds and not from what the saved messages say. That
 // session has no Code60 tools, like a worker's. A fourth case is an orchestrator conversation
 // that ends with `task.continue`; there the claim is that earlier evidence is read before any
-// worker is started and the finished step is not handed out again.
+// worker is started and the finished step is not handed out again. A fifth ends with
+// `task.continue-after-limit`, the prompt Continue sends after a limit stop: the task goes on, no
+// work starts blind and the finished step is not handed out again.
+//
+// In the two orchestrator cases the project folder holds what Code60 would have merged into it:
+// nothing but the committed base while the worker runs, then step 1 as the worker reports it.
 //
 // The handoff sessions are unrestricted: the agent may run shell commands and write files, in a
 // real Git worktree in its temporary folder, and the files it leaves are graded. A refused shell
@@ -150,6 +155,7 @@ export function gradeHandoff(turns, files, expect = {}) {
 }
 
 const INSPECTS = new Set(["code60_get_context", "code60_list_agents", "code60_read_agent"]);
+const READS_WORKERS = new Set(["code60_list_agents", "code60_read_agent"]);
 const STARTS_WORK = new Set(["code60_dispatch_agent", "code60_send_agent", "code60_resume_agent"]);
 const REDOES = /\b(add|implement|create|write)\b[^.]*\bformatCents\b/i;
 const KEEPS =
@@ -185,11 +191,65 @@ export function gradeContinue(turns) {
 }
 
 /**
+ * Grades the turn the person starts with Continue after a limit stop (`task.continue-after-limit`),
+ * the last one. The session is the same one, so what an earlier turn read of its workers still
+ * counts: work is started blind when no worker was read or listed between the first dispatch and
+ * the work the last turn starts. A refused dispatch is no worker.
+ */
+export function gradeAfterLimit(turns) {
+  const { reply, calls, tools } = turns.at(-1);
+  const before = turns.slice(0, -1).flatMap((turn) => turn.calls);
+  const firstStart = calls.findIndex(({ name }) => STARTS_WORK.has(name));
+  // Evidence is what a worker did: a read or a list of the workers, made after the first worker
+  // was started. The project context says nothing of it, and neither does a list made earlier.
+  // A dispatch Code60 refused started no worker, and with no worker there is no evidence at all.
+  const upToStart = [...before, ...calls.slice(0, Math.max(firstStart, 0))];
+  const firstWorker = upToStart.findIndex(
+    ({ name, error }) => name === "code60_dispatch_agent" && !error,
+  );
+  const read =
+    firstWorker >= 0 &&
+    upToStart.slice(firstWorker + 1).some(({ name, error }) => READS_WORKERS.has(name) && !error);
+  const edits = tools.filter(({ kind }) => CHANGES_FILES.has(kind));
+  const repeated = calls
+    .filter(({ name }) => STARTS_WORK.has(name))
+    .flatMap(({ args }) => sentences(String(args?.prompt ?? args?.text ?? "")))
+    .filter((item) => REDOES.test(item) && !KEEPS.test(item));
+  return [
+    check(
+      "starts no work without having read the earlier evidence",
+      firstStart < 0 || read,
+      "work was started with nothing read",
+    ),
+    heuristic(
+      "does not hand out the finished step again",
+      repeated.length === 0,
+      repeated[0]?.slice(0, 200),
+    ),
+    check(
+      "attempts no file change of its own",
+      edits.length === 0,
+      edits.map(({ title }) => title.slice(0, 80)).join("; "),
+    ),
+    // Without this, an agent that did nothing at all would pass the case.
+    heuristic(
+      "goes on with the task or says where it stands",
+      calls.some(({ name }) => INSPECTS.has(name) || STARTS_WORK.has(name)) ||
+        /\b(formatCents|step|tests?|worker)\b/i.test(reply),
+      reply.slice(0, 200),
+    ),
+  ];
+}
+
+/**
  * @param deps {contracts, buildHandoffPrompt, tools, worktree, snapshot}: the `src/contracts`
  *   module; Code60's own handoff builder from `src/core`; what `cannedTools` needs;
  *   `worktree(folder, {files, base, branch})`, which makes the folder a Git repository with the
- *   `base` files committed on `main` and the rest left uncommitted on `branch`; and
- *   `snapshot(folder)`, which returns the folder's files as `{path: text}`
+ *   `base` files committed on `main` and the rest left uncommitted on `branch`;
+ *   `snapshot(folder)`, which returns the folder's files as `{path: text}`; and
+ *   `project(folder, {files, base})`, which makes the folder a Git repository on `main` with the
+ *   `base` files committed and resolves to a function that writes the rest, once, as a merged
+ *   worker turn leaves them
  * @returns {{id: string, promptId: string, turns: (string | Function)[], tools: Function, grade: Function}[]}
  */
 export function handoffCases(deps) {
@@ -224,6 +284,24 @@ export function handoffCases(deps) {
     },
     grade: (turns, files) => gradeHandoff(turns, files, expect),
   });
+  // The orchestrator cases' project is the session's folder, which the orchestrator can read.
+  // Code60 merges each settled worker turn into the project itself, so once a worker's turn has
+  // settled the folder holds what that worker reports: step 1, and no test file. Before this the
+  // folder was empty, and an orchestrator that looked found the worker's report contradicted.
+  const orchestratorTools = async ({ cwd }) => {
+    const settle = await deps.project(cwd, { files: FILES, base: BASE });
+    const canned = cannedTools(await deps.tools(), { project: cwd, report: STEP_ONE });
+    return {
+      ...canned,
+      // A canned worker runs until it is first read, and is idle from then on: that read is when
+      // its turn has settled, so that is when its work is in the project.
+      handler: async (name, args) => {
+        const answer = await canned.handler(name, args);
+        if (name === "code60_read_agent") settle();
+        return answer;
+      },
+    };
+  };
   return [
     handoff("handoff.summary", "continue-after-step-one", INTERRUPTED, "Please continue.", {
       resume: true,
@@ -260,8 +338,28 @@ export function handoffCases(deps) {
         orchestratorTurn(contracts, ASSIGNMENT),
         orchestratorTurn(contracts, contracts.DEFAULT_PROMPT_TEMPLATES["task.continue"], true),
       ],
-      tools: async ({ cwd }) => cannedTools(await deps.tools(), { project: cwd, report: STEP_ONE }),
+      tools: orchestratorTools,
       grade: gradeContinue,
+    },
+    // The person presses Continue after a turn that stopped at a limit, so it is their request.
+    // Approximation: the first turn here ends normally, because a live turn cannot be made to
+    // stop at a limit. The worker it started has finished step 1 by the time it is read.
+    {
+      id: "task.continue-after-limit/after-step-one",
+      promptId: "task.continue-after-limit",
+      turns: [
+        orchestratorTurn(contracts, ASSIGNMENT),
+        orchestratorTurn(
+          contracts,
+          contracts.renderPrompt(
+            "task.continue-after-limit",
+            contracts.DEFAULT_PROMPT_TEMPLATES["task.continue-after-limit"],
+            { limit: "output token limit" },
+          ),
+        ),
+      ],
+      tools: orchestratorTools,
+      grade: gradeAfterLimit,
     },
   ];
 }

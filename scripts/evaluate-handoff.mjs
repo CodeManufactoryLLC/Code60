@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { execFile } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
@@ -15,8 +16,9 @@ import { handoffCases } from "./handoff.mjs";
 //
 // The handoff sessions are unrestricted: the agent's shell commands and file writes run on this
 // machine, in a Git repository made in the session's temporary folder, and nothing confines them
-// to it. The files left there are graded. The orchestrator case refuses edits and shell commands
-// as the other evals do. Flags: see eval-live.mjs.
+// to it. The files left there are graded. The orchestrator cases refuse edits and shell commands
+// as the other evals do; their project folder is a real repository that gets step 1 when a
+// worker is first read, which is when the canned worker's turn has settled. Flags: see eval-live.mjs.
 
 const run = promisify(execFile);
 const tools = () => ({
@@ -57,6 +59,23 @@ const worktree = async (folder, { files, base, branch }) => {
     Object.keys(files).filter((name) => !base.includes(name)),
   );
 };
+// An orchestrator case's project: `base` committed on main. The function it resolves to writes
+// the other files, once, as Code60 leaves a settled worker turn it merged into the project.
+const project = async (folder, { files, base }) => {
+  await git(folder, "init", "--quiet", "--initial-branch=main");
+  await put(folder, files, base);
+  await git(folder, "add", "--", ...base);
+  await git(folder, "commit", "--quiet", "--message", "Initial commit");
+  let settled = false;
+  return () => {
+    if (settled) return;
+    settled = true;
+    for (const name of Object.keys(files).filter((path) => !base.includes(path))) {
+      mkdirSync(dirname(join(folder, name)), { recursive: true });
+      writeFileSync(join(folder, name), files[name]);
+    }
+  };
+};
 const SKIPPED = new Set([".git", "node_modules"]);
 /** Every file in the folder as `{path: text}`, without Git's own data. */
 const snapshot = async (folder) => {
@@ -71,5 +90,5 @@ const snapshot = async (folder) => {
 
 await runCheckedEval(
   "handoff",
-  handoffCases({ contracts, buildHandoffPrompt, tools, worktree, snapshot }),
+  handoffCases({ contracts, buildHandoffPrompt, tools, worktree, snapshot, project }),
 );
