@@ -257,10 +257,20 @@ type Probe = {
     panelVisible: number | null;
   };
 };
-// Evaluated in the page, so each call names the probe itself.
-const settled = (page: Page) =>
-  page.evaluate(() =>
-    (window as unknown as { __navigationPerformance: Probe }).__navigationPerformance.settled(),
+// These are evaluated in the page, so each call names the probe itself.
+
+/**
+ * Checks on every frame, inside the page. Header metrics are read every two seconds, so a page is
+ * quiet for only the last half second between two reads. A check once a second, as `expect.poll`
+ * makes, can miss that half second many times over; the step then runs on until unrelated
+ * background work, such as the health probe each minute, lands inside it and is counted.
+ */
+const waitUntilSettled = (page: Page) =>
+  page.waitForFunction(
+    () =>
+      (window as unknown as { __navigationPerformance: Probe }).__navigationPerformance.settled(),
+    undefined,
+    { polling: "raf", timeout: NAVIGATION_SETTLE_BUDGET_MS },
   );
 const begin = (page: Page, target: string) =>
   page.evaluate(
@@ -408,8 +418,7 @@ test("browser: sidebar navigation stays within its performance baseline", async 
         { timeout: NAVIGATION_SETTLE_BUDGET_MS },
       )
       .toBe(SEEDED_RUNS);
-    const quiet = () => settled(page);
-    await expect.poll(quiet, { timeout: NAVIGATION_SETTLE_BUDGET_MS }).toBe(true);
+    await waitUntilSettled(page);
 
     const reports: StepReport[] = [];
     for (const destination of journey) {
@@ -447,7 +456,7 @@ test("browser: sidebar navigation stays within its performance baseline", async 
         await expect(page.locator(`#${previous.panel}`)).toBeVisible();
         await expect(history).toBeVisible();
       }
-      await expect.poll(quiet, { timeout: NAVIGATION_SETTLE_BUDGET_MS }).toBe(true);
+      await waitUntilSettled(page);
       const tab =
         "hub" in destination
           ? page
@@ -463,7 +472,7 @@ test("browser: sidebar navigation stays within its performance baseline", async 
       await begin(page, (await tab.getAttribute("id")) ?? destination.step);
       await tab.click();
       await expect(page.locator(`#${destination.panel}`)).toBeVisible();
-      await expect.poll(quiet, { timeout: NAVIGATION_SETTLE_BUDGET_MS }).toBe(true);
+      await waitUntilSettled(page);
       const raw = await end(page);
       const operations: Record<string, number> = {};
       for (const item of raw.operations) {
