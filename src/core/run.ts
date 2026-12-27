@@ -1651,9 +1651,12 @@ export class Run {
 
   /**
    * One turn, then the turn's flush to the drive. Every caller starts a turn here, so however
-   * the turn ends (answered, failed, stopped, timed out, paused), what it wrote is flushed once.
-   * A turn that ends the run leaves the flush to `end`, which runs it before the run is reported
-   * over.
+   * the turn ends (answered, failed, stopped, timed out, paused), what it wrote is flushed. A
+   * turn that ends the run leaves the flush to `end` (or to `enterPaused`, for a pause during a
+   * shutdown), which runs it before the run is reported over. Some paths ask for the flush twice:
+   * each turn of an automatic continue asks before the next starts and again as the chain
+   * unwinds, and a turn that throws asks here and again when its caller ends the run. A second
+   * flush finds nothing waiting, so each file still reaches the drive once.
    */
   private async runTurn(...turn: Parameters<typeof Run.prototype.turn>): Promise<void> {
     try {
