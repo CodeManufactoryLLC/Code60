@@ -46,6 +46,8 @@ export interface AssistantRef {
   id: string;
   revision: number;
   archived: boolean;
+  /** Set while it is paused. */
+  paused?: CustomAgentSummary["paused"];
 }
 
 export interface ChatHistorySection {
@@ -172,6 +174,7 @@ export function buildChatHistorySections({
     id: agent.id,
     revision: agent.revision,
     archived: agent.archived,
+    ...(agent.paused ? { paused: agent.paused } : {}),
   });
   const agentRow = (agent: CustomAgentSummary, groupLabel: string): ChatHistoryItem => ({
     id: `custom-agent:${agent.id}`,

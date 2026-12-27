@@ -1,8 +1,13 @@
 import type { CustomAgent, CustomAgentRequest } from "../bridge/index.js";
 import type { AssistantRef, ChatHistoryItem } from "./chat-history-model.js";
 
-/** What a Custom Assistant's row offers in its Chats history menu. */
-export type AssistantAction = "Edit" | "Archive";
+/** What a Custom Assistant's row and its chat's Actions menu offer. */
+export type AssistantAction = "Edit" | "Pause" | "Resume" | "Archive" | "Delete";
+
+/** The actions an assistant offers: Pause or Resume as it stands, and Delete last. */
+export function actionsFor(paused: boolean): AssistantAction[] {
+  return ["Edit", paused ? "Resume" : "Pause", "Archive", "Delete"];
+}
 
 /**
  * Custom Assistants are created and changed from Chats: the history's Custom Assistants group
@@ -20,10 +25,13 @@ export interface AssistantManager {
 /** The actions a history row offers for its assistant; none for other rows and workers. */
 export function assistantActions(item: ChatHistoryItem): AssistantAction[] {
   if (item.kind !== "custom-agent" || !item.assistant || item.assistant.archived) return [];
-  return ["Edit", "Archive"];
+  return actionsFor(!!item.assistant.paused);
 }
 
-/** The request an assistant action sends. Edit reads the assistant first, for its editor. */
+/**
+ * The request an assistant action sends. Edit reads the assistant first, for its editor; Code60
+ * asks the person in the page before a pause, resume, archive or delete.
+ */
 export function assistantRequest(
   action: AssistantAction,
   assistant: AssistantRef,
@@ -31,8 +39,15 @@ export function assistantRequest(
   switch (action) {
     case "Edit":
       return { type: "read", id: assistant.id };
+    case "Pause":
+    case "Resume":
     case "Archive":
-      return { type: "archive", id: assistant.id, revision: assistant.revision };
+    case "Delete":
+      return {
+        type: action.toLowerCase() as Lowercase<typeof action>,
+        id: assistant.id,
+        revision: assistant.revision,
+      };
   }
 }
 
@@ -40,7 +55,10 @@ export function assistantRequest(
 export function assistantFailure(action: AssistantAction): string {
   return {
     Edit: "Could not open the assistant.",
+    Pause: "Could not pause the assistant.",
+    Resume: "Could not resume the assistant.",
     Archive: "Could not archive the assistant.",
+    Delete: "Could not delete the assistant.",
   }[action];
 }
 

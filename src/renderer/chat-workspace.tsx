@@ -124,8 +124,10 @@ export function ChatWorkspace({
 }: ChatWorkspaceProps) {
   const snapshot = state?.snapshot;
   const selectionPending = navigation.projectPending || navigation.conversationPending;
-  const { manager: assistants, editor: assistantEditor } = useAssistantManager(api, (text) =>
-    notify(text, "error"),
+  const { manager: assistants, editor: assistantEditor } = useAssistantManager(
+    api,
+    (text) => notify(text, "error"),
+    snapshot?.agentSetup,
   );
   const campaigns = useCampaignViews({
     api,

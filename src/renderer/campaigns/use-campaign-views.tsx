@@ -545,6 +545,7 @@ export function useCampaignViews({
         timers={setTimerTarget}
         id={assistant.id}
         name={assistant.name}
+        paused={!!assistant.paused}
         onAction={(action) => assistants?.run(action, assistant)}
       />
     ) : summary && (ownerShown || homeView) && !summary.archived ? (

@@ -1087,12 +1087,17 @@ describe("a campaign's assistants", () => {
     const header = part(parts, AssistantHeader);
     expect((header as unknown as { key: unknown }).key).toBeNull();
     const heading = (AssistantHeader as unknown as Fn)(header.props);
-    action(heading, "edit");
-    action(heading, "archive");
+    for (const id of ["edit", "pause", "archive", "delete"]) action(heading, id);
     expect(assistants.run.mock.calls).toEqual([
       ["Edit", agent],
+      ["Pause", agent],
       ["Archive", agent],
+      ["Delete", agent],
     ]);
+    // A paused one offers Resume where Pause was.
+    const paused = (AssistantHeader as unknown as Fn)({ ...header.props, paused: true });
+    action(paused, "resume");
+    expect(assistants.run.mock.calls.at(-1)).toEqual(["Resume", agent]);
   });
 
   it("asks for a goal with a new one, and says when its check-ins were not set", async () => {
@@ -1148,6 +1153,77 @@ describe("a campaign's assistants", () => {
     expect(onClose).toHaveBeenCalledOnce();
     expect(onProblem).toHaveBeenCalledWith("No schedules.");
     expect(onCreated).toHaveBeenCalledWith(agent);
+  });
+
+  it("chooses a provider and model, and keeps them when an edit changes only the name", async () => {
+    const providers = {
+      primary: "claude",
+      enabled: ["claude", "codex"],
+      providers: [
+        { id: "claude", name: "Claude", logo: "", guidance: "" },
+        { id: "codex", name: "Codex", logo: "", guidance: "" },
+      ],
+    };
+    const edited = { ...agent, instructions: "Track bugs.", model: "gpt-5" };
+    const customAgent = vi.fn(async () => ({ agent: edited }));
+    const show = (provider?: string) =>
+      shown(() =>
+        AgentEditor({
+          agent: edited,
+          provider,
+          providers,
+          api: { customAgent } as unknown as ApplicationClient,
+          onClose: vi.fn(),
+        }),
+      );
+    const editor = await show("codex");
+    const choices = all(field(editor, "Provider")).filter((each) => each.type === "option");
+    expect(choices.map(words)).toEqual(["Primary (Claude)", "Codex"]);
+    expect(field(editor, "Provider").props.value).toBe("codex");
+    expect(field(editor, "Model").props.value).toBe("gpt-5");
+    expect(button(editor, "Save").props.disabled).toBe(true);
+    type(await show("codex"), "Model", "gpt-5.5 ");
+    expect(button(await show("codex"), "Save").props.disabled).toBe(false);
+    type(await show("codex"), "Model", "gpt-5");
+    type(await show("codex"), "Provider", "");
+    type(await show("codex"), "Provider", "codex");
+    call(
+      all(await show("codex")).find((each) =>
+        String(each.props.id ?? "").endsWith("-name"),
+      ) as Node,
+      "onChange",
+      { target: { value: "Bugs" } },
+    );
+    submit(await show("codex"));
+    await settle();
+    expect(customAgent).toHaveBeenLastCalledWith({
+      type: "edit",
+      id: "bugs",
+      revision: 1,
+      name: "Bugs",
+      instructions: "Track bugs.",
+      provider: "codex",
+      model: "gpt-5",
+    });
+  });
+
+  it("starts an assistant on the primary provider when it has no other, and says when one is gone", async () => {
+    const providers = { primary: "claude", enabled: ["claude"], providers: [] };
+    const editor = await shown(() =>
+      AgentEditor({
+        agent: { ...agent, instructions: "x" },
+        provider: "gemini",
+        providers,
+        api: {} as ApplicationClient,
+        onClose: vi.fn(),
+      }),
+    );
+    const choices = all(field(editor, "Provider")).filter((each) => each.type === "option");
+    expect(choices.map(words)).toEqual(["Primary (claude)", "gemini (not connected)"]);
+    const none = await shown(() =>
+      AgentEditor({ agent: "new", api: {} as ApplicationClient, onClose: vi.fn() }),
+    );
+    expect(() => field(none, "Provider")).toThrow("No field Provider");
   });
 
   it("adds one with no schedule, which needs no goal and sends none", async () => {

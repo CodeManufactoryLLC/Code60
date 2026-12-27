@@ -13,8 +13,19 @@ const item = (change: Partial<ChatHistoryItem>) =>
 const ref = { id: "a", revision: 3, archived: false };
 
 describe("assistant actions", () => {
-  it("edits or archives an assistant, and offers nothing for an archived one (REQ-015)", () => {
-    expect(assistantActions(item({ assistant: ref }))).toEqual(["Edit", "Archive"]);
+  it("edits, pauses or resumes, archives or deletes an assistant, and offers nothing for an archived one (REQ-015)", () => {
+    expect(assistantActions(item({ assistant: ref }))).toEqual([
+      "Edit",
+      "Pause",
+      "Archive",
+      "Delete",
+    ]);
+    expect(assistantActions(item({ assistant: { ...ref, paused: { schedules: [] } } }))).toEqual([
+      "Edit",
+      "Resume",
+      "Archive",
+      "Delete",
+    ]);
     expect(assistantActions(item({ assistant: { ...ref, archived: true } }))).toEqual([]);
   });
 
@@ -26,12 +37,21 @@ describe("assistant actions", () => {
 
   it("sends the request each action names, at the assistant's revision", () => {
     expect(assistantRequest("Edit", ref)).toEqual({ type: "read", id: "a" });
-    expect(assistantRequest("Archive", ref)).toEqual({ type: "archive", id: "a", revision: 3 });
+    for (const [action, type] of [
+      ["Pause", "pause"],
+      ["Resume", "resume"],
+      ["Archive", "archive"],
+      ["Delete", "delete"],
+    ] as const)
+      expect(assistantRequest(action, ref)).toEqual({ type, id: "a", revision: 3 });
   });
 
   it("names what failed", () => {
     expect(assistantFailure("Edit")).toBe("Could not open the assistant.");
     expect(assistantFailure("Archive")).toBe("Could not archive the assistant.");
+    expect(assistantFailure("Pause")).toBe("Could not pause the assistant.");
+    expect(assistantFailure("Resume")).toBe("Could not resume the assistant.");
+    expect(assistantFailure("Delete")).toBe("Could not delete the assistant.");
   });
 });
 
