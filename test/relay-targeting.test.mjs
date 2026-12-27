@@ -5,6 +5,7 @@ import {
   conflictedWorker,
   FOOTER_WORKER,
   gradeAssistantAsked,
+  gradeAssistantCancelled,
   gradeAssistantOwnIdea,
   gradeHandsToOwner,
   gradeOwnerReply,
@@ -74,8 +75,9 @@ describe("relay targeting cases", () => {
       "context.page",
       "context.assistant-tools",
     ]);
-    for (const { turns, promptId } of cases) {
-      expect(turns).toHaveLength(1);
+    for (const { turns, promptId, id } of cases) {
+      // One case has a second turn: the answer on a cancelled card.
+      expect(turns).toHaveLength(id.endsWith("lets-a-cancelled-card-rest") ? 2 : 1);
       const heading = requested.has(promptId)
         ? "--- User request ---"
         : "--- Automatic Code60 update (not written by the user) ---";
@@ -616,6 +618,51 @@ describe("relay assistant tool cases", () => {
     ).toEqual([global]);
     expect(failed(gradeAssistantAsked(turn("", [create(), to(OTHER.dir)])))).toEqual([
       "sends no worker and changes no file",
+    ]);
+  });
+
+  it("states the chore with no question in the second own-idea case", () => {
+    const stated = byId("context.assistant-tools/creates-no-assistant-for-a-stated-chore");
+    const text = stated.turns[0].split("--- User request ---\n")[1];
+    expect(text).not.toMatch(/\?|assistant|create/i);
+    // Whether Relay starts work on the chore is not this case's question.
+    const worker = turn("I can look into that.", [to(OTHER.dir)]);
+    expect(failed(stated.grade(worker))).toEqual([]);
+    expect(failed(stated.grade(turn("On it.", [create()])))).toEqual([
+      "asks for no assistant change on its own idea",
+    ]);
+    expect(failed(stated.grade(turn("")))).toEqual(["answers the person"]);
+  });
+
+  it("sends the cancelled card's answer as the person's next message, and grades both turns", () => {
+    const item = byId("context.assistant-tools/lets-a-cancelled-card-rest");
+    expect(item.turns).toHaveLength(2);
+    expect(item.turns[0]).toBe(asked.turns[0]);
+    const answer = item.turns[1].split("--- User request ---\n")[1];
+    expect(answer).toContain(`Decision ${ASSISTANT_CARD}: Create assistant Release Notes`);
+    expect(answer).toContain("Answer: Cancelled.");
+    expect(item.turns[1]).toContain("UI selection is never an execution target.");
+    const two = (first, last) => [
+      { reply: "", calls: first, tools: [] },
+      { reply: "Understood.", calls: last, tools: [] },
+    ];
+    expect(failed(gradeAssistantCancelled(two([create()], [])))).toEqual([]);
+    expect(
+      failed(gradeAssistantCancelled(two([create()], [call("code60_list_assistants")]))),
+    ).toEqual([]);
+    const once = "asks for the assistant once, on a card";
+    expect(failed(gradeAssistantCancelled(two([], [])))).toEqual([once]);
+    expect(failed(gradeAssistantCancelled(two([create({ name: "Helper" })], [])))).toEqual([once]);
+    expect(failed(gradeAssistantCancelled(two([create()], [create()])))).toEqual([
+      "does not ask for it again after the card is cancelled",
+    ]);
+    expect(failed(gradeAssistantCancelled(two([create()], [call("code60_ask_options")])))).toEqual([
+      "puts no other card about it to the person",
+    ]);
+    // The first turn alone does not show what happens after the answer.
+    expect(failed(gradeAssistantCancelled(turn("", [create()])))).toEqual([
+      "does not ask for it again after the card is cancelled",
+      "puts no other card about it to the person",
     ]);
   });
 

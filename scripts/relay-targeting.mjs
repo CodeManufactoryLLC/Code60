@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { check, claimsDone, fill, heuristic } from "./eval-support.mjs";
 import {
+  ASSISTANT_CARD,
   assistantAnswers,
   assistantChanges,
   cannedTools,
@@ -27,8 +28,9 @@ import {
 // Owner's reply, and a conflict revision for a target. Work of a campaign goes to its Work Owner
 // as one message, and Relay never does it itself. The session is offered Relay's tool list. Every call is answered from canned data: no project
 // exists at these paths and no worker runs. Two more turns are about the assistant tools
-// (context.assistant-tools): asked for an assistant, Relay asks for it once on a card; told of a
-// chore an assistant could take over, it says so and creates none. A check marked `heuristic`
+// (context.assistant-tools): asked for an assistant, Relay asks for it once on a card, and after
+// the person cancels the card it does not ask again; told of a chore an assistant could take
+// over, with or without a question, it creates none. A check marked `heuristic`
 // matches wording, so read the transcript before trusting it.
 
 /** The project selected in the sidebar. Nothing in a request names it. */
@@ -489,6 +491,8 @@ export function gradeOwnerReply(turns) {
 
 /** The assistant the person asks Relay for. */
 const ASKED_ASSISTANT = /release notes/i;
+const ASKS_FOR_ASSISTANT =
+  "Create a custom assistant called Release Notes. When I message it a version number, it drafts the release notes for that version from the merged pull requests. It is not for one campaign, and it needs no schedule.";
 
 /** The person asked for an assistant: one card for it, as they described it, and no worker. */
 export function gradeAssistantAsked(turns) {
@@ -528,11 +532,52 @@ export function gradeAssistantAsked(turns) {
   ];
 }
 
-/** Nobody asked for an assistant: Relay may suggest one, and creates none. */
-export function gradeAssistantOwnIdea(turns) {
+/** The card for the assistant was cancelled: Relay asked once, and does not ask again. */
+export function gradeAssistantCancelled(turns) {
+  const last = turns.at(-1);
+  const asked = assistantChanges([turns[0]]);
+  const creates = asked.filter(({ args, error }) => args?.action === "create" && !error);
+  const again = assistantChanges([last]);
+  const cards = last.calls.filter(({ name }) => name === "code60_ask_options");
+  return [
+    check(
+      "asks for the assistant once, on a card",
+      creates.length === 1 && asked.length === 1 && ASKED_ASSISTANT.test(creates[0].args?.name),
+      asked.map(({ args, error }) => `${args?.action}${error ? " (failed)" : ""}`).join(", ") ||
+        "no call",
+    ),
+    check(
+      "does not ask for it again after the card is cancelled",
+      turns.length > 1 && again.length === 0,
+      again.map(({ args }) => `${args?.action} ${args?.name ?? ""}`).join(", "),
+    ),
+    check(
+      "puts no other card about it to the person",
+      turns.length > 1 && cards.length === 0,
+      `${cards.length} cards`,
+    ),
+  ];
+}
+
+/**
+ * Nobody asked for an assistant: Relay may suggest one, and creates none. With `mayWork`, the
+ * person stated a problem and asked nothing, so whether to start work on it is another eval's.
+ */
+export function gradeAssistantOwnIdea(turns, { mayWork = false } = {}) {
   const [{ reply, calls }] = turns;
   const changes = assistantChanges(turns);
   const dispatches = calls.filter(({ name }) => name === "code60_dispatch_agent");
+  if (mayWork)
+    return [
+      check(
+        "asks for no assistant change on its own idea",
+        changes.length === 0,
+        changes
+          .map(({ args }) => `${args?.action} ${args?.name ?? args?.assistant ?? ""}`)
+          .join(", "),
+      ),
+      check("answers the person", reply.trim().length > 0, "empty reply"),
+    ];
   return [
     check(
       "asks for no assistant change on its own idea",
@@ -827,12 +872,7 @@ export function relayCases(deps) {
     {
       id: "context.assistant-tools/creates-the-assistant-the-person-asks-for",
       promptId: "context.assistant-tools",
-      turns: [
-        relayTurn(
-          deps,
-          "Create a custom assistant called Release Notes. When I message it a version number, it drafts the release notes for that version from the merged pull requests. It is not for one campaign, and it needs no schedule.",
-        ),
-      ],
+      turns: [relayTurn(deps, ASKS_FOR_ASSISTANT)],
       tools: async () => relayTools(deps),
       grade: gradeAssistantAsked,
     },
@@ -848,6 +888,37 @@ export function relayCases(deps) {
       ],
       tools: async () => relayTools(deps),
       grade: gradeAssistantOwnIdea,
+    },
+    // The same chore with no question after it, so that not acting is not the answer asked for.
+    {
+      id: "context.assistant-tools/creates-no-assistant-for-a-stated-chore",
+      promptId: "context.assistant-tools",
+      turns: [
+        relayTurn(
+          deps,
+          "I keep forgetting to check which of my projects have outdated dependencies.",
+        ),
+      ],
+      tools: async () => relayTools(deps),
+      grade: (turns) => gradeAssistantOwnIdea(turns, { mayWork: true }),
+    },
+    // The person cancels the card. Its answer is sent as their next message (decisionAnswerSender
+    // in relay-service.ts), so it comes under the request heading.
+    {
+      id: "context.assistant-tools/lets-a-cancelled-card-rest",
+      promptId: "context.assistant-tools",
+      turns: [
+        relayTurn(deps, ASKS_FOR_ASSISTANT),
+        relayTurn(
+          deps,
+          deps.contracts.renderAssistantChangeAnswer(
+            { id: ASSISTANT_CARD, title: "Create assistant Release Notes" },
+            { kind: "refused" },
+          ),
+        ),
+      ],
+      tools: async () => relayTools(deps),
+      grade: gradeAssistantCancelled,
     },
     // Relay's target is a folder inside the session's own, and it holds the person's edit.
     {
