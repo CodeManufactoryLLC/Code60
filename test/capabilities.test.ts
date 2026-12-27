@@ -565,6 +565,15 @@ describe("the tools of a campaign's agents", () => {
     expect(dispatchFor("assistant").schema.properties).not.toHaveProperty("campaignTask");
   });
 
+  it("say that a campaign's subagents have one of its tools, where the others are refused", () => {
+    const campaigns = APPLICATION_CAPABILITIES.find((item) => item.id === "campaigns");
+    expect(TOOL_CAPABILITIES.code60_open_campaign_home).toBe("campaigns");
+    // The capability lists the tool, so its limits must not say workers are refused all of them.
+    expect(campaigns?.limitations).toContain(
+      "Relay, other Custom Assistants, workers and other chats are refused; subagents get only code60_open_campaign_home.",
+    );
+  });
+
   it("give an assistant the campaign's tools, but not the Work Owner's questions to the person", () => {
     const names = (role: Parameters<typeof mcpToolsForRole>[0]) =>
       mcpToolsForRole(role).map(({ name }) => name as string);
