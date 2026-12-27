@@ -602,7 +602,7 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "Assistant tool descriptions",
     "Describes the tools that list custom assistants and, when the person asks, create, edit, pause, resume or delete one after the person confirms a card.",
     "Relay and campaign Work Owners",
-    "Tool descriptions state that a change waits for the person's Confirm and what Code60 refuses, and Code60 enforces both.",
+    "Tool descriptions state that a change waits for the person's approval on a card and what Code60 refuses, and Code60 enforces both.",
     renderAssistantToolText(),
   ),
   readOnlyEntry(

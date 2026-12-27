@@ -275,7 +275,7 @@ describe("DesktopKnowledge", () => {
       }),
     ]);
   });
-  it("discovers custom assistants without a database or verified provider, changed by agents only on the person's Confirm", async () => {
+  it("discovers custom assistants without a database or verified provider, changed by agents only on the person's approval", async () => {
     const { knowledge } = setup({ database: null, providers: [] });
     const capabilities = result(
       await knowledge.call("code60_get_capabilities", { query: "Custom Assistants" }, relay),
@@ -286,7 +286,7 @@ describe("DesktopKnowledge", () => {
           id: "custom-agents",
           availability: expect.objectContaining({
             status: "available",
-            reason: expect.stringMatching(/code60_change_assistant.*the person's Confirm/),
+            reason: expect.stringMatching(/code60_change_assistant.*the person approves it/),
             action: expect.stringMatching(
               /^Sidebar → Chats → Custom Assistants;.*Pause.*Resume.*Delete.*Settings → Archive → row → Restore/,
             ),
