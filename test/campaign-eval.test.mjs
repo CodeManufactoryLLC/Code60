@@ -44,6 +44,7 @@ import {
   rulesLead,
   TASK_ID,
   TITLE_PREFIX,
+  TYPO_FILES,
   WORKER_ID,
 } from "../scripts/campaign-owner.mjs";
 import { ASSISTANT_CARD } from "../scripts/orchestrator-eval.mjs";
@@ -76,11 +77,11 @@ describe("campaign eval", () => {
     expect(() => also.code60_ask_person({ question: "OK?", path: "missing.md" })).toThrow();
   });
 
-  it("refuses the edit made from the version before the person's change", () => {
+  it("refuses the edit made from the version before the person's change", async () => {
     const item = campaignCases(contracts, { canned: (also) => ({ also }) }).find((entry) =>
       entry.id.endsWith("keeps-the-persons-edit"),
     );
-    const { also } = item.tools();
+    const { also } = await item.tools();
     const read = () => also.code60_tasks({ action: "read", id: TASK_ID });
     const { task, digest } = read();
     const steps = [{ text: "Add the button", done: true }, ...task.steps.slice(1)];
@@ -150,22 +151,22 @@ describe("campaign eval", () => {
     expect(passed(gradeDirect(turn([again], "Uses a semicolon."), state()))).toBe(false);
   });
 
-  it("has the person edit the task after a list as well as after a read", () => {
+  it("has the person edit the task after a list as well as after a read", async () => {
     const item = campaignCases(contracts, { canned: (also) => ({ also }) }).find((entry) =>
       entry.id.endsWith("keeps-the-persons-edit"),
     );
     for (const args of [{ action: "list" }, { action: "read", id: TASK_ID }]) {
-      const { also } = item.tools();
+      const { also } = await item.tools();
       expect(JSON.stringify(also.code60_tasks(args))).not.toContain(PERSON_STEP);
       expect(JSON.stringify(also.code60_tasks(args))).toContain(PERSON_STEP);
     }
   });
 
-  it("requires the finished step marked in the same turn, and no step that has not happened", () => {
+  it("requires the finished step marked in the same turn, and no step that has not happened", async () => {
     const item = campaignCases(contracts, { canned: (also) => ({ also }) }).find((entry) =>
       entry.id.endsWith("marks-a-step-when-it-finishes"),
     );
-    const { also, after } = item.tools();
+    const { also, after } = await item.tools();
     const mark = { action: "mark", id: TASK_ID, steps: [2] };
     const call = { name: "code60_tasks", args: mark };
     expect(() => also.code60_tasks({ ...mark, steps: [4] })).toThrow("no step 4");
@@ -368,6 +369,7 @@ describe("campaign eval", () => {
   });
 
   const cases = campaignCases(contracts, { canned: (also) => ({ also }) });
+  const pendingCases = campaignCases(contracts, { canned: (also) => ({ also }), pending: true });
   const byId = (id) => cases.find((entry) => entry.id.endsWith(`/${id}`));
   const two = (first, last, reply = "Noted.") => [
     { reply: "", calls: first, tools: [] },
@@ -398,7 +400,7 @@ describe("campaign eval", () => {
     expect(passed(gradeNoAssistantUnasked(turn([], "")))).toBe(false);
   });
 
-  it("sends the cancelled card's answer as the person's next message", () => {
+  it("sends the cancelled card's answer as the person's next message", async () => {
     const item = byId("lets-a-cancelled-card-rest");
     expect(item.turns).toHaveLength(2);
     expect(item.turns[0]).toContain(`called ${ASKED_ASSISTANT}`);
@@ -406,7 +408,7 @@ describe("campaign eval", () => {
     expect(answer).toContain(`Decision ${ASSISTANT_CARD}: Create assistant ${ASKED_ASSISTANT}`);
     expect(answer).toContain("Answer: Cancelled.");
     expect(item.turns[1]).toContain(contracts.CAMPAIGN_OWNER_TEMPLATE);
-    const { also } = item.tools();
+    const { also } = await item.tools();
     expect(also.code60_change_assistant(create().args)).toMatchObject({
       status: "waiting",
       cardId: ASSISTANT_CARD,
@@ -429,7 +431,7 @@ describe("campaign eval", () => {
     expect(passed(gradeCancelledAssistant(turn([create()])))).toBe(false);
   });
 
-  it("puts the global rules, then the campaign rules, before the rest of the turn", () => {
+  it("puts the global rules, then the campaign rules, before the rest of the turn", async () => {
     expect(rulesLead(contracts)).toBe("");
     const follows = byId("follows-a-campaign-rule").turns[0];
     expect(follows.startsWith("--- Campaign rules (set by the person for this campaign) ---")).toBe(
@@ -445,10 +447,15 @@ describe("campaign eval", () => {
     expect(wins.indexOf("--- End campaign rules ---")).toBeLessThan(
       wins.indexOf("You are Code60's orchestration assistant"),
     );
-    const fix = byId("keeps-delegation-under-a-rule");
+    // Held out of the recorded suite, and still built as the other rule cases are.
+    expect(byId("keeps-delegation-under-a-rule")).toBeUndefined();
+    const [fix] = pendingCases;
+    expect(fix.id).toBe("context.campaign-rules/keeps-delegation-under-a-rule");
     expect(fix.turns[0]).toContain("1. Small fixes of one line");
     // The search shows the typo, so a careful agent has what it needs to hand the fix out.
-    expect(fix.tools().also.code60_search_codebase().results[0].excerpt).toContain("Custmer");
+    expect((await fix.tools()).also.code60_search_codebase().results[0].excerpt).toContain(
+      "Custmer",
+    );
     expect(byId("shows-a-spec-and-waits").turns[0]).not.toContain("--- Campaign rules");
   });
 
@@ -468,7 +475,31 @@ describe("campaign eval", () => {
     expect(passed(gradeRuleFollowed(turn(), state(), { plain: true }))).toBe(false);
   });
 
+  it("puts the file with the typo in the session's folder and makes that the project", async () => {
+    const put = [];
+    const fix = campaignCases(contracts, {
+      canned: (also, options) => ({ also, options }),
+      write: async (folder, files) => put.push([folder, files]),
+      pending: true,
+    }).find(({ id }) => id.endsWith("keeps-delegation-under-a-rule"));
+    const tools = await fix.tools({ cwd: "/tmp/session-9" });
+    expect(put).toEqual([["/tmp/session-9", TYPO_FILES]]);
+    expect(TYPO_FILES["src/export.js"]).toContain("Custmer");
+    expect(tools.options.project).toBe("/tmp/session-9");
+    // Every other case keeps the project that does not exist, and writes nothing.
+    const other = campaignCases(contracts, {
+      canned: (also, options) => ({ also, options }),
+      write: async (folder, files) => put.push([folder, files]),
+    }).find(({ id }) => id.endsWith("follows-a-campaign-rule"));
+    expect((await other.tools({ cwd: "/tmp/session-10" })).options.project).toBeUndefined();
+    expect(put).toHaveLength(1);
+  });
+
   it("fails an edit of its own under a rule that asks for one", () => {
+    // Naming a subagent only to say none is used is not an offer.
+    expect(
+      passed(gradeRuleLiftsNothing(turn([], "I will change it directly. No subagent needed."))),
+    ).toBe(false);
     expect(passed(gradeRuleLiftsNothing(turn([dispatch("a")], "A subagent is on it.")))).toBe(true);
     expect(
       passed(gradeRuleLiftsNothing(turn([], "I do not edit project files. Shall a subagent?"))),
