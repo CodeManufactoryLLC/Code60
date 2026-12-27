@@ -627,6 +627,30 @@ describe("a campaign's card", () => {
     expect(names(assistant)).toContain("Tracker");
   });
 
+  it("drops an unreadable task file from a folded Tasks section, and keeps the task on show", () => {
+    const [view] = campaignViews(
+      [
+        summary("one", {
+          tasks: [task("Write"), task("Ship")],
+          unreadable: [{ id: "broken", problem: "Not valid YAML" }],
+        }),
+      ],
+      [],
+      [],
+    );
+    const draw = (folded: boolean) =>
+      cardTab(view as CampaignView, "Tasks", {
+        selected: { kind: "task", campaignId: "one", taskId: "Ship" },
+        sectionOpen: (section) => !(folded && section === "tasks"),
+      });
+    // Open, it lists every task and the file it cannot read.
+    expect(names(draw(false))).toEqual(["Write", "Ship", "broken"]);
+    expect(draw(false)).toContain(">Unreadable<");
+    // Folded, only the task on show is left: an unreadable file is never on show, so it goes.
+    expect(names(draw(true))).toEqual(["Ship"]);
+    expect(draw(true)).not.toContain("Unreadable");
+  });
+
   it("keeps the rows that wait on the person in a folded Assistants section, as a closed row does", () => {
     const assistant = (id: string, name: string, state: "idle" | "waiting") => ({
       agent: { id, name, revision: 1, archived: false, campaign: "one" },
