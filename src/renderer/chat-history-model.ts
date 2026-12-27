@@ -75,13 +75,16 @@ export interface ChatHistoryModelInput {
   manageAssistants?: boolean | undefined;
 }
 
+/** The down-and-right arrow before a subagent's name in Chat History and in a campaign's accordion. */
+export const SUBAGENT_ARROW = "↳";
+
 function itemLabel(
   rawLabel: string,
   role: "orchestrator" | "worker",
   unread: number,
   approvals: number,
 ): string {
-  const base = role === "worker" ? `↳ ${rawLabel}` : rawLabel;
+  const base = role === "worker" ? `${SUBAGENT_ARROW} ${rawLabel}` : rawLabel;
   const parts: string[] = [];
   if (unread > 0) parts.push(`${unread} unread`);
   if (approvals > 0) parts.push(`${approvals} waiting`);

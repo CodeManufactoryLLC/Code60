@@ -572,6 +572,24 @@ export function createFakeAgent(options = {}) {
             prompt: JSON.stringify([{ message: "The bug reports are read." }]),
           });
           steps = [{ message: "A checker is on it." }];
+        } else if (request.startsWith("Start an asking checker")) {
+          // A subagent that waits on the person, for a permission it never gets in the journey.
+          const { task } = await tool("code60_tasks", {
+            action: "create",
+            task: { title: "Run the bug script", steps: [{ text: "Run it" }] },
+          });
+          const { scope } = await tool("code60_get_context");
+          await tool("code60_dispatch_agent", {
+            scope,
+            requestId: "asking-checker",
+            label: "Asking checker",
+            campaignTask: task.id,
+            prompt: JSON.stringify([
+              { permission: { id: "bug-script", title: "Run the bug script" } },
+              { message: "The bug script ran." },
+            ]),
+          });
+          steps = [{ message: "An asking checker is on it." }];
         } else if (request.includes("Each run: No bug report waits a day")) {
           steps = [{ message: "I checked the bug reports." }];
         } else if (request.includes("--- Reply from ")) {

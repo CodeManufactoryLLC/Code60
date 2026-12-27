@@ -1445,9 +1445,103 @@ describe("the accordions", () => {
     expect((await card()).props.open).toBe(false);
   });
 
+  it("keeps what is remembered for an archived campaign, which the database still lists", async () => {
+    const key = 'code60.campaignAccordion:["/a.sqlite"]';
+    const remembered = {
+      old: { closed: true, open: ["owner"], folded: ["tasks"] },
+      w: { open: ["owner"] },
+      gone: { closed: true },
+    };
+    const stored = new Map<string, string>([[key, JSON.stringify(remembered)]]);
+    vi.stubGlobal("localStorage", {
+      getItem: (name: string) => stored.get(name) ?? null,
+      setItem: (name: string, value: string) => stored.set(name, value),
+    });
+    const listed = [view(), view({ id: "old", title: "Past work", archived: true })];
+    const output = await shown(() =>
+      CampaignList({
+        views: listed,
+        error: "",
+        query: "",
+        database: "/a.sqlite",
+        selected: undefined,
+        disabled: false,
+        ...handlers(),
+      }),
+    );
+    // The archived one is not drawn (REQ-016), but the database lists it, so restoring it from
+    // Settings, Archive brings it back as the person left it. Only the campaign it no longer
+    // lists is forgotten.
+    expect(
+      all(output)
+        .filter((each) => each.type === CampaignCard)
+        .map((each) => (each.props.view as { summary: { id: string } }).summary.id),
+    ).toEqual(["w"]);
+    const { gone: _, ...kept } = remembered;
+    expect(JSON.parse(stored.get(key) ?? "")).toEqual(kept);
+  });
+
+  it("remembers each campaign's folded sections per database, as its own open state", async () => {
+    const key = (database: string) => `code60.campaignAccordion:${JSON.stringify([database])}`;
+    const stored = new Map<string, string>([
+      [key("/a.sqlite"), JSON.stringify({ gone: { folded: ["tasks"] } })],
+    ]);
+    vi.stubGlobal("localStorage", {
+      getItem: (name: string) => stored.get(name) ?? null,
+      setItem: (name: string, value: string) => stored.set(name, value),
+    });
+    let database = "/a.sqlite";
+    const views = [view(), { ...view({ id: "other", title: "Billing" }), agents: [] }];
+    const show = () =>
+      shown(() =>
+        CampaignList({
+          views,
+          error: "",
+          query: "",
+          database,
+          selected: undefined,
+          disabled: false,
+          ...handlers(),
+        }),
+      );
+    const card = async (id: string) =>
+      all(await show()).find(
+        (each) =>
+          each.type === CampaignCard &&
+          (each.props.view as { summary: { id: string } }).summary.id === id,
+      ) as Node;
+    const isOpen = async (id: string, section: string) =>
+      ((await card(id)).props.sectionOpen as (section: string) => boolean)(section);
+    // Every section starts open; what the database no longer lists is forgotten.
+    for (const section of ["assistants", "pulls", "tasks"])
+      expect(await isOpen("w", section)).toBe(true);
+    expect(JSON.parse(stored.get(key("/a.sqlite")) ?? "")).toEqual({});
+    call(await card("w"), "onSection", "pulls", false);
+    call(await card("w"), "onSection", "tasks", false);
+    expect(await isOpen("w", "pulls")).toBe(false);
+    expect(await isOpen("w", "assistants")).toBe(true);
+    // Each campaign keeps its own.
+    expect(await isOpen("other", "pulls")).toBe(true);
+    expect(JSON.parse(stored.get(key("/a.sqlite")) ?? "")).toEqual({
+      w: { folded: ["pulls", "tasks"] },
+    });
+    call(await card("w"), "onSection", "pulls", true);
+    expect(JSON.parse(stored.get(key("/a.sqlite")) ?? "")).toEqual({ w: { folded: ["tasks"] } });
+    // Another database with a campaign of the same id starts open, and keeps its own.
+    database = "/b.sqlite";
+    expect(await isOpen("w", "tasks")).toBe(true);
+    call(await card("w"), "onSection", "assistants", false);
+    expect(JSON.parse(stored.get(key("/b.sqlite")) ?? "")).toEqual({
+      w: { folded: ["assistants"] },
+    });
+    database = "/a.sqlite";
+    expect(await isOpen("w", "tasks")).toBe(false);
+    expect(await isOpen("w", "assistants")).toBe(true);
+  });
+
   it("sends each row, chevron and + to its place", () => {
     const acts = handlers();
-    const card = { onOpen: vi.fn(), onToggle: vi.fn(), onRow: vi.fn() };
+    const card = { onOpen: vi.fn(), onToggle: vi.fn(), onRow: vi.fn(), onSection: vi.fn() };
     const pull = { repository: "acme/shop", number: 7, title: "Change", state: "open" };
     const output = harness().render(() =>
       CampaignCard({
@@ -1468,12 +1562,18 @@ describe("the accordions", () => {
     press(output, "Collapse Bug Tracker");
     press(output, "Writer");
     press(output, "Checker");
-    // The heading is a label: only its + does anything.
-    expect(pressable(output, "Assistants")).toEqual([]);
-    expect(pressable(output, "Tasks")).toEqual([]);
-    expect(pressable(output, "Pull Requests")).toEqual([]);
+    // Each section's header folds it; its + adds and folds nothing.
+    press(output, "Assistants");
+    press(output, "Pull Requests");
+    press(output, "Tasks");
+    expect(card.onSection.mock.calls).toEqual([
+      ["assistants", false],
+      ["pulls", false],
+      ["tasks", false],
+    ]);
     press(output, "New Assistant");
     press(output, "New Task");
+    expect(card.onSection).toHaveBeenCalledTimes(3);
     const [task] = drawn(output).filter((each) =>
       String(each.props["aria-label"]).startsWith("Write,"),
     );

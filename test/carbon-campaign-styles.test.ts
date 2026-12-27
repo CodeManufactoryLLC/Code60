@@ -132,6 +132,16 @@ it("draws no borders inside a campaign's accordion, except in high contrast", ()
   expect(forced.blocks).toMatch(/\.campaign-bar\s*\{\s*border-block-start: 1px solid CanvasText/);
 });
 
+it("paints the unread dot in the row's own text color, where the system picks colors too", () => {
+  // A shape filled with currentColor: where the system picks colors, a hovered or selected row may
+  // draw HighlightText on Highlight, and the forced text color is what fills the dot. No rule pins
+  // it to one system color or opts it out of forced colors.
+  const dot = rule(".campaign-unread", forced.rest);
+  expect(dot).toContain("fill: currentColor");
+  expect(dot).not.toMatch(/background|forced-color-adjust/);
+  expect(forced.blocks).not.toContain("campaign-unread");
+});
+
 it("puts every row's loader, icon and label in shared columns, and the section labels with the labels", () => {
   // The icon column has one fixed size, filled or empty.
   const icon = rule(".campaign-card .campaign-row-icon");
@@ -141,19 +151,24 @@ it("puts every row's loader, icon and label in shared columns, and the section l
   const row = rule(".campaign-group-toggle)", forced.rest);
   expect(row).toContain("gap: 0.5rem");
   expect(row).toContain("padding: 0.25rem 0.75rem");
-  expect(rule(".campaign-section-heading")).toContain(
-    "padding-inline-start: calc(0.75rem + 0.75rem + 1rem + 2 * 0.5rem)",
-  );
+  // A section's fold button puts its chevron in the icon column, so its label (after the 1rem
+  // chevron and one gap) starts in the label column.
+  const fold = rule(".campaign-section-toggle");
+  expect(fold).toContain("padding: 0 0 0 calc(0.75rem + 0.75rem + 0.5rem)");
+  expect(fold).toContain("gap: 0.5rem");
+  expect(fold).toContain("justify-content: flex-start");
+  expect(rule(".campaign-section-toggle > svg")).toContain("inline-size: 1rem");
   expect(rule(".campaign-card .campaign-bar")).toContain(
     "margin-inline-start: calc(0.75rem + 1rem + 2 * 0.5rem)",
   );
   // The chevrons and the +s end where the counts do.
   expect(rule(".campaign-section-add)")).toContain("padding: 0 0.75rem 0 0.5rem");
   expect(rule(".campaign-row-detail")).toContain("margin-inline-start: auto");
-  // Section labels are small fixed labels.
+  // Section labels are small uppercase labels; the button around them is what is clicked.
   const label = rule(".campaign-section-label");
   expect(label).toContain("text-transform: uppercase");
   expect(label).not.toContain("cursor");
+  expect(fold).toContain("cursor: pointer");
 });
 
 it("frames the neutral app header with a 3px oxblood bottom border and gives the oxblood activity bar white glyphs in both themes", () => {
@@ -225,13 +240,16 @@ it("stills pulsing bars for reduced motion and in high contrast", () => {
   }
 });
 
-it("marks a campaign that waits on the person with a yellow pill that becomes a dot when narrow", () => {
+it("marks a campaign that waits on the person with a yellow pill that becomes a square when narrow", () => {
   const pill = rule(".campaign-attention", forced.rest);
   expect(pill).toContain("background: #f1c21b");
   expect(pill).toContain("margin-inline-start: auto");
   expect(rule(".campaign-card", forced.rest)).toContain("container: campaign/inline-size");
-  expect(css).toMatch(
-    /@container campaign \(max-width: 15rem\)\s*\{\s*\.campaign-attention\s*\{[^}]*inline-size: 0\.5rem/,
-  );
+  const narrow = /@container campaign \(max-width: 15rem\)\s*\{((?:[^{}]*\{[^}]*\})*)\s*\}/.exec(
+    css,
+  )?.[1];
+  expect(narrow).toMatch(/\.campaign-attention\s*\{[^}]*inline-size: 0\.5rem/);
+  // There an agent row's state word gives way, so its name keeps its room.
+  expect(narrow).toMatch(/\.campaign-agent \.campaign-row-detail\s*\{\s*display: none/);
   expect(forced.blocks).toMatch(/\.campaign-attention\s*\{\s*border: 1px solid CanvasText/);
 });
