@@ -41,10 +41,14 @@ describe("useCampaignHomeOpens", () => {
       // Every chat's own tabs, by the chat's key.
       tabs: {} as Record<string, FileTabs>,
       hosted: true,
+      // The chat on show belongs to no campaign.
+      stray: false,
     };
     const claim = vi.fn(async (_claim: { id: string; already: boolean }) => start.stands ?? true);
     const reveal = vi.fn();
     const actions: FileTabAction[] = [];
+    const closed: number[] = [];
+    // All the hook is given of Code60: it has no way to open a chat, a page or a window.
     const api = { claimCampaignHome: claim } as unknown as ApplicationClient;
     const render = async () => {
       const once = () =>
@@ -61,6 +65,15 @@ describe("useCampaignHomeOpens", () => {
               if (key) state.tabs[key] = updateFileTabs(state.tabs[key] ?? emptyFileTabs(), action);
             },
             reveal,
+            stray: state.stray,
+            close: (id) => {
+              closed.push(id);
+              if (key)
+                state.tabs[key] = updateFileTabs(state.tabs[key] ?? emptyFileTabs(), {
+                  type: "close",
+                  id,
+                });
+            },
           });
         });
       once();
@@ -69,7 +82,7 @@ describe("useCampaignHomeOpens", () => {
       await settle();
       once();
     };
-    return { state, claim, reveal, actions, render };
+    return { state, claim, reveal, actions, closed, render };
   }
   const kinds = (tabs: FileTabs | undefined) => tabs?.entries.map((tab) => tab.kind) ?? [];
 
@@ -86,6 +99,52 @@ describe("useCampaignHomeOpens", () => {
     await render();
     expect(claim).toHaveBeenCalledTimes(1);
     expect(reveal).toHaveBeenCalledTimes(1);
+  });
+
+  it("changes nothing but the Sidecar: an agent's open adds no chat tab or page tab", async () => {
+    const { state, claim, reveal, actions, closed, render } = page({ chatKey: "owner:w" });
+    state.requests = [request("1", { kind: "owner" }), request("2", { kind: "worker", id: "r" })];
+    await render();
+    // Its whole effect on the page: one Sidecar tab action for the chat on show, and the Sidecar
+    // opened. The open for the other chat waits and touches nothing.
+    expect(actions).toEqual([{ type: "campaign-home" }]);
+    expect(reveal).toHaveBeenCalledTimes(1);
+    expect(closed).toEqual([]);
+    expect(claim.mock.calls.map(([taken]) => taken.id)).toEqual(["1", "2"]);
+  });
+
+  it("closes the tab of a chat that stops belonging to a campaign, and keeps its other tabs", async () => {
+    const { state, actions, closed, reveal, render } = page({ chatKey: "owner:w" });
+    let tabs = updateFileTabs(emptyFileTabs(), { type: "browse" });
+    tabs = updateFileTabs(tabs, { type: "campaign-home" });
+    tabs = updateFileTabs(tabs, { type: "changes" });
+    state.tabs["owner:w"] = tabs;
+    await render();
+    // While it belongs to a campaign nothing is closed.
+    expect(closed).toEqual([]);
+    state.stray = true;
+    await render();
+    expect(closed).toEqual([2]);
+    expect(kinds(state.tabs["owner:w"])).toEqual(["explorer", "changes"]);
+    expect(state.tabs["owner:w"]?.active).toBe(3);
+    // An agent's open that was still waiting for this chat is dropped with it: no tab comes back.
+    await render();
+    expect(closed).toEqual([2]);
+    expect(actions).toEqual([]);
+    expect(reveal).not.toHaveBeenCalled();
+  });
+
+  it("gives a chat of no campaign no tab for an open taken just before it left", async () => {
+    const { state, actions, closed, render } = page({ chatKey: "assistant:a" });
+    state.requests = [request("1", { kind: "worker", id: "r" })];
+    await render();
+    state.requests = [];
+    state.chatKey = "worker:r";
+    state.stray = true;
+    await render();
+    expect(actions).toEqual([]);
+    expect(closed).toEqual([]);
+    expect(kinds(state.tabs["worker:r"])).toEqual([]);
   });
 
   it("selects the tab that is there and says so, adding no second one", async () => {

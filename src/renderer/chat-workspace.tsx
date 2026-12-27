@@ -38,7 +38,6 @@ import { fileOpenerTarget, showsProjectFiles } from "./file-navigation.js";
 import { FilePanel } from "./file-panel.js";
 import {
   activeSidecarTab,
-  campaignHomeTab,
   emptyFileTabs,
   type FileTabAction,
   type FileTabs,
@@ -444,7 +443,8 @@ export function ChatWorkspace({
   // A campaign's agents open Campaign Home in their own chats' Sidecars (code60_open_campaign_home).
   const { sidecarHome } = campaigns;
   const chatKey = shownChatKey(snapshot?.chat, workerId);
-  const homeOpens = useCampaignHomeOpens({
+  // A chat that stopped belonging to a campaign loses its Campaign Home tab there too.
+  useCampaignHomeOpens({
     api,
     requests: snapshot?.campaignHomeRequests,
     chatKey,
@@ -452,14 +452,9 @@ export function ChatWorkspace({
     tabs: host?.files,
     add: (action) => host?.add(action),
     reveal: () => onSidecarOpenChange?.(true),
+    stray: sidecarHome === "none",
+    close: (id) => host?.act({ type: "close", id }),
   });
-  // A chat that stopped belonging to a campaign loses its Campaign Home tab.
-  const strayHome = sidecarHome === "none" && host ? campaignHomeTab(host.files)?.id : undefined;
-  const closeTab = host?.act;
-  useEffect(() => {
-    if (sidecarHome === "none") homeOpens.drop(chatKey);
-    if (strayHome !== undefined) closeTab?.({ type: "close", id: strayHome });
-  }, [sidecarHome, homeOpens, chatKey, strayHome, closeTab]);
   const campaignHome = typeof sidecarHome === "object" ? sidecarHome.node : undefined;
   // A campaign's Work Owner and assistants also browse its workspace, beside the project.
   const workspaceSource = filesAvailable ? campaigns.workspace : undefined;

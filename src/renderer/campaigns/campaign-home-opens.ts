@@ -82,6 +82,9 @@ export class CampaignHomeOpens {
  * agent's own chat alone: now when that chat is the one on show, else when it next is. A closed
  * Sidecar is opened only when the chat was on show as the request was taken. Nothing is focused
  * and no chat, page or window is opened.
+ *
+ * It also closes the Campaign Home tab of a chat that stops belonging to a campaign (`stray`),
+ * leaving that chat's other tabs, and drops any open still waiting for it.
  */
 export function useCampaignHomeOpens(options: {
   api: Pick<ApplicationClient, "claimCampaignHome">;
@@ -96,8 +99,12 @@ export function useCampaignHomeOpens(options: {
   add(action: FileTabAction): void;
   /** Opens the Sidecar. */
   reveal(): void;
-}): CampaignHomeOpens {
-  const { api, requests, chatKey, onShow, tabs } = options;
+  /** The selected chat is known to belong to no campaign. */
+  stray: boolean;
+  /** Closes one of the selected chat's Sidecar tabs, by the rules of any tab. */
+  close(id: number): void;
+}): void {
+  const { api, requests, chatKey, tabs, stray } = options;
   const [opens] = useState(() => new CampaignHomeOpens());
   const [taken, took] = useReducer((count: number) => count + 1, 0);
   const live = useRef(options);
@@ -116,7 +123,14 @@ export function useCampaignHomeOpens(options: {
         .catch(() => {});
     }
   }, [api, opens, requests]);
-  const hasTab = tabs ? campaignHomeTab(tabs) !== undefined : undefined;
+  const homeTab = tabs && campaignHomeTab(tabs)?.id;
+  const hasTab = tabs ? homeTab !== undefined : undefined;
+  // Before the tab is added below, so an open for a chat of no campaign never shows.
+  useEffect(() => {
+    if (!stray) return;
+    opens.drop(chatKey);
+    if (homeTab !== undefined) live.current.close(homeTab);
+  }, [opens, stray, chatKey, homeTab]);
   useEffect(() => {
     void taken;
     if (hasTab === undefined) return;
@@ -125,5 +139,4 @@ export function useCampaignHomeOpens(options: {
     live.current.add({ type: "campaign-home" });
     if (reveal) live.current.reveal();
   }, [opens, chatKey, hasTab, taken]);
-  return opens;
 }
