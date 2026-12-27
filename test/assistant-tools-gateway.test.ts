@@ -1,7 +1,9 @@
 import { expect, it, vi } from "vitest";
+import { workOwnerCards } from "../src/application/assistant-changes.js";
 import type { ChatSession } from "../src/application/conversation-coordinator.js";
 import { HostChatTools, type HostChatToolsPorts } from "../src/application/host-chat-tools.js";
 import { answerChatCard } from "../src/application/option-card-actions.js";
+import type { AssistantChangeCard } from "../src/bridge/index.js";
 
 // A project chat's call of an assistant tool: only a campaign's Work Owner gets through, and
 // its campaign, provider and model come from its own session, never from the call.
@@ -69,4 +71,30 @@ it("answers an assistant card in a Work Owner's chat, and none outside a campaig
     "This chat has no assistant cards.",
   );
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("shows and answers a campaign's cards only in its current Work Owner chat", async () => {
+  const card = { id: "c" } as AssistantChangeCard;
+  const changes = { cards: vi.fn(() => [card]), answer: vi.fn(async () => "Confirmed") };
+  const campaign = { id: "w" };
+  expect(workOwnerCards({ campaign, archived: false, revoked: false }, changes)).toEqual([card]);
+  expect(changes.cards).toHaveBeenCalledWith("campaign:w");
+  for (const earlier of [
+    { campaign, archived: true, revoked: false },
+    { campaign, archived: false, revoked: true },
+    { campaign: undefined, archived: false, revoked: false },
+  ])
+    expect(workOwnerCards(earlier, changes)).toEqual([]);
+
+  const send = vi.fn(async (text: string) => text);
+  const request = { type: "answer-assistant-change" as const, cardId: "c", confirmed: true };
+  await expect(
+    answerChatCard(request, {
+      session: () => ({ campaign, archived: true, revoked: false }) as never,
+      changes,
+      send,
+    }),
+  ).rejects.toThrow("This chat has no assistant cards.");
+  expect(changes.answer).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
 });

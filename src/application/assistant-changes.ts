@@ -635,16 +635,40 @@ export function assistantCardView(cards: AssistantChangeCard[] | undefined): {
   return cards?.length ? { assistantCards: cards } : {};
 }
 
+/** A project chat as its cards see it: the campaign it leads, and whether it still does. */
+interface CardChat {
+  campaign?: { id: string } | undefined;
+  archived: boolean;
+  revoked: boolean;
+}
+
 /**
- * The person's answer to a card in a Work Owner's chat, sent as their message there. A chat
- * outside a campaign has no cards.
+ * The campaign a chat shows assistant cards for: only its current Work Owner's chat, never an
+ * archived or replaced earlier one, nor a chat outside a campaign.
+ */
+const cardCampaign = (chat: CardChat) =>
+  chat.archived || chat.revoked ? undefined : chat.campaign;
+
+/** The assistant cards a project chat shows: its campaign's, when it is the current Work Owner. */
+export function workOwnerCards(
+  chat: CardChat,
+  changes: Pick<AssistantChanges, "cards">,
+): AssistantChangeCard[] {
+  const campaign = cardCampaign(chat);
+  return campaign ? changes.cards(`campaign:${campaign.id}`) : [];
+}
+
+/**
+ * The person's answer to a card in a Work Owner's chat, sent as their message there. Any other
+ * chat has no cards.
  */
 export function answerInChat<T>(
   changes: Pick<AssistantChanges, "answer">,
-  campaign: { id: string } | undefined,
+  chat: CardChat,
   request: { cardId: string; confirmed: boolean },
   send: (text: string) => Promise<T>,
 ): Promise<T> {
+  const campaign = cardCampaign(chat);
   if (!campaign) return Promise.reject(new Error("This chat has no assistant cards."));
   return changes.answer(`campaign:${campaign.id}`, request.cardId, request.confirmed).then(send);
 }

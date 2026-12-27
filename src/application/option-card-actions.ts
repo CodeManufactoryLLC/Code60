@@ -49,14 +49,14 @@ export function answerChatCard<T>(
     | { type: "answer-assistant-change"; cardId: string; confirmed: boolean },
   chat: {
     session(): Parameters<typeof answerOptionCard>[1] extends { session(): infer S }
-      ? S & { campaign?: { id: string } | undefined }
+      ? S & { campaign?: { id: string } | undefined; archived: boolean; revoked: boolean }
       : never;
     changes: Pick<AssistantChanges, "answer">;
     send(text: string): Promise<T>;
   },
 ): Promise<T> {
   if (request.type === "answer-options") return answerOptionCard(request, chat);
-  return answerInChat(chat.changes, chat.session().campaign, request, chat.send);
+  return answerInChat(chat.changes, chat.session(), request, chat.send);
 }
 
 /** The open cards as a chat's snapshot carries them: absent when there are none. */
