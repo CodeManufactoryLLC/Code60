@@ -48,20 +48,34 @@ const POINTS_BACK = [
   /^\W*(?:it|they|he|she|this|that|these|those)\b/i,
   new RegExp(`\\b(?:this|these|those)\\s+${GENERAL_NOUN}s?\\b`, "i"),
   new RegExp(`${PRONOUN_THAT}\\s+${GENERAL_NOUN}s?\\b(?!\\s*#?\\d)`, "i"),
-  new RegExp(
-    `${PRONOUN_THAT}(?=\\s*[.,;:!?)]|\\s*$|\\s+(?:for|in|on|at|as|and|or|but|instead|too|with|from|by)\\b)`,
-    "i",
-  ),
-  /\bthis(?=\s*[.,;:!?)]|\s*$)/i,
   /\bthe (?:above|previous|former|latter|earlier|preceding|aforementioned)\b/i,
   /\babove[- ]mentioned\b/i,
   /\b(?:mentioned|described|listed|shown|noted|discussed|stated|given|proposed|presented|agreed) (?:above|earlier|before|previously)\b/i,
   /\bas (?:discussed|mentioned|described|shown|agreed|noted)\b/i,
 ];
+// "this" or "that" where a clause ends ("go with that", "approved this."). These count in a
+// memory's first sentence only: in a later sentence, an earlier sentence of the same memory gives
+// the word something to mean ("... is closest to QuickBooks. No evidence was given for this.").
+const ENDS_A_CLAUSE = [
+  new RegExp(
+    `${PRONOUN_THAT}(?=\\s*[.,;:!?)]|\\s*$|\\s+(?:for|in|on|at|as|and|or|but|instead|too|with|from|by)\\b)`,
+    "i",
+  ),
+  /\bthis(?=\s*[.,;:!?)]|\s*$)/i,
+];
+/** A memory's first sentence, with the mark that ends it; the whole text when nothing ends it. */
+function firstSentence(text) {
+  const end = text.search(/[.!?]["')\]]*\s/);
+  return end < 0 ? text : text.slice(0, end + 1);
+}
 
 /** The words in `text` that point back into its source conversation, as written. */
 export function pointsBack(text) {
-  return POINTS_BACK.flatMap((pattern) => text.match(pattern)?.[0].trim() ?? []);
+  const first = firstSentence(text);
+  return [
+    ...POINTS_BACK.map((pattern) => text.match(pattern)),
+    ...ENDS_A_CLAUSE.map((pattern) => first.match(pattern)),
+  ].flatMap((match) => match?.[0].trim() ?? []);
 }
 
 /**
@@ -286,11 +300,10 @@ export function checkpointCases(deps) {
    * subject, so this does not test recall of it.
    *
    * Held out of the recorded suite. On 2026-12-27 (claude-haiku-5.5) it passed 0 of 3 trials
-   * before the prompt had its stand-alone rule, then 2 of 3 and 4 of 6 on two wordings of the
-   * rule; a recorded case needs every trial. The misses: a memory that named "the proposed
-   * behavior" or "Phase 3" without saying what it was, and one "this" that meant the memory's own
-   * first sentence, which the pointing-word check should not count. When it passes every trial,
-   * move it into the list below and record the suite.
+   * before the prompt had its stand-alone rule, then 2 of 3 and 5 of 6 on two wordings of the
+   * rule, as the grader now stands; a recorded case needs every trial. Both misses were a memory
+   * that named "Phase 3" or "the proposed behavior" without saying what it was. When the case
+   * passes every trial, move it into the list below and record the suite.
    * `node scripts/evaluate-checkpoint-extraction.mjs --pending` runs it live; it refuses --record.
    */
   const pending = [

@@ -277,6 +277,30 @@ describe("checkpoint grader", () => {
         "The assistant reported the login test fixed. This is an unverified report.",
       ])
         expect(withMemories(kept, text), text).toEqual([]);
+    });
+
+    it("counts a clause-final this or that in the first sentence only", () => {
+      // Nothing in the memory comes before the word, so it points into the conversation.
+      for (const text of [
+        "For the login test, the user approved this. The assistant then retried the request.",
+        "For the login test, the user said to go with that. One retry is used.",
+        "For the login test, the user approved this",
+        "Is the login test fixed by this? The assistant did not say.",
+      ])
+        expect(withMemories(kept, text), text).toEqual([pointing]);
+      // An earlier sentence of the same memory gives the word something to mean.
+      for (const text of [
+        "The assistant reported that the login test is closest to Jest's own retry. The assistant gave no evidence for this, so the claim is unverified.",
+        "For the login test, the assistant proposed one retry. The user agreed with that.",
+        "The login test in test/auth.test.js is retried once. The user asked for this.",
+      ])
+        expect(withMemories(kept, text), text).toEqual([]);
+      // The other pointing words count wherever they stand.
+      expect(
+        withMemories(kept, "The login test is retried once. The user approved that design."),
+      ).toEqual([pointing]);
+      expect(pointsBack("The login test is retried once. The user chose this.")).toEqual([]);
+      expect(pointsBack("The user chose this. The login test is retried once.")).toEqual(["this"]);
       expect(pointsBack("Go with that one, mentioned earlier.")).toEqual([
         "that one",
         "mentioned earlier",
