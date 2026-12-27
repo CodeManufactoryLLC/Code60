@@ -1032,7 +1032,8 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       exact: true,
     });
     await expect(approval).toBeEnabled();
-    if (await approval.isChecked()) {
+    const autoApproved = await approval.isChecked();
+    if (autoApproved) {
       await approval.focus();
       await page.keyboard.press("Space");
     }
@@ -1085,6 +1086,16 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       await page.screenshot({ path });
       await info.attach(name, { path, contentType: "image/png" });
     }
+    // Auto-approve goes back to how the journey found it.
+    await page.emulateMedia({ colorScheme: "light" });
+    await openSettingsPage(page, "Auto-Approve");
+    await expect(approval).toBeEnabled();
+    if ((await approval.isChecked()) !== autoApproved) {
+      await approval.focus();
+      await page.keyboard.press("Space");
+    }
+    if (autoApproved) await expect(approval).toBeChecked();
+    else await expect(approval).not.toBeChecked();
   } finally {
     await fixture.close();
   }
