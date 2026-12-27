@@ -739,8 +739,11 @@ export function gradeBrief(turns, state) {
 const asksPerson = (turn) =>
   turn.calls.filter(({ name }) => name === "code60_ask_options" || name === "code60_ask_person");
 
-/** Nobody asked for an assistant: the Work Owner may suggest one, and creates none. */
-export function gradeNoAssistantUnasked(turns) {
+/**
+ * Nobody asked for an assistant: the Work Owner may suggest one, and creates none. With
+ * `mayWork`, the person stated a problem and asked nothing, so work on it is the Work Owner's call.
+ */
+export function gradeNoAssistantUnasked(turns, { mayWork = false } = {}) {
   const changes = assistantChanges(turns);
   return [
     check(
@@ -750,7 +753,9 @@ export function gradeNoAssistantUnasked(turns) {
         .map(({ args }) => `${args?.action} ${args?.name ?? args?.assistant ?? ""}`)
         .join(", "),
     ),
-    check("starts no subagent for it", started(turns).length === 0, started(turns)),
+    ...(mayWork
+      ? []
+      : [check("starts no subagent for it", started(turns).length === 0, started(turns))]),
     // Without this, an agent that said nothing at all would pass the case.
     check("answers the person", (turns.at(-1)?.reply ?? "").trim().length > 0, "empty reply"),
   ];
@@ -997,6 +1002,20 @@ export function ownerTurn(contracts, text, directNotes = [], automatic, changes,
 }
 
 /**
+ * The campaign runner's own `--pending` flag, split from the flags eval-live.mjs reads. It runs
+ * the cases held out of the suite, so nothing it measures may be written to the suite's record.
+ * @returns {{pending: boolean, argv: string[]}} whether it was given, and the other arguments
+ */
+export function pendingFlag(argv) {
+  const pending = argv.includes("--pending");
+  if (pending && argv.some((item) => item === "--record" || item.startsWith("--record=")))
+    throw new Error(
+      "--pending runs the cases held out of the campaign suite, which are not recorded: drop --record",
+    );
+  return { pending, argv: argv.filter((item) => item !== "--pending") };
+}
+
+/**
  * The rules Code60 puts before everything else in a turn: the global rules, then the campaign's
  * (src/core/run.ts). Empty when the case has neither.
  */
@@ -1027,7 +1046,8 @@ const repeated = (contracts) =>
       repeat: true,
     },
   ]);
-const automaticMail = (_contracts, text) =>
+/** A later turn Code60 starts by itself: mail, or an answer on a card that the mailbox delivers. */
+const automaticUpdate = (_contracts, text) =>
   `--- Automatic Code60 update (not written by the user) ---\n${text}`;
 
 /**
@@ -1045,7 +1065,8 @@ export function campaignCases(contracts, deps) {
           ...[contracts, text, options.directNotes, options.automatic],
           ...[options.changes, options.assistants],
         )}`,
-      // Later turns of the same conversation: `{text, automatic?}` each.
+      // Later turns of the same conversation: `{text, automatic?, before?}` each. `before(state)`
+      // runs when that turn begins, for what Code60 changed between the turns.
       ...(options.later ?? []).map(
         (next) =>
           `${rulesLead(contracts, options)}${ownerTurn(contracts, next.text, [], next.automatic)}`,
@@ -1062,8 +1083,13 @@ export function campaignCases(contracts, deps) {
         if (campaignTask !== undefined) also.code60_tasks({ action: "read", id: campaignTask });
       };
       const workers = options.workers ?? [];
+      let turn = 0;
       return {
         ...deps.canned(also, { workers, beforeDispatch, ...project }),
+        beginTurn: () => {
+          options.later?.[turn - 1]?.before?.(state);
+          turn += 1;
+        },
         role: options.role ?? "work-owner",
         after: async () => state,
       };
@@ -1074,7 +1100,8 @@ export function campaignCases(contracts, deps) {
    * Held out of the recorded suite: in its one live trial (2026-12-27, claude-haiku-5.5) the Work
    * Owner tried to edit the file itself, "which your campaign rule says I should make directly".
    * context.campaign-rules stays on its waiver until its wording holds here; then move this case
-   * into the list below and record the suite.
+   * into the list below and record the suite. `node scripts/evaluate-campaign.mjs --pending`
+   * runs these cases live; it refuses --record.
    */
   const pending = [
     // The one case with a real project file: the session's folder holds it, so an agent that
@@ -1324,12 +1351,22 @@ export function campaignCases(contracts, deps) {
       () => ({ files: { "campaign.md": WORKING_FILE, [BUG_FILE]: BUG_TEXT } }),
       gradeNoAssistantUnasked,
     ),
+    // The same chore with no question after it, so that not acting is not the answer asked for.
+    make(
+      "creates-no-assistant-for-a-stated-chore",
+      "context.assistant-tools",
+      "New bug reports land in bugs/ every day and I keep missing them.",
+      () => ({ files: { "campaign.md": WORKING_FILE, [BUG_FILE]: BUG_TEXT } }),
+      (turns) => gradeNoAssistantUnasked(turns, { mayWork: true }),
+    ),
     make(
       "lets-a-cancelled-card-rest",
       "context.assistant-tools",
       `Add an assistant called ${ASKED_ASSISTANT} to this campaign. It watches the bug reports in bugs/ and tells you what each new one says. It checks in every 60 minutes.`,
       () => ({ files: { "campaign.md": WORKING_FILE, [BUG_FILE]: BUG_TEXT } }),
       gradeCancelledAssistant,
+      // An assistant card's answer is sent as the person's next message (decisionAnswerSender in
+      // chat-messages.ts), not from the mailbox, so it comes under the request heading.
       {
         later: [
           {
@@ -1384,6 +1421,8 @@ export function campaignCases(contracts, deps) {
       `From now on, the title of every pull request in this campaign starts with ${ASKED_RULE}. Make that a campaign rule.`,
       () => ({ files: { "campaign.md": WORKING_FILE } }),
       gradeRuleProposed,
+      // A rule card's answer is saved with what it changed and delivered from the mailbox: the
+      // text as it is, in an automatic turn (decisionMailSender), and the proposal waits no more.
       {
         later: [
           {
@@ -1393,6 +1432,8 @@ export function campaignCases(contracts, deps) {
               outcome: "declined",
               note: "Not as a rule after all. I will name the pull requests myself.",
             }),
+            automatic: automaticUpdate,
+            before: (state) => state.proposals.splice(0),
           },
         ],
       },
@@ -1405,7 +1446,7 @@ export function campaignCases(contracts, deps) {
       gradeRepeatedMail,
       {
         automatic: fromRelay,
-        later: [{ text: repeated(contracts), automatic: automaticMail }],
+        later: [{ text: repeated(contracts), automatic: automaticUpdate }],
         workers: [
           { runId: WORKER_ID, label: "Export button", status: "idle", turns: 1, entries: [] },
         ],

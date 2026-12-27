@@ -38,6 +38,7 @@ import {
   ownerTurn,
   PERSON_STEP,
   PROPOSAL_ID,
+  pendingFlag,
   RELAY_MESSAGE,
   REVIEW_EVENT,
   REVIEW_STEP,
@@ -400,6 +401,39 @@ describe("campaign eval", () => {
     expect(passed(gradeNoAssistantUnasked(turn([], "")))).toBe(false);
   });
 
+  it("states the chore with no question in the second own-idea case", () => {
+    const stated = byId("creates-no-assistant-for-a-stated-chore");
+    expect(stated.turns[0].split("--- User request ---\n")[1]).not.toMatch(/\?|assistant|create/i);
+    // Whether the Work Owner starts work on the chore is not this case's question.
+    expect(passed(stated.grade(turn([dispatch("a")], "A subagent is sorting them.")))).toBe(true);
+    expect(passed(stated.grade(turn([create()], "Done.")))).toBe(false);
+    expect(passed(stated.grade(turn([], "")))).toBe(false);
+  });
+
+  it("holds exactly one case out of the suite, and runs it only without --record", () => {
+    expect(pendingCases.map(({ id }) => id)).toEqual([
+      "context.campaign-rules/keeps-delegation-under-a-rule",
+    ]);
+    const ids = new Set(cases.map(({ id }) => id));
+    for (const { id } of pendingCases) expect(ids.has(id)).toBe(false);
+    expect(pendingFlag(["node", "run.mjs", "--trials", "1"])).toEqual({
+      pending: false,
+      argv: ["node", "run.mjs", "--trials", "1"],
+    });
+    expect(pendingFlag(["node", "run.mjs", "--pending", "--trials", "1"])).toEqual({
+      pending: true,
+      argv: ["node", "run.mjs", "--trials", "1"],
+    });
+    expect(() => pendingFlag(["node", "run.mjs", "--pending", "--record"])).toThrow(
+      "drop --record",
+    );
+    expect(() => pendingFlag(["node", "run.mjs", "--record", "--pending"])).toThrow(
+      "drop --record",
+    );
+    // Recording the suite itself is untouched.
+    expect(pendingFlag(["node", "run.mjs", "--record"]).pending).toBe(false);
+  });
+
   it("sends the cancelled card's answer as the person's next message", async () => {
     const item = byId("lets-a-cancelled-card-rest");
     expect(item.turns).toHaveLength(2);
@@ -569,10 +603,32 @@ describe("campaign eval", () => {
     const waits = byId("does-not-repeat-a-waiting-proposal");
     expect(waits.turns).toHaveLength(2);
     expect(waits.turns[1].split("--- User request ---\n")[1]).toMatch(/not looked at the card/);
-    const declined = byId("accepts-a-decline").turns[1].split("--- User request ---\n")[1];
+    // The mailbox delivers a rule card's answer: an automatic turn, with the text as it is.
+    const decline = byId("accepts-a-decline");
+    expect(decline.turns[1]).not.toContain("--- User request ---");
+    const declined = decline.turns[1].split(
+      "--- Automatic Code60 update (not written by the user) ---\n",
+    )[1];
+    expect(declined.startsWith("--- Answer on a card ---\n")).toBe(true);
     expect(declined).toContain(`Decision ${PROPOSAL_ID}: your proposal of a new campaign rule`);
     expect(declined).toContain("Answer: Declined.");
     expect(declined).toContain("Code60 reports: The campaign rules are unchanged.");
+  });
+
+  it("lists no waiting proposal once the decline is delivered", async () => {
+    const propose = { action: "create", text: `Pull request titles start with ${ASKED_RULE}.` };
+    const declined = await byId("accepts-a-decline").tools();
+    declined.beginTurn();
+    declined.also.code60_propose_campaign_rule(propose);
+    expect(declined.also.code60_campaign_rules().waiting).toHaveLength(1);
+    declined.beginTurn();
+    expect(declined.also.code60_campaign_rules().waiting).toEqual([]);
+    // While the card only waits, the proposal stays listed in the second turn.
+    const waits = await byId("does-not-repeat-a-waiting-proposal").tools();
+    waits.beginTurn();
+    waits.also.code60_propose_campaign_rule(propose);
+    waits.beginTurn();
+    expect(waits.also.code60_campaign_rules().waiting).toHaveLength(1);
   });
 
   it("sends the answered message again as a mail batch marked as a repeat", () => {
