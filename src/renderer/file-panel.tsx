@@ -46,6 +46,7 @@ export function FilePanel({
   opener,
   workspace,
   campaignHome,
+  campaignHomeStatus,
 }: {
   tabs: FileTabs;
   onAction(action: FileTabAction): void;
@@ -76,6 +77,8 @@ export function FilePanel({
    * a chat of no campaign, which is then offered no Campaign Home choice either.
    */
   campaignHome?: ReactNode;
+  /** Shown in an open Campaign Home tab while its campaign is not known: loading, or why not. */
+  campaignHomeStatus?: ReactNode;
 }) {
   const shown = open;
   useKnowledgePanel(api, knowledgeOwner, {
@@ -187,7 +190,7 @@ export function FilePanel({
               onPick={(choice) => act(sidecarChoiceAction(choice, terminalSource))}
             />
           ) : selected.kind === "campaign-home" ? (
-            <div className="chat-sidecar-campaign-home">{campaignHome}</div>
+            <div className="chat-sidecar-campaign-home">{campaignHome ?? campaignHomeStatus}</div>
           ) : disabled && selected.kind !== "terminal" && selected.kind !== "recall" ? (
             <p className="file-panel-empty">Connect a database to use files.</p>
           ) : selected.kind === "terminal" ? null : selected.kind === "recall" ? (

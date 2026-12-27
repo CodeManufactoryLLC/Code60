@@ -102,6 +102,31 @@ it("shows a campaign's Home in its tab, and offers it first on the New Tab page 
   expect(panel(tabs)).not.toContain("Orders home");
 });
 
+it("shows a status in an open Campaign Home tab while its campaign is not known yet", () => {
+  const tabs = updateFileTabs(emptyFileTabs(), { type: "campaign-home" });
+  const panel = (shown: typeof tabs, status?: React.ReactNode) =>
+    renderToStaticMarkup(
+      <FilePanel
+        tabs={shown}
+        onAction={() => {}}
+        browser={{} as FileBrowser}
+        open
+        active
+        onOpenProject={() => {}}
+        campaignHomeStatus={status}
+      />,
+    );
+  const status = <p role="status">Loading campaign…</p>;
+  const html = panel(tabs, status);
+  expect(html).toContain(
+    '<div class="chat-sidecar-campaign-home"><p role="status">Loading campaign…</p></div>',
+  );
+  // A status is not a campaign: the New Tab page offers no Campaign Home for it.
+  const empty = panel(emptyFileTabs(), status);
+  expect(empty).not.toContain("Campaign Home");
+  expect(empty).not.toContain("Loading campaign");
+});
+
 it("lists Changes by file without reading reviews during render", () => {
   const readReview = vi.fn();
   const api = { readReview } as unknown as ApplicationClient;

@@ -821,6 +821,7 @@ export function ChatWorkspace({
                   }
                 }
                 campaignHome={campaignHome}
+                campaignHomeStatus={campaigns.sidecarHomeStatus}
                 open={sidecarShown && filesAvailable}
                 active={!splash && conversationActive && projectFiles}
                 onOpenProject={openProjectSelector}
@@ -842,6 +843,7 @@ export function ChatWorkspace({
               onAction={panel === relayPanel ? host?.act : undefined}
               open={sidecarShown && panel === relayPanel && !filesAvailable}
               campaignHome={panel === relayPanel ? campaignHome : undefined}
+              campaignHomeStatus={panel === relayPanel ? campaigns.sidecarHomeStatus : undefined}
               revisionPreview={panel.id ? undefined : revisionPreview}
             />
           ))}

@@ -1139,6 +1139,29 @@ describe("Campaign Home in the Sidecar", () => {
     expect((await empty.show()).sidecarHome).toBe("unknown");
   });
 
+  it("says it is loading until the campaigns are read, and why when the read failed", async () => {
+    const loading = page([summary()]);
+    loading.pluginCall.mockImplementation(() => new Promise(() => {}));
+    const waiting = await loading.show();
+    expect(waiting.sidecarHome).toBe("unknown");
+    expect(renderToStaticMarkup(waiting.sidecarHomeStatus as never)).toBe(
+      '<p class="files-status" role="status">Loading campaign…</p>',
+    );
+    harness().unmount();
+    const failed = page([summary()]);
+    failed.pluginCall.mockRejectedValue(new Error("Disconnected"));
+    const after = await failed.show();
+    expect(after.sidecarHome).toBe("unknown");
+    // The reason, as the Campaigns list gives it.
+    expect(notices(after.sidecarHomeStatus)).toEqual(["Disconnected."]);
+    expect(renderToStaticMarkup(after.sidecarHomeStatus as never)).not.toContain("Loading");
+    // Once the campaign is known, or the chat is known to belong to none, there is no status.
+    harness().unmount();
+    expect((await page([summary()]).show()).sidecarHomeStatus).toBeNull();
+    harness().unmount();
+    expect((await page([summary()], { chat: other }).show()).sidecarHomeStatus).toBeNull();
+  });
+
   it("follows the campaign as its tasks and pull requests change, without being opened again", async () => {
     const list = [summary()];
     const { show, app } = page(list);

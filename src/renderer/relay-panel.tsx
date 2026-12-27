@@ -30,6 +30,7 @@ export function RelayPanel({
   terminalSource,
   revisionPreview,
   campaignHome,
+  campaignHomeStatus,
 }: {
   api: ApplicationClient;
   conversationId: string | undefined;
@@ -46,6 +47,7 @@ export function RelayPanel({
   revisionPreview?: { id: number; preview: ReviewPreview } | undefined;
   /** Campaign Home for a campaign assistant's subagent, whose tabs this panel keeps. */
   campaignHome?: ReactNode;
+  campaignHomeStatus?: ReactNode;
 }) {
   const inactivePanelId = useId();
   const [root, setRoot] = useState("workspace");
@@ -121,6 +123,7 @@ export function RelayPanel({
         recallSource={recallSource}
         terminalSource={terminalSource}
         campaignHome={campaignHome}
+        campaignHomeStatus={campaignHomeStatus}
         knowledgeOwner={
           conversationId && generation !== undefined
             ? { kind: "relay", conversationId, generation }

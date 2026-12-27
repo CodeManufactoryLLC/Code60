@@ -622,8 +622,11 @@ describe("Chat Sidecar Campaign Home tab", () => {
         onAction,
         snapshot: undefined,
         campaignHome: home,
+        campaignHomeStatus: "Loading campaign…",
       }),
     );
-    expect(elements(relay).find((el) => el.type === FilePanel)?.props.campaignHome).toBe(home);
+    const relayed = elements(relay).find((el) => el.type === FilePanel)?.props;
+    expect(relayed?.campaignHome).toBe(home);
+    expect(relayed?.campaignHomeStatus).toBe("Loading campaign…");
   });
 });

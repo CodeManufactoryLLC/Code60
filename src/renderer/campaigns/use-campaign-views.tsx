@@ -127,6 +127,11 @@ export interface CampaignParts {
   workspace: WorkspaceSource | undefined;
   /** Campaign Home for the Sidecar tab of the chat on show. */
   sidecarHome: SidecarHome;
+  /**
+   * What an open Campaign Home tab says while `sidecarHome` is unknown: that the campaign is
+   * loading, or why reading the campaigns failed. Null otherwise.
+   */
+  sidecarHomeStatus: ReactNode;
 }
 
 /**
@@ -595,6 +600,14 @@ export function useCampaignViews({
           homeOf(tabView, waitingOf(tabView.summary))
         ),
       };
+  const sidecarHomeStatus: ReactNode =
+    sidecarHome !== "unknown" ? null : error ? (
+      <ErrorNotice message={error} />
+    ) : (
+      <p className="files-status" role="status">
+        Loading campaign…
+      </p>
+    );
   // A project that is not loaded is loaded when its Work Owner starts.
   const projects = (snapshot?.knownProjects ?? []).filter((project) => !project.unsaved);
   const create = () => {
@@ -718,6 +731,7 @@ export function useCampaignViews({
     documents,
     workspace,
     sidecarHome,
+    sidecarHomeStatus,
     dialog: creating ? (
       <CreateCampaignDialog
         projects={projects}
