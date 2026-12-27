@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import {
   CAMPAIGN_ASSISTANT_RULES,
   CAMPAIGN_ASSISTANT_TEMPLATE,
+  CAMPAIGN_ASSISTANTS_TEMPLATE,
   CAMPAIGN_BRIEF_TEMPLATE,
   CAMPAIGN_EVENT_TEMPLATE,
   CAMPAIGN_ORCHESTRATOR_INSTRUCTIONS,
@@ -11,6 +12,7 @@ import {
   CAMPAIGN_REQUEST_LEAD,
   campaignPromptText,
   renderCampaignAssistant,
+  renderCampaignAssistants,
   renderCampaignBrief,
   renderCampaignEvent,
   renderCampaignFile,
@@ -120,4 +122,15 @@ it("starts campaign.md from a template, with the campaign's name", () => {
   expect(renderCampaignFile("$& Refunds", "# {{title}}\n{{title}} uses specs.")).toBe(
     "# $& Refunds\n$& Refunds uses specs.",
   );
+});
+
+it("tells the Work Owner its assistants change through code60_change_assistant, on the person's Confirm", () => {
+  const rule =
+    "Changes to them go through code60_change_assistant, and each waits for the person's Confirm.";
+  expect(CAMPAIGN_ASSISTANTS_TEMPLATE).toContain(rule);
+  expect(CAMPAIGN_ASSISTANTS_TEMPLATE).not.toContain("Only the person adds");
+  const text = renderCampaignAssistants([{ name: "Docs", address: "assistant:docs" }]);
+  expect(text).toContain(rule);
+  expect(text).toContain('[{"name":"Docs","address":"assistant:docs"}]');
+  expect(renderCampaignAssistants([])).toBe("");
 });
