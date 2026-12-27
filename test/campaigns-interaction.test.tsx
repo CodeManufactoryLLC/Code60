@@ -457,6 +457,8 @@ function page(
     workerId?: string;
     /** Subagents the Work Owner's chat keeps only as retired, after a restart or a rewind. */
     retired?: string[];
+    /** Chats beside the Work Owner's that Code60 lists. */
+    chats?: object[];
   } = {},
 ) {
   const owner = {
@@ -512,7 +514,7 @@ function page(
     knownProjects: [
       { id: "stored", path: "/shop", ...(loaded ? { instanceId: "live", loaded: {} } : {}) },
     ],
-    chats: options.shownOwner === false ? [] : [owner],
+    chats: [...(options.shownOwner === false ? [] : [owner]), ...(options.chats ?? [])],
     chat: options.chat ?? (options.shownOwner === false ? { id: "other" } : owner),
     customAgents: options.customAgents ?? [],
   };
@@ -1115,6 +1117,21 @@ describe("Campaign Home in the Sidecar", () => {
       workerId: "sub",
     });
     expect((await stray.show()).sidecarHome).toBe("none");
+  });
+
+  it("is none for a subagent of a chat of no campaign, though a campaign's task names it", async () => {
+    // Code60's host refuses such a subagent the tool, so the page must not offer the tab.
+    const linked = { ...task("1"), task: { ...task("1").task, agents: [{ id: "sub" }] } };
+    const plain = { ...other, workers: ["sub"] };
+    const { show } = page([summary({ tasks: [linked] } as never)], {
+      chat: plain,
+      chats: [plain],
+      runs: [worker],
+      retired: ["sub"],
+      workerId: "sub",
+    });
+    // The Work Owner's chat keeps it as retired, but the chat that lists it now decides.
+    expect((await show()).sidecarHome).toBe("none");
   });
 
   it("is none for a chat that belongs to no campaign, and unknown until campaigns are read", async () => {

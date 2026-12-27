@@ -355,22 +355,32 @@ export function workspaceCampaign(
 }
 
 /**
- * The campaign of a subagent that a campaign chat keeps only as retired: its Work Owner's or
- * assistant's chat was restarted or rewound, so the chat no longer lists it as a worker. Code60's
- * host still counts it as the campaign's (`workerCampaign`), so the page does too.
+ * The campaign a subagent's chat belongs to, decided in the order Code60's host decides it for
+ * the open tool (`workerCampaign` in `host-chat-tools.ts`): the chat that lists it as its worker
+ * now; else the first chat that keeps it only as retired, after a restart or a rewind; and only
+ * when no chat knows it, the campaign whose task names it. A chat of no campaign that knows it
+ * means none, whatever task names it.
  */
-export function retiredWorkerCampaign<View extends Pick<CampaignView, "summary" | "assistants">>(
+export function workerCampaign<View extends Pick<CampaignView, "summary" | "assistants">>(
   views: readonly View[],
-  chats: readonly Pick<OrchestrationChat, "campaign" | "customAgentId" | "retiredWorkers">[],
+  chats: readonly Pick<
+    OrchestrationChat,
+    "campaign" | "customAgentId" | "workers" | "retiredWorkers"
+  >[],
   workerId: string | undefined,
 ): View | undefined {
   if (!workerId) return undefined;
-  const chat = chats.find(({ retiredWorkers }) => retiredWorkers?.includes(workerId));
-  if (!chat) return undefined;
-  return views.find(
-    ({ summary, assistants }) =>
-      chat.campaign?.id === summary.id ||
-      assistants.some(({ agent }) => agent.id === chat.customAgentId),
+  const chat =
+    chats.find(({ workers }) => workers?.includes(workerId)) ??
+    chats.find(({ retiredWorkers }) => retiredWorkers?.includes(workerId));
+  if (chat)
+    return views.find(
+      ({ summary, assistants }) =>
+        chat.campaign?.id === summary.id ||
+        assistants.some(({ agent }) => agent.id === chat.customAgentId),
+    );
+  return views.find(({ summary }) =>
+    summary.tasks.some(({ task }) => task.agents?.some((agent) => agent.id === workerId)),
   );
 }
 

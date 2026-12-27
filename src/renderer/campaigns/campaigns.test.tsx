@@ -23,11 +23,11 @@ import {
   matchingViews,
   provisionalTitle,
   pullStats,
-  retiredWorkerCampaign,
   splitPulls,
   statText,
   stepMarks,
   taskBar,
+  workerCampaign,
   workspaceEntries,
 } from "./campaign-model.js";
 import { TaskView, taskChanges } from "./campaign-panel.js";
@@ -1218,26 +1218,52 @@ describe("the Work Owner's activity spinner", () => {
   });
 });
 
-describe("a subagent a restarted or rewound chat keeps as retired", () => {
-  const view = (id: string, assistants: string[] = []) => ({
-    summary: { id } as CampaignSummary,
+describe("the campaign of a subagent's chat, as Code60's host decides it", () => {
+  const view = (id: string, assistants: string[] = [], linked: string[] = []) => ({
+    summary: {
+      id,
+      tasks: [{ task: { agents: linked.map((agent) => ({ id: agent })) } }],
+    } as unknown as CampaignSummary,
     assistants: assistants.map((assistant) => ({ agent: { id: assistant } })) as never,
   });
-  const views = [view("w"), view("x", ["bugs"])];
+  const views = [view("w"), view("x", ["bugs"]), view("y", [], ["linked", "plain"])];
+  const of = (chats: object[], id: string | undefined) =>
+    workerCampaign(views, chats as never, id)?.summary.id;
 
-  it("belongs to the campaign of the Work Owner's or assistant's chat that retired it", () => {
+  it("is the campaign of the chat that lists it, else of the chat that keeps it as retired", () => {
     const chats = [
+      { campaign: { id: "w" }, workers: ["live"], retiredWorkers: ["a"] },
+      { customAgentId: "bugs", workers: ["helper"], retiredWorkers: ["b"] },
+    ];
+    expect(of(chats, "live")).toBe("w");
+    expect(of(chats, "helper")).toBe("x");
+    expect(of(chats, "a")).toBe("w");
+    expect(of(chats, "b")).toBe("x");
+    expect(of(chats, undefined)).toBeUndefined();
+  });
+
+  it("takes the chat that lists it now before any chat that retired it, then the first such chat", () => {
+    // Two chats keep the same id as retired: the first in Code60's order decides.
+    const twice = [
+      { campaign: { id: "x" }, retiredWorkers: ["a"] },
       { campaign: { id: "w" }, retiredWorkers: ["a"] },
-      { customAgentId: "bugs", retiredWorkers: ["b"] },
-      { retiredWorkers: ["c"] },
-      { customAgentId: "outside", retiredWorkers: ["d"] },
-    ] as never;
-    expect(retiredWorkerCampaign(views, chats, "a")?.summary.id).toBe("w");
-    expect(retiredWorkerCampaign(views, chats, "b")?.summary.id).toBe("x");
-    // Retired by a chat of no campaign, by an assistant outside every campaign, or by no chat.
-    expect(retiredWorkerCampaign(views, chats, "c")).toBeUndefined();
-    expect(retiredWorkerCampaign(views, chats, "d")).toBeUndefined();
-    expect(retiredWorkerCampaign(views, chats, "e")).toBeUndefined();
-    expect(retiredWorkerCampaign(views, chats, undefined)).toBeUndefined();
+    ];
+    expect(of(twice, "a")).toBe("x");
+    expect(of([...twice].reverse(), "a")).toBe("w");
+    // A chat that lists it as its worker now comes before an earlier chat that retired it.
+    const live = [
+      { campaign: { id: "x" }, retiredWorkers: ["a"] },
+      { campaign: { id: "w" }, workers: ["a"] },
+    ];
+    expect(of(live, "a")).toBe("w");
+  });
+
+  it("is none when a chat of no campaign knows it, whatever task links it", () => {
+    expect(of([{ workers: ["plain"] }], "plain")).toBeUndefined();
+    expect(of([{ retiredWorkers: ["plain"] }], "plain")).toBeUndefined();
+    expect(of([{ customAgentId: "outside", workers: ["plain"] }], "plain")).toBeUndefined();
+    // Only a subagent no chat knows is placed by the task it was dispatched for.
+    expect(of([{ workers: ["other"] }], "linked")).toBe("y");
+    expect(of([], "unknown")).toBeUndefined();
   });
 });

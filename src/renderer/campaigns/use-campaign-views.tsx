@@ -32,9 +32,9 @@ import {
   campaignViews,
   noCampaignTabs,
   provisionalTitle,
-  retiredWorkerCampaign,
   rowKey,
   updateCampaignTabs,
+  workerCampaign,
   workspaceCampaign,
 } from "./campaign-model.js";
 import { PullView, TaskView, WorkspaceFileView } from "./campaign-panel.js";
@@ -582,9 +582,9 @@ export function useCampaignViews({
     ? !runs.some((run) => run.record.id === workerId)
     : !!snapshot?.chat.campaign?.id ||
       !!customAgents?.find((agent) => agent.id === shownAssistant)?.campaign;
-  // Membership as Code60's host decides it for the open tool: a subagent its chat keeps only as
-  // retired, after a restart or a rewind, still belongs to that chat's campaign.
-  const tabView = chatView ?? retiredWorkerCampaign(views ?? [], chats ?? [], workerId);
+  // A subagent's chat belongs where Code60's host says it does for the open tool, decided in the
+  // host's order (`workerCampaign`), so the page offers the tab exactly where the tool is offered.
+  const tabView = workerId ? workerCampaign(views ?? [], chats ?? [], workerId) : chatView;
   const sidecarHome: SidecarHome = !tabView
     ? connected && (views === undefined || tied)
       ? "unknown"
