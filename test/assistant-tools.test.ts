@@ -400,6 +400,7 @@ it("keeps waiting cards across a restart and refuses more than ten in one chat",
       },
       busy: () => false,
       providerOf: async () => undefined,
+      ownProvider: async () => undefined,
       primaryProvider: () => "claude",
       providers: () => ["claude"],
       checkIn: async () => undefined,
@@ -456,6 +457,7 @@ it("refuses on Confirm a provider that was disconnected while the card waited", 
       get: async () => agent,
       busy: () => false,
       providerOf: async () => undefined,
+      ownProvider: async () => undefined,
       primaryProvider: () => "claude",
       providers: () => connected,
       checkIn: async () => undefined,
@@ -480,4 +482,35 @@ it("refuses on Confirm a provider that was disconnected while the card waited", 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it("renames an open assistant that follows the primary without pinning it, and keeps an own provider and model", async () => {
+  await vi.waitFor(() => expect(relayChat().run?.status).toBe("idle"), wait);
+  const follows = (await h.host.manage({ type: "create", name: "Follows", instructions: "x" }))
+    .agent!;
+  await h.open(follows.id);
+  await change({ action: "edit", assistant: follows.id, name: "Follower" });
+  expect(cards()[0]?.fields.map(({ label }) => label)).toEqual(["Name"]);
+  expect(await answer(cards()[0]!.id, true)).toContain("Done: Follower");
+  expect(await savedProvider(join(code60Paths(h.env).customAgents, follows.id))).toBeUndefined();
+
+  const own = (
+    await h.host.manage({
+      type: "create",
+      name: "Own",
+      instructions: "x",
+      provider: "codex",
+      model: "gpt-5",
+    })
+  ).agent!;
+  await change({ action: "edit", assistant: own.id, name: "Owned" });
+  expect(await answer(cards()[0]!.id, true)).toContain("Done: Owned");
+  expect(await created("Owned")).toMatchObject({ model: "gpt-5" });
+  expect(await savedProvider(join(code60Paths(h.env).customAgents, own.id))).toBe("codex");
+
+  // An edit that names a provider still sets it.
+  await change({ action: "edit", assistant: follows.id, provider: "codex" });
+  expect(cards()[0]?.fields).toContainEqual({ label: "Provider", value: "codex", old: "claude" });
+  await answer(cards()[0]!.id, true);
+  expect(await savedProvider(join(code60Paths(h.env).customAgents, follows.id))).toBe("codex");
 });

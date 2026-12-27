@@ -102,6 +102,10 @@ export class ApplicationAgents {
     },
     busy: (id) => this.busy(id),
     providerOf: (id) => this.providerOf(id),
+    ownProvider: async (id) => {
+      await this.load();
+      return this.store ? savedProvider(join(this.store.root, id)) : undefined;
+    },
     primaryProvider: () => this.provider,
     providers: () => Object.keys(this.config?.agents ?? {}),
     checkIn: (id) => this.checkIn(id),

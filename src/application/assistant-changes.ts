@@ -41,8 +41,10 @@ export interface AssistantChangePorts {
   summaries(): CustomAgentSummary[];
   get(id: string): Promise<CustomAgent>;
   busy(id: string): boolean;
-  /** The provider it runs on when it has its own; undefined for the primary one. */
+  /** The provider it runs on now: its open chat's, else the one it opens on. */
   providerOf(id: string): Promise<string | undefined>;
+  /** The provider saved as its own; undefined when it follows the primary one. */
+  ownProvider(id: string): Promise<string | undefined>;
   /** The person's primary provider. */
   primaryProvider(): string | undefined;
   /** The providers an assistant may run on. */
@@ -457,7 +459,9 @@ export class AssistantChanges {
     const instructions = args.instructions ?? agent.instructions;
     if (instructions !== agent.instructions)
       fields.push({ label: "Instructions", value: instructions, old: agent.instructions });
-    const own = await this.ports.providerOf(agent.id);
+    // Its own saved provider, not the one its open chat runs on: one that follows the primary
+    // stays unpinned unless the edit names a provider.
+    const own = await this.ports.ownProvider(agent.id);
     const primary = this.ports.primaryProvider();
     const provider = args.provider ?? own;
     if (args.provider) this.checkProvider(args.provider);
@@ -551,9 +555,12 @@ export class AssistantChanges {
   /** Checks a confirmed change again against the assistants as they are now. */
   private async recheck(request: CustomAgentRequest): Promise<void> {
     // A provider the card named may have been disconnected while it waited.
+    const kept =
+      request.type === "edit" && request.provider === (await this.ports.ownProvider(request.id));
     if (
       (request.type === "create" || request.type === "edit") &&
       request.provider &&
+      !kept &&
       !this.ports.providers().includes(request.provider)
     )
       throw new Error(
