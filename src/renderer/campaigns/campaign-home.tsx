@@ -22,6 +22,7 @@ import {
   taskOwnerText,
   taskPaused,
   taskWorking,
+  waitingProposals,
   workingRuns,
 } from "./campaign-model.js";
 import { usePulse } from "./campaign-pulse.js";
@@ -259,6 +260,7 @@ export function CampaignHome({
   const atWork = workingRuns(view.agents);
   const pulls = splitPulls(summary.pullRequests);
   const waiting = homeWaiting(view);
+  const proposals = waitingProposals(summary);
   const waitingIcon = (entry: (typeof waiting)[number]) => {
     if (entry.kind === "assistant") {
       const assistant = view.assistants.find(({ agent }) => agent.id === entry.id)?.agent;
@@ -275,7 +277,7 @@ export function CampaignHome({
   const agentRatio = `${workingAgents}/${activeAgents}`;
   return (
     <section className="campaign-home" aria-label={`${summary.title} home`}>
-      {(held || waiting.length > 0 || questions || summary.ruleProposals.length > 0) && (
+      {(held || waiting.length > 0 || questions || proposals.length > 0) && (
         <Section title="Needs You" icon={<WarningAlt size={16} aria-hidden="true" />}>
           {held && <p className="campaign-home-empty">Daily limit reached</p>}
           {waiting.length > 0 && (
@@ -295,9 +297,9 @@ export function CampaignHome({
               })}
             </ul>
           )}
-          {summary.ruleProposals.length > 0 && (
+          {proposals.length > 0 && (
             <ul className="campaign-home-rows">
-              {summary.ruleProposals.map((proposal) => {
+              {proposals.map((proposal) => {
                 // A-007: each proposal waiting on the person, linked to the chat with its card.
                 const { chat } = proposal;
                 const assistant =

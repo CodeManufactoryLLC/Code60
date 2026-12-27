@@ -28,6 +28,7 @@ import { CampaignHeader } from "../src/renderer/campaigns/campaign-header.js";
 import { CampaignHome } from "../src/renderer/campaigns/campaign-home.js";
 import { LimitFields, LimitsDialog } from "../src/renderer/campaigns/campaign-limits.js";
 import { CampaignList } from "../src/renderer/campaigns/campaign-list.js";
+import { campaignViews } from "../src/renderer/campaigns/campaign-model.js";
 import { PullView, TaskView, WorkspaceFileView } from "../src/renderer/campaigns/campaign-panel.js";
 import { CampaignQuestions } from "../src/renderer/campaigns/campaign-questions.js";
 import { Reveal } from "../src/renderer/campaigns/campaign-reveal.js";
@@ -1755,6 +1756,25 @@ describe("campaign rules on the Chats page", () => {
     expect(cards(await show()).map((each) => (each.props.proposal as { id: string }).id)).toEqual([
       "p-bugs",
     ]);
+  });
+
+  it("6: an archived campaign neither lists nor counts its proposals as waiting", () => {
+    const archived = { ...withProposals(), archived: true } as CampaignSummary;
+    const [view] = campaignViews([archived], [], [], []);
+    expect(view?.waiting).toBe(0);
+    const rendered = (CampaignHome as unknown as Fn)({
+      view,
+      onOwner: vi.fn(),
+      onAgent: vi.fn(),
+      onAssistant: vi.fn(),
+      onItem: vi.fn(),
+    });
+    expect(
+      all(rendered).filter(
+        (each) =>
+          typeof each.props.label === "string" && each.props.label.startsWith("Rule proposal"),
+      ),
+    ).toEqual([]);
   });
 
   it("A-007, A-011: Home lists each waiting proposal under Needs You and edits the rules", async () => {
