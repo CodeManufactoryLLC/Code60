@@ -24,7 +24,8 @@
     --mc-series-agents: #8a3ffc;
     --mc-series-working: #198038;
     --mc-series-debug: #da1e28;
-    --mc-series-tool-calls: #ff832b;
+    // Orange 60 is 2.5:1 on white; this shade reaches 5:1.
+    --mc-series-tool-calls: #ba4e00;
     --mc-series-thoughts: #1192e8;
     --mc-series-acp-payloads: #9f1853;
     --mc-series-turns-started: #005d5d;

@@ -36,8 +36,10 @@ $tones: (
     }
     // Carbon registers these component tokens separately from its base theme.
     --cds-button-primary: var(--code60-accent-ink);
-    --cds-button-primary-hover: #{map.get($tones, colors.$blue-60-hover)};
-    --cds-button-primary-active: #{map.get($tones, colors.$blue-80)};
+    // Light labels sit on these fills, so they darken less than Carbon's steps: with the ink
+    // floor in appearance.ts the pressed fill stays at #454545 or lighter (Lc 90 ceiling).
+    --cds-button-primary-hover: color-mix(in srgb, var(--code60-accent-ink) 92%, black);
+    --cds-button-primary-active: #{map.get($tones, colors.$blue-60-hover)};
     @if not $dark {
       --cds-button-tertiary: var(--cds-button-primary);
       --cds-button-tertiary-hover: var(--cds-button-primary-hover);

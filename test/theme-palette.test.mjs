@@ -161,3 +161,126 @@ describe("application palette", () => {
     });
   }
 });
+
+// The running app paints Carbon's themes with the overrides in application.scss, not the root
+// palette above. These checks read those overrides: a floor (WCAG) and a ceiling against
+// halation, for light text on dark fills (at most 15:1 and APCA Lc 90, never pure white).
+const application = readFileSync(
+  new URL("../src/renderer/carbon/application.scss", import.meta.url),
+  "utf8",
+);
+const accessibility = readFileSync(
+  new URL("../src/renderer/styles/accessibility.css", import.meta.url),
+  "utf8",
+);
+
+/** The first `name: #hex` declaration at or after `marker` in `source`. */
+function declared(source, marker, name) {
+  const at = source.indexOf(marker);
+  if (at < 0) throw new Error(`Missing ${marker}`);
+  const match = source.slice(at).match(new RegExp(`${name}:\\s*(#[\\da-f]{6})\\b`, "i"));
+  if (!match) throw new Error(`Missing ${name} after ${marker}`);
+  return match[1].toLowerCase();
+}
+
+/** APCA 0.0.98G lightness contrast, as an absolute Lc value. */
+function lightnessContrast(text, background) {
+  const y = (hex) => {
+    const [r, g, b] = channels(hex).map((channel) => (channel / 255) ** 2.4);
+    const value = 0.2126729 * r + 0.7151522 * g + 0.072175 * b;
+    // biome-ignore lint/suspicious/noApproximativeNumericConstant: APCA's own exponent, not the square root of two
+    return value > 0.022 ? value : value + (0.022 - value) ** 1.414;
+  };
+  const [yt, yb] = [y(text), y(background)];
+  if (Math.abs(yb - yt) < 0.0005) return 0;
+  const signal = yb > yt ? (yb ** 0.56 - yt ** 0.57) * 1.14 : (yb ** 0.65 - yt ** 0.62) * 1.14;
+  return Math.abs(signal) < 0.1 ? 0 : (Math.abs(signal) - 0.027) * 100;
+}
+
+const lightScheme = ".carbon-app[data-color-scheme='light'] {\n      --cds-layer-01";
+const darkScheme = ".carbon-app[data-color-scheme='dark'] {\n      --cds-text-primary";
+const painted = {
+  light: {
+    // Carbon White, the sidebar and sidecar strip, and the hover fill on them.
+    surfaces: [
+      "#ffffff",
+      declared(application, ".carbon-app {", "--code60-sidebar-surface"),
+      declared(application, ".carbon-app {", "--code60-sidecar-strip-surface"),
+      "#e8e8e8",
+    ],
+    text: declared(
+      application,
+      "@media (forced-colors: none) {\n    .carbon-app {",
+      "--cds-text-primary",
+    ),
+    secondary: declared(
+      application,
+      "@media (forced-colors: none) {\n    .carbon-app {",
+      "--cds-text-secondary",
+    ),
+    placeholder: declared(application, lightScheme, "--cds-text-placeholder"),
+    onColor: declared(application, lightScheme, "--cds-text-on-color"),
+    focus: declared(accessibility, ":root {\n    --code60-focus", "--code60-focus"),
+    // Fills that carry light labels: the default accent, its pressed shade and the inverse fills.
+    fills: [
+      "#525252",
+      "#454545",
+      declared(application, lightScheme, "--cds-background-inverse"),
+      declared(application, lightScheme, "--cds-button-secondary"),
+      declared(application, lightScheme, "--cds-layer-selected-inverse"),
+    ],
+    lightLabels: [declared(application, lightScheme, "--cds-text-inverse")],
+  },
+  dark: {
+    // Carbon Gray 100: page, the sidebar, layer 01 and layer 02.
+    surfaces: [
+      "#161616",
+      declared(application, "@include theme.theme(themes.$g100);", "--code60-sidebar-surface"),
+      "#262626",
+      "#393939",
+    ],
+    text: declared(application, darkScheme, "--cds-text-primary"),
+    secondary: declared(application, darkScheme, "--cds-text-secondary"),
+    placeholder: declared(application, darkScheme, "--cds-text-placeholder"),
+    onColor: declared(application, darkScheme, "--cds-text-on-color"),
+    focus: declared(accessibility, ':root[data-color-scheme="dark"] {', "--code60-focus"),
+    fills: ["#525252", "#454545"],
+    lightLabels: [
+      declared(application, darkScheme, "--cds-button-tertiary"),
+      declared(application, "[data-color-scheme='dark'] .wordmark", "color"),
+    ],
+  },
+};
+
+describe("painted palette", () => {
+  for (const scheme of ["light", "dark"]) {
+    const colors = painted[scheme];
+    it(`keeps ${scheme} text, placeholders and the focus line above their floors`, () => {
+      for (const surface of colors.surfaces) {
+        for (const name of ["text", "secondary", "placeholder"])
+          expect(contrast(colors[name], surface), `${name} on ${surface}`).toBeGreaterThanOrEqual(
+            4.5,
+          );
+        expect(contrast(colors.focus, surface), `focus on ${surface}`).toBeGreaterThanOrEqual(3);
+      }
+      for (const fill of colors.fills)
+        expect(contrast(colors.onColor, fill), `label on ${fill}`).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it(`keeps ${scheme} light-on-dark text under the halation ceiling`, () => {
+      const pairs = [
+        ...colors.fills.flatMap((fill) => [[colors.onColor, fill]]),
+        ...(scheme === "light"
+          ? colors.lightLabels.flatMap((label) => colors.fills.map((fill) => [label, fill]))
+          : [colors.text, colors.secondary, colors.placeholder, ...colors.lightLabels].flatMap(
+              (label) => colors.surfaces.map((surface) => [label, surface]),
+            )),
+      ];
+      for (const [label, fill] of pairs) {
+        expect(label, `label on ${fill}`).not.toBe("#ffffff");
+        expect(contrast(label, fill), `${label} on ${fill}`).toBeLessThanOrEqual(15);
+        expect(lightnessContrast(label, fill), `${label} on ${fill} (Lc)`).toBeLessThanOrEqual(90);
+      }
+    });
+  }
+});

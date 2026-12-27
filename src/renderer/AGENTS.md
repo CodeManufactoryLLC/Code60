@@ -641,9 +641,13 @@ shadowless. The 5px page top margin and 11px sidebar-card gaps remain.
 Window opacity/blur affects the full-window background live; never paint an opaque
 layer behind its tint. Splash stays opaque and uses the same palette. Forced colors uses
 system fills/outlines and removes decorative shadows; reduced motion disables
-transitions. Focus highlight borders and outlines are disabled across the app
+transitions. Carbon's focus rings and the older focus highlight borders stay off
 (including Carbon controls and embedded AI Chat shadow roots), and the Focus
-highlight border setting and command have been removed.
+highlight border setting and command have been removed. Keyboard focus shows one
+1px inset line instead (`--code60-focus`, drawn by `accessibility.css` on
+`:focus-visible`; on filled controls it sits 3px inside in the label's color).
+A control that hides the input taking focus (switch, checkbox, radio button,
+project row, segmented option) needs its own rule there, on the part that shows.
 
 This change adds no capability, so the self-knowledge catalog, availability rules
 and generated capability artifacts need no changes.

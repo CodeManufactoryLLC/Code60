@@ -410,3 +410,131 @@
     filter: var(--icon-base-filter, brightness(1)) url("#code60-icon-monochrome");
   }
 }
+
+/* Keyboard focus: one thin inset line on whatever the keyboard reaches. Carbon's own focus
+   rings stay off (--cds-focus is transparent); this layer is last, so the line always shows. */
+@media (forced-colors: none) {
+  :root {
+    --code60-focus: #393939;
+    --code60-focus-on-fill: #f4f4f4;
+    --code60-focus-inverse: #f4f4f4;
+  }
+  :root[data-color-scheme="dark"] {
+    --code60-focus: #d0d0d0;
+    --code60-focus-inverse: #393939;
+  }
+  /* Regions focused by script, and editors that show a caret, take no line. */
+  :focus-visible:not(
+    body,
+    main,
+    [role="dialog"],
+    [role="alertdialog"],
+    .monaco-editor *,
+    .xterm *
+  ) {
+    outline: 1px solid var(--code60-focus);
+    outline-offset: -1px;
+  }
+  /* On a filled control the line sits inside the fill, in the label's color. */
+  :is(
+    .cds--btn--primary:not(.cds--modal-close),
+    .cds--btn--secondary,
+    .cds--btn--danger,
+    button.primary,
+    .prompt-editor-id-badge,
+    .product-activity-bar *
+  ):focus-visible {
+    outline-color: var(--code60-focus-on-fill);
+    outline-offset: -3px;
+  }
+  :is(
+    .cds--content-switcher--selected,
+    .cds--toast-notification *,
+    .cds--actionable-notification:not(.cds--actionable-notification--low-contrast) *,
+    .cds--tooltip-content *
+  ):focus-visible {
+    outline-color: var(--code60-focus-inverse);
+    outline-offset: -3px;
+  }
+  /* A switch, checkbox, radio button, project row and segmented option hide the input that takes
+     focus, so the line goes on the part that shows. Around a small mark it sits 1px outside. */
+  .cds--checkbox:focus-visible + .cds--checkbox-label::before,
+  .cds--radio-button:focus-visible + .cds--radio-button__label .cds--radio-button__appearance,
+  .cds--toggle__button:focus-visible + .cds--toggle__label .cds--toggle__switch::after,
+  .project-selector-row > label:has(:focus-visible) {
+    outline: 1px solid var(--code60-focus);
+    outline-offset: 1px;
+  }
+  .segmented-option:has(input:focus-visible) {
+    outline: 1px solid var(--code60-focus);
+    outline-offset: -1px;
+  }
+}
+
+/* Text at 12px and under takes the body text color: the secondary gray is under 7:1 on tinted
+   surfaces. Disabled text and text on inverse fills keep their own color. */
+@media (forced-colors: none) {
+  :is(
+    .cds--label,
+    .cds--form__helper-text,
+    .product-navigation-version,
+    .app-version,
+    .mode-value,
+    .memory-recall-count,
+    .command-palette-kbd,
+    .command-palette-group-label,
+    .command-palette-context,
+    .command-palette-hints,
+    .keyboard-shortcuts-key kbd,
+    td > kbd,
+    .prompt-editor-id,
+    .prompt-editor-source,
+    .prompt-domain-count,
+    .entity-metadata-label,
+    .vector-search-repo-path,
+    .vector-search-meta,
+    .terminal-cwd,
+    .sharing-notice,
+    .chat-history-projects-empty,
+    .chat-history-project-path,
+    .settings-label > span,
+    .health-summary-last-run,
+    .health-timestamp,
+    .health-duration,
+    .mission-control-events-filter,
+    .mission-control-events-table th,
+    .mission-control-tooltip-time,
+    .review-files .carbon-link-button,
+    .review-files .carbon-link-button span
+  ):not(
+    :disabled,
+    [aria-disabled="true"],
+    .cds--label--disabled,
+    .cds--form__helper-text--disabled,
+    .cds--tooltip-content *
+  ) {
+    color: var(--cds-text-primary);
+  }
+  .mission-control-axis-label {
+    fill: var(--cds-text-primary);
+  }
+  /* The composer's hover fill is too light for body text at this size. */
+  :root[data-color-scheme="dark"] .mode-trigger:hover .mode-value {
+    color: #e0e0e0;
+  }
+  .sharing-notice a {
+    color: var(--cds-link-primary);
+  }
+}
+
+/* Search fields keep an edge at 3:1 against their surface. The chat composer stays edgeless:
+   its placeholder identifies it. */
+@media (forced-colors: none) {
+  .cds--toolbar-search-container-persistent .cds--search-input,
+  .search-query-action .cds--search-input {
+    border-block-end: 1px solid var(--cds-border-strong-02);
+  }
+  .command-palette-search {
+    border-block-end-color: var(--cds-border-strong-02);
+  }
+}
