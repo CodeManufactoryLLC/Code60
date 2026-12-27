@@ -736,7 +736,6 @@ $pulse: 1.6s;
   // A mark is boxed, so it does not read as a real dot, arrow or return symbol by colour alone.
   .campaign-rule-space {
     padding-inline: 1px;
-    border-radius: 2px;
     outline: 1px solid var(--cds-border-subtle-01);
     outline-offset: -1px;
     background: var(--cds-layer-accent-01);
