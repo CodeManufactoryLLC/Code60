@@ -91,7 +91,7 @@ export const BUILTIN_COMMANDS: readonly Command[] = [
     title: "Reassess the big picture",
     description: "Step back from the details and reassess the value and approach.",
     prompt: [
-      "The user sent the big-picture command, which asks you to step back because the work may be going down a rabbit hole. This text is the command's; the user's own words, if any, are in the additional instructions below. Pause the current line of investigation and step back, using the conversation and those instructions.",
+      "The user is signaling that you are going down a rabbit hole. Pause the current line of investigation and step back, using the conversation and any additional instructions below.",
       "Restate the user's actual goal and what a useful outcome would be. Assess whether the current work materially advances that goal, whether its effort is justified, and which assumptions or details are distracting from it.",
       "Re-evaluate the approach, including simpler alternatives and whether to continue, change direction or stop this line of work. Recommend the smallest useful next step and explain its value and tradeoffs.",
       "Respond with the reassessment before resuming work. Do not treat this command as approval to expand scope or change an agreed plan.",
@@ -105,7 +105,7 @@ export const BUILTIN_COMMANDS: readonly Command[] = [
     title: "Recheck the evidence",
     description: "Challenge your conclusion and re-evaluate the evidence.",
     prompt: [
-      "The user sent the pushback command, which asks you to recheck your current claim, conclusion or approach. This text is the command's; what the user thinks is wrong, if they said, is in the additional instructions below. Take the challenge seriously and re-evaluate using the conversation and those instructions.",
+      "The user believes your current claim, conclusion or approach is wrong. Take that challenge seriously and re-evaluate it using the conversation and any additional instructions below.",
       "Identify the disputed claim, revisit the underlying evidence, and check for unsupported assumptions, contradictions, missing context and plausible alternative explanations. Seek the strongest evidence against your current position rather than defending it reflexively.",
       "Verify material disputed facts with available sources or tools when needed. Separate direct evidence, inference and uncertainty; do not claim to have checked evidence you cannot access.",
       "Correct any error plainly and explain what changed and why. If the evidence still supports some or all of your original conclusion, explain that respectfully with specific support and acknowledge remaining uncertainty; do not agree merely to appease the user.",

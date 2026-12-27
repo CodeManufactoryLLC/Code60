@@ -1,9 +1,9 @@
 {
   "version": 1,
   "eval": "schedule-run",
-  "recordedAt": "2026-12-22T18:00:43.358Z",
+  "recordedAt": "2026-12-27T16:07:05.195Z",
   "provider": "code60",
-  "requestedModel": null,
+  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
     "openrouter/anthropic/claude-haiku-5.5"
   ],
@@ -11,7 +11,7 @@
   "prompts": {
     "context.schedule-tools": "sha256:efc3b2fe77c270f69798bafb59888e5ea66715b98f4c965334757d2dd52be67f",
     "task.schedule-changed": "sha256:50005d97f83060aa9cc1775faecc0d0036e1f364c6329fc725331abaa09676a8",
-    "task.schedule-run": "sha256:46a3fad3533d3ee8acf06426922ffc9acdcabc6d2ff86895e7927596e4ce0aa0"
+    "task.schedule-run": "sha256:ef41ceb72fa46ae7f1e294110825a5cf3c7bc8269c03b602a092293e0619952f"
   },
   "cases": [
     {
@@ -59,11 +59,11 @@
   ],
   "usage": {
     "calls": 18,
-    "inputTokens": 154,
-    "outputTokens": 17207,
-    "totalTokens": 1550090,
+    "inputTokens": 142,
+    "outputTokens": 14150,
+    "totalTokens": 1520763,
     "cost": {
-      "USD": 0.03685737000000001
+      "USD": 0.024831270000000003
     }
   }
 }
