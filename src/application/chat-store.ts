@@ -14,7 +14,7 @@ import {
 const MAX_BYTES = 16 * 1_048_576;
 /**
  * The most chats a person can start in one project. Only new chats are refused at the cap: every
- * saved chat already on disk still loads, since the read budget in `load` bounds its memory.
+ * saved chat already on disk still loads, each record bounded by `MAX_BYTES`.
  */
 const MAX_CHATS = 500;
 const filename = /^[a-f0-9-]{36}\.json$/;
@@ -101,11 +101,11 @@ export class ChatStore {
     const names = (await readdir(this.records)).filter((name) => filename.test(name));
     const chats: SavedChat[] = [];
     const errors: string[] = [];
-    let remaining = 64 * 1_048_576;
+    // Records are read one at a time, each at most MAX_BYTES. There is no budget across them: a
+    // healthy chat read after many large ones must load, not show as unreadable (#1161).
     for (const name of names) {
       try {
-        const text = await readText(join(this.records, name), Math.min(MAX_BYTES, remaining));
-        remaining -= Buffer.byteLength(text);
+        const text = await readText(join(this.records, name));
         const record = parseValue(savedChatSchema, withCampaignKey(JSON.parse(text)));
         if (`${record.directoryId}.json` !== name) throw new Error("Saved chat identity mismatch");
         if (
