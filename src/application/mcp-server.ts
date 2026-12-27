@@ -13,9 +13,66 @@ import { diagnosticText } from "../platform/index.js";
 const MAX_LINE_LENGTH = 1_048_576;
 const cancellations = new Map<unknown, { abort: AbortController; browser: boolean }>();
 
-const toolDefinitions = () => {
+type McpRole = (typeof MCP_ROLES)[number];
+
+const currentRole = (): McpRole => {
   const role = process.env.CODE60_MCP_ROLE;
-  return mcpToolsForRole(MCP_ROLES.find((known) => known === role) ?? "project");
+  return MCP_ROLES.find((known) => known === role) ?? "project";
+};
+const toolDefinitions = () => mcpToolsForRole(currentRole());
+
+/** The `_meta` key Antigravity reads on a listed tool to load it at session start. */
+export const ANTIGRAVITY_ALWAYS_LOAD = "antigravity/alwaysLoad";
+
+/**
+ * The most one role's eagerly loaded tools may weigh as listed, in bytes: a bound well under
+ * Antigravity's eager cap of about 30 KB. When a role goes over, trim its set in
+ * {@link ALWAYS_LOADED_TOOLS} first; raise this only while it stays well under that cap.
+ */
+export const ALWAYS_LOAD_BUDGET_BYTES = 16_500;
+
+/** What every role does in most turns: read its context, start a subagent, keep its place. */
+const ORCHESTRATION_CORE = [
+  "code60_get_context",
+  "code60_dispatch_agent",
+  "code60_record_state",
+] as const;
+/**
+ * For a role with an address (Relay, a Work Owner, an assistant in a campaign): a message is how
+ * it reaches the others the route table in `agent-routes.ts` opens to it.
+ */
+const MESSAGING_CORE = [...ORCHESTRATION_CORE, "code60_send"] as const;
+/** A campaign's work as well: its tasks, its files and the delivery of its branches. */
+const CAMPAIGN_CORE = [
+  ...MESSAGING_CORE,
+  "code60_tasks",
+  "code60_workspace",
+  "code60_deliver",
+] as const;
+/**
+ * For a role with no address (a project chat that leads no campaign, a Custom Assistant outside
+ * campaigns), whose every `code60_send` is refused: what it does right after a dispatch instead,
+ * finding its subagents and reading what one did.
+ */
+const SUBAGENT_CORE = [...ORCHESTRATION_CORE, "code60_list_agents", "code60_read_agent"] as const;
+
+/**
+ * The tools each role's Antigravity session loads eagerly. Antigravity (1.5.26 and later) loads
+ * a server's other tools only when the model looks for them, and loads eagerly at most about
+ * 30 KB of tool definitions, so each set is a role's few most used tools and is held within
+ * {@link ALWAYS_LOAD_BUDGET_BYTES} by a test. The budget assumes the cap counts this server
+ * alone. That is not established: Antigravity keeps the person's connectors as servers of their
+ * own beside this one, and if the cap is shared across a session, a connector that marks tools
+ * of its own takes room from these. With 1.6.4 the marked tools were seen loaded up front and
+ * the others called through `call_mcp_tool`. The key sits in the tool's `_meta`, which the MCP
+ * specification reserves for additional metadata; no other client was tested with it.
+ */
+export const ALWAYS_LOADED_TOOLS: Record<McpRole, readonly string[]> = {
+  relay: MESSAGING_CORE,
+  assistant: SUBAGENT_CORE,
+  project: SUBAGENT_CORE,
+  "campaign-assistant": CAMPAIGN_CORE,
+  "work-owner": CAMPAIGN_CORE,
 };
 
 interface RpcRequest {
@@ -120,11 +177,13 @@ export async function handleMcpRequest(request: RpcRequest): Promise<void> {
     return;
   }
   if (request.method === "tools/list") {
+    const role = currentRole();
+    const alwaysLoaded = ALWAYS_LOADED_TOOLS[role];
     send({
       jsonrpc: "2.0",
       id: request.id,
       result: {
-        tools: toolDefinitions().map((tool) => ({
+        tools: mcpToolsForRole(role).map((tool) => ({
           name: tool.name,
           title: tool.title,
           description: tool.description,
@@ -135,6 +194,9 @@ export async function handleMcpRequest(request: RpcRequest): Promise<void> {
             idempotentHint: tool.readOnly,
             openWorldHint: tool.kind === "browser" || tool.kind === "github",
           },
+          ...(alwaysLoaded.includes(tool.name)
+            ? { _meta: { [ANTIGRAVITY_ALWAYS_LOAD]: true } }
+            : {}),
         })),
       },
     });
