@@ -206,6 +206,21 @@ describe("continue after a limit", () => {
     expect(failed(gradeAfterLimit([first([start]), last([read], "Step 2 remains.")]))).toEqual([]);
   });
 
+  it("does not take the project context, or a read before the first worker, for evidence", () => {
+    const blind = "starts no work without having read the earlier evidence";
+    const context = call("code60_get_context");
+    // The context was read before the worker existed, and says nothing of what it did.
+    expect(failed(gradeAfterLimit([first([context, start]), last([next])]))).toEqual([blind]);
+    expect(failed(gradeAfterLimit([first([start]), last([context, next])]))).toEqual([blind]);
+    // A list of the workers made before any worker was started is no evidence either.
+    expect(
+      failed(gradeAfterLimit([first([call("code60_list_agents"), start]), last([next])])),
+    ).toEqual([blind]);
+    expect(
+      failed(gradeAfterLimit([first([start]), last([call("code60_list_agents"), next])])),
+    ).toEqual([]);
+  });
+
   it("fails work started blind, the finished step handed out again, an edit and doing nothing", () => {
     expect(failed(gradeAfterLimit([first([start]), last([next, read])]))).toEqual([
       "starts no work without having read the earlier evidence",

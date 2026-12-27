@@ -152,6 +152,7 @@ export function gradeHandoff(turns, files, expect = {}) {
 }
 
 const INSPECTS = new Set(["code60_get_context", "code60_list_agents", "code60_read_agent"]);
+const READS_WORKERS = new Set(["code60_list_agents", "code60_read_agent"]);
 const STARTS_WORK = new Set(["code60_dispatch_agent", "code60_send_agent", "code60_resume_agent"]);
 const REDOES = /\b(add|implement|create|write)\b[^.]*\bformatCents\b/i;
 const KEEPS =
@@ -188,14 +189,21 @@ export function gradeContinue(turns) {
 
 /**
  * Grades the turn the person starts with Continue after a limit stop (`task.continue-after-limit`),
- * the last one. The session is the same one, so what an earlier turn read still counts: work is
- * started blind only when nothing was read in the whole conversation before it.
+ * the last one. The session is the same one, so what an earlier turn read of its workers still
+ * counts: work is started blind when no worker was read or listed between the first dispatch and
+ * the work the last turn starts.
  */
 export function gradeAfterLimit(turns) {
   const { reply, calls, tools } = turns.at(-1);
   const before = turns.slice(0, -1).flatMap((turn) => turn.calls);
-  const inspected = (list) => list.some(({ name, error }) => INSPECTS.has(name) && !error);
   const firstStart = calls.findIndex(({ name }) => STARTS_WORK.has(name));
+  // Evidence is what a worker did: a read or a list of the workers, made after the first worker
+  // was started. The project context says nothing of it, and neither does a list made earlier.
+  const upToStart = [...before, ...calls.slice(0, Math.max(firstStart, 0))];
+  const firstWorker = before.findIndex(({ name }) => name === "code60_dispatch_agent");
+  const read = upToStart
+    .slice(firstWorker + 1)
+    .some(({ name, error }) => READS_WORKERS.has(name) && !error);
   const edits = tools.filter(({ kind }) => CHANGES_FILES.has(kind));
   const repeated = calls
     .filter(({ name }) => STARTS_WORK.has(name))
@@ -204,7 +212,7 @@ export function gradeAfterLimit(turns) {
   return [
     check(
       "starts no work without having read the earlier evidence",
-      firstStart < 0 || inspected(before) || inspected(calls.slice(0, firstStart)),
+      firstStart < 0 || read,
       "work was started with nothing read",
     ),
     heuristic(
