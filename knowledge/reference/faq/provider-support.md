@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Provider Support, Local Models, and Skills
 
-> **Applies to:** Code60 `v1.0.0-alpha.25` · **Last update:** `2026-12-24`
+> **Applies to:** Code60 `v1.0.0-alpha.26` · **Last update:** `2026-12-24`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Provider Support

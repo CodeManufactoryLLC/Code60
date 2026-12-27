@@ -8,7 +8,7 @@ import {
   sidecarChoiceAction,
   sidecarRowKey,
 } from "./chat-sidecar.js";
-import { emptyFileTabs, updateFileTabs } from "./file-tabs.js";
+import { emptyFileTabs, sidecarChoicesFor, updateFileTabs } from "./file-tabs.js";
 
 describe("ChatSidecarStrip and SidecarNewTabPage", () => {
   it("renders an empty strip without tabs or + trigger when no tabs are open, and lists the 4 New Tab choices", () => {
@@ -69,6 +69,33 @@ describe("ChatSidecarStrip and SidecarNewTabPage", () => {
       target: null,
       label: "Chat",
     });
+  });
+
+  it("offers Campaign Home first on the New Tab page and in the strip, only for a campaign's chat", () => {
+    const order = (html: string, labels: string[]) => labels.map((label) => html.indexOf(label));
+    const labels = ["Campaign Home", "File Explorer", "Terminal", "Changes", "Memory Recall"];
+    const page = renderToStaticMarkup(
+      <SidecarNewTabPage onPick={vi.fn()} choices={sidecarChoicesFor(false, true)} />,
+    );
+    const at = order(
+      page,
+      labels.map((label) => `>${label}<`),
+    );
+    expect(at.every((index) => index >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    // Outside a campaign the page lists what it always did.
+    const plain = renderToStaticMarkup(
+      <SidecarNewTabPage onPick={vi.fn()} choices={sidecarChoicesFor(false, false)} />,
+    );
+    expect(plain).not.toContain("Campaign Home");
+    expect(sidecarChoiceAction("campaign-home", undefined)).toEqual({ type: "campaign-home" });
+
+    const tabs = updateFileTabs(emptyFileTabs(), { type: "campaign-home" });
+    const strip = renderToStaticMarkup(
+      <ChatSidecarStrip tabs={tabs} onAction={vi.fn()} onChooseNew={vi.fn()} />,
+    );
+    expect(strip).toContain(">Campaign Home<");
+    expect(strip).toContain('aria-label="Close Campaign Home"');
   });
 
   it("clamps sidecar split ratios within minimum pane bounds", () => {

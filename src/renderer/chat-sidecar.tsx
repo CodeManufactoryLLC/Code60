@@ -33,6 +33,8 @@ export function sidecarChoiceAction(
   terminal: TerminalSource | undefined,
 ): FileTabAction {
   switch (choice) {
+    case "campaign-home":
+      return { type: "campaign-home" };
     case "explorer":
       return { type: "browse" };
     case "workspace":

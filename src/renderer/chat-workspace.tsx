@@ -11,6 +11,7 @@ import {
 import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { usePublishSidebarHistory } from "./app-sidebar.js";
+import { shownChatKey, useCampaignHomeOpens } from "./campaigns/campaign-home-opens.js";
 import { useCampaignViews } from "./campaigns/use-campaign-views.js";
 import { useWorkspaceFiles } from "./campaigns/workspace-browser.js";
 import { Surface as Card } from "./carbon/surfaces.js";
@@ -375,13 +376,25 @@ export function ChatWorkspace({
   const relayPanel = relayPanels.find((panel) => panel.active);
   // The shown chat's Sidecar tabs: a project's panel, or Relay's own.
   const host = chatViewsHost<
-    | { files: FileTabs; act(action: FileTabAction): void; terminal: TerminalSource | undefined }
+    | {
+        files: FileTabs;
+        act(action: FileTabAction): void;
+        /** Changes the tabs and leaves the Sidecar open or closed as it is. */
+        add(action: FileTabAction): void;
+        terminal: TerminalSource | undefined;
+      }
     | undefined
   >(
     filesAvailable,
-    { files: currentFileTabs, act: sidecarAction, terminal: terminalSource },
+    {
+      files: currentFileTabs,
+      act: sidecarAction,
+      add: filePanel.act,
+      terminal: terminalSource,
+    },
     relayPanel && {
       files: relayPanel.tabs,
+      add: (action) => relayPanel.setTabs((tabs) => updateFileTabs(tabs, action)),
       act: (action) => {
         const next = updateFileTabs(relayPanel.tabs, action);
         relayPanel.setTabs(() => next);
@@ -427,6 +440,22 @@ export function ChatWorkspace({
     onSidecarAvailableChange?.(sidecarAvailable);
   }, [onSidecarAvailableChange, sidecarAvailable]);
   const sidecarShown = sidecarAvailable && sidecarOpen;
+  // A campaign's agents open Campaign Home in their own chats' Sidecars (code60_open_campaign_home).
+  const { sidecarHome } = campaigns;
+  const chatKey = shownChatKey(snapshot?.chat, workerId);
+  // A chat that stopped belonging to a campaign loses its Campaign Home tab there too.
+  useCampaignHomeOpens({
+    api,
+    requests: snapshot?.campaignHomeRequests,
+    chatKey,
+    onShow: sidecarAvailable,
+    tabs: host?.files,
+    add: (action) => host?.add(action),
+    reveal: () => onSidecarOpenChange?.(true),
+    stray: sidecarHome === "none",
+    close: (id) => host?.act({ type: "close", id }),
+  });
+  const campaignHome = typeof sidecarHome === "object" ? sidecarHome.node : undefined;
   // A campaign's Work Owner and assistants also browse its workspace, beside the project.
   const workspaceSource = filesAvailable ? campaigns.workspace : undefined;
   const workspaceTab = activeSidecarTab(currentFileTabs);
@@ -728,7 +757,7 @@ export function ChatWorkspace({
           {host && (
             <ChatSidecarStrip
               tabs={host.files}
-              choices={sidecarChoicesFor(!!workspaceSource)}
+              choices={sidecarChoicesFor(!!workspaceSource, campaignHome !== undefined)}
               onAction={host.act}
               onChooseNew={(choice) => host.act(sidecarChoiceAction(choice, host.terminal))}
             />
@@ -791,6 +820,8 @@ export function ChatWorkspace({
                     opener: workspaceSource.opener,
                   }
                 }
+                campaignHome={campaignHome}
+                campaignHomeStatus={campaigns.sidecarHomeStatus}
                 open={sidecarShown && filesAvailable}
                 active={!splash && conversationActive && projectFiles}
                 onOpenProject={openProjectSelector}
@@ -811,6 +842,8 @@ export function ChatWorkspace({
               setTabs={panel.setTabs}
               onAction={panel === relayPanel ? host?.act : undefined}
               open={sidecarShown && panel === relayPanel && !filesAvailable}
+              campaignHome={panel === relayPanel ? campaignHome : undefined}
+              campaignHomeStatus={panel === relayPanel ? campaigns.sidecarHomeStatus : undefined}
               revisionPreview={panel.id ? undefined : revisionPreview}
             />
           ))}

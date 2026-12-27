@@ -3,6 +3,7 @@ import { z } from "zod";
 export * from "./agent-prompts.js";
 export * from "./agent-routes.js";
 export * from "./assistant-tools.js";
+export * from "./campaign-home.js";
 export * from "./campaign-prompts.js";
 export * from "./campaign-rules.js";
 export * from "./campaign-tools.js";

@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on accessibility support, programming languages, troubleshooting with the Debugger, quiet or waiting workers, bug reports, security disclosures, and feature requests.
-updated: 2026-12-22
+updated: 2026-12-27
 code_refs:
   - src/renderer/app.tsx
   - src/renderer/debugger.tsx
@@ -23,7 +23,7 @@ tags:
 
 # FAQ: Accessibility, Architecture, and Support
 
-> **Applies to:** Code60 `v1.0.0-alpha.25` · **Last update:** `2026-12-22`
+> **Applies to:** Code60 `v1.0.0-alpha.26` · **Last update:** `2026-12-27`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Accessibility
@@ -36,7 +36,7 @@ Code60 includes broad keyboard, screen-reader, contrast, and motion accessibilit
 - **Custom shortcuts:** **Settings → Keyboard Shortcuts** changes, removes, or resets any app shortcut and imports or exports them as JSON. `Mod+/` or `?` lists every shortcut, and `Mod` means `Cmd` on macOS and `Ctrl` elsewhere.
 - **Screen readers and status cues:** Controls include accessible labels, Accessible Rich Internet Applications (ARIA) states, and polite or alert status announcements. Status indicators include text labels alongside color.
 - **Themes, text, and system preferences:** **Settings → Appearance** offers **Light**, **Dark**, and **System** themes, a customizable accent color, and optional signal colors. **Settings → Text** adjusts the interface text size. The interface also respects operating-system `forced-colors` (high-contrast) and `prefers-reduced-motion` settings by switching to system colors and turning off animations.
-- **Navigation sidebar:** In a window 1056 pixels or wider, the sidebar stays beside the page. **Hide sidebar**, next to Back and Forward, hides or shows it.
+- **Navigation sidebar:** The sidebar stays open at every window width. Only **Hide sidebar**, next to Back and Forward, hides or shows it. In a window 672 pixels or narrower, the open sidebar lies over the page.
 - **Current compliance status:** Code60 makes no formal Web Content Accessibility Guidelines (WCAG) compliance claim today. Full accessibility readiness sits under the `v0.12.0` milestone in the [Code60 roadmap](https://github.com/CodeManufactoryLLC/code60/issues/79).
 
 ## Architecture and Development

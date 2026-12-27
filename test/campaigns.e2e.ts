@@ -779,6 +779,124 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
   }
 });
 
+test("browser: Campaign Home opens as a Sidecar tab, by the person and by the campaign's agent", async ({
+  browser,
+}, info) => {
+  const fixture = await browserApp(browser, ["--session-info", "--campaign", "--restore"]);
+  try {
+    const repo = join(fixture.directory, "shop");
+    await mkdir(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    commitFixture(repo);
+    const { page } = await fixture.open();
+    const shot = async (name: string) => {
+      const path = info.outputPath(`${name}.png`);
+      await page.screenshot({ path });
+      await info.attach(name, { path, contentType: "image/png" });
+    };
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "shop");
+    const sidecar = page.locator("#chat-sidecar");
+    const toggle = page.locator("#header-sidecar-toggle");
+    const choices = sidecar.locator(".chat-sidecar-choice:visible");
+    const tabs = () => filesRow(page).getByRole("tab");
+    const open = async () => {
+      if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+      await expect(sidecar).toBeVisible();
+    };
+
+    // 2.3: a project chat that belongs to no campaign is offered no Campaign Home.
+    await openChat(page);
+    await open();
+    await expect(choices).toHaveText(["File Explorer", "Terminal", "Changes", "Memory Recall"]);
+
+    const section = await openCampaigns(page);
+    await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Create Campaign" });
+    await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Question from the Work Owner" })).toBeVisible();
+    const chat = () => page.locator(".orchestration-chat-page:visible");
+    const composer = () => chat().getByRole("textbox", { name: "Message", exact: true });
+
+    // 2.1, 7.3: the Work Owner's chat offers it first; the other choices keep label and order.
+    await open();
+    await expect(choices).toHaveText([
+      "Campaign Home",
+      "File Explorer",
+      "Workspace",
+      "Terminal",
+      "Changes",
+      "Memory Recall",
+    ]);
+    // 2.4, 1.2, 1.5, 1.6: picking it opens the tab, which shows this campaign's Home.
+    await choices.filter({ hasText: "Campaign Home" }).click();
+    await expect(tabs()).toHaveText(["Campaign Home"]);
+    await expect(tabs()).toHaveAttribute("aria-selected", "true");
+    const home = sidecar.getByRole("region", { name: "Orders export home", exact: true });
+    await expect(home).toBeVisible();
+    for (const name of ["Agents", "Tasks", "Pull Requests", "Stats", "Rules"])
+      await expect(home.getByRole("region", { name, exact: true })).toBeVisible();
+    // The chat stays on show beside it (7.2 is about Home in the chat's place, which this is not).
+    await expect(composer()).toBeVisible();
+    // 5.6: narrower than two columns need, the sections show in one column.
+    const columns = home.locator(".campaign-home-column");
+    await expect(columns).toHaveCount(2);
+    const boxes = await columns.evaluateAll((all) =>
+      all.map((each) => each.getBoundingClientRect()).map(({ left, top }) => ({ left, top })),
+    );
+    expect(boxes[0]?.left).toBe(boxes[1]?.left);
+    expect(boxes[1]?.top).toBeGreaterThan(boxes[0]?.top ?? 0);
+    await shot("1-sidecar-home");
+
+    // 2.2, 1.3, 1.4: the + menu offers it first, and choosing it selects the tab that is there.
+    await showExplorer(page);
+    await sidecar.getByRole("button", { name: "Open sidecar tab", exact: true }).click();
+    await expect(page.getByRole("menuitem").first()).toHaveText("Campaign Home");
+    await page.getByRole("menuitem", { name: "Campaign Home", exact: true }).click();
+    await expect(tabs()).toHaveText(["Campaign Home", "Explorer", "Workspace"]);
+    await expect(tabs().first()).toHaveAttribute("aria-selected", "true");
+
+    // 5.1: a row opens its chat in the Main Tab Area, as it does on Home.
+    await home.getByRole("button", { name: "Work Owner", exact: true }).click();
+    await expect(composer()).toBeVisible();
+    await expect(home).toBeVisible();
+
+    // 5.4: closing it removes it as any Sidecar tab; closing the rest closes the Sidecar.
+    await sidecar.getByRole("button", { name: "Close Campaign Home", exact: true }).click();
+    await expect(tabs()).toHaveText(["Explorer", "Workspace"]);
+    await sidecar.getByRole("button", { name: "Close Explorer", exact: true }).click();
+    await sidecar.getByRole("button", { name: "Close Workspace", exact: true }).click();
+    await expect(sidecar).toBeHidden();
+
+    // 3.3, 3.7, 3.9, 4.1 to 4.3: the Work Owner opens it. The closed Sidecar opens beside its
+    // chat with the tab selected, and no confirmation is asked.
+    await composer().fill("Show me Campaign Home");
+    await composer().press("Enter");
+    await expect(chat().getByText("Opened the Campaign Home tab beside this chat.")).toBeVisible();
+    await expect(sidecar).toBeVisible();
+    await expect(tabs()).toHaveText(["Campaign Home"]);
+    await expect(home).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // 4.7: keyboard focus is not taken into the Sidecar.
+    expect(await sidecar.evaluate((element) => element.contains(document.activeElement))).toBe(
+      false,
+    );
+    await shot("2-agent-opened");
+
+    // 3.8: asked again, it says the tab was already open, and there is still one.
+    await composer().fill("Show me Campaign Home again");
+    await composer().press("Enter");
+    await expect(
+      chat().getByText("The Campaign Home tab was already open beside this chat."),
+    ).toBeVisible();
+    await expect(tabs()).toHaveText(["Campaign Home"]);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: a merge past the person's limit waits for them, and happens once", async ({
   browser,
 }, info) => {

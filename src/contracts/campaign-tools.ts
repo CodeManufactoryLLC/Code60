@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MCP_CAMPAIGN_HOME_TOOL_DEFINITIONS } from "./campaign-home.js";
 import {
   CAMPAIGN_LIMITS,
   campaignTaskChangesSchema,
@@ -340,4 +341,5 @@ export const MCP_CAMPAIGN_TOOL_DEFINITIONS = [
     }),
     ["branch", "title", "brief"],
   ),
+  ...MCP_CAMPAIGN_HOME_TOOL_DEFINITIONS,
 ];

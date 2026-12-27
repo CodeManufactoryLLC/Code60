@@ -30,6 +30,7 @@ import {
   mcpTargetSchema,
   type ProjectSearchOpenRequest,
   type ProjectSearchPageRequest,
+  parseCampaignHomeClaim,
   parseCodexSetupIdentity,
   parseGlobalRules,
   parseMcpManagement,
@@ -345,6 +346,7 @@ export const OPERATIONS = {
   "search-summary-cancel": op((value) => parseSearchSummaryRequestId(value)).returns<void>(),
   "delivered-text": op((value) => parseDeliveredText(value)).returns<string | null>(),
   "shown-image": op((value) => parseDeliveredText(value)).returns<Bridge.ShownImageRead | null>(),
+  "campaign-home-claim": op(parseCampaignHomeClaim).returns<boolean>(),
 
   // Runs, prompts and commands
   start: op((value) => parseStart(value)).returns<string[]>(),

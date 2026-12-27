@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import type {
+  CampaignHomeRequest,
   CodeModeOff,
   Command,
   DetailPayload,
@@ -83,11 +84,17 @@ export interface HostSnapshotsPorts {
   plugins(): {
     revisions(): Partial<Record<PluginId, number>>;
   };
+  /** Agents' opens of the Campaign Home tab that wait for the page. */
+  campaignHomeRequests(): CampaignHomeRequest[];
   commands(): Command[];
   config(): Config | undefined;
   savedPrompts(): Partial<PromptTemplates>;
   projectSessionWarnings(): string[];
 }
+
+/** The field is absent while no open waits, so an idle summary carries nothing for it. */
+const waitingHomeOpens = (requests: CampaignHomeRequest[]) =>
+  requests.length ? { campaignHomeRequests: requests } : {};
 
 /** Builds application snapshots and scoped detail sources from the owners' live state. */
 export class HostSnapshots {
@@ -590,6 +597,7 @@ export class HostSnapshots {
       openWorktreeCount: this.openWorktreeCount(),
       commands: this.ports.database() ? structuredClone(this.ports.commands()) : [],
       ...(this.ports.database() ? { pluginRevisions: this.ports.plugins().revisions() } : {}),
+      ...waitingHomeOpens(this.ports.campaignHomeRequests()),
       agents: this.ports.agentSetup.complete ? this.ports.agentSetup.enabled : [],
       defaultAgent: this.ports.agentSetup.record?.primary ?? "",
       maxParallel: this.ports.config()?.maxParallel ?? 4,

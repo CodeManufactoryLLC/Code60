@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activeSidecarTab,
+  campaignHomeTab,
   emptyFileTabs,
   fileTabLabel,
   fileTabViews,
@@ -397,5 +398,75 @@ describe("Chat Sidecar Workspace tab", () => {
 
     // Other chats open the File Explorer alone.
     expect(kinds(updateFileTabs(emptyFileTabs(), { type: "browse" }))).toEqual(["explorer"]);
+  });
+});
+
+describe("Chat Sidecar Campaign Home tab", () => {
+  it("offers Campaign Home first, only in a campaign's chats, with every other choice as it was", () => {
+    // No campaign: the very same choices as before, with or without a workspace.
+    expect(sidecarChoicesFor(false, false)).toBe(sidecarChoices);
+    expect(sidecarChoicesFor(true, false)).toEqual(sidecarChoicesFor(true));
+    for (const workspace of [false, true]) {
+      const [first, ...rest] = sidecarChoicesFor(workspace, true);
+      expect(first).toEqual({ kind: "campaign-home", label: "Campaign Home", icon: "home" });
+      expect(rest).toEqual(sidecarChoicesFor(workspace));
+    }
+  });
+
+  it("keeps at most one Campaign Home tab in a chat, and opening it again selects it", () => {
+    let state = updateFileTabs(emptyFileTabs(), { type: "campaign-home" });
+    expect(state.entries).toEqual([{ id: 1, kind: "campaign-home" }]);
+    expect(state.active).toBe(1);
+    expect(campaignHomeTab(state)).toEqual({ id: 1, kind: "campaign-home" });
+    // Open and selected already: nothing changes.
+    expect(updateFileTabs(state, { type: "campaign-home" })).toBe(state);
+    state = updateFileTabs(state, { type: "changes" });
+    expect(state.active).toBe(2);
+    const again = updateFileTabs(state, { type: "campaign-home" });
+    expect(again.entries.map((tab) => tab.kind)).toEqual(["campaign-home", "changes"]);
+    expect(again.active).toBe(1);
+    expect(again.nextId).toBe(state.nextId);
+  });
+
+  it("is labelled Campaign Home, and reads no project files", () => {
+    const state = updateFileTabs(updateFileTabs(emptyFileTabs(), { type: "browse" }), {
+      type: "campaign-home",
+    });
+    expect(fileTabViews(state.entries)[1]).toEqual({
+      id: 2,
+      label: "Campaign Home",
+      title: "Campaign Home",
+      icon: "home",
+    });
+    expect(sidecarPanelLabel(state)).toEqual({
+      name: "Campaign Home",
+      emptyLabel: "Campaign Home",
+    });
+    expect(showsSidecarFiles(state)).toBe(false);
+  });
+
+  it("closes, selects and moves by the rules of every other Sidecar tab", () => {
+    let state = updateFileTabs(emptyFileTabs(), { type: "browse" });
+    state = updateFileTabs(state, { type: "campaign-home" });
+    state = updateFileTabs(state, { type: "changes" });
+    state = updateFileTabs(state, { type: "move", id: 2, to: 0 });
+    expect(state.entries.map((tab) => tab.kind)).toEqual(["campaign-home", "explorer", "changes"]);
+    state = updateFileTabs(state, { type: "select", id: 2 });
+    state = updateFileTabs(state, { type: "close", id: 2 });
+    expect(state.entries.map((tab) => tab.kind)).toEqual(["explorer", "changes"]);
+    expect(campaignHomeTab(state)).toBeUndefined();
+    // The tab after the closed one is selected, as for any tab.
+    expect(state.active).toBe(1);
+    // A campaign chat's Explorer and Workspace pair is not touched by it.
+    expect(workspacePairAction({ type: "campaign-home" })).toEqual({ type: "campaign-home" });
+  });
+
+  it("is separate in every chat's Sidecar", () => {
+    const scope = new ProjectScope("p", "/project");
+    const one = scope.panel("one");
+    const two = scope.panel("two");
+    one.act({ type: "campaign-home" });
+    expect(one.snapshot().entries.map((tab) => tab.kind)).toEqual(["campaign-home"]);
+    expect(two.snapshot().entries).toEqual([]);
   });
 });
