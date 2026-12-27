@@ -35,7 +35,7 @@ A campaign is a lasting body of work in one project, led by one agent, its **Wor
 
 - **Create one:** Open **Chats** and choose **Create Campaign**. Pick the project, say what you want to do, and set the limits. Only a person can create or archive one.
 - **Its accordion:** The sidebar shows each campaign as **Campaign Manager**, **Assistants**, open **Pull Requests** and unfinished **Tasks**, with a dot on unread replies. Its files are in the chat's **Workspace** tab.
-- **Home:** Its name shows its Home in the chat's place. It lists the agents, the open and closed pull requests, and each task with a bar for its finished steps.
+- **Home:** Choose its name to show its Home in the chat's place. It lists the agents, open and closed pull requests, and each task with a bar for its finished steps.
 - **Stats:** Home counts the pull requests merged in the last 24 hours, by the day and by the hour. A dash means a merge time is not known.
 - **Its chat:** Choose **Campaign Manager**, or **Work Owner** on Home. The chevron on its row, or on an assistant's, lists the subagents it started.
 - **Finished subagents:** A subagent leaves the sidebar once its tasks are finished, unless it is the one shown. Home still lists it.
