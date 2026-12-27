@@ -2264,6 +2264,33 @@ test("browser: keyboard focus draws one thin line; Carbon rings and pointer focu
       await headerBrand.focus();
       await expectFocus(`${scheme} header brand link`, true);
 
+      // A segmented option is built on a radio button, which hides its input. Keyboard focus
+      // draws the one line around the whole option and none around the radio mark inside it.
+      await openSettingsPage(page, "Table Defaults");
+      const density = page.getByRole("radiogroup", { name: "Row density", exact: true });
+      await density.locator("input:checked").focus();
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Tab");
+      const focusColor = scheme === "light" ? "rgb(57, 57, 57)" : "rgb(208, 208, 208)";
+      await expect
+        .poll(() =>
+          density.locator("input:checked").evaluate((input) => {
+            const read = (el: Element | null | undefined) => {
+              if (!el) return "missing";
+              const style = getComputedStyle(el);
+              return `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor}`;
+            };
+            return {
+              keyboard: input.matches(":focus-visible"),
+              option: read(input.closest(".segmented-option")),
+              mark: getComputedStyle(
+                input.nextElementSibling?.querySelector(".cds--radio-button__appearance") ?? input,
+              ).outlineStyle,
+            };
+          }),
+        )
+        .toEqual({ keyboard: true, option: `solid 1px ${focusColor}`, mark: "none" });
+
       const commandsButton = page.getByRole("button", { name: "Commands", exact: true });
       await commandsButton.click();
       const palette = page.getByRole("dialog", { name: "Command palette", exact: true });

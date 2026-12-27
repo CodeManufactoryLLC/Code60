@@ -355,6 +355,10 @@ it("draws one thin keyboard focus line and keeps the older focus borders and Car
     /\.cds--toggle__button:focus-visible \+ \.cds--toggle__label \.cds--toggle__switch::after, \.project-selector-row > label:has\(:focus-visible\) \{ outline: 1px solid var\(--code60-focus\); outline-offset: 1px; \}/,
   );
   expect(accessibility).toContain(".segmented-option:has(input:focus-visible) {");
+  // A segmented option is built on a radio button; it takes the one line, not a ring on its mark.
+  expect(accessibility).toContain(
+    ".cds--radio-button:focus-visible:not(.segmented-option *) + .cds--radio-button__label .cds--radio-button__appearance,",
+  );
 });
 
 it("keeps the resize-driven title bar environment variables out of every style sheet", () => {
