@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "handoff",
-  "recordedAt": "2026-12-27T21:03:47.186Z",
+  "recordedAt": "2026-12-27T21:39:07.214Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -53,11 +53,11 @@
   ],
   "usage": {
     "calls": 15,
-    "inputTokens": 232,
-    "outputTokens": 27884,
-    "totalTokens": 2248296,
+    "inputTokens": 268,
+    "outputTokens": 31550,
+    "totalTokens": 2690857,
     "cost": {
-      "USD": 0.041989950000000005
+      "USD": 0.054120409999999994
     }
   }
 }
