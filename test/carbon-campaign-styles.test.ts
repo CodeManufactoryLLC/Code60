@@ -141,19 +141,24 @@ it("puts every row's loader, icon and label in shared columns, and the section l
   const row = rule(".campaign-group-toggle)", forced.rest);
   expect(row).toContain("gap: 0.5rem");
   expect(row).toContain("padding: 0.25rem 0.75rem");
-  expect(rule(".campaign-section-heading")).toContain(
-    "padding-inline-start: calc(0.75rem + 0.75rem + 1rem + 2 * 0.5rem)",
-  );
+  // A section's fold button puts its chevron in the icon column, so its label (after the 1rem
+  // chevron and one gap) starts in the label column.
+  const fold = rule(".campaign-section-toggle");
+  expect(fold).toContain("padding: 0 0 0 calc(0.75rem + 0.75rem + 0.5rem)");
+  expect(fold).toContain("gap: 0.5rem");
+  expect(fold).toContain("justify-content: flex-start");
+  expect(rule(".campaign-section-toggle > svg")).toContain("inline-size: 1rem");
   expect(rule(".campaign-card .campaign-bar")).toContain(
     "margin-inline-start: calc(0.75rem + 1rem + 2 * 0.5rem)",
   );
   // The chevrons and the +s end where the counts do.
   expect(rule(".campaign-section-add)")).toContain("padding: 0 0.75rem 0 0.5rem");
   expect(rule(".campaign-row-detail")).toContain("margin-inline-start: auto");
-  // Section labels are small fixed labels.
+  // Section labels are small uppercase labels; the button around them is what is clicked.
   const label = rule(".campaign-section-label");
   expect(label).toContain("text-transform: uppercase");
   expect(label).not.toContain("cursor");
+  expect(fold).toContain("cursor: pointer");
 });
 
 it("frames the neutral app header with a 3px oxblood bottom border and gives the oxblood activity bar white glyphs in both themes", () => {
