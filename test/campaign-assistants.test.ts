@@ -290,7 +290,13 @@ it("opens Campaign Home beside its own chat, and its subagent beside the subagen
   await expect(tool(CAMPAIGN_HOME_TOOL_NAME, { campaign: randomUUID() })).rejects.toThrow();
   expect(homeTabs.requests()).toEqual([]);
 
-  // Its subagent has no gateway of its own: it gets the one tool, for its own chat.
+  // Its subagent has no gateway of its own: it gets the one tool, for its own chat. The fake Git
+  // makes no folder, and a subagent's provider starts only in its real worktree, so make it.
+  const addWorktree = git.addWorktree.bind(git);
+  git.addWorktree = async (spec, signal) => {
+    await mkdir(spec.path, { recursive: true });
+    return addWorktree(spec, signal);
+  };
   const context = await tool("code60_get_context");
   const { task } = (await tool("code60_tasks", {
     action: "create",
@@ -300,17 +306,39 @@ it("opens Campaign Home beside its own chat, and its subagent beside the subagen
     ...{ scope: context.scope, requestId: "typo", prompt: "Fix the typo" },
     campaignTask: task.id,
   });
-  // Its session is offered the one-tool server. With these fakes the subagent's provider never
-  // starts, so Code60 closes what that session was given: a call through it is then withdrawn at
-  // once and leaves nothing for the page to take. (Whose chat a live subagent's open is for is
-  // tested in src/application/host-chat-tools-campaign-home.test.ts.)
-  await vi.waitFor(() => expect(offered).toHaveLength(1), wait);
-  expect(worker.runId).toEqual(expect.any(String));
-  await expect(offered[0]?.(CAMPAIGN_HOME_TOOL_NAME, {})).resolves.toEqual({
-    content: [{ type: "text", text: CAMPAIGN_HOME_RESULTS.unshown }],
+  // The subagent's own session starts with the one-tool server and no Code60 gateway.
+  const serversOf = (session: (typeof agents.sessions)[number]) =>
+    session.spec?.mcpServers?.map((server) => server.name) ?? [];
+  const subagents = () =>
+    agents.sessions.filter((each) => serversOf(each).includes("code60-campaign"));
+  await vi.waitFor(() => expect(subagents()).toHaveLength(1), wait);
+  expect(serversOf(subagents()[0] as (typeof agents.sessions)[number])).not.toContain("code60");
+  expect(offered).toHaveLength(1);
+  // While it runs, its open is for its own chat, named by its real run id, and is answered.
+  const fromWorker = offered[0]?.(CAMPAIGN_HOME_TOOL_NAME, {});
+  expect(await take(false)).toMatchObject({
+    campaign,
+    chat: { kind: "worker", id: worker.runId },
+  });
+  await expect(fromWorker).resolves.toEqual({
+    content: [{ type: "text", text: CAMPAIGN_HOME_RESULTS.opened }],
     isError: false,
   });
-  expect(homeTabs.requests()).toEqual([]);
+
+  // Once its session has ended, a call through what it was given is withdrawn at once and
+  // leaves nothing for the page to take.
+  await tool("code60_stop_agent", { scope: context.scope, runId: worker.runId });
+  await vi.waitFor(async () => {
+    const late = offered[0]?.(CAMPAIGN_HOME_TOOL_NAME, {});
+    // A call made before the session has closed still waits: settle it, and look again.
+    const [early] = homeTabs.requests();
+    if (early) homeTabs.claim({ id: early.id, already: true });
+    await expect(late).resolves.toEqual({
+      content: [{ type: "text", text: CAMPAIGN_HOME_RESULTS.unshown }],
+      isError: false,
+    });
+    expect(homeTabs.requests()).toEqual([]);
+  }, wait);
 
   // An archived campaign is refused, and no request is made.
   await archive(true);

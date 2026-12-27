@@ -228,8 +228,12 @@ describe("a campaign assistant", () => {
     const { home, take, call } = homeTabs();
     const resources = await assistant(home).homeResources()?.(context("run-9"));
     expect(resources?.servers).toHaveLength(1);
-    void call();
+    const result = call();
     expect(take()).toMatchObject({ campaign: CAMPAIGN, chat: { kind: "worker", id: "run-9" } });
+    await expect(result).resolves.toEqual({
+      content: [{ type: "text", text: CAMPAIGN_HOME_RESULTS.opened }],
+      isError: false,
+    });
   });
 
   it("says the tab could not be shown where Code60 has no page to ask", async () => {
