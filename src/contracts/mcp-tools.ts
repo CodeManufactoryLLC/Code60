@@ -5,6 +5,7 @@ import {
   MCP_ASSISTANT_TOOL_DEFINITIONS,
 } from "./assistant-tools.js";
 import { BROWSER_TOOL } from "./browser.js";
+import { CAMPAIGN_HOME_TOOL_ROLES, isCampaignHomeTool } from "./campaign-home.js";
 import {
   CAMPAIGN_RULE_TOOL_ROLES,
   isCampaignRuleTool,
@@ -95,11 +96,12 @@ const OWNER_ONLY = new Set<string>(["code60_ask_person"]);
  */
 export function mcpToolsForRole(role: McpRole) {
   // Only Relay and Work Owners manage assistants, and only when the person asks. Only a
-  // campaign's Work Owner and assistants read and propose its rules.
+  // campaign's Work Owner and assistants read and propose its rules, and open its Home tab.
   return toolsForRole(role).filter(
     (tool) =>
       (!isAssistantTool(tool.name) || ASSISTANT_TOOL_ROLES.has(role)) &&
-      (!isCampaignRuleTool(tool.name) || CAMPAIGN_RULE_TOOL_ROLES.has(role)),
+      (!isCampaignRuleTool(tool.name) || CAMPAIGN_RULE_TOOL_ROLES.has(role)) &&
+      (!isCampaignHomeTool(tool.name) || CAMPAIGN_HOME_TOOL_ROLES.has(role)),
   );
 }
 

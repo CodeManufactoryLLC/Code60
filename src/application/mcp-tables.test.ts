@@ -53,7 +53,8 @@ describe("Code60 table tools", () => {
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "schedule")).toHaveLength(4);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "state")).toHaveLength(1);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "options")).toHaveLength(1);
-    expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "campaign")).toHaveLength(5);
+    // The campaigns plugin's five tools and the host's code60_open_campaign_home.
+    expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "campaign")).toHaveLength(6);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "codebase")).toHaveLength(2);
     expect(MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "browser")).toHaveLength(1);
     expect(new Set(MCP_TOOL_DEFINITIONS.map((tool) => tool.name)).size).toBe(

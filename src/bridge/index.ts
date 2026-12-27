@@ -240,6 +240,12 @@ export {
   type AssistantChangeAction,
   type AssistantChangeCard,
   asSentence,
+  CAMPAIGN_HOME_REFUSALS,
+  CAMPAIGN_HOME_RESULTS,
+  CAMPAIGN_HOME_SERVER_NAME,
+  CAMPAIGN_HOME_TOOL_NAME,
+  type CampaignHomeChat,
+  type CampaignHomeRequest,
   CHANGE_REVIEW_FILE,
   type ChangeReview,
   COMMS_LIMITS,
@@ -254,6 +260,7 @@ export {
   type CommsToolArgs,
   formatAddress,
   isAssistantTool,
+  isCampaignHomeTool,
   isCommsTool,
   isMailAddress,
   isSignInRequired,
@@ -265,6 +272,7 @@ export {
   type MailMessage,
   type MailSender,
   type MailState,
+  MCP_CAMPAIGN_HOME_TOOL_DEFINITIONS,
   type MessageKind,
   mailMessageSchema,
   type ProjectSearchIdentity,
@@ -274,6 +282,8 @@ export {
   type ProjectSearchResult,
   type ProjectSearchSource,
   parseAddress,
+  parseCampaignHomeArgs,
+  parseCampaignHomeClaim,
   parseCommsToolArgs,
   parseMailAddress,
   parseProjectSearchIdentity,
@@ -668,6 +678,11 @@ export interface Snapshot {
   commands: Command[];
   /** One counter per plugin, bumped after each of its writes so open views reload. */
   pluginRevisions?: Partial<Record<import("../contracts/index.js").PluginId, number>>;
+  /**
+   * Agents' opens of the Campaign Home tab that wait for the page to take them
+   * (`claimCampaignHome`). Absent while none waits.
+   */
+  campaignHomeRequests?: import("../contracts/index.js").CampaignHomeRequest[];
   agents: string[];
   defaultAgent: string;
   maxParallel: number;
@@ -956,6 +971,11 @@ export interface ApplicationClient {
    * and the type their signature shows. Null when it is not saved.
    */
   readShownImage(sha256: string): Promise<ShownImageRead | null>;
+  /**
+   * Takes an agent's open of the Campaign Home tab before the page adds the tab. False when the
+   * request no longer stands; the page then changes no tab.
+   */
+  claimCampaignHome?(claim: import("../contracts/index.js").CampaignHomeClaim): Promise<boolean>;
   setFileContext(context: FileContext | null): Promise<void>;
   /** The apps that can open every named item of a chat's File Explorer. */
   openWithApps(
