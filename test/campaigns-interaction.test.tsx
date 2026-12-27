@@ -1098,6 +1098,22 @@ describe("Campaign Home in the Sidecar", () => {
     expect(tab.node.type).toBe(CampaignHome);
   });
 
+  it("reads a question's file from the tab's own campaign, for a retired subagent's chat", async () => {
+    // Only the retired entry places this chat in the campaign: Home lists no agent for it.
+    const question = { id: "q", question: "Right?", path: "a.md", askedAt: "" };
+    const { show, calls } = page(
+      [summary({ questions: [question] } as unknown as Partial<CampaignSummary>)],
+      { runs: [worker], workerId: "sub", retired: ["sub"] },
+    );
+    const [card] = all(tabOf(await show()).node.props.questions).filter(
+      (each) => each.type === QuestionCard,
+    );
+    await call(card as Node, "readFile", "a.md");
+    expect(calls("readFile")).toEqual([
+      { projectId: "stored", databaseEpoch: 3, id: "w", path: "a.md" },
+    ]);
+  });
+
   it("is there for a subagent the Work Owner's chat keeps as retired after a restart", async () => {
     // Code60's host counts such a subagent as the campaign's and offers it the tool, so the page
     // must too: no task links it, and the restarted chat no longer lists it as a worker.

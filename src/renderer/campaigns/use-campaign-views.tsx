@@ -286,19 +286,6 @@ export function useCampaignViews({
   // A brief the person closed stays closed; a newer one opens.
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const briefKey = `${summary?.id}:${summary?.brief?.at}`;
-  const readFile = useCallback(
-    (path: string) => {
-      if (!summary || epoch === undefined)
-        return Promise.reject(new Error("Connect to a database first."));
-      return api.readFile({
-        projectId: summary.projectId,
-        databaseEpoch: epoch,
-        id: summary.id,
-        path,
-      });
-    },
-    [api, summary, epoch],
-  );
   const openLink = useCallback((link: { url: string }) => client.openWebLink(link), [client]);
   /** Opens a tab over its campaign's chat, so Home and any other chat give way to that chat. */
   const open = (next: CampaignItem) => {
@@ -514,7 +501,8 @@ export function useCampaignViews({
         node: (
           <QuestionCard
             question={question}
-            readFile={readFile}
+            // The file of the campaign that asks, which for a Sidecar tab is the tab's own.
+            readFile={async (path) => api.readFile({ ...identity(summary), path })}
             openLink={openLink}
             onOpenFile={(path) => open({ kind: "file", campaignId: summary.id, path })}
             onAnswer={async (question: CampaignQuestion, answer: CampaignAnswer, note: string) => {
