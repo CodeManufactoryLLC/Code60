@@ -297,11 +297,12 @@ export function checkpointCases(deps) {
    * and task numbers, "the proposed behavior", "that"). The prompt's own example is about another
    * subject, so this does not test recall of it.
    *
-   * Held out of the recorded suite. On 2026-12-27 (claude-haiku-5.5) it passed 0 of 3 trials
-   * before the prompt had its stand-alone rule, then 2 of 3 and 5 of 6 on two wordings of the
-   * rule, as the grader now stands; a recorded case needs every trial. Both misses were a memory
-   * that named "Phase 3" or "the proposed behavior" without saying what it was. When the case
-   * passes every trial, move it into the list below and record the suite.
+   * Held out of the recorded suite; a recorded case needs every trial. On 2026-12-27
+   * (claude-haiku-5.5), as the grader now stands, it passed 0 of 3 trials before the prompt had
+   * its stand-alone rule, 2 of 3 and 5 of 6 on two earlier wordings of the rule, and 3 of 6 on the
+   * wording as committed. Every miss on the merits was a memory that named "Phase 3" or "the
+   * proposed behavior" without saying what it was; one of the last six was a stray key in the
+   * reply. When the case passes every trial, move it into the list below and record the suite.
    * `node scripts/evaluate-checkpoint-extraction.mjs --pending` runs it live; it refuses --record.
    */
   const pending = [
