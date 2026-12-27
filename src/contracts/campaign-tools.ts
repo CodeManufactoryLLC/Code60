@@ -92,7 +92,12 @@ const schemas = {
     z.strictObject({ action: z.literal("handled"), paths: z.array(path).min(1).max(50) }),
     z.strictObject({
       action: z.literal("name"),
-      title: z.string().trim().min(1).max(CAMPAIGN_LIMITS.title),
+      title: z
+        .string()
+        .trim()
+        .min(1)
+        .max(CAMPAIGN_LIMITS.title)
+        .refine((value) => !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value), "Give the title on one line"),
     }),
   ]),
   code60_ask_person: z.strictObject({

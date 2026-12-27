@@ -1,4 +1,4 @@
-import { Bot, Branch, ChartBar, CheckboxChecked, WarningAlt } from "@carbon/icons-react";
+import { Bot, Branch, ChartBar, CheckboxChecked, Rule, WarningAlt } from "@carbon/icons-react";
 import { Accordion, AccordionItem, ProgressBar } from "@carbon/react";
 import { type ReactNode, useId, useState } from "react";
 import type { CampaignPull, CampaignTaskFile } from "../../bridge/index.js";
@@ -22,6 +22,7 @@ import {
   taskOwnerText,
   taskPaused,
   taskWorking,
+  waitingProposals,
   workingRuns,
 } from "./campaign-model.js";
 import { usePulse } from "./campaign-pulse.js";
@@ -218,6 +219,8 @@ export interface CampaignHomeProps {
   view: CampaignView;
   /** Questions and confirmations that wait on the person, as the Work Owner's chat shows them. */
   questions?: ReactNode;
+  /** The campaign's Rules card, at the top of the right column (A-011). */
+  rules?: ReactNode;
   /** The clock the stats are counted at; the local clock when absent. */
   now?: number | undefined;
   /** Opens the Work Owner's chat, started first when the campaign has none yet. */
@@ -234,6 +237,7 @@ export interface CampaignHomeProps {
 export function CampaignHome({
   view,
   questions,
+  rules,
   now,
   onOwner,
   onAgent,
@@ -256,6 +260,7 @@ export function CampaignHome({
   const atWork = workingRuns(view.agents);
   const pulls = splitPulls(summary.pullRequests);
   const waiting = homeWaiting(view);
+  const proposals = waitingProposals(summary);
   const waitingIcon = (entry: (typeof waiting)[number]) => {
     if (entry.kind === "assistant") {
       const assistant = view.assistants.find(({ agent }) => agent.id === entry.id)?.agent;
@@ -272,7 +277,7 @@ export function CampaignHome({
   const agentRatio = `${workingAgents}/${activeAgents}`;
   return (
     <section className="campaign-home" aria-label={`${summary.title} home`}>
-      {(held || waiting.length > 0 || questions) && (
+      {(held || waiting.length > 0 || questions || proposals.length > 0) && (
         <Section title="Needs You" icon={<WarningAlt size={16} aria-hidden="true" />}>
           {held && <p className="campaign-home-empty">Daily limit reached</p>}
           {waiting.length > 0 && (
@@ -287,6 +292,28 @@ export function CampaignHome({
                     iconUrl={iconUrl}
                     detail={STATE.waiting}
                     onOpen={() => (entry.kind === "agent" ? onAgent : onAssistant)(entry.id)}
+                  />
+                );
+              })}
+            </ul>
+          )}
+          {proposals.length > 0 && (
+            <ul className="campaign-home-rows">
+              {proposals.map((proposal) => {
+                // A-007: each proposal waiting on the person, linked to the chat with its card.
+                const { chat } = proposal;
+                const assistant =
+                  chat.kind === "assistant"
+                    ? view.assistants.find(({ agent }) => agent.id === chat.id)?.agent
+                    : undefined;
+                return (
+                  <Row
+                    key={`rule:${proposal.id}`}
+                    label={`Rule proposal from ${proposal.agent}`}
+                    handle={assistant?.handle}
+                    iconUrl={chat.kind === "owner" ? workOwnerIconUrl : undefined}
+                    detail={proposal.state === "stale" ? "Out of date" : STATE.waiting}
+                    onOpen={() => (chat.kind === "owner" ? onOwner() : onAssistant(chat.id))}
                   />
                 );
               })}
@@ -353,6 +380,11 @@ export function CampaignHome({
           </Section>
         </div>
         <div className="campaign-home-column">
+          {rules && (
+            <Section title="Rules" icon={<Rule size={16} aria-hidden="true" />}>
+              {rules}
+            </Section>
+          )}
           <Section title="Pull Requests" icon={<Branch size={16} aria-hidden="true" />}>
             {summary.pullRequests.length ? (
               <div className="campaign-home-pulls">

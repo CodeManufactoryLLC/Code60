@@ -35,6 +35,7 @@ import {
   type IncidentTool,
   isActivityTool,
   isAssistantTool,
+  isCampaignRuleTool,
   isCampaignTool,
   isChatQueueAction,
   isChatStateTool,
@@ -528,6 +529,8 @@ export class RelayService {
       event: (worker, event) => this.workerEvent(worker, event),
       sender: () => this.dispatchSender(),
       trace: () => (this.store ? { traceId: this.store.id, chatId: this.store.id } : {}),
+      // A campaign assistant's subagents get its campaign's rules; nobody else's do (REQ-013).
+      ...(campaign ? { campaignRules: () => campaign.campaignRules() } : {}),
       checkout: (worker) =>
         this.associateReview(worker, Math.max(1, worker.orchestrator.runs()[0]?.turns ?? 1)),
       changed: (targetId) => this.changed(targetId),
@@ -559,6 +562,12 @@ export class RelayService {
    * Relay or an assistant whose provider cannot connect at the start of a turn moves to the next
    * provider in the saved order and stays there until the person switches it back.
    */
+  /** A campaign assistant's turns lead with its campaign's rules; Relay's never do (REQ-013). */
+  private campaignRulesOption(): { campaignRules?: () => string | undefined } {
+    const campaign = this.campaign;
+    return campaign ? { campaignRules: () => campaign.campaignRules() } : {};
+  }
+
   private fallbackOption(): { providerFallback?: ProviderFallback } {
     const fallback = this.conversationFallback();
     return fallback ? { providerFallback: fallback } : {};
@@ -2155,6 +2164,7 @@ export class RelayService {
             },
           ],
           promptContext: () => this.knowledgeContext(),
+          ...this.campaignRulesOption(),
           ...this.fallbackOption(),
           identity: agentActor(this.identity ? "assistant" : "relay"),
           trace: () => ({ traceId: store.id, chatId: store.id }),
@@ -2889,6 +2899,7 @@ export class RelayService {
             },
           ],
           promptContext: () => this.knowledgeContext(),
+          ...this.campaignRulesOption(),
           ...this.fallbackOption(),
           identity: agentActor(this.identity ? "assistant" : "relay"),
           trace: () => ({ traceId: store.id, chatId: store.id }),
@@ -3243,6 +3254,11 @@ export class RelayService {
     if (isCampaignTool(name)) {
       if (!this.campaign) throw new Error("This tool is only for campaigns.");
       return this.campaign.tool(name, args, signal);
+    }
+    if (isCampaignRuleTool(name)) {
+      if (!this.campaign)
+        throw new Error("Only a campaign's Work Owner and assistants have rules.");
+      return this.campaign.ruleTool(name, args);
     }
     if (isProjectTool(name)) {
       if (!this.projectTools) throw new Error("Project tools are unavailable");

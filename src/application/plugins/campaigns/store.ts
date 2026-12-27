@@ -8,6 +8,7 @@ import {
 import type { PluginMigrations, PluginStore } from "../store.js";
 import { DELIVERY_TABLES } from "./delivery-store.js";
 import { convertWorkstreams } from "./from-workstreams.js";
+import { RULE_ROW_TABLES, RULE_TABLES } from "./rules.js";
 import { WAKE_TABLES } from "./wake-store.js";
 
 export interface CampaignRecord {
@@ -50,6 +51,7 @@ export const CAMPAIGNS_MIGRATIONS: PluginMigrations = {
       "CREATE TABLE IF NOT EXISTS code60_campaign_defaults (" +
       "id INTEGER PRIMARY KEY CHECK (id = 1), autonomy TEXT NOT NULL, daily_minutes INTEGER)",
     WAKE_TABLES,
+    RULE_TABLES,
   ],
   columns: [
     { table: "code60_campaigns", name: "autonomy", type: "TEXT" },
@@ -72,6 +74,7 @@ const CAMPAIGN_ROW_TABLES = [
   "code60_campaign_pulls",
   "code60_campaign_files",
   "code60_campaign_updates",
+  ...RULE_ROW_TABLES,
 ] as const;
 
 const COLUMNS =

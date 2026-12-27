@@ -136,6 +136,11 @@ export function changeReviewInstructions(text?: string | null): string {
 export interface ChangeReviewInput {
   /** The campaign's `prompts/REVIEWER-RULES.md`; the built-in prompt when it is missing or empty. */
   instructions?: string | undefined;
+  /**
+   * The campaign's rules as `renderCampaignRules` gives them (context.campaign-rules), leading
+   * the prompt as they lead the turns of the campaign's other agents. Absent outside a campaign.
+   */
+  campaignRules?: string | undefined;
   title: string;
   intent: string;
   /** One line per requirement. */
@@ -204,5 +209,6 @@ export function renderChangeReview(input: ChangeReviewInput, inline?: boolean): 
     /\{\{(\w+)\}\}/g,
     (_match, key: string) => values[key] ?? "",
   );
-  return `${changeReviewInstructions(input.instructions)}\n${fields}`;
+  const prompt = `${changeReviewInstructions(input.instructions)}\n${fields}`;
+  return input.campaignRules ? `${input.campaignRules}\n\n${prompt}` : prompt;
 }

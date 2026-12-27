@@ -137,6 +137,11 @@ export interface RunSettings {
    * that returns the parts it was built from has them recorded on the turn's envelope.
    */
   promptContext?: (promptId?: string) => string | DescribedText;
+  /**
+   * The rules of the campaign this run's agent belongs to, delimited, as they are at the start
+   * of each turn; undefined, or absent outside a campaign, when there are none.
+   */
+  campaignRules?: () => string | undefined;
   /** What this run's agent is, as the receiver of its prompts. Defaults to a worker. */
   identity?: Actor;
   /** The work this run belongs to, beyond its own id: its chat. */
@@ -1701,6 +1706,19 @@ export class Run {
           return await this.notSent(statusSaved, "Cancelled before this message was sent.", text);
       }
       // User-authored rules lead every delivered turn; the recorded prompt keeps the typed text.
+      // A campaign's rules come after the global rules and before the operating context.
+      const campaignRules = this.settings.campaignRules?.();
+      if (campaignRules) {
+        sent = `${campaignRules}\n\n${sent}`;
+        draft.prepend(
+          catalogPart("context.campaign-rules", {
+            kind: "rules",
+            author: PERSON,
+            authority: "may-instruct",
+          }),
+          campaignRules.length + 2,
+        );
+      }
       const rules = this.deps.globalRules?.() ?? "";
       if (rules.trim() !== "") {
         const rendered = renderGlobalRules(rules);

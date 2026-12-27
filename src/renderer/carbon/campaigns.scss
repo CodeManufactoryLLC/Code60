@@ -713,6 +713,101 @@ $pulse: 1.6s;
     background: var(--cds-background);
   }
 
+  // Campaign rules: the person's exact words, kept as typed.
+  .campaign-rule-text {
+    @include type.type-style('body-01');
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+
+    del {
+      color: var(--cds-text-error);
+      text-decoration: line-through;
+    }
+
+    ins {
+      color: var(--cds-support-success);
+      text-decoration: underline;
+    }
+  }
+
+  // Whitespace a reader could not see otherwise: a space, tab or line break that changed, or
+  // that starts or ends a rule.
+  // A mark is boxed, so it does not read as a real dot, arrow or return symbol by colour alone.
+  // It is drawn over the whitespace it stands for, which stays as text, so a copy of the rule
+  // is the rule; the mark itself cannot be selected.
+  .campaign-rule-space {
+    display: inline-block;
+    min-inline-size: 0.6em;
+    padding-inline: 1px;
+    outline: 1px solid var(--cds-border-subtle-01);
+    outline-offset: -1px;
+    background: var(--cds-layer-accent-01);
+    color: var(--cds-text-secondary);
+    font-size: 0;
+    text-align: center;
+
+    // Inside a removal or an addition the mark takes its colour, so the two tell apart.
+    del &,
+    ins & {
+      color: inherit;
+    }
+
+    &::before {
+      content: attr(data-mark) / "";
+      font-size: var(--cds-body-01-font-size, 0.875rem);
+      user-select: none;
+    }
+  }
+
+  .campaign-rule-proposal-header {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-02;
+
+    h3 {
+      @include type.type-style('heading-compact-01');
+      margin: 0;
+    }
+  }
+
+  .campaign-rules,
+  .campaign-rule-editor {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: space.$spacing-04;
+
+    > .cds--form-item,
+    > .cds--accordion {
+      inline-size: 100%;
+    }
+  }
+
+  .campaign-rules-list,
+  .campaign-rule-history {
+    display: flex;
+    flex-direction: column;
+    gap: space.$spacing-04;
+    inline-size: 100%;
+    margin: 0;
+    padding-inline-start: space.$spacing-06;
+  }
+
+  .campaign-rules-list {
+    list-style: decimal;
+  }
+
+  .campaign-rule-history {
+    list-style: none;
+    padding-inline-start: 0;
+  }
+
+  .campaign-rule-actions {
+    display: flex;
+    gap: space.$spacing-02;
+  }
+
   .campaign-question-actions,
   .campaign-document-actions {
     display: flex;
@@ -880,8 +975,10 @@ $pulse: 1.6s;
     scrollbar-gutter: stable;
     background: #f7f8fa;
 
-    // The content keeps a readable width and aligns with the banner's profile box above.
+    // The content keeps a readable width and aligns with the banner's profile box above. Taller
+    // than the page, Home scrolls rather than squeezing a card.
     > * {
+      flex-shrink: 0;
       inline-size: 100%;
       max-inline-size: 62rem;
       margin-inline: auto;
@@ -902,6 +999,11 @@ $pulse: 1.6s;
     grid-row: span 2;
     grid-template-rows: subgrid;
     min-inline-size: 0;
+  }
+
+  // The right column holds the Rules card above Pull Requests and Stats (A-011).
+  .campaign-home-column:has(> .campaign-home-section:nth-child(3)) {
+    grid-row: span 3;
   }
 
   .campaign-home-section {

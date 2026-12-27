@@ -116,6 +116,8 @@ export interface OrchestratorOptions {
   sessionResources?: SessionResourceFactory;
   /** Dynamic context prepended to each user turn without changing recorded user text. */
   promptContext?: (promptId?: string) => string | DescribedText;
+  /** The rules of the campaign its runs belong to, as sent at the start of each turn. */
+  campaignRules?: () => string | undefined;
   /** What this orchestrator's agent is, as the receiver of its prompts. */
   identity?: Actor;
   /** The work its runs belong to: the chat or conversation they serve. */
@@ -287,6 +289,7 @@ export async function createOrchestrator(
     ...(options.mcpServers === undefined ? {} : { mcpServers: options.mcpServers }),
     ...(options.sessionResources ? { sessionResources: options.sessionResources } : {}),
     ...(options.promptContext === undefined ? {} : { promptContext: options.promptContext }),
+    ...(options.campaignRules === undefined ? {} : { campaignRules: options.campaignRules }),
     ...(options.identity === undefined ? {} : { identity: options.identity }),
     ...(options.trace === undefined ? {} : { trace: options.trace }),
     turnTimeoutMs: options.turnTimeoutMs,

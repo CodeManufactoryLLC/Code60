@@ -139,6 +139,8 @@ export class ExecutionHost {
       sender?(): { from: Actor; onBehalfOf?: Actor };
       /** The conversation the workers' turns belong to. */
       trace?(): Partial<MessageTrace>;
+      /** The rules of the campaign the owner belongs to, leading each of its workers' turns. */
+      campaignRules?(): string | undefined;
       assignHandle?(): AgentHandle;
       checkout?(worker: ExecutionWorker): Promise<void>;
       checkpoint?(
@@ -369,6 +371,7 @@ export class ExecutionHost {
         ownerAddress: owner.address,
         ...(this.hooks.sender ? { promptSender: this.hooks.sender() } : {}),
         ...(this.hooks.trace ? { trace: this.hooks.trace } : {}),
+        ...(this.hooks.campaignRules ? { campaignRules: () => this.hooks.campaignRules?.() } : {}),
         usageAttribution: { surface: "worker", conversationId: owner.id },
         initialSettings: (provider) => this.hooks.initialSettings?.(provider),
         ...this.fallbackOption(),

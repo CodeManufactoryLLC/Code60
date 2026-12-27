@@ -250,6 +250,53 @@ export const campaignQuestionSchema = z.strictObject({
 });
 export type CampaignQuestion = z.infer<typeof campaignQuestionSchema>;
 
+/** One campaign rule: its stable id and its text, as the person saved or approved it. */
+export const campaignRuleSchema = z.strictObject({
+  id: z.string(),
+  text: z.string(),
+  updatedAt: z.string(),
+  /** Why its agents are not sent it: a check it fails, added after it was saved. */
+  problem: z.string().optional(),
+});
+export type CampaignRule = z.infer<typeof campaignRuleSchema>;
+
+/** One applied change to a campaign's rules (A-012). */
+export const campaignRuleChangeSchema = z.strictObject({
+  id: z.string(),
+  at: z.string(),
+  action: z.enum(["create", "update", "delete"]),
+  ruleId: z.string(),
+  /** The person's own edit, or a proposal they approved as it was or after editing it. */
+  source: z.enum(["person", "approved", "edited"]),
+  /** The agent whose proposal it was. */
+  agent: z.string().optional(),
+  before: z.string().optional(),
+  after: z.string().optional(),
+});
+export type CampaignRuleChange = z.infer<typeof campaignRuleChangeSchema>;
+
+/** A proposal whose card waits for the person, and where that card is (A-007). */
+export const campaignRuleProposalSchema = z.strictObject({
+  id: z.uuid(),
+  action: z.enum(["create", "update", "delete"]),
+  ruleId: z.string().optional(),
+  /** The proposed text for a create or update; never sent to an agent before approval. */
+  text: z.string().optional(),
+  /** The rule's text when the proposal was made, for an update or a delete. */
+  current: z.string().optional(),
+  /** Pending until the person answers; stale once its rule changed first, then only declined. */
+  state: z.enum(["pending", "stale"]),
+  staleReason: z.enum(["changed", "deleted"]).optional(),
+  agent: z.string(),
+  /** The chat that holds its card: the Work Owner's, or an assistant's by id. */
+  chat: z.union([
+    z.strictObject({ kind: z.literal("owner") }),
+    z.strictObject({ kind: z.literal("assistant"), id: z.string() }),
+  ]),
+  createdAt: z.string(),
+});
+export type CampaignRuleProposal = z.infer<typeof campaignRuleProposalSchema>;
+
 export const campaignSummarySchema = z.strictObject({
   id: z.uuid(),
   projectId: z.uuid(),
@@ -272,6 +319,12 @@ export const campaignSummarySchema = z.strictObject({
   briefing: z.enum(["waiting", "writing"]).nullable(),
   /** An independent review runs now. */
   reviewing: z.boolean(),
+  /** The campaign's rules, in order. */
+  rules: z.array(campaignRuleSchema),
+  /** Applied changes to them, newest first. */
+  ruleHistory: z.array(campaignRuleChangeSchema),
+  /** Proposals whose cards wait for the person, oldest first. */
+  ruleProposals: z.array(campaignRuleProposalSchema),
   /** The workspace folder is missing or could not be read. */
   problem: z.string().optional(),
 });

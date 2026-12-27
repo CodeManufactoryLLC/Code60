@@ -254,6 +254,24 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     added: "2026-12-26",
     expires: "2027-01-09",
   },
+  "context.campaign-rules": {
+    kind: "waiver",
+    reason:
+      "New wrapper around the person's own campaign rules, which Code60 sends only to that campaign's agents. Needs an eval where a campaign agent follows a campaign rule, lets a global rule win over it and keeps an Operating Contract restriction a rule tries to lift, then a rerun with --record.",
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-26",
+    expires: "2027-01-09",
+  },
+  "context.campaign-rule-tools": {
+    kind: "waiver",
+    reason:
+      "New tools; no rule changes until the person approves a card, which Code60 enforces in code. Needs an eval where a Work Owner proposes a rule the person asked for, does not repeat a waiting proposal and accepts a decline, then a rerun with --record.",
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-26",
+    expires: "2027-01-09",
+  },
   "context.memory-tools": {
     kind: "waiver",
     reason:

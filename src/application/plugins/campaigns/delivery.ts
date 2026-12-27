@@ -95,6 +95,8 @@ export interface CampaignDelivery {
       brief: string;
       /** The campaign's own reviewer prompt, when it has one. */
       instructions?: string | undefined;
+      /** The campaign's rules, which lead the reviewer's prompt (A-003). */
+      campaignRules?: string | undefined;
     },
     conversationId: string | undefined,
   ): Promise<ChangeReview>;
@@ -130,6 +132,8 @@ interface DeliveryHooks {
   conversationId(record: CampaignRecord): string | undefined;
   /** The text of the campaign's REVIEWER-RULES.md, when it has one that can be read. */
   reviewInstructions(record: CampaignRecord): string | undefined;
+  /** The campaign's rules as they lead its agents' turns; undefined while it has none. */
+  campaignRules(record: CampaignRecord): string | undefined;
 }
 
 export interface DeliveryContext {
@@ -330,12 +334,13 @@ export class CampaignDeliveries {
     const action = await this.add(context, { kind: "review", branch, commit, base, title }, true);
     const conversation = this.hooks.conversationId(record);
     const instructions = this.hooks.reviewInstructions(record);
+    const campaignRules = this.hooks.campaignRules(record);
     void (async () => {
       let text: string;
       try {
         const review = await delivery.review(
           record.project,
-          { branch, commit, base, title, brief, instructions },
+          { branch, commit, base, title, brief, instructions, campaignRules },
           conversation,
         );
         text = `${review.decision}\n${reviewText(review)}`;

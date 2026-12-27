@@ -88,6 +88,7 @@ export async function assistantHost() {
     root,
     host,
     agents,
+    git,
     hub,
     scheduler,
     plugins,

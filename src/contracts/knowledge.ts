@@ -427,6 +427,16 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "One application-wide text of at most 8,000 characters. Sent at the start of each turn to Relay, Custom Assistants, project chats and their workers, and Scheduled Jobs. A change applies from the next turn of live and future sessions. The rules do not show in transcripts. The headless CLI and one-turn helpers such as chat titles do not receive the rules.",
   ),
   feature(
+    "campaign-rules",
+    "Campaign rules",
+    "Write rules that Code60 sends to the agents of one campaign only, and approve or decline the rules its agents propose.",
+    "Campaign Home → Rules (Add, Edit, Delete, History); the proposing agent's chat → approval card → Approve, Edit or Decline; Work Owner and campaign assistant agents → code60_campaign_rules and code60_propose_campaign_rule",
+    "database",
+    "existing-tools",
+    "An ordered list of up to 50 rules, each 1 to 1,000 characters, 8,000 in all. Sent after the global rules at the start of each turn of the campaign's Work Owner, its assistants and their subagents, and at the start of each independent review of its changes; never to Relay, other chats, Scheduled Jobs, the headless CLI or one-turn helpers. Global rules win over campaign rules, and campaign rules over campaign.md. A change applies from the next turn. Rules do not show in transcripts. At most 10 proposals wait per campaign; a proposal whose rule changed first is out of date and can only be declined. Message Undo does not revert a rule. Archive keeps the rules; delete removes them and their history.",
+    "The person's own saves on the Rules card need no card. An agent's proposal changes nothing until the person approves its card, which shows a new rule's exact text, or a diff for an update or delete, with an optional note; the agent is told the outcome, the final text and the note.",
+  ),
+  feature(
     "archive",
     "Archive",
     "Restore or delete archived chats, campaigns and Custom Assistants.",
@@ -855,6 +865,8 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_ask_options: "option-cards",
   code60_list_assistants: "custom-agents",
   code60_change_assistant: "custom-agents",
+  code60_campaign_rules: "campaign-rules",
+  code60_propose_campaign_rule: "campaign-rules",
   code60_incident_list: "debugger",
   code60_incident_get: "debugger",
   code60_incident_probe: "debugger",
@@ -1038,6 +1050,15 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "Campaigns with their Work Owner, tasks and files, the Projects page, and opening file tree items in installed apps.",
     tags: ["capabilities", "campaigns", "projects", "open-with", "reference"],
     capabilities: ["campaigns", "project-pages", "open-with"],
+  },
+  {
+    id: "campaign-rules",
+    kbId: "KB-REF-021",
+    title: "Capabilities: Campaign Rules",
+    summary:
+      "Generated capability spec for each campaign's own rules for its agents, edited on its Home and changed by agents only through the person's approval.",
+    tags: ["capabilities", "campaigns", "rules", "reference"],
+    capabilities: ["campaign-rules"],
   },
 ];
 

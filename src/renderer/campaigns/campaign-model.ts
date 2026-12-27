@@ -187,7 +187,12 @@ export function campaignViews(
       owner,
       agents,
       assistants: assistants.map(({ pending: _, ...assistant }) => assistant),
-      waiting: summary.questions.length + summary.confirmations.length + cards + approvals,
+      waiting:
+        summary.questions.length +
+        summary.confirmations.length +
+        waitingProposals(summary).length +
+        cards +
+        approvals,
       held: timeReached(summary),
     };
   });
@@ -428,6 +433,10 @@ export function pullStats(
  */
 export const statText = (value: number | undefined, digits: 1 | 2 = 1) =>
   value === undefined ? "-" : value.toFixed(digits);
+
+/** A campaign's rule proposals that wait on the person: none while it is archived. */
+export const waitingProposals = (summary: Pick<CampaignSummary, "archived" | "ruleProposals">) =>
+  summary.archived ? [] : summary.ruleProposals;
 
 /** Agents and assistants of a campaign that wait on the person, for Home's links to them. */
 export function homeWaiting({ agents, assistants }: Pick<CampaignView, "agents" | "assistants">) {

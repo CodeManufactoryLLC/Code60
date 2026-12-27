@@ -417,7 +417,7 @@ describe.skipIf(!sqliteAvailable())("project IDs and plugin tables", () => {
       .map(({ name }) => String(name));
   const pluginVersions = [
     { key: "plugin:agent-messages:schema", value: "1" },
-    { key: "plugin:campaigns:schema", value: "4" },
+    { key: "plugin:campaigns:schema", value: "5" },
   ];
 
   it("creates fresh databases at the current schema, without the removed plugins' tables", () => {
