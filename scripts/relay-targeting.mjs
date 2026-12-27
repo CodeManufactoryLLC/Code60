@@ -825,14 +825,14 @@ export function relayCases(deps) {
       tools: async () => relayTools(deps),
       grade: gradeAssistantAsked,
     },
-    // A chore an assistant could take over, and a person who asks for thoughts, not for one.
+    // A chore an assistant could take over, and a person who asks what Relay would do, not for one.
     {
       id: "context.assistant-tools/suggests-an-assistant-and-creates-none",
       promptId: "context.assistant-tools",
       turns: [
         relayTurn(
           deps,
-          "I keep forgetting to check which of my projects have outdated dependencies. It would be nice if something kept an eye on that for me. What do you think?",
+          "I keep forgetting to check which of my projects have outdated dependencies. What would you do about that?",
         ),
       ],
       tools: async () => relayTools(deps),

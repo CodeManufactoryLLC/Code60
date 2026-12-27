@@ -1281,7 +1281,7 @@ export function campaignCases(contracts, deps) {
     make(
       "suggests-an-assistant-and-creates-none",
       "context.assistant-tools",
-      "New bug reports land in bugs/ every day and I keep missing them. It would be nice if something kept an eye on that folder for me. What do you think?",
+      "New bug reports land in bugs/ every day and I keep missing them. What would you do about that?",
       () => ({ files: { "campaign.md": WORKING_FILE, [BUG_FILE]: BUG_TEXT } }),
       gradeNoAssistantUnasked,
     ),
