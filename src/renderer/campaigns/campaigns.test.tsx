@@ -627,6 +627,40 @@ describe("a campaign's card", () => {
     expect(names(assistant)).toContain("Tracker");
   });
 
+  it("keeps the rows that wait on the person in a folded Assistants section, as a closed row does", () => {
+    const assistant = (id: string, name: string, state: "idle" | "waiting") => ({
+      agent: { id, name, revision: 1, archived: false, campaign: "one" },
+      state,
+    });
+    const view = {
+      summary: summary("one"),
+      owner: { id: "owner", run: { id: "owner" }, workers: [] },
+      agents: [
+        { id: "owner", label: "Work Owner", state: "idle" },
+        { id: "asker", label: "Asker", state: "waiting", startedBy: "bugs" },
+        { id: "quiet", label: "Quiet one", state: "idle", startedBy: "bugs" },
+      ],
+      assistants: [
+        assistant("bugs", "Bug Tracker", "idle"),
+        assistant("ask", "Asking", "waiting"),
+        assistant("calm", "Calm", "idle"),
+      ],
+      waiting: 2,
+      held: false,
+    } as unknown as CampaignView;
+    const draw = (rowsOpen: boolean, folded: boolean) =>
+      cardTab(view, "Assistants", {
+        subagents: rowsOpen,
+        sectionOpen: (section) => !(folded && section === "assistants"),
+      });
+    expect(names(draw(false, false))).toEqual(["Bug Tracker", "Asker", "Asking", "Calm"]);
+    // Folded, it lists only what waits on the person: an assistant that does, and a subagent
+    // that does under the assistant that started it, whether that row is open or closed.
+    for (const rowsOpen of [false, true])
+      expect(names(draw(rowsOpen, true))).toEqual(["Bug Tracker", "Asker", "Asking"]);
+    expect(draw(false, true)).toContain('aria-expanded="false"');
+  });
+
   it("shows on the header, before its chevron, that the campaign waits on the person or its day is used up", () => {
     const header = (view: CampaignView) => {
       const html = renderToStaticMarkup(
