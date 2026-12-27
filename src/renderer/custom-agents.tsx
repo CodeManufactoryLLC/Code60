@@ -89,10 +89,6 @@ export function useAssistantManager(
   };
 }
 
-/** The provider value the editor starts on: empty for the primary one. */
-const ownProvider = (provider: string | undefined, providers: AssistantProviders | undefined) =>
-  provider && provider !== providers?.primary ? provider : "";
-
 export function AgentEditor({
   agent: edited,
   provider: current,
@@ -102,7 +98,7 @@ export function AgentEditor({
   onClose,
 }: {
   agent: CustomAgent | NewAssistant | "new";
-  /** The provider an edited assistant runs on now, when it has its own. */
+  /** The provider an edited assistant saved as its own; absent when it follows the primary. */
   provider?: string | undefined;
   /** The connected providers; absent, the editor offers no provider choice. */
   providers?: AssistantProviders | undefined;
@@ -117,7 +113,8 @@ export function AgentEditor({
   const [goal, setGoal] = useState(NEW_GOAL);
   const [name, setName] = useState(agent === "new" ? "" : agent.name);
   const [instructions, setInstructions] = useState(agent === "new" ? "" : agent.instructions);
-  const initialProvider = ownProvider(current, providers);
+  // Its saved provider as it is: empty only when it follows the primary one.
+  const initialProvider = current ?? "";
   const [provider, setProvider] = useState(initialProvider);
   const [model, setModel] = useState(agent === "new" ? "" : (agent.model ?? ""));
   const [busy, setBusy] = useState(false);

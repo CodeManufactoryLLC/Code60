@@ -514,3 +514,15 @@ it("renames an open assistant that follows the primary without pinning it, and k
   await answer(cards()[0]!.id, true);
   expect(await savedProvider(join(code60Paths(h.env).customAgents, follows.id))).toBe("codex");
 });
+
+it("reads the provider an assistant saved as its own, not the one its open chat runs on", async () => {
+  const follows = (await h.host.manage({ type: "create", name: "Follows", instructions: "x" }))
+    .agent!;
+  await h.open(follows.id);
+  expect((await h.host.manage({ type: "read", id: follows.id })).provider).toBeUndefined();
+  const pinned = (
+    await h.host.manage({ type: "create", name: "Pinned", instructions: "x", provider: "claude" })
+  ).agent!;
+  await h.open(pinned.id);
+  expect((await h.host.manage({ type: "read", id: pinned.id })).provider).toBe("claude");
+});

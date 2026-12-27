@@ -741,7 +741,8 @@ export class ApplicationAgents {
       case "read":
         agent = await store.get(request.id);
         schedule = await this.checkIn(request.id);
-        provider = await this.providerOf(request.id);
+        // Its own saved provider, so the editor keeps a pin to the provider that is primary now.
+        provider = await savedProvider(join(store.root, request.id));
         break;
       case "create":
         if (request.campaign && !this.campaignOpen(request.campaign))

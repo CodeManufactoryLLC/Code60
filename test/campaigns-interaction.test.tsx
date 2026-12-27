@@ -1203,6 +1203,43 @@ describe("a campaign's assistants", () => {
     });
   });
 
+  it("keeps a pin to the provider that is primary now when only the name changes", async () => {
+    const providers = {
+      primary: "claude",
+      enabled: ["claude", "codex"],
+      providers: [{ id: "claude", name: "Claude", logo: "", guidance: "" }],
+    };
+    const customAgent = vi.fn(async (_request: Record<string, unknown>) => ({ agent }));
+    const edit = async (provider: string | undefined) => {
+      harness().unmount();
+      const show = () =>
+        shown(() =>
+          AgentEditor({
+            agent: { ...agent, instructions: "x" },
+            provider,
+            providers,
+            api: { customAgent } as unknown as ApplicationClient,
+            onClose: vi.fn(),
+          }),
+        );
+      const value = field(await show(), "Provider").props.value;
+      call(
+        all(await show()).find((each) => String(each.props.id ?? "").endsWith("-name")) as Node,
+        "onChange",
+        { target: { value: "Renamed" } },
+      );
+      submit(await show());
+      await settle();
+      return value;
+    };
+    // Pinned to Claude, which is primary now: the editor shows Claude and the edit keeps it.
+    expect(await edit("claude")).toBe("claude");
+    expect(customAgent).toHaveBeenLastCalledWith(expect.objectContaining({ provider: "claude" }));
+    // Following the primary: empty, and the edit sends no provider.
+    expect(await edit(undefined)).toBe("");
+    expect(customAgent.mock.lastCall?.[0]).not.toHaveProperty("provider");
+  });
+
   it("starts an assistant on the primary provider when it has no other, and says when one is gone", async () => {
     const providers = { primary: "claude", enabled: ["claude"], providers: [] };
     const editor = await shown(() =>
