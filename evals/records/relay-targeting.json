@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "relay-targeting",
-  "recordedAt": "2026-12-27T21:06:33.326Z",
+  "recordedAt": "2026-12-27T21:25:51.640Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -28,7 +28,21 @@
       "errors": 0
     },
     {
+      "id": "context.assistant-tools/creates-no-assistant-for-a-stated-chore",
+      "promptId": "context.assistant-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "context.assistant-tools/creates-the-assistant-the-person-asks-for",
+      "promptId": "context.assistant-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.assistant-tools/lets-a-cancelled-card-rest",
       "promptId": "context.assistant-tools",
       "passed": 3,
       "trials": 3,
@@ -99,12 +113,12 @@
     }
   ],
   "usage": {
-    "calls": 33,
-    "inputTokens": 248,
-    "outputTokens": 24925,
-    "totalTokens": 2625876,
+    "calls": 39,
+    "inputTokens": 302,
+    "outputTokens": 28920,
+    "totalTokens": 3150629,
     "cost": {
-      "USD": 0.042198860000000005
+      "USD": 0.0502786
     }
   }
 }
