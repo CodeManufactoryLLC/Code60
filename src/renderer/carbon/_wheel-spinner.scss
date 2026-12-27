@@ -5,7 +5,7 @@
   block-size: 1rem;
   background-color: var(--wheel-spinner-color);
   mask: url('../wheel-spinner.svg') center / contain no-repeat;
-  animation: wheel-spin 667ms linear infinite;
+  animation: wheel-spin 6s linear infinite;
   will-change: transform;
   @media (prefers-reduced-motion: reduce) {
     animation: none;

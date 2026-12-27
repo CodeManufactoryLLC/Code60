@@ -308,7 +308,7 @@ it("shows one turning wheel everywhere something is under way, still for reduced
     expect(start, place).toBeGreaterThan(-1);
     const body = app.slice(start, app.indexOf("}", start));
     expect(body, place).toMatch(/mask: url\("?\.\.\/wheel-spinner\.svg"?\)/);
-    expect(body, place).toContain("animation: wheel-spin 667ms linear infinite");
+    expect(body, place).toContain("animation: wheel-spin 6s linear infinite");
     expect(body, place).toContain("inline-size: 1rem");
   }
   expect(
