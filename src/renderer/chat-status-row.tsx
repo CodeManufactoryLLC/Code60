@@ -1,9 +1,9 @@
 import { useState } from "react";
 import type { ActivityState } from "../bridge/index.js";
-import { ActivityLoading } from "./carbon/activity-loading.js";
 import { durationText, type LiveStatus } from "./chat-presentation.js";
 import { Icon, type IconName } from "./icons.js";
 import { useTicker } from "./ticker.js";
+import { WheelSpinner } from "./wheel-spinner.js";
 
 /** Presentation is local: the MCP vocabulary never contains these choices. */
 const visuals: Partial<Record<ActivityState, IconName>> = {
@@ -76,11 +76,7 @@ export function ChatStatusRow({
       data-animate={visible}
     >
       <span className="chat-status-visual" aria-hidden="true">
-        {status.active && !stopping ? (
-          <ActivityLoading />
-        ) : (
-          <Icon name={activityIcon(status.state)} />
-        )}
+        {status.active && !stopping ? <WheelSpinner /> : <Icon name={activityIcon(status.state)} />}
       </span>
       <span className="chat-status-label" role="status" aria-live="polite" aria-atomic="true">
         {status.label}

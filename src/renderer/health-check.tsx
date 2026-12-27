@@ -4,7 +4,6 @@ import {
   Dropdown,
   IconButton,
   preview__IconIndicator as IconIndicator,
-  InlineLoading,
   ProgressBar,
   StructuredListBody,
   StructuredListCell,
@@ -71,6 +70,7 @@ import { ErrorNotice } from "./error-notice.js";
 import type { ToastTone } from "./overlays.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
+import { LoadingLine } from "./wheel-spinner.js";
 
 type StatusFilter = "all" | "attention" | "healthy" | "not_checked";
 type IconIndicatorKind = ComponentProps<typeof IconIndicator>["kind"];
@@ -311,7 +311,7 @@ function TargetList({
                 {target.canRun &&
                   (target.running ? (
                     <div className="health-row-actions">
-                      <InlineLoading description="Checking…" />
+                      <LoadingLine description="Checking…" />
                       <Button
                         kind="danger--ghost"
                         size="sm"
@@ -1148,7 +1148,7 @@ export function HealthCheckPage({
                                 <div className="health-row-actions">
                                   {check.running ? (
                                     <>
-                                      <InlineLoading description="Checking…" />
+                                      <LoadingLine description="Checking…" />
                                       <Button
                                         kind="danger--ghost"
                                         size="sm"

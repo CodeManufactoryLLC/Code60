@@ -1,5 +1,4 @@
 import {
-  InlineLoading,
   Table,
   TableBody,
   TableCell,
@@ -27,6 +26,7 @@ import {
   githubLink,
   githubOverviewText,
   githubProblemText,
+  LoadingLine,
 } from "../../kit.js";
 
 /** How the Projects page reads one project's repository on GitHub. */
@@ -198,7 +198,7 @@ function GithubTab({
   onRetry(): void;
   children(ready: Extract<GithubTabView, { kind: "ready" }>): ReactNode;
 }) {
-  if (view.kind === "loading") return <InlineLoading description="Reading GitHub…" />;
+  if (view.kind === "loading") return <LoadingLine description="Reading GitHub…" />;
   if (view.kind === "line")
     return (
       <p className="project-tab-line" role="status">

@@ -638,7 +638,7 @@ describe("Carbon chat history assistants", () => {
   });
 });
 
-describe("chat history activity diamond", () => {
+describe("chat history activity spinner", () => {
   // Each case builds its own chats and runs, so the cases do not depend on their order.
   const rows = (chatStatus: string, workerStatuses: Record<string, string>) => {
     const ownChats = chats.map((chat) =>
@@ -661,20 +661,20 @@ describe("chat history activity diamond", () => {
     return new Map(items.map((item) => [item.id, historyRowProps(item)]));
   };
 
-  it("shows the diamond on an idle chat while a worker it dispatched runs", () => {
+  it("shows the spinner on an idle chat while a worker it dispatched runs", () => {
     const chat = rows("idle", { "worker-1": "running" }).get("chat-1");
     expect(chat?.["data-working"]).toBe("");
     expect(chat?.["data-activity"]).toBe("monitoring");
     expect(chat?.["data-tooltip"]).toBe("Monitoring 1 agent");
   });
 
-  it("shows the diamond on Relay while its own worker runs", () => {
+  it("shows the spinner on Relay while its own worker runs", () => {
     const relay = rows("idle", { "relay-worker": "queued" }).get("relay-1");
     expect(relay?.["data-activity"]).toBe("monitoring");
     expect(relay?.["data-tooltip"]).toBe("Monitoring 1 agent");
   });
 
-  it("hides the diamond once the workers end", () => {
+  it("hides the spinner once the workers end", () => {
     const ended = rows("idle", { "worker-1": "finished", "relay-worker": "idle" });
     for (const id of ["chat-1", "relay-1"]) {
       expect(ended.get(id)).not.toHaveProperty("data-working");

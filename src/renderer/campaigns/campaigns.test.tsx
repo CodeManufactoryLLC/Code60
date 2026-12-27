@@ -1128,7 +1128,7 @@ describe("Campaign Home", () => {
   });
 });
 
-describe("the Work Owner's activity diamond", () => {
+describe("the Work Owner's activity spinner", () => {
   // Each case builds its own owner and runs, so the cases do not depend on their order.
   const owner = (status: string) =>
     ({

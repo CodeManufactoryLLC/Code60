@@ -1,4 +1,4 @@
-import { InlineLoading, InlineNotification } from "@carbon/react";
+import { InlineNotification } from "@carbon/react";
 import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type {
   ApplicationClient,
@@ -13,6 +13,7 @@ import { Button } from "./carbon/button.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Modal } from "./modal.js";
+import { LoadingLine } from "./wheel-spinner.js";
 
 export interface McpRuntimeActions {
   toggleEnabled(serverId: string, enabled: boolean): void;
@@ -487,7 +488,7 @@ export function McpRuntimePanel({
         >
           <div className="mcp-test-modal">
             {testDialog.phase === "running" ? (
-              <InlineLoading description="Testing connection and discovering tools…" />
+              <LoadingLine description="Testing connection and discovering tools…" />
             ) : (
               <InlineNotification
                 role={testDialog.kind === "error" ? "alert" : "status"}

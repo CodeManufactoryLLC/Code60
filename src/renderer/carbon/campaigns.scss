@@ -12,7 +12,7 @@ $on-banner: #ffffff;
 
 // The columns every row of a campaign's accordion shares: its loader, its icon, then its label.
 $row-inset: space.$spacing-04;
-$loader: 0.75rem;
+$loader: 1rem;
 $icon: 1rem;
 $column-gap: space.$spacing-03;
 $label-start: calc(#{$row-inset} + #{$loader} + #{$icon} + 2 * #{$column-gap});
