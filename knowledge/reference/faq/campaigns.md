@@ -46,7 +46,7 @@ A campaign is a lasting body of work in one project, led by one agent, its **Wor
 
 It runs the work, so that the Work Owner stays free to talk with you. The Work Owner hands it work. The Orchestrator starts the subagents, asks for reviews, delivers the changes, and tells the Work Owner what came of it.
 
-- **Change it:** As with any other assistant, you can edit its instructions, rename, pause, resume, archive or delete it from **Actions** in its chat's header. The Work Owner can also ask for a change with `code60_change_assistant`, and nothing changes until you press Confirm on its card. A campaign without an Orchestrator has its Work Owner run the work itself.
+- **Change it:** As with any other assistant, you can edit its instructions, rename, pause, resume, archive or delete it from **Actions** in its chat's header. The Work Owner can also ask for a change with `code60_change_assistant`, and nothing changes until you press the change card's button in the Work Owner's chat. A campaign without an Orchestrator has its Work Owner run the work itself.
 - **Other arrangements:** Put a Markdown file for each assistant you want in `templates/assistants/`, beside the project's campaign folders. New campaigns start with those instead. An empty folder means no assistants.
 - **Older campaigns:** They keep the agents and rules they have.
 
