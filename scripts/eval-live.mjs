@@ -3,12 +3,20 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import {
+  code60ProviderAgents,
+  OPENROUTER_KEY_ENV,
+  openRouterKeyStore,
+} from "../dist/application/code60-provider.js";
 import { createMcpGateway } from "../dist/application/mcp-gateway.js";
+import { commandIdentity, PROVIDERS } from "../dist/application/provider-catalog.js";
 import * as contracts from "../dist/contracts/index.js";
 import { defaultDeps, loadConfig } from "../dist/core/index.js";
+import { nativeCredentialStore } from "../dist/platform/index.js";
 import { estimateTurnUsage } from "../dist/usage/usage-estimator.js";
 import { buildRecord, caseFailures, recordPath } from "./eval-records.mjs";
 import {
+  keyNotice,
   mergeUsage,
   modelChange,
   modelControl,
@@ -74,11 +82,45 @@ export function selectCases(all, only) {
   return only.length ? all.filter(({ id }) => only.includes(id)) : all;
 }
 
+/**
+ * Code60's process dependencies for a live run, with the built-in Code60 Agent started as the app
+ * starts it. The app keeps that agent's OpenRouter key in the system keychain and out of every
+ * shell, so a run started from a plain shell or from an agent's shell has no OPENROUTER_API_KEY.
+ * Here the saved key is read from the keychain and given to that agent's process alone: it is
+ * never printed, written to disk or put in this script's own environment. A key in this shell's
+ * environment is used as it is.
+ * @param observe Code60's usage observer, as `defaultDeps` takes it
+ */
+export function liveDeps(observe, env = process.env) {
+  const deps = defaultDeps(undefined, observe);
+  const credentials = nativeCredentialStore(env);
+  const keys = openRouterKeyStore(credentials);
+  const standard = PROVIDERS.find(({ id }) => id === "code60")?.command ?? [];
+  return {
+    deps: { ...deps, agents: code60ProviderAgents(deps.agents, env, keys) },
+    /**
+     * Prints where the built-in agent's key comes from, so a log shows it before the first call.
+     * Throws when `model` is an OpenRouter model and there is no key: every call would fail.
+     * Says nothing for another provider or a custom launch command, which sign in their own way.
+     */
+    async announceKey(provider, command, model) {
+      if (provider !== "code60" || commandIdentity(command) !== commandIdentity(standard)) return;
+      const source = env[OPENROUTER_KEY_ENV] ? "environment" : await keys.status();
+      const { line, fatal } = keyNotice(source, model);
+      if (fatal) throw new Error(`${line} Nothing was run.`);
+      console.log(line);
+    },
+    close: async () => {
+      await credentials.close?.();
+    },
+  };
+}
+
 /** Opens the provider for one eval run. `name` labels its results folder under test-results. */
 export async function openLive(name, options) {
   const turns = new Map();
   // Code60's own usage observer; it reports token counts and cost, never prompt or reply text.
-  const deps = defaultDeps(undefined, (observation) =>
+  const { deps, announceKey, close } = liveDeps((observation) =>
     turns.set(observation.sessionId, observation),
   );
   const config = await loadConfig(deps.fs, process.env);
@@ -89,6 +131,22 @@ export async function openLive(name, options) {
     throw new Error(
       `Unknown provider '${provider}'. Configured: ${Object.keys(config.agents).join(", ")}`,
     );
+  await announceKey(provider, agent.command, options.model);
+  // A provider that is not signed in fails every call the same way. The first such failure is
+  // kept and the calls after it fail at once, without starting the provider again.
+  let signedOut = null;
+  const signedIn = async (call) => {
+    if (signedOut) throw signedOut;
+    try {
+      return await call();
+    } catch (error) {
+      if (!signedOut && contracts.isSignInRequired(error?.message)) {
+        signedOut = error;
+        console.error(`\n${error.message}\nThe calls still to run are skipped.\n`);
+      }
+      throw error;
+    }
+  };
   const root = await mkdtemp(join(tmpdir(), `code60-${name}-`));
   const folder = async (label) => {
     const cwd = join(root, label);
@@ -139,7 +197,7 @@ export async function openLive(name, options) {
     }
   };
 
-  return {
+  const live = {
     provider,
     /** Opens a session and sends no prompt, so the provider is not asked to generate anything. */
     async listModels() {
@@ -284,6 +342,7 @@ export async function openLive(name, options) {
     },
     /** Writes private results and removes the temporary session folders. Returns the file path. */
     async finish(report) {
+      await close();
       await rm(root, { recursive: true, force: true });
       const output = join(
         fileURLToPath(new URL("../", import.meta.url)),
@@ -297,8 +356,14 @@ export async function openLive(name, options) {
       return file;
     },
     async discard() {
+      await close();
       await rm(root, { recursive: true, force: true });
     },
+  };
+  return {
+    ...live,
+    ask: (...args) => signedIn(() => live.ask(...args)),
+    converse: (...args) => signedIn(() => live.converse(...args)),
   };
 }
 
@@ -315,7 +380,12 @@ export async function settleRun({ name, options, provider, models, trials, cases
     console.log("\nBelow threshold (src/contracts/prompt-evals.ts):");
     for (const line of failures) console.log(`  ${line}`);
   } else console.log("\nEvery case met its threshold.");
-  if (options.record) {
+  // A run in which nothing completed (the provider was not signed in, say) measured nothing.
+  if (options.record && cases.every((item) => item.trials === 0))
+    console.log(
+      `No trial completed, so no record was written and ${recordPath(name)} is unchanged.`,
+    );
+  else if (options.record) {
     const record = buildRecord(contracts, {
       name,
       provider,
