@@ -5150,7 +5150,12 @@ describe("app-wide orchestration chat", {
     await vi.waitFor(() => expect(shownRuns()[0]?.view?.status).toBe("idle"));
     // The health check counts the project's live worker and listed worktree, not only Relay's.
     // biome-ignore lint/complexity/useLiteralKeys: Read the health check's workload port directly.
-    expect(controller["snapshots"].workload()).toEqual({ liveWorkers: 1, worktrees: 1 });
+    expect(controller["snapshots"].workload()).toEqual({
+      liveWorkers: 1,
+      // A batch the person started directly is no owner that can be refused a worker.
+      busiestOwnerWorkers: 0,
+      worktrees: 1,
+    });
     expect(chatSpecs()[1]?.mcpServers).toEqual([
       expect.objectContaining({ name: "code60-images" }),
       expect.objectContaining({ name: "code60-code" }),

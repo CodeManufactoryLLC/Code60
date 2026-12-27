@@ -6,6 +6,7 @@ import {
   type HealthCheckPorts,
   HealthCheckService,
 } from "./health-check.js";
+import { HostSnapshots, type HostSnapshotsPorts } from "./host-snapshots.js";
 
 function makeAppSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
   return {
@@ -92,7 +93,7 @@ function makePorts(overrides: Partial<HealthCheckPorts> = {}): HealthCheckPorts 
       installMode: "managed",
     }),
     appSnapshot: () => makeAppSnapshot(),
-    workload: () => ({ liveWorkers: 0, worktrees: 0 }),
+    workload: () => ({ liveWorkers: 0, busiestOwnerWorkers: 0, worktrees: 0 }),
     schedulerStatus: async () => ({
       status: {
         installed: true,
@@ -270,6 +271,56 @@ describe("HealthCheckService", () => {
     expect(authAfter?.targets?.find((t) => t.id === "codex")?.status).toBe("warning");
     expect(authAfter?.targets?.find((t) => t.id === "claude")?.status).toBe("healthy");
     service.dispose();
+  });
+
+  it("compares the busiest owner's workers, not the machine-wide count, with the worker limit (#1165)", async () => {
+    // The limit of 4 is enforced for each owner. Two owners with 3 workers each are both under
+    // it, although 6 workers run on the machine.
+    const quotas = async (workload: ReturnType<HealthCheckPorts["workload"]>) => {
+      const service = new HealthCheckService(makePorts({ workload: () => workload }));
+      const result = await service.handle({ action: "run", scope: { kind: "all" } });
+      service.dispose();
+      return result.checks.find((check) => check.id === "code60-quotas");
+    };
+
+    const underLimit = await quotas({ liveWorkers: 6, busiestOwnerWorkers: 3, worktrees: 6 });
+    expect(underLimit).toMatchObject({ status: "healthy", summary: "Within limits." });
+
+    // One owner at its limit can start no more workers, however few run elsewhere.
+    const atLimit = await quotas({ liveWorkers: 5, busiestOwnerWorkers: 4, worktrees: 5 });
+    expect(atLimit?.status).toBe("warning");
+    expect(atLimit?.summary).toContain("Workers: 4/4 active");
+  });
+
+  it("gives no worker warning for a directly started batch larger than the limit (#1165)", async () => {
+    // Eight runs the person started at a limit of 4: 4 hold a slot and 4 wait in the batch's own
+    // queue. The limit is respected, and no owner is refused a worker.
+    const runs = Array.from({ length: 8 }, (_, index) => ({
+      id: `run-${index}`,
+      status: index < 4 ? "running" : "queued",
+    }));
+    const snapshots = new HostSnapshots({
+      projects: {
+        all: () => [
+          {
+            state: {
+              workspace: { dir: "/tmp/project" },
+              batches: new Map([[{ runs: () => runs }, { active: true }]]),
+              worktrees: { worktrees: [] },
+              conversations: { sessions: [] },
+            },
+          },
+        ],
+      },
+      relay: { workerSnapshot: () => ({ liveIds: [] }), busiestWorkerCount: () => 0 },
+    } as unknown as HostSnapshotsPorts);
+    const service = new HealthCheckService(makePorts({ workload: () => snapshots.workload() }));
+    const result = await service.handle({ action: "run", scope: { kind: "all" } });
+    service.dispose();
+    expect(result.checks.find((check) => check.id === "code60-quotas")).toMatchObject({
+      status: "healthy",
+      summary: "Within limits.",
+    });
   });
 
   it("flags scheduler version mismatch, recovery blocks, low disk, unsafe storage and MCP recovery", async () => {

@@ -998,6 +998,10 @@ export class ApplicationAgents {
       liveIds: snapshots.flatMap((s) => s.liveIds),
     };
   }
+  /** The most live workers any one of Relay and the Custom Assistants has: each is one owner. */
+  busiestWorkerCount(): number {
+    return Math.max(0, ...this.all().map((agent) => agent.workerSnapshot(true).liveIds.length));
+  }
   terminalTarget(conversationId?: string, runId?: string) {
     const owner = conversationId ? this.require(conversationId) : this.relay;
     if (this.suspended.has(owner) || this.closing)
