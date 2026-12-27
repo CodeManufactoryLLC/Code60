@@ -2600,29 +2600,43 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     await expect(page.locator("#panel-chat")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
 
-    // The sidebar centers the backend status glyph above the version (auto-approve lives in
-    // Settings now), and the provider logo sits to the left of Model inside the chat box.
+    // The app header places the backend and service status dots to the right of the upper-left
+    // icons (auto-approve lives in Settings now), and the provider logo sits to the left of Model
+    // inside the chat box.
     await openNavigation(page);
-    await expect(page.locator(".product-navigation-status .backend-status")).toBeVisible();
+    await expect(
+      page.locator(".product-header .product-navigation-status .backend-status"),
+    ).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "auto-approve", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Code60 auto-approval" })).toHaveCount(0);
     const composerLayout = await page.evaluate(() => {
-      const header = document.querySelector("#navigation-sidebar")?.getBoundingClientRect();
-      const center = document.querySelector(".product-navigation-status")?.getBoundingClientRect();
+      const header = document.querySelector(".product-header")?.getBoundingClientRect();
+      const history = document
+        .querySelector(".product-header .sidebar-history")
+        ?.getBoundingClientRect();
+      const status = document
+        .querySelector(".product-header .product-navigation-status")
+        ?.getBoundingClientRect();
+      const counts = document
+        .querySelector(".product-header .header-counts")
+        ?.getBoundingClientRect();
       const controls = document.querySelector(
         ".orchestration-chat-page:not([hidden]) .chat-prompt-controls",
       );
       const logo = controls?.querySelector(".composer-harness")?.getBoundingClientRect();
       const model = controls?.querySelector(".composer-model")?.getBoundingClientRect();
-      return header && center && logo && model
+      return header && history && status && counts && logo && model
         ? {
-            centerBalanced:
-              Math.abs(center.left + center.width / 2 - (header.left + header.width / 2)) < 40,
+            statusInUpperLeftHeader:
+              status.top >= header.top - 1 &&
+              status.bottom <= header.bottom + 1 &&
+              status.left >= history.right - 1 &&
+              status.right <= counts.left + 1,
             logoLeftOfModel: logo.right <= model.left + 2,
           }
         : null;
     });
-    expect(composerLayout?.centerBalanced).toBe(true);
+    expect(composerLayout?.statusInUpperLeftHeader).toBe(true);
     expect(composerLayout?.logoLeftOfModel).toBe(true);
 
     // The activity bar starts at the window's left edge, followed by the sidebar and conversation.

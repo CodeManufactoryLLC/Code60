@@ -96,11 +96,24 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await expect(row(/^Campaign Manager/)).toBeHidden();
     await row("Expand Orders export").click();
     await expect(row(/^Export writer/)).toBeVisible();
-    // The column keeps its scrollbar's space, so rows do not move when the scrollbar shows.
-    await expect(page.locator("cds-aichat-history-content")).toHaveCSS(
-      "scrollbar-gutter",
-      "stable",
-    );
+    // The column draws its scrollbar over its right edge instead of beside it: the cards run to
+    // that edge and what they hold stays clear of it, so nothing moves when the scrollbar shows.
+    const column = page.locator("cds-aichat-history-content");
+    await expect(column).toHaveCSS("scrollbar-width", "none");
+    const edges = await column.evaluate((element) => {
+      const right = (selector: string) =>
+        element.querySelector(selector)?.getBoundingClientRect().right ?? Number.NaN;
+      return {
+        column: element.getBoundingClientRect().right,
+        card: right(".campaign-card"),
+        header: right(".campaign-card-header"),
+        chevron: right(".campaign-card-header .campaign-toggle > svg"),
+      };
+    });
+    expect(edges.card).toBe(edges.column);
+    expect(edges.header).toBe(edges.column);
+    // The 14px strip for the scrollbar, then the row's own 12px inset.
+    expect(edges.column - edges.chevron).toBe(14 + 12);
 
     // The campaign's own row shows its Home in the chat's place, and stays the selected row.
     const message = page.getByRole("textbox", { name: "Message", exact: true });
@@ -242,7 +255,7 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     // The chat's tab brings the chat back and the file's tab stays; unsaved typing waits in it.
     await file.getByRole("button", { name: "Edit", exact: true }).click();
     await file.getByLabel("campaign.md").fill("Half a thought");
-    await strip.locator("[data-chat-tab]").first().click();
+    await strip.locator('[data-owner="true"] [data-chat-tab]').click();
     await expect(message).toBeVisible();
     await expect(file).toHaveCount(0);
     await fileTab.click();
@@ -324,7 +337,7 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await stop.click();
     await expect(brief.getByRole("status")).toHaveCount(0);
 
-    // With every task finished and nothing waiting it goes to Quiet once the person leaves it.
+    // Mark every task finished.
     for (const name of await readdir(tasks)) {
       const file = join(tasks, name, "task.json");
       const saved = JSON.parse(await readFile(file, "utf8"));
@@ -347,14 +360,13 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
       .click();
     await expect(writer).toHaveAttribute("aria-current", "true");
     await shot(again, "7b-archived-agent");
-    const quiet = tree.getByRole("button", { name: "Quiet (1)", exact: true });
-    await expect(quiet).toHaveCount(0);
+    // With every task finished and nothing waiting, the campaign stays in place (no Quiet group)
+    // until manually archived.
+    await expect(tree.getByRole("button", { name: /^Quiet/ })).toHaveCount(0);
     await newProjectSession(again, "shop");
     await openCampaigns(again);
-    await expect(quiet).toBeVisible();
-    await expect(tree.getByRole("button", { name: "Orders export", exact: true })).toHaveCount(0);
-    await shot(again, "8-quiet");
-    await quiet.click();
+    await expect(tree.getByRole("button", { name: /^Quiet/ })).toHaveCount(0);
+    await expect(tree.getByRole("button", { name: "Orders export", exact: true })).toBeVisible();
     await tree.getByText("Orders export", { exact: true }).click();
     await ownerRow.click();
     await expect(again.getByText("Work has started on the export.")).toBeVisible();

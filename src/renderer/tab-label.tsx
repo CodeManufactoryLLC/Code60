@@ -1,0 +1,42 @@
+import { useLayoutEffect, useRef } from "react";
+
+/** Whether a label's text runs past its box and is cut off. */
+export function labelClipped(label: { scrollWidth: number; clientWidth: number }): boolean {
+  return label.scrollWidth > label.clientWidth;
+}
+
+interface Label extends Pick<HTMLElement, "scrollWidth" | "clientWidth" | "toggleAttribute"> {}
+
+/**
+ * Marks a label `data-clipped` while its text is cut off, and keeps that true as the tab it is in
+ * changes width. Returns what stops watching.
+ */
+export function watchClippedLabel(label: Label, observe?: typeof ResizeObserver): () => void {
+  const mark = () => void label.toggleAttribute("data-clipped", labelClipped(label));
+  mark();
+  if (!observe) return () => {};
+  const observer = new observe(mark);
+  observer.observe(label as Element);
+  return () => observer.disconnect();
+}
+
+/**
+ * A tab's title. Text that does not fit fades out at its end (see `.chat-tab-label[data-clipped]`)
+ * instead of ending in an ellipsis, which would take the room of several letters.
+ */
+export function TabLabel({ text }: { text: string }) {
+  const label = useRef<HTMLSpanElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new title is measured again
+  useLayoutEffect(() => {
+    if (!label.current) return;
+    return watchClippedLabel(
+      label.current,
+      typeof ResizeObserver === "function" ? ResizeObserver : undefined,
+    );
+  }, [text]);
+  return (
+    <span className="chat-tab-label" ref={label}>
+      {text}
+    </span>
+  );
+}

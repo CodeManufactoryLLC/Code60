@@ -1,5 +1,5 @@
 // The Search view in the Primary Sidebar, through `useSidebarSearch`: its inputs stay put while
-// nothing changed, a result asks for its tab as it opens, and a double-click keeps that tab.
+// nothing changed, and opening a result hands its target to the Main Tab Area.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectSearchOpened } from "../src/bridge/index.js";
 import { createHookHarness } from "./support/hook-harness.js";
@@ -44,7 +44,6 @@ function inputs(overrides: Partial<Inputs> = {}): Inputs {
     databaseEpoch: 1,
     databaseKey: '["/db",0]',
     hasProjects: true,
-    mainTabs: { dispatch: vi.fn(), displayed: "chat-1" },
     focus,
     onProjects: vi.fn(),
     setSettingsSection: vi.fn(),
@@ -86,15 +85,14 @@ describe("the sidebar's Search view", () => {
     expect(render(inputs({ provider: null })).sidebar.props.provider).toBeNull();
   });
 
-  it("opens a result in the tab it asks for, and hands Projects and Settings to the latest openers", () => {
+  it("opens a result and hands Projects and Settings to the latest openers", () => {
     const onProjects = vi.fn();
     const setSettingsSection = vi.fn();
     const setTabs = vi.fn();
     const shown = render(inputs({ onProjects, setSettingsSection, setTabs }));
-    shown.sidebar.props.onOpen(target, "new");
+    shown.sidebar.props.onOpen(target);
     const opening = render(inputs({ onProjects, setSettingsSection, setTabs })).opening;
     expect(opening.target).toBe(target);
-    expect(opening.how.current).toBe("new");
     shown.sidebar.props.onProjects();
     expect(onProjects).toHaveBeenCalledTimes(1);
     // A help result opens its Settings section, in the Settings tab.
@@ -103,27 +101,6 @@ describe("the sidebar's Search view", () => {
     const update = setTabs.mock.calls[0]?.[0] as (tabs: typeof initialTabs) => typeof initialTabs;
     expect(update(initialTabs).active).toBe("settings");
     opening.setTarget(null);
-  });
-
-  it("keeps the tab a result is opening, or the tab on show once it opened", () => {
-    const dispatch = vi.fn();
-    const mainTabs = { dispatch, displayed: "chat-1" };
-    const shown = render(inputs({ mainTabs }));
-    shown.sidebar.props.onOpen(target);
-    render(inputs({ mainTabs })).sidebar.props.onKeep?.();
-    const pending = render(inputs({ mainTabs })).opening;
-    expect(pending.how.current).toBe("keep");
-    expect(dispatch).not.toHaveBeenCalled();
-
-    pending.setTarget(null);
-    render(inputs({ mainTabs }));
-    render(inputs({ mainTabs })).sidebar.props.onKeep?.();
-    expect(dispatch).toHaveBeenCalledWith({ type: "keep", id: "chat-1" });
-
-    // With no tab on show (the default page), there is nothing to keep.
-    const none = { dispatch: vi.fn(), displayed: undefined };
-    render(inputs({ mainTabs: none })).sidebar.props.onKeep?.();
-    expect(none.dispatch).not.toHaveBeenCalled();
   });
 });
 

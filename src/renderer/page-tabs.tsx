@@ -1,6 +1,6 @@
 import { Misuse } from "@carbon/icons-react";
 import { Button, Header, HeaderName, SkipToContent } from "@carbon/react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import type { ApplicationClient, HeaderMetrics } from "../bridge/index.js";
 import code60Logo from "./agent-logos/code60.svg";
 import { AlertBellButton, AlertPopover, type HeaderAlertsProps } from "./alert-bell.js";
@@ -225,7 +225,7 @@ function StatusMark({
 }
 
 /**
- * The backend connection at the foot of the sidebar: a small green dot while connected, so the
+ * The backend connection in the app header: a small green dot while connected, so the
  * healthy state stays quiet, and a red cross while reconnecting. The words appear on hover and
  * reach screen readers.
  */
@@ -278,6 +278,34 @@ export function ServiceStatus({
   );
 }
 
+const noServices: readonly ServiceDot[] = [];
+
+/** The backend and service marks in the upper-left app header; render again only when one changes. */
+const HeaderStatus = memo(function HeaderStatus({
+  connected,
+  services,
+  database,
+  onSelect,
+  onSettingsSectionSelect,
+}: {
+  connected: boolean;
+  services: readonly ServiceDot[];
+  database: string | null;
+  onSelect(id: PageId): void;
+  onSettingsSectionSelect(id: SettingsSectionId | null): void;
+}) {
+  const opens = (to: (typeof statusDestinations)[keyof typeof statusDestinations]) =>
+    statusOpener(to, database, { close: () => {}, onSelect, onSettingsSectionSelect });
+  return (
+    <div className="product-navigation-status">
+      <BackendStatus connected={connected} onOpen={opens(statusDestinations.backend)} />
+      {services.map((dot) => (
+        <ServiceStatus key={dot.id} dot={dot} onOpen={opens(statusDestinations[dot.id])} />
+      ))}
+    </div>
+  );
+});
+
 /** The Relay icon's click: Relay's chat in the Primary Sidebar, or the Chats page without one. */
 export const showRelay =
   (ask: { onShow(): void } | undefined, onSelect: (id: "chat") => void) => (): void => {
@@ -308,6 +336,8 @@ export function PageTabBar({
   onForward = () => {},
   sidebar,
   sidecar,
+  connected,
+  services = noServices,
 }: {
   readMetrics?: ApplicationClient["headerMetrics"];
   projectCount?: number | undefined;
@@ -341,6 +371,10 @@ export function PageTabBar({
    * supports it, and the header panel icon toggle in `.product-utilities`.
    */
   sidecar?: { open: boolean; available: boolean; onToggle(): void } | undefined;
+  /** Backend connection state for the upper-left status dots; omitted until known. */
+  connected?: boolean | undefined;
+  /** Background service status dots shown beside the backend dot. */
+  services?: readonly ServiceDot[] | undefined;
 }) {
   const keymap = useKeymap();
   const [utilities, setUtilities] = useState(false);
@@ -408,6 +442,15 @@ export function PageTabBar({
             </AppButton>
           )}
         </HistoryControls>
+        {connected !== undefined && (
+          <HeaderStatus
+            connected={connected}
+            services={services}
+            database={database}
+            onSelect={onSelect}
+            onSettingsSectionSelect={onSettingsSectionSelect}
+          />
+        )}
         <HeaderReadings read={readMetrics} projects={projectCount} worktrees={worktreeCount} />
         <div className="product-utilities">
           {sidecar && (

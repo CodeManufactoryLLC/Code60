@@ -23,7 +23,6 @@ import { AssistantHeader, GoalFields } from "../src/renderer/campaigns/campaign-
 import { CampaignBrief } from "../src/renderer/campaigns/campaign-brief.js";
 import { CampaignCard } from "../src/renderer/campaigns/campaign-card.js";
 import { CampaignConfirmations } from "../src/renderer/campaigns/campaign-confirmations.js";
-import { Group } from "../src/renderer/campaigns/campaign-group.js";
 import { CampaignHeader } from "../src/renderer/campaigns/campaign-header.js";
 import { CampaignHome } from "../src/renderer/campaigns/campaign-home.js";
 import { LimitFields, LimitsDialog } from "../src/renderer/campaigns/campaign-limits.js";
@@ -1622,18 +1621,6 @@ describe("the accordions", () => {
     const closed = draw(false);
     expect(closed).toContain("inside");
     expect(closed).not.toContain("data-open");
-  });
-
-  it("opens a group for what is shown in it, and lets the person close it", async () => {
-    let reveal = false;
-    const show = () => shown(() => Group({ label: "Quiet", count: 2, reveal, children: "inside" }));
-    const isOpen = async () =>
-      all(await show()).find((each) => each.props.onClick)?.props["aria-expanded"];
-    expect(await isOpen()).toBe(false);
-    reveal = true;
-    expect(await isOpen()).toBe(true);
-    press(await show(), "Quiet (2)");
-    expect(await isOpen()).toBe(false);
   });
 });
 

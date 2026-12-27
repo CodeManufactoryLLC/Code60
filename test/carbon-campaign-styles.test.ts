@@ -139,6 +139,38 @@ it("omits bold header bars and draws borderless tabs distinguished by surface co
   ).toContain("min-block-size: 1.625rem");
 });
 
+it("gives every tab the same width, which they give up together once the strip is full", () => {
+  const tab = rule(".chat-tab", tabs);
+  expect(tab).toContain("inline-size: 14rem");
+  expect(tab).toContain("flex: 0 1 auto");
+  expect(tab).toContain("min-inline-size: 5rem");
+  expect(tab).not.toContain("max-inline-size");
+  const sidecar = rule(".chat-sidecar-tab-strip .chat-tab", tabs);
+  expect(sidecar).toContain("inline-size: 11rem");
+  expect(sidecar).toContain("flex: 0 1 auto");
+  expect(sidecar).not.toContain("max-inline-size");
+});
+
+it("runs a tab's title up to its close button and fades out a title that is cut off", () => {
+  const button = rule(".carbon-app .chat-tab-strip .chat-tab-button", tabs);
+  expect(button).toContain("justify-content: flex-start");
+  expect(button).toContain("padding-inline: 15px 0");
+  expect(
+    rule(
+      ".carbon-app .chat-tab-strip .chat-tab-button > .agent-working-slot:not([data-working])",
+      tabs,
+    ),
+  ).toContain("display: none");
+  const label = rule(".chat-tab-label", tabs);
+  expect(label).toContain("text-overflow: clip");
+  expect(label).not.toContain("ellipsis");
+  // Only a title that is cut off fades (tab-label.tsx marks it); a short one is never dimmed.
+  expect(rule(".chat-tab-label[data-clipped]", tabs)).toContain(
+    "mask-image: linear-gradient(to right, #000 calc(100% - 1rem), transparent)",
+  );
+  expect(rule(".chat-tab-label[data-clipped]:dir(rtl)", tabs)).toContain("to left");
+});
+
 it("gives a campaign's header row the blue of its Home banner, with light text", () => {
   const banner = /background: (#[0-9a-f]{6})/.exec(rule(".campaign-home-banner-band"))?.[1];
   expect(banner).toBe("#0f2447");
@@ -183,6 +215,13 @@ it("paints the unread dot in the row's own text color, where the system picks co
   const dot = rule(".campaign-unread", forced.rest);
   expect(dot).toContain("fill: currentColor");
   expect(dot).not.toMatch(/background|forced-color-adjust/);
+  // Every unread dot sits in one shared column just left of the chevron slot, after any state word,
+  // whether or not its row has a chevron.
+  expect(dot).toContain("order: 1");
+  expect(dot).toContain("margin-inline-end: calc(1rem + 0.5rem)");
+  expect(rule(".campaign-row:has(+ .campaign-toggle) > .campaign-unread", forced.rest)).toContain(
+    "margin-inline-end: 0",
+  );
   expect(forced.blocks).not.toContain("campaign-unread");
 });
 
@@ -192,9 +231,13 @@ it("puts every row's loader, icon and label in shared columns, and the section l
   expect(icon).toContain("inline-size: 1rem");
   expect(icon).toContain("block-size: 1rem");
   // Rows, toggles and section labels all start from the same inset, with the same gaps.
-  const row = rule(".campaign-group-toggle)", forced.rest);
+  const row = rule(".carbon-app .campaign-row", forced.rest);
   expect(row).toContain("gap: 0.5rem");
-  expect(row).toContain("padding: 0.25rem 0.75rem");
+  expect(css).not.toContain("campaign-group");
+  // Where the sidebar draws its scrollbar over the cards' right edge, rows keep clear of it by its width.
+  expect(row).toContain(
+    "padding: 0.25rem calc(0.75rem + var(--overlay-scrollbar-size, 0px)) 0.25rem 0.75rem",
+  );
   // A section's fold button puts its chevron in the icon column, so its label (after the 1rem
   // chevron and one gap) starts in the label column.
   const fold = rule(".campaign-section-toggle");
@@ -206,13 +249,18 @@ it("puts every row's loader, icon and label in shared columns, and the section l
     "margin-inline-start: calc(1rem + 1rem + 2 * 0.5rem)",
   );
   // The chevrons and the +s end where the counts do.
-  expect(rule(".campaign-section-add)")).toContain("padding: 0 0.75rem 0 0.5rem");
+  expect(rule(".campaign-section-add)")).toContain(
+    "padding: 0 calc(0.75rem + var(--overlay-scrollbar-size, 0px)) 0 0.5rem",
+  );
   expect(rule(".campaign-row-detail")).toContain("margin-inline-start: auto");
   // Section labels are small uppercase labels; the button around them is what is clicked.
   const label = rule(".campaign-section-label");
   expect(label).toContain("text-transform: uppercase");
   expect(label).not.toContain("cursor");
   expect(fold).toContain("cursor: pointer");
+  // No gap above section dividers or below the card body, so row highlights fill the full height.
+  expect(rule(".campaign-section")).not.toContain("margin-block-start");
+  expect(rule(".campaign-card-body")).not.toContain("padding-block-end");
 });
 
 it("frames the neutral app header with a 3px oxblood bottom border and gives the oxblood activity bar white glyphs in both themes", () => {

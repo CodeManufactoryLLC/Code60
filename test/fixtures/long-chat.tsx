@@ -4,6 +4,7 @@ import "../../src/renderer/style.css";
 import "../../src/renderer/carbon/application.scss";
 import "../../src/renderer/carbon/chat.scss";
 import type { RunEvent } from "../../src/core/index.js";
+import { resolveChatAgentIcon } from "../../src/renderer/chat-agent-icon.js";
 import { chatHistory } from "../../src/renderer/chat-timeline.js";
 import { ChatTranscript } from "../../src/renderer/chat-transcript.js";
 import { transcriptBuilder } from "../../src/renderer/transcript.js";
@@ -90,6 +91,7 @@ function Fixture() {
         active
         label="Long chat"
         items={items}
+        agentIcon={resolveChatAgentIcon(undefined)}
         openLink={async () => true}
         target={target}
         onReachTop={() => {

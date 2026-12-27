@@ -143,11 +143,10 @@ test("browser: the Projects view opens each project's page as a tab beside the c
     const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
     const tabs = strip.getByRole("tab");
     const preview = strip.locator(".chat-tab[data-preview]");
-    await expect(tabs).toHaveCount(1);
-    // The chat's tab is kept, so the project page opened next takes a preview tab of its own.
-    await tabs.first().dblclick();
+    // Opening alpha and beta keeps Relay plus both project chat tabs open without a double-click.
+    await expect(tabs).toHaveCount(3);
     await expect(preview).toHaveCount(0);
-    const chatTab = tabs.first();
+    const chatTab = tabs.nth(2);
     const chatName = await chatTab.textContent();
 
     // The Projects icon changes only the sidebar: no tab opens, the chat stays on show.
@@ -158,18 +157,18 @@ test("browser: the Projects view opens each project's page as a tab beside the c
     await expect(page.locator('#navigation-sidebar [aria-label="Chat history"]')).toBeHidden();
     await expect(projectsButton).toHaveAttribute("aria-current", "page");
     await expect(page.locator("#activity-chats")).not.toHaveAttribute("aria-current", "page");
-    await expect(tabs).toHaveCount(1);
+    await expect(tabs).toHaveCount(3);
     await expect(page.locator("#panel-chat")).toBeVisible();
     const row = (name: string) => list.getByRole("button", { name, exact: true });
     await expect(list.locator(".projects-view-item")).toHaveCount(2);
 
-    // A plain click opens the project's page in the preview tab, beside the chat's tab.
+    // A plain click opens the project's page in its own tab beside the chat tabs.
     await row("alpha").click();
-    await expect(tabs).toHaveCount(2);
+    await expect(tabs).toHaveCount(4);
     await expect(chatTab).toHaveText(chatName ?? "");
     const alpha = strip.getByRole("tab", { name: "alpha", exact: true });
     await expect(alpha).toHaveAttribute("aria-selected", "true");
-    await expect(preview).toHaveCount(1);
+    await expect(preview).toHaveCount(0);
     await expect(row("alpha")).toHaveAttribute("aria-current", "page");
     const projects = page.getByRole("main", { name: "Projects", exact: true });
     const panel = page.locator("#panel-projects");
@@ -184,23 +183,20 @@ test("browser: the Projects view opens each project's page as a tab beside the c
     );
     await page.screenshot({ path: info.outputPath("projects-view.png") });
 
-    // Another plain click reuses the preview tab.
+    // Another plain click opens beta in its own tab too without replacing alpha.
     await row("beta").click();
     const beta = strip.getByRole("tab", { name: "beta", exact: true });
     await expect(beta).toHaveAttribute("aria-selected", "true");
-    await expect(alpha).toHaveCount(0);
-    await expect(tabs).toHaveCount(2);
-    // A double-click keeps it, and Ctrl or Command opens a new kept tab beside it.
-    await row("beta").dblclick();
+    await expect(alpha).toBeVisible();
+    await expect(tabs).toHaveCount(5);
     await expect(preview).toHaveCount(0);
-    await row("alpha").click({ modifiers: ["ControlOrMeta"] });
-    await expect(tabs).toHaveCount(3);
+    // A project whose tab is already open gets that tab focused, without a duplicate.
+    await row("alpha").click();
     await expect(alpha).toHaveAttribute("aria-selected", "true");
-    await expect(preview).toHaveCount(0);
-    // A project whose kept tab is open gets that tab focused, without a duplicate.
+    await expect(tabs).toHaveCount(5);
     await row("beta").click();
     await expect(beta).toHaveAttribute("aria-selected", "true");
-    await expect(tabs).toHaveCount(3);
+    await expect(tabs).toHaveCount(5);
     await page.screenshot({ path: info.outputPath("projects-view-kept-tabs.png") });
     // Each project's page keeps its own inner tab.
     await views.getByRole("tab", { name: "Issues", exact: true }).click();
@@ -218,7 +214,7 @@ test("browser: the Projects view opens each project's page as a tab beside the c
     // The chat tab is still open, and takes the area back with its own sidebar view untouched.
     await chatTab.click();
     await expect(page.locator("#panel-chat")).toBeVisible();
-    await expect(tabs).toHaveCount(3);
+    await expect(tabs).toHaveCount(5);
 
     // A link to the Projects page from Commands still opens it, and shows the Projects view.
     await page.locator("#activity-chats").click();
@@ -301,21 +297,25 @@ test("browser: Search lists its results in the Primary Sidebar and opens each re
       return project?.path.split("/").at(-1);
     };
 
-    // A plain click opens the result in the one preview tab; the results stay in the sidebar.
+    // Close the selected tab first so opening its result demonstrates adding a new tab directly.
     await title("alpha").click();
     await expect.poll(shownProject).toBe("alpha");
-    await expect(previews).toHaveCount(1);
-    const opened = await tabs.count();
-    expect(opened).toBeLessThanOrEqual(before + 1);
+    await strip.locator(".chat-tab[data-selected] .chat-tab-close").click();
+    await expect(tabs).toHaveCount(before - 1);
+    // A plain click opens the result in its own tab right away; the results stay in the sidebar.
+    await title("alpha").click();
+    await expect.poll(shownProject).toBe("alpha");
+    await expect(previews).toHaveCount(0);
+    await expect(tabs).toHaveCount(before);
     await expect(results).toBeVisible();
     await expect(query).toHaveValue("sidebar search evidence");
     await page.screenshot({ path: info.outputPath("search-view-result-tab.png") });
 
-    // A Ctrl or Command click opens a new kept tab beside it, leaving the preview tab alone.
-    await title("beta").click({ modifiers: ["ControlOrMeta"] });
+    // Choosing beta focuses its open tab without replacing alpha or duplicating tabs.
+    await title("beta").click();
     await expect.poll(shownProject).toBe("beta");
-    await expect(tabs).toHaveCount(opened + 1);
-    await expect(previews).toHaveCount(1);
+    await expect(tabs).toHaveCount(before);
+    await expect(previews).toHaveCount(0);
     await expect(results).toBeVisible();
 
     // A citation in the overview opens its source as a tab too, and the results stay. From the
@@ -325,20 +325,14 @@ test("browser: Search lists its results in the Primary Sidebar and opens each re
     const cited = (await citation.getAttribute("aria-label"))?.match(/\((\w+)\)$/)?.[1];
     expect(["alpha", "beta"]).toContain(cited);
     if (cited === "beta") {
-      await tabs.first().click();
+      await title("alpha").click();
       await expect.poll(shownProject).toBe("alpha");
     }
     await citation.click();
     await expect.poll(shownProject).toBe(cited);
-    await expect(tabs).toHaveCount(opened + 1);
+    await expect(tabs).toHaveCount(before);
     await expect(results).toBeVisible();
     await expect(page.locator("#panel-search")).toHaveCount(0);
-
-    // A double-click keeps the tab its result opened.
-    await title("alpha").dblclick();
-    await expect.poll(shownProject).toBe("alpha");
-    await expect(previews).toHaveCount(0);
-    await expect(results).toBeVisible();
     await page.screenshot({ path: info.outputPath("search-view-results.png") });
 
     // Back on Chat History and back again, the results are where they were left.
@@ -376,10 +370,8 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
     await openProject(page, fixture.directory, "alpha");
     const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
     const tabs = strip.getByRole("tab");
-    await expect(tabs).toHaveCount(1);
-    const chatTab = tabs.first();
-    // Keep the chat's tab, so a Settings entry takes a preview tab of its own beside it.
-    await chatTab.dblclick();
+    await expect(tabs).toHaveCount(2);
+    const chatTab = tabs.nth(1);
     await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
     const chats = view(page, "Chat history");
     await expect(chats.landmark).toBeVisible();
@@ -391,7 +383,7 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
     await expect(settings).toBeVisible();
     await expect(chats.landmark).toBeHidden();
     await expect(settingsButton).toHaveAttribute("aria-current", "page");
-    await expect(tabs).toHaveCount(1);
+    await expect(tabs).toHaveCount(2);
     await expect(chatTab).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("#panel-chat")).toBeVisible();
     const entry = (label: string) =>
@@ -399,36 +391,30 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
     await expect(entry("Appearance")).toBeVisible();
     await page.screenshot({ path: info.outputPath("settings-view-chat-tab.png") });
 
-    // Appearance opens in a preview tab beside the chat, and its entry is marked.
+    // Appearance opens in its own tab beside the chat, and its entry is marked.
     await entry("Appearance").click();
-    await expect(tabs).toHaveCount(2);
+    await expect(tabs).toHaveCount(3);
     const appearance = strip.getByRole("tab", { name: "Appearance", exact: true });
     await expect(appearance).toHaveAttribute("aria-selected", "true");
-    // It is the one preview tab (italic).
-    const preview = strip.locator(".chat-tab[data-preview]");
-    await expect(preview).toHaveCount(1);
-    await expect(preview.getByRole("tab", { name: "Appearance", exact: true })).toHaveCount(1);
+    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
     await expect(page.locator("#panel-settings-appearance")).toBeVisible();
     await expect(entry("Appearance")).toHaveAttribute("aria-current", "page");
     // The Settings page has no list of its own: the list lives in the sidebar.
     await expect(page.locator("#panel-settings .navigation-list")).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("settings-view-appearance-preview.png") });
 
-    // A plain click on another entry reuses the preview tab; a double-click keeps it.
+    // A plain click on another entry opens its own tab too without replacing Appearance.
     await entry("Text").click();
-    await expect(tabs).toHaveCount(2);
+    await expect(tabs).toHaveCount(4);
     const text = strip.getByRole("tab", { name: "Text", exact: true });
     await expect(text).toHaveAttribute("aria-selected", "true");
-    await entry("Text").dblclick();
     await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
-    // A modified click opens a new kept tab.
-    await entry("Appearance").click({ modifiers: ["ControlOrMeta"] });
-    await expect(tabs).toHaveCount(3);
+    // A destination with an open tab focuses that tab without duplicating it.
+    await entry("Appearance").click();
+    await expect(tabs).toHaveCount(4);
     await expect(appearance).toHaveAttribute("aria-selected", "true");
-    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
-    // A destination with a kept tab focuses that tab.
     await entry("Text").click();
-    await expect(tabs).toHaveCount(3);
+    await expect(tabs).toHaveCount(4);
     await expect(text).toHaveAttribute("aria-selected", "true");
 
     // Back on the chat, the sidebar stays on Settings.
@@ -437,10 +423,10 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
     await expect(settings).toBeVisible();
     await expect(settings.locator('[aria-current="page"]')).toHaveCount(0);
 
-    // A link that opens a page Settings lists, here the backend mark, shows the Settings list.
+    // A link that opens a page Settings lists, here the backend mark in the app header, shows the Settings list.
     await page.locator("#activity-chats").click();
     await expect(chats.landmark).toBeVisible();
-    await page.locator("#navigation-sidebar .backend-status").click();
+    await page.locator(".product-header .backend-status").click();
     await expect(page.locator("#panel-system-manager")).toBeVisible();
     await expect(settings).toBeVisible();
     await expect(entry("Services")).toHaveAttribute("aria-current", "page");
@@ -463,7 +449,7 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
     await expect(settings).toBeVisible();
     await expect(entry("Keyboard Shortcuts")).toHaveAttribute("aria-current", "page");
 
-    // Settings with no section, opened from Commands, takes the preview tab and points at the
+    // Settings with no section, opened from Commands, opens in its own tab and points at the
     // Settings list, which the sidebar shows beside it. Its tab closes like any other.
     await page.locator("#activity-chats").click();
     await expect(chats.landmark).toBeVisible();
@@ -477,8 +463,8 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
       .click();
     const settingsTab = strip.getByRole("tab", { name: "Settings", exact: true });
     await expect(settingsTab).toHaveAttribute("aria-selected", "true");
-    await expect(preview.getByRole("tab", { name: "Settings", exact: true })).toHaveCount(1);
-    await expect(tabs).toHaveCount(before);
+    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
+    await expect(tabs).toHaveCount(before + 1);
     await expect(page.locator("#panel-settings .settings-list-note")).toHaveText(
       "Choose a setting from the Settings list.",
     );
@@ -486,7 +472,7 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
     await expect(chats.landmark).toBeHidden();
     await strip.getByRole("button", { name: "Close Settings", exact: true }).click();
     await expect(settingsTab).toHaveCount(0);
-    await expect(tabs).toHaveCount(before - 1);
+    await expect(tabs).toHaveCount(before);
   } finally {
     await fixture.close();
   }
@@ -623,7 +609,6 @@ test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no
     await page.screenshot({ path: info.outputPath("relay-main-tab.png") });
 
     // Relay sits beside any page: switching chat tabs leaves its view showing.
-    await selected.dblclick();
     await page.locator('cds-aichat-history-panel-item[name="Chat 1"]').click();
     await expect(selected).toHaveText(/Chat 1/);
     await relayButton.click();

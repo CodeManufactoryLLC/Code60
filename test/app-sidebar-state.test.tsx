@@ -301,7 +301,7 @@ describe("the app's left sidebar", () => {
         activeTarget: { key, section },
         assistants: undefined,
         campaigns: undefined,
-        onTabIntent: undefined,
+        onTabChoice: undefined,
       });
     show("chat:relay", "chats");
     render(inputs()).selectView("settings");
@@ -413,7 +413,7 @@ describe("the app's left sidebar", () => {
       activeTarget: { key: "chat:relay", section: "chats" },
       assistants: undefined,
       campaigns: undefined,
-      onTabIntent: undefined,
+      onTabChoice: undefined,
     });
     expect(render(inputs()).view).toBe("chats");
 
@@ -426,7 +426,7 @@ describe("the app's left sidebar", () => {
       activeTarget: { key: "chat:relay", section: "chats" },
       assistants: undefined,
       campaigns: undefined,
-      onTabIntent: undefined,
+      onTabChoice: undefined,
     });
     expect(render(inputs()).view).toBe("campaigns");
 
@@ -437,7 +437,7 @@ describe("the app's left sidebar", () => {
       activeTarget: { key: "chat:proj-1", section: "chats" },
       assistants: undefined,
       campaigns: undefined,
-      onTabIntent: undefined,
+      onTabChoice: undefined,
     });
     expect(render(inputs()).view).toBe("chats");
 
@@ -447,7 +447,7 @@ describe("the app's left sidebar", () => {
       activeTarget: { key: "campaign:owner-1", section: "campaigns" },
       assistants: undefined,
       campaigns: undefined,
-      onTabIntent: undefined,
+      onTabChoice: undefined,
     });
     expect(render(inputs()).view).toBe("campaigns");
   });
@@ -461,7 +461,7 @@ describe("the app's left sidebar", () => {
       activeTarget: { key: "chat:relay", section: "chats" },
       assistants: undefined,
       campaigns: undefined,
-      onTabIntent: undefined,
+      onTabChoice: undefined,
     });
     sidebar.toggle();
     const focused = vi.fn();
@@ -489,7 +489,7 @@ describe("the app's left sidebar", () => {
         activeTarget: { key, section },
         assistants: undefined,
         campaigns: undefined,
-        onTabIntent: undefined,
+        onTabChoice: undefined,
       });
       expect(render(inputs({ onSelect })).view).toBe("search");
     }
@@ -509,7 +509,7 @@ describe("the app's left sidebar", () => {
         activeTarget: { key, section },
         assistants: undefined,
         campaigns: undefined,
-        onTabIntent: undefined,
+        onTabChoice: undefined,
       });
     const sidebar = render(inputs());
     publish(sidebar, "chat:relay", "chats");
@@ -603,7 +603,7 @@ describe("useOwnedForwarders", () => {
     assistants: { pending, create: vi.fn(), createIn: vi.fn(), run: vi.fn() },
     campaigns: vi.fn(() => "campaigns"),
     onCreateCampaign: vi.fn(),
-    onTabIntent: vi.fn(),
+    onTabChoice: vi.fn(),
   });
   const store = new SidebarHistoryStore();
   const forward = (value: ReturnType<typeof owned>) =>
@@ -616,17 +616,17 @@ describe("useOwnedForwarders", () => {
     expect(again.assistants).toBe(first.assistants);
     expect(again.campaigns).toBe(first.campaigns);
     expect(again.onCreateCampaign).toBe(first.onCreateCampaign);
-    expect(again.onTabIntent).toBe(first.onTabIntent);
+    expect(again.onTabChoice).toBe(first.onTabChoice);
     first.assistants?.create();
     first.assistants?.createIn("campaign", vi.fn());
     first.assistants?.run("Edit", { id: "a", revision: 1 } as never);
     first.onCreateCampaign?.();
-    first.onTabIntent?.(undefined, "chat-1");
+    first.onTabChoice?.("chat-1");
     expect(latest.assistants.create).toHaveBeenCalledOnce();
     expect(latest.assistants.createIn).toHaveBeenCalledWith("campaign", expect.any(Function));
     expect(latest.assistants.run).toHaveBeenCalledWith("Edit", { id: "a", revision: 1 });
     expect(latest.onCreateCampaign).toHaveBeenCalledOnce();
-    expect(latest.onTabIntent).toHaveBeenCalledWith(undefined, "chat-1");
+    expect(latest.onTabChoice).toHaveBeenCalledWith("chat-1");
   });
 
   it("changes when assistants turn pending, and leaves out what Chats does not offer", () => {
@@ -639,13 +639,13 @@ describe("useOwnedForwarders", () => {
       assistants: undefined,
       campaigns: undefined,
       onCreateCampaign: undefined,
-      onTabIntent: undefined,
+      onTabChoice: undefined,
     } as never);
     expect(none).toEqual({
       assistants: undefined,
       campaigns: undefined,
       onCreateCampaign: undefined,
-      onTabIntent: undefined,
+      onTabChoice: undefined,
     });
   });
 

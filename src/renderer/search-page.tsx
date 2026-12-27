@@ -9,7 +9,6 @@ import {
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
-import type { TabIntent } from "./chat-tabs.js";
 import { formatDateTime } from "./date-format.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
@@ -63,50 +62,39 @@ const COLLAPSED_MATCHES = 2;
 /** Overviews longer than this start clamped behind Show more. */
 const OVERVIEW_CLAMP = 480;
 
-/** What a click on a result asks of its tab: a Ctrl, Command or middle click opens a new kept one. */
-export function clickIntent(
-  event: Pick<MouseEvent, "button" | "metaKey" | "ctrlKey">,
-): TabIntent | undefined {
-  return event.metaKey || event.ctrlKey || event.button === 1 ? "new" : undefined;
-}
-
-type LinkEvent = Pick<MouseEvent, "button" | "metaKey" | "ctrlKey" | "preventDefault">;
+type LinkEvent = Pick<MouseEvent, "button" | "preventDefault">;
 
 /**
- * The handlers of a link that opens a result, or a citation's source, as a tab: a plain click in
- * the preview tab, a double-click keeps it, a Ctrl, Command or middle click opens a new kept one.
- * A destination page (help, a memory, a Settings section) is a page entry, whose tab the Main Tab
- * Area chooses from the click itself (`data-page-tab-choice`), as for every page entry.
+ * The handlers of a link that opens a result, or a citation's source, as a tab. A destination page
+ * (help, a memory, a Settings section) is a page entry (`data-page-tab-choice`), so middle-clicks
+ * activate it through the Main Tab Area as for every page entry.
  */
 export function resultLink(
   page: boolean,
-  open: (how?: TabIntent) => void,
-  keep: () => void,
+  open: () => void,
 ): {
   "data-page-tab-choice"?: "";
   onClick(event: LinkEvent): void;
   onAuxClick?: (event: LinkEvent) => void;
-  onDoubleClick?: () => void;
 } {
   if (page)
     return {
       "data-page-tab-choice": "",
       onClick: (event) => {
         event.preventDefault();
-        open(undefined);
+        open();
       },
     };
   return {
     onClick: (event) => {
       event.preventDefault();
-      open(clickIntent(event));
+      open();
     },
     onAuxClick: (event) => {
       if (event.button !== 1) return;
       event.preventDefault();
-      open("new");
+      open();
     },
-    onDoubleClick: keep,
   };
 }
 
@@ -117,12 +105,8 @@ function opensPage(source: Pick<ProjectSearchSource, "ref">) {
 }
 
 /** The handlers that open `source` as a tab (`resultLink`). */
-function sourceLink(source: ProjectSearchSource, session: Pick<SearchSession, "open" | "keep">) {
-  return resultLink(
-    opensPage(source),
-    (how) => void session.open(source, how),
-    () => session.keep(),
-  );
+function sourceLink(source: ProjectSearchSource, session: Pick<SearchSession, "open">) {
+  return resultLink(opensPage(source), () => void session.open(source));
 }
 
 function resultTitle(result: ProjectSearchResult) {
@@ -166,7 +150,7 @@ function SearchResultItem({
   expanded: boolean;
   focused: boolean;
   opening: boolean;
-  session: Pick<SearchSession, "open" | "keep" | "toggle">;
+  session: Pick<SearchSession, "open" | "toggle">;
 }) {
   const conversation = result.conversation;
   const matches = previewMatches(result);
@@ -187,8 +171,7 @@ function SearchResultItem({
         <button
           type="button"
           className="search-link"
-          // Not `disabled`: a disabled button would swallow the double-click that keeps the tab
-          // of the result being opened. The session ignores another open meanwhile.
+          // The session ignores another open while one is in flight.
           aria-disabled={opening || undefined}
           {...sourceLink(matches[0] ?? result, session)}
         >
@@ -262,7 +245,7 @@ export function SearchResultsView({
   state: SearchState;
   session: Pick<
     SearchSession,
-    "overview" | "showCitation" | "clear" | "open" | "keep" | "toggle" | "loadMore"
+    "overview" | "showCitation" | "clear" | "open" | "toggle" | "loadMore"
   >;
   onProviders?: (() => void) | undefined;
   /** Controls for the result count row, such as sort. */
@@ -286,29 +269,30 @@ export function SearchResultsView({
     item?.querySelector<HTMLElement>(".search-result-title button")?.focus({ preventScroll: true });
   }, [focus, results]);
   const page = submitted?.page;
-  if (!submitted || !page || !results) return null;
-  const counts = page.counts;
+  const searching = Boolean(submitted && !submitted.error && !page);
+  if (!submitted || submitted.error || (!searching && (!page || !results))) return null;
+  const counts = page?.counts;
   const clamped =
     overview?.status === "complete" && overview.text.length > OVERVIEW_CLAMP && !overviewOpen;
   return (
     <>
-      <div className="search-stats">
-        <p role="status">
-          {page.total === 0 ? "No results" : plural(page.total, "result")}
-          {page.partial && " (some sources could not be searched)"}
-        </p>
-        {tools}
-      </div>
       <section className="search-overview" aria-labelledby="search-overview-heading">
         <h2 id="search-overview-heading">AI overview</h2>
-        {overview?.status === "complete" ? (
+        {searching || overview?.status === "generating" ? (
+          // Holds the height of a clamped overview, so neither the spinner nor the results move.
+          <div className="search-overview-pending">
+            <PistonLoading
+              label={searching ? "Searching…" : "Writing an overview from these results…"}
+            />
+          </div>
+        ) : overview?.status === "complete" ? (
           <>
             <div className="search-overview-text" data-clamped={clamped}>
               {summaryParts(overview.text, overview.sources.length).map((part) => {
                 const source =
                   part.source === undefined ? undefined : overview.sources[part.source];
                 if (source === undefined) return part.text;
-                const found = citationSelection(results, source.id);
+                const found = citationSelection(results ?? [], source.id);
                 return (
                   <Link
                     inline
@@ -317,11 +301,7 @@ export function SearchResultsView({
                     key={part.start}
                     aria-label={`Source ${(part.source ?? 0) + 1}: ${source.title}${source.project ? ` (${source.project.name})` : ""}`}
                     title={source.project?.name ?? source.label}
-                    {...resultLink(
-                      opensPage(source),
-                      (how) => void session.showCitation(source, how),
-                      () => session.keep(),
-                    )}
+                    {...resultLink(opensPage(source), () => void session.showCitation(source))}
                   >
                     {part.text}
                   </Link>
@@ -354,11 +334,6 @@ export function SearchResultsView({
               Retry overview
             </button>
           </div>
-        ) : overview?.status === "generating" ? (
-          // Holds the height of a clamped overview, so the results do not move when it arrives.
-          <div className="search-overview-pending">
-            <PistonLoading label="Writing an overview from these results…" />
-          </div>
         ) : (
           <p className="search-overview-idle">
             Overview unavailable.{" "}
@@ -368,45 +343,58 @@ export function SearchResultsView({
           </p>
         )}
       </section>
-      {notice && (
-        <p className="search-notice" role="status">
-          {notice}
-        </p>
-      )}
-      {!results.length && !state.pageLoading ? (
-        <section className="search-empty">
-          <p role="status">
-            {page.total === 0 && Object.values(counts).some(Boolean)
-              ? `No ${scopeLabels[page.scope].toLocaleLowerCase()} match. Try another type.`
-              : `Nothing matches “${submitted.query}”. Try fewer or different words.`}
-          </p>
-          <AppButton onClick={onClear ?? (() => session.clear())}>Clear search</AppButton>
-        </section>
-      ) : (
+      {page && results && (
         <>
-          <ol id="search-results" className="search-results" aria-label="Search results" ref={list}>
-            {results.map((result, index) => (
-              <SearchResultItem
-                key={result.id}
-                result={result}
-                index={index}
-                query={submitted.query}
-                expanded={state.expanded.includes(result.id)}
-                focused={focus?.id === result.id}
-                opening={state.opening}
-                session={session}
-              />
-            ))}
-          </ol>
-          {page.nextCursor && (
-            <AppButton
-              type="button"
-              className="search-more"
-              disabled={state.pageLoading}
-              onClick={() => void session.loadMore()}
-            >
-              {state.pageLoading ? "Loading…" : "More results"}
-            </AppButton>
+          <div className="search-stats">
+            <p role="status">{page.total === 0 ? "No results" : plural(page.total, "result")}</p>
+            {tools}
+          </div>
+          {notice && (
+            <p className="search-notice" role="status">
+              {notice}
+            </p>
+          )}
+          {!results.length && !state.pageLoading ? (
+            <section className="search-empty">
+              <p role="status">
+                {page.total === 0 && counts && Object.values(counts).some(Boolean)
+                  ? `No ${scopeLabels[page.scope].toLocaleLowerCase()} match. Try another type.`
+                  : `Nothing matches “${submitted.query}”. Try fewer or different words.`}
+              </p>
+              <AppButton onClick={onClear ?? (() => session.clear())}>Clear search</AppButton>
+            </section>
+          ) : (
+            <>
+              <ol
+                id="search-results"
+                className="search-results"
+                aria-label="Search results"
+                ref={list}
+              >
+                {results.map((result, index) => (
+                  <SearchResultItem
+                    key={result.id}
+                    result={result}
+                    index={index}
+                    query={submitted.query}
+                    expanded={state.expanded.includes(result.id)}
+                    focused={focus?.id === result.id}
+                    opening={state.opening}
+                    session={session}
+                  />
+                ))}
+              </ol>
+              {page.nextCursor && (
+                <AppButton
+                  type="button"
+                  className="search-more"
+                  disabled={state.pageLoading}
+                  onClick={() => void session.loadMore()}
+                >
+                  {state.pageLoading ? "Loading…" : "More results"}
+                </AppButton>
+              )}
+            </>
           )}
         </>
       )}
@@ -449,10 +437,8 @@ export interface SearchViewProps {
   databaseEpoch: number;
   hasProjects: boolean;
   onProjects(): void;
-  /** Opens a result's target as a tab, in the tab `how` asks for. */
-  onOpen(result: ProjectSearchOpened, how?: TabIntent): void;
-  /** Keeps the tab on show, for a double-click on a result that has opened. */
-  onKeep?(): void;
+  /** Opens a result's target as a tab. */
+  onOpen(result: ProjectSearchOpened): void;
   onOpenSettings?(section: SettingsSectionId): void;
   /** Each time Search is asked for, the cursor goes to its field. */
   focus?: FocusRequest | undefined;
@@ -471,7 +457,6 @@ export function SearchView({
   hasProjects,
   onProjects,
   onOpen,
-  onKeep,
   onOpenSettings,
   focus,
 }: SearchViewProps) {
@@ -479,8 +464,8 @@ export function SearchView({
   const [query, setQuery] = useState("");
   const providerRef = useRef(provider);
   providerRef.current = provider;
-  const ports = useRef({ onOpen, onKeep, openPage, onOpenSettings });
-  ports.current = { onOpen, onKeep, openPage, onOpenSettings };
+  const ports = useRef({ onOpen, openPage, onOpenSettings });
+  ports.current = { onOpen, openPage, onOpenSettings };
   const [state, setState] = useState<SearchState>();
   const session = useMemo(
     () =>
@@ -489,8 +474,7 @@ export function SearchView({
           api,
           databaseEpoch,
           provider: () => providerRef.current,
-          onOpen: (target, how) => ports.current.onOpen(target, how),
-          keep: () => ports.current.onKeep?.(),
+          onOpen: (target) => ports.current.onOpen(target),
           openPage: (page) => ports.current.openPage?.(page),
           openSettings: (section) => ports.current.onOpenSettings?.(section),
         },
@@ -598,18 +582,7 @@ export function SearchView({
               action={{ label: "Retry search", onClick: () => void session.submit(query) }}
             />
           )}
-          {searching && <PistonLoading label="Searching…" />}
           {view.sourceError && <ErrorNotice message={view.sourceError} />}
-          {!!page?.warnings.length && (
-            <details className="search-warnings">
-              <summary>Some sources could not be searched</summary>
-              <ul>
-                {page.warnings.map((warning) => (
-                  <li key={warning}>{warning}</li>
-                ))}
-              </ul>
-            </details>
-          )}
           <SearchResultsView
             state={view}
             session={session}

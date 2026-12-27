@@ -389,6 +389,43 @@ describe("database connection navigation", () => {
     expect(header).toContain("product-header--title-bar");
     expect(header).not.toContain("wordmark");
   });
+  it("shows the backend and service marks in the upper-left app header after the left icons", () => {
+    const html = renderToStaticMarkup(
+      <PageTabBar
+        theme="system"
+        onThemeChange={() => {}}
+        tabs={initialTabs}
+        settingsSection={null}
+        database="/db"
+        onSelect={() => {}}
+        onSettingsSectionSelect={() => {}}
+        sidebar={{ hidden: false, onToggle: () => {} }}
+        connected={true}
+        services={[
+          { id: "scheduler", label: "Scheduler", state: "up", summary: "Running." },
+          { id: "heartbeat", label: "Heartbeat", state: "idle", summary: "Off." },
+        ]}
+      />,
+    );
+    const header = html.split("</header>")[0] ?? "";
+    expect(header).toMatch(
+      /class="product-navigation-status"><button type="button" class="backend-status" data-tooltip="Backend connected\. Open Services\." data-connected="true">/,
+    );
+    expect(header).toMatch(
+      /class="backend-status".*data-service="scheduler" data-state="up".*data-service="heartbeat" data-state="idle"/,
+    );
+    expect(header).toContain('data-tooltip="Heartbeat: Off. Open Maintenance."');
+    // Placed right after the left navigation/sidebar controls and before the center counts.
+    expect(header.indexOf("sidebar-history")).toBeLessThan(
+      header.indexOf("product-navigation-status"),
+    );
+    expect(header.indexOf("product-navigation-status")).toBeLessThan(
+      header.indexOf("header-counts"),
+    );
+    expect(headerWithKeymap("other").split("</header>")[0]).not.toContain(
+      "product-navigation-status",
+    );
+  });
   it("shows each background service as a dot, and a glyph only once it is down", () => {
     for (const state of ["up", "degraded", "down", "idle", "unknown"] as const) {
       const html = renderToStaticMarkup(

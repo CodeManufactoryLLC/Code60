@@ -1,6 +1,5 @@
 import {
   type Dispatch,
-  type RefObject,
   type SetStateAction,
   useCallback,
   useLayoutEffect,
@@ -10,12 +9,10 @@ import {
 } from "react";
 import type { ProjectSearchOpened } from "../bridge/index.js";
 import type { SidebarSearch } from "./app-sidebar.js";
-import type { TabIntent } from "./chat-tabs.js";
 import type { SettingsSectionId, SidebarPageView } from "./navigation.js";
 import type { FocusRequest } from "./search-page.js";
 import type { SearchApi } from "./search-session.js";
 import { besideSidebar, type PageTabs, updateTabs } from "./tabs.js";
-import type { MainTabArea } from "./work-area-tabs.js";
 
 /**
  * The window's page tabs. A page that is a Primary Sidebar view (Search) never fills the Main
@@ -54,14 +51,12 @@ export function useShowSidebarPage(
 }
 
 /**
- * The search result the Search view asked to open, and the tab it asks for. The pages open it
- * once the window can show it (`searchResultReady`), then say which tab it takes.
+ * The search result the Search view asked to open. The pages open it once the window can show it
+ * (`searchResultReady`).
  */
 export interface SearchOpening {
   target: ProjectSearchOpened | null;
   setTarget: Dispatch<SetStateAction<ProjectSearchOpened | null>>;
-  /** The tab the target asks for: the preview tab (undefined), kept, or new and kept. */
-  how: RefObject<TabIntent | undefined>;
 }
 
 /**
@@ -76,7 +71,6 @@ export function useSidebarSearch(inputs: {
   /** Names the database Search reads, so a new one starts with no query or results. */
   databaseKey: string;
   hasProjects: boolean;
-  mainTabs: Pick<MainTabArea, "dispatch" | "displayed">;
   /** Puts the cursor in the Search field when Search is asked for. */
   focus: FocusRequest;
   onProjects(): void;
@@ -85,19 +79,10 @@ export function useSidebarSearch(inputs: {
   setTabs: Dispatch<SetStateAction<PageTabs>>;
 }): { opening: SearchOpening; sidebar: SidebarSearch } {
   const [target, setTarget] = useState<ProjectSearchOpened | null>(null);
-  const how = useRef<TabIntent | undefined>(undefined);
   const latest = useRef({ ...inputs, target });
   latest.current = { ...inputs, target };
-  const onOpen = useCallback((next: ProjectSearchOpened, intent?: TabIntent) => {
-    how.current = intent;
+  const onOpen = useCallback((next: ProjectSearchOpened) => {
     setTarget(next);
-  }, []);
-  // A double-click keeps the tab its result is opening, or the one on show once it opened.
-  const onKeep = useCallback(() => {
-    const { target: pending, mainTabs } = latest.current;
-    if (pending) how.current = "keep";
-    else if (mainTabs.displayed !== undefined)
-      mainTabs.dispatch({ type: "keep", id: mainTabs.displayed });
   }, []);
   const onProjects = useCallback(() => latest.current.onProjects(), []);
   const onOpenSettings = useCallback((section: SettingsSectionId) => {
@@ -117,7 +102,6 @@ export function useSidebarSearch(inputs: {
         focus,
         onProjects,
         onOpen,
-        onKeep,
         onOpenSettings,
       },
     }),
@@ -131,9 +115,8 @@ export function useSidebarSearch(inputs: {
       focus,
       onProjects,
       onOpen,
-      onKeep,
       onOpenSettings,
     ],
   );
-  return { opening: { target, setTarget, how }, sidebar };
+  return { opening: { target, setTarget }, sidebar };
 }

@@ -123,7 +123,7 @@ export function campaignStore(store: PluginStore) {
     get,
     all: () =>
       store
-        .all(`SELECT ${COLUMNS} FROM code60_campaigns ORDER BY updated_at DESC, id`)
+        .all(`SELECT ${COLUMNS} FROM code60_campaigns ORDER BY created_at DESC, id`)
         .map(readRecord),
     insert: (record: CampaignRecord) =>
       store.run(

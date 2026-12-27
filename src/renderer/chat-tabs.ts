@@ -10,15 +10,14 @@ import type { PageTabs } from "./tabs.js";
 
 /**
  * The tabs of the Main Tab Area, in one strip: the chats open in the window and the pages opened
- * beside them. A plain choice of either shows in the single preview tab, replacing whichever chat
- * or page was there; a kept tab stays until it is closed. Every tab can be closed, the last too.
- * Tabs live in memory only. Campaign documents and the New tab are listed after these, by others.
+ * beside them. Every opened chat or page stays open in its own tab until it is closed (no preview
+ * tab to double-click to keep). Every tab can be closed, the last too. Tabs live in memory only.
+ * Campaign documents and the New tab are listed after these, by others.
  */
 interface MainTab {
   /** A chat's history id (a conversation's or a worker's), or a page's `pageTabKey`. */
   id: string;
   kind: "chat" | "page";
-  kept: boolean;
 }
 
 export interface MainTabs {
@@ -29,17 +28,15 @@ export const emptyMainTabs: MainTabs = { entries: [] };
 
 export type MainTabAction =
   /**
-   * A chat or page became the one shown. `how` is what the person asked for when choosing it.
-   * `kind` defaults to a chat.
+   * A chat or page became the one shown. `kind` defaults to a chat.
    */
   | {
       type: "show";
       id: string;
       kind?: MainTab["kind"] | undefined;
       from?: string | undefined;
-      how?: TabIntent | undefined;
     }
-  | { type: "keep" | "close"; id: string }
+  | { type: "close"; id: string }
   | { type: "move"; id: string; to: number }
   /**
    * Drops tabs whose chats no longer exist, except the shown one. Page tabs stay, except a
@@ -54,30 +51,17 @@ export type MainTabAction =
       page?: string | undefined;
     };
 
-/** `keep`: keep the chosen tab. `new`: open it beside the current tab, kept. */
-export type TabIntent = "keep" | "new";
-
 export function updateMainTabs(state: MainTabs, action: MainTabAction): MainTabs {
   const { entries } = state;
   const index = "id" in action ? entries.findIndex((tab) => tab.id === action.id) : -1;
-  const keep = (at: number) =>
-    entries[at]?.kept === false
-      ? { entries: entries.map((tab, i) => (i === at ? { ...tab, kept: true } : tab)) }
-      : state;
   switch (action.type) {
     case "show": {
-      if (index !== -1) return action.how ? keep(index) : state;
-      const tab = { id: action.id, kind: action.kind ?? "chat", kept: action.how !== undefined };
-      const preview = entries.findIndex((entry) => !entry.kept);
-      // Only "new" leaves the preview tab alone; a kept choice takes its place.
-      if (preview !== -1 && action.how !== "new")
-        return { entries: entries.map((entry, i) => (i === preview ? tab : entry)) };
+      if (index !== -1) return state;
+      const tab = { id: action.id, kind: action.kind ?? "chat" };
       const after = entries.findIndex((entry) => entry.id === action.from);
       const at = after === -1 ? entries.length : after + 1;
       return { entries: [...entries.slice(0, at), tab, ...entries.slice(at)] };
     }
-    case "keep":
-      return keep(index);
     case "close":
       return index === -1 ? state : { entries: entries.filter((tab) => tab.id !== action.id) };
     case "move": {
@@ -165,22 +149,18 @@ export function displayedPageTab(
 }
 
 /**
- * What a click on a page entry (marked `data-page-tab-choice`) asks of the tabs, as a chat's
- * history item does: a double-click keeps the tab, a Ctrl, Command or middle click opens a new
- * kept one, and a plain click asks for nothing. Only a middle click opens the page by itself.
+ * Whether an event is a middle-click on a page entry (marked `data-page-tab-choice`). Middle-click
+ * does not fire `click` by itself, so `useMainTabs` activates the entry to open its tab.
  */
 export function pageTabChoice(
-  event: Pick<MouseEvent, "type" | "button" | "metaKey" | "ctrlKey" | "composedPath">,
-): { how: TabIntent | undefined; open: boolean } | undefined {
-  const entry = event
+  event: Pick<MouseEvent, "type" | "button" | "composedPath">,
+): boolean {
+  if (event.type !== "auxclick" || event.button !== 1) return false;
+  return event
     .composedPath()
     .some(
       (node) =>
         typeof (node as Element).getAttribute === "function" &&
         (node as Element).getAttribute("data-page-tab-choice") !== null,
     );
-  if (!entry) return undefined;
-  if (event.type === "dblclick") return { how: "keep", open: false };
-  if (event.type === "auxclick") return event.button === 1 ? { how: "new", open: true } : undefined;
-  return { how: event.metaKey || event.ctrlKey ? "new" : undefined, open: false };
 }

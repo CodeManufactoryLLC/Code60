@@ -16,12 +16,10 @@ import {
   setSectionOpen,
 } from "./campaign-accordion-state.js";
 import { CampaignCard } from "./campaign-card.js";
-import { Group } from "./campaign-group.js";
 import {
   type CampaignItem,
   type CampaignRow,
   type CampaignView,
-  isQuiet,
   matchingViews,
 } from "./campaign-model.js";
 
@@ -92,7 +90,6 @@ export function CampaignList({
   onCreate,
   ...handlers
 }: CampaignListProps) {
-  // Kept here, so one that moves in or out of Quiet stays as the person left it.
   const [accordion, change] = useAccordionState(database);
   // Once the list is read, what is kept for campaigns it no longer holds is dropped.
   const listed = views?.map(({ summary }) => summary.id).join("\n");
@@ -103,12 +100,6 @@ export function CampaignList({
   }, [listed, change]);
   const shown = useMemo(() => matchingViews(views ?? [], query), [views, query]);
   const shownId = selected && "campaignId" in selected ? selected.campaignId : undefined;
-  const current = views?.find(({ summary }) => summary.id === shownId);
-  const currentQuiet = !!current && isQuiet(current);
-  // One that falls quiet while it is open keeps its place until the person leaves it.
-  const [kept, setKept] = useState<string>();
-  const keep = shownId && (!currentQuiet || kept === shownId) ? shownId : undefined;
-  if (current && kept !== keep) setKept(keep);
   const unfold = useCallback(
     (id: string) => change((now) => setCampaignOpen(now, id, true)),
     [change],
@@ -119,10 +110,9 @@ export function CampaignList({
 
   const searching = query.trim() !== "";
   if (searching && !shown.length) return emptySearch ?? null;
-  const quiet = (view: CampaignView) => !searching && view.summary.id !== keep && isQuiet(view);
   // Archived campaigns are listed only in Settings, Archive (REQ-016).
+  // Every non-archived campaign stays in its fixed position until manually archived or deleted.
   const live = shown.filter(({ summary }) => !summary.archived);
-  const resting = live.filter(quiet);
   const card = (view: CampaignView) => {
     const { id } = view.summary;
     return (
@@ -159,16 +149,7 @@ export function CampaignList({
         Create Campaign
       </Button>
       {error && <ErrorNotice message={error} />}
-      {live.filter((view) => !quiet(view)).map(card)}
-      {resting.length > 0 && (
-        <Group
-          label="Quiet"
-          count={resting.length}
-          reveal={resting.some(({ summary }) => summary.id === shownId)}
-        >
-          {resting.map(card)}
-        </Group>
-      )}
+      {live.map(card)}
     </section>
   );
 }

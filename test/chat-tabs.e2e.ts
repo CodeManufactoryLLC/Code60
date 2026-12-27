@@ -45,22 +45,22 @@ test("browser: chats open as tabs and each chat switches its own views", async (
     const card = page.locator(".chat-conversations");
     const composer = page.locator(".chat-conversations .chat-surface:visible");
 
-    // Plain choices share the one preview tab.
-    await chats.nth(0).click();
-    await expect(chats.nth(0)).toHaveAttribute("selected", "");
-    await expect(tabs).toHaveCount(1);
-    await chats.nth(1).click();
-    await expect(chats.nth(1)).toHaveAttribute("selected", "");
-    await expect(tabs).toHaveCount(1);
-    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(1);
-
-    // A double-click keeps the tab, so the next choice opens beside it.
-    await tabs.first().dblclick();
+    // Every opened chat stays open in its own tab immediately (Relay plus the three project chats,
+    // with no preview tab or double-click).
+    await expect(tabs).toHaveCount(4);
     await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
+    // Close Relay, Chat 3 and Chat 1 so only Chat 2 remains, then a plain click on Chat 1 opens it
+    // beside Chat 2 without replacing it.
+    await strip.getByRole("button", { name: "Close Relay", exact: true }).click();
+    await strip.getByRole("button", { name: "Close Chat 3", exact: true }).click();
+    await strip.getByRole("button", { name: "Close Chat 1", exact: true }).click();
+    await expect(tabs).toHaveCount(1);
+    await expect(chats.nth(1)).toHaveAttribute("selected", "");
     await chats.nth(0).click();
     await expect(chats.nth(0)).toHaveAttribute("selected", "");
     await expect(tabs).toHaveCount(2);
     await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("chat-tabs.png") });
 
     // Only the chats with a tab are rendered, and a draft waits in its tab while another shows.
@@ -109,14 +109,12 @@ test("browser: chats open as tabs and each chat switches its own views", async (
       element.style.maxHeight = "";
     });
 
-    // In the history, a double-click keeps the chosen chat's tab and a Ctrl or Command click
-    // opens a chat in a new tab, leaving the preview tab alone.
-    await chats.nth(0).dblclick();
-    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
+    // In the history, a plain click, Ctrl/Command click, or middle click all open a chat in its
+    // own tab right away without replacing existing tabs.
     await chats.nth(2).click();
     await expect(chats.nth(2)).toHaveAttribute("selected", "");
     await expect(tabs).toHaveCount(3);
-    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(1);
+    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
     await strip
       .getByRole("button", { name: /^Close / })
       .nth(2)
@@ -276,6 +274,10 @@ test("browser: chats open as tabs and each chat switches its own views", async (
     await two.click();
     await two.press("Alt+ArrowLeft");
     await expect(row.locator("[data-sidecar-tab]").nth(1)).toHaveText("two.txt");
+    // Tabs share the narrow strip equally down to a minimum, so some scroll out of view. Bring the
+    // drop target in first: scrolling to it after the drag began would move another tab under the
+    // pointer.
+    await two.scrollIntoViewIfNeeded();
     await one.dragTo(two);
     await expect(row.locator("[data-sidecar-tab]").nth(1)).toHaveText("one.txt");
     await expect(row.locator("[data-sidecar-tab]").nth(2)).toHaveText("two.txt");
@@ -664,11 +666,13 @@ test("browser: pages open as tabs beside chats, and closing every tab shows the 
     const sidecar = page.locator("#chat-sidecar");
     const composer = page.locator(".chat-conversations .chat-surface:visible");
     const message = composer.getByRole("textbox", { name: "Message" });
+    // Opening alpha keeps the initial Relay tab beside alpha's chat tab; close Relay so the checks
+    // below exercise one chat tab beside Appearance and then closing down to the default page.
+    await expect(tabs).toHaveCount(2);
+    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
+    await strip.getByRole("button", { name: "Close Relay", exact: true }).click();
     await expect(tabs).toHaveCount(1);
     const chatTab = tabs.first();
-    // Keep the chat's tab, so the page opened next takes a preview tab of its own.
-    await chatTab.dblclick();
-    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
 
     // The chat's Sidecar has Explorer open, and its message box a draft.
     await sidecar
@@ -682,12 +686,12 @@ test("browser: pages open as tabs beside chats, and closing every tab shows the 
     );
     await message.fill("a draft that waits behind Settings");
 
-    // Settings, then Appearance from its list, open in the one preview tab beside the chat.
+    // Appearance opens in its own tab beside the chat, without replacing it.
     await openSettingsPage(page, "Appearance");
     await expect(tabs).toHaveCount(2);
     const appearance = strip.getByRole("tab", { name: "Appearance", exact: true });
     await expect(appearance).toHaveAttribute("aria-selected", "true");
-    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(1);
+    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
     await expect(page.locator("#panel-settings")).toBeVisible();
     // A page tab on show hides the Chat Sidecar.
     await expect(sidecar).toBeHidden();
@@ -704,11 +708,8 @@ test("browser: pages open as tabs beside chats, and closing every tab shows the 
     );
     await page.screenshot({ path: test.info().outputPath("main-tabs-chat-beside-page.png") });
 
-    // Kept, Appearance chosen again focuses its tab: no duplicate. The Settings icon shows the
+    // Appearance chosen again focuses its existing tab: no duplicate. The Settings icon shows the
     // Settings list in the sidebar and opens no tab of its own.
-    await appearance.dblclick();
-    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
-    await chatTab.click();
     await openSettingsPage(page, "Appearance");
     await expect(tabs).toHaveCount(2);
     await expect(appearance).toHaveAttribute("aria-selected", "true");

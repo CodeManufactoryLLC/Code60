@@ -55,8 +55,7 @@ describe("the Settings view of the Primary Sidebar", () => {
         labels,
       );
       expect(html.match(/class="navigation-list-row"/g)).toHaveLength(labels.length);
-      // Each entry opens as a tab: a plain click previews, a double-click keeps, a modified or
-      // middle click opens a new tab.
+      // Each entry is a page tab choice so click and middle-click open it in its own tab.
       expect(html.match(/data-page-tab-choice=""/g)).toHaveLength(labels.length);
       // The former hubs are not listed: their pages are.
       for (const hub of ["advanced", "experiments", "contributor-tools", "system"])

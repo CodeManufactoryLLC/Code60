@@ -13,13 +13,12 @@ vi.mock("react", async (original) => ({
 const area = (change: Partial<MainTabArea> = {}): MainTabArea => ({
   tabs: {
     entries: [
-      { id: "chat-1", kind: "chat", kept: true },
-      { id: "chat-2", kind: "chat", kept: true },
-      { id: "page:settings:appearance", kind: "page", kept: false },
+      { id: "chat-1", kind: "chat" },
+      { id: "chat-2", kind: "chat" },
+      { id: "page:settings:appearance", kind: "page" },
     ],
   },
   dispatch: vi.fn(),
-  intend: vi.fn(),
   blank: { open: true, shown: false, set: vi.fn() },
   displayed: "page:settings:appearance",
   showPage: vi.fn(),
@@ -60,15 +59,13 @@ it("lists the window's chat and page tabs over a page, with no campaign document
   props.onMoveDocument(1, 0);
 });
 
-it("brings back the chat behind the page, opens another, and closes or keeps a tab", () => {
+it("brings back the chat behind the page, opens another, and moves or opens tabs", () => {
   const mainTabs = area();
   const { props, open } = strip(mainTabs);
   props.onTab("chat-1");
   expect(mainTabs.showChats).toHaveBeenCalledOnce();
   props.onTab("chat-2");
   expect(open).toHaveBeenCalledWith({ kind: "conversation", id: "chat-2" });
-  props.onKeepTab("page:settings:appearance");
-  expect(mainTabs.dispatch).toHaveBeenCalledWith({ type: "keep", id: "page:settings:appearance" });
   props.onMoveTab("chat-2", 0);
   expect(mainTabs.dispatch).toHaveBeenCalledWith({ type: "move", id: "chat-2", to: 0 });
   props.onNewTab();

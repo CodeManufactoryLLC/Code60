@@ -6,7 +6,6 @@ import type {
   ProjectSearchSource,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
-import type { TabIntent } from "./chat-tabs.js";
 import { errorMessage } from "./error-message.js";
 import type { RenderedPageId, SettingsSectionId } from "./navigation.js";
 import { citationSelection, searchDestination } from "./search.js";
@@ -52,10 +51,8 @@ export interface SearchSessionPorts {
   api: SearchApi;
   databaseEpoch: number;
   provider(): string | null;
-  /** Opens a result's target in the Main Tab Area, in the tab `how` asks for (`TabIntent`). */
-  onOpen(result: ProjectSearchOpened, how?: TabIntent): void;
-  /** Keeps the tab on show, which a double-click on a result that has opened asks for. */
-  keep?: (() => void) | undefined;
+  /** Opens a result's target as a tab in the Main Tab Area. */
+  onOpen(result: ProjectSearchOpened): void;
   openPage?: ((page: RenderedPageId) => void) | undefined;
   openSettings?: ((section: SettingsSectionId) => void) | undefined;
 }
@@ -81,8 +78,6 @@ export class SearchSession {
   state: SearchState = initialSearchState;
   private active: string | undefined;
   private summary: string | undefined;
-  /** The tab the result being opened asks for. */
-  private how: TabIntent | undefined;
 
   constructor(
     private readonly ports: SearchSessionPorts,
@@ -142,7 +137,7 @@ export class SearchSession {
    * A citation opens its source as a tab, as its result does, and expands and scrolls to that
    * result in the list, which stays in the sidebar.
    */
-  showCitation(source: ProjectSearchSource, how?: TabIntent) {
+  showCitation(source: ProjectSearchSource) {
     const found = citationSelection(this.results(), source.id);
     const id = found && this.results()[found.index]?.id;
     if (id) {
@@ -152,16 +147,7 @@ export class SearchSession {
         focus: { id, seq: (focus?.seq ?? 0) + 1 },
       });
     }
-    return this.open(source, how);
-  }
-
-  /**
-   * A double-click on a result keeps its tab: the one about to open, or the one on show once it
-   * has opened.
-   */
-  keep() {
-    if (this.state.opening) this.how = "keep";
-    else this.ports.keep?.();
+    return this.open(source);
   }
 
   async submit(query: string) {
@@ -280,17 +266,16 @@ export class SearchSession {
   }
 
   /**
-   * Help and memories navigate locally, as page entries; project sources open through the backend,
-   * in the tab `how` asks for.
+   * Help and memories navigate locally, as page entries; project sources open through the backend
+   * as tabs.
    */
-  async open(source: ProjectSearchSource, how?: TabIntent) {
+  async open(source: ProjectSearchSource) {
     this.set({ notice: "" });
     const destination = searchDestination(source);
     if (destination?.type === "page") return this.ports.openPage?.(destination.page);
     if (destination?.type === "settings") return this.ports.openSettings?.(destination.section);
     const id = this.active;
     if (!destination || !id || this.state.opening) return;
-    this.how = how;
     this.set({ opening: true, sourceError: "" });
     try {
       const target = await this.ports.api.openSearchSource({
@@ -299,7 +284,7 @@ export class SearchSession {
         sourceId: source.id,
       });
       if (this.active !== id || !target) return;
-      this.ports.onOpen(target, this.how);
+      this.ports.onOpen(target);
     } catch (error) {
       if (this.active === id) this.set({ sourceError: errorMessage(error) });
     } finally {

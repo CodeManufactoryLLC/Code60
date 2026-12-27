@@ -52,14 +52,7 @@ import { projectPagesKey } from "./project-pages-key.js";
 import { PromptEditorPage } from "./prompt-editor.js";
 import { ProvidersPage } from "./providers-page.js";
 import { SchedulesPage } from "./schedules.js";
-import {
-  intendFile,
-  intendingShow,
-  intendNext,
-  runChat,
-  searchResultReady,
-  shownProjectChat,
-} from "./search-open.js";
+import { searchResultReady } from "./search-open.js";
 import { historyView, sessionsView } from "./session-presentation.js";
 import { SessionsTable } from "./sessions.js";
 import { SettingsPage } from "./settings-page.js";
@@ -153,36 +146,25 @@ export function AppPages(props: AppPagesProps) {
   // Worktrees lists every loaded project's worktrees, whatever chat the window shows.
   const [worktreeFilter, setWorktreeFilter] = useState(ALL_PROJECTS);
   const worktrees = useMemo(() => worktreesView(state, worktreeFilter), [state, worktreeFilter]);
-  const { target: searchTarget, setTarget: setSearchTarget, how: searchHow } = props.searchOpening;
-  const intendTab = mainTabs.intend;
+  const { target: searchTarget, setTarget: setSearchTarget } = props.searchOpening;
   // The case a Debug action asked the Debugger to show.
   const [debugFocus, setDebugFocus] = useState<string | undefined>();
 
   // The result whose chat this window was asked to show, so it asks only once.
   const searchShown = useRef<ProjectSearchOpened | null>(null);
   useEffect(() => {
-    // The tab the result asked for, said just before the chat it opens is shown (`useMainTabs`).
-    const how = searchHow.current;
     if (
       !searchTarget ||
       !searchResultReady(searchTarget, snapshot, directory, searchShown, {
-        showProject: intendingShow(
-          showProject,
-          how,
-          intendTab,
-          shownProjectChat(snapshot?.chats ?? []),
-        ),
+        showProject,
         setError,
         setTarget: setSearchTarget,
       })
     )
       return;
     setSearchTarget(null);
-    searchHow.current = undefined;
     const source = searchTarget.source;
     if (source.kind === "file" && source.path) {
-      const shown = props.workerId ?? conversationId(snapshot.chat);
-      intendFile(how, searchShown.current === searchTarget, shown, intendTab);
       fileAction({ type: "file", path: source.path });
       fileBrowser.selectFile(source.path);
       setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
@@ -192,18 +174,14 @@ export function AppPages(props: AppPagesProps) {
       );
       const id = projectChat && conversationId(projectChat);
       if (id) {
-        intendNext(how, intendTab, id);
         void navigation.open({ kind: "conversation", id });
       } else {
         setTabs((current) => updateTabs(current, { type: "select", id: "chat" }));
-        // The project has no chat of its own, so the chat on show stays: the choice lapses.
         showProject(searchTarget.projectId).catch((cause: unknown) =>
           setError(errorMessage(cause)),
         );
       }
     } else if (source.runId) {
-      const shown = props.workerId ?? conversationId(snapshot.chat);
-      intendNext(how, intendTab, runChat(source.runId, shown, snapshot.chat.run?.id));
       setSelected(source.runId);
       openChat(source.runId, false, source.eventIndex);
     }
@@ -219,10 +197,7 @@ export function AppPages(props: AppPagesProps) {
     navigation,
     setSelected,
     openChat,
-    searchHow,
-    intendTab,
     setSearchTarget,
-    props.workerId,
   ]);
   const projectsKey = projectPagesKey(snapshot ?? null);
   const noDatabase = (
