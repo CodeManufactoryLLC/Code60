@@ -1,0 +1,72 @@
+import { expect, it, vi } from "vitest";
+import type { ChatSession } from "../src/application/conversation-coordinator.js";
+import { HostChatTools, type HostChatToolsPorts } from "../src/application/host-chat-tools.js";
+import { answerChatCard } from "../src/application/option-card-actions.js";
+
+// A project chat's call of an assistant tool: only a campaign's Work Owner gets through, and
+// its campaign, provider and model come from its own session, never from the call.
+
+function harness() {
+  const workOwnerAssistantTool = vi.fn(async () => ({ status: "waiting" }));
+  const ports = {
+    projects: {
+      current: {
+        state: { conversations: { assertCurrent() {} }, workspace: { dir: "/repo" } },
+      },
+      databaseEpoch: 1,
+    },
+    assistants: () => ({ workOwnerAssistantTool }),
+  } as unknown as HostChatToolsPorts;
+  const tools = new HostChatTools(ports);
+  const call = (session: Partial<ChatSession>, args: unknown = {}) =>
+    tools.callChatTool("code60_change_assistant", args, session as ChatSession);
+  return { call, workOwnerAssistantTool };
+}
+
+const run = {
+  agent: "codex",
+  sessionState: { settings: { controls: [{ category: "model", currentValue: "gpt-5" }] } },
+};
+
+it("passes a Work Owner's call on for its own campaign, with its provider and model", async () => {
+  const { call, workOwnerAssistantTool } = harness();
+  const args = { action: "create", name: "N", instructions: "n", campaign: "other" };
+  expect(await call({ campaign: { id: "w" }, run } as unknown as ChatSession, args)).toEqual({
+    status: "waiting",
+  });
+  expect(workOwnerAssistantTool).toHaveBeenCalledWith("w", "code60_change_assistant", args, {
+    provider: "codex",
+    model: "gpt-5",
+  });
+});
+
+it("refuses a project chat outside a campaign, and a revoked Work Owner", async () => {
+  const { call, workOwnerAssistantTool } = harness();
+  await expect(call({})).rejects.toThrow("Only a campaign's Work Owner can use this tool.");
+  await expect(
+    call({ campaign: { id: "w" }, revoked: true } as unknown as ChatSession),
+  ).rejects.toThrow("Only a campaign's Work Owner can use this tool.");
+  expect(workOwnerAssistantTool).not.toHaveBeenCalled();
+});
+
+it("answers an assistant card in a Work Owner's chat, and none outside a campaign", async () => {
+  const answer = vi.fn(async () => "Declined: Create assistant N\n\nNothing was changed.");
+  const send = vi.fn(async (text: string) => text);
+  const chat = (campaign?: { id: string }) => ({
+    session: () => ({ campaign }) as never,
+    changes: { answer },
+    send,
+  });
+  const request = {
+    type: "answer-assistant-change" as const,
+    cardId: "c",
+    confirmed: false,
+  };
+  expect(await answerChatCard(request, chat({ id: "w" }))).toContain("Declined");
+  expect(answer).toHaveBeenCalledWith("campaign:w", "c", false);
+  expect(send).toHaveBeenCalledTimes(1);
+  await expect(answerChatCard(request, chat())).rejects.toThrow(
+    "This chat has no assistant cards.",
+  );
+  expect(send).toHaveBeenCalledTimes(1);
+});
