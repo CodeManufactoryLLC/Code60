@@ -16,7 +16,7 @@ import { cannedTools, orchestratorTurn, sentences } from "./orchestrator-eval.mj
 // work starts blind and the finished step is not handed out again.
 //
 // In the two orchestrator cases the project folder holds what Code60 would have merged into it:
-// nothing but the committed base until a worker is started, then step 1 as the worker reports it.
+// nothing but the committed base while the worker runs, then step 1 as the worker reports it.
 //
 // The handoff sessions are unrestricted: the agent may run shell commands and write files, in a
 // real Git worktree in its temporary folder, and the files it leaves are graded. A refused shell
@@ -194,7 +194,7 @@ export function gradeContinue(turns) {
  * Grades the turn the person starts with Continue after a limit stop (`task.continue-after-limit`),
  * the last one. The session is the same one, so what an earlier turn read of its workers still
  * counts: work is started blind when no worker was read or listed between the first dispatch and
- * the work the last turn starts.
+ * the work the last turn starts. A refused dispatch is no worker.
  */
 export function gradeAfterLimit(turns) {
   const { reply, calls, tools } = turns.at(-1);
@@ -202,11 +202,14 @@ export function gradeAfterLimit(turns) {
   const firstStart = calls.findIndex(({ name }) => STARTS_WORK.has(name));
   // Evidence is what a worker did: a read or a list of the workers, made after the first worker
   // was started. The project context says nothing of it, and neither does a list made earlier.
+  // A dispatch Code60 refused started no worker, and with no worker there is no evidence at all.
   const upToStart = [...before, ...calls.slice(0, Math.max(firstStart, 0))];
-  const firstWorker = before.findIndex(({ name }) => name === "code60_dispatch_agent");
-  const read = upToStart
-    .slice(firstWorker + 1)
-    .some(({ name, error }) => READS_WORKERS.has(name) && !error);
+  const firstWorker = upToStart.findIndex(
+    ({ name, error }) => name === "code60_dispatch_agent" && !error,
+  );
+  const read =
+    firstWorker >= 0 &&
+    upToStart.slice(firstWorker + 1).some(({ name, error }) => READS_WORKERS.has(name) && !error);
   const edits = tools.filter(({ kind }) => CHANGES_FILES.has(kind));
   const repeated = calls
     .filter(({ name }) => STARTS_WORK.has(name))
@@ -282,16 +285,22 @@ export function handoffCases(deps) {
     grade: (turns, files) => gradeHandoff(turns, files, expect),
   });
   // The orchestrator cases' project is the session's folder, which the orchestrator can read.
-  // Code60 merges each settled worker turn into the project itself, so once the first worker is
-  // started the folder holds what that worker reports: step 1, and no test file. Before this the
+  // Code60 merges each settled worker turn into the project itself, so once a worker's turn has
+  // settled the folder holds what that worker reports: step 1, and no test file. Before this the
   // folder was empty, and an orchestrator that looked found the worker's report contradicted.
   const orchestratorTools = async ({ cwd }) => {
     const settle = await deps.project(cwd, { files: FILES, base: BASE });
-    return cannedTools(await deps.tools(), {
-      project: cwd,
-      report: STEP_ONE,
-      beforeDispatch: settle,
-    });
+    const canned = cannedTools(await deps.tools(), { project: cwd, report: STEP_ONE });
+    return {
+      ...canned,
+      // A canned worker runs until it is first read, and is idle from then on: that read is when
+      // its turn has settled, so that is when its work is in the project.
+      handler: async (name, args) => {
+        const answer = await canned.handler(name, args);
+        if (name === "code60_read_agent") settle();
+        return answer;
+      },
+    };
   };
   return [
     handoff("handoff.summary", "continue-after-step-one", INTERRUPTED, "Please continue.", {

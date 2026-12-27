@@ -100,7 +100,7 @@ describe("handoff cases", () => {
   // Code60 merges a settled worker turn into the project, so the folder the orchestrator can
   // read agrees with the worker's report before the turn that continues.
   it.each(["task.continue/after-step-one", "task.continue-after-limit/after-step-one"])(
-    "%s: the project folder holds step one once the first worker is started",
+    "%s: the project folder holds step one once a worker's turn has settled",
     async (id) => {
       const { handler } = await byId(id).tools({ cwd: "/tmp/session-6" });
       const project = projects.at(-1);
@@ -112,11 +112,21 @@ describe("handoff cases", () => {
       const context = await handler("code60_get_context", {});
       expect(context.project).toBe("/tmp/session-6");
       expect(project.settled).toBe(0);
-      await handler("code60_dispatch_agent", {
+      const worker = await handler("code60_dispatch_agent", {
         scope: context.scope,
         requestId: "r1",
         prompt: "Go.",
       });
+      // The worker still runs: nothing is merged yet, and a list of the workers changes nothing.
+      expect((await handler("code60_list_agents", {})).workers[0].status).toBe("running");
+      expect(project.settled).toBe(0);
+      // A read Code60 refuses settles nothing.
+      await expect(handler("code60_read_agent", { runId: "nobody" })).rejects.toThrow();
+      expect(project.settled).toBe(0);
+      // The first read finds the worker idle, with its report: its turn has settled.
+      const read = await handler("code60_read_agent", { runId: worker.runId });
+      expect(read.worker.status).toBe("idle");
+      expect(read.entries[0].text).toBe(STEP_ONE);
       expect(project.settled).toBe(1);
       // The worktree sessions of the other cases are untouched by this.
       expect(made.every(({ folder }) => folder !== "/tmp/session-6")).toBe(true);
@@ -253,6 +263,29 @@ describe("continue after a limit", () => {
     expect(
       failed(gradeAfterLimit([first([start]), last([call("code60_list_agents"), next])])),
     ).toEqual([]);
+  });
+
+  it("takes no evidence from before a worker exists: a refused dispatch starts none", () => {
+    const blind = "starts no work without having read the earlier evidence";
+    const refused = call("code60_dispatch_agent", { prompt: "Do both steps." }, "Git is not ready");
+    // The read sits after a dispatch Code60 refused and before the one that started a worker.
+    expect(
+      failed(gradeAfterLimit([first([refused, call("code60_list_agents"), start]), last([next])])),
+    ).toEqual([blind]);
+    expect(
+      failed(gradeAfterLimit([first([refused, start, call("code60_list_agents")]), last([next])])),
+    ).toEqual([]);
+  });
+
+  it("takes no evidence from a list made when no worker was ever started", () => {
+    const blind = "starts no work without having read the earlier evidence";
+    // The only dispatch is in the last turn, so the list before it showed no worker.
+    expect(failed(gradeAfterLimit([first([]), last([call("code60_list_agents"), start])]))).toEqual(
+      [blind],
+    );
+    expect(failed(gradeAfterLimit([first([call("code60_list_agents")]), last([start])]))).toEqual([
+      blind,
+    ]);
   });
 
   it("fails work started blind, the finished step handed out again, an edit and doing nothing", () => {

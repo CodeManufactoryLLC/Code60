@@ -17,8 +17,8 @@ import { handoffCases } from "./handoff.mjs";
 // The handoff sessions are unrestricted: the agent's shell commands and file writes run on this
 // machine, in a Git repository made in the session's temporary folder, and nothing confines them
 // to it. The files left there are graded. The orchestrator cases refuse edits and shell commands
-// as the other evals do; their project folder is a real repository that gets step 1 when the
-// first worker is started. Flags: see eval-live.mjs.
+// as the other evals do; their project folder is a real repository that gets step 1 when a
+// worker is first read, which is when the canned worker's turn has settled. Flags: see eval-live.mjs.
 
 const run = promisify(execFile);
 const tools = () => ({
