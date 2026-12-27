@@ -24,6 +24,8 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "code60-coordinator-mail-"));
 });
 afterEach(() => {
+  // A test's refusing mailbox or silenced warnings must not reach the next one.
+  vi.restoreAllMocks();
   for (const store of stores) store.close();
   stores = [];
   rmSync(root, { recursive: true, force: true });

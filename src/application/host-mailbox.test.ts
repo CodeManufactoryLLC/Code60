@@ -109,6 +109,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  // A test's refusing mailbox or silenced warnings must not reach the next one.
+  vi.restoreAllMocks();
   for (const mailbox of hosts) mailbox.close();
   await rm(root, { recursive: true, force: true });
 });

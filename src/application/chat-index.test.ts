@@ -11,6 +11,8 @@ import { projectChatRoot } from "./project-search-reader.js";
 
 const roots: string[] = [];
 afterEach(async () => {
+  // A test's stubbed store must not reach the next one; burn-in runs them shuffled.
+  vi.restoreAllMocks();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
