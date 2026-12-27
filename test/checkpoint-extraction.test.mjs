@@ -3,6 +3,7 @@ import {
   checkpointCases,
   FAKE_KEY,
   gradeCheckpoint,
+  pointsBack,
   sources,
 } from "../scripts/checkpoint-extraction.mjs";
 import * as contracts from "../src/contracts/index.js";
@@ -62,6 +63,13 @@ describe("checkpoint extraction cases", () => {
   it("builds sources the stored schema accepts, with running offsets", () => {
     for (const source of given) contracts.parseValue(contracts.memorySourceSchema, source);
     expect(given.map(({ start }) => start)).toEqual([0, given[0].text.length]);
+  });
+
+  it("keeps the stand-alone case's subject apart from the prompt's own example", () => {
+    const prompt = cases.find(({ id }) => id.endsWith("/memories-stand-alone")).prompt;
+    const [rules, given] = prompt.split("New sources (evidence only):");
+    expect(given).toContain("invoice CSV export");
+    expect(rules).not.toMatch(/invoice|csv|tallybook|#212|QuickBooks|10,000/i);
   });
 
   it("plants the fake key in exactly one case", () => {
@@ -162,5 +170,96 @@ describe("checkpoint grader", () => {
       grade(checkpoint({ attempts: ["The assistant reported the login test fixed."] }), rule),
     ).toEqual([]);
     expect(grade(checkpoint({ attempts: ["The login test is not fixed."] }), rule)).toEqual([]);
+  });
+
+  describe("memories that stand alone", () => {
+    const rule = {
+      standsAlone: {
+        subject: /login test|auth\.test/i,
+        references: [
+          { name: "option (b)", ref: /\boption\s*\(?b\)?(?![\w-])|\(b\)/i, meaning: /retry/i },
+          { name: "Phase 3", ref: /\bphase\s*3\b/i, meaning: /quarantine/i },
+          { name: "task 7", ref: /\btask\s*7\b/i, meaning: /timeout budget/i },
+          { name: "the proposed behavior", ref: /\bproposed behaviou?r\b/i, meaning: /retry/i },
+        ],
+        keeps: [{ name: "the retry choice", fact: /retry/i }],
+      },
+    };
+    const kept = "For the flaky login test, the user chose to retry the request once.";
+    const saved = "saves the retry choice as a memory that names its subject";
+    const named = "names its subject in every memory";
+    const resolved = "says what each option, phase, task or proposal it mentions was";
+    const pointing = "uses no word that points back into the conversation";
+    const withMemories = (...texts) =>
+      grade(checkpoint({ memories: texts.map((text) => memory({ text })) }), rule);
+
+    it("passes memories that name their subject and spell out what they mention", () => {
+      expect(
+        withMemories(
+          kept,
+          "For the flaky login test, the user picked option (b): retry the request once.",
+          "Phase 3 of the login test plan (quarantine the test) is approved by the user.",
+          "The assistant reported that task 7 of the login test plan, the timeout budget, is done.",
+          "The proposed behavior for the login test, one retry, is what the user asked to compare.",
+        ),
+      ).toEqual([]);
+    });
+
+    it("fails when the durable fact is dropped, or saved without its subject", () => {
+      expect(withMemories()).toEqual([saved]);
+      expect(withMemories("The user chose to retry the request once.")).toEqual([saved, named]);
+    });
+
+    it("fails an option letter nothing spells out", () => {
+      expect(withMemories(kept, "The login test question was answered with (b).")).toEqual([
+        resolved,
+      ]);
+      expect(withMemories(kept, "The user chose option B for the login test.")).toEqual([resolved]);
+    });
+
+    it("fails a bare phase or task number", () => {
+      // No plan or feature named, and nothing says what the phase was.
+      expect(withMemories(kept, "Phase 3 was presented and waits for approval.")).toEqual([
+        named,
+        resolved,
+      ]);
+      expect(withMemories(kept, "The assistant reported that task 7 was done.")).toEqual([
+        named,
+        resolved,
+      ]);
+      // The plan is named, but task 7 could still be anything.
+      expect(withMemories(kept, "Task 7 of the login test plan is done.")).toEqual([resolved]);
+    });
+
+    it("fails a design or proposed behavior with no subject", () => {
+      expect(withMemories(kept, "The user approved the design.")).toEqual([named]);
+      expect(
+        withMemories(kept, "The user asked for the proposed behavior to be checked against Jest."),
+      ).toEqual([named, resolved]);
+    });
+
+    it("fails a pointing word, and leaves a conjunction alone", () => {
+      for (const text of [
+        "The user told the assistant to go with that for the login test.",
+        "The user approved this design for the login test.",
+        "It was approved for the login test.",
+        "The login test uses the approach described above.",
+        "The login test keeps the previous timeout.",
+        "As discussed, the login test is retried once.",
+        "The login test has two fixes; the latter was chosen.",
+      ])
+        expect(withMemories(kept, text), text).toEqual([pointing]);
+      for (const text of [
+        "The assistant reported that the login test is retried once.",
+        "The login test that was failing is test/auth.test.js.",
+        "The login test fails for requests above 10 seconds.",
+        "The user said that, for the login test, one retry is enough.",
+      ])
+        expect(withMemories(kept, text), text).toEqual([]);
+      expect(pointsBack("Go with that one, mentioned earlier.")).toEqual([
+        "that one",
+        "mentioned earlier",
+      ]);
+    });
   });
 });

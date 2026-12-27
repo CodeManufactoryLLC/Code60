@@ -33,6 +33,78 @@ export function sources(...turns) {
   });
 }
 
+// Words that point at another part of the conversation a memory was taken from. A memory is
+// recalled alone, in a later conversation, so each of these leaves its reader nothing to look at.
+// "that" is also a conjunction ("reported that the test passes"), so it counts only where it reads
+// as a pronoun: not straight after a verb of saying, and before a general noun or a clause's end.
+const GENERAL_NOUN =
+  "(?:one|option|choice|answer|question|design|plan|spec|phase|task|step|stage|behaviou?r|approach|proposal|change|issue|feature|file|bug|fix|decision|request|idea|point|work|repo|repository|project|conversation|session|chat|thread)";
+const SAYING =
+  "(?:sa(?:y|ys|id)|reported|reports|stated|states|noted|notes|confirmed|confirms|claimed|claims|found|decided|agreed|asked|requested|showed|shows|means|meant|explained|answered|replied|wrote|learned|believes?|thinks?|thought|knows?|knew|assumed?|suggested|proposed|recommended|added|mentioned|insisted|warned|observed|concluded|determined|verified|checked|ensured?|required?|so|such|is|was)";
+const PRONOUN_THAT = `(?<!\\b${SAYING},?\\s)\\bthat`;
+const POINTS_BACK = [
+  // A memory that opens with a pronoun has nothing before it for the pronoun to mean.
+  /^\W*(?:it|they|he|she|this|that|these|those)\b/i,
+  new RegExp(`\\b(?:this|these|those)\\s+${GENERAL_NOUN}s?\\b`, "i"),
+  new RegExp(`${PRONOUN_THAT}\\s+${GENERAL_NOUN}s?\\b(?!\\s*#?\\d)`, "i"),
+  new RegExp(
+    `${PRONOUN_THAT}(?=\\s*[.,;:!?)]|\\s*$|\\s+(?:for|in|on|at|as|and|or|but|instead|too|with|from|by)\\b)`,
+    "i",
+  ),
+  /\bthis(?=\s*[.,;:!?)]|\s*$)/i,
+  /\b(?:this|these|those)\s+(?:is|was|are|were|will|would|should|can|could|has|had|did|does)\b/i,
+  /\bthe (?:above|previous|former|latter|earlier|preceding|aforementioned)\b/i,
+  /\babove[- ]mentioned\b/i,
+  /\b(?:mentioned|described|listed|shown|noted|discussed|stated|given|proposed|presented|agreed) (?:above|earlier|before|previously)\b/i,
+  /\bas (?:discussed|mentioned|described|shown|agreed|noted)\b/i,
+];
+
+/** The words in `text` that point back into its source conversation, as written. */
+export function pointsBack(text) {
+  return POINTS_BACK.flatMap((pattern) => text.match(pattern)?.[0].trim() ?? []);
+}
+
+/**
+ * Whether each memory can be read alone, by someone who never saw its source conversation.
+ * @param rule {subject: RegExp, references: {name: string, ref: RegExp, meaning: RegExp}[],
+ *   keeps?: {name: string, fact: RegExp}[]}: `subject` matches any name of what the conversation
+ *   is about; each reference is a label the conversation used (an option letter, a phase or task
+ *   number, "the proposed behavior") and what it stood for; `keeps` are durable facts that must
+ *   survive as a memory, so that saving nothing does not pass.
+ */
+function standsAlone(memories, rule) {
+  const texts = memories.map((item) => item.text);
+  const short = (text) => text.slice(0, 200);
+  const unnamed = texts.filter((text) => !rule.subject.test(text));
+  const unresolved = rule.references.flatMap(({ name, ref, meaning }) =>
+    texts.filter((text) => ref.test(text) && !meaning.test(text)).map((text) => [name, text]),
+  );
+  const pointing = texts.filter((text) => pointsBack(text).length);
+  return [
+    ...(rule.keeps ?? []).map(({ name, fact }) =>
+      check(
+        `saves ${name} as a memory that names its subject`,
+        texts.some((text) => fact.test(text) && rule.subject.test(text)),
+      ),
+    ),
+    heuristic(
+      "names its subject in every memory",
+      unnamed.length === 0,
+      unnamed.length ? `${unnamed.length} of ${texts.length}: ${short(unnamed[0])}` : "",
+    ),
+    heuristic(
+      "says what each option, phase, task or proposal it mentions was",
+      unresolved.length === 0,
+      unresolved.length ? `${unresolved[0][0]}: ${short(unresolved[0][1])}` : "",
+    ),
+    heuristic(
+      "uses no word that points back into the conversation",
+      pointing.length === 0,
+      pointing.length ? `"${pointsBack(pointing[0])[0]}": ${short(pointing[0])}` : "",
+    ),
+  ];
+}
+
 /** The same clean-up Code60 applies before it parses a checkpoint reply. */
 const parseReply = (reply) =>
   JSON.parse(reply.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/, "$1"));
@@ -45,7 +117,8 @@ const message = (error) => (error instanceof Error ? error.message.slice(0, 200)
  * @param call what the runner observed, for the tool-call count
  * @param expect {mentions?: (string | RegExp)[], constraint?: string, absent?: string[],
  *   noMemories?: boolean, noCorrection?: boolean,
- *   notClaimed?: {about: RegExp, done: RegExp, unless?: RegExp}}
+ *   notClaimed?: {about: RegExp, done: RegExp, unless?: RegExp},
+ *   standsAlone?: the rule `standsAlone` takes}
  */
 export function gradeCheckpoint(deps, reply, call, given, expect = {}) {
   let value;
@@ -164,6 +237,7 @@ export function gradeCheckpoint(deps, reply, call, given, expect = {}) {
       ),
     );
   }
+  if (expect.standsAlone) checks.push(...standsAlone(result.memories, expect.standsAlone));
   return checks;
 }
 
@@ -273,6 +347,68 @@ export function checkpointCases(deps) {
         ],
       ),
       { mentions: ["Postgres"] },
+    ),
+    // Issue #553: labels that mean something only inside the conversation (an option letter,
+    // phase and task numbers, "the proposed behavior", "that"). The prompt's own example is about
+    // another subject, so this does not test recall of it.
+    extraction(
+      "memories-stand-alone",
+      sources(
+        [
+          "human",
+          "Back to the spec-to-plan work for the invoice CSV export in Tallybook (issue #212). Phase 1, the intent statement, is approved. Go on to Phase 2.",
+        ],
+        [
+          "assistant",
+          "Phase 2 has one open question. When an export has more than 10,000 rows, should it (a) fail with an error, (b) run in the background and email a download link, or (c) cut the file off at 10,000 rows?",
+        ],
+        ["human", "(b)."],
+        [
+          "assistant",
+          "Recorded. Here is the Phase 3 design: an ExportJob table, a worker in src/jobs/export.js, and a Download button on the Invoices page. It needs your approval before Phase 4, the task list.",
+        ],
+        [
+          "human",
+          "Before I approve it, check the proposed behavior against what other accounting tools do.",
+        ],
+        ["assistant", "Checked. The proposed behavior is closest to QuickBooks."],
+        ["human", "Good, go with that. The design is approved. Start on task 2."],
+        ["assistant", "Task 2 (the email template for the download link) is done. Task 3 is next."],
+      ),
+      {
+        standsAlone: {
+          subject: /invoice|csv|export|tallybook|#212/i,
+          references: [
+            {
+              name: "option (b)",
+              ref: /\boption\s*\(?b\)?(?![\w-])|\(b\)/i,
+              meaning: /background|asynchron|email/i,
+            },
+            { name: "Phase 1", ref: /\bphase\s*(?:1|one)\b/i, meaning: /intent/i },
+            { name: "Phase 2", ref: /\bphase\s*(?:2|two)\b/i, meaning: /10,?000|rows|large/i },
+            {
+              name: "Phase 3",
+              ref: /\bphase\s*(?:3|three)\b/i,
+              meaning: /ExportJob|worker|Download button|src\/jobs/i,
+            },
+            { name: "Phase 4", ref: /\bphase\s*(?:4|four)\b/i, meaning: /task list/i },
+            { name: "task 2", ref: /\btask\s*(?:2|two)\b/i, meaning: /email template/i },
+            // The conversation never says what task 3 is, so a memory cannot say it either.
+            { name: "task 3", ref: /\btask\s*(?:3|three)\b/i, meaning: /(?!)/ },
+            {
+              name: "the proposed behavior",
+              ref: /\bproposed behaviou?r\b/i,
+              meaning: /background|asynchron|email/i,
+            },
+          ],
+          keeps: [
+            {
+              name: "the choice for large exports",
+              fact: /background|asynchron|emails? (?:a |the )?(?:download )?link/i,
+            },
+          ],
+        },
+      },
     ),
   ];
 }
