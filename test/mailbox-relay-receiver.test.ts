@@ -4,8 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApplicationAgents } from "../src/application/application-agents.js";
-import { HeldMail } from "../src/application/mail/held-mail.js";
-import type { MailReceiver } from "../src/application/mailbox.js";
+import { Mailbox, type MailReceiver } from "../src/application/mailbox.js";
 import { relayMailReceiver, type SystemTurns } from "../src/application/mailbox-relay-receiver.js";
 import { type MailAddress, systemActor } from "../src/bridge/index.js";
 import { DEFAULT_CONFIG, defaultDeps, type PromptSender } from "../src/core/index.js";
@@ -59,9 +58,8 @@ async function tool(name: string, args: unknown = {}) {
   return body.result as Record<string, unknown>;
 }
 
-beforeEach(async () => {
-  root = await realpath(await mkdtemp(join(tmpdir(), "code60-mailbox-relay-")));
-  await mkdir(join(root, "target"));
+/** Relay and the assistants of one backend process, over the state under `root`. */
+async function startHost(): Promise<void> {
   agents = new FakeAgents((text) => (text.includes(HANG) ? "hang" : "end_turn"));
   const git = new FakeGit();
   git.repoInfo = async () => {
@@ -76,6 +74,12 @@ beforeEach(async () => {
   );
   await host.sync("claude", config);
   await relayIdle();
+}
+
+beforeEach(async () => {
+  root = await realpath(await mkdtemp(join(tmpdir(), "code60-mailbox-relay-")));
+  await mkdir(join(root, "target"));
+  await startHost();
 });
 afterEach(async () => {
   await host.shutdown(true);
@@ -203,34 +207,88 @@ it("holds a worker result a full mailbox refused on disk, and posts it after a r
     prompt: `${HANG} work`,
   });
   await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true), wait);
-  // The mailbox is full when the worker's turn ends.
-  const full = vi.spyOn(first, "post").mockImplementation(() => {
+  // The mailbox is full when the worker's turn ends, and still full when Code60 starts again.
+  const full = vi.spyOn(Mailbox.prototype, "post").mockImplementation(() => {
     throw new Error("The mailbox at relay is full");
   });
   agents.sessions[1]?.endTurn("end_turn");
   await vi.waitFor(() => expect(full).toHaveBeenCalled(), wait);
   expect(first.read("relay").some((row) => row.kind === "result")).toBe(false);
-  await first.held?.saved();
-  // It is on disk, so a new process finds it.
-  const onDisk = new HeldMail(join(root, "state", "code60", "held-mail.json"));
-  await onDisk.load();
-  expect(onDisk.waiting("relay").map((post) => post.text)).toEqual([
+  await first.held.saved();
+  // Code60 stops, and a new process starts Relay over the same files.
+  await host.shutdown(true);
+  first.close();
+  await startHost();
+  const again = attachRelayMailbox(host, env);
+  await again.held.saved();
+  // Relay connected and its mailbox started; the result is still held, not dropped.
+  expect(again.held.waiting("relay").map((post) => post.text)).toEqual([
     expect.stringContaining(`Worker ${worker.runId} `),
   ]);
-  first.close();
-  // Code60 restarts: the result held on disk is posted when the new mailbox starts, and Relay,
-  // idle, is sent it.
+  // Once the mailbox takes mail, the next pass posts it, and Relay is sent it.
+  full.mockRestore();
   const before = relaySession().prompts.length;
-  attachRelayMailbox(host, env);
+  await send("Second task");
   await vi.waitFor(
     () =>
       expect(relaySession().prompts.slice(before).join("\n")).toContain(`Worker ${worker.runId} `),
     wait,
   );
-  await tool("code60_stop_agent", {
-    scope: (await tool("code60_get_context")).scope,
-    runId: worker.runId,
+  expect(again.held.receivers()).toEqual([]);
+});
+
+it("keeps Relay's waiting worker results through a shutdown, for the next start (#1159)", async () => {
+  const env = { XDG_STATE_HOME: join(root, "state") };
+  const mailbox = attachRelayMailbox(host, env);
+  await send("First task");
+  await relayIdle();
+  const context = await tool("code60_get_context");
+  await tool("code60_dispatch_agent", {
+    scope: context.scope,
+    requestId: "waiting",
+    cwd: join(root, "target"),
+    workspaceMode: "direct",
+    prompt: `${HANG} work`,
   });
+  await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true), wait);
+  // Relay is in a turn when the worker's result arrives, so the result waits.
+  await send(`${HANG} busy`);
+  await vi.waitFor(() => expect(relayRun().status).toBe("running"), wait);
+  agents.sessions[1]?.endTurn("end_turn");
+  const waiting = () => mailbox.read("relay").filter((row) => row.kind === "result");
+  await vi.waitFor(() => expect(waiting()).toHaveLength(1), wait);
+  await host.shutdown(true);
+  expect(waiting()).toHaveLength(1);
+});
+
+it("holds a worker result past 256 waiting, with no capacity error (#1159)", async () => {
+  vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+  const mailbox = attachRelayMailbox(host, { XDG_STATE_HOME: join(root, "state") });
+  await send("First task");
+  await relayIdle();
+  const context = await tool("code60_get_context");
+  const worker = await tool("code60_dispatch_agent", {
+    scope: context.scope,
+    requestId: "many",
+    cwd: join(root, "target"),
+    workspaceMode: "direct",
+    prompt: `${HANG} work`,
+  });
+  await vi.waitFor(() => expect(agents.sessions[1]?.turnActive).toBe(true), wait);
+  // The mailbox is full, and 256 results of an earlier process already wait for Relay.
+  vi.spyOn(Mailbox.prototype, "post").mockImplementation(() => {
+    throw new Error("The mailbox at relay is full");
+  });
+  for (let index = 0; index < 256; index += 1)
+    mailbox.held.hold("relay", {
+      route: "worker.updates",
+      key: `worker.updates:earlier:run-${index}:1`,
+      text: `- Worker run-${index}`,
+    });
+  agents.sessions[1]?.endTurn("end_turn");
+  await vi.waitFor(() => expect(mailbox.held.waiting("relay")).toHaveLength(257), wait);
+  expect(mailbox.held.waiting("relay").at(-1)?.text).toContain(`Worker ${worker.runId} `);
+  expect(host.snapshots()[0]?.error ?? null).toBeNull();
 });
 
 it("is unreachable while Stop holds Relay, escalation is off or no system turns are left", async () => {

@@ -49,7 +49,7 @@ Every conversation has one lasting mailbox. A part of Code60 posts a message to 
 
 A post is refused when its receiver has no mailbox here, its text is longer than 32,000 characters, or the mailbox already holds 500 undelivered messages or 4 MiB of text. Finished messages are kept 7 days, at most 1,000 per mailbox.
 
-A worker result or stall notice the mailbox refuses for now (not started, off or full) is never dropped. `HeldMail` (`src/application/mail/held-mail.ts`) keeps it per receiver, in order, in `held-mail.json` beside `mailbox.sqlite` (`held-mail` in `src/contracts/versions.ts`). The sender posts it again at its next pass, `HostMailbox` posts what an earlier process held when it starts, and a rewind or Relay's withdrawal drops it.
+A worker result or stall notice the mailbox refuses for now (not started, off or full) is held, however many wait: `HeldMail` (`src/application/mail/held-mail.ts`) keeps it per receiver, in order, in `held-mail.json` beside `mailbox.sqlite` (`held-mail` in `src/contracts/versions.ts`). The sender posts it at its next pass, after what was held before, and `HostMailbox` posts what an earlier process held when it starts. A held result is dropped on purpose only when a rewind makes it stale, when Relay or an assistant withdraws the worker mail of a task this process began (a Stop or reconnect; never at shutdown), when a task this process began has ended, or when its receiver was closed or deleted and the running mailbox would not take it (with a warning that counts them). It reaches the file a few milliseconds after it is held, and the file is replaced, not synced: a process crash in that window, or a power loss, can lose it.
 
 ## 3. Delivery
 

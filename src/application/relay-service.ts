@@ -272,6 +272,9 @@ interface RelayBatch {
   end(outcome: Awaited<MailTurn["ended"]>): void;
 }
 
+/** The task a held worker result belongs to, from its key (`relayKeys.worker`, `relayKeys.stall`). */
+const heldTaskId = (entry: HeldPost): string => entry.key.split(":")[1] ?? "";
+
 const MAIL_STOPPED = "The person stopped it; it takes mail again once they write to it";
 const MAIL_NOT_CONNECTED = "The conversation is not connected";
 const MAIL_NOT_STARTED = "The conversation did not start the turn";
@@ -3473,13 +3476,8 @@ export class RelayService {
       return;
     if ((this.reported.get(worker.id) ?? -1) >= view.turns) return;
     this.captureWorkerReview(worker);
-    if (this.workerMailOpen().length >= 256) {
-      this.paused = true;
-      this.error =
-        "Relay worker update capacity reached. Further results remain in worker records.";
-      this.changed();
-      return;
-    }
+    // However many wait, the result is posted or held: the mailbox bounds what waits for Relay
+    // and held mail keeps the rest in order.
     this.reported.set(worker.id, view.turns);
     this.schedules?.workerTurn();
     this.postWorker(
@@ -3509,8 +3507,6 @@ export class RelayService {
       this.stalls.forget(stall.runId);
       return;
     }
-    // A full inbox already holds Relay; the turn's own result still follows.
-    if (this.workerMailOpen().length >= 256) return;
     this.postWorker(
       "worker.stall",
       relayKeys.stall(worker.owner.taskId, worker.id, stall.turn, `${stall.kind}:${stall.minutes}`),
@@ -3704,11 +3700,14 @@ export class RelayService {
 
   /**
    * Posts the worker results a refused post kept, oldest first, stopping at the first refusal.
-   * Results of a task this conversation no longer knows are dropped: their worker is gone.
+   * A result of a task this process began and released is dropped: its worker is gone. One of a
+   * task an earlier process began is posted, as its rows are (`ownCurrent`).
    */
   private repostWorkers(): void {
-    const take = (entry: HeldPost) =>
-      !this.tasks.has(entry.key.split(":")[1] ?? "") || this.tryPostWorker(entry);
+    const take = (entry: HeldPost) => {
+      const taskId = heldTaskId(entry);
+      return (this.knownTasks.has(taskId) && !this.tasks.has(taskId)) || this.tryPostWorker(entry);
+    };
     while (this.unposted.length) {
       const head = this.unposted[0];
       if (!head || take(head)) this.unposted.shift();
@@ -3737,7 +3736,16 @@ export class RelayService {
    */
   private withdrawWorkerMail(): void {
     this.unposted.length = 0;
-    this.mailHooks.held?.drop(this.ownerAddress, (entry) => entry.key.startsWith("worker."));
+    // A shutdown withdraws nothing: what waits is delivered after the next start.
+    if (this.closing) return;
+    // Held results go by the same rule as the rows below: an earlier process's wait through the
+    // first connection after a restart.
+    this.mailHooks.held?.drop(
+      this.ownerAddress,
+      (entry) =>
+        entry.key.startsWith("worker.") &&
+        (this.connectedOnce || this.knownTasks.has(heldTaskId(entry))),
+    );
     for (const { row, mail } of this.ownOpen(WORKER_ROUTES))
       if (
         row.state === "waiting" &&

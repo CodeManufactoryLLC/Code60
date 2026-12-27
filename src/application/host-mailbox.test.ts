@@ -9,7 +9,7 @@ import type { AlertInput } from "./alerts.js";
 import { legacyScheduleMailKey, ScheduleHub, scheduleMailKey } from "./conversation-schedules.js";
 import { HostMailbox } from "./host-mailbox.js";
 import { HeldMail } from "./mail/held-mail.js";
-import { MAILBOX_STORE_ALERT, mailAlertKey } from "./mailbox.js";
+import { MAILBOX_STORE_ALERT, Mailbox, mailAlertKey } from "./mailbox.js";
 import { MAIL_PERSON, type MailPost, openMailboxStore } from "./mailbox-store.js";
 import { sqliteAvailable } from "./projects.js";
 
@@ -139,6 +139,40 @@ describe.skipIf(!sqliteAvailable())("host mailbox", () => {
     const after = new HeldMail(join(dirname(code60Paths(env).mailbox), "held-mail.json"));
     await after.load();
     expect(after.receivers()).toEqual([]);
+  });
+
+  it("drops, with a counted warning, held results a forgotten or closed receiver cannot take (#1159)", async () => {
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    const mailbox = host();
+    mailbox.start();
+    await mailbox.held.load();
+    // The mailbox refuses everything, so nothing held can be posted or passed on.
+    const refuse = vi.spyOn(Mailbox.prototype, "post").mockImplementation(() => {
+      throw new Error("The mailbox is full");
+    });
+    for (const [to, turn] of [
+      [ASSISTANT, 1],
+      [ASSISTANT, 2],
+      [CHAT, 1],
+    ] as const)
+      mailbox.held.hold(to, {
+        route: "worker.updates",
+        key: `worker:run-worker:${turn}:idle`,
+        text: `turn ${turn}`,
+      });
+    await mailbox.forget(ASSISTANT);
+    await mailbox.closed(CHAT);
+    refuse.mockRestore();
+    expect(mailbox.held.receivers()).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      `2 held worker results for ${ASSISTANT} could not be posted and were dropped: its conversation was deleted`,
+      expect.anything(),
+    );
+    expect(warn).toHaveBeenCalledWith(
+      `1 held worker result for ${CHAT} could not be posted and was dropped: its conversation ended for good`,
+      expect.anything(),
+    );
+    await mailbox.held.saved();
   });
 
   it("accepts mail only once started, and only for conversations that exist", () => {

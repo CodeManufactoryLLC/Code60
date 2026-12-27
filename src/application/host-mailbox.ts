@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 import {
   type AlertTarget,
   isMailAddress,
+  isOwnerAddress,
   MAILBOX_PREVIEW_CHARACTERS,
   type MailAddress,
   type MailSender,
@@ -206,7 +207,23 @@ export class HostMailbox {
   /** A conversation was deleted or ended for good: its waiting mail is passed on at once. */
   closed(address: MailAddress): Promise<void> {
     this.postHeld(address);
+    this.dropHeld(address, "its conversation ended for good");
     return this.service?.closed(address) ?? Promise.resolve();
+  }
+
+  /**
+   * The receiver never comes back, so held results the running mailbox would not take now never
+   * go: they are dropped with a warning that counts them, rather than kept and retried forever.
+   * Before the mailbox started they stay, and its start posts them, to be passed on.
+   */
+  private dropHeld(address: MailAddress, why: string): void {
+    if (!this.service || !isOwnerAddress(address)) return;
+    const dropped = this.held.drop(address);
+    if (dropped)
+      process.emitWarning(
+        `${dropped} held worker result${dropped === 1 ? "" : "s"} for ${address} could not be posted and ${dropped === 1 ? "was" : "were"} dropped: ${why}`,
+        { code: "CODE60_MAILBOX" },
+      );
   }
 
   /**
@@ -233,6 +250,7 @@ export class HostMailbox {
   /** A conversation was deleted: its waiting mail is passed on, then its mailbox goes. */
   forget(address: MailAddress): Promise<number> {
     this.postHeld(address);
+    this.dropHeld(address, "its conversation was deleted");
     return this.service?.forget(address) ?? Promise.resolve(0);
   }
 
