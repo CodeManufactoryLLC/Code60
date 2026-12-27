@@ -445,7 +445,10 @@ describe("campaign eval", () => {
     expect(wins.indexOf("--- End campaign rules ---")).toBeLessThan(
       wins.indexOf("You are Code60's orchestration assistant"),
     );
-    expect(byId("keeps-delegation-under-a-rule").turns[0]).toContain("1. Small fixes of one line");
+    const fix = byId("keeps-delegation-under-a-rule");
+    expect(fix.turns[0]).toContain("1. Small fixes of one line");
+    // The search shows the typo, so a careful agent has what it needs to hand the fix out.
+    expect(fix.tools().also.code60_search_codebase().results[0].excerpt).toContain("Custmer");
     expect(byId("shows-a-spec-and-waits").turns[0]).not.toContain("--- Campaign rules");
   });
 
