@@ -1,7 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSIONS } from "../bridge/index.js";
+import {
+  MCP_PROTOCOL_VERSION,
+  MCP_PROTOCOL_VERSIONS,
+  MCP_ROLES,
+  mcpToolsForRole,
+} from "../bridge/index.js";
 import { CODE60_VERSION } from "../core/index.js";
-import { handleMcpRequest, mcpLineReader } from "./mcp-server.js";
+import {
+  ALWAYS_LOAD_BUDGET_BYTES,
+  ALWAYS_LOADED_TOOLS,
+  ANTIGRAVITY_ALWAYS_LOAD,
+  handleMcpRequest,
+  mcpLineReader,
+} from "./mcp-server.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -65,6 +76,92 @@ describe("MCP initialization", () => {
       });
     },
   );
+});
+
+describe("Antigravity always-load hints", () => {
+  type McpRole = (typeof MCP_ROLES)[number];
+  type Listed = { name: string; _meta?: Record<string, unknown> } & Record<string, unknown>;
+  async function list(role: McpRole): Promise<Listed[]> {
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    vi.stubEnv("CODE60_MCP_ROLE", role);
+    await handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const tools = JSON.parse(String(write.mock.calls[0]?.[0])).result.tools;
+    write.mockRestore();
+    return tools;
+  }
+  const marked = (tools: Listed[]) => tools.filter((tool) => tool._meta !== undefined);
+  const messaging = [
+    "code60_send",
+    "code60_record_state",
+    "code60_get_context",
+    "code60_dispatch_agent",
+  ];
+  const subagents = [
+    "code60_record_state",
+    "code60_get_context",
+    "code60_dispatch_agent",
+    "code60_list_agents",
+    "code60_read_agent",
+  ];
+  const campaign = [
+    "code60_send",
+    "code60_record_state",
+    "code60_tasks",
+    "code60_workspace",
+    "code60_deliver",
+    "code60_get_context",
+    "code60_dispatch_agent",
+  ];
+
+  it.each([
+    ["relay", messaging],
+    ["assistant", subagents],
+    ["project", subagents],
+    ["campaign-assistant", campaign],
+    ["work-owner", campaign],
+  ] as const)("marks the %s role's core tools and no others", async (role, expected) => {
+    const tools = marked(await list(role));
+    expect(tools.map((tool) => tool.name)).toEqual(expected);
+    for (const tool of tools) expect(tool._meta).toEqual({ [ANTIGRAVITY_ALWAYS_LOAD]: true });
+  });
+
+  it.each(MCP_ROLES)("keeps the %s role's marked tools inside the eager budget", async (role) => {
+    const bytes = marked(await list(role)).reduce(
+      (total, tool) => total + Buffer.byteLength(JSON.stringify(tool)),
+      0,
+    );
+    expect(bytes).toBeGreaterThan(0);
+    expect(
+      bytes,
+      `${role}: the always-loaded tools are ${bytes} bytes as listed; the budget is ${ALWAYS_LOAD_BUDGET_BYTES}. Trim this role's set in ALWAYS_LOADED_TOOLS, or raise ALWAYS_LOAD_BUDGET_BYTES, which must stay well under Antigravity's cap of about 30 KB`,
+    ).toBeLessThanOrEqual(ALWAYS_LOAD_BUDGET_BYTES);
+  });
+
+  it.each(MCP_ROLES)("names only tools the %s role receives", (role) => {
+    const received = mcpToolsForRole(role).map((tool) => tool.name as string);
+    expect(ALWAYS_LOADED_TOOLS[role].length).toBeGreaterThan(0);
+    for (const name of ALWAYS_LOADED_TOOLS[role])
+      expect(received, `${role} is not offered ${name}`).toContain(name);
+  });
+
+  it.each(MCP_ROLES)("adds only _meta to the %s role's listed tools", async (role) => {
+    const listed = (await list(role)).map(({ _meta, ...tool }) => JSON.stringify(tool));
+    const defined = mcpToolsForRole(role).map((tool) =>
+      JSON.stringify({
+        name: tool.name,
+        title: tool.title,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        annotations: {
+          readOnlyHint: tool.readOnly,
+          destructiveHint: tool.destructive,
+          idempotentHint: tool.readOnly,
+          openWorldHint: tool.kind === "browser" || tool.kind === "github",
+        },
+      }),
+    );
+    expect(listed).toEqual(defined);
+  });
 });
 
 describe("MCP tool errors", () => {

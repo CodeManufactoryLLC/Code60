@@ -244,12 +244,20 @@ function object(value: unknown): Record<string, unknown> {
     : {};
 }
 
-/** Only documented adapter metadata/programmatic names, never titles or tool arguments. */
-function mcpAttribution(update: {
-  rawInput?: unknown;
-  name?: unknown;
-  _meta?: unknown;
-}): { mcp: { server?: string } | undefined; mcpTool?: string | undefined } | undefined {
+/** Antigravity's provider id, as a session's `agentName` carries it. */
+const ANTIGRAVITY = "antigravity";
+
+/**
+ * Only documented adapter metadata, programmatic names and the envelope a provider's own MCP
+ * call tool carries; never titles or the called tool's arguments.
+ */
+function mcpAttribution(
+  update: { rawInput?: unknown; name?: unknown; _meta?: unknown },
+  /** The session's provider, as `agentName` names it. */
+  provider?: string,
+  /** What is already known of this call, kept when an update repeats less of it. */
+  known?: KnownToolCall,
+): { mcp: { server?: string } | undefined; mcpTool?: string | undefined } | undefined {
   const meta = object(update._meta);
   const airMcp = object(object(object(meta.jetbrains).air).mcp);
   const claude = object(meta.claudeCode);
@@ -268,10 +276,35 @@ function mcpAttribution(update: {
     Object.hasOwn(envelope, "arguments")
       ? envelope
       : undefined;
-  const reported = airMcp.server ?? match?.[1] ?? codex?.server;
-  const reportedTool = airMcp.tool ?? match?.[2] ?? codex?.tool;
+  // Antigravity sends no metadata, only programmatic names, so its two forms are read in its
+  // own sessions only: in another provider's session these are ordinary tool names. A tool it
+  // loads on demand is called through its own `call_mcp_tool`, which puts the server and tool
+  // beside (never inside) the called tool's arguments. A tool it loads up front is named
+  // `mcp_<server>_<tool>`; a server name may itself hold an underscore, so that name marks the
+  // call and names neither part.
+  const ownForms = provider === ANTIGRAVITY;
+  const lazy = ownForms && name === "call_mcp_tool";
+  const eager =
+    ownForms && typeof name === "string" && /^mcp_[^_\r\n][^\r\n]*_[^\r\n]+$/.test(name);
+  // An update or a permission request may repeat the name without the envelope: that says
+  // nothing new, so what the call's own envelope said stands.
+  if (lazy && (update.rawInput === undefined || update.rawInput === null) && known?.mcp)
+    return { mcp: known.mcp, mcpTool: known.mcpTool };
+  const antigravity =
+    lazy &&
+    typeof envelope.ServerName === "string" &&
+    typeof envelope.ToolName === "string" &&
+    Object.hasOwn(envelope, "Arguments")
+      ? envelope
+      : undefined;
+  const reported = airMcp.server ?? match?.[1] ?? codex?.server ?? antigravity?.ServerName;
+  const reportedTool = airMcp.tool ?? match?.[2] ?? codex?.tool ?? antigravity?.ToolName;
   const identified =
-    meta.is_mcp_tool_call === true || typeof airMcp.tool === "string" || match !== null;
+    meta.is_mcp_tool_call === true ||
+    typeof airMcp.tool === "string" ||
+    match !== null ||
+    lazy ||
+    eager;
   if (identified) {
     // Names are display labels, not URLs, credentials or arbitrary payloads.
     const server =
@@ -428,6 +461,8 @@ export function mapUpdate(
   update: SessionUpdate,
   toolCalls: Map<string, KnownToolCall>,
   compactions: Map<string, KnownCompaction> = new Map(),
+  /** The session's provider; some attribution forms belong to one provider only. */
+  provider?: string,
 ): AgentUpdate | undefined {
   switch (update.sessionUpdate) {
     case "notice":
@@ -488,7 +523,7 @@ export function mapUpdate(
         title: update.title,
         kind: toToolKind(update.kind),
         status: update.status ?? "pending",
-        ...mcpAttribution(update),
+        ...mcpAttribution(update, provider),
       };
       if (call.mcp === undefined) delete call.mcp;
       if (call.mcpTool === undefined) delete call.mcpTool;
@@ -509,7 +544,7 @@ export function mapUpdate(
         status: update.status ?? known?.status ?? "pending",
         ...(known?.mcp === undefined ? {} : { mcp: known.mcp }),
         ...(known?.mcpTool === undefined ? {} : { mcpTool: known.mcpTool }),
-        ...mcpAttribution(update),
+        ...mcpAttribution(update, provider, known),
       };
       if (call.mcp === undefined) delete call.mcp;
       if (call.mcpTool === undefined) delete call.mcpTool;
@@ -712,7 +747,7 @@ async function connectSession(
     // Permission matching and script attribution need the exact original input.
     const source =
       "rawInput" in original && safe !== original ? { ...safe, rawInput: original.rawInput } : safe;
-    const update = mapUpdate(source as SessionUpdate, toolCalls, compactions);
+    const update = mapUpdate(source as SessionUpdate, toolCalls, compactions, options.agentName);
     if (suppressUpdates) {
       if (safe.sessionUpdate === "usage_update") {
         usageCollector?.observeUpdate(safe, 0);
@@ -822,7 +857,11 @@ async function connectSession(
         // option id, chosen below from its unredacted options.
         const shownId = display(toolCall.toolCallId);
         const known = toolCalls.get(shownId);
-        const attr = mcpAttribution(toolCall as { name?: unknown; _meta?: unknown });
+        const attr = mcpAttribution(
+          toolCall as { name?: unknown; _meta?: unknown },
+          options.agentName,
+          known,
+        );
         const mcpServer = attr !== undefined ? attr.mcp?.server : known?.mcp?.server;
         const mcpTool = attr !== undefined ? attr.mcpTool : known?.mcpTool;
         const mcp =
