@@ -125,8 +125,12 @@ export interface HealthCheckPorts {
   now?: () => Date;
   gateway(): HealthGatewayInfo;
   appSnapshot(): Snapshot;
-  /** Live workers and listed worktrees across Relay and every loaded project. */
-  workload(): { liveWorkers: number; worktrees: number };
+  /**
+   * Live workers and listed worktrees across Relay and every loaded project.
+   * `busiestOwnerWorkers` is the largest live worker count of any one owner (Relay, a Custom
+   * Assistant or a project chat): the figure the per-owner worker limit applies to.
+   */
+  workload(): { liveWorkers: number; busiestOwnerWorkers: number; worktrees: number };
   schedulerStatus(signal?: AbortSignal): Promise<HealthSchedulerSnapshot>;
   providers(): HealthProviderDescriptor[];
   refreshPath(signal: AbortSignal): Promise<boolean>;
@@ -1465,7 +1469,12 @@ export class HealthCheckService {
           { maxEntries: 4_000, maxDepth: 4 },
           signal,
         );
-        const { worktrees: worktreeCount, liveWorkers: activeWorkers } = this.ports.workload();
+        // `maxParallel` is enforced for each owner on its own (ExecutionHost.dispatch for Relay
+        // and Custom Assistants, ConversationCoordinator.assertCapacity for a project chat), so
+        // it is compared with the busiest owner's workers, never the machine-wide count (#1165).
+        // A batch the person started directly queues its own surplus and is not counted.
+        const { worktrees: worktreeCount, busiestOwnerWorkers: activeWorkers } =
+          this.ports.workload();
         const maxParallel = app.maxParallel;
         const nearCheckpointCap = checkpointsSize.bytes >= CHECKPOINT_QUOTA_BYTES * 0.85;
         const nearLogCap = logsSize.bytes >= DIAGNOSTIC_LOG_QUOTA_BYTES * 0.9;

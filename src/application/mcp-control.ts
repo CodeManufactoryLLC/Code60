@@ -7,8 +7,7 @@ import {
   type WorkerStallKind,
 } from "../bridge/index.js";
 import type { RunEvent, RunStatus, StopReason } from "../core/index.js";
-
-const TEXT_LIMIT = 8_000;
+import { MCP_TEXT_LIMIT } from "./mcp-tables.js";
 
 const scope = z.string().min(1).max(128);
 const runId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "must be a run ID");
@@ -197,7 +196,7 @@ export type WorkerEntry = { index: number; at: string; type: RunEvent["type"] } 
 >;
 
 const clip = (text: string) =>
-  text.length > TEXT_LIMIT ? `${text.slice(0, TEXT_LIMIT)}… [truncated]` : text;
+  text.length > MCP_TEXT_LIMIT ? `${text.slice(0, MCP_TEXT_LIMIT)}… [truncated]` : text;
 
 /** Transcript entries for a worker: streamed chunks combined, tool calls at their latest state. */
 export function workerTranscript(events: readonly RunEvent[]): WorkerEntry[] {

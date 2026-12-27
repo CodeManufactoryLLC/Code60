@@ -158,9 +158,24 @@ export class HostSnapshots {
     return paths.size;
   }
 
-  /** Live workers and listed worktrees across Relay and every loaded project. */
-  workload(): { liveWorkers: number; worktrees: number } {
+  /**
+   * Live workers and listed worktrees across Relay and every loaded project.
+   *
+   * `busiestOwnerWorkers` is the largest live worker count of any one owner that can be refused
+   * a worker. The worker limit (`maxParallel`) is enforced for each such owner on its own: Relay
+   * and each Custom Assistant (a campaign's assistants among them) in `ExecutionHost.dispatch`,
+   * each project chat (a campaign's Work Owner among them) in
+   * `ConversationCoordinator.assertCapacity`. The figure counts the workers those checks count,
+   * but leaves out dispatches still being prepared (their reservations), so it can be one lower
+   * than the check's own figure for a moment.
+   *
+   * A batch the person starts directly is no such owner and is left out. Its limit belongs to
+   * that one call (`parallel`, or `maxParallel` without it), and the orchestrator's admission
+   * keeps the surplus queued: the batch cannot pass its limit and nothing is refused.
+   */
+  workload(): { liveWorkers: number; busiestOwnerWorkers: number; worktrees: number } {
     let liveWorkers = this.ports.relay.workerSnapshot(true)?.liveIds.length ?? 0;
+    let busiestOwnerWorkers = this.ports.relay.busiestWorkerCount() ?? 0;
     let worktrees = 0;
     for (const owner of this.ports.projects.all()) {
       if (!owner.state.workspace) continue;
@@ -168,9 +183,14 @@ export class HostSnapshots {
       for (const batch of owner.state.batches.keys())
         for (const run of batch.runs()) live.add(run.id);
       liveWorkers += live.size;
+      for (const session of owner.state.conversations.sessions)
+        busiestOwnerWorkers = Math.max(
+          busiestOwnerWorkers,
+          owner.state.conversations.liveWorkerCount(session),
+        );
       worktrees += owner.state.worktrees?.worktrees.length ?? 0;
     }
-    return { liveWorkers, worktrees };
+    return { liveWorkers, busiestOwnerWorkers, worktrees };
   }
 
   /** Currently executing (`status === "running"`) Relay, Custom Assistant, project chat, and worker agents. */
