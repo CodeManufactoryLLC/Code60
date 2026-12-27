@@ -11,6 +11,16 @@ export function parseAccentColor(value: string | null): string {
   return value && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : defaultAccentColor;
 }
 
+/**
+ * Luminance bounds of the two accent shades. Ink carries light labels and is text on light
+ * surfaces: no lighter than 0.13 (4.5:1 against white), no darker than 0.084, the default
+ * accent's own luminance, so off-white labels on it and on its pressed fill stay under APCA
+ * Lc 90. Bright is text on dark surfaces: no darker than 0.45 (4.5:1), no lighter than 0.7,
+ * which keeps it under 15:1 and Lc 90.
+ */
+const inkLuminance = { min: 0.084, max: 0.13 };
+const brightLuminance = { min: 0.45, max: 0.7 };
+
 /** Keep the chosen hue readable on Carbon's light and dark layers. Mix in linear sRGB. */
 export function accentProperties(color: string): Record<string, string> {
   const linear = [1, 3, 5].map((start) => {
@@ -36,8 +46,18 @@ export function accentProperties(color: string): Record<string, string> {
   }
   return {
     "--code60-accent": color,
-    "--code60-accent-ink": luminance > 0.13 ? shade(0.13, 0) : color,
-    "--code60-accent-bright": luminance < 0.45 ? shade(0.45, 1) : color,
+    "--code60-accent-ink":
+      luminance > inkLuminance.max
+        ? shade(inkLuminance.max, 0)
+        : luminance < inkLuminance.min
+          ? shade(inkLuminance.min, 1)
+          : color,
+    "--code60-accent-bright":
+      luminance < brightLuminance.min
+        ? shade(brightLuminance.min, 1)
+        : luminance > brightLuminance.max
+          ? shade(brightLuminance.max, 0)
+          : color,
   };
 }
 

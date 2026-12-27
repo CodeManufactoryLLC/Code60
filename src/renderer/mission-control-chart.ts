@@ -93,7 +93,7 @@ const SERIES_STYLE: Record<MissionControlMetricId, { color: string; dashArray?: 
   "running-agents": { color: "var(--mc-series-agents, #8a3ffc)" },
   "working-agents": { color: "var(--mc-series-working, #198038)" },
   "open-debug-cases": { color: "var(--mc-series-debug, #da1e28)" },
-  "event-tool-calls": { color: "var(--mc-series-tool-calls, #ff832b)" },
+  "event-tool-calls": { color: "var(--mc-series-tool-calls, #ba4e00)" },
   "event-thoughts": { color: "var(--mc-series-thoughts, #1192e8)" },
   "event-acp-payloads": { color: "var(--mc-series-acp-payloads, #9f1853)" },
   "event-turns-started": { color: "var(--mc-series-turns-started, #005d5d)" },
@@ -116,9 +116,9 @@ const FALLBACK_COLORS = [
   "var(--mc-series-tokens, #0f62fe)",
   "var(--mc-series-cpu, #009d9a)",
   "var(--mc-series-agents, #8a3ffc)",
-  "#fa4d56",
-  "#f1c21b",
-  "#42be65",
+  "var(--mc-series-debug, #da1e28)",
+  "var(--mc-series-turns-ended, #b28600)",
+  "var(--mc-series-working, #198038)",
 ];
 
 export function seriesColor(id: MissionControlMetricId, index: number): string {

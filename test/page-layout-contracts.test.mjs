@@ -326,7 +326,7 @@ it("adds the shared header gap to content pages but excludes navigation-card and
   expect(sheet("chat")).not.toContain("--page-header-gap");
 });
 
-it("disables focus highlight borders and removes the Focus highlight border preference", () => {
+it("draws one thin keyboard focus line and keeps the older focus borders and Carbon rings off", () => {
   expect(sheet("tokens")).toContain("--focus-outline: transparent");
   expect(sheet("tokens")).toContain("--focus-shadow: none");
   expect(sheet("tokens")).toContain("--focus-inset-shadow: none");
@@ -343,6 +343,13 @@ it("disables focus highlight borders and removes the Focus highlight border pref
   expect(accent).toContain("--cds-focus-inset: transparent");
   expect(accent).toContain("--cds-focus-inverse: transparent");
   expect(accent).toContain("--cds-button-focus-color: transparent");
+  // The accessibility layer is last, so its line shows over every outline reset above.
+  const accessibility = sheet("accessibility");
+  expect(accessibility).toContain("--code60-focus: #393939;");
+  expect(accessibility).toContain("--code60-focus: #d0d0d0;");
+  expect(accessibility).toMatch(
+    /:focus-visible:not\([^{]*\) \{ outline: 1px solid var\(--code60-focus\); outline-offset: -1px; \}/,
+  );
 });
 
 it("keeps the resize-driven title bar environment variables out of every style sheet", () => {

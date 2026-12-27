@@ -193,7 +193,7 @@
   --focus-band: var(--hover-bg);
 }
 
-/* Focus borders and outlines are disabled across the application. */
+/* The older focus borders and shadows stay off; accessibility.css draws the keyboard focus line. */
 :root {
   --focus-outline: transparent;
   --focus-shadow: none;

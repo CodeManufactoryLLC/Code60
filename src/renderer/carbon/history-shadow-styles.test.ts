@@ -117,7 +117,18 @@ describe("history shadow styles", () => {
       /cds-overflow-menu-item:not\(\[danger\], \[disabled\]\)\) \.cds--overflow-menu-options__btn:focus-visible \{ background-color: var\(--cds-layer-hover\); \}/,
     );
     expect(HISTORY_SHADOW_CSS).toContain(
-      ":host(cds-search) .cds--search-input { border-block-end: 0; }",
+      ":host(cds-search) .cds--search-input { border-block-end: 1px solid var(--cds-border-strong-02); }",
+    );
+    // Keyboard focus shows the app's thin inset line inside the shadow roots too.
+    expect(HISTORY_SHADOW_CSS).toContain(
+      ":focus-visible { outline: 1px solid var(--code60-focus, currentColor) !important; outline-offset: -1px !important; }",
+    );
+    // It replaces Carbon's band; on a filled button it sits inside the fill, in the label's color.
+    expect(HISTORY_SHADOW_CSS).toContain(
+      ".cds--btn:focus-visible { box-shadow: none !important; }",
+    );
+    expect(HISTORY_SHADOW_CSS).toContain(
+      ":host(:not(cds-overflow-menu)) :is(.cds--btn--primary, .cds--btn--secondary, .cds--btn--danger):focus-visible { outline-color: var(--code60-focus-on-fill, currentColor) !important; outline-offset: -3px !important; }",
     );
   });
 

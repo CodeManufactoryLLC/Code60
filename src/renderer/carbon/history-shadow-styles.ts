@@ -37,12 +37,23 @@ export const HISTORY_SHADOW_ELEMENTS = [
  * No transitions anywhere in these roots. An overflow menu item is filled only on :hover
  * upstream and its focus ring is transparent here, so a keyboard-focused item takes the hover
  * fill (a danger item keeps its danger fill, without the 3px inset ring).
+ *
+ * Contrast: the search field keeps a visible edge, the 12px group title takes the body text
+ * color, and whatever the keyboard reaches gets the app's thin inset focus line (the custom
+ * property comes from accessibility.css and crosses the shadow boundary). That line replaces
+ * Carbon's 2px inset band on a button; on a filled button it sits inside the fill in the label's
+ * color. The overflow menu's trigger carries the primary class but is not filled.
  */
 export const HISTORY_SHADOW_CSS = [
   "*, *::before, *::after { transition: none !important; }",
   ":host(cds-overflow-menu-item:not([danger], [disabled])) .cds--overflow-menu-options__btn:focus-visible { background-color: var(--cds-layer-hover); }",
   ":host(cds-overflow-menu-item) .cds--overflow-menu-options__btn:focus { box-shadow: none; }",
-  ":host(cds-aichat-history-header), :host(cds-aichat-history-toolbar[search-off]), :host(cds-aichat-history-toolbar) cds-search::part(input), :host(cds-search) .cds--search-input { border-block-end: 0; }",
+  ":host(cds-aichat-history-header), :host(cds-aichat-history-toolbar[search-off]) { border-block-end: 0; }",
+  ":host(cds-aichat-history-toolbar) cds-search::part(input), :host(cds-search) .cds--search-input { border-block-end: 1px solid var(--cds-border-strong-02); }",
+  ":host(cds-aichat-history-panel-menu) .cds--side-nav__submenu-title { color: var(--cds-text-primary); }",
+  ":focus-visible { outline: 1px solid var(--code60-focus, currentColor) !important; outline-offset: -1px !important; }",
+  ".cds--btn:focus-visible { box-shadow: none !important; }",
+  ":host(:not(cds-overflow-menu)) :is(.cds--btn--primary, .cds--btn--secondary, .cds--btn--danger):focus-visible { outline-color: var(--code60-focus-on-fill, currentColor) !important; outline-offset: -3px !important; }",
 ].join("\n");
 
 /** The parts of a Lit element this needs. */

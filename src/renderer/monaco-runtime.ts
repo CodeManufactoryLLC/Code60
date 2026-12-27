@@ -30,8 +30,23 @@ export function useMonacoTheme() {
     monaco.editor.defineTheme("code60-preview", {
       base: forced ? (dark ? "hc-black" : "hc-light") : dark ? "vs-dark" : "vs",
       inherit: true,
-      rules: [],
+      // Monaco's stock colors fall under 4.5:1 on the tinted editor surface: default text
+      // follows the app, and comments, numbers, types and one bracket color are darkened
+      // (light) or lightened (dark).
+      rules: forced
+        ? []
+        : dark
+          ? [
+              { token: "", foreground: hex("--text").slice(1) },
+              { token: "comment", foreground: "7aa869" },
+            ]
+          : [
+              { token: "", foreground: hex("--text").slice(1) },
+              { token: "number", foreground: "087650" },
+              { token: "type", foreground: "007070" },
+            ],
       colors: {
+        ...(forced || dark ? {} : { "editorBracketHighlight.foreground2": "#0b7a0b" }),
         "editor.background": hex("--chat-neutral"),
         "editor.foreground": hex("--text"),
         "editorGutter.background": hex("--chat-neutral"),

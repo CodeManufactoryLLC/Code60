@@ -22,12 +22,18 @@ describe("accent color", () => {
   it("preserves the swatch and supplies readable light and dark variants", () => {
     expect(accentProperties("#ffffff")).toMatchObject({
       "--code60-accent-ink": "#656565",
-      "--code60-accent-bright": "#ffffff",
+      "--code60-accent-bright": "#dadada",
     });
     expect(accentProperties("#000000")).toMatchObject({
-      "--code60-accent-ink": "#000000",
+      "--code60-accent-ink": "#525252",
       "--code60-accent-bright": "#b3b3b3",
     });
+  });
+  it("leaves the default swatch as its own ink and bounds both shades at the extremes", () => {
+    expect(accentProperties(defaultAccentColor)["--code60-accent-ink"]).toBe(defaultAccentColor);
+    // Pure yellow is too bright for dark surfaces and a deep navy too dark under light labels.
+    expect(accentProperties("#ffff00")["--code60-accent-bright"]).toBe("#e1e100");
+    expect(accentProperties("#1e1b4b")["--code60-accent-ink"]).toBe("#515067");
   });
 });
 

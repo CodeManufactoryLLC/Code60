@@ -294,8 +294,9 @@ input[type="checkbox"][role="switch"]:checked::after {
   color: var(--primary-text);
 }
 
-/* Focus highlight borders and browser focus outlines are disabled globally.
-   Keep width at 0 and color transparent so Carbon's outline transitions never flash currentColor. */
+/* Browser and Carbon focus outlines are off here; accessibility.css draws the one keyboard
+   focus line. Keep width at 0 and color transparent so Carbon's outline transitions never
+   flash currentColor. */
 :focus,
 :focus-visible {
   outline: none;
@@ -549,7 +550,8 @@ summary {
 .workspace-heading h1,
 .table-title,
 .files-title h2 {
-  opacity: 0.65;
+  /* 0.8 keeps a 16px title at 4.5:1 on the sidebar surface; 0.65 did not. */
+  opacity: 0.8;
 }
 
 :where(.settings-page) .settings-section-header:where(:first-child) h1:where(:hover),

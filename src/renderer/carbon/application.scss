@@ -803,6 +803,20 @@ $activity-bar-width: 3rem;
       --cds-layer-03: var(--cds-background);
       --cds-field-01: var(--cds-background);
       --cds-field-03: var(--cds-background);
+      // Contrast floor and ceiling: placeholders reach 4.5:1; light labels on dark fills stay
+      // under Lc 90, so they are off-white and the fills below them are #454545 or lighter.
+      --cds-text-placeholder: #666666;
+      --cds-text-on-color: #f4f4f4;
+      --cds-text-inverse: #f4f4f4;
+      --cds-background-inverse: #454545;
+      --cds-background-inverse-hover: #525252;
+      --cds-button-secondary: #454545;
+      --cds-button-secondary-hover: #525252;
+      --cds-button-secondary-active: #6f6f6f;
+      --cds-layer-selected-inverse: #525252;
+      --cds-tag-color-red: #750e13;
+      // Danger labels also sit on row hover fills.
+      --cds-button-danger-secondary: #a2191f;
 
       :is(.app-sidebar, .chat-sidecar, .chat-history-rail) {
         --cds-layer-01: var(--code60-sidebar-surface);
@@ -825,6 +839,12 @@ $activity-bar-width: 3rem;
       --cds-text-primary: #d0d0d0;
       --cds-icon-primary: #d0d0d0;
       --cds-text-secondary: #a8a8a8;
+      // Contrast floor and ceiling: no pure white labels on the dark surfaces.
+      --cds-text-placeholder: #a8a8a8;
+      --cds-text-on-color: #f4f4f4;
+      --cds-button-tertiary: #d0d0d0;
+      --cds-tag-background-red: #750e13;
+      --cds-button-danger-secondary: #ff8389;
     }
   }
   // Keep every Carbon light (300) type token at normal (400) weight across light and dark modes.
@@ -946,7 +966,8 @@ $activity-bar-width: 3rem;
     white-space: nowrap;
     color: var(--code60-oxblood);
   }
-  .carbon-app[data-color-scheme='dark'] .wordmark { color: var(--code60-white); }
+  // Off-white: pure white on the dark header is past the 15:1 ceiling.
+  .carbon-app[data-color-scheme='dark'] .wordmark { color: #e0e0e0; }
   // Use the Carbon bot for the built-in agent wherever the product name is
   // already displayed. The native title bar has no wordmark, so the rounded-square cutout leads.
   // The activity bar is oxblood in both themes, so its top mark is always white.
@@ -1233,6 +1254,11 @@ $activity-bar-width: 3rem;
     }
     .entity-metadata-value .cds--snippet--inline {
       max-inline-size: 100%;
+    }
+    // The badge is a filled button; its label stays light on the hover fill.
+    .prompt-editor-id-badge.cds--snippet--inline:is(:hover, :active),
+    .prompt-editor-id-badge.cds--snippet--inline:is(:hover, :active) code {
+      color: var(--cds-text-on-color);
     }
     .content-page-title .navigation-icon, .navigation-destination-icon:has(.navigation-icon) {display:none;}
     .home-content,.settings-section {margin-inline:0; align-items:flex-start;}
