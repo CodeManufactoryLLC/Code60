@@ -4,13 +4,17 @@ title: Campaign Cards
 domain: subsystems
 kind: subsystem
 status: active
-summary: How the Campaigns sidebar shows a campaign as one accordion of its agents, pull requests and tasks, and its Home in the chat's place.
+summary: How the Campaigns sidebar shows a campaign as one accordion of its agents, pull requests and tasks, its Home in the chat's place, and that Home as a Chat Sidecar tab.
 updated: 2026-12-27
 code_refs:
   - src/renderer/campaigns/campaign-list.tsx
   - src/renderer/campaigns/campaign-card.tsx
   - src/renderer/campaigns/campaign-home.tsx
   - src/renderer/campaigns/campaign-model.ts
+  - src/renderer/campaigns/campaign-home-opens.ts
+  - src/renderer/file-tabs.ts
+  - src/application/campaign-home-tabs.ts
+  - src/contracts/campaign-home.ts
 related:
   - KB-SUB-005
   - KB-SUB-007
@@ -36,10 +40,17 @@ The Campaigns sidebar (opened from the flag icon in the activity bar, separate f
 - Home, in the chat's place, shows its agents, tasks with a bar for their finished steps, pull requests, and merges of the last 24 hours. Only the name shows it; creating or reopening one opens the Work Owner's chat. **Work Owner** on Home, or the Campaign Manager row, opens the chat. Home ends when any conversation is opened.
 - An assistant's chat header has Edit and Archive. An archived assistant leaves the list; Settings, Archive restores or deletes it.
 
-## 2. Ordering
+## 2. Home as a Sidecar tab
+
+- Every chat of a campaign (its Work Owner's, an assistant's, a subagent's) offers **Campaign Home** first on the Chat Sidecar's New Tab page and in its `+` menu, above File Explorer. A chat of no campaign is not offered it. The other choices keep their labels and order.
+- The tab shows the Home of the chat's own campaign, with the same sections, waiting questions and row actions as Home in the chat's place, and follows the campaign as it changes. A chat has at most one; opening it again selects it. Narrower than two columns need, its sections show in one. It closes, moves and takes keys as any Sidecar tab does, and is not kept across a restart.
+- When the campaign is archived the tab says so in place of Home. When the chat stops belonging to a campaign the tab is closed.
+- A campaign's agents open it in their own chats with `code60_open_campaign_home` (see `MCP.md`). The request waits in the app summary (`campaignHomeRequests`) until the page takes it (`campaign-home-claim`), so a refused or unanswered request changes no tab. The tab is selected in that chat's Sidecar only. A closed Sidecar is opened only while that chat is on show; for a chat not on show the tab is added when the person next shows it. Nothing is focused, and no chat, page or window is opened. Only one page controls Code60 at a time, so the request goes to that page.
+
+## 3. Ordering
 
 - Campaigns stay in their fixed creation order (`created_at DESC, id`) with no Quiet group and no automatic reordering when tasks finish or agents wait. A campaign leaves the sidebar only when manually archived or deleted.
 
-## 3. Verification
+## 4. Verification
 
-`src/renderer/campaigns/campaign-accordion.test.ts`, `src/renderer/campaigns/campaigns.test.tsx`, `test/campaigns-interaction.test.tsx`, `test/campaigns.e2e.ts` and `test/primary-sidebar.e2e.ts` cover this behaviour.
+`src/renderer/campaigns/campaign-accordion.test.ts`, `src/renderer/campaigns/campaigns.test.tsx`, `test/campaigns-interaction.test.tsx`, `test/campaigns.e2e.ts` and `test/primary-sidebar.e2e.ts` cover this behaviour. The Sidecar tab is covered by `src/renderer/file-tabs.test.ts`, `src/renderer/campaigns/campaign-home-opens.test.ts`, `test/campaign-home-opens-interaction.test.tsx` and `src/application/campaign-home-tabs.test.ts`.
