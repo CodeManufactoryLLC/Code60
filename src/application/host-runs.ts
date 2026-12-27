@@ -277,10 +277,12 @@ export class HostRuns {
   }
 
   /**
-   * The last writes of a clean quit: waits for the queue saves and the held worker results being
-   * written, then flushes to the drive what was written since the last agent turn ended (a chat
-   * renamed, a queue changed or a result held between turns). It costs a few milliseconds per
-   * file, and nothing when no such file was written. A failure only warns; quitting goes on.
+   * The last writes of a clean quit: waits for the worker queue saves and the held worker results
+   * being written, then flushes to the drive the durable files written since the last agent turn
+   * ended: a chat record saved between turns (a rename, an archive, its waiting messages) or a
+   * worker result held between turns. The worker queue files need no flush here: their writer
+   * (`writePrivateJson`) flushes each write itself. The flush costs a few milliseconds per file,
+   * and nothing when no such file was written. A failure only warns; quitting goes on.
    */
   async settleWritesAtQuit(held: { saved(): Promise<void> }): Promise<void> {
     await Promise.all([this.settleQueueWrites(), held.saved()]);
