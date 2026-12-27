@@ -373,6 +373,303 @@ describe("MCP tool attribution", () => {
       agent.close();
     }
   });
+
+  // Antigravity CLI 1.6.4 (`agy acp`), captured 2026-12-27 and scrubbed: call ids are replaced and
+  // nothing else is changed. It sends no `_meta` on a tool call. `args` repeats `rawInput`.
+  const agyLazy = {
+    name: "call_mcp_tool",
+    args: { Arguments: { a: 2, b: 3 }, ServerName: "scratch", ToolName: "add_numbers" },
+    status: "in_progress",
+    kind: "execute",
+    title: "MCP Tool add_numbers",
+    rawInput: { Arguments: { a: 2, b: 3 }, ServerName: "scratch", ToolName: "add_numbers" },
+  };
+  const agyLazyCode60 = {
+    name: "call_mcp_tool",
+    args: { Arguments: {}, ServerName: "code60", ToolName: "code60_list_agents" },
+    status: "pending",
+    kind: "execute",
+    title: "MCP Tool code60_list_agents",
+    rawInput: { Arguments: {}, ServerName: "code60", ToolName: "code60_list_agents" },
+  };
+  const agyEager = {
+    name: "mcp_code60_code60_get_context",
+    args: { toolSummary: "Get code60 context" },
+    status: "in_progress",
+    kind: "other",
+    title: "Run mcp_code60_code60_get_context",
+    rawInput: { toolSummary: "Get code60 context" },
+  };
+  // The server was configured as `scratch_three`: the name alone cannot say where it ends.
+  const agyEagerUnderscore = {
+    name: "mcp_scratch_three_fixed_word",
+    args: { toolSummary: "Call scratch_three fixed_word" },
+    status: "in_progress",
+    kind: "other",
+    title: "Run mcp_scratch_three_fixed_word",
+    rawInput: { toolSummary: "Call scratch_three fixed_word" },
+  };
+  const agyNative = {
+    name: "run_command",
+    args: {
+      CommandLine: "ls -la",
+      WaitMsBeforeAsync: 5000,
+      toolSummary: "List current directory files",
+    },
+    status: "in_progress",
+    kind: "execute",
+    title: "ls -la",
+    rawInput: {
+      CommandLine: "ls -la",
+      WaitMsBeforeAsync: 5000,
+      toolSummary: "List current directory files",
+    },
+  };
+  const agyOptions = [
+    { optionId: "allow", name: "Allow", kind: "allow_once" as const },
+    { optionId: "deny", name: "Deny", kind: "reject_once" as const },
+  ];
+
+  const agy = (update: SessionUpdate, calls = new Map()) =>
+    mapUpdate(update, calls, new Map(), "antigravity");
+
+  it("names the server of an Antigravity lazy MCP call from its envelope", () => {
+    const calls = new Map();
+    expect(agy(call({ toolCallId: "agy-1", ...agyLazy }), calls)).toMatchObject({
+      mcp: { server: "scratch" },
+    });
+    const completed = agy(
+      {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "agy-1",
+        ...agyLazy,
+        status: "completed",
+        rawOutput: "5",
+        content: [{ type: "content", content: { type: "text", text: "5" } }],
+      } as SessionUpdate,
+      calls,
+    );
+    expect(completed).toMatchObject({ status: "completed", mcp: { server: "scratch" } });
+    expect(calls.get("agy-1")).toMatchObject({
+      mcp: { server: "scratch" },
+      mcpTool: "add_numbers",
+    });
+  });
+
+  it.each([agyEager, agyEagerUnderscore])(
+    "marks an Antigravity eager MCP call without guessing where its server name ends %#",
+    (eager) => {
+      const calls = new Map();
+      const started = agy(call({ toolCallId: "agy-2", ...eager }), calls);
+      expect(started).toHaveProperty("mcp", {});
+      const update = agy(
+        {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "agy-2",
+          ...eager,
+          status: "pending",
+        } as SessionUpdate,
+        calls,
+      );
+      expect(update).toHaveProperty("mcp", {});
+      expect(calls.get("agy-2")).not.toHaveProperty("mcpTool");
+    },
+  );
+
+  it.each([
+    agyNative,
+    // A built-in tool whose title and argument name an MCP tool file.
+    {
+      name: "read_file",
+      kind: "read",
+      title: "File ../mcp/scratch/add_numbers.json",
+      rawInput: { Path: "/work/mcp/scratch/add_numbers.json" },
+    },
+    // Another tool carrying the same argument names, and a title alone.
+    { name: "run_command", title: agyLazy.title, rawInput: agyLazy.rawInput },
+    { title: agyLazy.title, rawInput: agyLazy.rawInput },
+    { title: agyEager.title, rawInput: agyEager.rawInput },
+    { name: "run_command", title: agyEager.title },
+    // Not the convention: no tool part, or Claude's form left unfinished.
+    { name: "mcp_" },
+    { name: "mcp_scratch" },
+    { name: "mcp__scratch_fixed_word" },
+    { name: "call_mcp_tools", rawInput: agyLazy.rawInput },
+  ])("does not attribute Antigravity look-alikes %#", (extra) => {
+    expect(agy(call(extra))).not.toHaveProperty("mcp");
+  });
+
+  it.each([
+    // The names sit inside the called tool's own arguments, which are never read.
+    { Arguments: { ServerName: "scratch", ToolName: "add_numbers" } },
+    { ServerName: "scratch", ToolName: "add_numbers" },
+    { Arguments: {}, ServerName: "https://private.invalid/token", ToolName: "add_numbers" },
+    { Arguments: {}, ServerName: 7, ToolName: "add_numbers" },
+  ])(
+    "leaves the server unknown when an Antigravity lazy call has no usable envelope %#",
+    (rawInput) => {
+      expect(agy(call({ name: "call_mcp_tool", rawInput }))).toHaveProperty("mcp", {});
+    },
+  );
+
+  it("carries Antigravity MCP attribution onto permission requests", async () => {
+    const agent = fakeAgent({});
+    const session = await openSession(agent.stream, { cwd: "/work", agentName: "antigravity" });
+    const requests: Array<{
+      toolCallId: string;
+      mcp: { server?: string; tool?: string } | undefined;
+    }> = [];
+    session.onPermission(async (request) => {
+      requests.push({ toolCallId: request.toolCallId, mcp: request.mcp });
+      return "deny";
+    });
+    try {
+      const cases = [
+        ["agy-lazy", agyLazyCode60],
+        ["agy-eager", { ...agyEager, status: "pending" }],
+        ["agy-native", { ...agyNative, status: "pending" }],
+      ] as const;
+      for (const [index, [toolCallId, payload]] of cases.entries()) {
+        await agent.toolUpdate(call({ toolCallId, ...payload }));
+        await agent.requestPermission(201 + index, {
+          toolCall: { sessionUpdate: "tool_call", toolCallId, ...payload },
+          options: agyOptions,
+        });
+      }
+      await expect.poll(() => requests.length).toBe(3);
+      expect(requests).toEqual([
+        { toolCallId: "agy-lazy", mcp: { server: "code60", tool: "code60_list_agents" } },
+        // An eager call is known to be MCP, but its name does not say which server or tool.
+        { toolCallId: "agy-eager", mcp: undefined },
+        { toolCallId: "agy-native", mcp: undefined },
+      ]);
+    } finally {
+      session.close();
+      agent.close();
+    }
+  });
+  it.each([undefined, "claude", "codex", "fake"])(
+    "reads the Antigravity forms only in an Antigravity session (%s)",
+    (provider) => {
+      for (const payload of [agyLazy, agyLazyCode60, agyEager, agyEagerUnderscore]) {
+        const calls = new Map();
+        const started = mapUpdate(
+          call({ toolCallId: "other-1", ...payload }),
+          calls,
+          new Map(),
+          provider,
+        );
+        expect(started).not.toHaveProperty("mcp");
+        const update = mapUpdate(
+          { sessionUpdate: "tool_call_update", toolCallId: "other-1", ...payload } as SessionUpdate,
+          calls,
+          new Map(),
+          provider,
+        );
+        expect(update).not.toHaveProperty("mcp");
+        expect(calls.get("other-1")).not.toHaveProperty("mcpTool");
+      }
+    },
+  );
+
+  it("keeps the other providers' forms in an Antigravity session", () => {
+    expect(agy(call({ name: "mcp__playwright__browser_snapshot" }))).toMatchObject({
+      mcp: { server: "playwright" },
+    });
+    expect(
+      agy(
+        call({
+          _meta: { is_mcp_tool_call: true },
+          rawInput: { server: "docs", tool: "query", arguments: {} },
+        }),
+      ),
+    ).toMatchObject({ mcp: { server: "docs" } });
+    expect(
+      agy(call({ _meta: { jetbrains: { air: { mcp: { server: "docs", tool: "query" } } } } })),
+    ).toMatchObject({ mcp: { server: "docs" } });
+  });
+
+  it("gives another provider's session no attribution for the Antigravity forms on a permission request", async () => {
+    const agent = fakeAgent({});
+    const session = await openSession(agent.stream, { cwd: "/work", agentName: "fake" });
+    const requests: Array<{ toolCallId: string; mcp: unknown }> = [];
+    const updates: AgentUpdate[] = [];
+    session.onUpdate((update) => updates.push(update));
+    session.onPermission(async (request) => {
+      requests.push({ toolCallId: request.toolCallId, mcp: request.mcp });
+      return "deny";
+    });
+    try {
+      const cases = [
+        ["other-lazy", agyLazyCode60],
+        ["other-eager", { ...agyEager, status: "pending" }],
+      ] as const;
+      for (const [index, [toolCallId, payload]] of cases.entries()) {
+        await agent.toolUpdate(call({ toolCallId, ...payload }));
+        await agent.requestPermission(301 + index, {
+          toolCall: { sessionUpdate: "tool_call", toolCallId, ...payload },
+          options: agyOptions,
+        });
+      }
+      await expect.poll(() => requests.length).toBe(2);
+      expect(requests).toEqual([
+        { toolCallId: "other-lazy", mcp: undefined },
+        { toolCallId: "other-eager", mcp: undefined },
+      ]);
+      for (const update of updates)
+        if (update.type === "toolCall") expect(update).not.toHaveProperty("mcp");
+    } finally {
+      session.close();
+      agent.close();
+    }
+  });
+
+  it("keeps a lazy call's server when a later update names the tool without its envelope", () => {
+    const calls = new Map();
+    agy(call({ toolCallId: "agy-3", ...agyLazy }), calls);
+    const { rawInput: _input, args: _args, ...bare } = agyLazy;
+    const update = agy(
+      {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "agy-3",
+        ...bare,
+        status: "completed",
+      } as SessionUpdate,
+      calls,
+    );
+    expect(update).toMatchObject({ status: "completed", mcp: { server: "scratch" } });
+    expect(calls.get("agy-3")).toMatchObject({
+      mcp: { server: "scratch" },
+      mcpTool: "add_numbers",
+    });
+    // With no earlier envelope the call is still an MCP call, of an unknown server.
+    expect(agy(call({ toolCallId: "agy-4", ...bare }))).toHaveProperty("mcp", {});
+  });
+
+  it("keeps a lazy call's server and tool on a permission request without its envelope", async () => {
+    const agent = fakeAgent({});
+    const session = await openSession(agent.stream, { cwd: "/work", agentName: "antigravity" });
+    const requests: Array<{ toolCallId: string; mcp: unknown }> = [];
+    session.onPermission(async (request) => {
+      requests.push({ toolCallId: request.toolCallId, mcp: request.mcp });
+      return "deny";
+    });
+    try {
+      await agent.toolUpdate(call({ toolCallId: "agy-5", ...agyLazyCode60 }));
+      const { rawInput: _input, args: _args, ...bare } = agyLazyCode60;
+      await agent.requestPermission(401, {
+        toolCall: { sessionUpdate: "tool_call", toolCallId: "agy-5", ...bare },
+        options: agyOptions,
+      });
+      await expect.poll(() => requests.length).toBe(1);
+      expect(requests).toEqual([
+        { toolCallId: "agy-5", mcp: { server: "code60", tool: "code60_list_agents" } },
+      ]);
+    } finally {
+      session.close();
+      agent.close();
+    }
+  });
 });
 
 describe("session notices", () => {

@@ -241,8 +241,8 @@ connection checks as direct calls.
 Identified MCP tool calls show an **MCP** badge and provider-reported server name
 in orchestration, worker and manual chat activity, including saved history.
 The Events table has a sortable, filterable **Server** column. An explicitly
-identified MCP call with no usable server name shows `Unknown`; other events
-leave the column blank.
+identified MCP call with no usable server name shows `Unknown` in that column and
+`Unknown server` on its badge; other events leave the column blank.
 
 A Code Mode script's own tool calls are the exception to "provider-reported".
 The provider only sees one `code60_execute` call, so Code60 records each call the
@@ -259,11 +259,20 @@ ACP adapters do not all expose this information. Code60 supports structured
 programmatic names using Claude's `mcp__<server>__<tool>` convention (the ACP
 `name` field or `_meta.claudeCode.toolName`), the Claude adapter's
 `_meta.jetbrains.air.mcp` object, and its explicit `_meta.is_mcp_tool_call`
-marker. Server names may be normalized by the provider rather than exactly
+marker. Antigravity sends no metadata, so two forms are read in Antigravity
+sessions only. A tool it loads on demand is called through its `call_mcp_tool`
+tool. That call's `ServerName` and `ToolName` are the envelope of `call_mcp_tool`
+itself, not arguments of the called tool: those sit beside them under `Arguments`
+and are never read. A tool it loads up front is named `mcp_<server>_<tool>`, which
+marks the call but cannot name the server, because a server name may contain an
+underscore, so its badge reads `Unknown server`. Server names may be
+normalized by the provider rather than exactly
 matching config keys. Titles, tool arguments and configured server lists are
 never used to guess attribution. Older history without metadata stays unlabelled.
-This display metadata does not grant permission or prove that a server connected
-or a task succeeded. Only the marker and server name are added to typed events,
+This metadata does not prove that a server connected or a task succeeded, and it
+grants no permission, with two exceptions: Code60 answers a permission request
+itself when the reported server and tool are its own codebase search or a review's
+own file tools. Only the marker and server name are added to typed events,
 not server definitions. Raw ACP events retain the provider's original payload
 under the existing transcript rules.
 
