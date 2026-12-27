@@ -198,12 +198,12 @@ it("puts every row's loader, icon and label in shared columns, and the section l
   // A section's fold button puts its chevron in the icon column, so its label (after the 1rem
   // chevron and one gap) starts in the label column.
   const fold = rule(".campaign-section-toggle");
-  expect(fold).toContain("padding: 0 0 0 calc(0.75rem + 0.75rem + 0.5rem)");
+  expect(fold).toContain("padding: 0 0 0 calc(0.75rem + 1rem + 0.5rem)");
   expect(fold).toContain("gap: 0.5rem");
   expect(fold).toContain("justify-content: flex-start");
   expect(rule(".campaign-section-toggle > svg")).toContain("inline-size: 1rem");
   expect(rule(".campaign-card .campaign-bar")).toContain(
-    "margin-inline-start: calc(0.75rem + 1rem + 2 * 0.5rem)",
+    "margin-inline-start: calc(1rem + 1rem + 2 * 0.5rem)",
   );
   // The chevrons and the +s end where the counts do.
   expect(rule(".campaign-section-add)")).toContain("padding: 0 0.75rem 0 0.5rem");
@@ -296,4 +296,24 @@ it("marks a campaign that waits on the person with a yellow pill that becomes a 
   // There an agent row's state word gives way, so its name keeps its room.
   expect(narrow).toMatch(/\.campaign-agent \.campaign-row-detail\s*\{\s*display: none/);
   expect(forced.blocks).toMatch(/\.campaign-attention\s*\{\s*border: 1px solid CanvasText/);
+});
+
+it("shows one turning wheel everywhere something is under way, still for reduced motion", () => {
+  for (const place of [
+    ".wheel-spinner",
+    ".agent-working-slot[data-working]::before",
+    "[data-working]::part(name)::after",
+  ]) {
+    const start = app.indexOf(`${place} {`);
+    expect(start, place).toBeGreaterThan(-1);
+    const body = app.slice(start, app.indexOf("}", start));
+    expect(body, place).toMatch(/mask: url\("?\.\.\/wheel-spinner\.svg"?\)/);
+    expect(body, place).toContain("animation: wheel-spin 667ms linear infinite");
+    expect(body, place).toContain("inline-size: 1rem");
+  }
+  expect(
+    app.match(/prefers-reduced-motion: reduce\)[^}]*animation: none/g)?.length,
+  ).toBeGreaterThan(2);
+  // Carbon's own spinner is no longer shipped.
+  expect(app).not.toContain("cds--loading");
 });

@@ -12,3 +12,4 @@ export { GithubChecksCell, githubExternal, githubLink, githubOverviewText } from
 export { PageTitle } from "./page-title.js";
 export { useSelectProject } from "./project-selector.js";
 export { SelectProjectButton } from "./select-project-button.js";
+export { LoadingLine } from "./wheel-spinner.js";

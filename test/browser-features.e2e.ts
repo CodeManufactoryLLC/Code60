@@ -280,13 +280,13 @@ test("browser: approved conversation continues with no browser and reattaches wi
     await composer.press("Enter");
     const chat = first.page.locator(".orchestration-chat-page:visible");
     const status = chat.locator(".chat-status");
-    const circle = status.locator(".cds--loading--small");
+    const wheel = status.locator(".wheel-spinner");
     const rowKinds = () =>
       chat
         .locator(".chat-row")
         .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-kind")));
-    await expect(circle).toBeVisible();
-    await expect(circle).not.toHaveCSS("animation-name", "none");
+    await expect(wheel).toBeVisible();
+    await expect(wheel).toHaveCSS("animation-name", "wheel-spin");
     await expect(status).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(status).toHaveCSS("border-top-width", "0px");
     await expect(status.locator(".chat-status-label")).toHaveCSS("animation-name", "none");
@@ -305,11 +305,11 @@ test("browser: approved conversation continues with no browser and reattaches wi
     await first.page.emulateMedia({ colorScheme: "dark" });
     await status.hover();
     await checkScrollbar();
-    await expect(circle.locator(".cds--loading__svg")).toHaveCSS("fill", "none");
+    await expect(wheel).toHaveCSS("mask-image", /wheel-spinner.*\.svg/);
     await expect(status).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    await first.page.screenshot({ path: test.info().outputPath("chat-activity-circle-dark.png") });
+    await first.page.screenshot({ path: test.info().outputPath("chat-activity-wheel-dark.png") });
     await first.page.emulateMedia({ reducedMotion: "reduce" });
-    await expect(circle).toHaveCSS("animation-name", "none");
+    await expect(wheel).toHaveCSS("animation-name", "none");
     await first.page.emulateMedia({ forcedColors: "none", reducedMotion: "no-preference" });
     await writeFile(startReply, "release");
     await expect(chat.getByRole("article", { name: "Assistant" })).toContainText(
@@ -2098,7 +2098,7 @@ test("browser: the worker prompt line owns its permission decision and follow-up
     // The worker shows the same single live status as every chat: last row, after approvals.
     const workerStatus = worker.locator(".chat-status");
     await expect(workerStatus).toHaveCount(1);
-    await expect(workerStatus.locator(".cds--loading--small")).toBeVisible();
+    await expect(workerStatus.locator(".wheel-spinner")).toBeVisible();
     await expect(workerStatus).toContainText("Waiting for approval");
     await expect(worker.locator(".chat-row").last()).toHaveAttribute("data-kind", "status");
     await expect(
@@ -2700,7 +2700,7 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
       JSON.stringify([{ waitForFile: replyGate }, { message: "Hello from assistant" }]),
     );
     await promptInput.press("Enter");
-    // While Chat 1 takes its turn, its history row flips a theme-colored diamond to the
+    // While Chat 1 takes its turn, its history row turns a theme-colored wheel to the
     // left of its mark without shifting the mark or name when it appears or disappears.
     const workingRow = page.locator("cds-aichat-history-shell [data-working]");
     await expect(workingRow).toHaveCount(1);
@@ -2714,17 +2714,15 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
         animation: after.animationName,
         width: Number.parseFloat(after.width),
         height: Number.parseFloat(after.height),
-        radius: after.borderTopLeftRadius,
         afterLeft: Number.parseFloat(after.left),
         beforeLeft: Number.parseFloat(before.left),
         paddingLeft: Number.parseFloat(nameStyle.paddingLeft),
       };
     });
     expect(workingMetrics).toMatchObject({
-      animation: "agent-working-diamond",
-      width: 7,
-      height: 7,
-      radius: "0px",
+      animation: "wheel-spin",
+      width: 16,
+      height: 16,
     });
     if (!workingMetrics) throw new Error("Expected working metrics on history row");
     expect(workingMetrics.afterLeft + workingMetrics.width).toBeLessThan(workingMetrics.beforeLeft);

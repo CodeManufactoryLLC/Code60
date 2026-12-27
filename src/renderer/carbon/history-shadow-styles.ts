@@ -8,7 +8,7 @@
  * The components are Lit elements. Some adopt their class styles when the root is made, others
  * replace the root's sheets in their own connectedCallback (Carbon's icon button and overflow
  * menu), so a Lit controller adds the sheet back once connecting has finished and after every
- * update. Animations (loading skeletons, the working diamond on a row's `name` part) stay.
+ * update. Animations (loading skeletons, the working spinner on a row's `name` part) stay.
  */
 
 /** Every web component the chat history renders, its own and the Carbon ones inside it. */

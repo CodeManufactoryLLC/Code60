@@ -147,7 +147,7 @@ describe("notices and status", () => {
     expect(active).toContain(
       '<span class="chat-status-label" role="status" aria-live="polite" aria-atomic="true">Executing...</span>',
     );
-    expect(active.match(/cds--loading--small/g)).toHaveLength(1);
+    expect(active.match(/wheel-spinner/g)).toHaveLength(1);
     expect(active).toContain('class="chat-status-timer" role="timer" aria-live="off"');
     const stopping = renderToStaticMarkup(
       <ChatStatusRow
@@ -156,7 +156,7 @@ describe("notices and status", () => {
       />,
     );
     expect(stopping).toContain(">Stopping...</span>");
-    expect(stopping).not.toContain("cds--loading");
+    expect(stopping).not.toContain("wheel-spinner");
     expect(stopping).toContain('data-animate="false"');
     const still = renderToStaticMarkup(
       <ChatStatusRow status={{ ...status, state: "waiting_for_workers", active: false }} />,

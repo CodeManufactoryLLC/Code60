@@ -5,10 +5,10 @@ import {
   activityLabel,
   activityTooltip,
   agentActivity,
-  alignWorkingDiamonds,
+  alignSpinners,
   monitoredAgents,
-  WORKING_ANIMATION,
-  watchWorkingDiamonds,
+  SPIN_ANIMATION,
+  watchSpinners,
 } from "./agent-activity.js";
 
 const run = (id: string, status: string, relay?: string) =>
@@ -48,7 +48,7 @@ describe("agent activity", () => {
     expect(activityLabel(agentActivity(false, 0))).toBeUndefined();
   });
 
-  it("marks the diamond and joins the tooltip with a handle's name", () => {
+  it("marks the spinner and joins the tooltip with a handle's name", () => {
     expect(activityAttributes(agentActivity(false, 0))).toEqual({});
     expect(activityAttributes(agentActivity(false, 3))).toEqual({
       "data-working": "",
@@ -59,41 +59,43 @@ describe("agent activity", () => {
     expect(activityTooltip(agentActivity(false, 0), undefined)).toBeUndefined();
   });
 
-  it("synchronizes every active working diamond animation to the page timeline's zero", () => {
+  it("synchronizes every active spinner animation to the page timeline's zero", () => {
     const makeAnimation = (name: string | undefined, startTime: number, delay = 0) => ({
       ...(name ? { animationName: name } : {}),
       startTime,
       effect: { getTiming: () => ({ delay }) },
     });
-    const late = makeAnimation(WORKING_ANIMATION, 12_345, 0);
-    const delayed = makeAnimation(WORKING_ANIMATION, 9_999, -400);
-    const aligned = makeAnimation(WORKING_ANIMATION, 0, 0);
+    const late = makeAnimation(SPIN_ANIMATION, 12_345, 0);
+    const delayed = makeAnimation(SPIN_ANIMATION, 9_999, -400);
+    const aligned = makeAnimation(SPIN_ANIMATION, 0, 0);
+    const paused = { ...makeAnimation(SPIN_ANIMATION, 8_000, 0), playState: "paused" };
     const other = makeAnimation("other-animation", 5_000, 0);
     const plain = makeAnimation(undefined, 7_000, 0);
-    const shadowAnim = makeAnimation(WORKING_ANIMATION, 6_543, 0);
+    const shadowAnim = makeAnimation(SPIN_ANIMATION, 6_543, 0);
     const shadowHost = {
       shadowRoot: { getAnimations: () => [shadowAnim] as unknown as Animation[] },
     };
-    alignWorkingDiamonds({
-      getAnimations: () => [late, delayed, aligned, other, plain] as unknown as Animation[],
+    alignSpinners({
+      getAnimations: () => [late, delayed, aligned, paused, other, plain] as unknown as Animation[],
       querySelectorAll: () => [shadowHost] as unknown as NodeListOf<Element>,
     });
     expect(late.startTime).toBe(0);
     expect(delayed.startTime).toBe(400);
     expect(aligned.startTime).toBe(0);
     expect(shadowAnim.startTime).toBe(0);
+    expect(paused.startTime).toBe(8_000);
     expect(other.startTime).toBe(5_000);
     expect(plain.startTime).toBe(7_000);
   });
 
-  it("re-aligns working diamonds on animationstart and cleans up the listener", () => {
+  it("re-aligns spinners on animationstart and cleans up the listener", () => {
     const target = new EventTarget();
     const anim = {
-      animationName: WORKING_ANIMATION,
+      animationName: SPIN_ANIMATION,
       startTime: 4_200,
       effect: { getTiming: () => ({ delay: 0 }) },
     };
-    const stop = watchWorkingDiamonds({
+    const stop = watchSpinners({
       addEventListener: target.addEventListener.bind(target),
       removeEventListener: target.removeEventListener.bind(target),
       getAnimations: () => [anim] as unknown as Animation[],
@@ -104,7 +106,7 @@ describe("agent activity", () => {
     target.dispatchEvent(otherEvent);
     expect(anim.startTime).toBe(8_500);
     const matchEvent = Object.assign(new Event("animationstart"), {
-      animationName: WORKING_ANIMATION,
+      animationName: SPIN_ANIMATION,
     });
     target.dispatchEvent(matchEvent);
     expect(anim.startTime).toBe(0);
@@ -117,7 +119,7 @@ describe("agent activity", () => {
   it("observes data-working mutations, coalesces alignment frames, and disconnects on cleanup", () => {
     const target = new EventTarget();
     const anim = {
-      animationName: WORKING_ANIMATION,
+      animationName: SPIN_ANIMATION,
       startTime: 1_000,
       effect: { getTiming: () => ({ delay: 0 }) },
     };
@@ -151,7 +153,7 @@ describe("agent activity", () => {
       pending.delete(id);
     };
     try {
-      const stop = watchWorkingDiamonds({
+      const stop = watchSpinners({
         addEventListener: target.addEventListener.bind(target),
         removeEventListener: target.removeEventListener.bind(target),
         getAnimations: () => [anim] as unknown as Animation[],

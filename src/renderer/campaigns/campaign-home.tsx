@@ -65,7 +65,7 @@ function Row({
   label: string;
   detail?: string | undefined;
   working?: boolean | undefined;
-  /** Agents it dispatched that are at work: the diamond shows while it waits on them. */
+  /** Agents it dispatched that are at work: the spinner shows while it waits on them. */
   monitoring?: number | undefined;
   /** A subagent's or assistant's handle: its icon before the name, and its own name on hover. */
   handle?: OrigamiHandle | undefined;
