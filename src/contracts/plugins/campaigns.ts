@@ -255,6 +255,8 @@ export const campaignRuleSchema = z.strictObject({
   id: z.string(),
   text: z.string(),
   updatedAt: z.string(),
+  /** Why its agents are not sent it: a check it fails, added after it was saved. */
+  problem: z.string().optional(),
 });
 export type CampaignRule = z.infer<typeof campaignRuleSchema>;
 

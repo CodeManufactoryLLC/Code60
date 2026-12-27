@@ -825,14 +825,16 @@ export class HostCampaigns {
   rulesText(id: string | undefined): string | undefined {
     if (id === undefined) return undefined;
     let record: CampaignRecord | undefined;
-    let texts: string[];
+    let texts: { number: number; text: string }[];
     try {
       record = this.store().get(id);
-      // A rule stored before a check it now fails is left out; its campaign shows why.
+      // A rule stored before a check it now fails is left out and keeps its number, so the
+      // others keep theirs; its campaign and its row on the Rules card show why.
       texts = record
         ? this.rules(id)
             .texts()
-            .filter((text) => !ruleTextProblem(text))
+            .map((text, index) => ({ number: index + 1, text }))
+            .filter(({ text }) => !ruleTextProblem(text))
         : [];
     } catch (error) {
       process.emitWarning(`Could not read a campaign's rules: ${diagnosticMessage(error)}`);
@@ -971,15 +973,17 @@ export class HostCampaigns {
   private ruleSummary(id: string) {
     try {
       const rules = this.rules(id);
-      const listed = rules.rules();
-      const unsent = listed.flatMap(({ text }, index) => {
-        const problem = ruleTextProblem(text);
-        return problem
-          ? [
-              `Campaign rule ${index + 1} is not sent to the campaign's agents: ${problem} Edit or delete it on the Rules card.`,
-            ]
-          : [];
+      const listed = rules.rules().map((rule) => {
+        const problem = ruleTextProblem(rule.text);
+        return problem ? { ...rule, problem } : rule;
       });
+      const unsent = listed.flatMap((rule, index) =>
+        "problem" in rule
+          ? [
+              `Campaign rule ${index + 1} is not sent to the campaign's agents: ${rule.problem} Edit or delete it on the Rules card.`,
+            ]
+          : [],
+      );
       return {
         rules: listed,
         ruleHistory: rules.history(),

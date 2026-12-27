@@ -289,6 +289,19 @@ describe("the Rules card on Home", () => {
     () =>
       shown(() => CampaignRulesCard({ rules: list, history: changes, onSave: onSave as never }));
 
+  it("low 1: shows on a rule that its agents are not sent it, and why", async () => {
+    const failing = [
+      { id: "R-1", text: "Keep PRs small.", updatedAt: "", problem: "A rule cannot have a line." },
+      { id: "R-2", text: "Ask first.", updatedAt: "" },
+    ];
+    const view = await card(vi.fn(), failing, [])();
+    const notice = elements(view).find((each) => each.props.title === "Not sent to agents");
+    expect(notice?.props.message).toBe("A rule cannot have a line. Edit or delete it.");
+    expect(elements(view).filter((each) => each.props.title === "Not sent to agents")).toHaveLength(
+      1,
+    );
+  });
+
   it("A-011: says when there are none, and adds one", async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const show = card(save, [], []);

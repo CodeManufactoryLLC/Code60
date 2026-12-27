@@ -50,9 +50,18 @@ export function campaignRulesList(rules: readonly string[]): string {
   return rules.map((rule, index) => `${index + 1}. ${rule}`).join("\n");
 }
 
-/** A campaign's rules as Code60 sends them at the start of an agent turn. */
-export function renderCampaignRules(rules: readonly string[]): string {
-  const list = campaignRulesList(rules);
+/**
+ * A campaign's rules as Code60 sends them at the start of an agent turn, each rule numbered by
+ * its place on the Rules card. Plain texts are numbered from 1; a rule left out leaves a gap.
+ */
+export function renderCampaignRules(
+  rules: readonly string[] | readonly { number: number; text: string }[],
+): string {
+  const list = rules
+    .map((rule, index) =>
+      typeof rule === "string" ? `${index + 1}. ${rule}` : `${rule.number}. ${rule.text}`,
+    )
+    .join("\n");
   return CAMPAIGN_RULES_TEMPLATE.replace("{{rules}}", () => list);
 }
 

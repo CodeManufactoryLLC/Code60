@@ -466,6 +466,12 @@ export function CampaignRulesCard({
               ) : (
                 <>
                   <p className="campaign-rule-text">{markWhitespace(rule.text)}</p>
+                  {rule.problem && (
+                    <ErrorNotice
+                      title="Not sent to agents"
+                      message={`${rule.problem} Edit or delete it.`}
+                    />
+                  )}
                   <div className="campaign-rule-actions">
                     <Button
                       variant="quiet"
