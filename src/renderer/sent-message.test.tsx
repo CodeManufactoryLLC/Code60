@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AgentMessage } from "../bridge/index.js";
 import type { RunEvent } from "../core/index.js";
 import { ChatMessage } from "./chat-message.js";
-import { DeliveredTextContext, SentMessage, senderLine } from "./sent-message.js";
+import { DeliveredTextContext, partName, SentMessage, senderLine } from "./sent-message.js";
 import { transcript } from "./transcript.js";
 
 const message = (extra: Partial<AgentMessage> = {}): AgentMessage => ({
@@ -83,5 +83,15 @@ describe("what was sent for a prompt", () => {
     );
     expect(plain).toContain('aria-label="You"');
     expect(plain).not.toContain("Sent by");
+  });
+});
+
+describe("a delivered part's name", () => {
+  it("names a campaign's rules apart from the global rules", () => {
+    expect(partName({ kind: "rules", promptId: "context.global-rules" })).toBe("Your global rules");
+    expect(partName({ kind: "rules", promptId: "context.campaign-rules" })).toBe(
+      "Your campaign rules",
+    );
+    expect(partName({ kind: "contract" })).toBe("Operating rules");
   });
 });

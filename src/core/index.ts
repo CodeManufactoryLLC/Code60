@@ -175,6 +175,8 @@ export async function prepareOrchestrationChat(
     sessionResources?: import("./session-resources.js").SessionResourceFactory;
     orchestrationAutoApproval?: () => boolean;
     promptContext?: (promptId?: string) => string | DescribedText;
+    /** The rules of the chat's campaign, as sent at the start of each turn. */
+    campaignRules?: () => string | undefined;
     identity?: Actor;
     trace?: () => Partial<MessageTrace>;
     recovery?: RunRecord;
@@ -207,6 +209,7 @@ export async function prepareOrchestrationChat(
       mcpServers: [...(options.mcpServers ?? [])],
       ...(options.sessionResources ? { sessionResources: options.sessionResources } : {}),
       ...(options.promptContext === undefined ? {} : { promptContext: options.promptContext }),
+      ...(options.campaignRules === undefined ? {} : { campaignRules: options.campaignRules }),
       ...(options.identity === undefined ? {} : { identity: options.identity }),
       ...(options.trace === undefined ? {} : { trace: options.trace }),
       ...(options.initialSettings?.length
@@ -307,6 +310,8 @@ export interface DispatchOrigin {
   usageAttribution?: UsageAttribution;
   /** The address of the conversation that dispatched these runs, saved on each (REQ-1.4). */
   ownerAddress?: OwnerAddress;
+  /** The rules of the campaign the dispatching agent belongs to, sent at each turn's start. */
+  campaignRules?: () => string | undefined;
 }
 
 export interface RunRequest extends DispatchOrigin {
@@ -460,6 +465,7 @@ export async function prepareRuns(
       ...(request.ownerAddress === undefined ? {} : { ownerAddress: request.ownerAddress }),
       ...(request.promptSender === undefined ? {} : { promptSender: request.promptSender }),
       ...(request.trace === undefined ? {} : { trace: request.trace }),
+      ...(request.campaignRules === undefined ? {} : { campaignRules: request.campaignRules }),
       ...(request.assignHandle ? { assignHandle: request.assignHandle } : {}),
       ...(request.initialSettings === undefined
         ? {}

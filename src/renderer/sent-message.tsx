@@ -16,6 +16,10 @@ const PART_NAMES: Record<MessagePart["kind"], string> = {
   quoted: "Quoted text",
 };
 
+/** A part's name; a campaign's rules are named apart from the global ones. */
+export const partName = (part: Pick<MessagePart, "kind" | "promptId">): string =>
+  part.promptId === "context.campaign-rules" ? "Your campaign rules" : PART_NAMES[part.kind];
+
 const whose = (actor: Actor): string => (actor.kind === "person" ? "you" : actorLabel(actor));
 
 /** Who sent a prompt, in one line: "Relay, for you" or "Code60 (supervisor)". */
@@ -64,7 +68,7 @@ export function SentMessage({ message }: { message: AgentMessage }) {
           // Parts have no identity of their own; their order in the prompt is fixed.
           // biome-ignore lint/suspicious/noArrayIndexKey: a sealed envelope's parts never reorder
           <li key={index}>
-            <span className="sent-message-part">{PART_NAMES[part.kind]}</span>
+            <span className="sent-message-part">{partName(part)}</span>
             <span className="sent-message-meta">
               {`written by ${whose(part.author)}, ${
                 part.authority === "may-instruct" ? "may instruct" : "information only"

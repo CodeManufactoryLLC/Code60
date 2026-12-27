@@ -10,6 +10,7 @@ import {
   diffFiles,
   findPromptCatalogEntry,
   parseChangeReview,
+  renderCampaignRules,
   renderChangeReview,
 } from "../src/contracts/index.js";
 import { reviewChange } from "../src/core/index.js";
@@ -58,6 +59,13 @@ describe("the change reviewer's prompt (utility.factory-review)", () => {
     expect(renderChangeReview({ ...input, requirements: [], notes: " " })).toContain(
       "Requirements:\n(none)\n\nNotes:\n(none)\n",
     );
+  });
+
+  it("A-003: leads with the campaign's rules when it has any, and is unchanged when not", () => {
+    const rules = renderCampaignRules("Refunds", ["Combine pending work onto one branch."]);
+    const plain = renderChangeReview(input);
+    expect(renderChangeReview({ ...input, campaignRules: rules })).toBe(`${rules}\n\n${plain}`);
+    expect(renderChangeReview({ ...input, campaignRules: undefined })).toBe(plain);
   });
 
   it("uses a campaign's own text, and keeps the two fixed rules", () => {

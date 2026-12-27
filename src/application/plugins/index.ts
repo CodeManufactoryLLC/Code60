@@ -69,6 +69,8 @@ function campaignsHandlers(host: HostCampaigns): Handlers<"campaigns"> {
     visit: (input) => host.visit(input),
     brief: (input) => host.brief(input),
     confirm: (input) => host.confirm(input),
+    saveRule: (input) => host.saveRule(input),
+    answerRule: (input) => host.answerRule(input),
   };
 }
 

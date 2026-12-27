@@ -1,0 +1,425 @@
+import { Accordion, AccordionItem } from "@carbon/react";
+import { useId, useState } from "react";
+import {
+  CAMPAIGN_RULE_LIMITS,
+  type CampaignRule,
+  type CampaignRuleChange,
+  type CampaignRuleProposal,
+} from "../../bridge/index.js";
+import { Button } from "../carbon/button.js";
+import { Textarea } from "../carbon/textarea.js";
+import { errorMessage } from "../error-message.js";
+import { ErrorNotice } from "../error-notice.js";
+
+/** One piece of a diff: text both have, text only the old one has, or only the new one. */
+export interface DiffPart {
+  kind: "same" | "removed" | "added";
+  text: string;
+}
+
+/**
+ * The words and spaces `after` removes from `before` and adds to it, in order, so that the
+ * removed and same parts give `before` back and the added and same parts give `after`.
+ */
+export function ruleDiff(before: string, after: string): DiffPart[] {
+  // Words, runs of space, and each other character alone, so "re-recorded," keeps its word.
+  const token = /\s+|[\p{L}\p{N}_'-]+|[^\s\p{L}\p{N}_'-]/gu;
+  const a = before.match(token) ?? [];
+  const b = after.match(token) ?? [];
+  // Longest common subsequence of tokens; rules are short (A-002), so a table is cheap.
+  const rows = a.length + 1;
+  const cols = b.length + 1;
+  const table = new Uint16Array(rows * cols);
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--)
+      table[i * cols + j] =
+        a[i] === b[j]
+          ? (table[(i + 1) * cols + j + 1] ?? 0) + 1
+          : Math.max(table[(i + 1) * cols + j] ?? 0, table[i * cols + j + 1] ?? 0);
+  const parts: DiffPart[] = [];
+  const push = (kind: DiffPart["kind"], text: string) => {
+    const last = parts[parts.length - 1];
+    if (last?.kind === kind) last.text += text;
+    else parts.push({ kind, text });
+  };
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      push("same", a[i] ?? "");
+      i++;
+      j++;
+    } else if (
+      i < a.length &&
+      (j >= b.length || (table[(i + 1) * cols + j] ?? 0) >= (table[i * cols + j + 1] ?? 0))
+    ) {
+      // What goes comes before what replaces it, as a reader reads a change.
+      push("removed", a[i] ?? "");
+      i++;
+    } else {
+      push("added", b[j] ?? "");
+      j++;
+    }
+  }
+  return parts;
+}
+
+/** A rule's change marked word by word: removed text struck through, added text underlined. */
+export function RuleDiff({ before, after }: { before: string; after: string }) {
+  return (
+    <p className="campaign-rule-text campaign-rule-diff">
+      {ruleDiff(before, after).map((part, index) =>
+        part.kind === "same" ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: The parts never move.
+          <span key={index}>{part.text}</span>
+        ) : part.kind === "removed" ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: The parts never move.
+          <del key={index}>
+            <span className="cds--visually-hidden">Removed: </span>
+            {part.text}
+          </del>
+        ) : (
+          // biome-ignore lint/suspicious/noArrayIndexKey: The parts never move.
+          <ins key={index}>
+            <span className="cds--visually-hidden">Added: </span>
+            {part.text}
+          </ins>
+        ),
+      )}
+    </p>
+  );
+}
+
+/** The heading of a proposal's card, naming the rule by its place when it still has one. */
+export function proposalTitle(
+  proposal: Pick<CampaignRuleProposal, "action" | "ruleId">,
+  rules: readonly Pick<CampaignRule, "id">[],
+): string {
+  if (proposal.action === "create") return "New campaign rule";
+  const number = rules.findIndex(({ id }) => id === proposal.ruleId) + 1;
+  const which = number > 0 ? `campaign rule ${number}` : "a campaign rule";
+  return proposal.action === "update" ? `Change ${which}` : `Delete ${which}`;
+}
+
+export type RuleAnswer =
+  | { outcome: "approve"; note?: string }
+  | { outcome: "edit"; text: string; note?: string }
+  | { outcome: "decline"; note?: string };
+
+/**
+ * An agent's proposal, in its chat, for the person to answer (REQ-003 to REQ-011). A new rule
+ * shows its exact text, an update or delete a diff against the rule's text. Nothing changes until
+ * the person approves; an out-of-date card can only be declined (A-009).
+ */
+export function RuleProposalCard({
+  proposal,
+  rules,
+  onAnswer,
+}: {
+  proposal: CampaignRuleProposal;
+  rules: readonly Pick<CampaignRule, "id">[];
+  onAnswer(answer: RuleAnswer): Promise<void>;
+}) {
+  const id = useId();
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(proposal.text ?? "");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const stale = proposal.state === "stale";
+  const answer = async (value: RuleAnswer) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await onAnswer(note.trim() ? { ...value, note } : value);
+    } catch (cause) {
+      setError(errorMessage(cause));
+      setBusy(false);
+    }
+  };
+  const tooLong = text.length > CAMPAIGN_RULE_LIMITS.rule;
+  return (
+    <section
+      className="campaign-question campaign-rule-proposal"
+      aria-labelledby={`${id}-title`}
+      data-action={proposal.action}
+      data-state={proposal.state}
+    >
+      <header className="campaign-rule-proposal-header">
+        <h3 id={`${id}-title`}>{proposalTitle(proposal, rules)}</h3>
+        <span className="campaign-home-detail">Proposed by {proposal.agent}</span>
+      </header>
+      {stale && (
+        <ErrorNotice
+          title="Out of date"
+          message={
+            proposal.staleReason === "deleted"
+              ? "The rule was deleted after this was proposed. It can only be declined."
+              : "The rule changed after this was proposed. It can only be declined."
+          }
+        />
+      )}
+      {editing ? (
+        <Textarea
+          labelText="Rule text"
+          hideLabel={false}
+          rows={3}
+          maxLength={CAMPAIGN_RULE_LIMITS.rule}
+          value={text}
+          disabled={busy}
+          onChange={(event) => setText(event.target.value)}
+        />
+      ) : proposal.action === "create" ? (
+        <p className="campaign-rule-text">{proposal.text}</p>
+      ) : (
+        <RuleDiff
+          before={proposal.current ?? ""}
+          after={proposal.action === "delete" ? "" : (proposal.text ?? "")}
+        />
+      )}
+      <Textarea
+        labelText="Note (optional)"
+        hideLabel={false}
+        rows={2}
+        maxLength={CAMPAIGN_RULE_LIMITS.note}
+        value={note}
+        disabled={busy}
+        onChange={(event) => setNote(event.target.value)}
+      />
+      {error && <ErrorNotice message={error} />}
+      <div className="campaign-question-actions">
+        {editing ? (
+          <>
+            <Button
+              variant="primary"
+              className="small"
+              disabled={busy || stale || !text.trim() || tooLong}
+              onClick={() => void answer({ outcome: "edit", text })}
+            >
+              Approve
+            </Button>
+            <Button
+              variant="quiet"
+              className="small"
+              disabled={busy}
+              onClick={() => {
+                setEditing(false);
+                setText(proposal.text ?? "");
+              }}
+            >
+              Back
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              variant="primary"
+              className="small"
+              disabled={busy || stale}
+              onClick={() => void answer({ outcome: "approve" })}
+            >
+              Approve
+            </Button>
+            {proposal.action !== "delete" && (
+              <Button
+                variant="secondary"
+                className="small"
+                disabled={busy || stale}
+                onClick={() => setEditing(true)}
+              >
+                Edit
+              </Button>
+            )}
+            <Button
+              variant="quiet"
+              className="small"
+              disabled={busy}
+              onClick={() => void answer({ outcome: "decline" })}
+            >
+              Decline
+            </Button>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export type RuleSave =
+  | { action: "create"; text: string }
+  | { action: "update"; ruleId: string; text: string; expected: string }
+  | { action: "delete"; ruleId: string; expected: string };
+
+const SOURCE: Record<CampaignRuleChange["source"], string> = {
+  person: "You",
+  approved: "Approved",
+  edited: "Approved with edits",
+};
+const ACTION: Record<CampaignRuleChange["action"], string> = {
+  create: "Added",
+  update: "Changed",
+  delete: "Deleted",
+};
+
+/** Who made a change to the rules, as its history row says. */
+export function changeSource(change: Pick<CampaignRuleChange, "source" | "agent">): string {
+  return change.source === "person"
+    ? SOURCE.person
+    : `${SOURCE[change.source]}, proposed by ${change.agent ?? "an agent"}`;
+}
+
+/** The rule being written: a new one, or one of the list by its id. */
+type Draft = { ruleId: string | null; text: string };
+
+/**
+ * A campaign's rules on its Home (REQ-001, A-011): every rule in order with Edit and Delete, Add,
+ * and the history of changes newest first (A-012). The person's own save needs no card (A-001).
+ */
+export function CampaignRulesCard({
+  rules,
+  history,
+  onSave,
+}: {
+  rules: readonly CampaignRule[];
+  history: readonly CampaignRuleChange[];
+  onSave(save: RuleSave): Promise<void>;
+}) {
+  const [draft, setDraft] = useState<Draft>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const run = async (save: RuleSave) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await onSave(save);
+      setDraft(undefined);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const editor = (current: Draft) => {
+    const rule = rules.find(({ id }) => id === current.ruleId);
+    return (
+      <div className="campaign-rule-editor">
+        <Textarea
+          labelText={rule ? "Rule text" : "New rule"}
+          hideLabel={false}
+          rows={3}
+          maxLength={CAMPAIGN_RULE_LIMITS.rule}
+          value={current.text}
+          disabled={busy}
+          onChange={(event) => setDraft({ ...current, text: event.target.value })}
+        />
+        <div className="campaign-question-actions">
+          <Button
+            variant="primary"
+            className="small"
+            disabled={busy || !current.text.trim() || current.text === rule?.text}
+            onClick={() =>
+              void run(
+                rule
+                  ? { action: "update", ruleId: rule.id, text: current.text, expected: rule.text }
+                  : { action: "create", text: current.text },
+              )
+            }
+          >
+            Save
+          </Button>
+          <Button
+            variant="quiet"
+            className="small"
+            disabled={busy}
+            onClick={() => setDraft(undefined)}
+          >
+            Cancel
+          </Button>
+        </div>
+      </div>
+    );
+  };
+  return (
+    <div className="campaign-rules">
+      {rules.length ? (
+        <ol className="campaign-rules-list">
+          {rules.map((rule) => (
+            <li key={rule.id} className="campaign-rule">
+              {draft?.ruleId === rule.id ? (
+                editor(draft)
+              ) : (
+                <>
+                  <p className="campaign-rule-text">{rule.text}</p>
+                  <div className="campaign-rule-actions">
+                    <Button
+                      variant="quiet"
+                      className="small"
+                      disabled={busy || !!draft}
+                      aria-label={`Edit rule ${rules.indexOf(rule) + 1}`}
+                      onClick={() => setDraft({ ruleId: rule.id, text: rule.text })}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      variant="quiet"
+                      className="small"
+                      disabled={busy || !!draft}
+                      aria-label={`Delete rule ${rules.indexOf(rule) + 1}`}
+                      onClick={() =>
+                        void run({ action: "delete", ruleId: rule.id, expected: rule.text })
+                      }
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </>
+              )}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        !draft && <p className="campaign-home-empty">No campaign rules</p>
+      )}
+      {draft?.ruleId === null && editor(draft)}
+      {error && <ErrorNotice message={error} />}
+      {!draft && rules.length < CAMPAIGN_RULE_LIMITS.rules && (
+        <Button
+          variant="secondary"
+          className="small"
+          disabled={busy}
+          onClick={() => setDraft({ ruleId: null, text: "" })}
+        >
+          Add
+        </Button>
+      )}
+      {history.length > 0 && (
+        <Accordion size="sm">
+          <AccordionItem
+            title={`History (${history.length})`}
+            open={historyOpen}
+            onHeadingClick={({ isOpen }: { isOpen: boolean }) => setHistoryOpen(isOpen)}
+          >
+            <ol className="campaign-rule-history">
+              {history.map((change) => (
+                <li key={change.id}>
+                  <span className="campaign-home-detail">
+                    {ACTION[change.action]} {new Date(change.at).toLocaleString()} ·{" "}
+                    {changeSource(change)}
+                  </span>
+                  {change.action === "create" ? (
+                    <p className="campaign-rule-text">{change.after}</p>
+                  ) : (
+                    <RuleDiff before={change.before ?? ""} after={change.after ?? ""} />
+                  )}
+                </li>
+              ))}
+            </ol>
+          </AccordionItem>
+        </Accordion>
+      )}
+    </div>
+  );
+}

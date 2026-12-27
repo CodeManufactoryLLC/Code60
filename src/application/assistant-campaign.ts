@@ -1,4 +1,5 @@
 import {
+  type CampaignRuleTool,
   type CampaignTaskOwnerRef,
   formatAddress,
   isCampaignTool,
@@ -59,6 +60,16 @@ export class AssistantCampaign {
       instructions,
       this.ports.campaigns().ownPromptText(this.id, "assistant"),
     );
+  }
+
+  /** Its campaign's rules as they lead each of its turns and its subagents' turns. */
+  campaignRules(): string | undefined {
+    return this.ports.campaigns().rulesText(this.id);
+  }
+
+  /** The rule tools, for this assistant: the campaign's own from its session (A-006). */
+  ruleTool(name: CampaignRuleTool, args: unknown): Promise<unknown> {
+    return this.ports.campaigns().ruleTool(name, args, this.scope());
   }
 
   /** When its next automatic turn may start: undefined for now (REQ-9.4). */

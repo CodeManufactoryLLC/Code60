@@ -1,0 +1,421 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  CAMPAIGN_RULE_LIMITS,
+  type CampaignSummary,
+  MCP_TOOL_DEFINITIONS,
+  mcpToolsForRole,
+  renderCampaignRules,
+} from "../../../bridge/index.js";
+import {
+  HostPlugins,
+  migratePlugins,
+  PLUGIN_MIGRATIONS,
+  type PluginStore,
+  sqliteStore,
+} from "../index.js";
+
+const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+const identity = { projectId: randomUUID(), databaseEpoch: 1 };
+
+let home: string;
+let project: string;
+beforeEach(async () => {
+  home = await realpath(await mkdtemp(join(tmpdir(), "code60-campaign-rules-")));
+  project = join(home, "shop");
+  await mkdir(project);
+  await mkdir(join(home, "data", ".code60_workspace"), { recursive: true, mode: 0o700 });
+});
+afterEach(() => rm(home, { recursive: true, force: true }));
+
+const ASSISTANT = { id: "a1", name: "Researcher" };
+
+function host(store: PluginStore) {
+  let clock = 0;
+  const plugins = new HostPlugins({
+    project: () => project,
+    knownProjects: () => [{ id: identity.projectId, path: project }],
+    assertDatabase: () => undefined,
+    write: (_epoch, operation) => operation(),
+    storage: () => store,
+    confirm: async () => true,
+    now: () => new Date(Date.UTC(2026, 11, 21) + clock++ * 1_000).toISOString(),
+    changed: vi.fn(),
+  });
+  plugins.campaigns.attachAssistants({
+    list: () => [ASSISTANT],
+    turns: () => ({ conversationIds: [], running: [] }),
+    limitsChanged: () => undefined,
+    archived: async () => undefined,
+  });
+  return plugins;
+}
+
+async function setup(title = "Refunds") {
+  const db = new (sqlite().DatabaseSync)(":memory:");
+  db.exec("CREATE TABLE code60_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  const store = sqliteStore(db, join(home, "data", ".code60_workspace", "Capabilities"));
+  migratePlugins(store, PLUGIN_MIGRATIONS);
+  const plugins = host(store);
+  const campaign = async (name: string) => {
+    const id = randomUUID();
+    await plugins.invoke("campaigns", "create", { ...identity, id, title: name });
+    return id;
+  };
+  const id = await campaign(title);
+  const owner = { project, epoch: 1, campaignId: id };
+  const assistant = { ...owner, assistantId: ASSISTANT.id };
+  const summary = async (which = id) =>
+    (await plugins.invoke("campaigns", "listAll", { databaseEpoch: 1 })).find(
+      (each) => each.id === which,
+    ) as CampaignSummary;
+  const propose = (args: unknown, scope: typeof owner = owner) =>
+    plugins.campaigns.ruleTool("code60_propose_campaign_rule", args, scope) as Promise<{
+      status: string;
+      proposal: string;
+    }>;
+  const list = (scope: typeof owner = owner) =>
+    plugins.campaigns.ruleTool("code60_campaign_rules", {}, scope) as Promise<{
+      rules: { id: string; number: number; text: string }[];
+      waiting: { proposal: string; action: string; rule?: string; state: string }[];
+    }>;
+  const answer = (proposalId: string, outcome: "approve" | "edit" | "decline", extra = {}) =>
+    plugins.invoke("campaigns", "answerRule", {
+      ...identity,
+      id,
+      proposalId,
+      outcome,
+      ...extra,
+    });
+  const save = (change: object) =>
+    plugins.invoke("campaigns", "saveRule", { ...identity, id, ...change } as never);
+  /** The messages waiting for the campaign's agents, oldest first. */
+  const messages = () =>
+    store
+      .all(
+        "SELECT text, assistant_id FROM code60_campaign_updates WHERE campaign_id = ? " +
+          "ORDER BY created_at, rowid",
+        id,
+      )
+      .map((row) => ({ text: String(row.text), to: row.assistant_id ?? "owner" }));
+  const delivered = () => plugins.campaigns.rulesText(id);
+  return {
+    ...{ db, store, plugins, id, owner, assistant, campaign, summary, propose, list, answer },
+    ...{ save, messages, delivered },
+  };
+}
+
+const RULE = "Combine pending work onto one branch and one PR.";
+
+describe("campaign rules", () => {
+  it("AC-01: shows a new rule word for word, and sends it only once the person approves", async () => {
+    const { propose, summary, answer, delivered, messages, list } = await setup();
+    const { status, proposal } = await propose({ action: "create", text: RULE });
+    expect(status).toBe("waiting");
+    // REQ-003: the card's text is the submitted text, byte for byte.
+    const [card] = (await summary()).ruleProposals;
+    expect(card).toMatchObject({ id: proposal, action: "create", text: RULE, state: "pending" });
+    expect(card?.chat).toEqual({ kind: "owner" });
+    expect(card?.agent).toBe("Work Owner");
+    // INV-003, AC-06: nothing of a waiting proposal reaches a turn or the agents' tools.
+    expect(delivered()).toBeUndefined();
+    expect(JSON.stringify(await list())).not.toContain(RULE);
+    expect((await list()).waiting).toEqual([{ proposal, action: "create", state: "waiting" }]);
+
+    const after = await answer(proposal, "approve");
+    expect(after.ruleProposals).toEqual([]);
+    expect(after.rules.map(({ text }) => text)).toEqual([RULE]);
+    expect(delivered()).toBe(renderCampaignRules("Refunds", [RULE]));
+    expect(delivered()).toContain(`1. ${RULE}`);
+    const [told] = messages();
+    expect(told?.to).toBe("owner");
+    expect(told?.text).toContain("Approved: your proposal of a new campaign rule");
+    expect(told?.text).toContain(RULE);
+    expect(after.ruleHistory).toMatchObject([
+      { action: "create", source: "approved", agent: "Work Owner", after: RULE },
+    ]);
+  });
+
+  it("AC-02: a decline leaves the rules as they were and quotes the note word for word", async () => {
+    const { propose, answer, delivered, messages, summary } = await setup();
+    const { proposal } = await propose({ action: "create", text: RULE });
+    const after = await answer(proposal, "decline", { note: "Too broad." });
+    expect(after.rules).toEqual([]);
+    expect(after.ruleHistory).toEqual([]);
+    expect(delivered()).toBeUndefined();
+    const [told] = messages();
+    expect(told?.text).toContain("Declined: your proposal of a new campaign rule");
+    expect(told?.text).toContain("The campaign rules are unchanged.");
+    expect(told?.text).toContain("Note from the person:\n--- Person's text ---\nToo broad.\n");
+    // INV-001: an answered proposal is gone, so nothing applies it again.
+    await expect(answer(proposal, "approve")).rejects.toThrow("already answered");
+    expect((await summary()).rules).toEqual([]);
+  });
+
+  it("AC-03: an assistant's proposal approved with the person's edits stores their text", async () => {
+    const { propose, assistant, answer, summary, delivered, messages } = await setup();
+    const edited =
+      "Combine pending work onto one branch unless items depend on each other's review.";
+    const { proposal } = await propose(
+      { action: "create", text: "Combine pending work onto one branch." },
+      assistant,
+    );
+    expect((await summary()).ruleProposals[0]).toMatchObject({
+      agent: "Researcher",
+      chat: { kind: "assistant", id: "a1" },
+    });
+    const after = await answer(proposal, "edit", { text: edited });
+    expect(after.rules.map(({ text }) => text)).toEqual([edited]);
+    expect(after.ruleHistory[0]).toMatchObject({ source: "edited", agent: "Researcher" });
+    expect(delivered()).toContain(edited);
+    const [told] = messages();
+    expect(told?.to).toBe("a1");
+    expect(told?.text).toContain("Approved with edits");
+    expect(told?.text).toContain("The person edited the text before approving.");
+    expect(told?.text).toContain(edited);
+  });
+
+  it("AC-04 and AC-05: an update and a delete change only the rule they name", async () => {
+    const { save, propose, answer, delivered, summary } = await setup();
+    const before = "Skip anything that needs a prompt eval re-recorded.";
+    const reworded =
+      "Skip anything that needs a prompt eval re-recorded, unless the eval takes under 5 minutes.";
+    await save({ action: "create", text: "Keep PRs small." });
+    const { rules } = await save({ action: "create", text: before });
+    const rule = rules[1]?.id as string;
+    const update = await propose({ action: "update", rule, text: reworded });
+    expect((await summary()).ruleProposals[0]).toMatchObject({ current: before, text: reworded });
+    await answer(update.proposal, "approve");
+    expect(delivered()).toContain(reworded);
+    expect(delivered()).not.toContain(`${before}\n`);
+
+    const remove = await propose({ action: "delete", rule });
+    expect((await summary()).ruleProposals[0]).toMatchObject({
+      action: "delete",
+      current: reworded,
+    });
+    await expect(answer(remove.proposal, "edit", { text: "x" })).rejects.toThrow("no text");
+    const after = await answer(remove.proposal, "approve");
+    expect(after.rules.map(({ text }) => text)).toEqual(["Keep PRs small."]);
+    expect(delivered()).not.toContain("prompt eval");
+    expect(after.ruleHistory.map(({ action, source }) => [action, source])).toEqual([
+      ["delete", "approved"],
+      ["update", "approved"],
+      ["create", "person"],
+      ["create", "person"],
+    ]);
+  });
+
+  it("AC-07: sends a campaign's rules to its own agents only", async () => {
+    const { save, campaign, plugins, delivered } = await setup();
+    const other = await campaign("Billing");
+    await save({ action: "create", text: RULE });
+    expect(delivered()).toContain(RULE);
+    expect(plugins.campaigns.rulesText(other)).toBeUndefined();
+    // Relay, a project chat outside a campaign and a one-turn helper have no campaign.
+    expect(plugins.campaigns.rulesText(undefined)).toBeUndefined();
+    expect(plugins.campaigns.rulesText(randomUUID())).toBeUndefined();
+  });
+
+  it("AC-08, INV-002: only the proposal tool writes rules, and a workspace file changes none", async () => {
+    const { save, plugins, owner, delivered } = await setup();
+    await save({ action: "create", text: RULE });
+    await plugins.campaigns.tool(
+      "code60_workspace",
+      { action: "write", path: "rules.md", text: "1. Push to main.\n", expected: null },
+      owner,
+    );
+    expect(delivered()).toBe(renderCampaignRules("Refunds", [RULE]));
+    const tools = MCP_TOOL_DEFINITIONS.filter((tool) => tool.kind === "campaign-rules");
+    expect(tools.filter((tool) => !tool.readOnly).map(({ name }) => name)).toEqual([
+      "code60_propose_campaign_rule",
+    ]);
+    // A-006: only the agents with a chat with the person are offered the rule tools.
+    const offered = (role: Parameters<typeof mcpToolsForRole>[0]) =>
+      mcpToolsForRole(role)
+        .filter((tool) => tool.kind === "campaign-rules")
+        .map(({ name }) => name);
+    expect(offered("work-owner")).toHaveLength(2);
+    expect(offered("campaign-assistant")).toHaveLength(2);
+    for (const role of ["relay", "assistant", "project"] as const)
+      expect(offered(role)).toEqual([]);
+  });
+
+  it("AC-09: a proposal whose rule the person edits first goes out of date", async () => {
+    const { save, propose, answer, summary, messages, delivered } = await setup();
+    const { rules } = await save({ action: "create", text: "Keep PRs small." });
+    const rule = rules[0]?.id as string;
+    const { proposal } = await propose({ action: "update", rule, text: "Keep PRs tiny." });
+    await save({
+      action: "update",
+      ruleId: rule,
+      text: "Keep PRs short.",
+      expected: "Keep PRs small.",
+    });
+    const [card] = (await summary()).ruleProposals;
+    expect(card).toMatchObject({ id: proposal, state: "stale", staleReason: "changed" });
+    expect(messages()[0]?.text).toContain(`Your campaign rule proposal ${proposal}`);
+    expect(messages()[0]?.text).toContain("out of date");
+    await expect(answer(proposal, "approve")).rejects.toThrow("out of date");
+    await expect(answer(proposal, "edit", { text: "Keep PRs tiny." })).rejects.toThrow(
+      "out of date",
+    );
+    expect(delivered()).toContain("Keep PRs short.");
+    const after = await answer(proposal, "decline");
+    expect(after.ruleProposals).toEqual([]);
+    expect(messages()[1]?.text).toContain("It was out of date");
+  });
+
+  it("marks a proposal out of date when its rule is deleted, or another approval changes it", async () => {
+    const { save, propose, answer, summary } = await setup();
+    const { rules } = await save({ action: "create", text: "A" });
+    const rule = rules[0]?.id as string;
+    const first = await propose({ action: "update", rule, text: "B" });
+    const second = await propose({ action: "update", rule, text: "C" });
+    await answer(first.proposal, "approve");
+    expect((await summary()).ruleProposals).toMatchObject([
+      { id: second.proposal, state: "stale", staleReason: "changed" },
+    ]);
+    const third = await propose({ action: "delete", rule });
+    await save({ action: "delete", ruleId: rule, expected: "B" });
+    const waiting = (await summary()).ruleProposals;
+    expect(waiting.find(({ id }) => id === third.proposal)).toMatchObject({
+      state: "stale",
+      staleReason: "deleted",
+    });
+  });
+
+  it("AC-10: the person's own save applies at once, with no card", async () => {
+    const { save, delivered, summary } = await setup();
+    const created = await save({ action: "create", text: "Keep PRs small." });
+    const rule = created.rules[0]?.id as string;
+    const edited = await save({
+      action: "update",
+      ruleId: rule,
+      text: "Keep PRs under 400 lines.",
+      expected: "Keep PRs small.",
+    });
+    expect(edited.ruleProposals).toEqual([]);
+    expect(delivered()).toContain("Keep PRs under 400 lines.");
+    expect(edited.ruleHistory[0]).toMatchObject({
+      action: "update",
+      source: "person",
+      before: "Keep PRs small.",
+      after: "Keep PRs under 400 lines.",
+    });
+    // A save from a stale view never overwrites a change made meanwhile.
+    await expect(
+      save({ action: "update", ruleId: rule, text: "X", expected: "Keep PRs small." }),
+    ).rejects.toThrow("changed since you opened it");
+    expect((await summary()).rules[0]?.text).toBe("Keep PRs under 400 lines.");
+  });
+
+  it("A-002 and A-010: refuses what the limits do not allow, naming the limit", async () => {
+    const { propose, save, assistant, plugins, store } = await setup();
+    await expect(propose({ action: "create", text: "   " })).rejects.toThrow("cannot be empty");
+    await expect(propose({ action: "create", text: "a\0b" })).rejects.toThrow("NUL");
+    await expect(
+      propose({ action: "create", text: "x".repeat(CAMPAIGN_RULE_LIMITS.rule + 1) }),
+    ).rejects.toThrow(`at most ${CAMPAIGN_RULE_LIMITS.rule} characters`);
+    await expect(propose({ action: "update", rule: "R-none", text: "x" })).rejects.toThrow(
+      "no campaign rule R-none",
+    );
+    await expect(propose({ action: "create" })).rejects.toThrow("give its text");
+    await expect(propose({ action: "update", text: "x" })).rejects.toThrow("by its id");
+    await expect(propose({ action: "delete", rule: "R-1", text: "x" })).rejects.toThrow(
+      "give no text",
+    );
+    await expect(propose({ action: "withdraw" })).rejects.toThrow("give only proposal");
+    await propose({ action: "create", text: "One" });
+    await expect(propose({ action: "create", text: "One" }, assistant)).rejects.toThrow(
+      "same proposal already waits",
+    );
+    for (let index = 2; index <= CAMPAIGN_RULE_LIMITS.pending; index++)
+      await propose({ action: "create", text: `Rule ${index}` });
+    await expect(propose({ action: "create", text: "Eleventh" })).rejects.toThrow(
+      `already has ${CAMPAIGN_RULE_LIMITS.pending} rule proposals waiting`,
+    );
+    store.run("DELETE FROM code60_campaign_rule_proposals");
+    for (let index = 0; index < 7; index++)
+      await save({ action: "create", text: `${index}${"y".repeat(999)}`.slice(0, 1_000) });
+    await expect(save({ action: "create", text: "z".repeat(1_000) })).rejects.toThrow(
+      `at most ${CAMPAIGN_RULE_LIMITS.total} characters in all`,
+    );
+    store.run("DELETE FROM code60_campaign_rules");
+    for (let index = 0; index < CAMPAIGN_RULE_LIMITS.rules; index++)
+      await save({ action: "create", text: `R${index}` });
+    await expect(save({ action: "create", text: "one more" })).rejects.toThrow(
+      `at most ${CAMPAIGN_RULE_LIMITS.rules} rules`,
+    );
+    expect(plugins.campaigns.rulesText(assistant.campaignId)).toContain("50. R49");
+  });
+
+  it("refuses a note over its limit and an approval the limits no longer allow", async () => {
+    const { propose, answer, save, store, summary } = await setup();
+    const { proposal } = await propose({ action: "create", text: "Late" });
+    await expect(
+      answer(proposal, "approve", { note: "n".repeat(CAMPAIGN_RULE_LIMITS.note + 1) }),
+    ).rejects.toThrow();
+    for (let index = 0; index < CAMPAIGN_RULE_LIMITS.rules; index++)
+      await save({ action: "create", text: `R${index}` });
+    await expect(answer(proposal, "approve")).rejects.toThrow(
+      `at most ${CAMPAIGN_RULE_LIMITS.rules} rules`,
+    );
+    // Refused, the card still waits; the person can decline it.
+    expect((await summary()).ruleProposals).toHaveLength(1);
+    expect(store.all("SELECT * FROM code60_campaign_updates")).toEqual([]);
+  });
+
+  it("lets an agent withdraw only its own waiting proposal", async () => {
+    const { propose, plugins, owner, assistant, summary, list } = await setup();
+    const { proposal } = await propose({ action: "create", text: RULE });
+    expect((await list(assistant)).waiting).toEqual([]);
+    await expect(propose({ action: "withdraw", proposal }, assistant)).rejects.toThrow(
+      "no waiting rule proposal",
+    );
+    await expect(
+      plugins.campaigns.ruleTool(
+        "code60_propose_campaign_rule",
+        { action: "withdraw", proposal },
+        owner,
+      ),
+    ).resolves.toEqual({ status: "withdrawn", proposal });
+    expect((await summary()).ruleProposals).toEqual([]);
+  });
+
+  it("A-010, A-015: keeps rules and waiting cards across a restart and an archive, and deletes them with the campaign", async () => {
+    const { store, id, save, propose, plugins } = await setup();
+    await save({ action: "create", text: RULE });
+    const { proposal } = await propose({ action: "create", text: "Second" });
+    const restarted = host(store);
+    const listed = await restarted.invoke("campaigns", "listAll", { databaseEpoch: 1 });
+    expect(listed[0]?.ruleProposals.map(({ id: each }) => each)).toEqual([proposal]);
+    expect(restarted.campaigns.rulesText(id)).toContain(RULE);
+    await plugins.invoke("campaigns", "archive", { ...identity, id, archived: true });
+    await plugins.invoke("campaigns", "archive", { ...identity, id, archived: false });
+    expect(plugins.campaigns.rulesText(id)).toContain(RULE);
+    await plugins.invoke("campaigns", "archive", { ...identity, id, archived: true });
+    await plugins.campaigns.remove({ ...identity, id });
+    for (const table of [
+      "code60_campaign_rules",
+      "code60_campaign_rule_changes",
+      "code60_campaign_rule_proposals",
+    ])
+      expect(store.all(`SELECT * FROM ${table}`)).toEqual([]);
+  });
+
+  it("REQ-014: lists the rules in order with their ids", async () => {
+    const { save, list, assistant } = await setup();
+    await save({ action: "create", text: "First" });
+    await save({ action: "create", text: "Second" });
+    const listed = await list(assistant);
+    expect(listed.rules.map(({ number, text }) => [number, text])).toEqual([
+      [1, "First"],
+      [2, "Second"],
+    ]);
+    expect(listed.rules[0]?.id).toMatch(/^R-[0-9a-f]{8}$/);
+  });
+});

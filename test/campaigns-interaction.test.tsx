@@ -31,6 +31,7 @@ import { CampaignList } from "../src/renderer/campaigns/campaign-list.js";
 import { PullView, TaskView, WorkspaceFileView } from "../src/renderer/campaigns/campaign-panel.js";
 import { CampaignQuestions } from "../src/renderer/campaigns/campaign-questions.js";
 import { Reveal } from "../src/renderer/campaigns/campaign-reveal.js";
+import { CampaignRulesCard, RuleProposalCard } from "../src/renderer/campaigns/campaign-rules.js";
 import { CreateCampaignDialog } from "../src/renderer/campaigns/create-campaign.js";
 import { useCampaignViews } from "../src/renderer/campaigns/use-campaign-views.js";
 import type { AssistantManager } from "../src/renderer/chat-history-assistants.js";
@@ -420,6 +421,9 @@ const summary = (change: Partial<CampaignSummary> = {}) =>
     questions: [],
     limits: { autonomy: "pull_request", dailyMinutes: null },
     confirmations: [],
+    rules: [],
+    ruleHistory: [],
+    ruleProposals: [],
     pullRequests: [],
     ...change,
   }) as unknown as CampaignSummary;
@@ -448,6 +452,7 @@ function page(
     if (method === "confirm") return { message: "Confirmed: Merge pull request 412" };
     if (method === "answer") return { message: "Approved: a.md" };
     if (method === "saveTask") return task("2");
+    if (method === "saveRule" || method === "answerRule") return list[0];
     return {};
   });
   const chatAction = vi.fn(async (request: { type: string }) =>
@@ -1696,5 +1701,96 @@ describe("what an agent may not do by itself", () => {
       [action, true],
       [action, false],
     ]);
+  });
+});
+
+describe("campaign rules on the Chats page", () => {
+  const agent = { id: "bugs", name: "Bug Tracker", revision: 1, archived: false, campaign: "w" };
+  const proposal = (id: string, chat: object, agentName = "Work Owner") => ({
+    id,
+    action: "create",
+    text: "Combine pending work onto one branch.",
+    state: "pending",
+    agent: agentName,
+    chat,
+    createdAt: "",
+  });
+  const withProposals = () =>
+    summary({
+      rules: [{ id: "R-1", text: "Keep PRs small.", updatedAt: "" }],
+      ruleProposals: [
+        proposal("p-owner", { kind: "owner" }),
+        proposal("p-bugs", { kind: "assistant", id: "bugs" }, "Bug Tracker"),
+      ],
+    } as unknown as Partial<CampaignSummary>);
+  const cards = (parts: { questions: unknown }) =>
+    all(parts.questions).filter((each) => each.type === RuleProposalCard);
+
+  it("A-006: shows the Work Owner's card in its chat and answers it through the campaign", async () => {
+    const { show, calls } = page([withProposals()]);
+    const shownCards = cards(await show());
+    expect(shownCards.map((each) => (each.props.proposal as { id: string }).id)).toEqual([
+      "p-owner",
+    ]);
+    await call(shownCards[0] as Node, "onAnswer", { outcome: "decline", note: "Too broad." });
+    expect(calls("answerRule")).toEqual([
+      {
+        projectId: "stored",
+        databaseEpoch: 3,
+        id: "w",
+        proposalId: "p-owner",
+        outcome: "decline",
+        note: "Too broad.",
+      },
+    ]);
+  });
+
+  it("shows an assistant's card only in that assistant's chat", async () => {
+    const { show } = page([withProposals()], {
+      customAgents: [agent],
+      chat: { id: "chat-2", kind: "relay", customAgentId: "bugs" },
+    });
+    await show();
+    await settle();
+    expect(cards(await show()).map((each) => (each.props.proposal as { id: string }).id)).toEqual([
+      "p-bugs",
+    ]);
+  });
+
+  it("A-007, A-011: Home lists each waiting proposal under Needs You and edits the rules", async () => {
+    const { show, calls } = page([withProposals()], { customAgents: [agent] });
+    call(cardList(await show()), "onOpen", "w");
+    const parts = await show();
+    const home = parts.home as Node;
+    // Home shows no card itself: each proposal links to the chat that holds it.
+    expect(cards(parts)).toEqual([]);
+    expect((home.props.view as { waiting: number }).waiting).toBe(2);
+    const rules = home.props.rules as Node;
+    expect(rules.type).toBe(CampaignRulesCard);
+    expect(rules.props.rules).toEqual([{ id: "R-1", text: "Keep PRs small.", updatedAt: "" }]);
+    await call(rules, "onSave", { action: "create", text: "Ask first." });
+    expect(calls("saveRule")).toEqual([
+      { projectId: "stored", databaseEpoch: 3, id: "w", action: "create", text: "Ask first." },
+    ]);
+    const onOwner = vi.fn();
+    const onAssistant = vi.fn();
+    const rendered = (CampaignHome as unknown as Fn)({
+      ...home.props,
+      onOwner,
+      onAssistant,
+    });
+    const rows = all(rendered).filter(
+      (each) =>
+        typeof each.props.label === "string" && each.props.label.startsWith("Rule proposal"),
+    );
+    expect(rows.map((row) => row.props.label)).toEqual([
+      "Rule proposal from Work Owner",
+      "Rule proposal from Bug Tracker",
+    ]);
+    call(rows[0] as Node, "onOpen");
+    call(rows[1] as Node, "onOpen");
+    expect(onOwner).toHaveBeenCalledOnce();
+    expect(onAssistant).toHaveBeenCalledWith("bugs");
+    expect(renderToStaticMarkup(rendered as never)).toContain("Rules");
   });
 });

@@ -15,6 +15,7 @@ import {
   type IncidentTool,
   isActivityTool,
   isAssistantTool,
+  isCampaignRuleTool,
   isCampaignTool,
   isChatStateTool,
   isCodebaseSearchTool,
@@ -215,12 +216,17 @@ function chatOwner(session: ChatSession): OwnerAddress | undefined {
  * conversation id, the one the chat's own turns record, so a chat's tokens include its workers';
  * the run adds the worker's run and project ids (REQ-2.1, REQ-2.2).
  */
-export function dispatchOrigin(session: ChatSession): DispatchOrigin {
+export function dispatchOrigin(
+  session: ChatSession,
+  /** The rules of the chat's campaign; absent outside a campaign. */
+  campaignRules?: () => string | undefined,
+): DispatchOrigin {
   const { from, onBehalfOf } = dispatchSender(session);
   const chatId = from.id;
   const owner = chatOwner(session);
   return {
     promptSender: { from, ...(onBehalfOf ? { onBehalfOf } : {}) },
+    ...(campaignRules ? { campaignRules } : {}),
     ...(owner ? { ownerAddress: owner } : {}),
     ...(chatId === undefined
       ? {}
@@ -311,6 +317,8 @@ export class HostChatTools {
     this.ports.projects.current.state.conversations.assertCurrent(session);
     if (isCampaignTool(name))
       return this.ports.campaigns().tool(name, args, this.campaignScope(session), signal);
+    if (isCampaignRuleTool(name))
+      return this.ports.campaigns().ruleTool(name, args, this.campaignScope(session));
     // The campaign a chat leads comes from the session Code60 keeps, never from the call.
     if (isAssistantTool(name)) {
       const { campaignId } = this.campaignScope(session);
@@ -433,6 +441,13 @@ export class HostChatTools {
       epoch: this.ports.projects.databaseEpoch,
       campaignId: session.campaign.id,
     };
+  }
+
+  /** A Work Owner's campaign rules, read at each turn of its subagents (REQ-012). */
+  private campaignRules(session: ChatSession): (() => string | undefined) | undefined {
+    const campaign = session.campaign?.id;
+    if (campaign === undefined) return undefined;
+    return () => this.ports.campaigns().rulesText(campaign);
   }
 
   /** Refuses a new agent turn once a campaign has used its time for today. */
@@ -1026,7 +1041,7 @@ export class HostChatTools {
                   );
                 }
               },
-              dispatchOrigin(session),
+              dispatchOrigin(session, this.campaignRules(session)),
             );
             const [runId] = ids;
             if (runId === undefined || workspace !== this.ports.projects.current.state.workspace)

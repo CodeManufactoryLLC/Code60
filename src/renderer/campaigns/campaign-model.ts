@@ -187,7 +187,12 @@ export function campaignViews(
       owner,
       agents,
       assistants: assistants.map(({ pending: _, ...assistant }) => assistant),
-      waiting: summary.questions.length + summary.confirmations.length + cards + approvals,
+      waiting:
+        summary.questions.length +
+        summary.confirmations.length +
+        summary.ruleProposals.length +
+        cards +
+        approvals,
       held: timeReached(summary),
     };
   });

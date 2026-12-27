@@ -50,6 +50,9 @@ const summary = (id: string, change: Partial<CampaignSummary> = {}) =>
     questions: [],
     limits: { autonomy: "pull_request", dailyMinutes: null },
     confirmations: [],
+    rules: [],
+    ruleHistory: [],
+    ruleProposals: [],
     pullRequests: [],
     ...change,
   }) as unknown as CampaignSummary;
