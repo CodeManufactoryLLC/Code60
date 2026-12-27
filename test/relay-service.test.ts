@@ -1548,6 +1548,13 @@ it("posts an incident brief only while Relay is free, once, and holds it after S
   await relayIdle();
   expect(relay.systemReady()).toBe(true);
   expect(await relay.systemBrief("Incident brief three")).toBe(true);
+  // The brief waits in the mailbox while Relay still reads as idle, so wait for its turn itself:
+  // a brief left waiting would be caught by the Stop below and keep the lane busy after Restart.
+  await vi.waitFor(() =>
+    expect(agents.sessions.flatMap((session) => session.prompts).join("\n")).toContain(
+      "Incident brief three",
+    ),
+  );
   await relayIdle();
   const prompts = agents.sessions.flatMap((session) => session.prompts).join("\n");
   expect(prompts).not.toContain("Incident brief held");
