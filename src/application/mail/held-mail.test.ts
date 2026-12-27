@@ -98,7 +98,10 @@ it("leaves a file it could not read where it is, and never replaces it (#1159)",
   const held = new HeldMail(path);
   held.hold("relay", post("worker.a:new"));
   await held.saved();
-  expect(warn).toHaveBeenCalledWith(expect.stringContaining("were left there"), expect.anything());
+  expect(warn).toHaveBeenCalledWith(
+    expect.stringMatching(/were left there.*last only until Code60 stops/),
+    expect.anything(),
+  );
   expect(await readFile(path, "utf8")).toBe(saved);
   expect((await readdir(root)).filter((name) => name.includes(".unreadable-"))).toEqual([]);
   expect(keys(held)).toEqual(["worker.a:new"]);
@@ -113,7 +116,7 @@ it("says so truthfully when a bad file cannot be moved aside, and leaves it (#11
   held.hold("relay", post("worker.a:1"));
   await held.saved();
   expect(warn).toHaveBeenCalledWith(
-    expect.stringContaining("could not be moved aside"),
+    expect.stringMatching(/could not be moved aside.*last only until Code60 stops/),
     expect.anything(),
   );
   expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("moved to"), expect.anything());

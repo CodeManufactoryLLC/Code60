@@ -1014,12 +1014,13 @@ export class ApplicationAgents {
     this.epoch++;
     return this.each((a) => a.stopAll());
   }
+  /** Code60 is quitting: every conversation keeps its waiting worker mail for the next start. */
   async shutdown(force = false) {
     this.closing = true;
-    await this.each((a) => a.shutdown(force));
+    await this.each((a) => a.shutdown(force, true));
     await this.tail;
     await this.opening?.catch(() => {});
-    await this.each((a) => a.shutdown(force));
+    await this.each((a) => a.shutdown(force, true));
     await this.store?.close();
   }
 }

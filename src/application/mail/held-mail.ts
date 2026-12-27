@@ -155,7 +155,7 @@ export class HeldMail {
       if (fileCode(cause) !== "ENOENT") {
         this.keepFile = `it could not be read (${message(cause)})`;
         warn(
-          `Held worker results at ${this.path} could not be read and were left there: ${message(cause)}`,
+          `Held worker results at ${this.path} could not be read and were left there: ${message(cause)}. Results held from now on last only until Code60 stops.`,
         );
       }
     } finally {
@@ -183,7 +183,7 @@ export class HeldMail {
     } catch (cause) {
       this.keepFile = "it could not be moved aside";
       warn(
-        `Held worker results at ${this.path} could not be read (${why}) and could not be moved aside (${message(cause)}); the file is left as it is`,
+        `Held worker results at ${this.path} could not be read (${why}) and could not be moved aside (${message(cause)}); the file is left as it is, and results held from now on last only until Code60 stops`,
       );
     }
   }

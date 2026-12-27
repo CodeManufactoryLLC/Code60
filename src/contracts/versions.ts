@@ -335,7 +335,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     public: false,
     sources: [source("src/application/mail/held-mail.ts", "HELD_MAIL_FORMAT")],
     mismatch:
-      "A newer or unreadable file is kept aside under another name with a warning; what it held is not posted.",
+      "A file that does not parse, or of a newer format, is moved aside under another name with a warning; what it held is not posted. One that could not be read is left in place, and results held while it stays unread last only until Code60 stops.",
   },
   {
     id: "mail-upgrade",

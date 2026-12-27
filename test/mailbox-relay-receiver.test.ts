@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApplicationAgents } from "../src/application/application-agents.js";
+import { HeldMail } from "../src/application/mail/held-mail.js";
 import { Mailbox, type MailReceiver } from "../src/application/mailbox.js";
 import { relayMailReceiver, type SystemTurns } from "../src/application/mailbox-relay-receiver.js";
 import { type MailAddress, systemActor } from "../src/bridge/index.js";
@@ -59,7 +60,7 @@ async function tool(name: string, args: unknown = {}) {
 }
 
 /** Relay and the assistants of one backend process, over the state under `root`. */
-async function startHost(): Promise<void> {
+async function startHost(before?: () => void): Promise<void> {
   agents = new FakeAgents((text) => (text.includes(HANG) ? "hang" : "end_turn"));
   const git = new FakeGit();
   git.repoInfo = async () => {
@@ -72,9 +73,31 @@ async function startHost(): Promise<void> {
     { confirm: async () => true },
     undefined,
   );
+  // What a test wires before Relay first connects, as the backend attaches its mailbox.
+  before?.();
   await host.sync("claude", config);
   await relayIdle();
 }
+
+/**
+ * Holds every held-mail file read until the returned function is called, so the read can finish
+ * after Relay or an assistant first connected.
+ */
+function gateHeldReads(): () => void {
+  let open = () => {};
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  vi.spyOn(heldPrototype, "read").mockImplementation(async function (this: HeldMail) {
+    await opened;
+    return heldRead.call(this);
+  });
+  return open;
+}
+
+/** The real read, taken once: a second spy on the same method would wrap the first. */
+const heldPrototype = HeldMail.prototype as unknown as { read(): Promise<void> };
+const heldRead = heldPrototype.read;
 
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), "code60-mailbox-relay-")));
@@ -82,6 +105,8 @@ beforeEach(async () => {
   await startHost();
 });
 afterEach(async () => {
+  // A test's refusing mailbox or held read gate must not reach the next test.
+  vi.restoreAllMocks();
   await host.shutdown(true);
   await rm(root, { recursive: true, force: true });
 });
@@ -215,13 +240,17 @@ it("holds a worker result a full mailbox refused on disk, and posts it after a r
   await vi.waitFor(() => expect(full).toHaveBeenCalled(), wait);
   expect(first.read("relay").some((row) => row.kind === "result")).toBe(false);
   await first.held.saved();
-  // Code60 stops, and a new process starts Relay over the same files.
+  // Code60 stops, and a new process starts over the same files: the mailbox is attached before
+  // Relay first connects, and its file is still being read when Relay connects.
   await host.shutdown(true);
   first.close();
-  await startHost();
-  const again = attachRelayMailbox(host, env);
-  await again.held.saved();
-  // Relay connected and its mailbox started; the result is still held, not dropped.
+  const read = gateHeldReads();
+  let again = first;
+  await startHost(() => {
+    again = attachRelayMailbox(host, env);
+  });
+  read();
+  await again.held.saved(); // Relay connected and its mailbox started; the result is still held, not dropped.
   expect(again.held.waiting("relay").map((post) => post.text)).toEqual([
     expect.stringContaining(`Worker ${worker.runId} `),
   ]);
@@ -235,6 +264,63 @@ it("holds a worker result a full mailbox refused on disk, and posts it after a r
     wait,
   );
   expect(again.held.receivers()).toEqual([]);
+});
+
+it("keeps an assistant's held worker results through a restart and its first connect (#1159)", async () => {
+  vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+  const env = { XDG_STATE_HOME: join(root, "state") };
+  const first = attachRelayMailbox(host, env);
+  const { agent } = await host.manage({ type: "create", name: "Helper", instructions: "Help." });
+  const address: MailAddress = `assistant:${agent!.id}`;
+  // An earlier process held a result of one of the assistant's tasks, the mailbox being full.
+  const full = vi.spyOn(Mailbox.prototype, "post").mockImplementation(() => {
+    throw new Error("The mailbox is full");
+  });
+  first.held.hold(address, {
+    route: "worker.updates",
+    key: "worker.updates:earlier-task:earlier-run:1",
+    text: "- Worker earlier-run: idle after turn 1",
+  });
+  await first.held.saved();
+  await host.shutdown(true);
+  first.close();
+  // The new process attaches its mailbox, still full, and the assistant connects while the file
+  // is still being read.
+  const read = gateHeldReads();
+  let again = first;
+  await startHost(() => {
+    again = attachRelayMailbox(host, env);
+  });
+  const receiver = await open(address);
+  await vi.waitFor(() => expect(receiver.free()).toBe(true), wait);
+  read();
+  await again.held.saved();
+  expect(again.held.waiting(address).map((post) => post.key)).toEqual([
+    "worker.updates:earlier-task:earlier-run:1",
+  ]);
+  full.mockRestore();
+});
+
+it("withdraws an assistant's held worker results when a person pauses it (#1159)", async () => {
+  vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+  const mailbox = attachRelayMailbox(host, { XDG_STATE_HOME: join(root, "state") });
+  await mailbox.held.load();
+  const { agent } = await host.manage({ type: "create", name: "Helper", instructions: "Help." });
+  const address: MailAddress = `assistant:${agent!.id}`;
+  const receiver = await open(address);
+  await vi.waitFor(() => expect(receiver.free()).toBe(true), wait);
+  // A result of its worker waits, held while the mailbox is full; then the person pauses it.
+  vi.spyOn(Mailbox.prototype, "post").mockImplementation(() => {
+    throw new Error("The mailbox is full");
+  });
+  mailbox.held.hold(address, {
+    route: "worker.updates",
+    key: "worker.updates:its-task:its-run:1",
+    text: "- Worker its-run: idle after turn 1",
+  });
+  await host.manage({ type: "pause", id: agent!.id, revision: agent!.revision });
+  expect(mailbox.held.waiting(address)).toEqual([]);
+  await mailbox.held.saved();
 });
 
 it("keeps Relay's waiting worker results through a shutdown, for the next start (#1159)", async () => {

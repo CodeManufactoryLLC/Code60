@@ -341,6 +341,10 @@ export class RelayService {
   private readonly knownTasks = new Set<string>();
   /** Set once a connection started in this process; then a Stop or reconnect ends every result. */
   private connectedOnce = false;
+  /** Code60 is quitting (`shutdown(force, true)`): worker mail waits for the next start. */
+  private leaving = false;
+  /** A stop began before the quit, so its withdrawal of worker mail is still owed. */
+  private withdrawOwed = false;
   /** The task a delivery or send restores as current if it fails, so it is not released. */
   private previousTask: string | undefined;
   /** Tasks this connection released, so checkpoints still count every task it began. */
@@ -1891,6 +1895,8 @@ export class RelayService {
   }
 
   private async stopChat(force = false): Promise<void> {
+    // A stop that began before Code60 quit still withdraws this conversation's worker mail.
+    if (!this.leaving) this.withdrawOwed = true;
     this.refuseBatch(this.systemHeld ? MAIL_STOPPED : MAIL_NOT_CONNECTED);
     this.browserTurn = undefined;
     const epoch = ++this.connectionEpoch;
@@ -3736,20 +3742,26 @@ export class RelayService {
    */
   private withdrawWorkerMail(): void {
     this.unposted.length = 0;
-    // A shutdown withdraws nothing: what waits is delivered after the next start.
-    if (this.closing) return;
+    // Code60 quitting withdraws nothing: what waits is delivered after the next start. A Stop,
+    // Undo or reconnect that began before the quit still withdraws, as does closing one
+    // assistant (a pause or edit).
+    const owed = this.withdrawOwed;
+    this.withdrawOwed = false;
+    if (this.leaving && !owed) return;
     // Held results go by the same rule as the rows below: an earlier process's wait through the
-    // first connection after a restart.
+    // first connection after a restart. The rule is read now: the file may still be being read,
+    // and the withdrawal then applies once it is, after this connection began.
+    const connectedOnce = this.connectedOnce;
+    const knownTasks = new Set(this.knownTasks);
     this.mailHooks.held?.drop(
       this.ownerAddress,
       (entry) =>
-        entry.key.startsWith("worker.") &&
-        (this.connectedOnce || this.knownTasks.has(heldTaskId(entry))),
+        entry.key.startsWith("worker.") && (connectedOnce || knownTasks.has(heldTaskId(entry))),
     );
     for (const { row, mail } of this.ownOpen(WORKER_ROUTES))
       if (
         row.state === "waiting" &&
-        (this.connectedOnce || ("taskId" in mail && this.knownTasks.has(mail.taskId)))
+        (connectedOnce || ("taskId" in mail && knownTasks.has(mail.taskId)))
       )
         this.settleOwn(row.id);
   }
@@ -3827,7 +3839,12 @@ export class RelayService {
       throw new Error("Some Relay processes could not be stopped.");
     this.changed();
   }
-  async shutdown(force = false): Promise<void> {
+  /**
+   * Closes this conversation. `leaving` says Code60 itself is quitting: its waiting worker mail
+   * then stays for the next start. Closing one assistant (a pause or edit) withdraws it.
+   */
+  async shutdown(force = false, leaving = false): Promise<void> {
+    this.leaving ||= leaving;
     this.stalls.stop();
     this.deps.clock.clearTimeout(this.limitTimer);
     this.closing = true;
