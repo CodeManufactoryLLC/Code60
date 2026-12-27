@@ -11,6 +11,7 @@ const compiled = (file: string) =>
   }).css;
 const css = compiled("campaigns.scss");
 const app = compiled("application.scss");
+const chat = compiled("chat.scss");
 const tabs = compiled("chat-tabs.scss");
 
 /** Strip `@media (forced-colors: active)` blocks, which keep the outlines high contrast needs. */
@@ -32,6 +33,7 @@ const stripForced = (source: string) => {
   return { blocks: blocks.join("\n"), rest };
 };
 const forced = stripForced(css);
+const chatForced = stripForced(chat);
 const tabsForced = stripForced(tabs);
 
 /** The declarations of every rule with a selector that ends with the given text. */
@@ -60,7 +62,7 @@ it("draws a campaign card without top or bottom borders or shadow", () => {
   expect(css).not.toMatch(/\.campaign-card\s*\{[^}]*box-shadow/);
 });
 
-it("omits bold header bars and draws the tab bottom border everywhere except under the active tab", () => {
+it("omits bold header bars and draws borderless tabs distinguished by surface color alone", () => {
   expect(tabs).not.toMatch(/\.chat-view-header[^{]*::before/);
   expect(rule(".chat-view-header", tabs)).toContain(
     "border-block-end: 1px solid var(--cds-border-subtle-01)",
@@ -71,14 +73,39 @@ it("omits bold header bars and draws the tab bottom border everywhere except und
     ".chat-tab-divider",
     ".carbon-app .chat-tab-strip .chat-tab-add",
   ])
-    expect(rule(part, tabs), part).toContain("box-shadow: var(--chat-tab-strip-line)");
+    expect(rule(part, tabs), part).toContain("box-shadow: none");
+  expect(rule(".chat-tab", tabs)).toContain("border: 0");
   const active = rule(".chat-tab[data-selected]", tabsForced.rest);
   expect(active).toContain("background: var(--cds-background)");
   expect(active).toContain("box-shadow: none");
   expect(active).not.toContain("--cds-border-interactive");
-  expect(active).not.toContain("--chat-tab-strip-line");
   expect(active).not.toContain("border-block-end");
   expect(rule(".chat-tab[data-owner]", tabsForced.rest)).not.toContain("inset 0 2px");
+  expect(rule(".chat-tab[data-dragging]", tabsForced.rest)).toContain("opacity: 0.5");
+  expect(rule(".chat-tab[data-drop]::after", tabsForced.rest)).toContain(
+    "background: var(--cds-focus)",
+  );
+  expect(tabsForced.blocks).toMatch(/\.chat-tab\[data-drop\]::after\s*\{\s*background: Highlight/);
+  const composer = rule(".chat-composer", chatForced.rest);
+  expect(composer).toContain("border: 0");
+  expect(composer).toContain("border-radius: 3px");
+  expect(composer).toContain("background: #efefef");
+  expect(composer).toContain("box-shadow: 0 1px 2px 0");
+  const promptRow = rule(".chat-row .event.prompt", chatForced.rest);
+  expect(promptRow).toContain("inline-size: 100%");
+  expect(promptRow).toContain("max-inline-size: 100%");
+  const humanBubble = rule(".carbon-app .transcript-content[data-variant=human]", app);
+  expect(humanBubble).toContain("inline-size: 100%");
+  expect(humanBubble).toContain("align-content: center");
+  expect(humanBubble).toContain("text-align: start");
+  expect(humanBubble).toContain("border-radius: 3px");
+  expect(rule(".carbon-app[data-color-scheme=dark] .chat-composer", chatForced.rest)).toContain(
+    "background: var(--cds-layer-02)",
+  );
+  expect(rule(".carbon-app[data-color-scheme=dark] .chat-surface", chatForced.rest)).toContain(
+    "--chat-byline-rule-color: #8d8d8d",
+  );
+  expect(chatForced.blocks).toMatch(/\.chat-composer\s*\{\s*border: 1px solid CanvasText/);
   // Compact (~30% shorter) chat assistant header controls (1.625rem controls inside 2.125rem row).
   expect(
     rule(
@@ -87,8 +114,25 @@ it("omits bold header bars and draws the tab bottom border everywhere except und
     ),
   ).toContain("min-block-size: 2.125rem");
   expect(tabsForced.rest).not.toContain(".chat-view-switcher");
+  expect(rule(".chat-sidecar", tabsForced.rest)).toContain("border-inline-start: 0");
   expect(rule(".chat-sidecar", tabsForced.rest)).toContain(
-    "border-inline-start: 1px solid var(--cds-border-subtle-01)",
+    "background: var(--code60-sidebar-surface, var(--cds-layer-01))",
+  );
+  expect(tabsForced.blocks).toMatch(
+    /\.chat-sidecar\s*\{\s*border-inline-start: 1px solid CanvasText/,
+  );
+  const appForced = stripForced(app);
+  expect(rule(".carbon-app .app-sidebar:not([hidden])", appForced.rest)).toContain(
+    "border-inline-end: 0",
+  );
+  expect(rule(".carbon-app .app-sidebar:not([hidden])", appForced.rest)).toContain(
+    "background: var(--code60-sidebar-surface)",
+  );
+  expect(rule(".carbon-app .chat-sidecar .file-panel", appForced.rest)).toContain(
+    "background-color: var(--code60-sidebar-surface)",
+  );
+  expect(appForced.blocks).toMatch(
+    /\.carbon-app \.app-sidebar:not\(\[hidden\]\)\s*\{\s*border-inline-end: 1px solid CanvasText/,
   );
   expect(
     rule(".chat-view-header > .campaign-brief .cds--accordion__heading", tabsForced.rest),

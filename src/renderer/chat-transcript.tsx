@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Action, ApplicationClient } from "../bridge/index.js";
 import { Button } from "./carbon/button.js";
+import { agentTurnSignatures, ChatAgentAvatar, type ChatAgentIcon } from "./chat-agent-icon.js";
 import { type ReadShownImage, ShownImage } from "./chat-image.js";
 import { ChatMessage } from "./chat-message.js";
 import { ChatNotice } from "./chat-notice.js";
@@ -9,6 +10,7 @@ import { ChatStatusRow } from "./chat-status-row.js";
 import { ChatSteps } from "./chat-steps.js";
 import { type SessionNotice, stepsContaining, type TimelineItem } from "./chat-timeline.js";
 import { Icon } from "./icons.js";
+import { MessageCopy } from "./message-controls.js";
 import { PendingApprovals } from "./pending-approvals.js";
 import { keptScrollTop, nearTop } from "./relay-scrollback.js";
 import { SavedMessage } from "./saved-message.js";
@@ -94,6 +96,8 @@ export interface ChatTranscriptProps {
   follow?: number;
   /** Messages without time and Copy controls, for short drafting dialogs. */
   plain?: boolean;
+  /** The current agent's permanent icon or handle icon for Carbon AI Chat bylines. */
+  agentIcon?: ChatAgentIcon | undefined;
 }
 
 /**
@@ -123,6 +127,7 @@ export function ChatTranscript({
   onAnswer,
   follow = 0,
   plain = false,
+  agentIcon,
 }: ChatTranscriptProps) {
   const scroll = useStickToBottom(active, scrollKey);
   // Callers pass a new function on every render; one stable function lets unchanged rows be skipped.
@@ -235,6 +240,7 @@ export function ChatTranscript({
   };
   // Rows from the newest conversation row on may still change.
   const newest = items.findLastIndex((item) => conversation.has(item.kind));
+  const signatures = agentIcon ? agentTurnSignatures(items) : undefined;
   const matched = (index: number | undefined) =>
     target !== undefined && index === target.eventIndex;
   const row = (item: TimelineItem): ReactNode => {
@@ -257,21 +263,28 @@ export function ChatTranscript({
             />
           )
         );
-      case "reply":
+      case "reply": {
+        const hasByline = signatures?.has(item.id) ?? false;
+        const signatureCopy = signatures?.get(item.id);
         return (
           <ChatMessage
             block={item.block}
-            at={item.at}
+            at={hasByline && signatureCopy ? signatureCopy.at : item.at}
             eventIndex={String(item.index)}
             className={matched(item.index) ? "search-match" : ""}
             tabIndex={matched(item.index) ? -1 : undefined}
             openLink={openLink}
             visible={active}
             onCopied={notifyCopied}
-            copyable={!plain}
+            copyable={!plain && (signatures ? hasByline && Boolean(signatureCopy) : true)}
+            copyText={hasByline ? signatureCopy?.text : undefined}
+            bylineIcon={hasByline ? agentIcon : undefined}
           />
         );
-      case "steps":
+      }
+      case "steps": {
+        const hasByline = Boolean(agentIcon && signatures?.has(item.id));
+        const signatureCopy = signatures?.get(item.id);
         return (
           <ChatSteps
             id={`${scrollKey}:${item.id}`}
@@ -280,8 +293,20 @@ export function ChatTranscript({
             expanded={expanded.has(item.id)}
             onToggle={() => toggle(item.id)}
             target={target?.eventIndex}
+            avatar={hasByline && agentIcon ? <ChatAgentAvatar icon={agentIcon} /> : undefined}
+            trailing={
+              hasByline && !plain && signatureCopy ? (
+                <MessageCopy
+                  text={signatureCopy.text}
+                  at={signatureCopy.at}
+                  visible={active}
+                  onCopied={notifyCopied}
+                />
+              ) : undefined
+            }
           />
         );
+      }
       case "note":
         return item.block.type === "stderr" ? (
           item.block.level === "diagnostic" ? (
@@ -325,7 +350,7 @@ export function ChatTranscript({
       case "revision":
         return revision?.(item.id.slice("revision:".length));
       case "saved":
-        return <SavedMessage message={item.message} openLink={openLink} />;
+        return <SavedMessage message={item.message} openLink={openLink} agentIcon={agentIcon} />;
       case "approvals":
         return onAnswer ? (
           <PendingApprovals

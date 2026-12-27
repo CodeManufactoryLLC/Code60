@@ -610,6 +610,7 @@ export function ChatWorkspace({
                     database={chat?.kind === "relay" ? null : database}
                     commands={chat?.kind === "relay" ? [] : (snapshot?.commands ?? [])}
                     runs={snapshot?.runs ?? []}
+                    customAgents={snapshot?.customAgents ?? []}
                     reviews={reviewSummaries}
                     providers={providers}
                     onReview={openReview}

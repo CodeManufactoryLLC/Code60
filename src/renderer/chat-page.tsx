@@ -5,6 +5,7 @@ import {
   asSentence,
   type ChatDelivery,
   type Command,
+  type CustomAgentSummary,
   chatMailAddresses,
   type DesktopRun,
   isSignInRequired,
@@ -20,6 +21,7 @@ import { AttachButton } from "./attach-button.js";
 import { Button } from "./carbon/button.js";
 import type { ChangedFilesStore } from "./changed-files.js";
 import { ChangesTag } from "./changes-tag.js";
+import { resolveChatAgentIcon } from "./chat-agent-icon.js";
 import { ChatComposer } from "./chat-composer.js";
 import {
   attachmentKey,
@@ -100,6 +102,7 @@ export function ChatPage({
   database,
   active,
   runs,
+  customAgents = [],
   reviews = [],
   commands = [],
   providers = [],
@@ -130,6 +133,7 @@ export function ChatPage({
   database: string | null;
   active: boolean;
   runs: readonly DesktopRun[];
+  customAgents?: readonly CustomAgentSummary[] | undefined;
   reviews?: ReviewSummary[];
   commands?: readonly Command[];
   providers?: readonly { id: string; name: string; logo: string }[];
@@ -163,6 +167,7 @@ export function ChatPage({
   const id = useId();
   const run = chat?.run;
   const relay = chat?.kind === "relay";
+  const agentIcon = useMemo(() => resolveChatAgentIcon(chat, customAgents), [chat, customAgents]);
   const available = !!database || relay;
   const key = startOnSend?.draftKey ?? chatDraftKey(chat);
   const draftState = useChatDraft(key, run?.id, chat?.conversationId);
@@ -787,6 +792,7 @@ export function ChatPage({
           active={shown}
           label={title}
           items={items}
+          agentIcon={agentIcon}
           earlier={earlier}
           onShowEarlier={() => setVisible((count) => count + 300)}
           onReachTop={reachTop}

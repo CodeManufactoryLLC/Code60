@@ -15,6 +15,8 @@ it("builds Carbon themes and control foundations without global reset/fonts or e
   expect(css).toContain("@layer carbon-app");
   expect(css).toContain("--cds-background: #ffffff");
   expect(css).toContain("--cds-background: #161616");
+  expect(css).toContain("--cds-text-primary: #393939");
+  expect(css).toContain("--cds-text-primary: #d0d0d0");
   for (const component of [
     "accordion",
     "data-table",

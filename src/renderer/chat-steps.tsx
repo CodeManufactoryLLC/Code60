@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { type TurnTiming, timingText } from "./chat-presentation.js";
 import { Icon, type IconName } from "./icons.js";
 import { McpBadge } from "./mcp-badge.js";
@@ -49,6 +50,8 @@ export function ChatSteps({
   expanded,
   onToggle,
   target,
+  avatar,
+  trailing,
 }: {
   id: string;
   steps: readonly Block[];
@@ -57,23 +60,48 @@ export function ChatSteps({
   onToggle(): void;
   /** A search result to mark inside the list. */
   target?: number | undefined;
+  /** Optional agent icon rendered at the leading edge of the Carbon byline row. */
+  avatar?: ReactNode;
+  /** Optional trailing controls (such as message age and Copy) on the signature byline row. */
+  trailing?: ReactNode;
 }) {
   const label = stepsLabel(steps.length, timing);
-  if (!steps.length) return <p className="chat-steps chat-steps-summary">{label}</p>;
+  if (!steps.length) {
+    return avatar ? (
+      <div className="chat-steps chat-agent-byline">
+        {avatar}
+        <p className="chat-steps-summary">{label}</p>
+        {trailing}
+      </div>
+    ) : (
+      <p className="chat-steps chat-steps-summary">{label}</p>
+    );
+  }
   const listId = `${id}-list`;
+  const toggle = (
+    <button
+      type="button"
+      className="chat-steps-toggle"
+      id={id}
+      aria-expanded={expanded}
+      aria-controls={listId}
+      onClick={onToggle}
+    >
+      <Icon name={expanded ? "chevron--down" : "chevron--right"} aria-hidden="true" />
+      <span>{label}</span>
+    </button>
+  );
   return (
     <div className="chat-steps">
-      <button
-        type="button"
-        className="chat-steps-toggle"
-        id={id}
-        aria-expanded={expanded}
-        aria-controls={listId}
-        onClick={onToggle}
-      >
-        <Icon name={expanded ? "chevron--down" : "chevron--right"} aria-hidden="true" />
-        <span>{label}</span>
-      </button>
+      {avatar ? (
+        <div className="chat-agent-byline">
+          {avatar}
+          {toggle}
+          {trailing}
+        </div>
+      ) : (
+        toggle
+      )}
       {expanded && (
         <ol id={listId} className="chat-steps-list" aria-label="Activity details">
           {steps.map((step) => {

@@ -13,18 +13,19 @@ import { Icon } from "./icons.js";
 import { isAppShortcut, shortcutPlatform, useKeymap } from "./keymap.js";
 import { observeAppearance } from "./table-appearance.js";
 
-function readTerminalTheme(): ITheme {
+function readTerminalTheme(element?: Element | null): ITheme {
   const root = document.documentElement;
-  const style = getComputedStyle(root);
+  const style = getComputedStyle(element ?? root);
   const dark = root.dataset.colorScheme === "dark";
   const bg =
+    style.getPropertyValue("--code60-sidebar-surface").trim() ||
     style.getPropertyValue("--cds-layer-01").trim() ||
     style.getPropertyValue("--chat-neutral").trim() ||
-    (dark ? "#262626" : "#f4f4f4");
+    (dark ? "#212121" : "#f7f7f7");
   const fg =
     style.getPropertyValue("--cds-text-primary").trim() ||
     style.getPropertyValue("--text").trim() ||
-    (dark ? "#f4f4f4" : "#161616");
+    (dark ? "#d0d0d0" : "#393939");
   const accent =
     style.getPropertyValue("--cds-interactive").trim() ||
     style.getPropertyValue("--accent").trim() ||
@@ -299,7 +300,7 @@ export function TerminalPanel({
       fontSize: 13,
       lineHeight: 1.25,
       scrollback: 5000,
-      theme: readTerminalTheme(),
+      theme: readTerminalTheme(container),
       allowProposedApi: false,
     });
     const fitAddon = new FitAddon();
@@ -387,7 +388,7 @@ export function TerminalPanel({
 
     const stopAppearance = observeAppearance(document.documentElement, () => {
       if (!disposed) {
-        terminal.options.theme = readTerminalTheme();
+        terminal.options.theme = readTerminalTheme(container);
         terminal.options.fontFamily = readMonoFont();
       }
     });
