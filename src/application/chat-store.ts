@@ -12,6 +12,17 @@ import {
 } from "../platform/index.js";
 
 const MAX_BYTES = 16 * 1_048_576;
+/**
+ * The most saved chat text one load reads in all. Every record read is kept, parsed, in memory,
+ * so this bounds what a load holds: four times the old shared budget (#1161), room for sixteen
+ * records at `MAX_BYTES`, and far below the backend's heap limit once parsed.
+ */
+const TOTAL_BYTES = 256 * 1_048_576;
+/**
+ * The most chats a person can start in one project. Only new chats are refused at the cap: every
+ * saved chat already on disk still loads, each record bounded by `MAX_BYTES` and all of them by
+ * `TOTAL_BYTES`.
+ */
 const MAX_CHATS = 500;
 const filename = /^[a-f0-9-]{36}\.json$/;
 
@@ -76,7 +87,14 @@ export class ChatStore {
   }
   private writes: Promise<unknown> = Promise.resolve();
   private readonly records: string;
-  constructor(readonly root: string) {
+  constructor(
+    readonly root: string,
+    /** The limits on one record and on all of them in one load; tests pass smaller ones. */
+    private readonly limits: { recordBytes: number; totalBytes: number } = {
+      recordBytes: MAX_BYTES,
+      totalBytes: TOTAL_BYTES,
+    },
+  ) {
     this.records = join(root, "chats");
   }
 
@@ -86,22 +104,47 @@ export class ChatStore {
   }
 
   /** Reserve a read-only metadata snapshot between this store's atomic writes. */
-  snapshot(readOnly = false): Promise<{ chats: SavedChat[]; errors: string[] }> {
+  snapshot(readOnly = false): Promise<{ chats: SavedChat[]; errors: string[]; notLoaded: number }> {
     const result = this.writes.then(() => this.load(readOnly));
     this.writes = result.catch(() => {});
     return result;
   }
 
-  async load(readOnly = false): Promise<{ chats: SavedChat[]; errors: string[] }> {
+  /**
+   * Every saved chat that fits, most recently changed first. `notLoaded` counts the chats left
+   * out by the total size limit; their messages are in `errors` too, worded apart from
+   * unreadable ones.
+   */
+  async load(
+    readOnly = false,
+  ): Promise<{ chats: SavedChat[]; errors: string[]; notLoaded: number }> {
     await this.directories(readOnly);
     const names = (await readdir(this.records)).filter((name) => filename.test(name));
-    if (names.length > MAX_CHATS) throw new Error("Saved chat limit reached");
     const chats: SavedChat[] = [];
     const errors: string[] = [];
-    let remaining = 64 * 1_048_576;
-    for (const name of names) {
+    let notLoaded = 0;
+    // Most recently changed first, so the chats past the total are the least recently used.
+    const files = await Promise.all(
+      names.map(async (name) => {
+        const path = join(this.records, name);
+        const info = await lstat(path).catch(() => undefined);
+        return { name, path, size: info?.size ?? 0, changed: info?.mtimeMs ?? 0 };
+      }),
+    );
+    files.sort((a, b) => b.changed - a.changed || a.name.localeCompare(b.name));
+    // Records are read one at a time. One past the total is left on disk and said to be not
+    // loaded, never unreadable (#1161); a smaller one after it still loads.
+    let remaining = this.limits.totalBytes;
+    for (const { name, path, size } of files) {
       try {
-        const text = await readText(join(this.records, name), Math.min(MAX_BYTES, remaining));
+        if (size <= this.limits.recordBytes && size > remaining) {
+          notLoaded += 1;
+          errors.push(
+            `A saved chat (${name.slice(0, 8)}) was not loaded: this project's saved chats are past the ${Math.round(this.limits.totalBytes / 1_048_576)} MiB total size limit. Its files are unchanged.`,
+          );
+          continue;
+        }
+        const text = await readText(path, this.limits.recordBytes);
         remaining -= Buffer.byteLength(text);
         const record = parseValue(savedChatSchema, withCampaignKey(JSON.parse(text)));
         if (`${record.directoryId}.json` !== name) throw new Error("Saved chat identity mismatch");
@@ -117,7 +160,7 @@ export class ChatStore {
         );
       }
     }
-    return { chats, errors };
+    return { chats, errors, notLoaded };
   }
 
   async directory(id: string, readOnly = false) {
@@ -155,7 +198,9 @@ export class ChatStore {
       !entries.includes(`${directoryId}.json`) &&
       entries.filter((name) => filename.test(name)).length >= MAX_CHATS
     )
-      throw new Error("Saved chat limit reached");
+      throw new Error(
+        `This project already has ${MAX_CHATS} saved chats, the most it can hold. Delete chats you no longer need from the Archive, then start a new one.`,
+      );
     const temporary = join(this.records, `${randomUUID()}.tmp`);
     try {
       await writePrivateFile(temporary, data, { flag: "wx", mode: PRIVATE_FILE_MODE });

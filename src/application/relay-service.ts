@@ -103,6 +103,7 @@ import { ExecutionHost, type ExecutionOwner, type ExecutionWorker } from "./exec
 import { migrateSavedGoals } from "./goal-migration.js";
 import { withWorkingState } from "./host-messages.js";
 import type { DesktopKnowledge, KnowledgeCaller } from "./knowledge.js";
+import type { HeldMail, HeldPost } from "./mail/held-mail.js";
 import { postAutomatic } from "./mail/post.js";
 import {
   AGENT_ROUTES,
@@ -234,6 +235,11 @@ export interface RelayMailHooks {
    * is refused and asked again by its sender.
    */
   readonly mailbox?: RelayMailbox | undefined;
+  /**
+   * Where worker results the attached mailbox refused (it is off or full) wait on disk, in order,
+   * until a later pass posts them, so a restart does not lose them.
+   */
+  readonly held?: HeldMail | undefined;
 }
 
 /** The Debugger's side of a brief: whether its cases are still open, and counting it. */
@@ -267,8 +273,8 @@ interface RelayBatch {
   end(outcome: Awaited<MailTurn["ended"]>): void;
 }
 
-/** Worker results kept while the mailbox refuses them, at most. */
-const UNPOSTED_LIMIT = 256;
+/** The task a held worker result belongs to, from its key (`relayKeys.worker`, `relayKeys.stall`). */
+const heldTaskId = (entry: HeldPost): string => entry.key.split(":")[1] ?? "";
 
 const MAIL_STOPPED = "The person stopped it; it takes mail again once they write to it";
 const MAIL_NOT_CONNECTED = "The conversation is not connected";
@@ -336,6 +342,10 @@ export class RelayService {
   private readonly knownTasks = new Set<string>();
   /** Set once a connection started in this process; then a Stop or reconnect ends every result. */
   private connectedOnce = false;
+  /** Code60 is quitting (`shutdown(force, true)`): worker mail waits for the next start. */
+  private leaving = false;
+  /** A stop began before the quit, so its withdrawal of worker mail is still owed. */
+  private withdrawOwed = false;
   /** The task a delivery or send restores as current if it fails, so it is not released. */
   private previousTask: string | undefined;
   /** Tasks this connection released, so checkpoints still count every task it began. */
@@ -382,12 +392,11 @@ export class RelayService {
   /** Tasks with a Relay tool call still running, by number of calls. */
   private readonly toolHolds = new Map<string, number>();
   private paused = true;
-  /** Worker results the mailbox refused for now (it was not started yet), posted again later. */
-  private readonly unposted: {
-    route: "worker.updates" | "worker.stall";
-    key: string;
-    text: string;
-  }[] = [];
+  /**
+   * Worker results the mailbox refused before one was attached (it was not started yet), posted
+   * again later. Refused by an attached one, they wait in its `held` mail instead.
+   */
+  private readonly unposted: HeldPost[] = [];
   /** Rows whose turn ended and that the mailbox is about to mark delivered or return. */
   private readonly finished = new Set<string>();
   /** A schedule run's delivery, read when its turn starts, until that turn is over. */
@@ -1895,6 +1904,8 @@ export class RelayService {
   }
 
   private async stopChat(force = false): Promise<void> {
+    // A stop that began before Code60 quit still withdraws this conversation's worker mail.
+    if (!this.leaving) this.withdrawOwed = true;
     this.refuseBatch(this.systemHeld ? MAIL_STOPPED : MAIL_NOT_CONNECTED);
     this.browserTurn = undefined;
     const epoch = ++this.connectionEpoch;
@@ -3487,13 +3498,8 @@ export class RelayService {
       return;
     if ((this.reported.get(worker.id) ?? -1) >= view.turns) return;
     this.captureWorkerReview(worker);
-    if (this.workerMailOpen().length >= 256) {
-      this.paused = true;
-      this.error =
-        "Relay worker update capacity reached. Further results remain in worker records.";
-      this.changed();
-      return;
-    }
+    // However many wait, the result is posted or held: the mailbox bounds what waits for Relay
+    // and held mail keeps the rest in order.
     this.reported.set(worker.id, view.turns);
     this.schedules?.workerTurn();
     this.postWorker(
@@ -3523,8 +3529,6 @@ export class RelayService {
       this.stalls.forget(stall.runId);
       return;
     }
-    // A full inbox already holds Relay; the turn's own result still follows.
-    if (this.workerMailOpen().length >= 256) return;
     this.postWorker(
       "worker.stall",
       relayKeys.stall(worker.owner.taskId, worker.id, stall.turn, `${stall.kind}:${stall.minutes}`),
@@ -3696,12 +3700,17 @@ export class RelayService {
    * has not started yet, is off or full): kept, and posted again at the next pass.
    */
   private postWorker(route: "worker.updates" | "worker.stall", key: string, text: string): void {
-    if (this.tryPostWorker({ route, key, text })) return;
-    this.unposted.push({ route, key, text });
-    if (this.unposted.length > UNPOSTED_LIMIT) this.unposted.shift();
+    // Whatever waits from before goes first, so results keep their order.
+    this.repostWorkers();
+    const held = this.mailHooks.held;
+    const waiting = this.unposted.length > 0 || !!held?.has(this.ownerAddress, "worker.");
+    if (!waiting && this.tryPostWorker({ route, key, text })) return;
+    // Kept however many wait: nothing is dropped for being old or many.
+    if (held) held.hold(this.ownerAddress, { route, key, text });
+    else this.unposted.push({ route, key, text });
   }
 
-  private tryPostWorker(entry: (typeof this.unposted)[number]): boolean {
+  private tryPostWorker(entry: HeldPost): boolean {
     const to = this.ownerAddress;
     const { key, text } = entry;
     return !!this.postOwn((mailbox) =>
@@ -3711,24 +3720,34 @@ export class RelayService {
     );
   }
 
-  /** Posts the worker results a refused post kept, oldest first, stopping at the first refusal. */
+  /**
+   * Posts the worker results a refused post kept, oldest first, stopping at the first refusal.
+   * A result of a task this process began and released is dropped: its worker is gone. One of a
+   * task an earlier process began is posted, as its rows are (`ownCurrent`).
+   */
   private repostWorkers(): void {
+    const take = (entry: HeldPost) => {
+      const taskId = heldTaskId(entry);
+      return (this.knownTasks.has(taskId) && !this.tasks.has(taskId)) || this.tryPostWorker(entry);
+    };
     while (this.unposted.length) {
       const head = this.unposted[0];
-      if (!head || !this.tasks.has(head.key.split(":")[1] ?? "") || this.tryPostWorker(head))
-        this.unposted.shift();
+      if (!head || take(head)) this.unposted.shift();
       else return;
     }
+    this.mailHooks.held?.flush(this.ownerAddress, take);
   }
 
   /** Worker results and stall notices waiting for this conversation, posted or kept. */
   private workerMailOpen(): { runId: string; taskId: string }[] {
     return [
       ...this.ownOpen(WORKER_ROUTES).flatMap(({ mail }) => ("runId" in mail ? [mail] : [])),
-      ...this.unposted.flatMap((entry) => {
-        const mail = relayMail({ from: "code60", key: entry.key });
-        return mail && "runId" in mail ? [mail] : [];
-      }),
+      ...[...this.unposted, ...(this.mailHooks.held?.waiting(this.ownerAddress) ?? [])].flatMap(
+        (entry) => {
+          const mail = relayMail({ from: "code60", key: entry.key });
+          return mail && "runId" in mail ? [mail] : [];
+        },
+      ),
     ];
   }
 
@@ -3739,10 +3758,26 @@ export class RelayService {
    */
   private withdrawWorkerMail(): void {
     this.unposted.length = 0;
+    // Code60 quitting withdraws nothing: what waits is delivered after the next start. A Stop,
+    // Undo or reconnect that began before the quit still withdraws, as does closing one
+    // assistant (a pause or edit).
+    const owed = this.withdrawOwed;
+    this.withdrawOwed = false;
+    if (this.leaving && !owed) return;
+    // Held results go by the same rule as the rows below: an earlier process's wait through the
+    // first connection after a restart. The rule is read now: the file may still be being read,
+    // and the withdrawal then applies once it is, after this connection began.
+    const connectedOnce = this.connectedOnce;
+    const knownTasks = new Set(this.knownTasks);
+    this.mailHooks.held?.drop(
+      this.ownerAddress,
+      (entry) =>
+        entry.key.startsWith("worker.") && (connectedOnce || knownTasks.has(heldTaskId(entry))),
+    );
     for (const { row, mail } of this.ownOpen(WORKER_ROUTES))
       if (
         row.state === "waiting" &&
-        (this.connectedOnce || ("taskId" in mail && this.knownTasks.has(mail.taskId)))
+        (connectedOnce || ("taskId" in mail && knownTasks.has(mail.taskId)))
       )
         this.settleOwn(row.id);
   }
@@ -3820,7 +3855,12 @@ export class RelayService {
       throw new Error("Some Relay processes could not be stopped.");
     this.changed();
   }
-  async shutdown(force = false): Promise<void> {
+  /**
+   * Closes this conversation. `leaving` says Code60 itself is quitting: its waiting worker mail
+   * then stays for the next start. Closing one assistant (a pause or edit) withdraws it.
+   */
+  async shutdown(force = false, leaving = false): Promise<void> {
+    this.leaving ||= leaving;
     this.stalls.stop();
     this.deps.clock.clearTimeout(this.limitTimer);
     this.closing = true;

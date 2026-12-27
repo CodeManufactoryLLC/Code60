@@ -456,6 +456,7 @@ export class ApplicationHost {
       formatUpdates: (updates) => updates.map(formatWorkerUpdate).join("\n"),
       drainQueue: (session) => this.chats.messages.drain(session),
       mail: () => this.mailbox.chats,
+      held: () => this.mailbox.held,
       sendMail: (session, label, batch) => this.chats.sendMail(session, label, batch),
       deliver: (session, text, origin, deliveredText, images) => {
         const run = session.chat?.runs()[0];
