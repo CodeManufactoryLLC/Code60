@@ -269,6 +269,46 @@ describe("the Rules card on Home", () => {
     });
   });
 
+  it("L1: saves an edit against the text it was opened from, not the text shown since", async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    let list = rules;
+    const show = () =>
+      shown(() => CampaignRulesCard({ rules: list, history: [], onSave: save as never }));
+    const edit = elements(await show()).find((each) => each.props["aria-label"] === "Edit rule 1");
+    ((edit as Node).props.onClick as Fn)();
+    // A refresh brings the rule as someone else saved it meanwhile.
+    list = [{ id: "R-1", text: "Keep PRs tiny.", updatedAt: "" }];
+    type(await show(), "Rule text", "Keep PRs under 400 lines.");
+    await click(await show(), "Save");
+    expect(save).toHaveBeenLastCalledWith({
+      action: "update",
+      ruleId: "R-1",
+      text: "Keep PRs under 400 lines.",
+      expected: "Keep PRs small.",
+    });
+  });
+
+  it("L1: keeps the typed text in a notice when the rule being edited is gone", async () => {
+    let list = rules;
+    const show = () =>
+      shown(() => CampaignRulesCard({ rules: list, history: [], onSave: vi.fn() as never }));
+    const edit = elements(await show()).find((each) => each.props["aria-label"] === "Edit rule 1");
+    ((edit as Node).props.onClick as Fn)();
+    type(await show(), "Rule text", "Keep PRs under 400 lines.");
+    list = [];
+    const gone = await show();
+    const notice = elements(gone).find((each) => each.props.title === "This rule was deleted");
+    expect(notice?.props.message).toContain("Keep PRs under 400 lines.");
+    // Nothing else is held up while the notice shows.
+    expect(button(gone, "Add")?.props.disabled).toBe(false);
+    ((notice as Node).props.action as { onClick(): void }).onClick();
+    const after = await show();
+    expect(elements(after).some((each) => each.props.title === "This rule was deleted")).toBe(
+      false,
+    );
+    expect(words(after)).toContain("No campaign rules");
+  });
+
   it("M5: asks before deleting a rule, and deletes only on Delete", async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const show = card(save);

@@ -270,8 +270,11 @@ export function changeSource(change: Pick<CampaignRuleChange, "source" | "agent"
     : `${SOURCE[change.source]}, proposed by ${change.agent ?? "an agent"}`;
 }
 
-/** The rule being written: a new one, or one of the list by its id. */
-type Draft = { ruleId: string | null; text: string };
+/**
+ * The rule being written: a new one, or one of the list by its id with the text it had when
+ * Edit was pressed, which a save is checked against (L1).
+ */
+type Draft = { ruleId: string | null; text: string; opened?: string };
 
 /**
  * A campaign's rules on its Home (REQ-001, A-011): every rule in order with Edit and Delete, Add,
@@ -327,7 +330,12 @@ export function CampaignRulesCard({
             onClick={() =>
               void run(
                 rule
-                  ? { action: "update", ruleId: rule.id, text: current.text, expected: rule.text }
+                  ? {
+                      action: "update",
+                      ruleId: rule.id,
+                      text: current.text,
+                      expected: current.opened ?? rule.text,
+                    }
                   : { action: "create", text: current.text },
               )
             }
@@ -346,12 +354,25 @@ export function CampaignRulesCard({
       </div>
     );
   };
+  // An edit whose rule went meanwhile holds nothing up; its text waits in a notice (L1).
+  const gone =
+    draft && draft.ruleId !== null && !rules.some(({ id }) => id === draft.ruleId)
+      ? draft
+      : undefined;
+  const editing = gone ? undefined : draft;
   // Add and History lead the card, so they show whatever the card's height cuts off below.
   return (
     <div className="campaign-rules">
+      {gone && (
+        <ErrorNotice
+          title="This rule was deleted"
+          message={`It was deleted while you edited it, so your text was not saved: ${gone.text}`}
+          action={{ label: "Dismiss", onClick: () => setDraft(undefined) }}
+        />
+      )}
       {draft?.ruleId === null && editor(draft)}
       {error && !deleting && <ErrorNotice message={error} />}
-      {!draft && rules.length < CAMPAIGN_RULE_LIMITS.rules && (
+      {!editing && rules.length < CAMPAIGN_RULE_LIMITS.rules && (
         <Button
           variant="secondary"
           className="small"
@@ -399,16 +420,18 @@ export function CampaignRulesCard({
                     <Button
                       variant="quiet"
                       className="small"
-                      disabled={busy || !!draft}
+                      disabled={busy || !!editing}
                       aria-label={`Edit rule ${rules.indexOf(rule) + 1}`}
-                      onClick={() => setDraft({ ruleId: rule.id, text: rule.text })}
+                      onClick={() =>
+                        setDraft({ ruleId: rule.id, text: rule.text, opened: rule.text })
+                      }
                     >
                       Edit
                     </Button>
                     <Button
                       variant="quiet"
                       className="small"
-                      disabled={busy || !!draft}
+                      disabled={busy || !!editing}
                       aria-label={`Delete rule ${rules.indexOf(rule) + 1}`}
                       onClick={() => {
                         setError("");
@@ -424,7 +447,7 @@ export function CampaignRulesCard({
           ))}
         </ol>
       ) : (
-        !draft && <p className="campaign-home-empty">No campaign rules</p>
+        !editing && <p className="campaign-home-empty">No campaign rules</p>
       )}
       {deleting && (
         <Modal
