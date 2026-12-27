@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: How to add or change a prompt Code60 sends to a model, write eval cases for it, run the billed live evals with --record, read the evals status report, and ask for a waiver.
-updated: 2026-12-22
+updated: 2026-12-26
 code_refs:
   - src/contracts/prompt-evals.ts
   - src/contracts/prompt-catalog.ts
@@ -61,9 +61,12 @@ npm run test:utility:live -- --list-models
 npm run test:utility:live -- --record --model <model>
 ```
 
+The built-in Code60 Agent needs an OpenRouter key. The runner uses `OPENROUTER_API_KEY` when the shell has it. Otherwise it reads the key saved on the Providers page from the system keychain and gives it to that agent's process only, so a run started from an agent's shell, which never inherits the key, works the same. The first line of a run says which key is used. Where there is no keychain (a container), set `OPENROUTER_API_KEY` for the run.
+
 - `--dry-run` prints the prompts and the number of calls; nothing is billed.
 - `--record` needs a full run: no `--only`. It writes `evals/records/<eval>.json` with counts, provider, models, usage and prompt fingerprints. Transcripts stay in `test-results/`.
 - The run exits 1 when a case misses its threshold, and prints which.
+- After the first "not signed in" failure the remaining calls are skipped. When no trial completed, `--record` writes nothing and the existing record stays.
 - `test:sessions:live` defaults to one trial; pass `--trials 3` with `--record`.
 
 ## Waivers and overrides
