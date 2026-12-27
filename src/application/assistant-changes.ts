@@ -147,7 +147,7 @@ const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
 const statement = (instructions: string) =>
   instructions.trim().slice(0, SCHEDULE_LIMITS.statement).trim();
 
-export function scheduleText(goal: AssistantGoal | undefined): string {
+function scheduleText(goal: AssistantGoal | undefined): string {
   if (!goal) return "No schedule: works only when messaged";
   const every = `Checks in every ${scheduleInterval(goal.everyMinutes)}`;
   return goal.onlyIfChanged ? `${every}, skipped when nothing changed` : every;

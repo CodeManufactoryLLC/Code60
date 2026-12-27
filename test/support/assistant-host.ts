@@ -20,7 +20,7 @@ import { attachRelayMailbox } from "./relay-mailbox.js";
 
 const sqlite = () => process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 export const wait = { timeout: UNIT_CONDITION_WAIT_MS };
-export const config = {
+const config = {
   ...DEFAULT_CONFIG,
   agents: { claude: DEFAULT_CONFIG.agents.claude!, codex: DEFAULT_CONFIG.agents.codex! },
 };
