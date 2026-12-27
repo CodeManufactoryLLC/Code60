@@ -239,7 +239,9 @@ describe("browser capability catalog", () => {
   });
   it("describes custom assistant management in the Chats history", () => {
     const access = APPLICATION_CAPABILITIES.find((c) => c.id === "custom-agents")?.access;
-    expect(access).toContain("assistant row → Actions → Edit or Archive");
+    expect(access).toContain(
+      "assistant row or chat → Actions → Edit, Pause or Resume, Archive, Delete",
+    );
     expect(access).toContain("Settings → Archive → row → Restore");
     expect(access).not.toContain("Archived Assistants");
   });
