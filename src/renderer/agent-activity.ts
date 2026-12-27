@@ -2,7 +2,7 @@ import type { DesktopRun, OrchestrationChat } from "../bridge/index.js";
 import { conversationId } from "./chats.js";
 
 /**
- * What a conversation is doing, as its activity diamond shows it: taking its own turn, or idle
+ * What a conversation is doing, as its activity spinner shows it: taking its own turn, or idle
  * while agents it dispatched still work ("monitoring"). Its own turn wins over its agents.
  */
 export type AgentActivity =
@@ -56,7 +56,7 @@ export function activityLabel(activity: AgentActivity): string | undefined {
   }
 }
 
-/** Attributes that show the activity diamond; monitoring marks it so it can look calmer. */
+/** Attributes that show the activity spinner; monitoring marks it so it can look calmer. */
 export function activityAttributes(activity: AgentActivity): {
   "data-working"?: string;
   "data-activity"?: "working" | "monitoring";
@@ -64,8 +64,8 @@ export function activityAttributes(activity: AgentActivity): {
   return activity.kind === "idle" ? {} : { "data-working": "", "data-activity": activity.kind };
 }
 
-/** The CSS animation name shared by every working and monitoring diamond loader. */
-export const WORKING_ANIMATION = "agent-working-diamond";
+/** The CSS animation name shared by every working and monitoring spinner. */
+export const SPIN_ANIMATION = "wheel-spin";
 
 type WorkingAnimationRoot = Pick<Document, "getAnimations"> & {
   querySelectorAll?: Document["querySelectorAll"];
@@ -73,20 +73,22 @@ type WorkingAnimationRoot = Pick<Document, "getAnimations"> & {
 
 function alignAnimations(animations: readonly Animation[]): void {
   for (const animation of animations) {
-    if (!("animationName" in animation) || animation.animationName !== WORKING_ANIMATION) {
+    if (!("animationName" in animation) || animation.animationName !== SPIN_ANIMATION) {
       continue;
     }
+    // Setting a start time would set a spinner paused in a hidden view turning again.
+    if (animation.playState === "paused") continue;
     const start = 0 - Number(animation.effect?.getTiming().delay ?? 0);
     if (animation.startTime !== start) animation.startTime = start;
   }
 }
 
 /**
- * Pins every active working/monitoring diamond animation (across light DOM and open shadow roots
- * of `[data-working]` hosts) to the page timeline's zero, so all diamond loaders flip in unison
+ * Pins every active spinner animation (across light DOM and open shadow roots
+ * of `[data-working]` hosts) to the page timeline's zero, so all spinners turn in unison
  * regardless of when each agent started or its card/tab became visible.
  */
-export function alignWorkingDiamonds(root: WorkingAnimationRoot): void {
+export function alignSpinners(root: WorkingAnimationRoot): void {
   alignAnimations(root.getAnimations());
   if (typeof root.querySelectorAll === "function") {
     for (const host of root.querySelectorAll("[data-working]")) {
@@ -99,11 +101,11 @@ export function alignWorkingDiamonds(root: WorkingAnimationRoot): void {
 }
 
 /**
- * Synchronizes working diamond loaders whenever one starts animating in the document or a
+ * Synchronizes spinners whenever one starts animating in the document or a
  * `[data-working]` host is added/updated (including Shadow DOM hosts whose `animationstart`
  * events do not bubble across shadow boundaries). Returns a cleanup function.
  */
-export function watchWorkingDiamonds(
+export function watchSpinners(
   page: WorkingAnimationRoot &
     Pick<Document, "addEventListener" | "removeEventListener"> & {
       documentElement?: Element | null;
@@ -112,17 +114,17 @@ export function watchWorkingDiamonds(
   let frame: number | undefined;
   const scheduleAlign = () => {
     if (frame !== undefined || typeof requestAnimationFrame !== "function") {
-      if (typeof requestAnimationFrame !== "function") alignWorkingDiamonds(page);
+      if (typeof requestAnimationFrame !== "function") alignSpinners(page);
       return;
     }
     frame = requestAnimationFrame(() => {
       frame = undefined;
-      alignWorkingDiamonds(page);
+      alignSpinners(page);
     });
   };
   const onStart = (event: Event) => {
-    if ((event as AnimationEvent).animationName === WORKING_ANIMATION) {
-      alignWorkingDiamonds(page);
+    if ((event as AnimationEvent).animationName === SPIN_ANIMATION) {
+      alignSpinners(page);
     }
   };
   page.addEventListener("animationstart", onStart, { capture: true });
@@ -136,7 +138,7 @@ export function watchWorkingDiamonds(
       attributeFilter: ["data-working", "data-activity"],
     });
   }
-  alignWorkingDiamonds(page);
+  alignSpinners(page);
   return () => {
     page.removeEventListener("animationstart", onStart, { capture: true });
     observer?.disconnect();

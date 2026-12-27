@@ -58,7 +58,7 @@ function historyLogoProps(item: ChatHistoryItem) {
 }
 
 /**
- * A row's mark, activity diamond and tooltip. Carbon's history item draws its label in shadow DOM
+ * A row's mark, activity spinner and tooltip. Carbon's history item draws its label in shadow DOM
  * with no slot before it, so the row itself carries the tooltip, as it does a handle's name.
  */
 export function historyRowProps(item: ChatHistoryItem) {

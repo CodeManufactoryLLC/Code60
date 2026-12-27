@@ -1,6 +1,5 @@
 import {
   Button as CarbonButton,
-  InlineLoading,
   InlineNotification,
   Tab,
   TabList,
@@ -64,6 +63,7 @@ import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { observeServiceStatusPolling } from "./service-status-polling.js";
 import { SharingNotice } from "./sharing-notice.js";
+import { LoadingLine } from "./wheel-spinner.js";
 
 /** A change to one listed item that the user finishes or confirms in a dialog. */
 export type GithubItemDialog =
@@ -686,7 +686,7 @@ function Repository({
               Open on GitHub
             </a>
           )}
-          {view.refreshing && <InlineLoading description="Reading repository…" />}
+          {view.refreshing && <LoadingLine description="Reading repository…" />}
         </div>
       )}
       {view.error && (
@@ -724,7 +724,7 @@ function Repository({
           onAction={onRefresh}
         />
       )}
-      {view.writing && <InlineLoading description="Sending the change to GitHub…" />}
+      {view.writing && <LoadingLine description="Sending the change to GitHub…" />}
       {notice && view.writeNotice && (
         <InlineNotification
           className="github-write-notice"
@@ -828,7 +828,7 @@ export function GithubContent({
           }
         />
       </header>
-      {connection === "loading" && <InlineLoading description="Checking connection…" />}
+      {connection === "loading" && <LoadingLine description="Checking connection…" />}
       {connection === "failed" && (
         <Alert title="Could not read the GitHub connection" action="Retry" onAction={onRefresh} />
       )}
