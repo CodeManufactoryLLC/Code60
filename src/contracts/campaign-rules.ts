@@ -49,9 +49,35 @@ export function campaignRulesList(rules: readonly string[]): string {
   return rules.map((rule, index) => `${index + 1}. ${rule}`).join("\n");
 }
 
+/** Most characters of a campaign's title the rules block names it by. */
+const RULES_TITLE_LIMIT = 80;
+
+/**
+ * A campaign's title as the rules block's opening line names it. Agents can set the title, so it
+ * is reduced to plain words on one line: no line break, control, zero-width or bidirectional
+ * character, no quote that could close the quoted name, no run of dashes that could read as a
+ * delimiter, and at most a short length. A title with nothing left is "untitled".
+ */
+export function campaignTitleForRules(title: string): string {
+  const plain = title
+    .normalize("NFKC")
+    // Control, format (zero-width, bidirectional) and separator characters, line breaks included.
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}]/gu, " ")
+    .replace(/["\u201c\u201d\u201e\u201f\u2033\u2036\uff02`]/gu, "'")
+    .replace(/[\p{Pd}\u2212]+/gu, "-")
+    .replace(/[()[\]{}]/g, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  const short = [...plain].slice(0, RULES_TITLE_LIMIT).join("").trim();
+  return short || "untitled";
+}
+
 /** A campaign's rules as Code60 sends them at the start of an agent turn. */
 export function renderCampaignRules(title: string, rules: readonly string[]): string {
-  const values: Record<string, string> = { title, rules: campaignRulesList(rules) };
+  const values: Record<string, string> = {
+    title: campaignTitleForRules(title),
+    rules: campaignRulesList(rules),
+  };
   return CAMPAIGN_RULES_TEMPLATE.replace(
     /\{\{(title|rules)\}\}/g,
     (_match, key: string) => values[key] ?? "",
