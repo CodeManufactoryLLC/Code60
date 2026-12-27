@@ -65,16 +65,21 @@ export function shownFolders(expanded: readonly string[]): string[] {
   ];
 }
 
+/** Whether two lists hold the same items in the same order. */
+export const sameItems = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((each, at) => each === b[at]);
+
 /**
  * The list it is given, or the one it gave last time while that holds the same items in the same
- * order, so an effect that depends on it runs again only when its items change.
+ * order, so an effect that depends on it runs again only when its items change. The last list is
+ * state, set while rendering only when the items change, as React allows for a value derived
+ * from the previous render; render writes no ref.
  */
 function useSameList(list: readonly string[]): readonly string[] {
-  const last = useRef(list);
-  const same =
-    last.current.length === list.length && last.current.every((each, at) => each === list[at]);
-  if (!same) last.current = list;
-  return last.current;
+  const [kept, setKept] = useState(list);
+  const same = sameItems(kept, list);
+  if (!same) setKept(list);
+  return same ? kept : list;
 }
 
 /**
