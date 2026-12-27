@@ -1,7 +1,8 @@
 import * as contracts from "../dist/contracts/index.js";
 import { memoryGenerationPrompt, validateMemoryGeneration } from "../dist/core/agent-memory.js";
-import { checkpointCases, pendingFlag } from "./checkpoint-extraction.mjs";
+import { checkpointCases } from "./checkpoint-extraction.mjs";
 import { runCheckedEval } from "./eval-live.mjs";
+import { pendingFlag } from "./eval-support.mjs";
 
 // Eval E2. Opt-in and billed; see eval-live.mjs for the flags.
 // Usage: npm run test:checkpoint:live -- [flags]

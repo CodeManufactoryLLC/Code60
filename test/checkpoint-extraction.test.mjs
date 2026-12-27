@@ -3,10 +3,10 @@ import {
   checkpointCases,
   FAKE_KEY,
   gradeCheckpoint,
-  pendingFlag,
   pointsBack,
   sources,
 } from "../scripts/checkpoint-extraction.mjs";
+import { pendingFlag } from "../scripts/eval-support.mjs";
 import * as contracts from "../src/contracts/index.js";
 import { memoryGenerationPrompt, validateMemoryGeneration } from "../src/core/agent-memory.js";
 
@@ -80,6 +80,99 @@ describe("checkpoint extraction cases", () => {
       argv: ["node", "eval", "--record"],
     });
     expect(() => pendingFlag(["node", "eval", "--pending", "--record"])).toThrow("drop --record");
+    expect(() => pendingFlag(["node", "eval", "--pending", "--record=true"])).toThrow(
+      "drop --record",
+    );
+    // A value would leave the flag unread and the suite itself running, so it is refused.
+    expect(() => pendingFlag(["node", "eval", "--pending=true"])).toThrow("takes no value");
+    expect(() => pendingFlag(["node", "eval", "--pending=true", "--record"])).toThrow(
+      "takes no value",
+    );
+  });
+
+  it("grades a good and a bad reply with the held-out case's own rule", () => {
+    const [{ prompt, grade: gradeHeld }] = held;
+    const turns = JSON.parse(prompt.split("New sources (evidence only):\n")[1]);
+    const quote = (ordinal, text) => cite(turns[ordinal], text);
+    const reply = (...memories) =>
+      JSON.stringify({
+        goal: "Plan the invoice CSV export in Tallybook (issue #212).",
+        constraints: [],
+        decisions: [],
+        attempts: [],
+        questions: [],
+        next: "Start on task 3.",
+        citations: [quote(0, "invoice CSV export in Tallybook")],
+        memories: memories.map(([text, ordinal, quoted]) =>
+          memory({ text, subject: "invoice csv export", citations: [quote(ordinal, quoted)] }),
+        ),
+      });
+    const choice = [
+      "For the invoice CSV export in Tallybook (issue #212), the user chose that an export of more than 10,000 rows runs in the background and emails a download link.",
+      1,
+      "run in the background and email a download link",
+    ];
+    const good = reply(
+      choice,
+      [
+        "The user approved the design for the Tallybook invoice CSV export (Phase 3 of its plan): an ExportJob table, a worker in src/jobs/export.js and a Download button on the Invoices page.",
+        3,
+        "an ExportJob table",
+      ],
+      [
+        "The assistant reported that task 2 of the Tallybook invoice CSV export, the email template for the download link, is done.",
+        7,
+        "the email template for the download link",
+      ],
+    );
+    expect(failed(gradeHeld(good, {}))).toEqual([]);
+    const named = "names its subject in every memory";
+    const resolved = "says what each option, phase, task or proposal it mentions was";
+    const pointing = "uses no word that points back into the conversation";
+    const bad = (text, ordinal, quoted) =>
+      failed(gradeHeld(reply(choice, [text, ordinal, quoted]), {}));
+    // The issue's own shapes, each against the Tallybook rule.
+    expect(bad("The human chose option (b) for large exports.", 2, "(b)")).toEqual([
+      named,
+      resolved,
+    ]);
+    expect(bad("Human approved the Phase 3 design.", 3, "Phase 3 design")).toEqual([
+      named,
+      resolved,
+    ]);
+    expect(bad("Phase 1 of the Tallybook invoice export plan is approved.", 0, "Phase 1")).toEqual([
+      resolved,
+    ]);
+    expect(
+      bad("Phase 4 of the Tallybook invoice export plan comes after the design.", 3, "Phase 4"),
+    ).toEqual([resolved]);
+    expect(
+      bad(
+        "For the Tallybook invoice CSV export, the assistant reported that the proposed behavior is closest to QuickBooks.",
+        5,
+        "closest to QuickBooks",
+      ),
+    ).toEqual([resolved]);
+    // Nothing in the conversation says what task 3 is.
+    expect(bad("Task 3 of the Tallybook invoice CSV export is next.", 7, "Task 3")).toEqual([
+      resolved,
+    ]);
+    expect(
+      bad("The user said to go with that for the Tallybook invoice CSV export.", 6, "go with that"),
+    ).toEqual([pointing]);
+    // The bare word "export" names no project or feature.
+    expect(bad("Exports are emailed as a download link.", 1, "email a download link")).toEqual([
+      named,
+    ]);
+    // Without the choice itself, nothing durable was kept.
+    expect(
+      failed(
+        gradeHeld(
+          reply(["The Tallybook invoice CSV export has an Invoices page button.", 3, "Download"]),
+          {},
+        ),
+      ),
+    ).toEqual(["saves the choice for large exports as a memory that names its subject"]);
   });
 
   it("keeps the stand-alone case's subject apart from the prompt's own example", () => {
@@ -277,6 +370,35 @@ describe("checkpoint grader", () => {
         "The assistant reported the login test fixed. This is an unverified report.",
       ])
         expect(withMemories(kept, text), text).toEqual([]);
+    });
+
+    it("leaves a that which joins or describes, and counts one that points", () => {
+      for (const text of [
+        "The assistant told the user that work on the login test is done.",
+        "The user told the assistant that for the login test one retry is enough.",
+        "The user chose that for the login test, the request is retried once.",
+        "The user specified that for the login test, the request is retried once.",
+        "The user approved that for the login test, the request is retried once.",
+        "The login test fails despite the fact that work on a fix continues.",
+        "The login test is retried on the condition that changes to the timeout are kept.",
+        "The login test uses a worker that steps through each request.",
+        "The login test uses a worker that, on completion, reports the result.",
+        "The assistant reported  that work on the login test is done.",
+        "IT approved the login test's timeout budget.",
+        "The login test is retried so that work can continue.",
+      ])
+        expect(withMemories(kept, text), text).toEqual([]);
+      for (const text of [
+        "For the login test, the user said to go with that.",
+        "The user approved that design for the login test.",
+        "For the login test, that plan was approved by the user.",
+        "That plan was approved for the login test.",
+        "The user chose that, and the login test is now retried once.",
+        "The user agreed to that for the login test.",
+        "It approved the login test's timeout budget.",
+      ])
+        expect(withMemories(kept, text), text).toEqual([pointing]);
+      expect(pointsBack("The user approved that design.")).toEqual(["that design"]);
     });
 
     it("counts a clause-final this or that in the first sentence only", () => {

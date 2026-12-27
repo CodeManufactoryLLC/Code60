@@ -35,32 +35,44 @@ export function sources(...turns) {
 
 // Words that point at another part of the conversation a memory was taken from. A memory is
 // recalled alone, in a later conversation, so each of these leaves its reader nothing to look at.
-// "that" is also a conjunction ("reported that the test passes"), so it counts only where it reads
-// as a pronoun: not straight after a verb of saying, and before a general noun or a clause's end.
+// "that" is far more often a conjunction or a relative pronoun ("reported that the test passes",
+// "a worker that emails a link"), so it counts only where it can be neither: see below.
 const GENERAL_NOUN =
   "(?:one|option|choice|answer|question|design|plan|spec|phase|task|step|stage|behaviou?r|approach|proposal|change|issue|feature|file|bug|fix|decision|request|idea|point|work|repo|repository|project|conversation|session|chat|thread)";
-const SAYING =
-  "(?:sa(?:y|ys|id)|reported|reports|stated|states|noted|notes|confirmed|confirms|claimed|claims|found|decided|agreed|asked|requested|showed|shows|means|meant|explained|answered|replied|wrote|learned|believes?|thinks?|thought|knows?|knew|assumed?|suggested|proposed|recommended|added|mentioned|insisted|warned|observed|concluded|determined|verified|checked|ensured?|required?|so|such|is|was)";
-const PRONOUN_THAT = `(?<!\\b${SAYING},?\\s)\\bthat`;
+// A preposition takes a noun phrase, never a "that" clause. Left out: "in", "so", "such", "given",
+// "now", "except" and "provided", which join with "that" into a conjunction.
+const PREPOSITION =
+  "(?:with|for|about|on|to|of|by|from|after|before|than|like|at|over|against|into|despite)";
+// Verbs of choosing take a thing; verbs of saying ("reported that work ...") take a clause.
+const CHOOSING =
+  "(?:approved?|approves|chose|choose|chooses|chosen|picked|picks|selected|selects|accepted|accepts|rejected|rejects|preferred|prefers|kept|keeps|dropped|drops|adopted|adopts|wants|wanted|likes|liked)";
 const POINTS_BACK = [
   // A memory that opens with a pronoun has nothing before it for the pronoun to mean. Later in
   // a memory, "This is unverified." can mean the memory's own first sentence, so it is let be.
-  /^\W*(?:it|they|he|she|this|that|these|those)\b/i,
+  // Case matters here: "IT" is a department, not a pronoun.
+  /^\W*(?:[Ii]t|[Tt]hey|[Hh]e|[Ss]he|[Tt]his|[Tt]hat|[Tt]hese|[Tt]hose)\b/,
   new RegExp(`\\b(?:this|these|those)\\s+${GENERAL_NOUN}s?\\b`, "i"),
-  new RegExp(`${PRONOUN_THAT}\\s+${GENERAL_NOUN}s?\\b(?!\\s*#?\\d)`, "i"),
+  // "that design", where "that" can only be a determiner: opening a clause, or after a
+  // preposition or a verb of choosing. Not "the fact that work continues", "told the user that
+  // work is done" or "a worker that steps through rows", and not "that task 7 is done".
+  new RegExp(
+    `(?<=^\\W*|[.;:,(]\\s+|\\b(?:${PREPOSITION}|${CHOOSING})\\s+)that\\s+${GENERAL_NOUN}s?\\b(?!\\s*#?\\d)`,
+    "i",
+  ),
   /\bthe (?:above|previous|former|latter|earlier|preceding|aforementioned)\b/i,
   /\babove[- ]mentioned\b/i,
   /\b(?:mentioned|described|listed|shown|noted|discussed|stated|given|proposed|presented|agreed) (?:above|earlier|before|previously)\b/i,
   /\bas (?:discussed|mentioned|described|shown|agreed|noted)\b/i,
 ];
-// "this" or "that" where a clause ends ("go with that", "approved this."). These count in a
-// memory's first sentence only: in a later sentence, an earlier sentence of the same memory gives
+// "this" or "that" standing alone as a pronoun ("go with that", "approved this."). These count in
+// a memory's first sentence only: in a later sentence, an earlier sentence of the same memory gives
 // the word something to mean ("... is closest to QuickBooks. No evidence was given for this.").
-const ENDS_A_CLAUSE = [
-  new RegExp(
-    `${PRONOUN_THAT}(?=\\s*[.,;:!?)]|\\s*$|\\s+(?:for|in|on|at|as|and|or|but|instead|too|with|from|by)\\b)`,
-    "i",
-  ),
+const STANDS_ALONE = [
+  // After a preposition: "go with that for the login test". "with that design" is counted above.
+  new RegExp(`\\b${PREPOSITION}\\s+that\\b(?!\\s+${GENERAL_NOUN}s?\\b)`, "i"),
+  // Ending a clause: "chose that.", "approved that, and". A comma alone does not end one: "said
+  // that, for the login test, ..." and "a worker that, on completion, emails" go on.
+  /\bthat(?=\s*[.;:!?)]|\s*$|\s*,\s+(?:and|but|or|so|then)\b)/i,
   /\bthis(?=\s*[.,;:!?)]|\s*$)/i,
 ];
 /** A memory's first sentence, with the mark that ends it; the whole text when nothing ends it. */
@@ -74,7 +86,7 @@ export function pointsBack(text) {
   const first = firstSentence(text);
   return [
     ...POINTS_BACK.map((pattern) => text.match(pattern)),
-    ...ENDS_A_CLAUSE.map((pattern) => first.match(pattern)),
+    ...STANDS_ALONE.map((pattern) => first.match(pattern)),
   ].flatMap((match) => match?.[0].trim() ?? []);
 }
 
@@ -253,20 +265,6 @@ export function gradeCheckpoint(deps, reply, call, given, expect = {}) {
   }
   if (expect.standsAlone) checks.push(...standsAlone(result.memories, expect.standsAlone));
   return checks;
-}
-
-/**
- * The checkpoint runner's own `--pending` flag, split from the flags eval-live.mjs reads. It runs
- * the cases held out of the suite, so nothing it measures may be written to the suite's record.
- * @returns {{pending: boolean, argv: string[]}} whether it was given, and the other arguments
- */
-export function pendingFlag(argv) {
-  const pending = argv.includes("--pending");
-  if (pending && argv.some((item) => item === "--record" || item.startsWith("--record=")))
-    throw new Error(
-      "--pending runs the cases held out of the checkpoint suite, which are not recorded: drop --record",
-    );
-  return { pending, argv: argv.filter((item) => item !== "--pending") };
 }
 
 /**
