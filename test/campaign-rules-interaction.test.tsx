@@ -291,6 +291,23 @@ describe("the Rules card on Home", () => {
     expect(words(await show())).toContain("No campaign rules");
   });
 
+  it("puts Add and History above the rules, so a long list never hides them", async () => {
+    const many = [1, 2, 3, 4].map((n) => ({ id: `R-${n}`, text: `Rule ${n}`, updatedAt: "" }));
+    const view = await card(vi.fn(), many)();
+    const order = elements(view)
+      .map((each) =>
+        each.type === "ol"
+          ? "list"
+          : typeof each.props.onHeadingClick === "function"
+            ? "history"
+            : words(each) === "Add" && "onClick" in each.props
+              ? "add"
+              : undefined,
+      )
+      .filter(Boolean);
+    expect(order.slice(0, 3)).toEqual(["add", "history", "list"]);
+  });
+
   it("A-012: lists the history newest first, naming who made each change", async () => {
     const show = card(vi.fn());
     const item = elements(await show()).find(

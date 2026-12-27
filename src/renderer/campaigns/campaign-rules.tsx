@@ -342,8 +342,46 @@ export function CampaignRulesCard({
       </div>
     );
   };
+  // Add and History lead the card, so they show whatever the card's height cuts off below.
   return (
     <div className="campaign-rules">
+      {draft?.ruleId === null && editor(draft)}
+      {error && <ErrorNotice message={error} />}
+      {!draft && rules.length < CAMPAIGN_RULE_LIMITS.rules && (
+        <Button
+          variant="secondary"
+          className="small"
+          disabled={busy}
+          onClick={() => setDraft({ ruleId: null, text: "" })}
+        >
+          Add
+        </Button>
+      )}
+      {history.length > 0 && (
+        <Accordion size="sm">
+          <AccordionItem
+            title={`History (${history.length})`}
+            open={historyOpen}
+            onHeadingClick={({ isOpen }: { isOpen: boolean }) => setHistoryOpen(isOpen)}
+          >
+            <ol className="campaign-rule-history">
+              {history.map((change) => (
+                <li key={change.id}>
+                  <span className="campaign-home-detail">
+                    {ACTION[change.action]} {new Date(change.at).toLocaleString()} ·{" "}
+                    {changeSource(change)}
+                  </span>
+                  {change.action === "create" ? (
+                    <p className="campaign-rule-text">{change.after}</p>
+                  ) : (
+                    <RuleDiff before={change.before ?? ""} after={change.after ?? ""} />
+                  )}
+                </li>
+              ))}
+            </ol>
+          </AccordionItem>
+        </Accordion>
+      )}
       {rules.length ? (
         <ol className="campaign-rules-list">
           {rules.map((rule) => (
@@ -382,43 +420,6 @@ export function CampaignRulesCard({
         </ol>
       ) : (
         !draft && <p className="campaign-home-empty">No campaign rules</p>
-      )}
-      {draft?.ruleId === null && editor(draft)}
-      {error && <ErrorNotice message={error} />}
-      {!draft && rules.length < CAMPAIGN_RULE_LIMITS.rules && (
-        <Button
-          variant="secondary"
-          className="small"
-          disabled={busy}
-          onClick={() => setDraft({ ruleId: null, text: "" })}
-        >
-          Add
-        </Button>
-      )}
-      {history.length > 0 && (
-        <Accordion size="sm">
-          <AccordionItem
-            title={`History (${history.length})`}
-            open={historyOpen}
-            onHeadingClick={({ isOpen }: { isOpen: boolean }) => setHistoryOpen(isOpen)}
-          >
-            <ol className="campaign-rule-history">
-              {history.map((change) => (
-                <li key={change.id}>
-                  <span className="campaign-home-detail">
-                    {ACTION[change.action]} {new Date(change.at).toLocaleString()} ·{" "}
-                    {changeSource(change)}
-                  </span>
-                  {change.action === "create" ? (
-                    <p className="campaign-rule-text">{change.after}</p>
-                  ) : (
-                    <RuleDiff before={change.before ?? ""} after={change.after ?? ""} />
-                  )}
-                </li>
-              ))}
-            </ol>
-          </AccordionItem>
-        </Accordion>
       )}
     </div>
   );

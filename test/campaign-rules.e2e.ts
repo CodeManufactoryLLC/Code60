@@ -146,6 +146,9 @@ test("browser: campaign rules are written on Home and changed by an agent only t
     // Pull Requests stays below the Rules card.
     await expect(home.getByRole("heading", { name: "Pull Requests", exact: true })).toBeVisible();
     await shot("home", home);
+    // With three rules the card scrolls, yet Add and History show without scrolling.
+    await expect(rules.getByRole("button", { name: "Add", exact: true })).toBeInViewport();
+    await expect(rules.getByRole("button", { name: /^History/ })).toBeInViewport();
     await shot("rules-card", rules);
     await rules.getByRole("button", { name: /^History/ }).click();
     await expect(rules).toContainText("Approved, proposed by Work Owner");
