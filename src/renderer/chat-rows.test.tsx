@@ -64,6 +64,19 @@ describe("step summary", () => {
         <ChatSteps id="s" steps={[]} timing={finished} expanded={false} onToggle={vi.fn()} />,
       ),
     ).toBe('<p class="chat-steps chat-steps-summary">Worked for 12s</p>');
+    const withAvatar = renderToStaticMarkup(
+      <ChatSteps
+        id="s"
+        steps={[]}
+        timing={finished}
+        expanded={false}
+        onToggle={vi.fn()}
+        avatar={<span className="chat-agent-avatar" />}
+      />,
+    );
+    expect(withAvatar).toBe(
+      '<div class="chat-steps chat-agent-byline"><span class="chat-agent-avatar"></span><p class="chat-steps-summary">Worked for 12s</p></div>',
+    );
   });
 
   it("lists every step as one plain row with its kind, attribution and search identity", () => {

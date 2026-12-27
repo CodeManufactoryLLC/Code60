@@ -793,8 +793,8 @@ $pulse: 1.6s;
   }
 }
 
-// Campaign Home: solid deep navy banner (#0f2447), neutral page canvas, and fixed-height
-// scrollable drop-shadow section cards.
+// Campaign Home: solid deep navy banner (#0f2447, #000000 in dark mode), neutral page canvas, and
+// fixed-height scrollable drop-shadow section cards.
 @layer carbon-app {
   .carbon-app .campaign-home-banner {
     flex: 0 0 auto;
@@ -1166,6 +1166,10 @@ $pulse: 1.6s;
   }
 
   .carbon-app[data-color-scheme='dark'] {
+    .campaign-home-banner .campaign-home-banner-band {
+      background: #000000;
+    }
+
     .campaign-home {
       background: var(--cds-background);
     }

@@ -153,6 +153,7 @@ export function MissionControlChatDrawer({
           database={activeChat?.kind === "relay" ? null : database}
           commands={activeChat?.kind === "relay" ? [] : (snapshot?.commands ?? [])}
           runs={snapshot?.runs ?? []}
+          customAgents={snapshot?.customAgents ?? []}
           reviews={snapshot?.reviews ?? []}
           onReview={(reviewId) => {
             openReview(reviewId);

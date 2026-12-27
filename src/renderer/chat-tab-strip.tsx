@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useState } from "react";
 import { Icon, type IconName } from "./icons.js";
+import { useTabStripDrag } from "./tab-drag.js";
 
 /** A chat's or a page's tab (`chat-tabs.ts`). */
 export interface StripTab {
@@ -39,7 +40,7 @@ export function stripFocusTarget(key: string, index: number, count: number): num
  * One row of tabs over the Main Tab Area: the chats and pages open in this window, then any
  * campaign documents, then the New tab when open. A chat's views are chosen in its own switcher,
  * never here. Presentation only; the owner holds every tab and decides what a choice does.
- * Every tab has a Close, the last one too. Tabs cannot be dragged.
+ * Every tab has a Close, the last one too. Tabs can be dragged or reordered with Alt+Left/Right.
  */
 export function ChatTabStrip({
   tabs: entries,
@@ -89,6 +90,22 @@ export function ChatTabStrip({
     return id === undefined ? undefined : { kind: "document" as const, id, index };
   };
   const [announcement, setAnnouncement] = useState("");
+  const drag = useTabStripDrag({
+    tab: {
+      keys: entries.map((entry) => entry.id),
+      move(id, to, count) {
+        onMoveTab(id, to);
+        setAnnouncement(`Tab moved to position ${to + 1} of ${count}.`);
+      },
+    },
+    document: {
+      keys: documents.map((entry) => String(entry.id)),
+      move(key, to, count) {
+        onMoveDocument(Number(key), to);
+        setAnnouncement(`Tab moved to position ${to + 1} of ${count}.`);
+      },
+    },
+  });
   // Alt+Left/Right reorders a tab among its own kind: chats and pages together, documents apart.
   const move = (tab: NonNullable<ReturnType<typeof focusedTab>>, by: number) => {
     const count = tab.kind === "tab" ? entries.length : documents.length;
@@ -122,7 +139,7 @@ export function ChatTabStrip({
     tabs[target]?.focus();
   };
   return (
-    <div className="chat-tab-strip">
+    <div className="chat-tab-strip" {...drag.stripProps}>
       <div
         className="chat-tab-list"
         role="tablist"
@@ -130,12 +147,13 @@ export function ChatTabStrip({
         aria-orientation="horizontal"
         onKeyDown={onKeyDown}
       >
-        {entries.map((tab) => {
+        {entries.map((tab, index) => {
           const active = isSelected("tab", tab.id);
           return (
             <div
               key={`${tab.kind}:${tab.id}`}
               className="chat-tab"
+              {...drag.itemProps("tab", tab.id, index)}
               data-selected={active || undefined}
               data-owner={(!active && tab.id === owner) || undefined}
               data-preview={!tab.kept || undefined}
@@ -171,6 +189,7 @@ export function ChatTabStrip({
                         alt=""
                         width={16}
                         height={16}
+                        draggable={false}
                       />
                     ) : (
                       <Icon name="chat" />
@@ -192,12 +211,13 @@ export function ChatTabStrip({
           );
         })}
         {documents.length > 0 && <span className="chat-tab-divider" aria-hidden="true" />}
-        {documents.map((document) => {
+        {documents.map((document, index) => {
           const active = isSelected("document", document.id);
           return (
             <div
               key={`document:${document.id}`}
               className="chat-tab"
+              {...drag.itemProps("document", String(document.id), index)}
               data-selected={active || undefined}
             >
               <button

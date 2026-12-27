@@ -30,7 +30,7 @@ export function CampaignHeader({
   title: string;
   /** What the heading says; the campaign's name when left out. */
   heading?: string;
-  /** True on Campaign Home to render the deep navy campaign banner. */
+  /** True on Campaign Home to render the campaign banner. */
   banner?: boolean | undefined;
   limits: CampaignLimits;
   /** A brief is being written already. */

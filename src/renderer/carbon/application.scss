@@ -40,6 +40,9 @@ $activity-bar-width: 3rem;
     --code60-oxblood-tint: #f3e9e7;
     --code60-gray-10: #f4f4f4;
     --code60-gray-30: #c6c6c6;
+    --code60-sidebar-surface: #f7f7f7;
+    --code60-tab-strip-surface: var(--code60-sidebar-surface);
+    --code60-sidecar-strip-surface: #efefef;
     --font: 'IBM Plex Sans', sans-serif;
     --bg: var(--cds-background);
     --workspace-background: var(--cds-background);
@@ -73,7 +76,7 @@ $activity-bar-width: 3rem;
     --group-fill: var(--cds-layer-01);
     --group-hover: var(--cds-layer-hover-01);
     --chat-bg: var(--cds-background);
-    --chat-neutral: var(--cds-layer-01);
+    --chat-neutral: var(--code60-sidebar-surface);
     --user-bubble: var(--cds-layer-01);
     --agent-bubble: var(--cds-background);
     --on-user-bubble: var(--cds-text-primary);
@@ -250,6 +253,9 @@ $activity-bar-width: 3rem;
       box-shadow: none;
       background-image: none;
       background-color: var(--cds-background);
+    }
+    .chat-sidecar .file-panel {
+      background-color: var(--code60-sidebar-surface);
     }
     .workspace-breadcrumbs.cds--header { position: relative; inset: auto; inline-size: auto; block-size: auto; min-block-size: 3rem; border: 0; border-block-end: 1px solid var(--cds-border-subtle-01); }
     .sidebar.cds--side-nav { position: relative; inset: auto; inline-size: auto; max-inline-size: none; transform: none; block-size: auto; background: var(--code60-gray-10); }
@@ -827,17 +833,40 @@ $activity-bar-width: 3rem;
   }
   // Match the header on resting surfaces and fields while retaining state colors.
   @media (forced-colors: none) {
+    .carbon-app {
+      --cds-text-primary: #393939;
+      --cds-icon-primary: #393939;
+      --cds-text-secondary: #595959;
+    }
+
     .carbon-app[data-color-scheme='light'] {
       --cds-layer-01: var(--cds-background);
       --cds-layer-03: var(--cds-background);
       --cds-field-01: var(--cds-background);
       --cds-field-03: var(--cds-background);
+
+      :is(.app-sidebar, .chat-sidecar, .chat-history-rail) {
+        --cds-layer-01: var(--code60-sidebar-surface);
+        --cds-field-01: var(--code60-sidebar-surface);
+        --cds-layer-hover-01: #e8e8e8;
+        --cds-field-hover-01: #e8e8e8;
+      }
     }
   }
   .carbon-app[data-color-scheme='dark'] {
     @include theme.theme(themes.$g100);
     @include accent.theme(themes.$g100, $dark: true);
+    --code60-sidebar-surface: #212121;
+    --code60-tab-strip-surface: var(--code60-sidebar-surface);
+    --code60-sidecar-strip-surface: #1b1b1b;
     .sidebar.cds--side-nav { background: var(--cds-layer-01); }
+  }
+  @media (forced-colors: none) {
+    .carbon-app[data-color-scheme='dark'] {
+      --cds-text-primary: #d0d0d0;
+      --cds-icon-primary: #d0d0d0;
+      --cds-text-secondary: #a8a8a8;
+    }
   }
   // Keep every Carbon light (300) type token at normal (400) weight across light and dark modes.
   .carbon-app,
@@ -907,9 +936,12 @@ $activity-bar-width: 3rem;
       --token-vision-color: var(--token-vision-dark, var(--token-vision-auto));
     }
     .transcript-content[data-variant="human"] {
+      inline-size: 100%;
+      align-content: center;
+      text-align: start;
       background: var(--cds-chat-bubble-user, var(--cds-layer-accent-01));
       border: 1px solid var(--cds-border-subtle-01);
-      border-radius: 0.75rem 0.75rem 0.25rem 0.75rem;
+      border-radius: 3px;
     }
     .chat-loading { flex-shrink: 0; }
     .chat-loading > svg.cds--loading__svg {
@@ -1317,9 +1349,10 @@ $activity-bar-width: 3rem;
       min-inline-size: 0;
       display: flex;
       flex-direction: column;
-      background: var(--cds-layer-01);
-      border-inline-end: 1px solid var(--cds-border-subtle-01);
-      --cds-chat-header-background: var(--cds-layer-01);
+      background: var(--code60-sidebar-surface);
+      border-inline-end: 0;
+      --cds-chat-header-background: var(--code60-sidebar-surface);
+      --cds-search-border-bottom: 0;
       --cds-layer-selected: var(--cds-layer-selected-01);
       --cds-layer-hover: var(--cds-layer-hover-01);
       --cds-field: var(--cds-field-01);
@@ -1813,8 +1846,8 @@ $activity-bar-width: 3rem;
     block-size: 100%;
     min-block-size: 0;
     max-inline-size: calc(100vw - #{$activity-bar-width} - 22.5rem);
-    background: var(--cds-layer-01);
-    border-inline-end: 1px solid var(--cds-border-subtle-01);
+    background: var(--code60-sidebar-surface);
+    border-inline-end: 0;
     .app-sidebar-history {
       flex: 1 1 auto;
       display: flex;
@@ -1884,6 +1917,9 @@ $activity-bar-width: 3rem;
         inline-size: 100%;
         min-inline-size: 0;
         padding: space.$spacing-05 space.$spacing-05 0;
+        .cds--search-input {
+          border-block-end: 0;
+        }
         .search-content {
           padding-block-start: space.$spacing-05;
         }
@@ -2651,6 +2687,9 @@ $activity-bar-width: 3rem;
 }
 
 @media (forced-colors: active) {
+  .carbon-app .app-sidebar:not([hidden]) {
+    border-inline-end: 1px solid CanvasText;
+  }
   .pending-shortcut-key,
   .shortcut-reference-table kbd,
   .keyboard-shortcuts-table kbd {

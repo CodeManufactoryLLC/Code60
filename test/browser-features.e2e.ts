@@ -376,13 +376,46 @@ test("browser: Relay keeps its conversation across a backend restart and scrolls
   browser,
 }) => {
   const checkAlignment = async (row: Locator, role: "human" | "agent") => {
-    const gap = await row.evaluate((element, role) => {
+    const metrics = await row.evaluate((element, role) => {
       const bounds = element.getBoundingClientRect();
-      const message = element.querySelector(`[data-variant="${role}"]`)?.getBoundingClientRect();
-      if (!message) throw new Error(`Missing ${role} message`);
-      return role === "human" ? bounds.right - message.right : message.left - bounds.left;
+      const node = element.querySelector(`[data-variant="${role}"]`);
+      if (!node) throw new Error(`Missing ${role} message`);
+      const message = node.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      const avatar =
+        element.querySelector(".chat-agent-avatar") ??
+        element.previousElementSibling?.querySelector(".chat-agent-avatar");
+      const avatarIcon = avatar?.querySelector(".chat-agent-icon");
+      const signatureRule =
+        element.querySelector(".chat-agent-byline") ??
+        element.previousElementSibling?.querySelector(".chat-agent-byline");
+      const ruleRect = signatureRule?.getBoundingClientRect();
+      const ruleStyle = signatureRule ? getComputedStyle(signatureRule) : null;
+      return {
+        leftGap: message.left - bounds.left,
+        rightGap: bounds.right - message.right,
+        radius: style.borderRadius,
+        textAlign: style.textAlign,
+        avatarGap: avatar ? avatar.getBoundingClientRect().left - bounds.left : null,
+        avatarMark: avatarIcon?.getAttribute("data-agent-mark") ?? null,
+        ruleBorderWidth: ruleStyle?.borderBottomWidth ?? null,
+        ruleLeftGap: ruleRect ? ruleRect.left - bounds.left : null,
+        ruleRightGap: ruleRect ? bounds.right - ruleRect.right : null,
+      };
     }, role);
-    expect(Math.abs(gap)).toBeLessThanOrEqual(2);
+    expect(Math.abs(metrics.leftGap)).toBeLessThanOrEqual(2);
+    expect(Math.abs(metrics.rightGap)).toBeLessThanOrEqual(2);
+    if (role === "human") {
+      expect(metrics.radius).toBe("3px");
+      expect(["start", "left"]).toContain(metrics.textAlign);
+    } else {
+      expect(metrics.avatarGap).not.toBeNull();
+      expect(Math.abs(metrics.avatarGap ?? -99)).toBeLessThanOrEqual(2);
+      expect(metrics.avatarMark).toBe("relay");
+      expect(metrics.ruleBorderWidth).toBe("2px");
+      expect(Math.abs(metrics.ruleLeftGap ?? -99)).toBeLessThanOrEqual(2);
+      expect(Math.abs(metrics.ruleRightGap ?? -99)).toBeLessThanOrEqual(2);
+    }
   };
   const fixture = await browserApp(browser);
   try {
@@ -398,6 +431,13 @@ test("browser: Relay keeps its conversation across a backend restart and scrolls
     );
     await checkAlignment(chat.locator('.chat-row[data-kind="prompt"]'), "human");
     await checkAlignment(chat.locator('.chat-row[data-kind="reply"]'), "agent");
+    await expect(chat.locator('.chat-row[data-kind="reply"] .message-copy')).toHaveCount(0);
+    const signatureCopy = chat.locator(".chat-agent-byline > .message-copy");
+    await expect(signatureCopy).toHaveCount(1);
+    await composer.hover();
+    await expect(signatureCopy).toHaveCSS("opacity", "0");
+    await chat.locator('.chat-row[data-kind="reply"] .agent-message-bubble').hover();
+    await expect(signatureCopy).toHaveCSS("opacity", "1");
     await expect(composer).toBeEditable();
     await first.context.close();
     // A long earlier conversation, saved after the first request, as Relay's journal records it.
@@ -1808,10 +1848,13 @@ test("browser: Carbon project commands retain arguments after a rejected send an
       await expect(menu).toBeHidden();
       await expect(trigger).toBeFocused();
     }
-    await input.click();
     const promptFrame = chat.getByRole("region", { name: "Chat composer" });
+    const restingShadow = await promptFrame.evaluate((el) => getComputedStyle(el).boxShadow);
+    expect(restingShadow).not.toBe("none");
+    await input.click();
+    await expect(promptFrame).toHaveCSS("border-radius", "3px");
     await expect(promptFrame).toHaveCSS("outline-style", "none");
-    await expect(promptFrame).toHaveCSS("box-shadow", "none");
+    await expect(promptFrame).toHaveCSS("box-shadow", restingShadow);
     await input.click();
     await input.pressSequentially("/review-fix");
     const option = chat.getByRole("option").filter({ hasText: "review-fixture" });
@@ -2709,12 +2752,16 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
       const list = rootEl.querySelector(".chat-transcript-list");
       const style = list ? getComputedStyle(list) : null;
       const bounds = list?.getBoundingClientRect();
+      const agentAvatar = rootEl.querySelector(".chat-agent-avatar");
+      const agentIcon = agentAvatar?.querySelector(".chat-agent-icon");
       const agentText = rootEl.querySelector(".agent-message-bubble .chat-markdown");
       const userBubble = rootEl.querySelector('.transcript-content[data-variant="human"]');
       const userStyle = userBubble ? getComputedStyle(userBubble) : null;
       return {
         columnLeft: bounds && style ? bounds.left + Number.parseFloat(style.paddingLeft) : null,
         columnRight: bounds && style ? bounds.right - Number.parseFloat(style.paddingRight) : null,
+        avatarLeft: agentAvatar ? agentAvatar.getBoundingClientRect().left : null,
+        avatarMark: agentIcon?.getAttribute("data-agent-mark") ?? null,
         agentLeft: agentText ? agentText.getBoundingClientRect().left : null,
         userRight: userBubble ? userBubble.getBoundingClientRect().right : null,
         headings: [...rootEl.querySelectorAll(".chat-transcript *")].filter(
@@ -2726,6 +2773,11 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
       };
     });
     expect(messageAlignment.headings).toBe(0);
+    expect(messageAlignment.avatarLeft).not.toBeNull();
+    expect(messageAlignment.avatarMark).toBe("handle");
+    expect(
+      Math.abs((messageAlignment.columnLeft ?? 0) - (messageAlignment.avatarLeft ?? -99)),
+    ).toBeLessThanOrEqual(2);
     expect(messageAlignment.agentLeft).not.toBeNull();
     expect(
       Math.abs((messageAlignment.columnLeft ?? 0) - (messageAlignment.agentLeft ?? -99)),

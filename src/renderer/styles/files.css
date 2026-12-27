@@ -213,7 +213,7 @@ button.file-open-link {
 .files-header {
   padding: 8px 12px;
   gap: 4px 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 0;
 }
 .file-root-name {
   min-width: 0;
