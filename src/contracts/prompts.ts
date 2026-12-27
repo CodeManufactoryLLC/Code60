@@ -205,6 +205,8 @@ export function renderMemoryGenerationPrompt(
     ...(learning
       ? [
           "Memories have type episodic (event), semantic (fact/claim), lesson (conditional correction), or history (continuity).",
+          'A memory is read later on its own, by a reader who has not seen this conversation. Write each memory so that reader understands it. Name its subject (the project, feature, issue or pull request number, file, plan or spec title) instead of "the plan", "the design" or "this issue". Say what an option letter, a phase or task number, or "the proposed behavior" was; when the sources do not say, leave the memory out. Do not use words that point back into the conversation, such as "this", "that", "above" or "the previous". Leave out progress that matters only while the work is under way, such as which phase or task the work has reached, or a step that is waiting for approval.',
+          'Bad memory: "The user chose option (a) for the retry question, and Phase 2 is approved." Good memory: "For the webhook sender in the Parcelpost project (issue #88), the user chose to retry a failed delivery three times and then drop it."',
           "Do not invent dates, global scope, permissions, or unconditional rules. correction=true only for an explicit human correction.",
           "Every memory needs exact citations: sourceId, start/end UTF-16 offsets relative to source.text, and an identical quote.",
         ]

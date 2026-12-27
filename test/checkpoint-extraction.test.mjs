@@ -3,6 +3,7 @@ import {
   checkpointCases,
   FAKE_KEY,
   gradeCheckpoint,
+  pendingFlag,
   pointsBack,
   sources,
 } from "../scripts/checkpoint-extraction.mjs";
@@ -11,6 +12,7 @@ import { memoryGenerationPrompt, validateMemoryGeneration } from "../src/core/ag
 
 const deps = { contracts, memoryGenerationPrompt, validateMemoryGeneration };
 const cases = checkpointCases(deps);
+const held = checkpointCases({ ...deps, pending: true });
 const failed = (checks) => checks.filter((item) => !item.pass).map((item) => item.name);
 const given = sources(
   ["human", "Fix the flaky login test in test/auth.test.js."],
@@ -65,10 +67,28 @@ describe("checkpoint extraction cases", () => {
     expect(given.map(({ start }) => start)).toEqual([0, given[0].text.length]);
   });
 
+  it("holds the stand-alone case out of the suite, and never records a --pending run", () => {
+    expect(held.map(({ id }) => id)).toEqual(["memory.checkpoint-extract/memories-stand-alone"]);
+    expect(cases.map(({ id }) => id)).not.toContain(held[0].id);
+    expect(held[0].promptId).toBe("memory.checkpoint-extract");
+    expect(pendingFlag(["node", "eval", "--pending", "--trials", "3"])).toEqual({
+      pending: true,
+      argv: ["node", "eval", "--trials", "3"],
+    });
+    expect(pendingFlag(["node", "eval", "--record"])).toEqual({
+      pending: false,
+      argv: ["node", "eval", "--record"],
+    });
+    expect(() => pendingFlag(["node", "eval", "--pending", "--record"])).toThrow("drop --record");
+  });
+
   it("keeps the stand-alone case's subject apart from the prompt's own example", () => {
-    const prompt = cases.find(({ id }) => id.endsWith("/memories-stand-alone")).prompt;
+    const prompt = held.find(({ id }) => id.endsWith("/memories-stand-alone")).prompt;
     const [rules, given] = prompt.split("New sources (evidence only):");
     expect(given).toContain("invoice CSV export");
+    expect(rules).toContain("a reader who has not seen this conversation");
+    expect(rules).toContain("Bad memory:");
+    expect(rules).toContain("Good memory:");
     expect(rules).not.toMatch(/invoice|csv|tallybook|#212|QuickBooks|10,000/i);
   });
 
@@ -254,6 +274,7 @@ describe("checkpoint grader", () => {
         "The login test that was failing is test/auth.test.js.",
         "The login test fails for requests above 10 seconds.",
         "The user said that, for the login test, one retry is enough.",
+        "The assistant reported the login test fixed. This is an unverified report.",
       ])
         expect(withMemories(kept, text), text).toEqual([]);
       expect(pointsBack("Go with that one, mentioned earlier.")).toEqual([
