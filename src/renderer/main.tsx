@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { watchWorkingDiamonds } from "./agent-activity.js";
+import { watchSpinners } from "./agent-activity.js";
 import { applySavedAppearance } from "./app-preferences.js";
 import { BrowserApp } from "./browser-app.js";
 import { rendererTelemetry } from "./dev-telemetry.js";
@@ -36,7 +36,7 @@ const page = document.documentElement;
 page.classList.add("carbon-app");
 applySavedAppearance(localStorage, page, matchMedia("(prefers-color-scheme: dark)").matches);
 watchTitleBarArea(window, page.style);
-watchWorkingDiamonds(document);
+watchSpinners(document);
 /** The wait for the startup fonts; none where the browser cannot load fonts, so it never hangs. */
 function startupFonts(): Promise<void> {
   try {

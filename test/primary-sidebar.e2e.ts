@@ -905,8 +905,8 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
         const slot = node.querySelector(".agent-working-slot");
         return slot ? getComputedStyle(slot, "::before").animationName : "";
       });
-    await expect.poll(() => spinning(manager)).toBe("agent-working-diamond");
-    await expect.poll(() => spinning(header)).toBe("agent-working-diamond");
+    await expect.poll(() => spinning(manager)).toBe("wheel-spin");
+    await expect.poll(() => spinning(header)).toBe("wheel-spin");
     await stop.click();
     await expect(stop).toHaveCount(0);
     await expect.poll(() => spinning(manager)).toBe("none");

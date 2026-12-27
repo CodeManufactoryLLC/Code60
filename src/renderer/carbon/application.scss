@@ -1,5 +1,6 @@
 @use 'sass:meta';
 @use './accent';
+@use './wheel-spinner' as *;
 @use '@carbon/react/scss/config' with (
   $css--body: false,
   $css--reset: false,
@@ -38,6 +39,7 @@ $activity-bar-width: 3rem;
     --code60-oxblood-deep: #2e0202;
     --code60-oxblood-mid: #7a2e2e;
     --code60-oxblood-tint: #f3e9e7;
+    --wheel-spinner-color: var(--code60-oxblood);
     --code60-gray-10: #f4f4f4;
     --code60-gray-30: #c6c6c6;
     --code60-sidebar-surface: #f7f7f7;
@@ -147,7 +149,6 @@ $activity-bar-width: 3rem;
     @include meta.load-css('@carbon/react/scss/components/tag');
     @include meta.load-css('@carbon/react/scss/components/icon-indicator');
     @include meta.load-css('@carbon/react/scss/components/structured-list');
-    @include meta.load-css('@carbon/react/scss/components/inline-loading');
     @include meta.load-css('@carbon/react/scss/components/progress-bar');
     @include meta.load-css('@carbon/react/scss/components/progress-indicator');
     @include meta.load-css('@carbon/react/scss/components/modal');
@@ -646,14 +647,14 @@ $activity-bar-width: 3rem;
       flex-direction: column;
       gap: space.$spacing-04;
     }
-    // Provider mark and working diamond before each chat label. Carbon's history items render
+    // Provider mark and working spinner before each chat label. Carbon's history items render
     // their label in shadow DOM with no icon slot, so the mark paints on `::before` and the
-    // working diamond paints on `::after` in a fixed leading gutter. Reserving both gutters
+    // working spinner paints on `::after` in a fixed leading gutter. Reserving both gutters
     // keeps icons and labels from shifting when a run starts or finishes work.
     .carbon-chat-history-shell :is(cds-aichat-history-panel-item, cds-aichat-history-search-item) {
       &::part(name) {
         position: relative;
-        padding-inline-start: 2.25rem;
+        padding-inline-start: 2.625rem;
         // Carbon bolds the current row's label (400 to 600), which widens it and moves where it
         // truncates. The fill and the leading bar already mark the current row.
         font-weight: var(--cds-body-compact-01-font-weight, 400);
@@ -661,7 +662,7 @@ $activity-bar-width: 3rem;
       &:is([data-agent], [data-handle-icon])::part(name)::before {
         content: '';
         position: absolute;
-        inset-inline-start: 0.875rem;
+        inset-inline-start: 1.25rem;
         inset-block-start: 50%;
         inline-size: 1rem;
         block-size: 1rem;
@@ -669,28 +670,15 @@ $activity-bar-width: 3rem;
         background: var(--chat-history-agent-logo) center / contain no-repeat;
         filter: var(--icon-base-filter, none);
       }
-      // A chat taking a turn, or waiting on agents it dispatched, flips a diamond before its mark.
+      // A chat taking a turn, or waiting on agents it dispatched, turns the wheel before its mark.
       &[data-working]::part(name)::after {
         content: '';
         position: absolute;
-        inset-inline-start: 0.15625rem;
-        inset-block-start: calc(50% - 0.21875rem);
-        inline-size: 0.4375rem;
-        block-size: 0.4375rem;
-        background-color: var(--code60-oxblood);
-        animation: agent-working-diamond 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
-        will-change: transform;
-        @media (prefers-reduced-motion: reduce) {
-          animation: none;
-          transform: rotate(45deg);
-        }
-        @media (forced-colors: active) {
-          forced-color-adjust: none;
-          animation-name: agent-working-diamond;
-          background-color: Highlight;
-        }
+        inset-inline-start: 0;
+        inset-block-start: calc(50% - 0.5rem);
+        @include wheel-spinner;
       }
-      &::part(date) { padding-inline-start: 2.25rem; }
+      &::part(date) { padding-inline-start: 2.625rem; }
       // A row with no actions fills Carbon's actions slot with this placeholder, the size of the
       // overflow menu it replaces, so a label keeps its width while actions come and go (they
       // drop out while any chat action is pending).
@@ -703,56 +691,27 @@ $activity-bar-width: 3rem;
       // Same per-provider contrast treatment as `.agent-logo-*` in settings.css.
       &[data-agent='droid'] { --icon-base-filter: invert(1); }
     }
-    // Fixed-width leading slot for an agent's working diamond outside shadow DOM; reserving
+    // Fixed-width leading slot for an agent's working spinner outside shadow DOM; reserving
     // the space keeps names and icons from shifting when an agent starts or finishes work.
     .agent-working-slot {
-      position: relative;
       display: inline-block;
       flex: 0 0 auto;
-      inline-size: 0.75rem;
-      block-size: 0.75rem;
+      inline-size: 1rem;
+      block-size: 1rem;
       &[data-working]::before {
         content: '';
-        position: absolute;
-        inset-inline-start: 0.15625rem;
-        inset-block-start: 0.15625rem;
-        inline-size: 0.4375rem;
-        block-size: 0.4375rem;
-        background-color: var(--code60-oxblood);
-        animation: agent-working-diamond 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
-        will-change: transform;
-        @media (prefers-reduced-motion: reduce) {
-          animation: none;
-          transform: rotate(45deg);
-        }
-        @media (forced-colors: active) {
-          forced-color-adjust: none;
-          animation-name: agent-working-diamond;
-          background-color: Highlight;
-        }
+        display: block;
+        @include wheel-spinner;
       }
     }
     .agent-working-slot[tabindex]:focus-visible {
       outline: 2px solid var(--cds-focus);
       outline-offset: 1px;
     }
-    @keyframes agent-working-diamond {
-      0% {
-        transform: perspective(140px) rotateX(0deg) rotateY(0deg) rotate(45deg);
-      }
-      50% {
-        transform: perspective(140px) rotateX(0deg) rotateY(180deg) rotate(45deg);
-      }
-      100% {
-        transform: perspective(140px) rotateX(180deg) rotateY(180deg) rotate(45deg);
-      }
+    @keyframes wheel-spin {
+      to { transform: rotate(1turn); }
     }
-    &[data-color-scheme='dark'] {
-      .carbon-chat-history-shell [data-working]::part(name)::after,
-      .agent-working-slot[data-working]::before {
-        background-color: var(--code60-white);
-      }
-    }
+    &[data-color-scheme='dark'] { --wheel-spinner-color: #d0d0d0; }
     &[data-color-scheme='dark'] .carbon-chat-history-shell {
       [data-agent='codex'], [data-agent='copilot'], [data-agent='opencode'], [data-agent='terminal'] {
         --icon-base-filter: invert(1);
@@ -943,15 +902,21 @@ $activity-bar-width: 3rem;
       border: 1px solid var(--cds-border-subtle-01);
       border-radius: 3px;
     }
-    .chat-loading { flex-shrink: 0; }
-    .chat-loading > svg.cds--loading__svg {
+    .wheel-spinner {
       display: block;
-      inline-size: 100%;
-      block-size: 100%;
-      fill: none;
+      flex: none;
+      @include wheel-spinner;
     }
-    [data-animate="false"] .chat-loading,
-    [inert] .chat-loading { animation-play-state: paused; }
+    [data-animate="false"] .wheel-spinner,
+    [inert] .wheel-spinner { animation-play-state: paused; }
+    .loading-line {
+      @include type.type-style('label-02');
+      display: flex;
+      align-items: center;
+      gap: space.$spacing-03;
+      min-block-size: 2rem;
+      color: var(--cds-text-secondary);
+    }
   }
 }
 

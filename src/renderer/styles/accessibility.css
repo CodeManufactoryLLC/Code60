@@ -324,7 +324,7 @@
 }
 
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
-  .chat-loading.cds--loading {
+  .wheel-spinner {
     animation: none;
   }
 }
