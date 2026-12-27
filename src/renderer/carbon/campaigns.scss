@@ -471,6 +471,7 @@ $pulse: 1.6s;
     display: flex;
     flex: 1 1 auto;
     align-items: center;
+    justify-content: flex-start;
     gap: $column-gap;
     min-inline-size: 0;
     padding: 0 0 0 calc(#{$row-inset} + #{$loader} + #{$column-gap});
