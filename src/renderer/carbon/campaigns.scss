@@ -301,13 +301,14 @@ $pulse: 1.6s;
     }
   }
 
-  // An unread reply: a round dot in the row's own text color, in both themes.
+  // An unread reply: a round dot in the row's own text color, in both themes. It is an SVG circle
+  // filled with currentColor, so where the system picks the colors it still takes the row's text
+  // color as the system draws it (HighlightText on a highlighted row included).
   .campaign-unread {
     flex: none;
     inline-size: 0.375rem;
     block-size: 0.375rem;
-    border-radius: 50%;
-    background: currentColor;
+    fill: currentColor;
   }
 
   // On the campaign's header, before its chevron: it waits on the person, or its day is used up.
@@ -552,12 +553,6 @@ $pulse: 1.6s;
     // Nor is the header's blue, so a line keeps it apart from the rows under it.
     .carbon-app .campaign-card-header {
       border-block-end: 1px solid CanvasText;
-    }
-
-    // The system draws no fill here, so the dot keeps the button's text color itself.
-    .campaign-unread {
-      background: ButtonText;
-      forced-color-adjust: none;
     }
 
     .campaign-attention {

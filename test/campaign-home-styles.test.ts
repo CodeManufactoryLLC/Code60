@@ -46,11 +46,7 @@ it("lays Campaign Home's two columns on shared rows so side-by-side section titl
   expect(rule(css, ".campaign-home-pulls .cds--accordion__item")).toContain("border-radius: 0");
   expect(css).not.toContain("campaign-home-status");
   expect(css).not.toContain(".cds--accordion__title::before");
-  // Square corners everywhere, except the unread mark after a row's name, which is a round dot.
-  expect(rule(css, ".campaign-unread")).toContain("border-radius: 50%");
-  expect(css.replace(/\.campaign-unread\s*\{[^}]*\}/, "")).not.toMatch(
-    /border-radius:\s+(?!0\s*;)/,
-  );
+  expect(css).not.toMatch(/border-radius:\s+(?!0\s*;)/);
   const band = rule(css, ".carbon-app .campaign-home-banner .campaign-home-banner-band");
   expect(band).toContain("background: #0f2447");
   expect(band).toMatch(/padding:.*4\.25rem/);

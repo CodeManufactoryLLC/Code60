@@ -861,9 +861,9 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
         const dot = node.querySelector(".campaign-unread");
         const name = node.querySelector(".campaign-row-name");
         return {
-          dot: dot ? getComputedStyle(dot).backgroundColor : "",
+          dot: dot ? getComputedStyle(dot).fill : "",
           text: name ? getComputedStyle(name).color : "",
-          round: dot ? getComputedStyle(dot).borderRadius : "",
+          round: dot?.querySelector("circle")?.getAttribute("r") ?? "",
         };
       });
     const seen: string[] = [];
@@ -873,11 +873,22 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       const { dot, text, round } = await colors();
       expect(dot).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
       expect(dot).toBe(text);
-      expect(round).toBe("50%");
+      // A circle as wide as its box.
+      expect(round).toBe("3");
       seen.push(dot);
     }
     expect(new Set(seen).size).toBe(2);
     await page.emulateMedia({ colorScheme: "light" });
+    // Where the system picks the colors, the dot still matches the row's text, hovered or not.
+    await page.emulateMedia({ forcedColors: "active" });
+    for (const hovered of [false, true]) {
+      if (hovered) await tracker.hover();
+      else await page.mouse.move(0, 0);
+      const { dot, text } = await colors();
+      expect(dot, `forced colors, hovered: ${hovered}`).toBe(text);
+    }
+    await page.emulateMedia({ forcedColors: "none" });
+    await page.mouse.move(0, 0);
     await info.attach("unread", { body: await page.screenshot(), contentType: "image/png" });
     await tracker.click();
     await expect(mark).toHaveCount(0);

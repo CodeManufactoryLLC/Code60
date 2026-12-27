@@ -779,7 +779,7 @@ describe("a campaign's card", () => {
       />,
     );
     expect(unread).toMatch(
-      /aria-label="Campaign Manager, Unread"[^>]*>.*?>Campaign Manager<\/span><span class="campaign-unread" aria-hidden="true"><\/span>/,
+      /aria-label="Campaign Manager, Unread"[^>]*>.*?>Campaign Manager<\/span><svg class="campaign-unread" viewBox="0 0 6 6" aria-hidden="true" focusable="false"><circle cx="3" cy="3" r="3"><\/circle><\/svg>/,
     );
     // The dot is drawn, not written: no "!" or other text for a screen reader to read twice.
     expect(unread).not.toContain(">!<");

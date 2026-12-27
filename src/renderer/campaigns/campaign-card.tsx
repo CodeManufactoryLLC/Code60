@@ -66,7 +66,12 @@ const Arrow = () => (
 const Name = ({ label, unread = false }: { label: string; unread?: boolean | undefined }) => (
   <>
     <span className="campaign-row-name">{label}</span>
-    {unread && <span className="campaign-unread" aria-hidden="true" />}
+    {/* Drawn as a shape, so its fill follows the row's text color even where the system picks it. */}
+    {unread && (
+      <svg className="campaign-unread" viewBox="0 0 6 6" aria-hidden="true" focusable="false">
+        <circle cx="3" cy="3" r="3" />
+      </svg>
+    )}
   </>
 );
 

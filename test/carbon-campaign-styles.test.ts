@@ -132,6 +132,16 @@ it("draws no borders inside a campaign's accordion, except in high contrast", ()
   expect(forced.blocks).toMatch(/\.campaign-bar\s*\{\s*border-block-start: 1px solid CanvasText/);
 });
 
+it("paints the unread dot in the row's own text color, where the system picks colors too", () => {
+  // A shape filled with currentColor: where the system picks colors, a hovered or selected row may
+  // draw HighlightText on Highlight, and the forced text color is what fills the dot. No rule pins
+  // it to one system color or opts it out of forced colors.
+  const dot = rule(".campaign-unread", forced.rest);
+  expect(dot).toContain("fill: currentColor");
+  expect(dot).not.toMatch(/background|forced-color-adjust/);
+  expect(forced.blocks).not.toContain("campaign-unread");
+});
+
 it("puts every row's loader, icon and label in shared columns, and the section labels with the labels", () => {
   // The icon column has one fixed size, filled or empty.
   const icon = rule(".campaign-card .campaign-row-icon");
