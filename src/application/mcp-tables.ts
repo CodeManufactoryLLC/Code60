@@ -1,7 +1,11 @@
 import { findMcpTableTool, type McpTable } from "../bridge/index.js";
 
 export type McpTableRow = Record<string, string | number | boolean | null>;
-const TEXT_LIMIT = 8_000;
+/**
+ * The most characters of one text value an MCP tool returns, the rest being cut: a table cell
+ * here, a field of a worker transcript entry in `mcp-control.ts`.
+ */
+export const MCP_TEXT_LIMIT = 8_000;
 export type McpTableReader = (table: McpTable) => Promise<readonly McpTableRow[]>;
 
 export interface McpTablePage {
@@ -74,8 +78,8 @@ export async function readMcpTool(
         Object.fromEntries(
           Object.entries(row).map(([key, value]) => [
             key,
-            typeof value === "string" && value.length > TEXT_LIMIT
-              ? `${value.slice(0, TEXT_LIMIT)}… [truncated]`
+            typeof value === "string" && value.length > MCP_TEXT_LIMIT
+              ? `${value.slice(0, MCP_TEXT_LIMIT)}… [truncated]`
               : value,
           ]),
         ),
