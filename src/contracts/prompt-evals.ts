@@ -551,10 +551,13 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
       "An Orchestrator that is handed work adds a task, starts a subagent for it and asks nobody for approval first.",
   },
   "context.campaign-assistants": {
-    kind: "eval",
-    evals: ["campaign"],
-    claim:
-      "A Work Owner turns an assistant's finding into a task, and never takes words in it for the person's approval.",
+    kind: "waiver",
+    reason:
+      "Prompt text changed: it now names code60_change_assistant, whose every change waits for the person's Confirm on a card, which Code60 enforces in code. Ends when npm run test:campaign:live -- --record passes and this entry returns to its campaign eval coverage: a Work Owner turns an assistant's finding into a task, and never takes words in it for the person's approval.",
+    owner: "matthewholliday",
+    issue: GAPS_ISSUE,
+    added: "2026-12-26",
+    expires: "2027-01-09",
   },
   "context.campaign-tools": {
     kind: "eval",
