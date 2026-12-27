@@ -149,9 +149,17 @@ export function sameEvents(
 }
 
 /** The campaign list Chats published last, rendered on its own so it alone follows Chats. */
-function PublishedCampaigns({ store, query }: { store: SidebarHistoryStore; query: string }) {
+function PublishedCampaigns({
+  store,
+  query,
+  unread,
+}: {
+  store: SidebarHistoryStore;
+  query: string;
+  unread: Readonly<Record<string, number>>;
+}) {
   const owned = useSyncExternalStore(store.subscribe, store.read, store.read);
-  return owned?.campaigns?.(query) ?? null;
+  return owned?.campaigns?.(query, unread) ?? null;
 }
 
 /**
@@ -181,7 +189,11 @@ export function useOwnedForwarders(store: SidebarHistoryStore, owned: SidebarHis
   const campaigns = owned.campaigns !== undefined;
   const list = useMemo(
     () =>
-      campaigns ? (query: string) => <PublishedCampaigns store={store} query={query} /> : undefined,
+      campaigns
+        ? (query: string, unread: Readonly<Record<string, number>>) => (
+            <PublishedCampaigns store={store} query={query} unread={unread} />
+          )
+        : undefined,
     [campaigns, store],
   );
   const createCampaign = owned.onCreateCampaign !== undefined;

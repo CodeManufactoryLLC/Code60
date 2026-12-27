@@ -649,16 +649,17 @@ describe("useOwnedForwarders", () => {
     });
   });
 
-  it("renders the campaign list Chats published last, with the history's query", () => {
-    const element = forward(owned()).campaigns?.("needle") as {
-      type: (props: { store: unknown; query: string }) => unknown;
-      props: { store: unknown; query: string };
+  it("renders the campaign list Chats published last, with the history's query and unread counts", () => {
+    const unread = { owner: 1 };
+    const element = forward(owned()).campaigns?.("needle", unread) as {
+      type: (props: { store: unknown; query: string; unread: unknown }) => unknown;
+      props: { store: unknown; query: string; unread: unknown };
     };
-    expect(element.props).toEqual({ store, query: "needle" });
+    expect(element.props).toEqual({ store, query: "needle", unread });
     const published = owned();
     store.publish(published);
     expect(element.type(element.props)).toBe("campaigns");
-    expect(published.campaigns).toHaveBeenCalledWith("needle");
+    expect(published.campaigns).toHaveBeenCalledWith("needle", unread);
     store.publish({ ...published, campaigns: undefined } as never);
     expect(element.type(element.props)).toBeNull();
   });

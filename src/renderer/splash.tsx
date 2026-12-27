@@ -6,6 +6,7 @@ import { Button as AppButton } from "./carbon/button.js";
 import { DatabaseNotice } from "./database-notice.js";
 import { ErrorNotice } from "./error-notice.js";
 import { pageDefinitions } from "./navigation.js";
+import { PistonLoader } from "./piston-loader.js";
 import { hasOrchestrationProvider } from "./snapshot-state.js";
 
 export function Splash({
@@ -82,6 +83,11 @@ export function Splash({
           )}
           <div className="splash-logo">
             <div className="splash-lockup">
+              <PistonLoader />
+              {/* Its line stays once ready, so the wordmark does not move. */}
+              <p className="splash-loading" role="status">
+                {ready ? "" : "Loading"}
+              </p>
               <h1 id={`${id}-title`} className="wordmark splash-title">
                 Code60
               </h1>

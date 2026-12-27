@@ -34,11 +34,11 @@ tags:
 A campaign is a lasting body of work in one project, led by one agent, its **Work Owner**. Describe what you want, and the Work Owner agrees the details with you. A second agent, the **Orchestrator**, runs the work.
 
 - **Create one:** Open **Chats** and choose **Create Campaign**. Pick the project, say what you want to do, and set the limits. Only a person can create or archive one.
-- **Its card:** Chat History shows each campaign as a card with five tabs: **Chats**, **Tasks**, **Workspace**, **Assistants** and **Pull Requests**. The chevron collapses it.
-- **Home:** Choosing the card's name shows the campaign's Home in the chat's place. It lists the agents, the open and closed pull requests, and each task with a bar for its finished steps.
+- **Its accordion:** The sidebar shows each campaign as **Campaign Manager**, **Assistants**, open **Pull Requests** and unfinished **Tasks**, with a blue mark on unread replies. Its files are in the chat's **Workspace** tab.
+- **Home:** Choosing its name shows its Home in the chat's place. It lists the agents, the open and closed pull requests, and each task with a bar for its finished steps.
 - **Stats:** Home counts the pull requests merged in the last 24 hours, by the day and by the hour. A dash stands there while a merge time is not known.
-- **Its chat:** Choose **Work Owner** on the **Chats** tab, or on Home. Choose **Show Subagents** to list its subagents too.
-- **Archived subagents:** A subagent moves to **Archived** on that tab when all its tasks are finished. You can still open it and write to it.
+- **Its chat:** Choose **Campaign Manager**, or **Work Owner** on Home. The chevron on its row, or on an assistant's, lists the subagents it started.
+- **Finished subagents:** A subagent leaves the sidebar when all its tasks are finished. Home still lists it.
 - **No fixed steps:** The Work Owner decides how to plan, test and review. You can write to it, or to any of its subagents, at any time.
 - **A project needs Git:** Subagents work on their own branches, and Code60 never merges them into the project folder.
 
@@ -46,7 +46,7 @@ A campaign is a lasting body of work in one project, led by one agent, its **Wor
 
 It runs the work, so that the Work Owner stays free to talk with you. The Work Owner hands it work. The Orchestrator starts the subagents, asks for reviews, delivers the changes, and tells the Work Owner what came of it.
 
-- **Change it:** It is an assistant like any other. Edit its instructions, rename it or archive it on the **Assistants** tab. Without one, the Work Owner runs the work itself.
+- **Change it:** It is an assistant like any other. Edit its instructions, rename it or archive it from **Actions** in its chat's header. Without one, the Work Owner runs the work itself.
 - **Other arrangements:** Put a Markdown file for each assistant you want in `templates/assistants/`, beside the project's campaign folders. New campaigns start with those instead. An empty folder means no assistants.
 - **Older campaigns:** They keep the agents and rules they have.
 

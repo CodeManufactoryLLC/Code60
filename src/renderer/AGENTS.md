@@ -913,9 +913,7 @@ A chat's Changes, Files, Memory Recall and Terminal are views, never strip tabs,
 side panels or dropdowns. Every chat tied to a project or to Relay (Relay, Work
 Owners, assistants, workers) has the switcher: a Carbon ContentSwitcher of
 icon-only IconSwitch segments (Chat, Changes, Files, Memory Recall, Terminal),
-each with its accessible name and a tooltip, styled as the campaign card tabs
-(shared rules in `campaigns.scss`, frame in `chat-tabs.scss`, forced colors
-included). Chats without either show no switcher (`chatViewsHost`). Carbon's
+each with its accessible name and a tooltip. Chats without either show no switcher (`chatViewsHost`). Carbon's
 arrow keys move between segments and keep focus on the chosen one, which never
 unmounts as the area changes. Picking a segment replaces the chat's whole area
 under the header (`data-chat-view`); Chat brings the conversation back, with its

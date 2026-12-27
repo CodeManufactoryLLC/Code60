@@ -26,7 +26,9 @@ it("lays Campaign Home's two columns on shared rows so side-by-side section titl
   expect(column).toContain("grid-row: span 2");
   expect(column).toContain("grid-template-rows: subgrid");
   expect(column).not.toContain("flex");
-  expect(rule(css, ".carbon-app .campaign-card-title")).toContain("font-weight: 400");
+  expect(rule(css, ".carbon-app .campaign-card-header > .campaign-row")).toContain(
+    "font-weight: 400",
+  );
   expect(rule(css, ".campaign-home-card-header > h3")).toContain("font-weight: 600");
   const card = rule(css, ".campaign-home-section");
   expect(card).toContain("display: flex");
