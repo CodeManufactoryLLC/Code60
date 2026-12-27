@@ -214,6 +214,7 @@ export function AgentEditor({
         />
         {choices && (
           <Select
+            className="field-name"
             labelText="Provider"
             value={provider}
             disabled={busy}
@@ -235,6 +236,7 @@ export function AgentEditor({
           </Select>
         )}
         <CarbonTextInput
+          className="field-name"
           labelText="Model"
           placeholder="The provider's default"
           helperText="As the provider names it, such as in the chat's model menu. Leave it empty for the provider's default."

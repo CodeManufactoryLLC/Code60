@@ -182,7 +182,7 @@ test("Carbon form widths and label spacing across pages and dialogs", async ({ b
       await checkLayout(page, name === "Search" ? page.locator("#search-view") : panel, name);
     }
     await click("New Assistant");
-    await checkLayout(page, dialog, "Assistant", ["Name"]);
+    await checkLayout(page, dialog, "Assistant", ["Name", "Provider", "Model"]);
     await page.keyboard.press("Escape");
     await openProjectPage(page, "layout");
     await checkLayout(page, panel, "Projects");
