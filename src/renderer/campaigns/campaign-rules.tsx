@@ -69,7 +69,7 @@ const MARKS: Record<string, string> = { " ": "·", "\t": "→", "\n": "↵", "\r
 
 /**
  * Whitespace a reader could not otherwise see, marked: a middle dot for a space, an arrow for a
- * tab and a return symbol before a line break (L3). `all` marks every one, for a change of
+ * tab and a return symbol before a line break. `all` marks every one, for a change of
  * whitespace alone; otherwise only the runs at the start and the end of the text, as `start` and
  * `end` allow. Text with nothing to mark comes back as it is.
  */
@@ -319,7 +319,7 @@ export function changeSource(change: Pick<CampaignRuleChange, "source" | "agent"
 
 /**
  * The rule being written: a new one, or one of the list by its id with the text it had when
- * Edit was pressed, which a save is checked against (L1).
+ * Edit was pressed, which a save is checked against.
  */
 type Draft = { ruleId: string | null; text: string; opened?: string };
 
@@ -340,12 +340,12 @@ export function CampaignRulesCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
-  /** The rule the person asked to delete, until they confirm or cancel (M5). */
+  /** The rule the person asked to delete, until they confirm or cancel. */
   const [deletingId, setDeleting] = useState<string>();
   // Found by id, as a refresh brings new objects; a rule gone meanwhile closes the dialog.
   const deleting = rules.find(({ id }) => id === deletingId);
   if (deletingId !== undefined && !deleting) setDeleting(undefined);
-  /** The text of an edit whose rule was deleted meanwhile, shown until dismissed (L1). */
+  /** The text of an edit whose rule was deleted meanwhile, shown until dismissed. */
   const [lost, setLost] = useState<string>();
   const run = async (save: RuleSave) => {
     if (busy) return;
@@ -406,12 +406,12 @@ export function CampaignRulesCard({
       </div>
     );
   };
-  // An edit whose rule went meanwhile holds nothing up; its text waits in a notice (L1).
+  // An edit whose rule went meanwhile holds nothing up; its text waits in a notice.
   const gone =
     draft && draft.ruleId !== null && !rules.some(({ id }) => id === draft.ruleId)
       ? draft
       : undefined;
-  // Its text moves to a notice of its own, which stays until the person dismisses it (L1).
+  // Its text moves to a notice of its own, which stays until the person dismisses it.
   if (gone) {
     setLost(gone.text);
     setDraft(undefined);

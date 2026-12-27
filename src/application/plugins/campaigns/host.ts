@@ -981,7 +981,7 @@ export class HostCampaigns {
 
   /**
    * The rules part of a campaign's summary. Rules that cannot be read are a campaign problem the
-   * person sees on its card, since its agents' turns then go without them (M2).
+   * person sees on its card, since its agents' turns then go without them.
    */
   private ruleSummary(id: string) {
     try {

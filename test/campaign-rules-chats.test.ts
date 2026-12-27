@@ -16,7 +16,7 @@ import { createHermeticEnvironment } from "./support/hermetic-env.js";
 import { relayChat } from "./support/host-view.js";
 
 // Project chats, Work Owners and Relay in the real application host, with a fake provider:
-// which turns lead with a campaign's rules, read back from the text each turn delivered (M1).
+// which turns lead with a campaign's rules, read back from the text each turn delivered.
 
 /** Every file under `root` whose path `wanted` accepts. */
 async function findFiles(root: string, wanted: (path: string) => boolean): Promise<string[]> {

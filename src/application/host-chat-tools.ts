@@ -445,7 +445,7 @@ export class HostChatTools {
 
   /**
    * The campaign rules a chat's worker leads its turns with once it is resumed or handed off:
-   * its Work Owner's campaign's, and none for any other chat's worker (B1, REQ-012).
+   * its Work Owner's campaign's, and none for any other chat's worker (REQ-012).
    */
   workerCampaignRules(id: string): { campaignRules?: () => string | undefined } {
     const conversations = this.ports.projects.current.state.conversations;

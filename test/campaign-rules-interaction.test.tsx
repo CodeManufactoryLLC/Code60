@@ -117,7 +117,7 @@ describe("a rule's diff", () => {
   });
 });
 
-describe("whitespace in a rule (L3)", () => {
+describe("whitespace in a rule", () => {
   it("marks whitespace inside a change, and at a rule's start and end, and nowhere else", () => {
     // Only a double space became one: the change is whitespace alone.
     const html = renderToStaticMarkup(
@@ -143,7 +143,7 @@ describe("whitespace in a rule (L3)", () => {
     );
   });
 
-  it("5: shows CRLF as one mark, and keeps a line break after a lone CR", () => {
+  it("shows CRLF as one mark, and keeps a line break after a lone CR", () => {
     const marks = (text: string) =>
       [
         ...renderToStaticMarkup(<>{markWhitespace(text, { all: true })}</>).matchAll(
@@ -157,7 +157,7 @@ describe("whitespace in a rule (L3)", () => {
     expect(marks("a\tb")).toEqual(["→"]);
   });
 
-  it("low 3: copying marked text gives the text itself, and marks follow emoji", () => {
+  it("copying marked text gives the text itself, and marks follow emoji", () => {
     // The page's text is what a copy takes; marks are drawn from an attribute, never text.
     const copied = (text: string) =>
       renderToStaticMarkup(<>{markWhitespace(text, { all: true })}</>).replace(/<[^>]+>/g, "");
@@ -304,7 +304,7 @@ describe("the Rules card on Home", () => {
     () =>
       shown(() => CampaignRulesCard({ rules: list, history: changes, onSave: onSave as never }));
 
-  it("low 1: shows on a rule that its agents are not sent it, and why", async () => {
+  it("shows on a rule that its agents are not sent it, and why", async () => {
     const failing = [
       { id: "R-1", text: "Keep PRs small.", updatedAt: "", problem: "A rule cannot have a line." },
       { id: "R-2", text: "Ask first.", updatedAt: "" },
@@ -345,7 +345,7 @@ describe("the Rules card on Home", () => {
     });
   });
 
-  it("L1: saves an edit against the text it was opened from, not the text shown since", async () => {
+  it("saves an edit against the text it was opened from, not the text shown since", async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     let list = rules;
     const show = () =>
@@ -364,7 +364,7 @@ describe("the Rules card on Home", () => {
     });
   });
 
-  it("L1: keeps the typed text in a notice when the rule being edited is gone", async () => {
+  it("keeps the typed text in a notice when the rule being edited is gone", async () => {
     let list = rules;
     const show = () =>
       shown(() => CampaignRulesCard({ rules: list, history: [], onSave: vi.fn() as never }));
@@ -392,7 +392,7 @@ describe("the Rules card on Home", () => {
     expect(words(after)).toContain("No campaign rules");
   });
 
-  it("low 3: the delete dialog follows its rule by id across a refresh, and closes when it goes", async () => {
+  it("the delete dialog follows its rule by id across a refresh, and closes when it goes", async () => {
     let list = [{ id: "R-0", text: "First.", updatedAt: "" }, ...rules];
     const show = () =>
       shown(() => CampaignRulesCard({ rules: list, history: [], onSave: vi.fn() as never }));
@@ -409,7 +409,7 @@ describe("the Rules card on Home", () => {
     expect(elements(await show()).some((each) => each.type === Modal)).toBe(false);
   });
 
-  it("M5: asks before deleting a rule, and deletes only on Delete", async () => {
+  it("asks before deleting a rule, and deletes only on Delete", async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const show = card(save);
     const ask = async () => {

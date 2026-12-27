@@ -154,7 +154,7 @@ describe("a Work Owner's subagent (AC-01)", () => {
   });
 });
 
-describe("a Work Owner's subagent continued after its run ended (B1)", () => {
+describe("a Work Owner's subagent continued after its run ended", () => {
   let hermetic: HermeticEnvironment;
   let repo: string;
   beforeEach(async () => {

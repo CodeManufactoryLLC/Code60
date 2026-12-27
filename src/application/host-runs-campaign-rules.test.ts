@@ -52,7 +52,7 @@ function project(campaign: boolean) {
   return { chatTools, projects, rulesText, coordinator, session, linked };
 }
 
-describe("a chat worker's campaign rules once its run is continued (B1)", () => {
+describe("a chat worker's campaign rules once its run is continued", () => {
   it("reads its Work Owner's campaign rules, and none for another chat's or an unknown worker", () => {
     const owner = project(true);
     expect(owner.chatTools.workerCampaignRules("worker").campaignRules?.()).toBe(
@@ -62,7 +62,7 @@ describe("a chat worker's campaign rules once its run is continued (B1)", () => 
     expect(project(false).chatTools.workerCampaignRules("worker")).toEqual({});
   });
 
-  it("2: still reads them after the Work Owner's chat was restarted or rewound", () => {
+  it("still reads them after the Work Owner's chat was restarted or rewound", () => {
     const owner = project(true);
     owner.coordinator.replace(owner.session, "/project");
     // The new chat has another generation; it keeps the worker only as a retired one.
@@ -72,7 +72,7 @@ describe("a chat worker's campaign rules once its run is continued (B1)", () => 
     );
   });
 
-  it("2: reads them from the campaign task the worker was dispatched for, when no chat knows it", () => {
+  it("reads them from the campaign task the worker was dispatched for, when no chat knows it", () => {
     const plain = project(false);
     expect(plain.chatTools.workerCampaignRules("gone")).toEqual({});
     plain.linked.set("gone", CAMPAIGN);

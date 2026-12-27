@@ -1758,7 +1758,7 @@ describe("campaign rules on the Chats page", () => {
     ]);
   });
 
-  it("6: an archived campaign neither lists nor counts its proposals as waiting", () => {
+  it("an archived campaign neither lists nor counts its proposals as waiting", () => {
     const archived = { ...withProposals(), archived: true } as CampaignSummary;
     const [view] = campaignViews([archived], [], [], []);
     expect(view?.waiting).toBe(0);

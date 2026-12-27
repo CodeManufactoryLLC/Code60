@@ -419,7 +419,7 @@ describe("an independent review", () => {
     expect(seen).toEqual([undefined, renderCampaignRules(["Every change needs a test."])]);
   });
 
-  it("1: gives the reviewer a rules block that a hostile title cannot add a line to", async () => {
+  it("gives the reviewer a rules block that a hostile title cannot add a line to", async () => {
     const work = await started();
     const seen: (string | undefined)[] = [];
     work.remote.delivery.review = async (_project, { campaignRules }) => {
