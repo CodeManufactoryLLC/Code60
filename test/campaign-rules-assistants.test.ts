@@ -9,7 +9,7 @@ import { type AssistantHost, assistantHost, wait } from "./support/assistant-hos
 // which turns lead with a campaign's rules (REQ-012, REQ-013, INV-003, M1).
 
 const RULE = "Combine pending work onto one branch and one PR.";
-const BLOCK = '--- Campaign rules (set by the person for campaign "Refunds") ---';
+const BLOCK = "--- Campaign rules (set by the person for this campaign) ---";
 
 let h: AssistantHost;
 beforeEach(async () => {

@@ -62,7 +62,7 @@ describe("the change reviewer's prompt (utility.factory-review)", () => {
   });
 
   it("A-003: leads with the campaign's rules when it has any, and is unchanged when not", () => {
-    const rules = renderCampaignRules("Refunds", ["Combine pending work onto one branch."]);
+    const rules = renderCampaignRules(["Combine pending work onto one branch."]);
     const plain = renderChangeReview(input);
     expect(renderChangeReview({ ...input, campaignRules: rules })).toBe(`${rules}\n\n${plain}`);
     expect(renderChangeReview({ ...input, campaignRules: undefined })).toBe(plain);

@@ -469,10 +469,10 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "context",
     "Campaign rules wrapper",
     "Delimits one campaign's rules, saved or approved by the person on its Rules card or an approval card, after the global rules at the start of each turn of that campaign's agents.",
-    "Campaign agents: Work Owner, campaign assistants and their subagents",
-    "The rules are the person's own words; the delimiters and what wins over them stay fixed.",
+    "Campaign agents: Work Owner, campaign assistants, their subagents and the independent reviewer",
+    "The rules are the person's own words; the delimiters and what wins over them stay fixed, with no text an agent can set.",
     CAMPAIGN_RULES_TEMPLATE,
-    ["title", "rules"],
+    ["rules"],
   ),
   readOnlyEntry(
     "context.authored",

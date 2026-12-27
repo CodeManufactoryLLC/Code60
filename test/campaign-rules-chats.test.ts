@@ -120,7 +120,7 @@ it(
 
     const owner = await chat(refunds);
     const turn = await send(owner, "How far is it?", () => find(owner));
-    expect(turn).toContain('--- Campaign rules (set by the person for campaign "Refunds") ---\n');
+    expect(turn).toContain("--- Campaign rules (set by the person for this campaign) ---\n");
     expect(turn).toContain(`1. ${RULE}\n--- End campaign rules ---\n\n`);
     // After the rules comes the operating context, then the request.
     expect(turn.indexOf("--- End campaign rules ---")).toBeLessThan(turn.indexOf("Work Owner"));
@@ -176,7 +176,7 @@ it(
       expect(delivered).not.toBeNull();
     }, wait);
     expect(delivered).toMatch(
-      /^--- Campaign rules \(set by the person for campaign "Refunds"\) ---\n[\s\S]*1\. Combine pending work onto one branch and one PR\.\n--- End campaign rules ---\n\n/,
+      /^--- Campaign rules \(set by the person for this campaign\) ---\n[\s\S]*1\. Combine pending work onto one branch and one PR\.\n--- End campaign rules ---\n\n/,
     );
   },
 );

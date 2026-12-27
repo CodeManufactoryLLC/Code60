@@ -838,7 +838,7 @@ export class HostCampaigns {
       process.emitWarning(`Could not read a campaign's rules: ${diagnosticMessage(error)}`);
       return undefined;
     }
-    return record && texts.length ? renderCampaignRules(record.title, texts) : undefined;
+    return record && texts.length ? renderCampaignRules(texts) : undefined;
   }
 
   /** The campaign one of whose tasks lists this run as its agent; undefined when none does. */

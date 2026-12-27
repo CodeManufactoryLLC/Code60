@@ -60,7 +60,7 @@ async function setup(options: {
 
 describe("campaign rules in agent turns", () => {
   it("A-004: lead with the global rules, then the campaign rules, then the operating context", async () => {
-    const campaign = renderCampaignRules("Refunds", [RULE]);
+    const campaign = renderCampaignRules([RULE]);
     const { orch, store, sent, reply } = await setup({
       globalRules: () => "Be brief.",
       campaignRules: () => campaign,
@@ -88,10 +88,10 @@ describe("campaign rules in agent turns", () => {
   });
 
   it("A-014: read at each turn, so a change applies from the next one, and none sends nothing", async () => {
-    let rules: string | undefined = renderCampaignRules("Refunds", ["Old rule."]);
+    let rules: string | undefined = renderCampaignRules(["Old rule."]);
     const { orch, sent, reply } = await setup({ campaignRules: () => rules });
     expect(sent()).toEqual([`${rules}\n\nfix the typo`]);
-    rules = renderCampaignRules("Refunds", ["New rule."]);
+    rules = renderCampaignRules(["New rule."]);
     await reply("next");
     expect(sent().at(-1)).toBe(`${rules}\n\nnext`);
     expect(sent().at(-1)).not.toContain("Old rule.");
@@ -113,7 +113,7 @@ describe("a Work Owner's subagent (AC-01)", () => {
   afterEach(() => hermetic.cleanup());
 
   it("starts its first turn with the global rules, then its campaign's rules", async () => {
-    const campaign = renderCampaignRules("Refunds", [RULE]);
+    const campaign = renderCampaignRules([RULE]);
     const agents = new FakeAgents();
     const git = new FakeGit();
     git.repoInfo = async () => ({ topLevel: repo, commonDir: join(repo, ".git") });
@@ -167,7 +167,7 @@ describe("a Work Owner's subagent continued after its run ended (B1)", () => {
   it.each(["restored", "handed off"] as const)(
     "leads its next turn with the campaign rules when %s",
     async (how) => {
-      const campaign = renderCampaignRules("Refunds", [RULE]);
+      const campaign = renderCampaignRules([RULE]);
       const agents = new FakeAgents();
       const git = new FakeGit();
       git.repoInfo = async () => ({ topLevel: repo, commonDir: join(repo, ".git") });
