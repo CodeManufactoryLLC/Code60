@@ -673,10 +673,16 @@ const accordionColumns = (page: Page) =>
       [...card.querySelectorAll(selector)]
         .filter((node) => (node as HTMLElement).offsetParent !== null)
         .map((node) => Math.round(node.getBoundingClientRect().right));
+    // Subagent rows sit one column in, so each level keeps its own icon and label columns.
+    const top = ".campaign-row:not(.campaign-agent[data-nested] .campaign-row)";
+    const nested = ".campaign-agent[data-nested] .campaign-row";
     return {
       loaders: left(".campaign-row .agent-working-slot"),
-      icons: left(".campaign-row .campaign-row-icon"),
-      labels: left(".campaign-row .campaign-row-name"),
+      icons: left(`${top} .campaign-row-icon`),
+      labels: left(`${top} .campaign-row-name`),
+      arrows: left(`${nested} .campaign-row-arrow`),
+      nestedIcons: left(`${nested} .campaign-row-icon`),
+      nestedLabels: left(`${nested} .campaign-row-name`),
       sections: left(".campaign-section-label"),
       ends: [
         ...right(".campaign-row-detail"),
@@ -727,10 +733,12 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     const manager = row(/^Campaign Manager/);
     await expect(manager).toHaveAttribute("aria-current", "true");
 
-    // The header shows the loader, the Flag, the name and the chevron, on the banner's blue.
+    // The header shows the loader, the name and the chevron, on the banner's blue. It has no
+    // icon, only the empty icon column; the Campaign Manager keeps its Flag.
     const header = card.locator(".campaign-card-header");
     await expect(header.locator(".agent-working-slot")).toHaveCount(1);
-    await expect(header.locator(".campaign-row-icon svg")).toHaveCount(1);
+    await expect(header.locator(".campaign-row-icon")).toBeEmpty();
+    await expect(manager.locator(".campaign-row-icon svg")).toHaveCount(1);
     await expect(header.locator(".campaign-toggle")).toHaveAccessibleName("Collapse Orders export");
     await header.locator(".campaign-card-title").click();
     const banner = page.locator(".campaign-home-banner-band");
@@ -754,15 +762,41 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       )),
     ];
     expect([...tops].sort((a, b) => a - b)).toEqual(tops);
-    // A label opens and closes nothing: it is a heading, not a button, and clicking it hides no row.
+    // Each label folds its section, as a VS Code Explorer section does: one button in the heading,
+    // with a chevron and the label, and a thin line above it. Every section starts open, and its
+    // chevron names only what is drawn.
+    const fold = (name: string) =>
+      section
+        .getByRole("heading", { name, exact: true })
+        .getByRole("button", { name, exact: true });
     for (const name of ["Assistants", "Pull Requests", "Tasks"]) {
-      await expect(section.getByRole("heading", { name, exact: true })).toBeVisible();
-      await expect(section.getByRole("button", { name, exact: true })).toHaveCount(0);
-      await section.getByRole("heading", { name, exact: true }).click();
+      await expect(fold(name)).toHaveAttribute("aria-expanded", "true");
+      const controls = await fold(name).getAttribute("aria-controls");
+      expect(controls).toBeTruthy();
+      await expect(page.locator(`[id="${controls}"]`)).toBeVisible();
+      const line = await fold(name).evaluate((node) => {
+        const style = getComputedStyle(node.closest(".campaign-section") as Element);
+        return `${style.borderTopStyle} ${style.borderTopWidth}`;
+      });
+      expect(line).toBe("solid 1px");
     }
+    const writeTask = row(/^Write the export, 1 of 2 steps done/);
+    await fold("Tasks").click();
+    await expect(fold("Tasks")).toHaveAttribute("aria-expanded", "false");
+    await expect(fold("Tasks")).not.toHaveAttribute("aria-controls", /./);
+    await expect(writeTask).toHaveCount(0);
+    // The keyboard works it too: Enter opens it, Space folds it, Enter opens it again.
+    await fold("Tasks").focus();
+    await page.keyboard.press("Enter");
+    await expect(fold("Tasks")).toHaveAttribute("aria-expanded", "true");
+    await expect(writeTask).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(writeTask).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await expect(writeTask).toBeVisible();
     await expect(manager).toBeVisible();
-    await expect(row(/^Write the export, 1 of 2 steps done/)).toBeVisible();
-    await expect(card.locator("[aria-expanded]")).toHaveCount(2);
+    // The header, the Campaign Manager and each of the three sections.
+    await expect(card.locator("[aria-expanded]")).toHaveCount(5);
     // The Orchestrator leads the assistants, with Carbon's icon; the tasks show their steps.
     const assistants = section.getByRole("group", { name: "Assistants", exact: true });
     await expect(assistants.getByRole("button", { name: /^Orchestrator/ })).toBeVisible();
@@ -787,6 +821,8 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await editor.getByLabel("Goal", { exact: true }).fill("No bug report waits a day");
     await editor.getByRole("button", { name: "Add", exact: true }).click();
     await expect(editor).toHaveCount(0);
+    // Its + folded nothing.
+    await expect(fold("Assistants")).toHaveAttribute("aria-expanded", "true");
     const tracker = assistants.getByRole("button", { name: /^Bug Tracker/ });
     await expect(tracker).toHaveAttribute("aria-current", "true");
     await expect(page.getByText("I checked the bug reports.", { exact: true })).toBeVisible({
@@ -808,7 +844,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(theirs.getByRole("button", { name: /^Bug checker/ })).toBeVisible();
     await expect(row(/^Check the bug reports/)).toBeVisible();
 
-    // A reply the person has not read marks its row with a blue "!" until they open it.
+    // A reply the person has not read marks its row with a dot until they open it.
     await message.fill("Look in ten seconds");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("I will look soon.", { exact: true })).toBeVisible();
@@ -818,11 +854,41 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       timeout: 2 * PROCESS_CONDITION_WAIT_MS,
     });
     const mark = tracker.locator(".campaign-unread");
-    await expect(mark).toHaveText("!");
-    const blue = await mark.evaluate((node) => getComputedStyle(node).color);
-    expect(blue).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
-    const [red, , bluePart] = (blue.match(/\d+/g) ?? []).map(Number);
-    expect(bluePart).toBeGreaterThan(red ?? 255);
+    await expect(mark).toHaveText("");
+    // A neutral round dot in the row's own text color, in both themes.
+    const colors = () =>
+      tracker.evaluate((node) => {
+        const dot = node.querySelector(".campaign-unread");
+        const name = node.querySelector(".campaign-row-name");
+        return {
+          dot: dot ? getComputedStyle(dot).fill : "",
+          text: name ? getComputedStyle(name).color : "",
+          round: dot?.querySelector("circle")?.getAttribute("r") ?? "",
+        };
+      });
+    const seen: string[] = [];
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      const { dot, text, round } = await colors();
+      expect(dot).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+      expect(dot).toBe(text);
+      // A circle as wide as its box.
+      expect(round).toBe("3");
+      seen.push(dot);
+    }
+    expect(new Set(seen).size).toBe(2);
+    await page.emulateMedia({ colorScheme: "light" });
+    // Where the system picks the colors, the dot still matches the row's text, hovered or not.
+    await page.emulateMedia({ forcedColors: "active" });
+    for (const hovered of [false, true]) {
+      if (hovered) await tracker.hover();
+      else await page.mouse.move(0, 0);
+      const { dot, text } = await colors();
+      expect(dot, `forced colors, hovered: ${hovered}`).toBe(text);
+    }
+    await page.emulateMedia({ forcedColors: "none" });
+    await page.mouse.move(0, 0);
     await info.attach("unread", { body: await page.screenshot(), contentType: "image/png" });
     await tracker.click();
     await expect(mark).toHaveCount(0);
@@ -845,11 +911,18 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(stop).toHaveCount(0);
     await expect.poll(() => spinning(manager)).toBe("none");
 
-    // Open and closed rows stay as the person left them across a reload.
+    // Open and closed rows, and a folded section, stay as the person left them across a reload.
+    await fold("Pull Requests").click();
+    await expect(fold("Pull Requests")).toHaveAttribute("aria-expanded", "false");
+    await expect(section.getByText("No open pull requests")).toHaveCount(0);
     await page.reload();
     await openCampaigns(page);
     await expect(theirs.getByRole("button", { name: /^Bug checker/ })).toBeVisible();
     await expect(ownWorkers).toBeVisible();
+    await expect(fold("Pull Requests")).toHaveAttribute("aria-expanded", "false");
+    await expect(section.getByText("No open pull requests")).toHaveCount(0);
+    await expect(fold("Tasks")).toHaveAttribute("aria-expanded", "true");
+    await expect(fold("Assistants")).toHaveAttribute("aria-expanded", "true");
 
     // Loaders, icons and labels each keep one column, at the default width and the narrowest.
     await page.mouse.move(0, 0);
@@ -860,6 +933,13 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
         expect(new Set(xs).size, `${width} ${name}: ${xs.join(", ")}`).toBe(1);
       expect(columns.sections[0]).toBe(columns.labels[0]);
       expect(columns.loaders.length).toBeGreaterThanOrEqual(8);
+      // Both open agents list a subagent: the arrow stands in its parent's icon column, and the
+      // subagent's icon where its parent's name starts.
+      expect(columns.arrows).toHaveLength(2);
+      expect(columns.nestedIcons).toHaveLength(2);
+      expect(columns.arrows[0]).toBe(columns.icons[0]);
+      expect(columns.nestedIcons[0]).toBe(columns.labels[0]);
+      expect(columns.nestedLabels[0]).toBeGreaterThan(columns.labels[0] ?? 0);
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme });
         await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
@@ -877,6 +957,30 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       .toBeLessThan(200);
     await page.mouse.move(0, 0);
     await shots("narrowest");
+    // The campaign's name is a size above its rows', and at the narrowest width it is still cut
+    // off with an ellipsis before the chevron.
+    const sizes = await card.evaluate((node) => {
+      const size = (selector: string) => {
+        const found = node.querySelector(selector);
+        return found ? Number.parseFloat(getComputedStyle(found).fontSize) : 0;
+      };
+      const name = node.querySelector(".campaign-card-header .campaign-row-name") as HTMLElement;
+      const chevron = node.querySelector(".campaign-card-header .campaign-toggle > svg");
+      const style = getComputedStyle(name);
+      return {
+        header: size(".campaign-card-header .campaign-row-name"),
+        rows: [...node.querySelectorAll(".campaign-card-body .campaign-row-name")].map((each) =>
+          Number.parseFloat(getComputedStyle(each).fontSize),
+        ),
+        cut: `${style.textOverflow} ${style.whiteSpace} ${style.overflowX}`,
+        before:
+          !!chevron && name.getBoundingClientRect().right <= chevron.getBoundingClientRect().left,
+      };
+    });
+    expect(sizes.header).toBe(16);
+    expect(new Set(sizes.rows)).toEqual(new Set([14]));
+    expect(sizes.cut).toBe("ellipsis nowrap hidden");
+    expect(sizes.before).toBe(true);
 
     // At the narrowest width the marker still fits inside the header, before its chevron.
     await page.emulateMedia({ colorScheme: "light" });
@@ -898,9 +1002,15 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       );
     });
     expect(fits).toBe(true);
-    // There it is a dot, so the name keeps its room, and the header's tooltip says it in words.
-    const dot = waiting.locator(".campaign-attention");
-    expect(await dot.evaluate((node) => Math.round(node.getBoundingClientRect().width))).toBe(8);
+    // There it is a small square, so the name keeps its room, and the header's tooltip says it
+    // in words.
+    const square = waiting.locator(".campaign-attention");
+    expect(
+      await square.evaluate((node) => {
+        const { width, height } = node.getBoundingClientRect();
+        return [Math.round(width), Math.round(height), getComputedStyle(node).borderRadius];
+      }),
+    ).toEqual([8, 8, "0px"]);
     await expect(waiting.locator(".campaign-card-title")).toHaveAttribute("title", /\nNeeds you$/);
     await page.mouse.move(0, 0);
     for (const colorScheme of ["light", "dark"] as const) {
@@ -910,6 +1020,85 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       const path = info.outputPath(`${name}.png`);
       await page.screenshot({ path });
       await info.attach(name, { path, contentType: "image/png" });
+    }
+
+    // A folded Assistants section still lists what waits on the person, as a closed row does: a
+    // subagent waiting on a permission, under the assistant that started it. With Auto-approve
+    // on, the permission would be granted at once, so it goes off first.
+    await page.emulateMedia({ colorScheme: "light" });
+    await openSettingsPage(page, "Auto-Approve");
+    const approval = page.getByRole("switch", {
+      name: "Auto-approve permission requests",
+      exact: true,
+    });
+    await expect(approval).toBeEnabled();
+    const autoApproved = await approval.isChecked();
+    try {
+      // Turned off inside try, so finally puts it back on every path after the press.
+      if (autoApproved) {
+        await approval.focus();
+        await page.keyboard.press("Space");
+      }
+      await expect(approval).not.toBeChecked();
+      await openCampaigns(page);
+      // The first campaign: only its Campaign Manager has subagents, outside Assistants.
+      const tracking = section.locator(".campaign-card").filter({
+        has: page.getByRole("list", { name: "Subagents of Campaign Manager", exact: true }),
+      });
+      await expect(tracking).toHaveCount(1);
+      await tracking.getByRole("button", { name: /^Bug Tracker/ }).click();
+      await message.fill("Start an asking checker");
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      await expect(page.getByText("An asking checker is on it.", { exact: true })).toBeVisible({
+        timeout: PROCESS_CONDITION_WAIT_MS,
+      });
+      const asking = tracking.getByRole("button", { name: /^Asking checker, Needs you/ });
+      await expect(asking).toBeVisible({ timeout: PROCESS_CONDITION_WAIT_MS });
+      // Shown elsewhere, so nothing in Assistants is kept for being on show.
+      await tracking.getByRole("button", { name: /^Campaign Manager/ }).click();
+      const folding = tracking
+        .getByRole("heading", { name: "Assistants", exact: true })
+        .getByRole("button", { name: "Assistants", exact: true });
+      await folding.click();
+      await expect(folding).toHaveAttribute("aria-expanded", "false");
+      await expect(asking).toBeVisible();
+      await expect(tracking.getByRole("button", { name: /^Bug Tracker/ })).toBeVisible();
+      await expect(tracking.getByRole("button", { name: /^Orchestrator/ })).toHaveCount(0);
+      await expect(tracking.getByRole("button", { name: /^Bug checker/ })).toHaveCount(0);
+      // At the narrowest width the indented row's name wins over its state word: the word is not
+      // drawn, the name keeps room for more than a few letters, and the row's accessible name and
+      // tooltip still say Needs you.
+      await expect(asking.locator(".campaign-row-detail")).toBeHidden();
+      const room = await asking.evaluate((node) => {
+        const name = node.querySelector(".campaign-row-name") as HTMLElement;
+        return {
+          width: name.getBoundingClientRect().width,
+          em: Number.parseFloat(getComputedStyle(name).fontSize),
+        };
+      });
+      expect(room.width).toBeGreaterThanOrEqual(5 * room.em);
+      await expect(asking).toHaveAccessibleName(/^Asking checker, Needs you/);
+      await expect(asking).toHaveAttribute("data-tooltip", /^Needs you/);
+      await page.mouse.move(0, 0);
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+        const name = `campaign-accordion-assistants-folded-waiting-narrowest-${colorScheme}`;
+        const path = info.outputPath(`${name}.png`);
+        await page.screenshot({ path });
+        await info.attach(name, { path, contentType: "image/png" });
+      }
+    } finally {
+      // Auto-approve goes back to how the journey found it, even when a check above fails.
+      await page.emulateMedia({ colorScheme: "light" });
+      await openSettingsPage(page, "Auto-Approve");
+      await expect(approval).toBeEnabled();
+      if ((await approval.isChecked()) !== autoApproved) {
+        await approval.focus();
+        await page.keyboard.press("Space");
+      }
+      if (autoApproved) await expect(approval).toBeChecked();
+      else await expect(approval).not.toBeChecked();
     }
   } finally {
     await fixture.close();

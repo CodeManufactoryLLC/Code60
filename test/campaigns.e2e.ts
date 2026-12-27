@@ -548,8 +548,9 @@ test("browser: an assistant in a campaign checks by itself and its finding becom
 
     // A name, instructions and a goal make one, and its chat opens.
     const listed = section.getByRole("group", { name: "Assistants", exact: true });
-    // A new campaign has its Orchestrator, first among the assistants.
-    await expect(listed.getByRole("button").nth(1)).toHaveAccessibleName(/^Orchestrator/);
+    // A new campaign has its Orchestrator, first among the assistants (after the section's own
+    // fold button and its +).
+    await expect(listed.getByRole("button").nth(2)).toHaveAccessibleName(/^Orchestrator/);
     await shot("0-orchestrator");
     await row("New Assistant").click();
     const editor = page.getByRole("dialog", { name: "Add Assistant" });
@@ -573,7 +574,7 @@ test("browser: an assistant in a campaign checks by itself and its finding becom
     );
     await expect(page.locator(".campaign-heading .chat-timer-button")).toBeVisible();
     // Listed after the Orchestrator; Edit and Archive are in its chat's header.
-    await expect(listed.getByRole("button").nth(2)).toHaveAccessibleName(/^Bug Tracker/);
+    await expect(listed.getByRole("button").nth(3)).toHaveAccessibleName(/^Bug Tracker/);
     await shot("a-assistants");
     await expect(row(/^Bug Tracker/)).toHaveAttribute("aria-current", "true");
     // It shows in its campaign only.

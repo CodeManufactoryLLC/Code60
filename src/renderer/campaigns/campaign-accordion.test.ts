@@ -15,8 +15,10 @@ import {
   pruneAccordionState,
   rowOpen,
   saveAccordionState,
+  sectionOpen,
   setCampaignOpen,
   setRowOpen,
+  setSectionOpen,
 } from "./campaign-accordion-state.js";
 import { type CampaignView, campaignViews } from "./campaign-model.js";
 
@@ -283,6 +285,33 @@ describe("a campaign's remembered open and closed rows", () => {
     state = setCampaignOpen(state, "w", true);
     state = setRowOpen(state, "w", "assistant:o", false);
     expect(state).toEqual({ other: { open: ["owner"] } });
+  });
+
+  it("starts every section open, and keeps only the ones the person folded", () => {
+    for (const section of ["assistants", "pulls", "tasks"] as const)
+      expect(sectionOpen({}, "w", section)).toBe(true);
+    let state = setSectionOpen({}, "w", "pulls", false);
+    expect(state).toEqual({ w: { folded: ["pulls"] } });
+    expect(sectionOpen(state, "w", "pulls")).toBe(false);
+    expect(sectionOpen(state, "w", "tasks")).toBe(true);
+    expect(sectionOpen(state, "other", "pulls")).toBe(true);
+    expect(setSectionOpen(state, "w", "pulls", false)).toBe(state);
+    // Sections sit beside the campaign's own state and its open rows, and each change keeps both.
+    state = setRowOpen(setCampaignOpen(state, "w", false), "w", "owner", true);
+    state = setSectionOpen(state, "w", "tasks", false);
+    expect(state).toEqual({ w: { closed: true, open: ["owner"], folded: ["pulls", "tasks"] } });
+    expect(parseAccordionState(JSON.stringify(state))).toEqual(state);
+    state = setSectionOpen(setSectionOpen(state, "w", "pulls", true), "w", "tasks", true);
+    expect(state).toEqual({ w: { closed: true, open: ["owner"] } });
+    state = setRowOpen(setCampaignOpen(state, "w", true), "w", "owner", false);
+    expect(state).toEqual({});
+    // A section it does not know, or a repeat, is not kept.
+    expect(parseAccordionState('{"w":{"folded":["tasks","tasks","files",3]}}')).toEqual({
+      w: { folded: ["tasks"] },
+    });
+    expect(parseAccordionState('{"w":{"folded":"tasks"}}')).toEqual({});
+    // Dropped with its campaign.
+    expect(pruneAccordionState({ gone: { folded: ["tasks"] } }, ["w"])).toEqual({});
   });
 
   it("reads back what it wrote, and nothing from storage it cannot use", () => {

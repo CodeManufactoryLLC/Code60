@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on campaigns, their Work Owner, limits, pull requests, change review and daily time, and on how Code60's agents send each other messages.
-updated: 2026-12-25
+updated: 2026-12-26
 code_refs:
   - src/application/plugins/campaigns/host.ts
   - src/gateway/campaign-delivery.ts
@@ -24,7 +24,7 @@ tags:
 
 # FAQ: Campaigns and Agent Messages
 
-> **Applies to:** Code60 `v1.0.0-alpha.25` · **Last update:** `2026-12-25`
+> **Applies to:** Code60 `v1.0.0-alpha.25` · **Last update:** `2026-12-26`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Campaigns
@@ -34,11 +34,11 @@ tags:
 A campaign is a lasting body of work in one project, led by one agent, its **Work Owner**. Describe what you want, and the Work Owner agrees the details with you. A second agent, the **Orchestrator**, runs the work.
 
 - **Create one:** Open **Chats** and choose **Create Campaign**. Pick the project, say what you want to do, and set the limits. Only a person can create or archive one.
-- **Its accordion:** The sidebar shows each campaign as **Campaign Manager**, **Assistants**, open **Pull Requests** and unfinished **Tasks**, with a blue mark on unread replies. Its files are in the chat's **Workspace** tab.
-- **Home:** Choosing its name shows its Home in the chat's place. It lists the agents, the open and closed pull requests, and each task with a bar for its finished steps.
-- **Stats:** Home counts the pull requests merged in the last 24 hours, by the day and by the hour. A dash stands there while a merge time is not known.
+- **Its accordion:** The sidebar shows each campaign as **Campaign Manager**, **Assistants**, open **Pull Requests** and unfinished **Tasks**, with a dot on unread replies. Its files are in the chat's **Workspace** tab.
+- **Home:** Choose its name to show its Home in the chat's place. It lists the agents, open and closed pull requests, and each task with a bar for its finished steps.
+- **Stats:** Home counts the pull requests merged in the last 24 hours, by the day and by the hour. A dash means a merge time is not known.
 - **Its chat:** Choose **Campaign Manager**, or **Work Owner** on Home. The chevron on its row, or on an assistant's, lists the subagents it started.
-- **Finished subagents:** A subagent leaves the sidebar when all its tasks are finished. Home still lists it.
+- **Finished subagents:** A subagent leaves the sidebar once its tasks are finished, unless it is the one shown. Home still lists it.
 - **No fixed steps:** The Work Owner decides how to plan, test and review. You can write to it, or to any of its subagents, at any time.
 - **A project needs Git:** Subagents work on their own branches, and Code60 never merges them into the project folder.
 

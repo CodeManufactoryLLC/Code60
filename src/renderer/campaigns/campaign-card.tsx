@@ -1,4 +1,4 @@
-import { Add, Branch, ChevronDown, Flag, Orchestrate } from "@carbon/icons-react";
+import { Add, Branch, ChevronDown, ChevronRight, Flag, Orchestrate } from "@carbon/icons-react";
 import { type ReactNode, useId } from "react";
 import type { CampaignPull, CampaignTaskFile } from "../../bridge/index.js";
 import {
@@ -8,6 +8,7 @@ import {
   activityTooltip,
   agentActivity,
 } from "../agent-activity.js";
+import { SUBAGENT_ARROW } from "../chat-history-model.js";
 import { ErrorNotice } from "../error-notice.js";
 import { handleIconUrl } from "../handle-icon.js";
 import {
@@ -16,6 +17,7 @@ import {
   shownChildren,
   type UnreadCounts,
 } from "./campaign-accordion.js";
+import type { AccordionSection } from "./campaign-accordion-state.js";
 import type { CampaignHandlers } from "./campaign-list.js";
 import {
   type CampaignRow,
@@ -50,14 +52,25 @@ const Icon = ({ children }: { children?: ReactNode }) => (
   </span>
 );
 
-/** A row's name, then a blue mark while its chat has a reply the person has not read. */
+/** Before a subagent's icon: the arrow Chat History shows before a subagent's name. */
+const Arrow = () => (
+  <span className="campaign-row-arrow" aria-hidden="true">
+    {SUBAGENT_ARROW}
+  </span>
+);
+
+/**
+ * A row's name, then a dot in the row's own text color while its chat has a reply the person has
+ * not read. The row's accessible name says Unread.
+ */
 const Name = ({ label, unread = false }: { label: string; unread?: boolean | undefined }) => (
   <>
     <span className="campaign-row-name">{label}</span>
+    {/* Drawn as a shape, so its fill follows the row's text color even where the system picks it. */}
     {unread && (
-      <span className="campaign-unread" aria-hidden="true">
-        !
-      </span>
+      <svg className="campaign-unread" viewBox="0 0 6 6" aria-hidden="true" focusable="false">
+        <circle cx="3" cy="3" r="3" />
+      </svg>
     )}
   </>
 );
@@ -106,6 +119,7 @@ function AgentLine({
   onOpen,
   onChild,
   nested = false,
+  folded = false,
 }: {
   row: AgentRowModel;
   selected: CampaignRow | undefined;
@@ -115,6 +129,8 @@ function AgentLine({
   onOpen(): void;
   onChild(runId: string): void;
   nested?: boolean;
+  /** Its section is folded: it lists only the subagents a closed row lists, open or not. */
+  folded?: boolean;
 }) {
   const listId = useId();
   const activity = agentActivity(row.state === "working", row.monitoring);
@@ -122,20 +138,25 @@ function AgentLine({
   // The detail already says Working; the tooltip names only what the row does not show.
   const unsaid = activityLabel(activity) === detail ? agentActivity(false, 0) : activity;
   const chosen = !!selected && !!row.row && rowKey(selected) === rowKey(row.row);
-  const children = shownChildren(row, open, selected);
+  const children = shownChildren(row, open && !folded, selected);
   return (
     <li className="campaign-agent" data-kind={row.kind} data-nested={nested || undefined}>
       <div className="campaign-line">
         <button
           type="button"
           className="campaign-row"
-          data-tooltip={activityTooltip(unsaid, row.handle?.name)}
+          // The state word leads the tooltip, since a narrow sidebar hides it on the row.
+          data-tooltip={
+            [detail, activityTooltip(unsaid, row.handle?.name)].filter(Boolean).join(" · ") ||
+            undefined
+          }
           aria-label={named(row.label, detail, activityLabel(unsaid), row.unread && "Unread")}
           aria-current={chosen || undefined}
           disabled={disabled && row.kind !== "subagent"}
           onClick={onOpen}
         >
           <Loader activity={activity} />
+          {nested && <Arrow />}
           <Icon>{agentIcon(row)}</Icon>
           <Name label={row.label} unread={row.unread} />
           {detail && <span className="campaign-row-detail">{detail}</span>}
@@ -287,23 +308,45 @@ function TaskLine({
   );
 }
 
-/** A fixed label over a part of the campaign, with an Add action at its right when it has one. */
+/**
+ * A part of the campaign under a header that folds it, as a section of VS Code's Explorer does: a
+ * chevron and the label, with an Add action at its right when it has one. The + is a button of
+ * its own, so choosing it never folds the section.
+ */
 function Section({
   label,
+  open,
+  onToggle,
   add,
   children,
 }: {
   label: string;
+  open: boolean;
+  onToggle(open: boolean): void;
   add?: { label: string; disabled?: boolean; onAdd(): void } | undefined;
+  /** What it lists now: all of it while open, and while closed only the row shown, if any. */
   children: ReactNode;
 }) {
-  const id = useId();
+  const labelId = useId();
+  const bodyId = useId();
+  const drawn = children !== null && children !== undefined && children !== false;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields, not a list's part.
-    <div className="campaign-section" role="group" aria-labelledby={id}>
+    <div className="campaign-section" role="group" aria-labelledby={labelId}>
       <div className="campaign-section-heading">
-        <h3 id={id} className="campaign-section-label">
-          {label}
+        <h3 className="campaign-section-title">
+          <button
+            type="button"
+            className="campaign-section-toggle"
+            aria-expanded={open}
+            aria-controls={drawn ? bodyId : undefined}
+            onClick={() => onToggle(!open)}
+          >
+            <ChevronRight aria-hidden="true" />
+            <span id={labelId} className="campaign-section-label">
+              {label}
+            </span>
+          </button>
         </h3>
         {add && (
           <button
@@ -318,7 +361,11 @@ function Section({
           </button>
         )}
       </div>
-      {children}
+      {drawn && (
+        <div className="campaign-section-body" id={bodyId}>
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -335,6 +382,9 @@ export interface CampaignCardProps extends Omit<CampaignHandlers, "onOpen"> {
   /** Whether an agent row lists its subagents, by the row's key. */
   rowOpen(key: string): boolean;
   onRow(key: string, open: boolean): void;
+  /** Whether a section lists its rows; without it, every section is open. */
+  sectionOpen?: ((section: AccordionSection) => boolean) | undefined;
+  onSection?: ((section: AccordionSection, open: boolean) => void) | undefined;
   onOpen(): void;
 }
 
@@ -351,6 +401,8 @@ export function CampaignCard({
   onToggle,
   rowOpen,
   onRow,
+  sectionOpen = () => true,
+  onSection = () => {},
   onOpen,
   onOwner,
   onAgent,
@@ -369,7 +421,24 @@ export function CampaignCard({
   const model = accordionModel(view, unread, selected);
   const atWork = workingRuns(agents);
   const taskFiles = summary.tasks.map(({ task }) => task);
-  const agentLine = (row: AgentRowModel, onRowOpen: () => void) => (
+  // A folded section still lists the row shown now, so what is on show is never hidden, and the
+  // agent rows that wait on the person, as a closed agent row still lists its waiting subagents.
+  const pullRow = (pull: CampaignPull) =>
+    ({ kind: "pull", campaignId, number: pull.number }) as const;
+  const taskRow = (task: CampaignTaskFile) =>
+    ({ kind: "task", campaignId, taskId: task.id }) as const;
+  const keeps = (row: AgentRowModel) =>
+    row.state === "waiting" ||
+    (!!row.row && is(row.row)) ||
+    shownChildren(row, false, selected).length > 0;
+  const assistantsOpen = sectionOpen("assistants");
+  const pullsOpen = sectionOpen("pulls");
+  const tasksOpen = sectionOpen("tasks");
+  const assistants = assistantsOpen ? model.assistants : model.assistants.filter(keeps);
+  const pulls = pullsOpen ? model.pulls : model.pulls.filter((pull) => is(pullRow(pull)));
+  const tasks = tasksOpen ? model.tasks : model.tasks.filter((task) => is(taskRow(task)));
+  const unreadable = tasksOpen ? summary.unreadable : [];
+  const agentLine = (row: AgentRowModel, onRowOpen: () => void, folded = false) => (
     <AgentLine
       key={row.key}
       row={row}
@@ -379,6 +448,7 @@ export function CampaignCard({
       onToggle={(next) => onRow(row.key, next)}
       onOpen={onRowOpen}
       onChild={onAgent}
+      folded={folded}
     />
   );
 
@@ -395,9 +465,8 @@ export function CampaignCard({
           onClick={onOpen}
         >
           <Loader activity={agentActivity(model.active, 0)} />
-          <Icon>
-            <Flag />
-          </Icon>
+          {/* No icon, but its column stays, so the name starts where the rows' names do. */}
+          <Icon />
           <Name label={summary.title} />
           {attention && (
             <span className="campaign-attention" aria-hidden="true">
@@ -418,48 +487,58 @@ export function CampaignCard({
           <ul className="campaign-rows">{agentLine(model.manager, () => onOwner(campaignId))}</ul>
           <Section
             label="Assistants"
+            open={assistantsOpen}
+            onToggle={(next) => onSection("assistants", next)}
             add={{ label: "New Assistant", disabled, onAdd: () => onNewAssistant(campaignId) }}
           >
-            {model.assistants.length > 0 && (
+            {assistants.length > 0 && (
               <ul className="campaign-rows">
-                {model.assistants.map((row) => agentLine(row, () => row.id && onAssistant(row.id)))}
+                {assistants.map((row) =>
+                  agentLine(row, () => row.id && onAssistant(row.id), !assistantsOpen),
+                )}
               </ul>
             )}
           </Section>
-          <Section label="Pull Requests">
-            {model.pulls.length > 0 ? (
+          <Section
+            label="Pull Requests"
+            open={pullsOpen}
+            onToggle={(next) => onSection("pulls", next)}
+          >
+            {pulls.length > 0 ? (
               <ul className="campaign-rows">
-                {model.pulls.map((pull) => (
+                {pulls.map((pull) => (
                   <PullLine
                     key={`${pull.repository}#${pull.number}`}
                     pull={pull}
                     working={pullWorking(pull, taskFiles, atWork)}
-                    selected={is({ kind: "pull", campaignId, number: pull.number })}
-                    onOpen={() => onItem({ kind: "pull", campaignId, number: pull.number })}
+                    selected={is(pullRow(pull))}
+                    onOpen={() => onItem(pullRow(pull))}
                   />
                 ))}
               </ul>
             ) : (
-              <p className="campaign-card-empty">No open pull requests</p>
+              pullsOpen && <p className="campaign-card-empty">No open pull requests</p>
             )}
           </Section>
           <Section
             label="Tasks"
+            open={tasksOpen}
+            onToggle={(next) => onSection("tasks", next)}
             add={{ label: "New Task", onAdd: () => onItem({ kind: "new-task", campaignId }) }}
           >
-            {model.tasks.length + summary.unreadable.length > 0 ? (
+            {tasks.length + unreadable.length > 0 ? (
               <ul className="campaign-rows">
-                {model.tasks.map((task) => (
+                {tasks.map((task) => (
                   <TaskLine
                     key={task.id}
                     task={task}
                     working={taskWorking(task, atWork)}
                     running={taskAgentWorking(task, atWork)}
-                    selected={is({ kind: "task", campaignId, taskId: task.id })}
-                    onOpen={() => onItem({ kind: "task", campaignId, taskId: task.id })}
+                    selected={is(taskRow(task))}
+                    onOpen={() => onItem(taskRow(task))}
                   />
                 ))}
-                {summary.unreadable.map(({ id, problem }) => (
+                {unreadable.map(({ id, problem }) => (
                   <li key={id} className="campaign-row campaign-box" title={problem}>
                     <span className="campaign-box-heading">
                       <Loader activity={agentActivity(false, 0)} />
@@ -471,7 +550,7 @@ export function CampaignCard({
                 ))}
               </ul>
             ) : (
-              <p className="campaign-card-empty">No open tasks</p>
+              tasksOpen && <p className="campaign-card-empty">No open tasks</p>
             )}
           </Section>
         </div>

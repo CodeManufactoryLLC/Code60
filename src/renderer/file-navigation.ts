@@ -75,3 +75,23 @@ export function fileOpenerProject(
   if (snapshot.chat.kind !== "relay") return projectId;
   return campaignAssistantProject(snapshot, snapshot.chat) === projectId ? projectId : null;
 }
+
+/**
+ * Where the chat File Explorer's Open and Open with act: the project of `fileOpenerProject` and
+ * the tree's root. For a campaign assistant the root must also be the shown project's own folder,
+ * so a tree still drawn from another root never acts there; the backend checks the root again.
+ */
+export function fileOpenerTarget(
+  snapshot:
+    | Pick<ShownSnapshot, "chat" | "chats" | "customAgents" | "projectId" | "directory">
+    | undefined,
+  root: string | null,
+): { projectId: string; root: string } | null {
+  const projectId = fileOpenerProject(snapshot);
+  if (!snapshot || !projectId || !root) return null;
+  // Both normally come from the same shown project, so this fails only for a root left from an
+  // earlier snapshot or taken from another source (a private or another project's folder). It
+  // fails closed: no opener, so no Open or Open with.
+  if (snapshot.chat.kind === "relay" && root !== snapshot.directory) return null;
+  return { projectId, root };
+}

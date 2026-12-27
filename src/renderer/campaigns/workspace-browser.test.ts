@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { CampaignSummary, OrchestrationChat } from "../../bridge/index.js";
 import { fileTreeItems } from "../files.js";
 import { type CampaignView, workspaceCampaign } from "./campaign-model.js";
-import { shownFolders, workspaceDirectory, workspacePreview } from "./workspace-browser.js";
+import {
+  sameItems,
+  shownFolders,
+  workspaceDirectory,
+  workspacePreview,
+} from "./workspace-browser.js";
 
 const entry = (path: string, directory = false) => ({ path, directory, modified: "" });
 
@@ -45,6 +50,15 @@ describe("a campaign workspace in a chat's Workspace tab", () => {
       modifiedAt: "2026-12-26",
       error: null,
     });
+  });
+
+  it("tells a list with the same items in the same order from one that differs", () => {
+    expect(sameItems(["", "notes"], ["", "notes"])).toBe(true);
+    expect(sameItems([], [])).toBe(true);
+    // No separator can make two different lists look the same.
+    expect(sameItems([], [""])).toBe(false);
+    expect(sameItems(["a,b"], ["a", "b"])).toBe(false);
+    expect(sameItems(["notes", ""], ["", "notes"])).toBe(false);
   });
 
   it("lists the root and each expanded folder whose parents are expanded", () => {
