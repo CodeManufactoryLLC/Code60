@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "relay-targeting",
-  "recordedAt": "2026-12-27T21:25:51.640Z",
+  "recordedAt": "2026-12-27T21:53:08.510Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -114,11 +114,11 @@
   ],
   "usage": {
     "calls": 39,
-    "inputTokens": 302,
-    "outputTokens": 28920,
-    "totalTokens": 3150629,
+    "inputTokens": 304,
+    "outputTokens": 28876,
+    "totalTokens": 3180839,
     "cost": {
-      "USD": 0.0502786
+      "USD": 0.06174852
     }
   }
 }
