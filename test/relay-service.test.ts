@@ -1548,6 +1548,13 @@ it("posts an incident brief only while Relay is free, once, and holds it after S
   await relayIdle();
   expect(relay.systemReady()).toBe(true);
   expect(await relay.systemBrief("Incident brief three")).toBe(true);
+  // The brief waits in the mailbox while Relay still reads as idle, so wait for its turn itself:
+  // a brief left waiting would be caught by the Stop below and keep the lane busy after Restart.
+  await vi.waitFor(() =>
+    expect(agents.sessions.flatMap((session) => session.prompts).join("\n")).toContain(
+      "Incident brief three",
+    ),
+  );
   await relayIdle();
   const prompts = agents.sessions.flatMap((session) => session.prompts).join("\n");
   expect(prompts).not.toContain("Incident brief held");
@@ -1973,10 +1980,14 @@ it("keeps a card of questions until it is answered, and opens it again when that
   await relayIdle();
   expect(cards()).toEqual(["Export"]);
   await undo();
+  // You decide: the card closes once that answer is delivered, and the agent is told so plainly.
   await relay.action({ type: "answer-options", id: id(), cardId });
   await relayIdle();
-  expect(lastPrompt()).toContain("Export\nSkipped. Use your own judgment.");
-  expect(cards()).toEqual([]);
+  expect(lastPrompt()).toContain(
+    `Decision ${cardId}: What is the file called?\nAnswer: You decide. The person leaves this decision to you.`,
+  );
+  expect(lastPrompt()).not.toContain("Skipped");
+  await vi.waitFor(() => expect(cards()).toEqual([]));
   await undo();
   expect(cards()).toEqual(["Export"]);
   // Undo of the request that asked removes it.

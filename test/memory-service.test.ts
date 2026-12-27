@@ -13,6 +13,8 @@ import { MemoryStore } from "../src/application/memory-store.js";
 import { MemoryToolHost } from "../src/application/memory-tool-host.js";
 import { memorySearch } from "../src/application/memory-worker.js";
 import {
+  CONFIRM_UNANSWERED_NOTE,
+  type ConfirmOutcome,
   DEFAULT_MEMORY_SETTINGS,
   type MemoryAction,
   type MemoryBrowse,
@@ -853,7 +855,7 @@ describe.skipIf(!sqliteFtsAvailable())("explicit memory tools", () => {
       dir,
     );
   }
-  function host(confirm = vi.fn(async () => true)) {
+  function host(confirm = vi.fn(async (): Promise<ConfirmOutcome> => "accepted")) {
     return { tools: new MemoryToolHost(service, confirm), confirm };
   }
   const write = (value: unknown) => value as MemoryToolWrite;
@@ -984,7 +986,7 @@ describe.skipIf(!sqliteFtsAvailable())("explicit memory tools", () => {
     const current = (await service.detail(stored.id)).record;
     await service.action(
       { type: "edit", id: stored.id, revision: current.revision, text: current.text, pinned: true },
-      confirm,
+      async () => true,
     );
     confirm.mockClear();
     await expect(
@@ -1010,7 +1012,7 @@ describe.skipIf(!sqliteFtsAvailable())("explicit memory tools", () => {
 
   it("asks the person before forgetting or promoting, and reports a decline", async () => {
     const memory = attached("mine");
-    const declining = host(vi.fn(async () => false));
+    const declining = host(vi.fn(async (): Promise<ConfirmOutcome> => "declined"));
     const stored = must((await remember(declining.tools)).record);
     expect(
       write(await declining.tools.call("code60_promote_memory", { id: stored.id }, "project:mine"))
@@ -1021,6 +1023,13 @@ describe.skipIf(!sqliteFtsAvailable())("explicit memory tools", () => {
         .outcome,
     ).toBe("declined");
     expect(declining.confirm).toHaveBeenCalledTimes(2);
+    expect((await service.detail(stored.id)).record.scope).toBe("project");
+    // Nobody saw the question, or it timed out: that is no answer, never a refusal.
+    const unseen = host(vi.fn(async (): Promise<ConfirmOutcome> => "unanswered"));
+    for (const name of ["code60_promote_memory", "code60_forget_memory"] as const) {
+      const result = write(await unseen.tools.call(name, { id: stored.id }, "project:mine"));
+      expect(result).toMatchObject({ outcome: "unanswered", note: CONFIRM_UNANSWERED_NOTE });
+    }
     expect((await service.detail(stored.id)).record.scope).toBe("project");
     // With the person's agreement, both go through.
     const agreed = host();
@@ -1042,7 +1051,7 @@ describe.skipIf(!sqliteFtsAvailable())("explicit memory tools", () => {
     const stored = must((await remember(tools)).record);
     await service.action(
       { type: "configure", settings: { ...DEFAULT_MEMORY_SETTINGS, enabled: false } },
-      confirm,
+      async () => true,
     );
     for (const [name, args] of [
       ["code60_remember", { type: "semantic", text: "Another fact.", subject: "other" }],

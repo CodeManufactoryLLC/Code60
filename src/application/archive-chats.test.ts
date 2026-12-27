@@ -591,4 +591,11 @@ it("a restored saved chat drops what only archived and legacy chats carry", () =
       .format,
   ).toBe(2);
   expect(restoredSaved(saved({ format: 2 })).format).toBe(2);
+  // A queued answer to a card keeps the format that holds it.
+  const decision = { id: "c", kind: "options", title: "Export", outcome: "answered" };
+  expect(
+    restoredSaved(
+      saved({ format: 4, archivedAt: 3, queue: [{ decision }] as unknown as SavedChat["queue"] }),
+    ).format,
+  ).toBe(4);
 });

@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { systemActor } from "../../bridge/index.js";
+import { renderConflictRequest, systemActor } from "../../bridge/index.js";
 import {
   briefSender,
+  conflictSender,
   reviewSender,
   scheduleRunSender,
   workerUpdatesSender,
 } from "../../core/index.js";
 import type { MailRecord } from "../mailbox-store.js";
 import { pickRelayMail, relayKeys, relayMail, relayTurn } from "./relay-mail.js";
+import { relayFeedbackSender } from "./senders.js";
 
 let seq = 0;
 /** A waiting message in Relay's mailbox, from Code60 under `key` or from another sender. */
@@ -143,5 +145,28 @@ describe("Relay's routes in the lasting mailbox", () => {
     expect(relayTurn([row("note", "Mail", "workflow:w")], "relay")).toBeUndefined();
     expect(relayTurn([row("plan:plan-1:3:p", "Old plan")], "relay")).toBeUndefined();
     expect(relayTurn([], "relay")).toBeUndefined();
+  });
+});
+
+describe("who sends a Relay feedback turn", () => {
+  const id = "01900000-0000-4000-8000-00000000f001";
+  const other = "01900000-0000-4000-8000-00000000f002";
+  const person = reviewSender("review.feedback-prefix.relay");
+  const conflict = `Feedback ${id}: ${renderConflictRequest("found", "Resolve a.ts.")}`;
+
+  it("sends a conflict request Code60 wrote as Code60's, never as the person's feedback", () => {
+    const sender = relayFeedbackSender(conflict, person);
+    expect(sender).toEqual(conflictSender("review.conflict-revision.relay"));
+    expect(sender?.onBehalfOf).toBeUndefined();
+    expect(sender?.part?.author).toEqual({ kind: "system" });
+  });
+
+  it("leaves feedback the person wrote with its own sender", () => {
+    expect(relayFeedbackSender(`Feedback ${id}: Rename the helper.`, person)).toBe(person);
+    expect(relayFeedbackSender("Rename the helper.", undefined)).toBeUndefined();
+    // A turn that also carries the person's comment stays theirs.
+    expect(relayFeedbackSender(`${conflict}\nFeedback ${other}: Rename the helper.`, person)).toBe(
+      person,
+    );
   });
 });

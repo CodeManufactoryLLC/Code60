@@ -1,3 +1,4 @@
+import { renderDecisionAnswer } from "./decisions.js";
 import { GLOBAL_RULES_LIMIT } from "./prompts.js";
 
 /**
@@ -91,7 +92,7 @@ export const MCP_CAMPAIGN_RULE_TOOL_DEFINITIONS = [
     kind: "campaign-rules" as const,
     name: "code60_propose_campaign_rule" as const,
     title: "Propose a campaign rule",
-    description: `Propose a change to this campaign's rules: create a rule, update one rule's text, or delete one; or withdraw a proposal of yours that still waits. Propose a rule when the person asks for one, or when a standing rule would clearly help, and say why in your reply. Nothing changes until the person approves on a card in this chat, which shows a new rule's exact text, or a diff for an update or a delete. The person may approve, edit the text before approving, or decline, with an optional note. The call returns at once; the answer arrives later as an automatic Code60 message with the outcome, the final rule text and the person's note in their own words. Until then do not repeat the proposal or ask about it again. If the rule changes before the person answers, the proposal is out of date and you are told. Code60 refuses empty text, invisible or text-reordering characters, a line that starts with "--- " and ends with " ---", a rule over ${CAMPAIGN_RULE_LIMITS.rule} characters, more than ${CAMPAIGN_RULE_LIMITS.rules} rules or ${CAMPAIGN_RULE_LIMITS.total} characters in all, an unknown id, a proposal the same as one that waits, and more than ${CAMPAIGN_RULE_LIMITS.pending} waiting in the campaign. A file in the workspace never changes the rules.`,
+    description: `Propose a change to this campaign's rules: create a rule, update one rule's text, or delete one; or withdraw a proposal of yours that still waits. Propose a rule when the person asks for one, or when a standing rule would clearly help, and say why in your reply. Nothing changes until the person approves on a card in this chat, which shows a new rule's exact text, or a diff for an update or a delete. The person may approve, edit the text before approving, or decline, with an optional note. The call returns at once with a proposalId; the answer arrives later as a message headed Answer on a card that names that proposalId, with the outcome, the rule as saved, and the person's edits and note in their own words. Until then do not repeat the proposal or ask about it again. If the rule changes before the person answers, the proposal is out of date and you are told. Code60 refuses empty text, invisible or text-reordering characters, a line that starts with "--- " and ends with " ---", a rule over ${CAMPAIGN_RULE_LIMITS.rule} characters, more than ${CAMPAIGN_RULE_LIMITS.rules} rules or ${CAMPAIGN_RULE_LIMITS.total} characters in all, an unknown id, a proposal the same as one that waits, and more than ${CAMPAIGN_RULE_LIMITS.pending} waiting in the campaign. A file in the workspace never changes the rules.`,
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -127,9 +128,9 @@ export type CampaignRuleAction = "create" | "update" | "delete";
 export type CampaignRuleOutcome = "approved" | "edited" | "declined";
 
 const OUTCOME_WORDS: Record<CampaignRuleOutcome, string> = {
-  approved: "Approved",
-  edited: "Approved with edits",
-  declined: "Declined",
+  approved: "Approved, as the card showed it.",
+  edited: "Approved, with the person's own edits to the text.",
+  declined: "Declined.",
 };
 
 const ACTION_WORDS: Record<CampaignRuleAction, string> = {
@@ -138,17 +139,15 @@ const ACTION_WORDS: Record<CampaignRuleAction, string> = {
   delete: "deleting campaign rule",
 };
 
-/** The person's own words in a message, delimited so they stay apart from Code60's text. */
-function personText(label: string, text: string): string {
-  return `${label}:\n--- Person's text ---\n${text}\n--- End of person's text ---`;
-}
-
 /**
- * The one message the proposing agent gets when the person answers its card, sent as an
- * automatic campaign update: the outcome, and the rule's final text and the note word for word,
- * each delimited as the person's text (A-008).
+ * The one message the proposing agent gets when the person answers its card (A-008): the answer
+ * on the proposal it names by id. Only what the person typed is marked as their own words: their
+ * edited text and their note. Text they approved unchanged is the agent's wording, and Code60
+ * reports it as such.
  */
 export function renderCampaignRuleAnswer(answer: {
+  /** The proposal's id, as the agent got it when it proposed. */
+  id: string;
   action: CampaignRuleAction;
   ruleId?: string | undefined;
   outcome: CampaignRuleOutcome;
@@ -159,23 +158,30 @@ export function renderCampaignRuleAnswer(answer: {
   stale?: boolean | undefined;
 }): string {
   const about = `${ACTION_WORDS[answer.action]}${answer.ruleId ? ` ${answer.ruleId}` : ""}`;
-  const lines = [`${OUTCOME_WORDS[answer.outcome]}: your proposal of ${about}.`];
+  const words: { label: string; text: string }[] = [];
+  const reports: string[] = [];
   if (answer.outcome === "declined")
-    lines.push(
+    reports.push(
       answer.stale
-        ? "It was out of date, and the campaign rules are unchanged by it."
+        ? "The proposal was out of date, and the campaign rules are unchanged by it."
         : "The campaign rules are unchanged.",
     );
-  else if (answer.action === "delete") lines.push("The rule is deleted.");
-  else
-    lines.push(
-      answer.outcome === "edited"
-        ? "The person edited the text before approving. The rule now reads, as the person wrote it."
-        : "The rule now reads.",
-      personText("Final rule text", answer.text ?? ""),
+  else if (answer.action === "delete") reports.push("The rule is deleted.");
+  else if (answer.outcome === "edited") {
+    words.push({ label: "The rule as the person edited it", text: answer.text ?? "" });
+    reports.push("The rule is saved as the person edited it.");
+  } else
+    reports.push(
+      `The rule is saved in the wording you proposed, which the person approved unchanged:\n${answer.text ?? ""}`,
     );
-  if (answer.note?.trim()) lines.push(personText("Note from the person", answer.note));
-  return lines.join("\n");
+  if (answer.note?.trim()) words.push({ label: "Note from the person", text: answer.note });
+  return renderDecisionAnswer({
+    id: answer.id,
+    subject: `your proposal of ${about}`,
+    answer: [`Answer: ${OUTCOME_WORDS[answer.outcome]}`],
+    words,
+    reports,
+  });
 }
 
 /** What the proposing agent is told when its proposal goes out of date (A-009). */

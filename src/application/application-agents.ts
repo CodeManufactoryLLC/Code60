@@ -26,7 +26,7 @@ import type { CodebaseIndexService } from "./codebase-service.js";
 import type { ScheduleHub } from "./conversation-schedules.js";
 import { CustomAgentStore } from "./custom-agent-store.js";
 import type { HeldMail } from "./mail/held-mail.js";
-import { postAutomatic } from "./mail/post.js";
+import { postCampaign } from "./mail/post.js";
 import { relayMail } from "./mail/relay-mail.js";
 import type { MailRecord } from "./mailbox-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
@@ -263,8 +263,7 @@ export class ApplicationAgents {
         if (this.closing || !mailbox) return false;
         if (!this.members(campaign).some((agent) => agent.id === id && !agent.archived))
           return false;
-        const post = { text, key: `campaign:${key}` };
-        postAutomatic("campaign.event", `assistant:${id}`, post, mailbox);
+        postCampaign(`assistant:${id}`, { text, key }, mailbox);
         return true;
       } catch {
         return false;

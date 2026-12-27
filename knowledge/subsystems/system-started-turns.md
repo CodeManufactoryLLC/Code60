@@ -36,6 +36,7 @@ This page covers schedule runs, campaign updates and Debugger incidents. These b
 - A schedule set to run only if something changed skips a run while one of the conversation's workers is still in a turn and none has ended a turn since the last run. A skipped run starts no model turn. For an assistant in a campaign Code60 looks at more than its workers (`KB-SUB-007`).
 - A run can start a turn after a restart before the person has written. Relay and Custom Assistants run it under a task of its own.
 - Repeating runs missed while the backend was stopped are not caught up. A missed single run is sent once.
+- A run the person started with **Run now** says so; every other run says it came due.
 
 ## 2. Campaign updates
 
@@ -44,7 +45,7 @@ This page covers schedule runs, campaign updates and Debugger incidents. These b
 
 ## 3. Incident turns
 
-- Automatic Debugger reports start off on new and upgraded installations. Unrepaired cases go to the person. **Ask Relay** sends one brief for that case without enabling follow-ups. **Automatically send Debugger reports to Relay** opts into automatic briefs for new problems.
+- Automatic Debugger reports start off on new and upgraded installations. Unrepaired cases go to the person. **Ask Relay** sends one brief for that case without enabling follow-ups, and the brief says the person asked. **Automatically send Debugger reports to Relay** opts into automatic briefs for new problems.
 - Only the built-in Relay receives incident briefs. Code60 drops a waiting batch if any case no longer qualifies. Incident tools run under the same Maintenance switches and hourly budget as the Supervisor's own repairs.
 - Incident turns are limited per case (2 briefs) and per day (12), yield to human requests, and are never delivered twice. A brief is posted to Relay's mailbox only while Relay can take it, waits there only for Relay's current turn to end, then goes before any other automatic mail. One brief waits per set of cases.
 - An incident turn has the incident tools and may read Relay's own context. Code60 refuses every other call, such as one that dispatches or controls a worker, sends a message, sets a timer, changes memory or acts on a project.

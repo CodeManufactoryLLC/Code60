@@ -8,6 +8,7 @@ import {
 } from "../bridge/index.js";
 import {
   collectApprovalAlerts,
+  collectDecisionAlerts,
   collectFinishedAlerts,
   collectHealthAlerts,
   collectRemovedJobsAlert,
@@ -394,5 +395,120 @@ describe("collectRemovedJobsAlert", () => {
     expect(alert?.detail).toContain("Job 9, Job 10 and 2 more.");
     expect(alert?.detail).not.toContain("Job 11");
     expect(collectRemovedJobsAlert(names.slice(0, 10))?.detail).not.toContain("more");
+  });
+});
+
+describe("decisions that wait for the person", () => {
+  // Only what the producer reads: the cards, the title and what identifies the chat.
+  const relayChat = (changes: Record<string, unknown>): OrchestrationChat =>
+    ({
+      kind: "relay",
+      conversationId: "relay-1",
+      directory: null,
+      error: null,
+      events: [],
+      updates: { paused: false, pending: 0 },
+      ...changes,
+    }) as unknown as OrchestrationChat;
+  const card = (id: string, title: string, sending?: true) => ({
+    id,
+    title,
+    askedAt: "2026-12-27T10:00:00.000Z",
+    questions: [],
+    ...(sending ? { sending } : {}),
+  });
+
+  it("lists question cards, assistant changes and campaign decisions, each once", () => {
+    const snapshot = baseSnapshot({
+      chats: [
+        relayChat({
+          optionCards: [card("card-1", "Export format"), card("card-2", "Sent", true)],
+          assistantCards: [{ id: "change-1", title: "Create assistant Bug Tracker" }],
+        }),
+        relayChat({
+          kind: "project",
+          conversationId: "conv-1",
+          title: "Checkout work",
+          run: { id: "run-1" },
+          optionCards: [card("card-3", "  ")],
+        }),
+        // A project chat with no session has nowhere to go: its card shows when it opens.
+        relayChat({
+          kind: "project",
+          conversationId: "conv-2",
+          optionCards: [card("card-4", "Unreachable")],
+        }),
+      ],
+    });
+    const alerts = collectDecisionAlerts(snapshot, [
+      {
+        campaignId: "w",
+        title: "Refunds",
+        conversationId: "conv-9",
+        entries: [
+          { id: "q", kind: "question", title: "Which layout?", asker: "Work Owner" },
+          { id: "a", kind: "delivery", title: "Merge pull request 412" },
+          { id: "p", kind: "rule", title: "Keep PRs small." },
+          // The same decision reported twice is one alert.
+          { id: "p", kind: "rule", title: "Keep PRs small." },
+        ],
+      },
+      // No open chat yet: the campaign's own page shows it, so there is nothing to open.
+      { campaignId: "x", title: "Quiet", entries: [{ id: "z", kind: "question", title: "?" }] },
+    ]);
+    expect(alerts).toEqual([
+      {
+        dedupeKey: "live:decision:options:card-1",
+        source: "decision",
+        severity: "warning",
+        title: "Question waiting: Relay",
+        detail: "Export format",
+        target: { kind: "relay" },
+      },
+      {
+        dedupeKey: "live:decision:assistant-change:change-1",
+        source: "decision",
+        severity: "warning",
+        title: "Assistant change waiting: Relay",
+        detail: "Create assistant Bug Tracker",
+        target: { kind: "relay" },
+      },
+      // A card with no title has no detail line.
+      {
+        dedupeKey: "live:decision:options:card-3",
+        source: "decision",
+        severity: "warning",
+        title: "Question waiting: Checkout work",
+        target: { kind: "conversation", id: "run-1" },
+      },
+      {
+        dedupeKey: "live:decision:question:q",
+        source: "decision",
+        severity: "warning",
+        title: "Question waiting: Refunds",
+        detail: "Which layout?",
+        target: { kind: "conversation", id: "conv-9" },
+      },
+      {
+        dedupeKey: "live:decision:delivery:a",
+        source: "decision",
+        severity: "warning",
+        title: "Confirmation waiting: Refunds",
+        detail: "Merge pull request 412",
+        target: { kind: "conversation", id: "conv-9" },
+      },
+      {
+        dedupeKey: "live:decision:rule:p",
+        source: "decision",
+        severity: "warning",
+        title: "Rule proposal waiting: Refunds",
+        detail: "Keep PRs small.",
+        target: { kind: "conversation", id: "conv-9" },
+      },
+    ]);
+  });
+
+  it("reports nothing when nothing waits", () => {
+    expect(collectDecisionAlerts(baseSnapshot())).toEqual([]);
   });
 });

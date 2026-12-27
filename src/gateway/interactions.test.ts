@@ -126,6 +126,36 @@ it("expires unanswered decisions and dismisses the browser dialog", async () => 
   await expect(interactions.choices("page", { id })).rejects.toThrow("expired");
 });
 
+it("tells a refusal from no answer at all", async () => {
+  vi.useFakeTimers();
+  const interactions = new Interactions(
+    [],
+    () => {},
+    () => {},
+  );
+  // No page to show it: nobody answered.
+  expect(
+    await interactions.run("absent", () => interactions.confirmOutcome("clear-logs", "Detail")),
+  ).toBe("unanswered");
+  interactions.attach("page");
+  const ask = () => interactions.run("page", () => interactions.confirmOutcome("clear-logs", "D"));
+  const next = () => interactions.list("page")[0]?.id as string;
+  const declined = ask();
+  await interactions.answer("page", { id: next(), accepted: false });
+  expect(await declined).toBe("declined");
+  const accepted = ask();
+  await interactions.answer("page", { id: next(), accepted: true });
+  expect(await accepted).toBe("accepted");
+  // Time ran out: still no answer, never a refusal.
+  const expired = ask();
+  await vi.advanceTimersByTimeAsync(GATEWAY_LIMITS.interactionMs);
+  expect(await expired).toBe("unanswered");
+  // The page left before answering.
+  const left = ask();
+  interactions.detach("page");
+  expect(await left).toBe("unanswered");
+});
+
 it("captures authenticated page ownership across awaits and rejects detached or absent owners", async () => {
   const interactions = new Interactions([], () => {});
   expect(() => interactions.page()).toThrow("detached");

@@ -1,6 +1,6 @@
 import { lstat } from "node:fs/promises";
 import { basename, join } from "node:path";
-import type { SavedChat } from "../bridge/index.js";
+import { type SavedChat, savedChatFormat } from "../bridge/index.js";
 import type { RunRecord } from "../core/index.js";
 import type { WorkerCleanup } from "./archive-workers.js";
 import { savedArchived, setArchived } from "./chat-saved.js";
@@ -73,8 +73,12 @@ function withRemoved(cause: unknown, removed: readonly string[]): unknown {
 /** What a saved chat is once it is restored: open, with no archive time and no legacy origin. */
 export function restoredSaved(saved: SavedChat): SavedChat {
   const { spec: _spec, workflow: _workflow, archivedAt: _at, ...rest } = saved;
-  const images = rest.queue?.some((item) => item.images?.length);
-  return { ...rest, archived: false, format: rest.format === 3 ? (images ? 2 : 1) : rest.format };
+  // Only the formats that hold the archive time or a queued answer are worked out again.
+  return {
+    ...rest,
+    archived: false,
+    format: rest.format >= 3 ? savedChatFormat(rest) : rest.format,
+  };
 }
 
 /** The worker ids a chat saved in its tasks or as retired. */

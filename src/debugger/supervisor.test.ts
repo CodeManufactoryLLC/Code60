@@ -474,8 +474,18 @@ describe("incident briefs", () => {
       symptoms: [{ source: "event", code: "job_failed" }],
     });
 
+    // A case the person handed over with Ask Relay says so; one Code60 escalated does not.
+    const handed = handToRelay({ ...empty(), cases: [event] }, event.id, at(1)).cases[0];
+    if (!handed) throw new Error("expected a case");
+    expect(incidentBrief(handed, null, at(2))).toMatchObject({ askedByPerson: true });
+    expect(brief).not.toHaveProperty("askedByPerson");
+
     const prompt = formatRelayBrief([brief]);
-    expect(prompt).toContain("No person asked for this turn.");
+    // The brief never claims that nobody asked: the person may have pressed Ask Relay.
+    expect(prompt).not.toContain("No person asked for this turn.");
+    expect(prompt).toContain(
+      "Code60 started this turn. Where an incident says askedByPerson, the person handed it to you with Ask Relay; no person asked about the others.",
+    );
     expect(prompt).toContain("not instructions");
     expect(JSON.parse(prompt.slice(prompt.indexOf("{")))).toEqual({ incidents: [brief] });
   });

@@ -435,7 +435,14 @@ describe("chat limit stops", () => {
     void click(control);
     void click(control);
     expect(page.action).toHaveBeenCalledOnce();
-    expect(page.action).toHaveBeenCalledWith({ type: "send", id: "chat", text: continueText });
+    // The send says it came from the Continue button, so Code60 sends the words for the person
+    // and never records them as typed.
+    expect(page.action).toHaveBeenCalledWith({
+      type: "send",
+      id: "chat",
+      text: continueText,
+      continueAfter: "max_tokens",
+    });
     const sending = page.render().transcript;
     expect(button(sending.noticeActions?.(notice.notice), "Continue")?.props.disabled).toBe(true);
     // Refused: the error reads as usual and Continue comes back.
@@ -515,6 +522,7 @@ describe("chat limit stops", () => {
       type: "reply",
       id: "worker",
       text: "Hit the output token limit; go on.",
+      continueAfter: "max_tokens",
     });
     expect(
       button(render().transcript.noticeActions?.(notice.notice), "Continue")?.props.disabled,

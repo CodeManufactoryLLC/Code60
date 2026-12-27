@@ -182,7 +182,8 @@ export function WorkerChat({
       echo.begin(text);
       setFollow((count) => count + 1);
       setRequest("reply");
-      const accepted = await act({ type: "reply", id, text });
+      // Code60 writes the words from the limit named here and sends them for the person.
+      const accepted = await act({ type: "reply", id, text, continueAfter: limited.stopReason });
       setRequest(null);
       echo.settle(accepted);
     } finally {

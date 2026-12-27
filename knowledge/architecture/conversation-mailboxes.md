@@ -83,11 +83,12 @@ The person's step is one Inbox alert per first message ("Message not delivered")
 
 Each automatic message is posted to `chat:<runId>` from `code60` with `postAutomatic`. The sender key names the route and what it is about, so both last a restart with the row. The chat's receiver picks each turn (`src/application/mail/chat-mail.ts`), after the person's queued messages:
 
-1. Review feedback.
-2. Messages and replies from other agents, and campaign events, one a turn.
-3. Mail from other conversations, as one batch.
-4. Worker results and stall notices, together by task, at most 20.
-5. Schedule runs.
+1. The person's answer on a rule proposal's card (`decision.answer`): Code60 sends it for the person.
+2. Review feedback, and a conflict request Code60 wrote (`review.conflict`, sent as Code60's).
+3. Messages and replies from other agents, and campaign events, one a turn.
+4. Mail from other conversations, as one batch.
+5. Worker results and stall notices, together by task, at most 20.
+6. Schedule runs.
 
 A Work Owner gets everything that only reports (campaign events, mail from other conversations, worker results and stall notices, of any task) in one turn, at most 20 in the order they were accepted, as one batch when there is more than one route in it. Its turns can be long, so mail would otherwise pile up behind them. Requests (feedback, messages from other agents, schedule runs) still go one a turn.
 

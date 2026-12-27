@@ -69,6 +69,7 @@ import { replaceHistory } from "./host-runs.js";
 import type { HostSnapshots } from "./host-snapshots.js";
 import { type ControlArgs, parseControlArgs, workerTranscript } from "./mcp-control.js";
 import { type McpTableRow, readMcpTool } from "./mcp-tables.js";
+import { queuedDecisions } from "./option-card-actions.js";
 import type { HostCampaigns } from "./plugins/index.js";
 import type { ProjectDatabase } from "./projects.js";
 import type { ReviewStore } from "./reviews.js";
@@ -263,7 +264,7 @@ export class HostChatTools {
       if (this.ports.orchestration().githubAutoApproval === true) return true;
       const run = chat?.runs()[0];
       if (!chat || !run || run.stopping || !["running", "waiting"].includes(run.status))
-        return false;
+        return "unanswered";
       // Code60 asks, not the agent: the same pending approval the chat shows for providers.
       const answer = await chat.askUser(
         run.id,
@@ -402,7 +403,11 @@ export class HostChatTools {
     }
     if (isOptionCardTool(name)) {
       if (!session.workingState) throw new Error("Questions are unavailable in this chat");
-      const result = await session.workingState.ask(args, session.checkpoints?.undoTarget?.id);
+      const result = await session.workingState.ask(
+        args,
+        session.checkpoints?.undoTarget?.id,
+        (cardId) => queuedDecisions(session.queue).has(cardId),
+      );
       this.ports.changed();
       return result;
     }

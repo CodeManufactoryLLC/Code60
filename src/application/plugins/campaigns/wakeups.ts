@@ -3,6 +3,7 @@ import {
   CAMPAIGN_PROMPT_FILES,
   type CampaignChanges,
   type CampaignTask,
+  isDecisionAnswerText,
   renderCampaignEvent,
 } from "../../../bridge/index.js";
 import {
@@ -90,12 +91,16 @@ export class CampaignWakeups {
 
   constructor(private readonly hooks: WakeHooks) {}
 
-  /** Saves an update for one of its assistants or, without one, the Work Owner, inside a write. */
+  /**
+   * Saves an update for one of its assistants or, without one, the Work Owner, inside a write. An
+   * answer the person gave on a card is saved as it is: it is their decision, and never wrapped
+   * as an update that is information only.
+   */
   add(record: CampaignRecord, text: string, assistant?: string): void {
     const own = promptFile(() => this.hooks.root(record), CAMPAIGN_PROMPT_FILES.update);
     this.store(record).add(
       randomUUID(),
-      renderCampaignEvent(text, own),
+      isDecisionAnswerText(text) ? text : renderCampaignEvent(text, own),
       this.hooks.ports.now(),
       assistant,
     );

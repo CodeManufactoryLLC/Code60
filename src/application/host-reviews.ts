@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PromptTemplates, TaskAction, TaskView } from "../bridge/index.js";
 import {
+  conflictBatch,
   type ProjectRequestIdentity,
   parseReviewAction,
   parseReviewFileRead,
@@ -11,6 +12,7 @@ import {
   type ReviewContent,
   type ReviewFileRead,
   type ReviewRead,
+  renderConflictRequest,
   renderPrompt,
 } from "../bridge/index.js";
 import {
@@ -273,10 +275,13 @@ export class HostReviews {
         const conflicts = proposal.conflicts.map(
           ({ path, reason }) => `${JSON.stringify(path)}: ${reason}`,
         );
-        const feedback = renderPrompt(
-          "review.conflict-revision.project",
-          this.ports.activePrompts()["review.conflict-revision.project"],
-          { conflicts: conflicts.join("\n"), project: JSON.stringify(request.project) },
+        const feedback = renderConflictRequest(
+          "asked",
+          renderPrompt(
+            "review.conflict-revision.project",
+            this.ports.activePrompts()["review.conflict-revision.project"],
+            { conflicts: conflicts.join("\n"), project: JSON.stringify(request.project) },
+          ),
         );
         if (feedback.length > 8_000)
           throw new Error("Too many conflicts for one request. Send feedback in smaller groups.");
@@ -611,16 +616,19 @@ export class HostReviews {
       ({ path, reason }) => `${JSON.stringify(path)}: ${reason}`,
     );
     const render = (shown: string[]) =>
-      renderPrompt(
-        "review.conflict-revision.project",
-        this.ports.activePrompts()["review.conflict-revision.project"],
-        {
-          conflicts: [
-            ...shown,
-            ...(shown.length < lines.length ? [`and ${lines.length - shown.length} more`] : []),
-          ].join("\n"),
-          project: JSON.stringify(store.project),
-        },
+      renderConflictRequest(
+        "found",
+        renderPrompt(
+          "review.conflict-revision.project",
+          this.ports.activePrompts()["review.conflict-revision.project"],
+          {
+            conflicts: [
+              ...shown,
+              ...(shown.length < lines.length ? [`and ${lines.length - shown.length} more`] : []),
+            ].join("\n"),
+            project: JSON.stringify(store.project),
+          },
+        ),
       );
     let shown = lines.length;
     while (shown > 1 && render(lines.slice(0, shown)).length > 8_000) shown = Math.ceil(shown / 2);
@@ -727,10 +735,18 @@ export class HostReviews {
     );
   }
 
-  /** The keys a feedback batch is posted under: the route's own, and the upgrade's. */
-  private static keys(review: Review, batchId: string) {
-    const recordId = `${review.id}:${batchId}`;
-    return { own: `feedback:${recordId}`, migrated: migratedKey("review.feedback", recordId) };
+  /**
+   * The keys a feedback batch is posted under: the route's own, and the upgrade's. A conflict
+   * request Code60 wrote has its own route, so it is never sent as the person's feedback.
+   */
+  private static keys(review: Review, batch: Review["submissions"][number]) {
+    const recordId = `${review.id}:${batch.id}`;
+    const conflict = conflictBatch(review, batch);
+    return {
+      conflict,
+      own: `${conflict ? "conflict" : "feedback"}:${recordId}`,
+      migrated: migratedKey("review.feedback", recordId),
+    };
   }
 
   /** Moves a batch from one state to the next, if it is still in the first. */
@@ -772,10 +788,11 @@ export class HostReviews {
     const batch = review.submissions.find(
       (item) => item.state === "pending" || item.state === "delivering",
     );
-    const current = batch ? HostReviews.keys(review, batch.id) : undefined;
+    const current = batch ? HostReviews.keys(review, batch) : undefined;
     if (session)
       for (const row of waitingRows(mail, session, [
         `feedback:${review.id}:`,
+        `conflict:${review.id}:`,
         migratedKey("review.feedback", `${review.id}:`),
       ]))
         if (row.key !== current?.own && row.key !== current?.migrated) mail.settle(row.id);
@@ -831,12 +848,15 @@ export class HostReviews {
       return true;
     }
     try {
-      postAutomatic(
-        "review.feedback",
-        to,
-        { text, key: migrate ? current.migrated : current.own },
-        mail,
-      );
+      // A conflict request Code60 wrote has its own route: it is never the person's feedback.
+      if (current.conflict) postAutomatic("review.conflict", to, { text, key: current.own }, mail);
+      else
+        postAutomatic(
+          "review.feedback",
+          to,
+          { text, key: migrate ? current.migrated : current.own },
+          mail,
+        );
       return true;
     } catch (cause) {
       if (refusedForGood(cause)) {

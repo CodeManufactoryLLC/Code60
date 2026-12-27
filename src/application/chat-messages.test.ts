@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { MAIL_CUT_SHORT_NOTE, type QueuedMessage } from "../bridge/index.js";
+import { type DecisionRef, MAIL_CUT_SHORT_NOTE, type QueuedMessage } from "../bridge/index.js";
 import type { Orchestrator, RunView } from "../core/index.js";
 import type { ChatCheckpoints } from "./chat-checkpoints.js";
-import { ChatMessages, holdQueue, queueView, restoreQueue } from "./chat-messages.js";
+import {
+  ChatMessages,
+  type ChatMessagesPorts,
+  holdQueue,
+  queueView,
+  restoreQueue,
+} from "./chat-messages.js";
 import { ChatSession, ConversationCoordinator } from "./conversation-coordinator.js";
 
 const item = (text: string, state: QueuedMessage["state"] = "waiting"): QueuedMessage => ({
@@ -12,7 +18,7 @@ const item = (text: string, state: QueuedMessage["state"] = "waiting"): QueuedMe
   state,
 });
 
-function harness() {
+function harness(ports: Partial<ChatMessagesPorts> = {}) {
   const run = { id: "chat", status: "idle", turns: 1, stopping: false } as RunView;
   const coordinator = new ConversationCoordinator({
     directory: () => "/project",
@@ -41,11 +47,93 @@ function harness() {
     persistChatSoon: vi.fn(),
     continueChat: async () => {},
     imageReplied: vi.fn(),
+    cardAnswer: () => undefined,
+    cardAnswerUnsent: () => {},
+    continueButton: () => ({
+      text: "Continue",
+      sender: { channel: "request", from: { kind: "system" } },
+    }),
     closing: () => false,
     changed: vi.fn(),
+    ...ports,
   });
   return { run, coordinator, session, messages, exclusive };
 }
+
+describe("a turn the person started without typing it", () => {
+  const ANSWER = "--- Answer on a card ---\n(the text Code60 wrote)";
+  const ref: DecisionRef = {
+    id: "01900000-0000-4000-8000-00000000d001",
+    kind: "question",
+    title: "Which colour?",
+    outcome: "answered",
+  };
+  function ready(ports: Partial<ChatMessagesPorts> = {}) {
+    const h = harness(ports);
+    h.session.queue = [];
+    h.session.checkpoints = {
+      begin: async () => "checkpoint",
+      abandon: async () => {},
+      rewound: false,
+    } as unknown as ChatCheckpoints;
+    const send = vi.spyOn(h.coordinator, "send").mockResolvedValue(true);
+    return { ...h, send };
+  }
+
+  it("sends the Continue button's words as Code60's, whatever text the page gave", async () => {
+    const h = ready();
+    await h.messages.sendPerson(h.session, {
+      type: "send",
+      id: "chat",
+      text: "words a page made up",
+      continueAfter: "max_tokens",
+    });
+    const [, shown, sender] = h.send.mock.calls[0] ?? [];
+    expect(shown).toBe("Continue");
+    expect(sender).toEqual({ channel: "request", from: { kind: "system" } });
+  });
+
+  it("sends a campaign card's answer as the decision it answers, and typed words as typed", async () => {
+    const cardAnswer = vi.fn((text: string) => (text === ANSWER ? ref : undefined));
+    const h = ready({ cardAnswer });
+    h.session.campaign = { id: "w" } as never;
+    await h.messages.sendPerson(h.session, { type: "send", id: "chat", text: ANSWER });
+    expect(h.send.mock.calls[0]?.[2]).toMatchObject({
+      onBehalfOf: { kind: "person" },
+      part: { promptId: "context.decision-answer" },
+    });
+    h.run.status = "idle";
+    await h.messages.sendPerson(h.session, { type: "send", id: "chat", text: "Use teal." });
+    expect(h.send.mock.calls[1]?.[2]).toBeUndefined();
+    // Outside a campaign no text is ever taken for an answer.
+    h.session.campaign = undefined;
+    cardAnswer.mockClear();
+    await h.messages.sendPerson(h.session, { type: "send", id: "chat", text: ANSWER });
+    expect(cardAnswer).not.toHaveBeenCalled();
+  });
+
+  it("queues the answer with its decision while a turn runs", async () => {
+    const h = ready({ cardAnswer: () => ref });
+    h.session.campaign = { id: "w" } as never;
+    h.run.status = "running";
+    await h.messages.sendPerson(h.session, { type: "send", id: "chat", text: ANSWER });
+    expect(h.send).not.toHaveBeenCalled();
+    expect(h.session.queue).toMatchObject([{ text: ANSWER, decision: ref }]);
+  });
+
+  it("gives the answer back when it was neither sent nor queued, so Send Again is still the answer", async () => {
+    const cardAnswerUnsent = vi.fn();
+    const h = ready({ cardAnswer: () => ref, cardAnswerUnsent });
+    h.session.campaign = { id: "w" } as never;
+    h.send.mockImplementation(() => {
+      throw new Error("No provider");
+    });
+    await expect(
+      h.messages.sendPerson(h.session, { type: "send", id: "chat", text: ANSWER }),
+    ).rejects.toThrow("No provider");
+    expect(cardAnswerUnsent).toHaveBeenCalledWith(ANSWER, ref);
+  });
+});
 
 describe("chat message queue", () => {
   it("drains only between turns, never while held, interrupted, rewinding or undoing", () => {
@@ -304,6 +392,12 @@ describe("chat message queue", () => {
       persistChatSoon: vi.fn(),
       continueChat,
       imageReplied: vi.fn(),
+      cardAnswer: () => undefined,
+      cardAnswerUnsent: () => {},
+      continueButton: () => ({
+        text: "Continue",
+        sender: { channel: "request", from: { kind: "system" } },
+      }),
       closing: () => false,
       changed: vi.fn(),
     });

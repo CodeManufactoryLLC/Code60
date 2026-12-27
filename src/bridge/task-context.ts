@@ -40,9 +40,25 @@ const chatIntegrationSchema = z.strictObject({
 });
 export type ChatIntegration = z.infer<typeof chatIntegrationSchema>;
 
+/**
+ * The lowest format that holds a saved chat (`VER-4.1.4`): 4 with a queued answer to a card, 3
+ * with an archive time, 2 with queued images.
+ */
+export const savedChatFormat = (chat: {
+  archivedAt?: unknown;
+  queue?: readonly { images?: readonly unknown[] | undefined; decision?: unknown }[] | undefined;
+}): 1 | 2 | 3 | 4 =>
+  chat.queue?.some((item) => item.decision)
+    ? 4
+    : chat.archivedAt !== undefined
+      ? 3
+      : chat.queue?.some((item) => item.images?.length)
+        ? 2
+        : 1;
+
 export const savedChatSchema = z
   .strictObject({
-    format: z.literal([1, 2, 3]),
+    format: z.literal([1, 2, 3, 4]),
     directoryId: z.string().uuid(),
     runId: runIdSchema,
     provider: z.string().min(1).max(128),
@@ -85,10 +101,8 @@ export const savedChatSchema = z
     queue: z.array(queuedMessageSchema).max(MAX_QUEUED_MESSAGES).optional(),
   })
   .refine(
-    // The lowest format that holds the chat: 3 with an archive time, 2 with queued images.
-    (chat) =>
-      chat.format ===
-      (chat.archivedAt !== undefined ? 3 : chat.queue?.some((item) => item.images?.length) ? 2 : 1),
+    // The lowest format that holds the chat.
+    (chat) => chat.format === savedChatFormat(chat),
     "Unexpected saved chat format",
   );
 export type SavedChat = z.infer<typeof savedChatSchema>;

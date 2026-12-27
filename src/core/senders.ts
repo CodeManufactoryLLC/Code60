@@ -64,6 +64,24 @@ export function campaignEventSender(): PromptSender {
   };
 }
 
+/**
+ * An answer the person gave on a card that waits in a mailbox and is delivered between turns
+ * like any other update. Code60 wrote the words from what they picked, on the person's behalf.
+ */
+export function decisionMailSender(): PromptSender {
+  return {
+    channel: "update",
+    from: SYSTEM,
+    onBehalfOf: PERSON,
+    automatic: true,
+    part: catalogPart("context.decision-answer", {
+      kind: "instruction",
+      author: SYSTEM,
+      authority: "may-instruct",
+    }),
+  };
+}
+
 /** The person pressed a button (Continue); Code60 says so on their behalf. */
 export function personActionSender(promptId: InternalPromptId, template?: string): PromptSender {
   return {
@@ -79,7 +97,17 @@ export function personActionSender(promptId: InternalPromptId, template?: string
   };
 }
 
-/** Review feedback or a conflict the person asked to have worked on. The words are theirs. */
+/** A request to revise conflicting work. Code60 found the conflict and wrote the request. */
+export function conflictSender(promptId: InternalPromptId): PromptSender {
+  return {
+    channel: "update",
+    from: SYSTEM,
+    automatic: true,
+    part: catalogPart(promptId, { kind: "instruction", author: SYSTEM, authority: "may-instruct" }),
+  };
+}
+
+/** Review feedback the person wrote and submitted. The words are theirs. */
 export function reviewSender(promptId: InternalPromptId, template?: string): PromptSender {
   return {
     channel: "update",

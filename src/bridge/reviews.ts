@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { runStatusSchema } from "../contracts/index.js";
+import { isConflictRequest, runStatusSchema } from "../contracts/index.js";
 import {
   type ProjectRequestIdentity,
   pairedProjectIdentity,
@@ -144,6 +144,8 @@ export type ReviewSummary = Pick<
 > &
   ProjectRequestIdentity & {
     error?: string;
+    /** The submissions that are conflict requests Code60 wrote, not the person's feedback. */
+    conflictRequests?: string[];
     revisions: (Pick<ReviewRevision, "id" | "at" | "outcomes"> & {
       fileCount?: number;
       incomplete?: boolean;
@@ -151,9 +153,25 @@ export type ReviewSummary = Pick<
     })[];
   };
 
+/** Whether a submission is a conflict request Code60 wrote, by the mark on its one comment. */
+export function conflictBatch(
+  review: Pick<Review, "comments">,
+  batch: Pick<Review["submissions"][number], "commentIds">,
+): boolean {
+  return (
+    batch.commentIds.length === 1 &&
+    review.comments.some(
+      (comment) => comment.id === batch.commentIds[0] && isConflictRequest(comment.text),
+    )
+  );
+}
+
 export function summarizeReview(review: Review): ReviewSummary {
   const { id, version, project, title, chatId, originChatId, turn, workers, submissions, error } =
     review;
+  const conflictRequests = submissions
+    .filter((batch) => conflictBatch(review, batch))
+    .map((batch) => batch.id);
   return {
     id,
     version,
@@ -168,6 +186,7 @@ export function summarizeReview(review: Review): ReviewSummary {
       ...(turn === undefined ? {} : { turn }),
     })),
     submissions,
+    ...(conflictRequests.length ? { conflictRequests } : {}),
     ...(error ? { error } : {}),
     revisions: review.revisions.map(({ id, at, files, errors, outcomes }) => ({
       id,

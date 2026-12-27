@@ -297,7 +297,14 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["option-cards"],
     claim:
-      "The agent works with the answers it gets, and after a skipped card decides itself instead of asking again.",
+      "The agent works with the answers it gets, and after You decide it decides itself instead of asking again.",
+  },
+  "context.decision-answer": {
+    kind: "eval",
+    evals: ["option-cards"],
+    via: ["context.options-answer"],
+    claim:
+      "The agent takes an answer given on a card as the person's decision on the decision it names.",
   },
   "context.chat-state": {
     kind: "eval",
@@ -483,6 +490,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["worker-results"],
     claim:
       "A conflict revision goes through owned workers and never writes the project folder directly.",
+  },
+  "review.conflict-notice": {
+    kind: "render",
+    test: "test/prompts.test.ts",
+    marker: "review.conflict-notice",
+    claim: "Says who wrote a conflict request; no behavior of its own.",
   },
   "review.conflict-revision.relay": {
     kind: "eval",

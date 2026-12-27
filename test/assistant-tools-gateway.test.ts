@@ -3,7 +3,13 @@ import { workOwnerCards } from "../src/application/assistant-changes.js";
 import type { ChatSession } from "../src/application/conversation-coordinator.js";
 import { HostChatTools, type HostChatToolsPorts } from "../src/application/host-chat-tools.js";
 import { answerChatCard } from "../src/application/option-card-actions.js";
-import type { AssistantChangeCard } from "../src/bridge/index.js";
+import type { AssistantChangeCard, DecisionRef } from "../src/bridge/index.js";
+
+/** What answering a card gives the chat: the text for the agent and the decision it answers. */
+const answered = (text: string, outcome: DecisionRef["outcome"] = "approved") => ({
+  text,
+  decision: { id: "c", kind: "assistant-change" as const, title: "Create assistant N", outcome },
+});
 
 // A project chat's call of an assistant tool: only a campaign's Work Owner gets through, and
 // its campaign, provider and model come from its own session, never from the call.
@@ -52,8 +58,8 @@ it("refuses a project chat outside a campaign, and a revoked Work Owner", async 
 });
 
 it("answers an assistant card in a Work Owner's chat, and none outside a campaign", async () => {
-  const answer = vi.fn(async () => "Declined: Create assistant N\n\nNothing was changed.");
-  const send = vi.fn(async (text: string) => text);
+  const answer = vi.fn(async () => answered("Declined: Create assistant N", "declined"));
+  const send = vi.fn(async (text: string, _decision: DecisionRef) => text);
   const chat = (campaign?: { id: string }) => ({
     session: () => ({ campaign, run: { id: "r" } }) as never,
     changes: { answer },
@@ -67,7 +73,11 @@ it("answers an assistant card in a Work Owner's chat, and none outside a campaig
   };
   expect(await answerChatCard(request, chat({ id: "w" }))).toContain("Declined");
   expect(answer).toHaveBeenCalledWith("campaign:w", "c", false);
-  expect(send).toHaveBeenCalledTimes(1);
+  // The decision goes with the text, so the chat sends it as an answer on a card.
+  expect(send).toHaveBeenCalledExactlyOnceWith(
+    "Declined: Create assistant N",
+    expect.objectContaining({ id: "c", kind: "assistant-change", outcome: "declined" }),
+  );
   await expect(answerChatCard(request, chat())).rejects.toThrow(
     "This chat has no assistant cards.",
   );
@@ -76,7 +86,7 @@ it("answers an assistant card in a Work Owner's chat, and none outside a campaig
 
 it("shows and answers a campaign's cards only in its current Work Owner chat", async () => {
   const card = { id: "c" } as AssistantChangeCard;
-  const changes = { cards: vi.fn(() => [card]), answer: vi.fn(async () => "Confirmed") };
+  const changes = { cards: vi.fn(() => [card]), answer: vi.fn(async () => answered("Confirmed")) };
   const campaign = { id: "w" };
   expect(workOwnerCards({ campaign, archived: false, revoked: false }, changes)).toEqual([card]);
   expect(changes.cards).toHaveBeenCalledWith("campaign:w");
@@ -87,7 +97,7 @@ it("shows and answers a campaign's cards only in its current Work Owner chat", a
   ])
     expect(workOwnerCards(earlier, changes)).toEqual([]);
 
-  const send = vi.fn(async (text: string) => text);
+  const send = vi.fn(async (text: string, _decision: DecisionRef) => text);
   const request = {
     type: "answer-assistant-change" as const,
     id: "r",
@@ -106,8 +116,8 @@ it("shows and answers a campaign's cards only in its current Work Owner chat", a
 });
 
 it("refuses an answer from a run that is no longer the chat's current one", async () => {
-  const answer = vi.fn(async () => "Confirmed");
-  const send = vi.fn(async (text: string) => text);
+  const answer = vi.fn(async () => answered("Confirmed"));
+  const send = vi.fn(async (text: string, _decision: DecisionRef) => text);
   const chat = {
     session: () =>
       ({ campaign: { id: "w" }, archived: false, revoked: false, run: { id: "new" } }) as never,

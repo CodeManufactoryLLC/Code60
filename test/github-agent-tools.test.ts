@@ -27,9 +27,11 @@ function harness(options: { auto?: boolean; status?: string; stopping?: boolean 
       async (
         directory: string | null,
         write: unknown,
-        approve: (title: string) => Promise<boolean>,
+        approve: (title: string) => Promise<boolean | "unanswered">,
       ) => {
-        if (!(await approve("GitHub: merge pull request #4 in acme/widgets")))
+        const answered = await approve("GitHub: merge pull request #4 in acme/widgets");
+        if (answered === "unanswered") throw new Error("Nobody was asked. Nothing was sent.");
+        if (!answered)
           throw new Error("The user did not allow this GitHub change. Nothing was sent.");
         sent.push({ directory, write });
         return { repository: "acme/widgets", done: true };
@@ -101,10 +103,11 @@ describe("GitHub change tools in a project chat", () => {
     expect(sent).toHaveLength(1);
   });
 
-  it("refuses without asking when the chat has no active request", async () => {
+  it("sends nothing when the chat has no active request, and does not call it a refusal", async () => {
     for (const options of [{ status: "idle" }, { stopping: true }]) {
       const { asks, sent, call } = harness(options);
-      await expect(call("code60_github_merge", MERGE)).rejects.toThrow("did not allow");
+      // Nobody was asked, so nobody said no.
+      await expect(call("code60_github_merge", MERGE)).rejects.toThrow("Nobody was asked");
       expect(asks).toEqual([]);
       expect(sent).toEqual([]);
     }

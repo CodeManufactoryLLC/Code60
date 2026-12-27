@@ -138,8 +138,17 @@ export interface MemoryToolStatus {
 }
 
 export interface MemoryToolWrite {
-  outcome: "stored" | "duplicate" | "updated" | "promoted" | "forgotten" | "declined";
+  outcome:
+    | "stored"
+    | "duplicate"
+    | "updated"
+    | "promoted"
+    | "forgotten"
+    | "declined"
+    /** Nobody answered the confirmation. Not a refusal; `note` says what to do. */
+    | "unanswered";
   record?: MemoryToolRecord;
+  note?: string;
 }
 
 const idInput = {
@@ -265,7 +274,7 @@ export const MCP_MEMORY_TOOL_DEFINITIONS = [
     name: "code60_promote_memory" as const,
     title: "Share a memory globally",
     description:
-      "Ask to widen one memory to every project and agent. The person is asked first and may decline, which returns declined. Only for something true everywhere, not for this project's details.",
+      "Ask to widen one memory to every project and agent. The person is asked first and may decline, which returns declined. When nobody answers, it returns unanswered, which is not a refusal. Only for something true everywhere, not for this project's details.",
     properties: idInput,
     required: ["id"],
     readOnly: false,
@@ -274,7 +283,7 @@ export const MCP_MEMORY_TOOL_DEFINITIONS = [
     name: "code60_forget_memory" as const,
     title: "Forget a memory",
     description:
-      "Ask to delete one memory in scope for good. The person is asked first and may decline, which returns declined. This cannot be undone: the evidence behind the record is suppressed so the fact is not learned again, and this conversation's continuity checkpoint is dropped. A pinned memory is refused outright, because pinning is how a person says to keep it; correct it with code60_update_memory or ask the person instead.",
+      "Ask to delete one memory in scope for good. The person is asked first and may decline, which returns declined. When nobody answers, it returns unanswered, which is not a refusal. This cannot be undone: the evidence behind the record is suppressed so the fact is not learned again, and this conversation's continuity checkpoint is dropped. A pinned memory is refused outright, because pinning is how a person says to keep it; correct it with code60_update_memory or ask the person instead.",
     properties: idInput,
     required: ["id"],
     readOnly: false,

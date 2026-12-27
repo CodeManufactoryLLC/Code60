@@ -72,15 +72,28 @@ test("browser: a card of questions is answered step by step and kept across a re
     await expect(chat()).toContainText("File name: orders.csv");
     await expect(chat()).toContainText("Building the export with your answers.");
 
-    // One question needs no steps, and can be skipped.
+    // One question needs no steps. Not now sends nothing and keeps the card; You decide leaves
+    // the decision to the agent.
     await send("Ask one thing");
     const single = card("Which date format?");
     await expect(single.getByRole("button", { name: "Send", exact: true })).toBeVisible();
     await expect(single.getByRole("button", { name: "Previous", exact: true })).toHaveCount(0);
     await shot("5-single");
-    await single.locator(".option-card-footer").getByRole("button", { name: "Skip" }).click();
+    const folded = page.locator(".option-card-folded");
+    await single.getByRole("button", { name: "Not now", exact: true }).click();
+    await expect(folded).toContainText("Not answered. Nothing was sent");
+    await expect(chat()).not.toContainText("I decided it myself.");
+    await shot("6-not-now");
+    await folded.getByRole("button", { name: "Answer now", exact: true }).click();
+    await single
+      .locator(".option-card-footer")
+      .getByRole("button", { name: "You decide", exact: true })
+      .click();
     await expect(single).toHaveCount(0);
     await expect(chat()).toContainText("I decided it myself.");
+    // The transcript says Code60 sent the answer, and shows it without the agent's frame.
+    await expect(chat()).toContainText("Answered on a card. Code60 sent this for you.");
+    await expect(chat()).not.toContainText("--- Answer on a card ---");
   } finally {
     await fixture.close();
   }

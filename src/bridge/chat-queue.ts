@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { commandNameSchema } from "../contracts/index.js";
+import { commandNameSchema, decisionRefSchema } from "../contracts/index.js";
 import {
   chatFileSchema,
   chatPageSchema,
@@ -16,6 +16,7 @@ export const MAX_QUEUED_MESSAGES = 20;
 /**
  * A message waiting in a chat's queue, sent automatically one per turn. `held` items wait for the
  * user (after Stop or an app restart); a `failed` item stays at the head with its error.
+ * `decision` marks an answer the person gave on a card: Code60 sets it, never a page.
  */
 export const queuedMessageSchema = z
   .strictObject({
@@ -26,6 +27,7 @@ export const queuedMessageSchema = z
     images: chatImagesSchema.optional(),
     files: z.array(chatFileSchema).max(MAX_CHAT_ATTACHMENTS).optional(),
     page: chatPageSchema.optional(),
+    decision: decisionRefSchema.optional(),
     queuedAt: z.number().int().nonnegative(),
     state: z.enum(["waiting", "held", "failed"]),
     error: z.string().max(2000).optional(),

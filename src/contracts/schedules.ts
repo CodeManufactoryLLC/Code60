@@ -245,6 +245,8 @@ export interface ScheduleRun {
   merged: number;
   changes: string[];
   onlyIfChanged: boolean;
+  /** The person pressed Run now, so the run did not come due by itself. */
+  startedByPerson?: boolean;
 }
 
 export function scheduleRun(schedule: ConversationSchedule): ScheduleRun | undefined {

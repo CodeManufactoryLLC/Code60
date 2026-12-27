@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PROMPT_TEMPLATES, stopReasonSchema } from "../contracts/index.js";
-import { classifyStop, isLimitStop, limitName, renderContinue } from "./stop-reasons.js";
+import { decisionAnswerSender, isPersonTurn } from "./person-senders.js";
+import { scheduleRunSender } from "./senders.js";
+import {
+  classifyStop,
+  continueByButton,
+  isLimitStop,
+  limitName,
+  renderContinue,
+} from "./stop-reasons.js";
 
 describe("classifyStop", () => {
   it.each([
@@ -57,5 +65,55 @@ describe("renderContinue", () => {
     expect(
       renderContinue("max_tokens", { "task.continue-after-limit": "Hit the {{limit}}; go on." }),
     ).toBe("Hit the output token limit; go on.");
+  });
+});
+
+describe("the Continue button", () => {
+  it("sends Code60's words on the person's behalf, never as words they typed", () => {
+    const { text, sender } = continueByButton("max_tokens", DEFAULT_PROMPT_TEMPLATES);
+    expect(text).toBe(renderContinue("max_tokens", DEFAULT_PROMPT_TEMPLATES));
+    expect(sender).toMatchObject({
+      channel: "request",
+      from: { kind: "system" },
+      onBehalfOf: { kind: "person" },
+      automatic: false,
+      part: {
+        kind: "instruction",
+        author: { kind: "system" },
+        authority: "may-instruct",
+        promptId: "task.continue-after-limit",
+      },
+    });
+    // It is the person's turn all the same: it gets an Undo point and resumes what Stop held.
+    expect(isPersonTurn(sender)).toBe(true);
+  });
+
+  it("marks an edited template as edited", () => {
+    const edited = continueByButton("max_turn_requests", {
+      "task.continue-after-limit": "Hit the {{limit}}; go on.",
+    });
+    expect(edited.text).toBe("Hit the turn request limit; go on.");
+    expect(edited.sender.part?.fingerprint).not.toBe(
+      continueByButton("max_turn_requests", DEFAULT_PROMPT_TEMPLATES).sender.part?.fingerprint,
+    );
+  });
+});
+
+describe("whose turn a prompt is", () => {
+  it("counts typed messages and answers on a card as the person's, and nothing automatic", () => {
+    expect(isPersonTurn(undefined)).toBe(true);
+    expect(isPersonTurn(decisionAnswerSender())).toBe(true);
+    expect(isPersonTurn("automatic")).toBe(false);
+    expect(isPersonTurn(scheduleRunSender())).toBe(false);
+  });
+
+  it("sends an answer on a card as Code60, for the person, with the answer's own prompt", () => {
+    expect(decisionAnswerSender()).toMatchObject({
+      channel: "request",
+      from: { kind: "system" },
+      onBehalfOf: { kind: "person" },
+      automatic: false,
+      part: { promptId: "context.decision-answer", authority: "may-instruct" },
+    });
   });
 });

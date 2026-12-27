@@ -4712,10 +4712,14 @@ describe("app-wide orchestration chat", {
     await expect(chatAction({ ...answer, answers: [{ picked: [7] }] })).rejects.toThrow("answer");
     expect(cards()).toHaveLength(1);
     await chatAction({ ...answer, answers: [{ picked: [1] }] });
+    // The agent is told which card was answered, and that Code60 sent it for the person.
     await vi.waitFor(() =>
-      expect(chatAgents()[0]?.prompts.at(-1)).toContain("Which format?\nJSON"),
+      expect(chatAgents()[0]?.prompts.at(-1)).toContain(
+        `Decision ${cardId}: Which format?\nAnswer: JSON`,
+      ),
     );
-    expect(cards()).toEqual([]);
+    // The card closes once the answer is delivered, not on the click.
+    await vi.waitFor(() => expect(cards()).toEqual([]));
     await expect(chatAction({ ...answer })).rejects.toThrow("no longer open");
   });
 

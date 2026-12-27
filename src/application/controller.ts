@@ -75,6 +75,7 @@ import {
   composeSessionResources,
 } from "./codebase-service.js";
 import { createCodexProvider } from "./codex-provider.js";
+import type { OutcomeDialogs } from "./confirm-outcome.js";
 import { ConversationCoordinator } from "./conversation-coordinator.js";
 import { ScheduleHub } from "./conversation-schedules.js";
 import { DetailSubscriptions } from "./detail-subscriptions.js";
@@ -136,7 +137,7 @@ import { inspectSetupDatabase, prepareSetupDatabase } from "./setup-database.js"
 import { showImageResources } from "./show-image-tool.js";
 import { ApplicationTerminals } from "./terminals.js";
 
-export interface DesktopDialogs {
+export interface DesktopDialogs extends Pick<OutcomeDialogs, "confirmOutcome"> {
   /** `title` names what is acted on, in place of the presentation's own title. */
   confirm(presentation: ConfirmationId, detail: string, title?: string): Promise<boolean>;
 }

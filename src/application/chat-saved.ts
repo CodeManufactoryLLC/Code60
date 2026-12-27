@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
-import type { SavedChat } from "../bridge/index.js";
+import { type SavedChat, savedChatFormat } from "../bridge/index.js";
 import type { ChatSession } from "./conversation-coordinator.js";
 import { restoreQueue, savedQueue } from "./message-queue.js";
 
@@ -10,13 +10,10 @@ type Identity = Pick<SavedChat, "directoryId" | "runId" | "provider" | "commandH
 export function savedChatOf(session: ChatSession, identity: Identity): SavedChat {
   const queue = savedQueue(session);
   return {
-    // Format 3 holds everything format 2 does, and the time an archived chat was archived.
-    format:
-      session.archived && session.archivedAt
-        ? 3
-        : queue.some((item) => item.images?.length)
-          ? 2
-          : 1,
+    format: savedChatFormat({
+      ...(session.archived && session.archivedAt ? { archivedAt: session.archivedAt } : {}),
+      queue,
+    }),
     ...identity,
     ...(session.title === undefined ? {} : { title: session.title }),
     ...(session.title && session.titleSource ? { titleSource: session.titleSource } : {}),

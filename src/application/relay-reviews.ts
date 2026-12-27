@@ -7,7 +7,7 @@ import type {
   Review,
   TaskView,
 } from "../bridge/index.js";
-import { parseRelayReview, summarizeReview } from "../bridge/index.js";
+import { parseRelayReview, renderConflictRequest, summarizeReview } from "../bridge/index.js";
 import {
   ACTIVE_STATUSES,
   type CoreDeps,
@@ -789,7 +789,10 @@ export class RelayReviews {
           throw new Error(
             "Refresh conflicts for the live originating task before requesting a revision",
           );
-        const feedback = `Revise the isolated worker changes so they preserve the user's current target edits. Read current target files before revising; do not modify the target directly.\nTarget: ${JSON.stringify(origin(review).cwd)}\nConflicts:\n${proposal.conflicts.map((item) => `${JSON.stringify(item.path)}: ${item.reason}`).join("\n")}`;
+        const feedback = renderConflictRequest(
+          "asked",
+          `Revise the isolated worker changes so they preserve the user's current target edits. Read current target files before revising; do not modify the target directly.\nTarget: ${JSON.stringify(origin(review).cwd)}\nConflicts:\n${proposal.conflicts.map((item) => `${JSON.stringify(item.path)}: ${item.reason}`).join("\n")}`,
+        );
         if (feedback.length > 8_000)
           throw new Error("Too many conflicts; send smaller feedback groups");
         await loop.requestRevision(review.id, proposal.id);

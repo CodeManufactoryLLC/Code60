@@ -585,7 +585,12 @@ export function ChatWorkspace({
                     notice={chat?.kind === "relay" ? null : projectNotice}
                     questions={
                       !home && !workerId && isSelectedConversation(chat, snapshot?.chat)
-                        ? campaigns.questions
+                        ? campaigns.decisionNotice
+                        : undefined
+                    }
+                    decisions={
+                      !home && !workerId && isSelectedConversation(chat, snapshot?.chat)
+                        ? campaigns.decisions
                         : undefined
                     }
                     chat={

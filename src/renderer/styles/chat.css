@@ -795,3 +795,36 @@
   :not(.wheel-spinner, [data-working], [data-working] *)::after {
   transition: none !important;
 }
+
+/* What a $command stands for, above the message box, before it is sent. */
+.command-preview {
+  padding: 0.25rem 0.75rem;
+  color: var(--cds-text-secondary);
+  font-size: 0.75rem;
+}
+
+.command-preview summary {
+  cursor: pointer;
+}
+
+.command-preview pre {
+  margin: 0.5rem 0 0;
+  color: var(--cds-text-primary);
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* An answer given on a card: Code60 wrote the text, so the row says so. */
+.card-answer p {
+  margin: 0;
+}
+
+.card-answer-mark {
+  color: var(--cds-text-secondary);
+  font-size: 0.75rem;
+}
+
+.card-answer-subject {
+  font-weight: 600;
+}

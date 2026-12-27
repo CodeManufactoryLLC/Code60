@@ -35,6 +35,10 @@ import {
   type ConfirmCampaignAction,
   type CreateCampaign,
   campaignTaskFileSchema,
+  DECISION_LIMITS,
+  type DecisionEntry,
+  type DecisionRef,
+  decisionAnswerSummary,
   formatAddress,
   type GithubWrite,
   isFinishedTask,
@@ -155,6 +159,15 @@ export interface CampaignChats {
   runLive?(runId: string): boolean;
 }
 
+/** What one campaign waits on from the person, for the Inbox. */
+export interface CampaignDecisions {
+  campaignId: string;
+  title: string;
+  /** The Work Owner's chat, when it is open: where the cards are. */
+  conversationId?: string;
+  entries: DecisionEntry[];
+}
+
 /** A campaign another agent can message. */
 export interface ActiveCampaign {
   id: string;
@@ -199,6 +212,10 @@ const NO_CHANGES: CampaignChanges = { files: [], tasks: [], removed: [] };
 const SEARCH_FILES = 2_000;
 const SEARCH_RESULTS = 50;
 
+/** What an answer's text says it is about, for the queue and the transcript. */
+const decisionTitle = (message: string): string =>
+  (decisionAnswerSummary(message)?.subject ?? "").slice(0, DECISION_LIMITS.title);
+
 const warnUntold = (error: unknown) =>
   process.emitWarning(`Could not send a campaign update: ${diagnosticMessage(error)}`);
 
@@ -234,7 +251,8 @@ function startingAssistants(campaigns: string): StartingAssistant[] {
 /** Campaigns of every known project: records in the database, everything else in files. */
 export class HostCampaigns {
   /** Answers given on a card and not yet sent on by the browser. */
-  private readonly answers = new Set<string>();
+  /** Answers given on cards and not sent yet, by their text, with the decision each answers. */
+  private readonly answers = new Map<string, DecisionRef>();
   #chats: CampaignChats | undefined;
   #assistants: CampaignAssistants | undefined;
   private readonly watch = new CampaignWatch();
@@ -389,6 +407,67 @@ export class HostCampaigns {
       scheduleId,
       watched(versions(this.root(record)), this.deliveries.pulls(record), branches),
     );
+  }
+
+  /**
+   * What each open campaign waits on from the person: its questions, its confirmations and its
+   * rule proposals, with when each was asked. It reads the stores only, so the Inbox can ask on
+   * every change. A campaign whose records cannot be read is left out.
+   */
+  waitingDecisions(): CampaignDecisions[] {
+    let records: CampaignRecord[];
+    try {
+      records = this.store().all();
+    } catch {
+      // No database is connected.
+      return [];
+    }
+    return records.flatMap((record) => {
+      if (record.archived) return [];
+      try {
+        const entries: DecisionEntry[] = [
+          ...this.deliveries.confirmations(record).map((action) => ({
+            id: action.id,
+            kind: "delivery" as const,
+            title: action.title,
+            askedAt: action.askedAt,
+            asker: "Work Owner",
+          })),
+          ...this.store()
+            .waiting(record.id)
+            .map((question) => ({
+              id: question.id,
+              kind: "question" as const,
+              // The words of the question, never its file's path: an alert stores no paths.
+              title: question.question,
+              askedAt: question.askedAt,
+              asker: "Work Owner",
+            })),
+          ...this.rules(record.id)
+            .proposals()
+            .filter(({ state }) => state === "pending")
+            .map((proposal) => ({
+              id: proposal.id,
+              kind: "rule" as const,
+              title: proposal.text ?? proposal.current ?? "Campaign rule",
+              askedAt: proposal.createdAt,
+              asker: proposal.agent,
+            })),
+        ];
+        if (!entries.length) return [];
+        const conversationId = this.#chats?.turns(record.project, record.id).conversationIds[0];
+        return [
+          {
+            campaignId: record.id,
+            title: record.title,
+            ...(conversationId ? { conversationId } : {}),
+            entries,
+          },
+        ];
+      } catch {
+        return [];
+      }
+    });
   }
 
   listAll(request: AllCampaignsRequest): CampaignSummary[] {
@@ -661,7 +740,7 @@ export class HostCampaigns {
       const since = brief && brief.at > visitedAt ? brief.at : visitedAt;
       const { changed, data } = await this.news(record, request.databaseEpoch, since);
       // Without an open chat nobody was asked, so the next visit still finds the person back.
-      if (changed && !this.askBrief(record, data)) return null;
+      if (changed && !this.askBrief(record, { trigger: "opened", ...data })) return null;
     }
     await this.ports.write(request.databaseEpoch, async () => {
       this.store().visited(request.id, at);
@@ -675,7 +754,7 @@ export class HostCampaigns {
     if (record.archived) throw new Error("This campaign is archived.");
     const since = record.brief?.at ?? record.createdAt;
     const { data } = await this.news(record, request.databaseEpoch, since);
-    if (!this.askBrief(record, data))
+    if (!this.askBrief(record, { trigger: "catch-me-up", ...data }))
       throw new Error("The Work Owner's chat is not open. Open the campaign and try again.");
     return null;
   }
@@ -733,7 +812,12 @@ export class HostCampaigns {
       request.actionId,
       request.confirmed,
     );
-    this.answers.add(message);
+    this.answers.set(message, {
+      id: request.actionId,
+      kind: "delivery",
+      title: decisionTitle(message),
+      outcome: request.confirmed ? "approved" : "declined",
+    });
     return { message };
   }
 
@@ -792,29 +876,60 @@ export class HostCampaigns {
       const record = this.record(project, request.id);
       const store = this.store();
       const question = store.waiting(record.id).find((entry) => entry.id === request.questionId);
+      // A file is approved or not; a question without one is answered in words.
+      if (question && (request.answer === "reply") !== (question.path === undefined))
+        throw new Error(
+          question.path === undefined
+            ? "Write your answer to this question on its card."
+            : "Approve this file, ask for changes or disagree.",
+        );
+      if (question && request.answer === "reply" && !request.note?.trim())
+        throw new Error("Enter an answer.");
       if (!question || !store.answer(record.id, question.id, request.answer, at))
         throw new Error("This question was already answered or withdrawn.");
       store.touch(record.id, at);
-      let note = request.note ?? "";
-      if (question.path && question.digest && request.answer === "approve") {
-        const now = this.digest(this.root(record), question.path);
-        if (now !== question.digest)
-          note = `${note}\n\nThe file changed after it was shown to me. I approved the version that was shown.`;
-      }
-      const message = renderCampaignAnswer(request.answer, question, note);
-      this.answers.add(message);
+      const changed =
+        !!question.path &&
+        !!question.digest &&
+        request.answer === "approve" &&
+        this.digest(this.root(record), question.path) !== question.digest;
+      const message = renderCampaignAnswer(request.answer, question, request.note ?? "", changed);
+      this.answers.set(message, {
+        id: question.id,
+        kind: "question",
+        title: (question.path ?? question.question).slice(0, DECISION_LIMITS.title),
+        outcome:
+          request.answer === "approve"
+            ? "approved"
+            : request.answer === "reply"
+              ? "answered"
+              : "declined",
+      });
       return { message };
     });
   }
 
   /**
-   * The person's message, sent at `at`, reached a Work Owner. Runs inside the chat's own queued
-   * action. An answer given on a card is about that card's file only.
+   * The decision a message to a Work Owner answers, when its text is an answer Code60 wrote from
+   * a card a moment ago. The text is the proof: a page cannot claim a decision for other words.
    */
-  replied(id: string, text: string, at: string): void {
-    const now = this.ports.now();
-    if (!this.answers.delete(text)) this.store().replied(id, at, now);
-    this.store().visited(id, now);
+  answerRef(text: string): DecisionRef | undefined {
+    const ref = this.answers.get(text);
+    this.answers.delete(text);
+    return ref;
+  }
+
+  /** That answer could not be sent or queued: Send Again must still send it as the answer. */
+  answerUnsent(text: string, ref: DecisionRef): void {
+    this.answers.set(text, ref);
+  }
+
+  /**
+   * The person wrote to a Work Owner. That is a visit. It answers no question: each one is
+   * answered on its own card, by its id, so a message about something else closes nothing.
+   */
+  messaged(id: string): void {
+    this.store().visited(id, this.ports.now());
   }
 
   /**
@@ -1098,7 +1213,14 @@ export class HostCampaigns {
       this.requireTime(scope);
       return this.deliveries.review(this.deliveryScope(scope), parsed);
     }
-    const { question, path } = parseCampaignToolArgs("code60_ask_person", args);
+    const asked = parseCampaignToolArgs("code60_ask_person", args);
+    if ("withdraw" in asked)
+      return this.toolWrite(scope, (record) => {
+        if (!this.store().withdrawQuestion(record.id, asked.withdraw))
+          throw new Error("This question is not waiting: it was answered or withdrawn already.");
+        return { withdrawn: asked.withdraw };
+      });
+    const { question, path } = asked;
     return this.toolWrite(scope, (record, at) => {
       const file = path === undefined ? undefined : this.file(this.root(record), path);
       const store = this.store();
@@ -1115,7 +1237,7 @@ export class HostCampaigns {
       return {
         shown: true,
         questionId: id,
-        note: "The person sees this in the chat. Their answer arrives as their next message.",
+        note: "The person sees this card in the chat. Their answer arrives as a message that names this questionId.",
       };
     });
   }

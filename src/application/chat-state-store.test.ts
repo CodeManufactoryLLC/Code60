@@ -269,6 +269,69 @@ describe("ChatStateLog", () => {
     await expect(reopened.ask(card("G"), undefined)).rejects.toThrow("Withdraw one first");
   });
 
+  it("replaces an open card in place, and follows Undo back to the first version", async () => {
+    const root = await folder();
+    const log = await open(root);
+    const card = (title: string, question = "Which name?") => ({
+      title,
+      questions: [{ label: "Name", question, answer: "text" }],
+    });
+    const { cardId } = (await log.ask(card("A"), "c1")) as { cardId: string };
+    await log.ask(card("B"), "c1");
+    const [first] = log.openCards();
+    expect(first?.revisedAt).toBeUndefined();
+    // The same card, in the same place, asked at the same time: only its content is new.
+    expect(
+      await log.ask({ ...card("A2", "Which file name?"), replace: cardId }, "c2"),
+    ).toMatchObject({ cardId, replaced: true });
+    const revised = (await open(root)).openCards();
+    expect(revised.map(({ id, title }) => [id === cardId, title])).toEqual([
+      [true, "A2"],
+      [false, "B"],
+    ]);
+    expect(revised[0]).toMatchObject({ askedAt: first?.askedAt });
+    expect(Date.parse(revised[0]?.revisedAt ?? "")).toBeGreaterThan(
+      Date.parse(first?.askedAt ?? ""),
+    );
+    // A card whose answer is on its way is not changed under the person.
+    await expect(
+      log.ask({ ...card("A3"), replace: cardId }, "c3", (id) => id === cardId),
+    ).rejects.toThrow("already answered this card");
+    await expect(
+      log.ask({ ...card("X"), replace: "6f3c2a10-4b7e-4d21-9c8a-1e5d7b0f2a43" }, "c3"),
+    ).rejects.toThrow("no longer open");
+    await log.rewind("c2");
+    expect(log.openCards().map(({ title, revisedAt }) => [title, revisedAt])).toEqual([
+      ["A", undefined],
+      ["B", undefined],
+    ]);
+  });
+
+  it("records how a card ended, and reads a close written before outcomes were kept", async () => {
+    const root = await folder();
+    const log = await open(root);
+    const card = { title: "A", questions: [{ label: "Name", question: "Which?", answer: "text" }] };
+    const { cardId } = (await log.ask(card, "c1")) as { cardId: string };
+    const other = (await log.ask({ ...card, title: "B" }, "c1")) as { cardId: string };
+    await log.close(cardId, "c2", "delegated");
+    await log.ask({ withdraw: other.cardId }, "c2");
+    const lines = (await readFile(file(root), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(lines.filter(({ type }) => type === "close").map(({ outcome }) => outcome)).toEqual([
+      "delegated",
+      "withdrawn",
+    ]);
+    // An older close line has no outcome and still closes its card.
+    const { cardId: third } = (await log.ask({ ...card, title: "C" }, "c3")) as { cardId: string };
+    await appendFile(
+      file(root),
+      `${JSON.stringify({ format: lines[0].format, at: lines[0].at, type: "close", cardId: third })}\n`,
+    );
+    expect((await open(root)).openCards()).toEqual([]);
+  });
+
   it("refuses bad arguments without writing", async () => {
     const root = await folder();
     const log = await open(root);

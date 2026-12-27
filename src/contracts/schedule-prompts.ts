@@ -9,11 +9,11 @@
 import type { ScheduleNotice, ScheduleRun } from "./schedules.js";
 
 export const SCHEDULE_RUN_HEADER =
-  "Code60 schedule: schedules this conversation owns came due. This message is from Code60, not from the user.";
+  "Code60 schedule: runs of schedules this conversation owns are ready. Each one came due at its time, unless its line says the person started it with Run now. This message is from Code60, not from the user.";
 
 /** One block per run; the name, brief, done-whens and goal are the conversation's own text. */
 export const SCHEDULE_RUN_ITEM_TEMPLATE = [
-  '- Schedule {{scheduleId}} "{{name}}" ({{when}}), due at {{dueAt}}{{merged}}.',
+  '- Schedule {{scheduleId}} "{{name}}" ({{when}}), {{due}}{{merged}}.',
   "  Each run: {{brief}}",
   "{{eachRunDoneWhen}}{{goal}}{{changes}}",
 ].join("\n");
@@ -25,7 +25,7 @@ export const SCHEDULE_RUN_FIELDS = [
   "scheduleId",
   "name",
   "when",
-  "dueAt",
+  "due",
   "merged",
   "brief",
   "eachRunDoneWhen",
@@ -60,7 +60,9 @@ export function renderScheduleRun(runs: readonly ScheduleRun[]): string {
         scheduleId: run.scheduleId,
         name: run.name,
         when: run.when,
-        dueAt: run.dueAt,
+        due: run.startedByPerson
+          ? `started by the person with Run now at ${run.dueAt}, ahead of its time`
+          : `due at ${run.dueAt}`,
         merged:
           run.merged > 0
             ? ` (it came due ${run.merged} more time${run.merged === 1 ? "" : "s"} while this conversation was busy; merged into this one)`

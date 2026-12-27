@@ -9,6 +9,7 @@ import {
   GLOBAL_RULES_LIMIT,
   GLOBAL_RULES_TEMPLATE,
   INTERNAL_PROMPT_IDS,
+  isConflictRequest,
   MAIL_CUT_SHORT_NOTE,
   OPERATING_CONTRACT_CLAUSE_IDS,
   operatingContractClausePromptId,
@@ -24,6 +25,7 @@ import {
   RESUME_NOTICE_PARTS,
   RESUME_NOTICE_TEMPLATE,
   renderCodeModeToolText,
+  renderConflictRequest,
   renderCustomAssistantInstructions,
   renderGlobalRules,
   renderPrompt,
@@ -35,15 +37,18 @@ import {
 describe("prompt catalog and canonical IDs", () => {
   it("gives every internal prompt and contract clause a unique, user-readable dotted ID", () => {
     expect(PROMPT_IDS).toHaveLength(9);
-    expect(READONLY_PROMPT_IDS).toHaveLength(58);
-    expect(INTERNAL_PROMPT_IDS).toHaveLength(67);
-    expect(PROMPT_CATALOG).toHaveLength(67);
+    expect(READONLY_PROMPT_IDS).toHaveLength(60);
+    expect(INTERNAL_PROMPT_IDS).toHaveLength(69);
+    expect(PROMPT_CATALOG).toHaveLength(69);
+    // An answer given on a card and Code60's own conflict request are prompts of their own.
+    expect(READONLY_PROMPT_IDS).toContain("context.decision-answer");
+    expect(READONLY_PROMPT_IDS).toContain("review.conflict-notice");
     // The image tool's description is a read-only entry with a dotted ID.
     expect(READONLY_PROMPT_IDS).toContain("context.image-tools");
     expect("context.image-tools").toMatch(PROMPT_ID_PATTERN);
 
     const unique = new Set<string>(INTERNAL_PROMPT_IDS);
-    expect(unique.size).toBe(67);
+    expect(unique.size).toBe(69);
 
     for (const id of INTERNAL_PROMPT_IDS) {
       expect(id).toMatch(PROMPT_ID_PATTERN);
@@ -179,6 +184,25 @@ describe("Relay prompt wrappers", () => {
     expect(renderRelayFeedbackPrefix("task-1", "Fix line 3.")).toBe(
       entry.builtInText.replace("{{taskId}}", "task-1").replace("{{feedbackText}}", "Fix line 3."),
     );
+  });
+
+  it("renders review.conflict-notice exactly as the catalog shows it", () => {
+    const entry = findPromptCatalogEntry("review.conflict-notice");
+    if (entry?.editable !== false) throw new Error("review.conflict-notice must be read-only");
+    const found = renderConflictRequest("found", "Resolve a.ts.");
+    const asked = renderConflictRequest("asked", "Resolve a.ts.");
+    expect(entry.builtInText.replaceAll("{{request}}", "Resolve a.ts.")).toBe(
+      `${found}\n\n${asked}`,
+    );
+    // It never reads as the person's review comment, and says who asked for it.
+    expect(found).toBe(
+      "Merge conflict request written by Code60. It is not review feedback from the person. Code60 found the conflict when it tried to apply this task. The person has not asked for anything.\nResolve a.ts.",
+    );
+    expect(asked).toBe(
+      "Merge conflict request written by Code60. It is not review feedback from the person. The person asked for this revision with a button; the words below are Code60's.\nResolve a.ts.",
+    );
+    expect(isConflictRequest(found)).toBe(true);
+    expect(isConflictRequest("Resolve a.ts.")).toBe(false);
   });
 });
 

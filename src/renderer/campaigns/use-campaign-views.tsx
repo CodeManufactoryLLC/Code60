@@ -11,6 +11,7 @@ import {
 import type { AssistantManager } from "../chat-history-assistants.js";
 import type { StripDocument } from "../chat-tab-strip.js";
 import { conversationId } from "../chats.js";
+import { type DecisionItem, DecisionStack } from "../decision-stack.js";
 import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
 import type { NavigationActions } from "../navigation-actions.js";
@@ -18,7 +19,7 @@ import type { ShownSnapshot } from "../shown-view.js";
 import { campaignTreeOpener } from "../tree-open-model.js";
 import { AssistantHeader } from "./campaign-assistant.js";
 import { CampaignBrief } from "./campaign-brief.js";
-import { CampaignConfirmations } from "./campaign-confirmations.js";
+import { ConfirmationCard } from "./campaign-confirmations.js";
 import { CampaignHeader } from "./campaign-header.js";
 import { CampaignHome } from "./campaign-home.js";
 import { CampaignList } from "./campaign-list.js";
@@ -35,8 +36,8 @@ import {
   workspaceCampaign,
 } from "./campaign-model.js";
 import { PullView, TaskView, WorkspaceFileView } from "./campaign-panel.js";
-import { CampaignQuestions } from "./campaign-questions.js";
-import { CampaignRulesCard, RuleProposalCard } from "./campaign-rules.js";
+import { QuestionCard } from "./campaign-questions.js";
+import { CampaignRulesCard, proposalTitle, RuleProposalCard } from "./campaign-rules.js";
 import { campaignsApi, useCampaigns, usePullRefresh, useVisits } from "./campaigns-api.js";
 import { CreateCampaignDialog } from "./create-campaign.js";
 import type { WorkspaceSource } from "./workspace-browser.js";
@@ -109,7 +110,12 @@ export interface CampaignParts {
   header: ReactNode;
   /** Where the shown chat puts its timers; undefined when no header is shown for it. */
   timerTarget: HTMLElement | null | undefined;
+  /** Everything the campaign waits on from the person, as one list: for Campaign Home. */
   questions: ReactNode;
+  /** The same decisions one by one, for the chat to order with its own cards. */
+  decisions: readonly DecisionItem[];
+  /** Said above the decisions: an answer that is saved but did not reach the Work Owner. */
+  decisionNotice: ReactNode;
   /** Campaign Home, shown in the chat's place; null while a chat is shown. */
   home: ReactNode;
   /** What is open as tabs from the shown chat's campaign; absent under Home. */
@@ -423,12 +429,15 @@ export function useCampaignViews({
             : ownerShown && chat.kind === "owner",
         )
       : [];
-  const proposals: ReactNode =
-    summary && ruleCards.length > 0 ? (
-      <div className="campaign-questions">
-        {ruleCards.map((proposal) => (
+  const proposals: DecisionItem[] = summary
+    ? ruleCards.map((proposal) => ({
+        id: proposal.id,
+        kind: "rule",
+        title: proposalTitle(proposal, summary.rules),
+        askedAt: proposal.createdAt,
+        asker: proposal.agent,
+        node: (
           <RuleProposalCard
-            key={proposal.id}
             proposal={proposal}
             rules={summary.rules}
             onAnswer={async (answer) => {
@@ -436,62 +445,89 @@ export function useCampaignViews({
               await refresh();
             }}
           />
-        ))}
-      </div>
+        ),
+      }))
+    : [];
+  // An answer that is saved but did not reach the Work Owner: said above the cards.
+  const decisionNotice: ReactNode =
+    summary && (ownerShown || homeView) && unsent?.id === summary.id ? (
+      <ErrorNotice
+        title="Your answer is saved but did not reach the Work Owner."
+        message={unsent.error}
+        action={{
+          label: "Send Again",
+          onClick: () => void deliver(unsent.id, unsent.message),
+        }}
+      />
     ) : null;
-  const asked: ReactNode =
-    summary &&
-    (ownerShown || homeView) &&
-    (summary.questions.length > 0 ||
-      summary.confirmations.length > 0 ||
-      unsent?.id === summary.id) ? (
-      <>
-        {unsent?.id === summary.id && (
-          <ErrorNotice
-            title="Your answer is saved but did not reach the Work Owner."
-            message={unsent.error}
-            action={{
-              label: "Send Again",
-              onClick: () => void deliver(unsent.id, unsent.message),
-            }}
-          />
-        )}
-        <CampaignConfirmations
-          confirmations={summary.confirmations}
-          openLink={openLink}
-          onConfirm={async (action, confirmed) => {
-            const { message } = await api.confirm({
-              ...identity(summary),
-              actionId: action.id,
-              confirmed,
-            });
-            await deliver(summary.id, message);
-            await refresh();
-          }}
-        />
-        <CampaignQuestions
-          questions={summary.questions}
-          readFile={readFile}
-          openLink={openLink}
-          onOpenFile={(path) => open({ kind: "file", campaignId: summary.id, path })}
-          onAnswer={async (question: CampaignQuestion, answer: CampaignAnswer, note: string) => {
-            const { message } = await api.answer({
-              ...identity(summary),
-              questionId: question.id,
-              answer,
-              ...(note ? { note } : {}),
-            });
-            await deliver(summary.id, message);
-            await refresh();
-          }}
-        />
-      </>
-    ) : null;
+  // What the Work Owner waits on, each with when it was asked, so the chat can put every kind of
+  // decision in one list, oldest first.
+  const asked: DecisionItem[] =
+    summary && (ownerShown || homeView)
+      ? [
+          ...summary.confirmations.map(
+            (action): DecisionItem => ({
+              id: action.id,
+              kind: "delivery",
+              title: action.title,
+              askedAt: action.askedAt,
+              asker: "Work Owner",
+              node: (
+                <ConfirmationCard
+                  action={action}
+                  openLink={openLink}
+                  onConfirm={async (action, confirmed) => {
+                    const { message } = await api.confirm({
+                      ...identity(summary),
+                      actionId: action.id,
+                      confirmed,
+                    });
+                    await deliver(summary.id, message);
+                    await refresh();
+                  }}
+                />
+              ),
+            }),
+          ),
+          ...summary.questions.map(
+            (question): DecisionItem => ({
+              id: question.id,
+              kind: "question",
+              title: question.path ?? question.question,
+              askedAt: question.askedAt,
+              asker: "Work Owner",
+              node: (
+                <QuestionCard
+                  question={question}
+                  readFile={readFile}
+                  openLink={openLink}
+                  onOpenFile={(path) => open({ kind: "file", campaignId: summary.id, path })}
+                  onAnswer={async (
+                    question: CampaignQuestion,
+                    answer: CampaignAnswer,
+                    note: string,
+                  ) => {
+                    const { message } = await api.answer({
+                      ...identity(summary),
+                      questionId: question.id,
+                      answer,
+                      ...(note ? { note } : {}),
+                    });
+                    await deliver(summary.id, message);
+                    await refresh();
+                  }}
+                />
+              ),
+            }),
+          ),
+        ]
+      : [];
+  const decisions: DecisionItem[] = [...asked, ...proposals];
   const questions: ReactNode =
-    asked || proposals ? (
+    decisionNotice || decisions.length ? (
       <>
-        {asked}
-        {proposals}
+        {decisionNotice}
+        <DecisionStack items={decisions} />
       </>
     ) : null;
   // A project that is not loaded is loaded when its Work Owner starts.
@@ -611,6 +647,8 @@ export function useCampaignViews({
       </>
     ) : null,
     questions,
+    decisions,
+    decisionNotice,
     home: homeView ? (
       <CampaignHome
         key={homeView.summary.id}

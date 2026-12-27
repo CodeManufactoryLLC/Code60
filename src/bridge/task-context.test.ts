@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import {
   parseAction,
   parseOrchestrationChatAction,
+  savedChatFormat,
   savedChatSchema,
   taskContextSchema,
 } from "./index.js";
@@ -85,6 +86,29 @@ it("reads saved chats with and without a message queue", () => {
   expect(savedChatSchema.safeParse({ ...savedChat, queue: Array(21).fill(queued) }).success).toBe(
     false,
   );
+});
+
+it("saves a chat in the lowest format that holds it", () => {
+  const decision = {
+    id: "00000000-0000-4000-8000-000000000005",
+    kind: "options",
+    title: "Export",
+    outcome: "answered",
+    reopens: true,
+  };
+  const image = { name: "a.png", mimeType: "image/png", path: "a.png", bytes: 1 };
+  expect(savedChatFormat({})).toBe(1);
+  expect(savedChatFormat({ queue: [{}] })).toBe(1);
+  expect(savedChatFormat({ queue: [{ images: [image] }] })).toBe(2);
+  expect(savedChatFormat({ archivedAt: 5 })).toBe(3);
+  // A queued answer to a card needs the newest format, whatever else the chat holds.
+  expect(savedChatFormat({ archivedAt: 5, queue: [{ decision }] })).toBe(4);
+  const answered = { ...savedChat, queue: [{ ...queued, command: undefined, decision }] };
+  expect(savedChatSchema.safeParse({ ...answered, format: 4 }).success).toBe(true);
+  // An older format never carries one, so an older version refuses the file instead of
+  // sending the answer as a typed message.
+  expect(savedChatSchema.safeParse({ ...answered, format: 1 }).success).toBe(false);
+  expect(savedChatSchema.safeParse({ ...savedChat, format: 4 }).success).toBe(false);
 });
 
 it("accepts a delivery choice on sends and bounded queue actions", () => {

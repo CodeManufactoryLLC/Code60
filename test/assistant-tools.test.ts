@@ -9,7 +9,7 @@ import {
 } from "../src/application/assistant-changes.js";
 import { savedProvider } from "../src/application/relay-store.js";
 import type { AssistantChangeCard, CustomAgent } from "../src/bridge/index.js";
-import { mcpToolsForRole } from "../src/contracts/index.js";
+import { DECISION_ANSWER_RULE, mcpToolsForRole } from "../src/contracts/index.js";
 import { code60Paths } from "../src/platform/index.js";
 import { type AssistantHost, assistantHost, wait } from "./support/assistant-host.js";
 
@@ -96,8 +96,15 @@ it("creates nothing until the person confirms, then exactly what the card showed
   expect(agent).toMatchObject({ instructions: "Keep the docs in step with the code." });
   expect(agent.campaign).toBeUndefined();
   expect(agent.model).toBeUndefined();
+  // The answer names the card, says what the person chose, and reports the result as Code60's.
   expect(message).toContain(
-    `Confirmed: Create assistant Docs Keeper\n\nDone: Docs Keeper, address assistant:${agent.id}.`,
+    [
+      "--- Answer on a card ---",
+      DECISION_ANSWER_RULE,
+      `Decision ${card!.id}: Create assistant Docs Keeper`,
+      "Answer: Approved.",
+      `Code60 reports: Done: Docs Keeper, address assistant:${agent.id}.`,
+    ].join("\n"),
   );
   expect((await h.host.manage({ type: "read", id: agent.id })).schedule).toEqual({
     statement: "Keep the docs in step with the code.",
@@ -111,8 +118,11 @@ it("creates nothing until the person confirms, then exactly what the card showed
 it("changes nothing when the person declines, and says so", async () => {
   await vi.waitFor(() => expect(relayChat().run?.status).toBe("idle"), wait);
   await change({ action: "create", name: "Spare", instructions: "Nothing much." });
-  const message = await answer(cards()[0]!.id, false);
-  expect(message).toContain("Declined: Create assistant Spare\n\nNothing was changed.");
+  const [card] = cards();
+  const message = await answer(card!.id, false);
+  expect(message).toContain(
+    `Decision ${card!.id}: Create assistant Spare\nAnswer: Cancelled.\nCode60 reports: Nothing was changed.`,
+  );
   expect(names()).toEqual([]);
 });
 
@@ -254,9 +264,16 @@ it("defaults to the calling chat's provider and model, and warns without blockin
   expect(card?.fields).toContainEqual({ label: "Provider", value: "codex" });
   expect(card?.fields).toContainEqual({ label: "Model", value: "gpt-5" });
   expect(card?.fields).toContainEqual({ label: "Where", value: "Campaign Refunds" });
-  const text = await h.host.changes.answer(`campaign:${h.campaign}`, card!.id, true);
+  const answered = await h.host.changes.answer(`campaign:${h.campaign}`, card!.id, true);
   const agent = await created("Fast");
-  expect(text).toContain(`Done: Fast, address assistant:${agent.id}.`);
+  expect(answered.text).toContain(`Done: Fast, address assistant:${agent.id}.`);
+  // What the chat sends it with: the card it answers and how it ended.
+  expect(answered.decision).toEqual({
+    id: card!.id,
+    kind: "assistant-change",
+    title: "Create assistant Fast",
+    outcome: "approved",
+  });
   expect(agent).toMatchObject({ campaign: h.campaign, model: "gpt-5" });
   expect(await savedProvider(join(code60Paths(h.env).customAgents, agent.id))).toBe("codex");
   // A provider of the call's own leaves the chat's model behind, since it may not have it.
@@ -475,7 +492,7 @@ it("refuses on Confirm a provider that was disconnected while the card waited", 
     const [create, edit] = changes.cards("relay");
     connected = ["claude"];
     for (const card of [create!, edit!])
-      expect(await changes.answer("relay", card.id, true)).toContain(
+      expect((await changes.answer("relay", card.id, true)).text).toContain(
         "Not done: codex is no longer a connected provider. Ask again for a new card.",
       );
     expect(apply).not.toHaveBeenCalled();

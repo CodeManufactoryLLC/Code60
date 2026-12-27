@@ -6,5 +6,5 @@ export {
   optionCardSchema,
   parseAskOptions,
   renderOptionsAnswer,
-  renderOptionsSkipped,
+  renderOptionsDelegated,
 } from "../contracts/index.js";

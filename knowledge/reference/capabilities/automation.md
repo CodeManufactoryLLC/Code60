@@ -85,12 +85,12 @@ Schema version: 1
 
 - ID: `option-cards`
 - Status: shipped
-- Purpose: An agent that needs a decision shows a card in its chat with one to five questions. The person picks one option, picks several, or writes a short text, one question per step, and sends all answers at once. Skip leaves the decision to the agent.
+- Purpose: An agent that needs a decision shows a card in its chat with one to five questions. The person picks one option, picks several, or writes a short text, one question per step, and sends all answers at once. You decide leaves the decision to the agent; Not now sends nothing.
 - Access: Relay, Custom Assistant, Work Owner and project chat agents → code60_ask_options; the card is at the end of the chat
 - Prerequisite: project
 - Agent access: existing-tools
-- Confirmation: The person answers or skips; nothing is answered for them.
-- Limits: Never workers or scheduled jobs. A choice has 2 to 8 options, each with an optional line of detail and a recommended mark, and Code60 adds Other with a text field. Nothing is picked in advance. The agent is not paused: the answers arrive as the person's next message, and wait in the queue while a turn runs. A chat can have 5 open cards. A card stays open across restarts and when the person writes something else, until it is answered, skipped or withdrawn by the agent. Undo of the request that asked removes the card, and Undo of the answer opens it again. Cards are kept in the chat's working state record. A file is agreed on with code60_ask_person instead, which only a Work Owner has.
+- Confirmation: The person answers or leaves it; nothing is answered for them.
+- Limits: Never workers or scheduled jobs. A choice has 2 to 8 options, each with an optional line of detail and a recommended mark, and Code60 adds Other with a text field. Nothing is picked in advance. The agent is not paused: the answer arrives as a message Code60 sends for the person, and waits in the queue while a turn runs. The card closes when it is delivered. A chat can have 5 open cards. A card stays open across restarts and when the person writes something else, until it is answered, replaced or withdrawn by the agent. Undo of the request that asked removes the card, and Undo of the answer opens it again. Cards are kept in the chat's working state record. A file is agreed on with code60_ask_person instead, which only a Work Owner has.
 - Pages: none
 - Settings sections: none
 - Tools: `code60_ask_options`

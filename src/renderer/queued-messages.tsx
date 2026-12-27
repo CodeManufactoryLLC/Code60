@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { QueuedMessage } from "../bridge/index.js";
+import { DECISION_KIND_LABELS, type QueuedMessage } from "../bridge/index.js";
 import { Button } from "./carbon/button.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
@@ -17,6 +17,16 @@ export interface QueuedMessagesProps {
   onSendNow(item: QueuedMessage): void;
   onClear(): void;
   onResume(): void;
+}
+
+/**
+ * What a queued answer to a card shows in place of the text Code60 will send for it: which card
+ * it answers. The full text is in the row's tooltip.
+ */
+export function queuedAnswerLabel(item: QueuedMessage): string | undefined {
+  return item.decision
+    ? `Your answer: ${item.decision.title || DECISION_KIND_LABELS[item.decision.kind]}`
+    : undefined;
 }
 
 /** What a queued message carries besides its text, for its row. */
@@ -90,12 +100,16 @@ export function QueuedMessages({
       <ol>
         {items.map((item, index) => {
           const name = `queued message ${index + 1}`;
+          const answer = queuedAnswerLabel(item);
+          // An answer the card already recorded must reach the agent, so it cannot be removed.
+          const recorded = !!item.decision && !item.decision.reopens;
           return (
             <li key={item.id} className="queued-message" data-state={item.state}>
               <Icon name="time" className="queued-message-icon" />
               {item.command && <span className="status-label">${item.command}</span>}
+              {answer && <span className="status-label">Answered on a card</span>}
               <span className="queued-message-text" title={item.text}>
-                {item.text || item.images?.map((image) => image.name).join(", ")}
+                {answer ?? (item.text || item.images?.map((image) => image.name).join(", "))}
               </span>
               {queuedDetails(item).map((detail) => (
                 <span className="status-label" key={detail}>
@@ -113,26 +127,30 @@ export function QueuedMessages({
                 >
                   <Icon name="arrow--up" />
                 </Button>
-                <Button
-                  type="button"
-                  className="icon-button"
-                  disabled={disabled}
-                  aria-label={`Edit ${name}`}
-                  data-tooltip="Edit"
-                  onClick={() => (draftDirty ? setConfirm({ kind: "edit", item }) : onEdit(item))}
-                >
-                  <Icon name="edit" />
-                </Button>
-                <Button
-                  type="button"
-                  className="icon-button"
-                  disabled={disabled}
-                  aria-label={`Remove ${name}`}
-                  data-tooltip="Remove"
-                  onClick={() => onRemove(item)}
-                >
-                  <Icon name="close" />
-                </Button>
+                {!item.decision && (
+                  <Button
+                    type="button"
+                    className="icon-button"
+                    disabled={disabled}
+                    aria-label={`Edit ${name}`}
+                    data-tooltip="Edit"
+                    onClick={() => (draftDirty ? setConfirm({ kind: "edit", item }) : onEdit(item))}
+                  >
+                    <Icon name="edit" />
+                  </Button>
+                )}
+                {!recorded && (
+                  <Button
+                    type="button"
+                    className="icon-button"
+                    disabled={disabled}
+                    aria-label={answer ? `Take back ${name}` : `Remove ${name}`}
+                    data-tooltip={answer ? "Take back this answer" : "Remove"}
+                    onClick={() => onRemove(item)}
+                  >
+                    <Icon name="close" />
+                  </Button>
+                )}
               </span>
               {item.state === "failed" && (
                 <p className="queued-message-error" role="alert">

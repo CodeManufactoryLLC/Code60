@@ -62,6 +62,9 @@ export function inboxBucket(alert: AlertRecord): InboxBucket {
   switch (alert.source) {
     case "approval":
       return "needs-you";
+    // A question card, an assistant change, or a campaign's question, confirmation or proposal.
+    case "decision":
+      return "needs-you";
     case "provider":
       return "needs-you";
     default:

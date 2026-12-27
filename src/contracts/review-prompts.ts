@@ -47,6 +47,27 @@ export const CHANGE_REVIEW_TOOLS = [
   },
 ] as const;
 
+/**
+ * The first line of a request to revise conflicting work. Code60 writes the request, so it says
+ * so: the request travels with review feedback, and must never read as the person's own comment.
+ */
+export const CONFLICT_REQUEST_MARK =
+  "Merge conflict request written by Code60. It is not review feedback from the person.";
+const CONFLICT_REQUEST_CAUSES = {
+  found:
+    "Code60 found the conflict when it tried to apply this task. The person has not asked for anything.",
+  asked: "The person asked for this revision with a button; the words below are Code60's.",
+} as const;
+
+/** A conflict request as its chat gets it: who wrote it and why, then the request. */
+export const renderConflictRequest = (
+  cause: keyof typeof CONFLICT_REQUEST_CAUSES,
+  request: string,
+): string => `${CONFLICT_REQUEST_MARK} ${CONFLICT_REQUEST_CAUSES[cause]}\n${request}`;
+
+/** Whether a saved review comment is a conflict request Code60 wrote. */
+export const isConflictRequest = (text: string): boolean => text.startsWith(CONFLICT_REQUEST_MARK);
+
 /** The file in a campaign's workspace that holds its reviewer's prompt. */
 export const CHANGE_REVIEW_FILE = "prompts/REVIEWER-RULES.md";
 

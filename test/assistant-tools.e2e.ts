@@ -43,7 +43,7 @@ test("browser: Relay creates, renames, pauses, resumes and deletes an assistant 
     await shot("1-create", create);
     await press(create, "Create");
     await expect(create).toHaveCount(0);
-    await expect(chat()).toContainText("Heard: Confirmed: Create assistant Docs Keeper");
+    await expect(chat()).toContainText("Heard: Approved: Create assistant Docs Keeper");
     await expect(rows.filter({ hasText: "Docs Keeper" })).toHaveCount(1);
 
     await ask({ action: "edit", find: "Docs Keeper", name: "Docs Writer" });
@@ -52,7 +52,7 @@ test("browser: Relay creates, renames, pauses, resumes and deletes an assistant 
     await expect(edit.locator("ins")).toHaveText("Docs Writer");
     await shot("2-edit", edit);
     await press(edit, "Save changes");
-    await expect(chat()).toContainText("Heard: Confirmed: Change assistant Docs Keeper");
+    await expect(chat()).toContainText("Heard: Approved: Change assistant Docs Keeper");
     await expect(rows.filter({ hasText: "Docs Writer" })).toHaveCount(1);
 
     await ask({ action: "pause", find: "Docs Writer" });
@@ -60,14 +60,14 @@ test("browser: Relay creates, renames, pauses, resumes and deletes an assistant 
     await expect(pause).toContainText("takes no messages and its schedules stop");
     await shot("3-pause", pause);
     await press(pause, "Pause");
-    await expect(chat()).toContainText("Heard: Confirmed: Pause assistant Docs Writer");
+    await expect(chat()).toContainText("Heard: Approved: Pause assistant Docs Writer");
 
     await ask({ action: "resume", find: "Docs Writer" });
     const resume = card("Resume assistant Docs Writer");
     await expect(resume).toContainText("takes messages again");
     await shot("4-resume", resume);
     await press(resume, "Resume");
-    await expect(chat()).toContainText("Heard: Confirmed: Resume assistant Docs Writer");
+    await expect(chat()).toContainText("Heard: Approved: Resume assistant Docs Writer");
 
     // Warnings do not block the change; Cancel declines it and nothing is made.
     await ask({
@@ -82,7 +82,7 @@ test("browser: Relay creates, renames, pauses, resumes and deletes an assistant 
     );
     await shot("5-warnings", warned);
     await press(warned, "Cancel");
-    await expect(chat()).toContainText("Heard: Declined: Create assistant Queue Watcher");
+    await expect(chat()).toContainText("Heard: Cancelled: Create assistant Queue Watcher");
     await expect(rows.filter({ hasText: "Queue Watcher" })).toHaveCount(0);
 
     await ask({ action: "delete", find: "Docs Writer" });
@@ -97,7 +97,7 @@ test("browser: Relay creates, renames, pauses, resumes and deletes an assistant 
     await expect(remove.locator(".cds--btn--danger")).toHaveText("Delete");
     await shot("6-delete", remove);
     await press(remove, "Delete");
-    await expect(chat()).toContainText("Heard: Confirmed: Delete assistant Docs Writer");
+    await expect(chat()).toContainText("Heard: Approved: Delete assistant Docs Writer");
     await expect(rows).toHaveCount(0);
   } finally {
     await fixture.close();

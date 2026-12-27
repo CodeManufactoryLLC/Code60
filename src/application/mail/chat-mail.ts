@@ -44,6 +44,8 @@ const OTHER_MAIL_RANK = 55;
 const PREFIXES: readonly [string, MailRouteId][] = [
   ["schedule:", "schedule.run"],
   ["feedback:", "review.feedback"],
+  ["conflict:", "review.conflict"],
+  ["answer:", "decision.answer"],
   ["campaign:", "campaign.event"],
   [BRIEF_MAIL, "campaign.brief"],
 ];

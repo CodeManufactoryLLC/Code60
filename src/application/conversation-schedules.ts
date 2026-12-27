@@ -245,6 +245,8 @@ export class ConversationSchedules {
   held = false;
   /** The person's changes the owner has not been told yet, as last read. */
   private notices: ScheduleNotice[] = [];
+  /** Schedules whose waiting run the person started with Run now, until it is delivered. */
+  private readonly startedByPerson = new Set<string>();
   currentDelivery?: () => ScheduleDelivery | undefined;
   /** Whether one of this conversation's workers is in a turn. */
   workersBusy?: () => boolean;
@@ -321,7 +323,11 @@ export class ConversationSchedules {
       return undefined;
     }
     const told = inbox.notices.length ? `${renderScheduleChanged(inbox.notices)}\n\n` : "";
-    return { text: `${told}${renderScheduleRun(inbox.runs)}`, inbox };
+    // A run the person started with Run now says so; it did not come due by itself.
+    const runs = inbox.runs.map((run) =>
+      this.startedByPerson.has(run.scheduleId) ? { ...run, startedByPerson: true } : run,
+    );
+    return { text: `${told}${renderScheduleRun(runs)}`, inbox };
   }
 
   /**
@@ -348,6 +354,7 @@ export class ConversationSchedules {
       })),
       notices: delivery.inbox.notices,
     });
+    for (const run of delivery.inbox.runs) this.startedByPerson.delete(run.scheduleId);
     await this.refresh();
   }
 
@@ -394,6 +401,7 @@ export class ConversationSchedules {
     if (!this.list.some((entry) => entry.scheduleId === id))
       throw new Error("This schedule has already ended.");
     await this.hub.runNow(id);
+    this.startedByPerson.add(id);
   }
 
   /** Runs one of the schedule tools for this conversation. */

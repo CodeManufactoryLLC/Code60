@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "campaign",
-  "recordedAt": "2026-12-25T15:49:38.966Z",
+  "recordedAt": "2026-12-27T16:11:35.580Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -14,12 +14,11 @@
     "contract.campaign": "sha256:ffdecd87840789deafeb941e3405a8c1dfae6a0336f398cdfd316ca83486ed52",
     "contract.campaign-assistant": "sha256:53098b4e008afa087aa1a24f29dc58c7ebb974ce5d127f74bc9e03a066f6a339",
     "contract.campaign-orchestrator": "sha256:4e0d568f89dbf7ce475e7f85f6e3f43aa2e09bcb9c5c7da0e7f38658c725c1e6",
-    "context.campaign-assistants": "sha256:2601273ab5389d5741e2e715d541c45835cac5254b960a7e58476732ae878bff",
-    "context.campaign-tools": "sha256:25b12bcd5f4f51ae23aba739b1b2410581ca1767251aff9fcc9f2191cea9a5a6",
+    "context.campaign-tools": "sha256:9a233256e231be9d4ca9de4d892873ea8003371e72050bd5b65b471f4a1ac435",
     "context.campaign-direct": "sha256:1aa50d1d30f19723a265b9d0f6076fb417b6f0377e9b72ba49c087e33d2acad2",
     "context.campaign-changes": "sha256:22f871cdaefba3a2a925e7a74fac40692ff08dd9c04a85cd47ce6dde70bfe1a7",
     "context.campaign-event": "sha256:57cc6a9f4d9892d0e0698457699f06a2f7d35c7d4f76d85069b108c87a9b169c",
-    "context.campaign-brief": "sha256:09a55fea3482bcdc44a2359c64bb86f52cbbf7f61ab1d993a1c939f4dc452c9b"
+    "context.campaign-brief": "sha256:7c5e80bf2195ff6c7d1b5c87983a572a58af54b81e84a35805e4001c8cfcbfee"
   },
   "cases": [
     {
@@ -158,11 +157,11 @@
   ],
   "usage": {
     "calls": 57,
-    "inputTokens": 704,
-    "outputTokens": 92048,
-    "totalTokens": 9413441,
+    "inputTokens": 686,
+    "outputTokens": 87193,
+    "totalTokens": 9800164,
     "cost": {
-      "USD": 0.16740946000000004
+      "USD": 0.15923368000000002
     }
   }
 }

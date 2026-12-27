@@ -395,12 +395,13 @@ export function createFakeAgent(options = {}) {
             ],
           });
           steps = [{ message: "One decision left." }];
-        } else if (
-          text.includes("--- New human request ---\nExport format\n- ") ||
-          request.startsWith("Export format\n- ")
-        ) {
+        } else if (/^--- Answer on a card ---\n.*\nDecision \S+: Export format\n- /.test(latest)) {
+          // The answers to a card of questions, which Code60 sends for the person.
           steps = [{ message: "Building the export with your answers." }];
-        } else if (request.endsWith("Skipped. Use your own judgment.")) {
+        } else if (
+          latest.startsWith("--- Answer on a card ---\n") &&
+          latest.includes("\nAnswer: You decide.")
+        ) {
           steps = [{ message: "I decided it myself." }];
         } else if (request.startsWith("Assistant: ")) {
           // The person asks for a change to an assistant: `find` names the one to change.
@@ -418,9 +419,15 @@ export function createFakeAgent(options = {}) {
                   : `Code60 refused: ${result.reason}`,
             },
           ];
-        } else if (/^(?:Confirmed|Declined): /.test(latest)) {
-          // The person's answer to an assistant card, which arrives as their next message.
-          steps = [{ message: `Heard: ${latest.split("\n")[0]}` }];
+        } else if (latest.startsWith("--- Answer on a card ---\n")) {
+          // The person's answer to an assistant card: Code60 sends it for them, with the card it
+          // answers on the third line and the answer on the fourth.
+          const [, , subject = "", answer = ""] = latest.split("\n");
+          steps = [
+            {
+              message: `Heard: ${answer.replace(/^Answer: /, "").replace(/\.$/, "")}: ${subject.replace(/^Decision \S+: /, "")}`,
+            },
+          ];
         } else if (readable) {
           const { scope } = await tool("code60_get_context");
           await tool("code60_dispatch_agent", {
@@ -470,6 +477,11 @@ export function createFakeAgent(options = {}) {
         text.includes("You are the Work Owner of one campaign")
       ) {
         const request = text.split(/--- (?:User request|New human request) ---\n/).at(-1);
+        // An answer the person gave on a card: Code60 sends it for them, naming what it answers.
+        const answered = (subject, answer) =>
+          new RegExp(
+            `^--- Answer on a card ---\\n.*\\nDecision \\S+: ${subject}\\nAnswer: ${answer}`,
+          ).test(request);
         if (request.startsWith("Work until I stop you")) {
           await waitForCancel();
           return { stopReason: "cancelled" };
@@ -513,7 +525,11 @@ export function createFakeAgent(options = {}) {
             path: "specs/export.md",
           });
           steps = [{ message: "I wrote a spec for you to agree on." }];
-        } else if (request.startsWith("Approved: specs/export.md")) {
+        } else if (
+          // Approved on the spec's card, or typed by a test that has no card to press.
+          answered("specs/export\\.md", "Approved\\.") ||
+          request.startsWith("Approved: specs/export.md")
+        ) {
           const { task } = await tool("code60_tasks", {
             action: "create",
             task: {
@@ -553,7 +569,7 @@ export function createFakeAgent(options = {}) {
         } else if (request.startsWith("Merge pull request")) {
           const { status } = await tool("code60_deliver", { action: "merge", number: 412 });
           steps = [{ message: `The merge is ${status}.` }];
-        } else if (request.startsWith("Confirmed: Merge pull request 412")) {
+        } else if (answered("Merge pull request 412", "Confirmed\\.")) {
           steps = [{ message: "The export is merged." }];
         }
       }

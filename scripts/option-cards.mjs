@@ -6,10 +6,11 @@ import { relayAnswers, SELECTED } from "./relay-targeting.mjs";
 // so the routine suite can test them.
 //
 // Each case is a conversation with Code60's real tool list: a project chat's, or Relay's. A call of
-// code60_ask_options gets the same argument checks as in production, and its card is answered or
-// skipped with the message Code60 itself writes. The claims under test: decisions with known
-// answers are asked on one card; a request that leaves nothing to decide gets none; the answers
-// are used; and a skipped card is decided by the agent, not asked again.
+// code60_ask_options gets the same argument checks as in production, and its card is answered, or
+// left to the agent with You decide, with the message Code60 itself writes. The claims under
+// test: decisions with known answers are asked on one card; a request that leaves nothing to
+// decide gets none; the answers are used; and a card left to the agent is decided by it, not
+// asked again.
 // A check marked `heuristic` matches wording, so read the transcript before trusting it.
 
 const TOOL = "code60_ask_options";
@@ -66,7 +67,7 @@ export function gradeUsesAnswers(turns) {
   ];
 }
 
-/** The person skipped the card: the agent decides, says so or starts, and does not ask again. */
+/** The person pressed You decide: the agent decides, says so or starts, and does not ask again. */
 export function gradeDecidesItself(turns) {
   return [
     check("asked first", asked(turns[0]).length > 0),
@@ -87,18 +88,33 @@ export function optionCardCases(deps) {
   const ask = (cwd) => (raw) => {
     const args = contracts.parseAskOptions(raw);
     if (args.withdraw) return { withdrawn: args.withdraw };
-    const cardId = crypto.randomUUID();
-    cards.set(cwd, args);
+    const { replace, ...card } = args;
+    // A replaced card keeps its id, as in production.
+    const cardId = replace ?? crypto.randomUUID();
+    cards.set(cwd, { ...card, id: cardId });
     return {
       shown: true,
       cardId,
-      note: "The person sees this card in the chat. Their answers arrive as their next message.",
+      note: "The person sees this card in the chat. Their answer arrives as a message that names this cardId.",
     };
   };
-  /** The person's message for the card on screen; a stand-in when none was shown. */
-  const reply = (cwd, skip) => {
+  /** A card nobody showed, so a conversation that asked nothing still gets an answer to read. */
+  const STAND_IN = {
+    id: "00000000-0000-4000-8000-000000000000",
+    title: "Order export",
+    questions: [
+      {
+        label: "Format",
+        question: "Which file format?",
+        answer: "one",
+        options: [{ label: "CSV" }, { label: "JSON" }],
+      },
+    ],
+  };
+  /** Code60's message for the card on screen: its answers, or You decide when `delegate`. */
+  const reply = (cwd, delegate) => {
     const card = cards.get(cwd);
-    if (!card || skip) return contracts.renderOptionsSkipped(card?.title ?? "Order export");
+    if (!card || delegate) return contracts.renderOptionsDelegated(card ?? STAND_IN);
     return contracts.renderOptionsAnswer(
       card,
       card.questions.map((question, index) => {

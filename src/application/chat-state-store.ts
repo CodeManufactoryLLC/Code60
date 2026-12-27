@@ -6,6 +6,8 @@ import {
   CHAT_STATE_LIMITS,
   CHAT_STATE_UNAVAILABLE,
   type ChatState,
+  DECISION_OUTCOMES,
+  type DecisionOutcome,
   OPTION_CARD_LIMITS,
   type OptionCard,
   optionCardSchema,
@@ -27,12 +29,21 @@ const CHAT_STATE_FORMAT = 1;
  * One saved line. `scope` names the Undo checkpoint that was latest when the change was
  * recorded; a `rewind` line drops every earlier change of its scope, as Undo of that request.
  * `ask` shows the person a card of questions and `close` ends it, so Undo of the request that
- * asked removes the card, and Undo of the person's answer opens it again.
+ * asked removes the card, and Undo of the person's answer opens it again. `revise` replaces an
+ * open card's questions in place, and `close` says how the card ended when the writer knew.
  */
 type StateLine =
   | { format: 1; at: string; type: "record"; scope?: string; change: RecordStateArgs }
   | { format: 1; at: string; type: "ask"; scope?: string; card: OptionCard }
-  | { format: 1; at: string; type: "close"; scope?: string; cardId: string }
+  | { format: 1; at: string; type: "revise"; scope?: string; card: OptionCard }
+  | {
+      format: 1;
+      at: string;
+      type: "close";
+      scope?: string;
+      cardId: string;
+      outcome?: DecisionOutcome;
+    }
   | { format: 1; at: string; type: "rewind"; scope: string };
 type KeptLine = Exclude<StateLine, { type: "rewind" }>;
 
@@ -90,6 +101,8 @@ function foldOptionCards(lines: readonly StateLine[]): OptionCard[] {
   const open = new Map<string, OptionCard>();
   for (const line of keptLines(lines)) {
     if (line.type === "ask") open.set(line.card.id, line.card);
+    // A card that was replaced keeps its place among the open ones.
+    else if (line.type === "revise" && open.has(line.card.id)) open.set(line.card.id, line.card);
     else if (line.type === "close") open.delete(line.cardId);
   }
   return [...open.values()];
@@ -137,13 +150,22 @@ export function parseStateLog(text: string): StateLine[] {
     if (entry.type === "record") {
       const change = parseRecordState(entry.change);
       lines.push({ format: 1, at: entry.at, type: "record", ...scope, change });
-    } else if (entry.type === "ask") {
+    } else if (entry.type === "ask" || entry.type === "revise") {
       const card = optionCardSchema.safeParse(entry.card);
       if (!card.success) throw new StateDamaged("A saved question card is not valid");
-      lines.push({ format: 1, at: entry.at, type: "ask", ...scope, card: card.data });
+      lines.push({ format: 1, at: entry.at, type: entry.type, ...scope, card: card.data });
     } else if (entry.type === "close") {
       if (typeof entry.cardId !== "string") throw new StateDamaged("A closed card has no ID");
-      lines.push({ format: 1, at: entry.at, type: "close", ...scope, cardId: entry.cardId });
+      // An outcome this version does not know is left out; the card is closed either way.
+      const outcome = DECISION_OUTCOMES.find((each) => each === entry.outcome);
+      lines.push({
+        format: 1,
+        at: entry.at,
+        type: "close",
+        ...scope,
+        cardId: entry.cardId,
+        ...(outcome ? { outcome } : {}),
+      });
     } else if (entry.type === "rewind") {
       if (typeof entry.scope !== "string") throw new StateDamaged("A rewind line has no scope");
       lines.push({ format: 1, at: entry.at, type: "rewind", scope: entry.scope });
@@ -209,20 +231,52 @@ export class ChatStateLog {
     return this.cards;
   }
 
-  /** Runs one `code60_ask_options` call under `scope`: shows a card, or takes one back. */
-  async ask(args: unknown, scope: string | undefined): Promise<unknown> {
+  /**
+   * Runs one `code60_ask_options` call under `scope`: shows a card, replaces an open one in
+   * place, or takes one back. `answered` says whether the person's answer to a card already
+   * waits to be sent; such a card is not replaced under them.
+   */
+  async ask(
+    args: unknown,
+    scope: string | undefined,
+    answered: (cardId: string) => boolean = () => false,
+  ): Promise<unknown> {
     const parsed = parseAskOptions(args);
     if ("withdraw" in parsed) {
-      await this.close(parsed.withdraw, scope);
+      await this.close(parsed.withdraw, scope, "withdrawn");
       return { withdrawn: parsed.withdraw };
     }
+    const { replace, ...asked } = parsed;
+    if (replace !== undefined)
+      return this.serial(async () => {
+        const current = this.cards.find(({ id }) => id === replace);
+        if (!current) throw new Error(CARD_CLOSED);
+        if (answered(replace))
+          throw new Error(
+            "The person already answered this card, and the answer is on its way to you. Wait for it.",
+          );
+        const at = this.now().toISOString();
+        await this.append({
+          format: CHAT_STATE_FORMAT,
+          at,
+          type: "revise",
+          ...(scope === undefined ? {} : { scope }),
+          card: { ...asked, id: current.id, askedAt: current.askedAt, revisedAt: at },
+        });
+        return {
+          shown: true,
+          cardId: current.id,
+          replaced: true,
+          note: "The card keeps its place and what the person had filled in where the questions are the same.",
+        };
+      });
     return this.serial(async () => {
       if (this.cards.length >= OPTION_CARD_LIMITS.open)
         throw new Error(
           `${OPTION_CARD_LIMITS.open} cards already wait for the person. Withdraw one first: ${this.cards.map(({ id, title }) => `${id} (${title})`).join(", ")}`,
         );
       const at = this.now().toISOString();
-      const card = { id: randomUUID(), ...parsed, askedAt: at };
+      const card = { id: randomUUID(), ...asked, askedAt: at };
       await this.append({
         format: CHAT_STATE_FORMAT,
         at,
@@ -233,13 +287,13 @@ export class ChatStateLog {
       return {
         shown: true,
         cardId: card.id,
-        note: "The person sees this card in the chat. Their answers arrive as their next message.",
+        note: "The person sees this card in the chat. Their answer arrives as a message that names this cardId.",
       };
     });
   }
 
-  /** Ends an open card under `scope`; one that is not open is an error. */
-  close(cardId: string, scope: string | undefined): Promise<void> {
+  /** Ends an open card under `scope`, with how it ended; one that is not open is an error. */
+  close(cardId: string, scope: string | undefined, outcome?: DecisionOutcome): Promise<void> {
     return this.serial(async () => {
       if (!this.cards.some(({ id }) => id === cardId)) throw new Error(CARD_CLOSED);
       await this.append({
@@ -248,6 +302,7 @@ export class ChatStateLog {
         type: "close",
         ...(scope === undefined ? {} : { scope }),
         cardId,
+        ...(outcome ? { outcome } : {}),
       });
     });
   }

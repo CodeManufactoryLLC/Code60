@@ -30,7 +30,7 @@ import { LimitFields, LimitsDialog } from "../src/renderer/campaigns/campaign-li
 import { CampaignList } from "../src/renderer/campaigns/campaign-list.js";
 import { campaignViews } from "../src/renderer/campaigns/campaign-model.js";
 import { PullView, TaskView, WorkspaceFileView } from "../src/renderer/campaigns/campaign-panel.js";
-import { CampaignQuestions } from "../src/renderer/campaigns/campaign-questions.js";
+import { CampaignQuestions, QuestionCard } from "../src/renderer/campaigns/campaign-questions.js";
 import { Reveal } from "../src/renderer/campaigns/campaign-reveal.js";
 import { CampaignRulesCard, RuleProposalCard } from "../src/renderer/campaigns/campaign-rules.js";
 import { CreateCampaignDialog } from "../src/renderer/campaigns/create-campaign.js";
@@ -38,6 +38,7 @@ import { useCampaignViews } from "../src/renderer/campaigns/use-campaign-views.j
 import type { AssistantManager } from "../src/renderer/chat-history-assistants.js";
 import { ContentPageHeader } from "../src/renderer/content-page-header.js";
 import { AgentEditor } from "../src/renderer/custom-agents.js";
+import { type DecisionItem, DecisionStack } from "../src/renderer/decision-stack.js";
 import type { NavigationActions } from "../src/renderer/navigation-actions.js";
 import type { ShownSnapshot } from "../src/renderer/shown-view.js";
 import { elements } from "./support/hook-harness.js";
@@ -49,9 +50,23 @@ const harness = () => {
   return runtime.current;
 };
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
-/** Elements with those a component takes in other props, such as a dialog's footer. */
+/**
+ * Elements with those a component takes in other props: a dialog's footer, and the cards of the
+ * one list of what waits for the person.
+ */
 const all = (node: unknown): Node[] =>
-  elements(node).flatMap((each) => [each, ...all(each.props.footer)]);
+  elements(node).flatMap((each) => [
+    each,
+    ...all(each.props.footer),
+    ...(each.type === DecisionStack
+      ? all((each.props.items as DecisionItem[]).map((item) => item.node))
+      : []),
+  ]);
+/** What waits for the person in the list, in the order given to it. */
+const waitingItems = (node: unknown) =>
+  all(node).flatMap((each) =>
+    each.type === DecisionStack ? (each.props.items as DecisionItem[]) : [],
+  );
 const words = (node: unknown): string =>
   Array.isArray(node)
     ? node.map(words).join("")
@@ -928,10 +943,13 @@ describe("Campaign Home", () => {
     ]);
     call(cardList(await show()), "onOpen", "w");
     const parts = await show();
-    const cards = all(homeOf(parts)?.props.questions).find(
-      (each) => each.type === CampaignQuestions,
-    );
-    expect(cards?.props.questions).toEqual([question]);
+    const waiting = homeOf(parts)?.props.questions;
+    const cards = all(waiting).filter((each) => each.type === QuestionCard);
+    expect(cards.map((each) => each.props.question)).toEqual([question]);
+    // Each card says what kind of decision it is and who asked.
+    expect(
+      waitingItems(waiting).map(({ id, kind, asker, title }) => ({ id, kind, asker, title })),
+    ).toEqual([{ id: "q", kind: "question", asker: "Work Owner", title: "Right?" }]);
     expect(viewOf(parts).waiting).toBe(1);
   });
 

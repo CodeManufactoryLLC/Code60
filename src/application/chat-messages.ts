@@ -1,12 +1,13 @@
 import {
   type ChatQueueEditResult,
   type Command,
+  type DecisionRef,
   expandCommand,
   MAIL_CUT_SHORT_NOTE,
   type OrchestrationChatAction,
 } from "../bridge/index.js";
 import type { PromptSender } from "../core/index.js";
-import { ACTIVE_STATUSES, type RunView } from "../core/index.js";
+import { ACTIVE_STATUSES, decisionAnswerSender, type RunView } from "../core/index.js";
 import type { ChatCheckpoints } from "./chat-checkpoints.js";
 import { validateImages } from "./chat-images.js";
 import { attachedChatFiles, displayedChatText } from "./chat-reference.js";
@@ -25,6 +26,7 @@ import {
   failQueued,
   holdQueue,
   type ImageDelivery,
+  keepUnsent,
   type QueuedContent,
   requireDelivery,
   requireQueued,
@@ -33,7 +35,9 @@ import {
   takeQueued,
   trackImage,
   turnSettled,
+  withdrawQueued,
 } from "./message-queue.js";
+import { trackAnswer } from "./option-card-actions.js";
 import { captureTask } from "./task-context.js";
 
 export { holdQueue, queueView, restoreQueue } from "./message-queue.js";
@@ -76,6 +80,15 @@ export interface ChatMessagesPorts {
     images?: ChatMessage["images"],
   ): Promise<undefined | { dispatched: Promise<boolean>; rollback(): Promise<void> }>;
   imageReplied(id: string, text: string, at: string): void;
+  /** The decision a Work Owner's message answers, when Code60 wrote its text from a card. */
+  cardAnswer(text: string): DecisionRef | undefined;
+  /** Gives back an answer `cardAnswer` took, when its message was neither sent nor queued. */
+  cardAnswerUnsent(text: string, decision: DecisionRef): void;
+  /** The words and sender of Continue after a turn stopped at a limit. */
+  continueButton(reason: NonNullable<SendAction["continueAfter"]>): {
+    text: string;
+    sender: PromptSender;
+  };
   closing(): boolean;
   changed(): void;
   /** Overrides INTERRUPT_IDLE_TIMEOUT_MS. */
@@ -95,9 +108,45 @@ function turnInProgress(session: ChatSession, run: RunView | undefined): boolean
 export class ChatMessages {
   constructor(private readonly ports: ChatMessagesPorts) {}
 
-  /** Sends a message, or queues it while a turn runs. Call inside the action queue. */
-  async send(session: ChatSession, request: SendAction): Promise<ImageDelivery | undefined> {
-    const message = contentOf(request);
+  /**
+   * A send from a page or from one of Code60's card handlers. An answer to a Work Owner's
+   * question or confirmation is known by the text Code60 wrote for it a moment ago; any other
+   * message answers and closes no question. Continue after a limit sends the words Code60 wrote
+   * for that button, for the person.
+   */
+  sendPerson(
+    session: ChatSession,
+    request: SendAction,
+    decision?: DecisionRef,
+  ): Promise<ImageDelivery | undefined> {
+    const text = request.text ?? "";
+    const fromCard = !decision && session.campaign ? this.ports.cardAnswer(text) : undefined;
+    const button = request.continueAfter
+      ? this.ports.continueButton(request.continueAfter)
+      : undefined;
+    return this.send(
+      session,
+      button ? { ...request, text: button.text } : request,
+      decision ?? fromCard,
+      button?.sender,
+    ).catch((cause) => {
+      // Neither sent nor queued: Send Again sends the same text, and it is still the answer.
+      if (fromCard) this.ports.cardAnswerUnsent(text, fromCard);
+      throw cause;
+    });
+  }
+
+  /**
+   * Sends a message, or queues it while a turn runs. Call inside the action queue. `decision`
+   * marks an answer the person gave on a card; only Code60's own card handlers pass it.
+   */
+  async send(
+    session: ChatSession,
+    request: SendAction,
+    decision?: DecisionRef,
+    button?: PromptSender,
+  ): Promise<ImageDelivery | undefined> {
+    const message = contentOf(decision ? { ...request, decision } : request);
     if (turnInProgress(session, session.run) || session.imageDelivery || session.interrupting) {
       if (message.command !== undefined) this.command(message.command);
       if (message.images?.length) {
@@ -118,7 +167,9 @@ export class ChatMessages {
       this.ports.changed();
       return;
     }
-    const delivery = await this.dispatch(session, message);
+    // `button` is the sender of words Code60 wrote for a button the person pressed. It is not
+    // kept with a queued message; a button is only offered while the chat is idle.
+    const delivery = await this.dispatch(session, message, undefined, false, button);
     if (!delivery) resumeAfterSend(session);
     this.ports.changed();
     return delivery;
@@ -137,7 +188,11 @@ export class ChatMessages {
         if (request.type === "clear-queue") clearQueue(session);
         else resumeQueue(session);
       } else {
-        const item = takeQueued(session, request.itemId);
+        const item = withdrawQueued(
+          session,
+          request.itemId,
+          request.type === "edit-queued" ? "edit" : "remove",
+        );
         if (request.type === "edit-queued") result = { type: "queue-edited", item };
       }
       if (!session.queue.length) session.queueHeld = false;
@@ -274,6 +329,32 @@ export class ChatMessages {
       });
   }
 
+  /**
+   * Closes an answered card once its answer is delivered. An answer that is already recorded and
+   * was refused goes back to the head of the queue as failed, so it is never lost.
+   */
+  private settleDecision(
+    session: ChatSession,
+    message: ChatMessage,
+    scope: string,
+    receipt: Promise<boolean> | undefined,
+  ): void {
+    const decision = message.decision;
+    if (!decision) return;
+    trackAnswer(
+      session.workingState,
+      decision,
+      scope,
+      receipt ?? Promise.resolve(true),
+      () => {
+        if (decision.reopens) return;
+        keepUnsent(session, message);
+        this.ports.persistChatSoon(session);
+      },
+      () => this.ports.changed(),
+    );
+  }
+
   private command(name: string): Command {
     const command = this.ports.command(name);
     if (!command) throw new Error(`Command $${name} no longer exists`);
@@ -298,6 +379,7 @@ export class ChatMessages {
     message: ChatMessage,
     submittedAt = Date.now(),
     cutMail = false,
+    button?: PromptSender,
   ): Promise<ImageDelivery | undefined> {
     const conversations = this.ports.conversations();
     let deliveredText: string | undefined;
@@ -375,7 +457,9 @@ export class ChatMessages {
     };
     try {
       await this.ports.saveChat(session);
-      const args = [session, shownText, undefined, deliveredText, task.id] as const;
+      // An answer given on a card is the person's turn, sent by Code60 on their behalf.
+      const sender = message.decision ? decisionAnswerSender() : button;
+      const args = [session, shownText, sender, deliveredText, task.id] as const;
       const recovering = session.restored || !ACTIVE_STATUSES.has(run.status);
       const recovery = recovering
         ? await this.ports.continueChat(...args, message.images)
@@ -383,6 +467,7 @@ export class ChatMessages {
       const receipt = recovering
         ? recovery?.dispatched
         : conversations.send(...args, message.images);
+      if (message.decision) this.settleDecision(session, message, checkpointId, receipt);
       if (message.images?.length) {
         if (!receipt) throw new Error("Could not start image delivery.");
         const chat = session.chat;

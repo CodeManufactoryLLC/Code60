@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { availableCommands, type ChatDelivery, type Command } from "../bridge/index.js";
 import { Button } from "./carbon/button.js";
+import { CommandPreview } from "./command-composer.js";
 import { savedCommandId } from "./command-registry.js";
 import { Icon } from "./icons.js";
 import { useItemSource } from "./item-commands.js";
@@ -230,6 +231,7 @@ export function ChatComposer({
       data-can-send={canSend || undefined}
     >
       {tray && <div className="chat-composer-tray">{tray}</div>}
+      {field && commands && !open && <CommandPreview text={value} commands={commands} />}
       {field && open && (
         <div className="command-picker">
           <div role="listbox" id={listId} aria-label="Commands">

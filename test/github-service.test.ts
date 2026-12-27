@@ -1328,6 +1328,10 @@ describe("GithubService agent writes", () => {
         return false;
       }),
     ).rejects.toThrow("The user did not allow this GitHub change. Nothing was sent.");
+    // Nobody was asked (the turn is stopping): nothing is sent, and it is not called a refusal.
+    await expect(service.agentWrite("/repo", merge, async () => "unanswered")).rejects.toThrow(
+      "Nobody was asked about this GitHub change",
+    );
     expect(changes()).toHaveLength(0);
     expect(titles).toEqual([
       "GitHub: merge pull request #1 in acme/widgets (squash, head commit 0123456)",

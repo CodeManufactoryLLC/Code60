@@ -28,7 +28,8 @@ interface CardProps {
   onAnswer(question: CampaignQuestion, answer: CampaignAnswer, note: string): Promise<void>;
 }
 
-function QuestionCard({
+/** One question, answered on its own card: a file is approved or not, any other is written. */
+export function QuestionCard({
   question,
   readFile,
   openLink,
@@ -85,6 +86,17 @@ function QuestionCard({
           )}
         </>
       )}
+      {!path && (
+        <Textarea
+          labelText="Your answer"
+          hideLabel={false}
+          rows={3}
+          maxLength={4_000}
+          value={note}
+          disabled={busy}
+          onChange={(event) => setNote(event.target.value)}
+        />
+      )}
       {asking && (
         <Textarea
           labelText={asking === "change" ? "What should change?" : "Why not?"}
@@ -97,7 +109,19 @@ function QuestionCard({
         />
       )}
       {error && <ErrorNotice message={error} />}
-      {/* A question without a file is answered in the message box below. */}
+      {/* Only this card answers the question; a message in the box below does not close it. */}
+      {!path && (
+        <div className="campaign-question-actions">
+          <Button
+            variant="primary"
+            className="small"
+            disabled={busy || !note.trim()}
+            onClick={() => void answer("reply")}
+          >
+            Send answer
+          </Button>
+        </div>
+      )}
       {path && (
         <div className="campaign-question-actions">
           {asking ? (
