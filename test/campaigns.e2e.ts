@@ -675,6 +675,7 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
       .trim()
       .replace(/\/campaign\.md$/, "");
     await writeFile(join(workspace, ".draft.md"), "Not yet\n");
+    await writeFile(join(workspace, "report.html"), "<h1>Orders this week</h1>");
 
     const sidecar = page.locator("#chat-sidecar");
     const explorer = page.getByRole("region", { name: "File Explorer", exact: true });
@@ -744,6 +745,13 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
     const preview = sidecar.getByRole("complementary", { name: "File preview" });
     await expect(preview.getByText("campaign.md", { exact: true })).toBeVisible();
     await expect(preview.locator(".monaco-editor")).toBeVisible();
+    // An HTML file of the workspace shows as a page.
+    await workspaceTab.click();
+    await tree.getByRole("treeitem", { name: "report.html", exact: true }).press("Enter");
+    await expect(
+      preview.frameLocator("iframe").getByRole("heading", { name: "Orders this week" }),
+    ).toBeVisible();
+    await shot("owner-workspace-html");
 
     // An assistant added to the campaign does the same.
     await row("New Assistant").click();

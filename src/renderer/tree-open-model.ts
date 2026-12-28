@@ -6,6 +6,7 @@ import type {
 } from "../bridge/index.js";
 import type { CampaignsApi } from "./campaigns/campaigns-api.js";
 import { errorMessage } from "./error-message.js";
+import { htmlPreviewUrl, previewsHtml } from "./html-preview.js";
 import type { MenuActionItem } from "./menu-items.js";
 
 /** Open and Open with for one file tree, whose items are paths inside its root. */
@@ -20,6 +21,8 @@ export interface TreeOpener {
     choice: OpenWithChoice,
     confirmed?: boolean,
   ): Promise<OpenWithOutcome>;
+  /** The address that shows an HTML item as a page; absent where this page cannot reach it. */
+  preview?: ((path: string) => Promise<string>) | undefined;
   /** Shows an error toast. */
   fail(text: string): void;
 }
@@ -108,27 +111,32 @@ export function openWithSubmenu(
   return apps.length ? [apps, [other]] : [[other]];
 }
 
-/** The row menu: Open, then Open with where this computer offers it. */
+/** The row menu: Open, Open with where this computer offers it, then Preview for one HTML file. */
 export function openMenuItems(
   opener: Pick<TreeOpener, "openWith">,
   state: AppsState,
   choose: (choice: OpenWithChoice) => void,
+  preview?: () => void,
 ): MenuActionItem[] {
   const open: MenuActionItem = {
     id: "open",
     label: "Open",
     run: () => choose({ kind: "default" }),
   };
-  if (!opener.openWith) return [open];
+  const shown: MenuActionItem[] = preview
+    ? [{ id: "preview", label: "Preview", run: preview }]
+    : [];
+  if (!opener.openWith) return [open, ...shown];
   return [
     open,
     { id: "open-with", label: "Open with", submenu: openWithSubmenu(state, choose), run: () => {} },
+    ...shown,
   ];
 }
 
 /** A chat File Explorer's opener: the backend checks the root is the chat's project folder. */
 export function projectTreeOpener(
-  api: Pick<ApplicationClient, "openWithApps" | "openWith">,
+  api: Pick<ApplicationClient, "openWithApps" | "openWith" | "htmlPreview">,
   target: { projectId: string; databaseEpoch: number; root: string },
   openWith: boolean,
   fail: (text: string) => void,
@@ -143,13 +151,16 @@ export function projectTreeOpener(
         choice,
         ...(confirmed ? { confirmed: true as const } : {}),
       }),
+    preview: previewsHtml()
+      ? async (path) => htmlPreviewUrl((await api.htmlPreview({ ...target, path })).id, path)
+      : undefined,
     fail,
   };
 }
 
 /** A campaign workspace's opener: the backend opens only items inside the campaign's folder. */
 export function campaignTreeOpener(
-  api: Pick<CampaignsApi, "openWithApps" | "openWith">,
+  api: Pick<CampaignsApi, "openWithApps" | "openWith" | "htmlPreview">,
   campaign: { projectId: string; databaseEpoch: number; id: string },
   openWith: boolean,
   fail: (text: string) => void,
@@ -164,6 +175,9 @@ export function campaignTreeOpener(
         choice,
         ...(confirmed ? { confirmed: true as const } : {}),
       }),
+    preview: previewsHtml()
+      ? async (path) => htmlPreviewUrl((await api.htmlPreview({ ...campaign, path })).id, path)
+      : undefined,
     fail,
   };
 }

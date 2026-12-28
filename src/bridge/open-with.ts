@@ -105,3 +105,21 @@ export const parseOpenWithAppsRequest = (value: unknown): OpenWithAppsRequest =>
   parseValue(chatAppsSchema, value);
 export const parseOpenWithRequest = (value: unknown): OpenWithRequest =>
   parseValue(chatOpenSchema, value);
+
+/** An HTML file the viewer can show as a page. A name that starts with a dot shows source only. */
+export const isHtmlPath = (path: string): boolean => /(?:^|\/)[^./][^/]*\.html?$/i.test(path);
+
+export const htmlPreviewPathSchema = treePathSchema.refine(isHtmlPath, "Use an HTML file");
+/** The host label, under `.localhost`, that serves the file and the files beside it. */
+export const htmlPreviewSchema = z.strictObject({ id: z.string().regex(/^[0-9a-f]{32}$/) });
+export type HtmlPreview = z.infer<typeof htmlPreviewSchema>;
+
+const chatPreviewSchema = z.strictObject({
+  projectId: chatTargetFields.projectId,
+  databaseEpoch: chatTargetFields.databaseEpoch,
+  root: chatTargetFields.root,
+  path: htmlPreviewPathSchema,
+});
+export type HtmlPreviewRequest = z.infer<typeof chatPreviewSchema>;
+export const parseHtmlPreviewRequest = (value: unknown): HtmlPreviewRequest =>
+  parseValue(chatPreviewSchema, value);

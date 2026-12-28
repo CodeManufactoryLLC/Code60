@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createFakeHost, type FakeHostOptions } from "../platform/index.js";
-import { commonApps, OpenWithService, treeRoot } from "./open-with.js";
+import { commonApps, OpenWithService } from "./open-with.js";
+import { treeRoot } from "./tree-item.js";
 
 const app = (id: string, name = id) => ({ id, name });
 const zed = app("/Zed.app", "Zed");

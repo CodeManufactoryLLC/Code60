@@ -48,6 +48,7 @@ import {
 import { FilePanel } from "../src/renderer/file-panel.js";
 import { emptyFileTabs, type FileTabs, updateFileTabs } from "../src/renderer/file-tabs.js";
 import { type FileBrowser, FileInspector, FilesPage } from "../src/renderer/files.js";
+import type { HtmlView } from "../src/renderer/html-preview.js";
 import { RelayPanel } from "../src/renderer/relay-panel.js";
 import { TAB_DRAG_MIMES } from "../src/renderer/tab-drag.js";
 import { createHookHarness, elements } from "./support/hook-harness.js";
@@ -514,7 +515,13 @@ describe("Chat Sidecar Workspace tab", () => {
       loading: false,
       workspace: "workspace:2:campaign",
     } satisfies FileBrowser;
-    const opener = { openWith: false, apps: vi.fn(), open: vi.fn(), fail: vi.fn() };
+    const opener = {
+      openWith: false,
+      apps: vi.fn(),
+      open: vi.fn(),
+      preview: vi.fn(),
+      fail: vi.fn(),
+    };
     const projectBrowser = { ...workspaceBrowser, root: "/project" };
     const panel = (tabs: FileTabs, workspace = true) =>
       elements(
@@ -527,6 +534,7 @@ describe("Chat Sidecar Workspace tab", () => {
               open: true,
               active: true,
               onOpenProject: vi.fn(),
+              opener,
               ...(workspace ? { workspace: { browser: workspaceBrowser, opener } } : {}),
             }),
           ).props.children as () => unknown
@@ -561,6 +569,26 @@ describe("Chat Sidecar Workspace tab", () => {
     const fileTabs = updateFileTabs(tabs, { type: "workspace-file", path: "notes/plan.md" });
     const inspector = panel(fileTabs).find((el) => el.type === FileInspector)!;
     expect(inspector.props.browser).toBe(workspaceBrowser);
+
+    // Either tree's HTML file shows as a page until Source is chosen; Preview shows it again.
+    for (const [kind, choose] of [
+      ["workspace-file", "workspace"],
+      ["file", "browse"],
+    ] as const) {
+      harness.unmount();
+      const path = "site/index.html";
+      const treeTab = updateFileTabs(emptyFileTabs(), { type: choose });
+      const fileTab = updateFileTabs(treeTab, { type: kind, path });
+      const html = () =>
+        panel(fileTab).find((el) => el.type === FileInspector)!.props.html as HtmlView;
+      expect(html()).toMatchObject({ source: false, open: opener.preview });
+      html().onSource(true);
+      expect(html().source).toBe(true);
+      const files = panel(treeTab).find((el) => el.type === FilesPage)!;
+      (files.props.onPreviewFile as (path: string) => void)(path);
+      expect(onAction).toHaveBeenLastCalledWith({ type: kind, path });
+      expect(html().source).toBe(false);
+    }
 
     harness.unmount();
     expect(JSON.stringify(panel(fileTabs, false).map((el) => el.props.children))).toContain(
