@@ -26,7 +26,6 @@ export type CampaignItem =
 
 /** What a card can show as chosen. */
 export type CampaignRow =
-  | { kind: "campaign"; campaignId: string }
   | { kind: "agent"; campaignId: string; runId: string }
   | { kind: "assistant"; campaignId: string; assistantId: string }
   | CampaignItem;

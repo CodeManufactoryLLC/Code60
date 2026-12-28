@@ -1,4 +1,4 @@
-import { Add, Branch, ChevronDown, ChevronRight, Flag, Orchestrate } from "@carbon/icons-react";
+import { Add, Branch, ChevronDown, ChevronRight, Orchestrate } from "@carbon/icons-react";
 import { type ReactNode, useId } from "react";
 import type { CampaignPull, CampaignTaskFile } from "../../bridge/index.js";
 import {
@@ -12,6 +12,7 @@ import { ErrorNotice } from "../error-notice.js";
 import { handleIconUrl } from "../handle-icon.js";
 import {
   type ActivityNode,
+  CAMPAIGN_MANAGER_WORKING_TEXT,
   INHERITED_ACTIVITY_TEXT,
   type ShownActivity,
   shownActivity,
@@ -42,6 +43,9 @@ import { usePulse } from "./campaign-pulse.js";
 import { Reveal } from "./campaign-reveal.js";
 
 const STATE = { waiting: "Needs you", working: "Working", idle: undefined } as const;
+
+/** What choosing a campaign's header does, said on it to a pointer and to assistive technology. */
+const OPEN_MANAGER = "Open Campaign Manager";
 
 const named = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(", ");
 
@@ -134,13 +138,12 @@ function agentNode(row: AgentRowModel, open: boolean): ActivityNode {
 }
 
 const agentIcon = (row: AgentRowModel) => {
-  if (row.kind === "owner") return <Flag />;
   if (row.kind === "orchestrator") return <Orchestrate />;
   const url = row.handle && handleIconUrl(row.handle);
   return url ? <img src={url} alt="" width={16} height={16} /> : null;
 };
 
-/** The Campaign Manager, an assistant or a subagent, with the subagents it started under it. */
+/** An assistant, a side chat or a subagent, with the subagents it started under it. */
 function AgentLine({
   row,
   selected,
@@ -417,7 +420,7 @@ function Section({
   );
 }
 
-export interface CampaignCardProps extends Omit<CampaignHandlers, "onOpen"> {
+export interface CampaignCardProps extends CampaignHandlers {
   view: CampaignView;
   /** What of this campaign is shown now. */
   selected: CampaignRow | undefined;
@@ -432,13 +435,12 @@ export interface CampaignCardProps extends Omit<CampaignHandlers, "onOpen"> {
   /** Whether a section lists its rows; without it, every section is open. */
   sectionOpen?: ((section: AccordionSection) => boolean) | undefined;
   onSection?: ((section: AccordionSection, open: boolean) => void) | undefined;
-  onOpen(): void;
 }
 
 /**
- * One campaign as an accordion: a header row that shows its Home, over its Campaign Manager, its
- * assistants and side chats with the subagents they started, its open pull requests and its
- * unfinished tasks.
+ * One campaign as an accordion: a header row that opens its Campaign Manager's chat (the Work
+ * Owner's), over the subagents that agent started, its assistants and side chats with theirs, its
+ * open pull requests and its unfinished tasks. Only the chevron opens and closes it.
  */
 export function CampaignCard({
   view,
@@ -451,7 +453,6 @@ export function CampaignCard({
   onRow,
   sectionOpen = () => true,
   onSection = () => {},
-  onOpen,
   onOwner,
   onAgent,
   onAssistant,
@@ -521,9 +522,21 @@ export function CampaignCard({
       ...split(model.tasks, tasks, (task) => leaf(taskAgentWorking(task, atWork))),
     },
   } satisfies Record<AccordionSection, ActivityNode>;
-  // The campaign has no turn of its own: closed, its title shows whatever works inside it.
-  const campaignShown = shownActivity({ own: false, open, hidden: model.active });
-  const inside = campaignShown === "inherited" ? INHERITED_ACTIVITY_TEXT : undefined;
+  // The header stands for the Campaign Manager: its own turn shows there, open or closed; closed,
+  // the header also shows whatever else works inside.
+  const { manager } = model;
+  const campaignShown = shownActivity({
+    own: manager.state === "working",
+    open,
+    hidden: model.active,
+  });
+  const activity =
+    campaignShown === "own"
+      ? CAMPAIGN_MANAGER_WORKING_TEXT
+      : campaignShown === "inherited"
+        ? INHERITED_ACTIVITY_TEXT
+        : undefined;
+  const states = named(detail, activity, manager.unread && "Unread");
   const agentLine = (row: AgentRowModel, onRowOpen: () => void, folded = false) => (
     <AgentLine
       key={row.key}
@@ -544,15 +557,16 @@ export function CampaignCard({
         <button
           type="button"
           className="campaign-row campaign-card-title"
-          aria-label={named(summary.title, detail, inside)}
-          aria-current={is({ kind: "campaign", campaignId }) || undefined}
-          title={[summary.title, detail, inside].filter(Boolean).join("\n")}
+          aria-label={`${summary.title}, ${OPEN_MANAGER}`}
+          aria-description={states || undefined}
+          aria-current={(!!manager.row && is(manager.row)) || undefined}
+          title={[OPEN_MANAGER, detail, activity].filter(Boolean).join("\n")}
           disabled={disabled}
-          onClick={onOpen}
+          onClick={() => onOwner(campaignId)}
         >
           {/* No icon, but its column stays, so the name starts where the rows' names do. */}
           <Icon />
-          <Name label={summary.title} shown={campaignShown} />
+          <Name label={summary.title} unread={manager.unread} shown={campaignShown} />
           {attention && (
             <span className="campaign-attention" aria-hidden="true">
               {attention}
@@ -569,7 +583,23 @@ export function CampaignCard({
       <Reveal open={open}>
         <div className="campaign-card-body" id={bodyId}>
           {summary.problem && <ErrorNotice message={summary.problem} />}
-          <ul className="campaign-rows">{agentLine(model.manager, () => onOwner(campaignId))}</ul>
+          {manager.children.length > 0 && (
+            <ul className="campaign-rows" aria-label="Subagents of Campaign Manager">
+              {manager.children.map((child) => (
+                <AgentLine
+                  key={child.key}
+                  row={child}
+                  selected={selected}
+                  disabled={disabled}
+                  open={rowOpen(child.key)}
+                  onToggle={(next) => onRow(child.key, next)}
+                  onOpen={() => child.id && onAgent(child.id)}
+                  onChild={onAgent}
+                  nested
+                />
+              ))}
+            </ul>
+          )}
           <Section
             label="Assistants"
             open={assistantsOpen}

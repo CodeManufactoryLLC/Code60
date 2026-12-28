@@ -63,7 +63,6 @@ const card = (shown: CampaignView, selected?: CampaignRow) =>
       onToggle={noop}
       rowOpen={() => false}
       onRow={noop}
-      onOpen={noop}
       onOwner={noop}
       onAgent={noop}
       onAssistant={noop}

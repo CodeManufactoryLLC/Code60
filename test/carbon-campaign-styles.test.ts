@@ -177,7 +177,13 @@ it("gives a campaign's header row a gray background in light mode and black in d
   const headerRow = rule(".carbon-app .campaign-card-header > .campaign-row", forced.rest);
   expect(headerRow).toContain("font-size: var(--cds-body-compact-01-font-size, 0.875rem)");
   expect(headerRow).not.toContain("heading-compact-02");
-  // Home shown keeps the header background and marks the leading edge instead.
+  // Its chevron is a target at least 40px square, as tall as the header, which keeps its height;
+  // its glyph stays at the rows' right edge.
+  const chevron = rule(".carbon-app .campaign-card-header > .campaign-toggle", forced.rest);
+  expect(chevron).toContain("align-self: stretch");
+  expect(chevron).toContain("min-inline-size: 2.5rem");
+  expect(headerRow).toContain("min-block-size: 2.5rem");
+  // The Work Owner's chat shown keeps the header background and marks the leading edge instead.
   const current = rule(".carbon-app .campaign-card-header > .campaign-row[aria-current=true]");
   expect(current).toContain("background: transparent");
   expect(current).toContain("box-shadow: inset 3px 0 0 var(--cds-text-primary)");

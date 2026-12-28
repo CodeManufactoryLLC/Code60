@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type DesktopRun, loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
+import { shownChatKey } from "./campaigns/campaign-home-opens.js";
 import { chatEventKey, conversationId, projectChat, projectViewKey } from "./chats.js";
 import { useDesktopVisibility } from "./desktop-visibility.js";
 import { errorMessage } from "./error-message.js";
@@ -12,6 +13,7 @@ import { isNavigationHome } from "./navigation-tree.js";
 import { useProjectScope } from "./project-scope.js";
 import { sessionPanelId } from "./session-panel.js";
 import type { ShownSnapshot } from "./shown-view.js";
+import { sidecarShownFor } from "./sidecar-visibility.js";
 import type { DesktopState } from "./snapshot-state.js";
 import { updateTabs } from "./tabs.js";
 import {
@@ -37,6 +39,8 @@ type WorkspaceProps = Pick<
   onOpenConversation?(): void;
   /** Whether the Chat Sidecar is toggled open (`true` by default). */
   sidecarOpen?: boolean;
+  /** The one chat Code60 opened the Sidecar for while the window keeps it hidden. */
+  sidecarRevealedFor?: string | undefined;
   /** Updates the Chat Sidecar's open state when a tab opens or the last tab closes. */
   onSidecarOpenChange?(open: boolean): void;
 };
@@ -54,7 +58,8 @@ export function useProjectWorkspace({
   onChatNavigation,
   onShowChat,
   onOpenConversation,
-  sidecarOpen = true,
+  sidecarOpen: windowSidecarOpen = true,
+  sidecarRevealedFor,
   onSidecarOpenChange,
 }: WorkspaceProps) {
   const snapshot = state?.snapshot;
@@ -265,6 +270,11 @@ export function useProjectWorkspace({
     filePanel.snapshot,
     filePanel.snapshot,
   );
+  // The chat on show has its Sidecar only because Code60 opened it for that chat alone: its tabs
+  // leave the window's choice, and so every other chat's Sidecar, as they are (R5.5).
+  const sidecarKey = shownChatKey(snapshot?.chat, workerId);
+  const shownByReveal =
+    !windowSidecarOpen && sidecarRevealedFor !== undefined && sidecarRevealedFor === sidecarKey;
   const fileAction = (action: FileTabAction) => {
     const before = filePanel.snapshot().entries.length;
     if (directory && ["browse", "file", "revision", "changes"].includes(action.type))
@@ -273,7 +283,7 @@ export function useProjectWorkspace({
     const after = filePanel.snapshot().entries.length;
     if (action.type === "close") {
       if (before > 0 && after === 0) onSidecarOpenChange?.(false);
-    } else if (action.type !== "move") {
+    } else if (action.type !== "move" && !shownByReveal) {
       onSidecarOpenChange?.(true);
     }
   };
@@ -290,6 +300,7 @@ export function useProjectWorkspace({
   }
   const activeFileTab = activeSidecarTab(currentFileTabs);
   const readsActive = !splash && !navigationPending && !isNavigationHome(tabs.active);
+  const sidecarOpen = sidecarShownFor(windowSidecarOpen, sidecarRevealedFor, sidecarKey);
   const filesActive =
     sidecarOpen &&
     (showsProjectFiles(snapshot, workerId) || explicitProjectFiles) &&

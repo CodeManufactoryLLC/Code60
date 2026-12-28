@@ -42,6 +42,12 @@ export interface AppPagesProps {
   navigationRuns: readonly DesktopRun[];
   /** Goes up at every open of a conversation, also of the one already shown. */
   conversationOpens: number;
+  /** The chat the last counted open was for, by its event key; undefined for a worker's chat. */
+  openedChat?: string | undefined;
+  /** A Main Tab Area tab asked for that open: a switch back to the chat. */
+  openedFromStrip?: boolean;
+  /** Marks the opens the Main Tab Area's tabs ask for, so the count above can tell them apart. */
+  stripOpens?: import("./conversation-opens.js").StripOpens;
   splash: boolean;
   busy: boolean;
   error: string;
@@ -72,6 +78,8 @@ export interface AppPagesProps {
   openAlert(alert: AlertRecord): void;
   /** Whether the Chat Sidecar is toggled open (`true` by default). */
   sidecarOpen?: boolean;
+  /** Opens the Sidecar by Code60's own choice for one chat alone, by its `shownChatKey`. */
+  onRevealSidecar?(key: string): void;
   /** True once the user explicitly opened the Sidecar in the current toggle cycle (for mobile viewports). */
   mobileSidecarExplicit?: boolean;
   onSidecarOpenChange?(open: boolean): void;

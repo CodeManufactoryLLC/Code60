@@ -72,10 +72,15 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await expect(dialog).toHaveCount(0);
 
     // The Work Owner names it, writes a spec and shows it.
-    const question = page.getByRole("region", { name: "Question from the Work Owner" });
+    const question = page
+      .locator(".orchestration-chat-page:visible")
+      .getByRole("region", { name: "Question from the Work Owner" });
     await expect(question).toContainText("Every order is one row.");
     await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toBeVisible();
-    await expect(row(/^Orders export, Needs you/)).toBeVisible();
+    // Its header opens the Campaign Manager's chat, and says the campaign waits on the person.
+    const header = row("Orders export, Open Campaign Manager");
+    await expect(header).toBeVisible();
+    await expect(header).toHaveAttribute("aria-description", /Needs you/);
     await shot(page, "2-question");
 
     await question.getByRole("button", { name: "Approve", exact: true }).click();
@@ -85,15 +90,16 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await expect(task.locator(".campaign-step")).toHaveCount(2);
     await expect(task).toContainText("1/2");
     await shot(page, "2a-tasks");
-    // The Campaign Manager is the Work Owner's chat; its chevron lists the agents it started.
-    await expect(row(/^Campaign Manager/)).toHaveAttribute("aria-current", "true");
-    await expect(row(/^Export writer/)).toHaveCount(0);
-    await row("Expand Campaign Manager").click();
+    // The header stands for the Work Owner's chat, which is on show; the agents it started are
+    // listed at the top, with no row or chevron of the Campaign Manager's own.
+    await expect(header).toHaveAttribute("aria-current", "true");
+    await expect(row(/^Campaign Manager/)).toHaveCount(0);
     await expect(row(/^Export writer/)).toBeVisible();
     await shot(page, "2a-chats");
-    // Collapsed, a campaign keeps its name, and opened again, what it was showing.
+    // Only the chevron folds it, and the header stays the selected row.
     await row("Collapse Orders export").click();
-    await expect(row(/^Campaign Manager/)).toBeHidden();
+    await expect(row(/^Export writer/)).toBeHidden();
+    await expect(header).toHaveAttribute("aria-current", "true");
     await row("Expand Orders export").click();
     await expect(row(/^Export writer/)).toBeVisible();
     // The column draws its scrollbar over its right edge instead of beside it: the cards run to
@@ -115,15 +121,14 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     // The 14px strip for the scrollbar, then the row's own 12px inset.
     expect(edges.column - edges.chevron).toBe(14 + 12);
 
-    // The campaign's own row shows its Home in the chat's place, and stays the selected row.
+    // Opening the Work Owner's chat put Campaign Home beside it, in the Chat Sidecar; the chat
+    // stays in place.
     const message = page.getByRole("textbox", { name: "Message", exact: true });
+    const sidecar = page.locator("#chat-sidecar");
+    const home = sidecar.getByRole("region", { name: "Orders export home", exact: true });
     await expect(message).toBeVisible();
-    await section.getByText("Orders export", { exact: true }).first().click();
-    const home = page.getByRole("region", { name: "Orders export home", exact: true });
     await expect(home).toBeVisible();
-    await expect(message).toBeHidden();
-    await expect(row(/^Orders export/)).toHaveAttribute("aria-current", "true");
-    await expect(page.getByRole("heading", { name: "Orders export", exact: true })).toBeVisible();
+    await expect(sidecar.getByRole("tab", { name: /Campaign Home/ })).toHaveCount(1);
     for (const name of ["Agents", "Tasks", "Pull Requests", "Stats"])
       await expect(home.getByRole("heading", { name, exact: true })).toBeVisible();
     await expect(home.getByRole("button", { name: "Export writer", exact: true })).toBeVisible();
@@ -134,59 +139,60 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await expect(home).toContainText("No pull requests yet");
     await shot(page, "2b-home");
 
-    // A task opens as a tab over the Work Owner's chat, whose row then shows the chat again.
+    // A task opens as a tab over the Work Owner's chat; its header shows the chat again, and
+    // leaves the campaign open or closed as it was.
     await home.getByRole("button", { name: "Write the export", exact: true }).click();
     const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
     const taskTab = strip.getByRole("tab", { name: "Write the export", exact: true });
     const panel = page.getByRole("region", { name: "Document: Write the export", exact: true });
     await expect(taskTab).toHaveAttribute("aria-selected", "true");
     await expect(panel).toBeVisible();
-    await expect(home).toHaveCount(0);
     await expect(message).toBeHidden();
-    await row(/^Campaign Manager/).click();
+    await row("Collapse Orders export").click();
+    await header.click();
     await expect(message).toBeVisible();
     await expect(panel).toHaveCount(0);
     await expect(taskTab).toHaveAttribute("aria-selected", "false");
-    await section.getByText("Orders export", { exact: true }).first().click();
+    await expect(row("Expand Orders export")).toHaveAttribute("aria-expanded", "false");
     await expect(home).toBeVisible();
-    await home.getByRole("button", { name: "Work Owner", exact: true }).click();
-    await expect(home).toHaveCount(0);
+    // Enter and Space on the focused header open it too.
+    await home.getByRole("button", { name: "Write the export", exact: true }).click();
+    await expect(panel).toBeVisible();
+    await header.focus();
+    await page.keyboard.press("Enter");
+    await expect(panel).toHaveCount(0);
     await expect(message).toBeVisible();
-    await section.getByText("Orders export", { exact: true }).first().click();
-    await expect(home).toBeVisible();
-    await row(/^Campaign Manager/).click();
-    await expect(home).toHaveCount(0);
-    await expect(message).toBeVisible();
+    await home.getByRole("button", { name: "Write the export", exact: true }).click();
+    await expect(panel).toBeVisible();
+    await header.focus();
+    await page.keyboard.press("Space");
+    await expect(panel).toHaveCount(0);
+    // A task chosen on Home is something inside the campaign, so it opened the campaign, as it
+    // always has; the header left it so.
+    await expect(row("Collapse Orders export")).toHaveAttribute("aria-expanded", "true");
 
-    // An open from outside the Chats page ends Home too: the sidebar stays beside the Inbox.
-    await section.getByText("Orders export", { exact: true }).first().click();
-    await expect(home).toBeVisible();
+    // An open from outside the Chats page: the sidebar stays beside the Inbox.
     // The Inbox is a page of its own, opened from View all in the Alerts.
     await page.getByRole("button", { name: /^Alerts/ }).click();
     await page.getByRole("button", { name: "View all", exact: true }).click();
     await expect(page.locator("#panel-inbox")).toBeVisible();
     await expect(section).toBeVisible();
-    await row(/^Campaign Manager/).click();
+    await header.click();
     await expect(page.locator("#panel-chat")).toBeVisible();
-    await expect(home).toHaveCount(0);
     await expect(message).toBeVisible();
     await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toBeVisible();
 
-    // Back and Forward show the conversation they go to, never Home.
+    // Back and Forward show the conversation they go to.
     await openChat(page);
     await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toHaveCount(0);
     await openCampaigns(page);
-    await section.getByText("Orders export", { exact: true }).first().click();
-    await expect(home).toBeVisible();
-    await row(/^Campaign Manager/).click();
+    await header.click();
     await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Back", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toHaveCount(0);
-    await expect(home).toHaveCount(0);
     await expect(message).toBeVisible();
     await page.getByRole("button", { name: "Forward", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toBeVisible();
-    await expect(home).toHaveCount(0);
     await expect(message).toBeVisible();
 
     // Its change stays on its own branch.
@@ -295,12 +301,12 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
       .toEqual(["while-away.md"]);
     const again = (await fixture.open()).page;
     const tree = await openCampaigns(again);
-    // The first conversation shown can be another one, so choose the campaign by its own label.
-    await tree.getByText("Orders export", { exact: true }).first().click();
-    const ownerRow = again
-      .getByRole("region", { name: "Orders export home", exact: true })
-      .getByRole("button", { name: "Work Owner", exact: true });
-    await ownerRow.click();
+    // The first conversation shown can be another one, so choose the campaign by its header.
+    const ownerHeader = tree.getByRole("button", {
+      name: "Orders export, Open Campaign Manager",
+      exact: true,
+    });
+    await ownerHeader.click();
     await expect(again.getByText("Work has started on the export.")).toBeVisible();
     await expect(tree.getByRole("button", { name: /^Write the export, 2 of 3/ })).toBeVisible();
 
@@ -348,19 +354,16 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
       timeout: PROCESS_CONDITION_WAIT_MS,
     });
     await expect(tree.getByRole("button", { name: /^Write the export/ })).toHaveCount(0);
-    // Its subagent has nothing left to do, so it drops off too; Home still opens it, and while it
-    // is shown expanding the Campaign Manager lists it as active.
+    // Its subagent has nothing left to do, so it drops off too; Home beside the Work Owner's
+    // chat still opens it, and while it is shown the sidebar lists it as the selected row.
     const writer = tree.getByRole("button", { name: /^Export writer/ });
     await expect(writer).toHaveCount(0);
-    const expandOwner = tree.getByRole("button", { name: "Expand Campaign Manager" });
-    await expect(expandOwner).toHaveCount(0);
-    await tree.getByText("Orders export", { exact: true }).first().click();
+    await ownerHeader.click();
     await again
+      .locator("#chat-sidecar")
       .getByRole("region", { name: "Orders export home", exact: true })
       .getByRole("button", { name: "Export writer", exact: true })
       .click();
-    await expect(writer).toHaveCount(0);
-    await expandOwner.click();
     await expect(writer).toHaveAttribute("aria-current", "true");
     await shot(again, "7b-archived-agent");
     // With every task finished and nothing waiting, the campaign stays in place (no Quiet group)
@@ -369,9 +372,8 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await newProjectSession(again, "shop");
     await openCampaigns(again);
     await expect(tree.getByRole("button", { name: /^Quiet/ })).toHaveCount(0);
-    await expect(tree.getByRole("button", { name: "Orders export", exact: true })).toBeVisible();
-    await tree.getByText("Orders export", { exact: true }).click();
-    await ownerRow.click();
+    await expect(ownerHeader).toBeVisible();
+    await ownerHeader.click();
     await expect(again.getByText("Work has started on the export.")).toBeVisible();
 
     // Archiving closes it and takes it out of Chat History; Settings, Archive restores it.
@@ -379,7 +381,7 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await again.getByRole("menuitem", { name: "Archive", exact: true }).click();
     const confirm = again.getByRole("dialog", { name: "Archive Orders export?" });
     await confirm.getByRole("button", { name: "Archive", exact: true }).click();
-    await expect(tree.getByRole("button", { name: /^Campaign Manager/ })).toHaveCount(0);
+    await expect(ownerHeader).toHaveCount(0);
     await expect(tree.getByRole("button", { name: /^Archived/ })).toHaveCount(0);
     await restoreFromArchive(again, "Orders export");
     await expect(again.getByText("Work has started on the export.")).toBeVisible();
@@ -406,9 +408,10 @@ test("browser: Campaign Home cuts long names off, scrolls fixed-height cards and
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
     await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
-    const question = page.getByRole("region", { name: "Question from the Work Owner" });
+    const question = page
+      .locator(".orchestration-chat-page:visible")
+      .getByRole("region", { name: "Question from the Work Owner" });
     await question.getByRole("button", { name: "Approve", exact: true }).click();
-    await section.getByRole("button", { name: "Expand Campaign Manager", exact: true }).click();
     await expect(section.getByRole("button", { name: /^Export writer/ })).toBeVisible();
 
     // A subagent with a long name, and more tasks than Home lists at first.
@@ -439,14 +442,14 @@ test("browser: Campaign Home cuts long names off, scrolls fixed-height cards and
         JSON.stringify({ format: 1, id: `more-${at}`, title, status: "open", steps }),
       );
     }
-    await section.getByText("Orders export", { exact: true }).first().click();
-    const home = page.getByRole("region", { name: "Orders export home", exact: true });
+    // Home is the Sidecar tab beside the Work Owner's chat, opened with that chat.
+    const sidecar = page.locator("#chat-sidecar");
+    const home = sidecar.getByRole("region", { name: "Orders export home", exact: true });
     await expect(home.getByRole("progressbar")).toHaveCount(7, {
       timeout: PROCESS_CONDITION_WAIT_MS,
     });
     await expect(home.getByRole("button", { name: /^Show (All|Fewer)/ })).toHaveCount(0);
-    await expect(page.locator(".campaign-home-eyebrow")).toHaveText("Campaign");
-    await expect(page.locator(".campaign-home-banner-subbar")).toHaveCount(0);
+    await expect(page.locator(".campaign-home-banner-band")).toHaveCount(0);
 
     // Every card has the same fixed height, and overflowing lists scroll inside the card body.
     const tasksBody = home
@@ -496,6 +499,12 @@ test("browser: Campaign Home cuts long names off, scrolls fixed-height cards and
       Promise.all(
         ["Agents", "Tasks", "Rules", "Pull Requests", "Stats"].map((name) => titleTop(name)),
       );
+    // The Sidecar at its widest leaves the chat its smallest share, room for both columns.
+    await page.getByRole("separator", { name: "Resize chat and sidecar", exact: true }).focus();
+    await page.keyboard.press("Home");
+    await expect
+      .poll(async () => Math.round((await sidecar.boundingBox())?.width ?? 0))
+      .toBeGreaterThan(700);
     const [agentsTop, tasksTop, rulesTop, pullsTop, statsTop] = await tops();
     expect(rulesTop).toBe(agentsTop);
     expect(pullsTop).toBe(tasksTop);
@@ -512,7 +521,7 @@ test("browser: Campaign Home cuts long names off, scrolls fixed-height cards and
     if (viewport) await page.setViewportSize(viewport);
 
     // Tab walks the rows in order across the fixed-height cards without Show All.
-    await page.getByRole("button", { name: "Actions", exact: true }).focus();
+    await sidecar.getByRole("tab", { name: /Campaign Home/ }).focus();
     const focused = () =>
       page.evaluate(() => {
         const node = document.activeElement as HTMLElement | null;
@@ -521,7 +530,7 @@ test("browser: Campaign Home cuts long names off, scrolls fixed-height cards and
           : "";
       });
     const walked: string[] = [];
-    for (let presses = 0; presses < 20 && walked.at(-1) !== "Task 6"; presses++) {
+    for (let presses = 0; presses < 30 && walked.at(-1) !== "Task 6"; presses++) {
       await page.keyboard.press("Tab");
       const text = await focused();
       if (text) walked.push(text);
@@ -540,7 +549,7 @@ test("browser: Campaign Home cuts long names off, scrolls fixed-height cards and
     await page.keyboard.press("Enter");
     const panel = page.getByRole("region", { name: `Document: ${row}`, exact: true });
     await expect(panel.getByLabel("Title")).toHaveValue(row);
-    await expect(home).toHaveCount(0);
+    await expect(home).toBeHidden();
   } finally {
     await fixture.close();
   }
@@ -861,7 +870,8 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
     const sidecar = page.locator("#chat-sidecar");
     const explorer = page.getByRole("region", { name: "File Explorer", exact: true });
     const workspaceTree = sidecar.locator('section.files-page[aria-label="Workspace"]:visible');
-    const projectFiles = async () => {
+    /** `first`: the tabs before the Explorer (the Work Owner's chat opens with Campaign Home). */
+    const projectFiles = async (first: string[] = []) => {
       await showExplorer(page);
       const tree = explorer.getByRole("tree", { name: "Project files" });
       await expect(tree.getByRole("treeitem", { name: "README.md", exact: true })).toBeVisible();
@@ -884,8 +894,8 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
       await expect(sidecar.getByRole("note", { name: "File target" })).toHaveCount(0);
       // The campaign's Workspace tab opens with it, beside it.
       const tabs = filesRow(page).getByRole("tab");
-      await expect(tabs).toHaveText(["Explorer", "Workspace"]);
-      await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
+      await expect(tabs).toHaveText([...first, "Explorer", "Workspace"]);
+      await expect(tabs.nth(first.length)).toHaveAttribute("aria-selected", "true");
     };
     const workspaceTab = filesRow(page).getByRole("tab", { name: "Workspace", exact: true });
     const showWorkspace = async () => {
@@ -900,8 +910,9 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
       return tree;
     };
 
-    // The Work Owner browses the project, and its campaign's workspace beside it.
-    await projectFiles();
+    // The Work Owner browses the project, and its campaign's workspace beside it, after the
+    // Campaign Home tab its chat opened with.
+    await projectFiles(["Campaign Home"]);
     await shot("owner-file-explorer");
     let tree = await showWorkspace();
     await expect(workspaceTree.getByText(/^Workspace: /)).toBeVisible();
@@ -999,35 +1010,35 @@ test("browser: Campaign Home opens as a Sidecar tab, by the person and by the ca
     await openChat(page);
     await open();
     await expect(choices).toHaveText(["File Explorer", "Terminal", "Changes", "Memory Recall"]);
+    // The person gives it an Explorer tab, then hides the Sidecar.
+    await choices.filter({ hasText: "File Explorer" }).click();
+    await expect(tabs()).toHaveText(["Explorer"]);
+    await toggle.click();
+    await expect(sidecar).toBeHidden();
 
     const section = await openCampaigns(page);
     await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
     await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Question from the Work Owner" })).toBeVisible();
+    await expect(
+      page
+        .locator(".orchestration-chat-page:visible")
+        .getByRole("region", { name: "Question from the Work Owner" }),
+    ).toBeVisible();
     const chat = () => page.locator(".orchestration-chat-page:visible");
     const composer = () => chat().getByRole("textbox", { name: "Message", exact: true });
 
-    // 2.1, 7.3: the Work Owner's chat offers it first; the other choices keep label and order.
-    await open();
-    await expect(choices).toHaveText([
-      "Campaign Home",
-      "File Explorer",
-      "Workspace",
-      "Terminal",
-      "Changes",
-      "Memory Recall",
-    ]);
-    // 2.4, 1.2, 1.5, 1.6: picking it opens the tab, which shows this campaign's Home.
-    await choices.filter({ hasText: "Campaign Home" }).click();
+    // Opening the Work Owner's chat (here, as the campaign is created) opened the Sidecar with
+    // Campaign Home in it, selected, the first time.
+    await expect(sidecar).toBeVisible();
     await expect(tabs()).toHaveText(["Campaign Home"]);
     await expect(tabs()).toHaveAttribute("aria-selected", "true");
     const home = sidecar.getByRole("region", { name: "Orders export home", exact: true });
     await expect(home).toBeVisible();
     for (const name of ["Agents", "Tasks", "Pull Requests", "Stats", "Rules"])
       await expect(home.getByRole("region", { name, exact: true })).toBeVisible();
-    // The chat stays on show beside it (7.2 is about Home in the chat's place, which this is not).
+    // The chat stays on show beside it.
     await expect(composer()).toBeVisible();
     // 5.6: narrower than two columns need, the sections show in one column.
     const columns = home.locator(".campaign-home-column");
@@ -1038,6 +1049,47 @@ test("browser: Campaign Home opens as a Sidecar tab, by the person and by the ca
     expect(boxes[0]?.left).toBe(boxes[1]?.left);
     expect(boxes[1]?.top).toBeGreaterThan(boxes[0]?.top ?? 0);
     await shot("1-sidecar-home");
+
+    // 5.5: the project chat's Sidecar is as the person left it, hidden with its Explorer tab;
+    // only the Work Owner's chat got its own.
+    const chatTabs = page
+      .getByRole("tablist", { name: "Open tabs", exact: true })
+      .filter({ visible: true })
+      .getByRole("tab");
+    const ownerAt = await chatTabs.evaluateAll((all) =>
+      all.findIndex((tab) => tab.getAttribute("aria-selected") === "true"),
+    );
+    const otherAt = ownerAt === 0 ? 1 : 0;
+    await chatTabs.nth(otherAt).click();
+    await expect(chatTabs.nth(otherAt)).toHaveAttribute("aria-selected", "true");
+    await expect(sidecar).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await chatTabs.nth(ownerAt).click();
+    await expect(sidecar).toBeVisible();
+    await expect(tabs()).toHaveText(["Campaign Home"]);
+    // A tab opened there keeps the Sidecar to that chat: the project chat's stays hidden.
+    await sidecar.getByRole("button", { name: "Open sidecar tab", exact: true }).click();
+    await page.getByRole("menuitem", { name: "File Explorer", exact: true }).click();
+    await expect(tabs()).toHaveText(["Campaign Home", "Explorer", "Workspace"]);
+    await chatTabs.nth(otherAt).click();
+    await expect(chatTabs.nth(otherAt)).toHaveAttribute("aria-selected", "true");
+    await expect(sidecar).toBeHidden();
+    await chatTabs.nth(ownerAt).click();
+    await expect(sidecar).toBeVisible();
+    // Shown in the project chat by the person, it is a plain toggle: the Explorer tab is there.
+    await chatTabs.nth(otherAt).click();
+    await toggle.click();
+    await expect(sidecar).toBeVisible();
+    await expect(tabs()).toHaveText(["Explorer"]);
+    await expect(tabs().first()).toHaveAttribute("aria-selected", "true");
+    // A shown Sidecar stays shown, with its tabs, through a visit to the Work Owner's chat.
+    await chatTabs.nth(ownerAt).click();
+    await expect(tabs()).toHaveText(["Campaign Home", "Explorer", "Workspace"]);
+    await chatTabs.nth(otherAt).click();
+    await expect(sidecar).toBeVisible();
+    await expect(tabs()).toHaveText(["Explorer"]);
+    await chatTabs.nth(ownerAt).click();
+    await expect(sidecar).toBeVisible();
 
     // 2.2, 1.3, 1.4: the + menu offers it first, and choosing it selects the tab that is there.
     await showExplorer(page);
@@ -1051,12 +1103,62 @@ test("browser: Campaign Home opens as a Sidecar tab, by the person and by the ca
     await home.getByRole("button", { name: "Work Owner", exact: true }).click();
     await expect(composer()).toBeVisible();
     await expect(home).toBeVisible();
+    // Opening the chat again from its header shows the tab that is there, never a second one.
+    const header = section.getByRole("button", {
+      name: "Orders export, Open Campaign Manager",
+      exact: true,
+    });
+    await tabs().nth(1).click();
+    await expect(tabs().nth(1)).toHaveAttribute("aria-selected", "true");
+    await header.click();
+    await expect(tabs()).toHaveText(["Campaign Home", "Explorer", "Workspace"]);
+    await expect(tabs().first()).toHaveAttribute("aria-selected", "true");
+    // A switch back through a Main Tab Area tab leaves the Sidecar as the person left it.
+    await tabs().nth(1).click();
+    await chatTabs.nth(otherAt).click();
+    await expect(chatTabs.nth(otherAt)).toHaveAttribute("aria-selected", "true");
+    await chatTabs.nth(ownerAt).click();
+    await expect(chatTabs.nth(ownerAt)).toHaveAttribute("aria-selected", "true");
+    await expect(composer()).toBeVisible();
+    await expect(tabs()).toHaveText(["Campaign Home", "Explorer", "Workspace"]);
+    await expect(tabs().nth(1)).toHaveAttribute("aria-selected", "true");
 
-    // 5.4: closing it removes it as any Sidecar tab; closing the rest closes the Sidecar.
+    // 5.4: closing it removes it as any Sidecar tab, and opening the chat again does not bring
+    // it back; closing the rest closes the Sidecar.
     await sidecar.getByRole("button", { name: "Close Campaign Home", exact: true }).click();
+    await expect(tabs()).toHaveText(["Explorer", "Workspace"]);
+    await header.click();
+    await expect(composer()).toBeVisible();
     await expect(tabs()).toHaveText(["Explorer", "Workspace"]);
     await sidecar.getByRole("button", { name: "Close Explorer", exact: true }).click();
     await sidecar.getByRole("button", { name: "Close Workspace", exact: true }).click();
+    await expect(sidecar).toBeHidden();
+    await header.click();
+    await expect(composer()).toBeVisible();
+    await expect(sidecar).toBeHidden();
+    // Hidden by the person, it is not opened again: not on a switch back, nor on an open.
+    await chatTabs.nth(otherAt).click();
+    await chatTabs.nth(ownerAt).click();
+    await expect(composer()).toBeVisible();
+    await expect(sidecar).toBeHidden();
+    await chatTabs.nth(otherAt).click();
+    // The project chat's Primary Sidebar view is Chat History; the header is under Campaigns.
+    await openCampaigns(page);
+    await header.click();
+    await expect(chatTabs.nth(ownerAt)).toHaveAttribute("aria-selected", "true");
+    await expect(sidecar).toBeHidden();
+
+    // 2.1, 7.3: its New Tab page offers it first; the other choices keep label and order.
+    await open();
+    await expect(choices).toHaveText([
+      "Campaign Home",
+      "File Explorer",
+      "Workspace",
+      "Terminal",
+      "Changes",
+      "Memory Recall",
+    ]);
+    await toggle.click();
     await expect(sidecar).toBeHidden();
 
     // 3.3, 3.7, 3.9, 4.1 to 4.3: the Work Owner opens it. The closed Sidecar opens beside its
@@ -1081,6 +1183,19 @@ test("browser: Campaign Home opens as a Sidecar tab, by the person and by the ca
       chat().getByText("The Campaign Home tab was already open beside this chat."),
     ).toBeVisible();
     await expect(tabs()).toHaveText(["Campaign Home"]);
+
+    // 5.5: the agent opened the Sidecar for its own chat alone. The project chat's stays hidden,
+    // and still holds its Explorer tab when the person shows it.
+    await chatTabs.nth(otherAt).click();
+    await expect(chatTabs.nth(otherAt)).toHaveAttribute("aria-selected", "true");
+    await expect(sidecar).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await chatTabs.nth(ownerAt).click();
+    await expect(sidecar).toBeVisible();
+    await expect(tabs()).toHaveText(["Campaign Home"]);
+    await chatTabs.nth(otherAt).click();
+    await toggle.click();
+    await expect(tabs()).toHaveText(["Explorer"]);
   } finally {
     await fixture.close();
   }
@@ -1158,10 +1273,12 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
 
     // Nothing is sent before the person confirms.
-    const card = page.getByRole("region", { name: "Merge pull request 412", exact: true });
+    const card = page
+      .locator(".orchestration-chat-page:visible")
+      .getByRole("region", { name: "Merge pull request 412", exact: true });
     await expect(card).toContainText("Export orders");
     await expect(card).toContainText("Commit 0123456");
-    await expect(section.getByRole("button", { name: /, Needs you/ }).first()).toBeVisible();
+    await expect(section.locator(".campaign-attention").first()).toHaveText("Needs you");
     expect(merges()).toHaveLength(0);
     await shot("8-confirm");
     await card.getByRole("button", { name: "Merge pull request 412", exact: true }).click();
@@ -1184,6 +1301,14 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await shot("9-pull-request");
     await closeRecord.click();
     await expect(record).toHaveCount(0);
+    // Home is the Sidecar tab beside the chat, which keeps its state as any tab does: fold the
+    // group back as it starts.
+    const closedGroup = page
+      .locator("#chat-sidecar")
+      .getByRole("region", { name: / home$/ })
+      .getByRole("button", { name: /^Closed/ });
+    await closedGroup.click();
+    await expect(closedGroup).toHaveAttribute("aria-expanded", "false");
 
     // The person changes both limits from the campaign's menu.
     await page.getByRole("button", { name: "Actions", exact: true }).click();
@@ -1228,9 +1353,9 @@ test("browser: a merge past the person's limit waits for them, and happens once"
         }),
       );
     }
-    // Its name on the card shows Home.
+    // Its name on the card opens the Work Owner's chat, with Home beside it.
     await section.locator(".campaign-card-title").click();
-    const home = page.getByRole("region", { name: / home$/ });
+    const home = page.locator("#chat-sidecar").getByRole("region", { name: / home$/ });
     await expect(home).toBeVisible();
     await expect(page.getByText("github.com/acme/shop", { exact: true })).toHaveCount(0);
     await expect(
@@ -1298,7 +1423,8 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await home.getByRole("heading", { name: "Stats", exact: true }).scrollIntoViewIfNeeded();
     expect(await home.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
     await page.setViewportSize({ width: 1600, height: 1000 });
-    await closed.click();
+    // The Sidecar tab kept the group the keyboard opened above.
+    await expect(closed).toHaveAttribute("aria-expanded", "true");
     await home.getByRole("button", { name: "PR 412 - Export orders", exact: true }).click();
     await expect(record).toBeVisible();
     await closeRecord.click();

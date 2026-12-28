@@ -68,7 +68,6 @@ const card = (view: CampaignView, props: Partial<Parameters<typeof CampaignCard>
       onToggle={noop}
       rowOpen={() => false}
       onRow={noop}
-      onOpen={noop}
       {...props}
     />,
   );

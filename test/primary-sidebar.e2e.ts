@@ -87,12 +87,15 @@ test("browser: the Activity Bar swaps the Primary Sidebar's view, and each view 
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     const row = (name: string | RegExp) => section.getByRole("button", { name });
-    await expect(row(/^Orders export, Needs you/)).toBeVisible();
+    await expect(row("Orders export, Open Campaign Manager")).toHaveAttribute(
+      "aria-description",
+      /Needs you/,
+    );
     // Campaigns: fold the campaign's accordion away.
-    const manager = row(/^Campaign Manager/);
-    await expect(manager).toBeVisible();
+    const folded = section.getByRole("group", { name: "Assistants", exact: true });
+    await expect(folded).toBeVisible();
     await row("Collapse Orders export").click();
-    await expect(manager).toBeHidden();
+    await expect(folded).toBeHidden();
     await page.screenshot({ path: info.outputPath("campaigns-view.png") });
 
     // Back on Chat History, the list is where it was left, and the project stays collapsed.
@@ -112,7 +115,7 @@ test("browser: the Activity Bar swaps the Primary Sidebar's view, and each view 
     await campaignsButton.click();
     await expect(campaigns.landmark).toBeVisible();
     await expect(row(/^Orders export/).first()).toBeVisible();
-    await expect(manager).toBeHidden();
+    await expect(folded).toBeHidden();
 
     // Hiding the sidebar keeps the shown view; showing it again brings the same view back.
     const dock = page.locator("#navigation-dock-button");
@@ -121,7 +124,7 @@ test("browser: the Activity Bar swaps the Primary Sidebar's view, and each view 
     await page.screenshot({ path: info.outputPath("collapsed.png") });
     await dock.click();
     await expect(campaigns.landmark).toBeVisible();
-    await expect(manager).toBeHidden();
+    await expect(folded).toBeHidden();
   } finally {
     await fixture.close();
   }
@@ -694,7 +697,9 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    const question = page.getByRole("region", { name: "Question from the Work Owner" });
+    const question = page
+      .locator(".orchestration-chat-page:visible")
+      .getByRole("region", { name: "Question from the Work Owner" });
     await expect(question).toBeVisible();
     // While it waits on the person, its header says so before the chevron, folded or not.
     const attention = (scope: Locator) =>
@@ -714,33 +719,63 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(question).toHaveCount(0);
     await expect(attention(section)).toHaveCount(0);
     const card = section.locator(".campaign-card");
-    const manager = row(/^Campaign Manager/);
-    await expect(manager).toHaveAttribute("aria-current", "true");
+    // The header stands for the Campaign Manager (the Work Owner's chat, on show), which has no
+    // row of its own.
+    const header = card.locator(".campaign-card-header");
+    const title = header.locator(".campaign-card-title");
+    await expect(title).toHaveAccessibleName("Orders export, Open Campaign Manager");
+    await expect(title).toHaveAttribute("title", "Open Campaign Manager");
+    await expect(title).toHaveAttribute("aria-current", "true");
+    await expect(row(/^Campaign Manager/)).toHaveCount(0);
 
     // The header shows the name and the chevron, gray in light mode and black in dark mode. It has
-    // no icon, only the empty icon column; the Campaign Manager keeps its Flag. No row keeps a slot
-    // for activity.
-    const header = card.locator(".campaign-card-header");
+    // no icon, only the empty icon column. No row keeps a slot for activity.
     await expect(card.locator(".agent-working-slot")).toHaveCount(0);
     await expect(header.locator(".campaign-row-icon")).toBeEmpty();
-    await expect(manager.locator(".campaign-row-icon svg")).toHaveCount(1);
-    await expect(header.locator(".campaign-toggle")).toHaveAccessibleName("Collapse Orders export");
-    await header.locator(".campaign-card-title").click();
-    const banner = page.locator(".campaign-home-banner-band");
-    await expect(banner).toBeVisible();
+    const chevron = header.locator(".campaign-toggle");
+    await expect(chevron).toHaveAccessibleName("Collapse Orders export");
     await page.mouse.move(0, 0);
-    const background = (target: typeof banner) =>
+    const background = (target: Locator) =>
       target.evaluate((node) => getComputedStyle(node).backgroundColor);
     expect(await background(header)).toBe("rgb(198, 198, 198)");
+    // The chevron is a target at least 40px square that fills the header's height.
+    const [headerBox, chevronBox] = [await header.boundingBox(), await chevron.boundingBox()];
+    expect(chevronBox?.width).toBeGreaterThanOrEqual(40);
+    expect(chevronBox?.height).toBe(headerBox?.height);
+    expect(headerBox?.height).toBe(40);
+    /** The campaign's card in Light and Dark, under `header-opens-manager-<name>`. */
+    const cardShot = async (name: string) => {
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+        const path = info.outputPath(`header-opens-manager-${name}-${colorScheme}.png`);
+        await card.screenshot({ path });
+        await info.attach(`${name}-${colorScheme}`, { path, contentType: "image/png" });
+      }
+      await page.emulateMedia({ colorScheme: "light" });
+    };
+    // Clicking the header again keeps the campaign open; only the chevron folds it.
+    await title.click();
+    await expect(chevron).toHaveAttribute("aria-expanded", "true");
+    await page.mouse.move(0, 0);
+    await cardShot("open-manager-selected");
+    await chevron.focus();
+    await page.keyboard.press("Space");
+    await expect(chevron).toHaveAttribute("aria-expanded", "false");
+    await cardShot("chevron-focus");
+    await page.keyboard.press("Enter");
+    await expect(chevron).toHaveAttribute("aria-expanded", "true");
+    await expect(title).toHaveAttribute("aria-current", "true");
 
-    // Under it, in order: the Campaign Manager, then fixed labels for each part.
+    // Under it, in order: the Campaign Manager's subagents, then fixed labels for each part.
     const labels = card.locator(".campaign-section-label");
     await expect(labels).toHaveText(["Assistants", "Side Chats", "Pull Requests", "Tasks"]);
-    const top = (target: typeof banner) =>
-      target.evaluate((node) => node.getBoundingClientRect().top);
+    const ownWorkers = section.getByRole("list", { name: "Subagents of Campaign Manager" });
+    await expect(ownWorkers.getByRole("button", { name: /^Export writer/ })).toBeVisible();
+    const top = (target: Locator) => target.evaluate((node) => node.getBoundingClientRect().top);
     const tops = [
       await top(header),
-      await top(manager),
+      await top(ownWorkers),
       ...(await labels.evaluateAll((nodes) =>
         nodes.map((node) => node.getBoundingClientRect().top),
       )),
@@ -781,9 +816,8 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(writeTask).toHaveCount(0);
     await page.keyboard.press("Enter");
     await expect(writeTask).toBeVisible();
-    await expect(manager).toBeVisible();
-    // The header, the Campaign Manager and each of the four sections.
-    await expect(card.locator("[aria-expanded]")).toHaveCount(6);
+    // The header's chevron and each of the four sections.
+    await expect(card.locator("[aria-expanded]")).toHaveCount(5);
     // The Orchestrator leads the assistants, with Carbon's icon; the tasks show their steps.
     const assistants = section.getByRole("group", { name: "Assistants", exact: true });
     await expect(assistants.getByRole("button", { name: /^Orchestrator/ })).toBeVisible();
@@ -793,11 +827,8 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(section.getByRole("tree")).toHaveCount(0);
     await expect(section.getByText("campaign.md")).toHaveCount(0);
 
-    // The agents the Work Owner started sit under its row, closed at first.
-    await expect(row(/^Export writer/)).toHaveCount(0);
-    await row("Expand Campaign Manager").click();
-    const ownWorkers = section.getByRole("list", { name: "Subagents of Campaign Manager" });
-    await expect(ownWorkers.getByRole("button", { name: /^Export writer/ })).toBeVisible();
+    // The agents the Work Owner started are listed at the top, each with the subagent arrow.
+    await expect(ownWorkers.locator(".campaign-row-arrow")).toHaveCount(1);
 
     // The + of Assistants opens the form to add one.
     await assistants.getByRole("button", { name: "New Assistant", exact: true }).click();
@@ -842,7 +873,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await message.fill("Look in ten seconds");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("I will look soon.", { exact: true })).toBeVisible();
-    await manager.click();
+    await title.click();
     await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toBeVisible();
     await expect(tracker).toHaveAccessibleName(/, Unread$/, {
       timeout: 2 * PROCESS_CONDITION_WAIT_MS,
@@ -888,14 +919,13 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(mark).toHaveCount(0);
     await expect(tracker).not.toHaveAccessibleName(/Unread/);
 
-    // A row's name carries the spotlight while its agent works. The campaign is open, so its
-    // title shows none of it; closed, the title shows it on the Campaign Manager's behalf.
-    await manager.click();
+    // While the Campaign Manager's own turn runs, the header's name carries the spotlight, open
+    // or closed, and says so in words.
+    await title.click();
     await message.fill("Work until I stop you");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     const stop = page.getByRole("button", { name: "Stop", exact: true });
     await expect(stop).toBeVisible();
-    const title = header.locator(".campaign-card-title");
     const nameOf = (target: Locator) => target.locator(".campaign-row-name").first();
     /** How a label is painted, and where it is. */
     const painted = (target: Locator) =>
@@ -906,8 +936,6 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
           animation: style.animationName,
           gradient: style.backgroundImage.includes("gradient"),
           line: `${style.textDecorationLine} ${style.textDecorationStyle}`,
-          // Where the text starts and how tall it is. Its box takes the row's spare width, which
-          // changes when the state word beside it (Working) comes and goes, so width is left out.
           box: [box.left, box.top, box.height].map(Math.round).join(" "),
           font: `${style.fontFamily} ${style.fontSize} ${style.fontWeight}`,
           // The box the band crosses is the text itself, or its visible part when it is cut off:
@@ -949,30 +977,45 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
         await page.screenshot({ path: info.outputPath(`spotlight-${name}-${colorScheme}.png`) });
       }
       await page.emulateMedia({ colorScheme: "light" });
+      await cardShot(name);
       await sweepTo(null);
     };
-    await expect.poll(async () => (await painted(manager)).animation).toBe("label-spotlight");
-    await expect(nameOf(manager)).toHaveAttribute("data-spotlight", "own");
-    await expect(manager).toHaveAccessibleName(/Working/);
+    await expect.poll(async () => (await painted(title)).animation).toBe("label-spotlight");
+    await expect(nameOf(title)).toHaveAttribute("data-spotlight", "own");
+    await expect(title).toHaveAttribute("aria-description", "Campaign Manager working");
+    await expect(title).toHaveAttribute("title", "Open Campaign Manager\nCampaign Manager working");
+    expect((await painted(title)).spare).toBeLessThanOrEqual(1);
+    await evidence("manager-own-open");
+    await row("Collapse Orders export").click();
+    await expect(nameOf(title)).toHaveAttribute("data-spotlight", "own");
+    await expect(title).toHaveAttribute("aria-description", "Campaign Manager working");
+    await evidence("manager-own-closed");
+    await row("Expand Orders export").click();
+    await stop.click();
+    await expect(stop).toHaveCount(0);
+    await expect(nameOf(title)).not.toHaveAttribute("data-spotlight", /./);
+    await expect(title).not.toHaveAttribute("aria-description", /./);
+    const titleOpen = await painted(title);
+
+    // Something else at work: open, only its row shows it; closed, the header does, in words too.
+    await tracker.click();
+    await message.fill("Work until I stop you");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(stop).toBeVisible();
+    await expect(nameOf(tracker)).toHaveAttribute("data-spotlight", "own");
     await expect(nameOf(title)).not.toHaveAttribute("data-spotlight", /./);
     expect((await painted(title)).animation).toBe("none");
-    await expect(title).not.toHaveAccessibleName(/An agent inside is working/);
-    const working = await painted(manager);
-    const titleOpen = await painted(title);
-    // The band crosses the name's text from its start to its end, not the row's spare room.
-    expect(working.spare).toBeLessThanOrEqual(1);
-    expect(titleOpen.spare).toBeLessThanOrEqual(1);
-    await evidence("campaign-open");
-
-    // The person closes it: the spotlight starts on its title, and its name says why.
     await row("Collapse Orders export").click();
     await expect(nameOf(title)).toHaveAttribute("data-spotlight", "inherited");
     await expect.poll(async () => (await painted(title)).animation).toBe("label-spotlight");
-    await expect(title).toHaveAccessibleName("Orders export, An agent inside is working");
-    await expect(title).toHaveAttribute("title", "Orders export\nAn agent inside is working");
+    await expect(title).toHaveAttribute("aria-description", "An agent inside is working");
+    await expect(title).toHaveAttribute(
+      "title",
+      "Open Campaign Manager\nAn agent inside is working",
+    );
     // The title's text is where it was and as it was: only its paint changed.
     expect({ ...(await painted(title)), animation: "none", gradient: false }).toEqual(titleOpen);
-    await evidence("campaign-closed");
+    await evidence("inherited-closed");
     // One sweep in sixteen frames, each set on the animation's own clock, for a short recording.
     for (let frame = 0; frame < 16; frame++) {
       await sweepTo(frame * 100);
@@ -1003,21 +1046,20 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await page.screenshot({ path: info.outputPath("spotlight-campaign-closed-forced-colors.png") });
     await page.emulateMedia({ forcedColors: "none" });
 
-    // Opened again, the title stops and the Campaign Manager's own row shows it.
+    // Opened again, the title stops and the assistant's own row shows it.
     await row("Expand Orders export").click();
     await expect(nameOf(title)).not.toHaveAttribute("data-spotlight", /./);
-    await expect(title).toHaveAccessibleName("Orders export");
-    await expect(nameOf(manager)).toHaveAttribute("data-spotlight", "own");
-
-    // Its work ends: the spotlight stops, and the name has not moved or changed.
+    await expect(title).not.toHaveAttribute("aria-description", /./);
+    await expect(nameOf(tracker)).toHaveAttribute("data-spotlight", "own");
     await stop.click();
     await expect(stop).toHaveCount(0);
-    await expect(nameOf(manager)).not.toHaveAttribute("data-spotlight", /./);
-    expect(await painted(manager)).toEqual({ ...working, animation: "none", gradient: false });
+    await expect(nameOf(tracker)).not.toHaveAttribute("data-spotlight", /./);
     // Closed with nothing at work, the title shows nothing.
     await row("Collapse Orders export").click();
     await expect(nameOf(title)).not.toHaveAttribute("data-spotlight", /./);
-    await expect(title).toHaveAccessibleName("Orders export");
+    await expect(title).not.toHaveAttribute("aria-description", /./);
+    await page.mouse.move(0, 0);
+    await cardShot("closed-idle");
     await row("Expand Orders export").click();
 
     // A folded section shows the work of an assistant it hides, on its heading, and says so.
@@ -1207,7 +1249,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       const asking = tracking.getByRole("button", { name: /^Asking checker, Needs you/ });
       await expect(asking).toBeVisible({ timeout: PROCESS_CONDITION_WAIT_MS });
       // Shown elsewhere, so nothing in Assistants is kept for being on show.
-      await tracking.getByRole("button", { name: /^Campaign Manager/ }).click();
+      await tracking.getByRole("button", { name: /, Open Campaign Manager$/ }).click();
       const folding = tracking
         .getByRole("heading", { name: "Assistants", exact: true })
         .getByRole("button", { name: "Assistants", exact: true });

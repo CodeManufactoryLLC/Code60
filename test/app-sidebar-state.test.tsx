@@ -297,7 +297,6 @@ describe("the app's left sidebar", () => {
     const show = (key: string, section: "chats" | "campaigns") =>
       sidebar.store.publish({
         selectedId: key,
-        home: false,
         activeTarget: { key, section },
         assistants: undefined,
         campaigns: undefined,
@@ -409,7 +408,6 @@ describe("the app's left sidebar", () => {
     const sidebar = render(inputs());
     sidebar.store.publish({
       selectedId: "relay",
-      home: false,
       activeTarget: { key: "chat:relay", section: "chats" },
       assistants: undefined,
       campaigns: undefined,
@@ -422,7 +420,6 @@ describe("the app's left sidebar", () => {
     expect(render(inputs()).view).toBe("campaigns");
     sidebar.store.publish({
       selectedId: "relay",
-      home: false,
       activeTarget: { key: "chat:relay", section: "chats" },
       assistants: undefined,
       campaigns: undefined,
@@ -433,7 +430,6 @@ describe("the app's left sidebar", () => {
     // Opening a different normal chat switches to Chats; opening a campaign switches to Campaigns.
     sidebar.store.publish({
       selectedId: "proj-1",
-      home: false,
       activeTarget: { key: "chat:proj-1", section: "chats" },
       assistants: undefined,
       campaigns: undefined,
@@ -443,7 +439,6 @@ describe("the app's left sidebar", () => {
 
     sidebar.store.publish({
       selectedId: "owner-1",
-      home: false,
       activeTarget: { key: "campaign:owner-1", section: "campaigns" },
       assistants: undefined,
       campaigns: undefined,
@@ -457,7 +452,6 @@ describe("the app's left sidebar", () => {
     const sidebar = render(inputs({ onSelect }));
     sidebar.store.publish({
       selectedId: "relay",
-      home: false,
       activeTarget: { key: "chat:relay", section: "chats" },
       assistants: undefined,
       campaigns: undefined,
@@ -485,7 +479,6 @@ describe("the app's left sidebar", () => {
     ] as const) {
       sidebar.store.publish({
         selectedId: key,
-        home: false,
         activeTarget: { key, section },
         assistants: undefined,
         campaigns: undefined,
@@ -505,7 +498,6 @@ describe("the app's left sidebar", () => {
     ) =>
       sidebar.store.publish({
         selectedId: key,
-        home: false,
         activeTarget: { key, section },
         assistants: undefined,
         campaigns: undefined,
@@ -599,7 +591,6 @@ describe("the app's left sidebar", () => {
 describe("useOwnedForwarders", () => {
   const owned = (pending = false) => ({
     selectedId: undefined,
-    home: false,
     assistants: { pending, create: vi.fn(), createIn: vi.fn(), run: vi.fn() },
     campaigns: vi.fn(() => "campaigns"),
     onCreateCampaign: vi.fn(),
@@ -703,27 +694,13 @@ describe("revealForAssistants", () => {
 });
 
 describe("classifyHistoryTarget and nextSectionForTarget", () => {
-  it("classifies campaign homes, campaign chats, normal chats, and waits for campaign views on ambiguous workers/assistants", () => {
-    expect(
-      classifyHistoryTarget({
-        snapshot: { chat: { kind: "relay" } } as never,
-        workerId: undefined,
-        shownId: "relay",
-        shownAssistant: undefined,
-        homeCampaignId: "camp-1",
-        chatCampaignId: undefined,
-        connected: true,
-        viewsLoaded: true,
-      }),
-    ).toEqual({ key: "home:camp-1", section: "campaigns" });
-
+  it("classifies campaign chats, normal chats, and waits for campaign views on ambiguous workers/assistants", () => {
     expect(
       classifyHistoryTarget({
         snapshot: { chat: { kind: "project", campaign: { id: "camp-1" } } } as never,
         workerId: undefined,
         shownId: "owner-1",
         shownAssistant: undefined,
-        homeCampaignId: undefined,
         chatCampaignId: "camp-1",
         connected: true,
         viewsLoaded: false,
@@ -736,7 +713,6 @@ describe("classifyHistoryTarget and nextSectionForTarget", () => {
         workerId: undefined,
         shownId: "run-1",
         shownAssistant: "asst-1",
-        homeCampaignId: undefined,
         chatCampaignId: undefined,
         connected: true,
         viewsLoaded: false,
@@ -749,7 +725,6 @@ describe("classifyHistoryTarget and nextSectionForTarget", () => {
         workerId: undefined,
         shownId: "run-1",
         shownAssistant: "asst-1",
-        homeCampaignId: undefined,
         chatCampaignId: undefined,
         connected: true,
         viewsLoaded: true,
