@@ -343,11 +343,7 @@ it("marks a campaign that waits on the person with a yellow pill that becomes a 
 });
 
 it("shows one turning, flashing wheel everywhere something is under way, still for reduced motion", () => {
-  for (const place of [
-    ".wheel-spinner",
-    ".agent-working-slot[data-working]::before",
-    "[data-working]::part(name)::after",
-  ]) {
+  for (const place of [".wheel-spinner"]) {
     const start = app.indexOf(`${place} {`);
     expect(start, place).toBeGreaterThan(-1);
     const body = app.slice(start, app.indexOf("}", start));
@@ -378,6 +374,10 @@ it("draws one spotlight for every working label: a band a third wide that sweeps
   const part = rule("[data-spotlight-host]::part(name)", app);
   expect(part).toContain("animation: label-spotlight 1.6s linear infinite");
   expect(part).toContain("background-size: 33.34% 100%");
+  // So does a chat group's title, drawn in the group menu's shadow root.
+  expect(rule("[data-spotlight-host]::part(title)", app)).toContain(
+    "animation: label-spotlight 1.6s linear infinite",
+  );
   // One speed and one width for all of them.
   expect(new Set(app.match(/animation: label-spotlight[^;]*/g))).toEqual(
     new Set(["animation: label-spotlight 1.6s linear infinite"]),
@@ -424,4 +424,23 @@ it("shows a steady dotted underline in place of the spotlight for reduced motion
   }
   // High contrast names no color of its own: the system picks every one.
   expect(block("@media (forced-colors: active)")).not.toMatch(/#[0-9a-f]{3,6}|gradient/);
+});
+
+it("keeps no slot or gutter for activity before a chat's name in the history", () => {
+  expect(app).not.toContain("agent-working-slot");
+  expect(app).not.toContain("[data-working]::part(name)");
+  // Its selector holds commas, so the rule is cut out of the sheet by its text.
+  const body = (selector: string) => {
+    const start = app.indexOf(`${selector} {`);
+    expect(start, selector).toBeGreaterThan(-1);
+    return app.slice(start, app.indexOf("}", start));
+  };
+  const row =
+    ".carbon-chat-history-shell :is(cds-aichat-history-panel-item, cds-aichat-history-search-item)";
+  // The mark starts the row, and the name follows it: 1rem of mark and a 0.375rem gap.
+  expect(body(`${row}:is([data-agent], [data-handle-icon])::part(name)::before`)).toContain(
+    "inset-inline-start: 0",
+  );
+  expect(body(`${row}::part(name)`)).toContain("padding-inline-start: 1.375rem");
+  expect(body(`${row}::part(date)`)).toContain("padding-inline-start: 1.375rem");
 });

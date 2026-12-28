@@ -649,14 +649,14 @@ $activity-bar-width: 3rem;
       flex-direction: column;
       gap: space.$spacing-04;
     }
-    // Provider mark and working spinner before each chat label. Carbon's history items render
-    // their label in shadow DOM with no icon slot, so the mark paints on `::before` and the
-    // working spinner paints on `::after` in a fixed leading gutter. Reserving both gutters
-    // keeps icons and labels from shifting when a run starts or finishes work.
+    // Provider mark before each chat label. Carbon's history items render their label in shadow
+    // DOM with no icon slot, so the mark paints on `::before` in a fixed leading gutter, kept on
+    // rows without a mark too so every label starts at the same place. A working chat shows it
+    // on the label itself (the spotlight below), so nothing is kept for that.
     .carbon-chat-history-shell :is(cds-aichat-history-panel-item, cds-aichat-history-search-item) {
       &::part(name) {
         position: relative;
-        padding-inline-start: 2.625rem;
+        padding-inline-start: 1.375rem;
         // Carbon bolds the current row's label (400 to 600), which widens it and moves where it
         // truncates. The fill and the leading bar already mark the current row.
         font-weight: var(--cds-body-compact-01-font-weight, 400);
@@ -664,7 +664,7 @@ $activity-bar-width: 3rem;
       &:is([data-agent], [data-handle-icon])::part(name)::before {
         content: '';
         position: absolute;
-        inset-inline-start: 1.25rem;
+        inset-inline-start: 0;
         inset-block-start: 50%;
         inline-size: 1rem;
         block-size: 1rem;
@@ -672,15 +672,7 @@ $activity-bar-width: 3rem;
         background: var(--chat-history-agent-logo) center / contain no-repeat;
         filter: var(--icon-base-filter, none);
       }
-      // A chat taking a turn, or waiting on agents it dispatched, turns the wheel before its mark.
-      &[data-working]::part(name)::after {
-        content: '';
-        position: absolute;
-        inset-inline-start: 0;
-        inset-block-start: calc(50% - 0.5rem);
-        @include wheel-spinner;
-      }
-      &::part(date) { padding-inline-start: 2.625rem; }
+      &::part(date) { padding-inline-start: 1.375rem; }
       // A row with no actions fills Carbon's actions slot with this placeholder, the size of the
       // overflow menu it replaces, so a label keeps its width while actions come and go (they
       // drop out while any chat action is pending).
@@ -693,23 +685,6 @@ $activity-bar-width: 3rem;
       // Same per-provider contrast treatment as `.agent-logo-*` in settings.css.
       &[data-agent='droid'] { --icon-base-filter: invert(1); }
     }
-    // Fixed-width leading slot for an agent's working spinner outside shadow DOM; reserving
-    // the space keeps names and icons from shifting when an agent starts or finishes work.
-    .agent-working-slot {
-      display: inline-block;
-      flex: 0 0 auto;
-      inline-size: 1rem;
-      block-size: 1rem;
-      &[data-working]::before {
-        content: '';
-        display: block;
-        @include wheel-spinner;
-      }
-    }
-    .agent-working-slot[tabindex]:focus-visible {
-      outline: 2px solid var(--cds-focus);
-      outline-offset: 1px;
-    }
     // One animation for the turn and the four flashes in it, so wheels kept in step also flash together.
     @keyframes wheel-spin {
       0%, 25%, 50%, 75%, 100% { opacity: 1; }
@@ -720,27 +695,34 @@ $activity-bar-width: 3rem;
     // The spotlight on a working label (`_spotlight.scss`). `data-spotlight` is on the label
     // itself; a label drawn inside a shadow root has `data-spotlight-host` on its host, which
     // must not take the rule itself: the fill would pass down to everything in the row.
+    // A chat row's label is its `name` part; a chat group's is its menu's `title` part.
     [data-spotlight],
-    [data-spotlight-host]::part(name) {
+    [data-spotlight-host]::part(name),
+    [data-spotlight-host]::part(title) {
       @include spotlight;
     }
     [data-spotlight]:dir(rtl),
-    [data-spotlight-host]:dir(rtl)::part(name) {
+    [data-spotlight-host]:dir(rtl)::part(name),
+    [data-spotlight-host]:dir(rtl)::part(title) {
       animation-name: label-spotlight-rtl;
     }
     [data-animate="false"] [data-spotlight],
     [inert] [data-spotlight],
     [data-animate="false"] [data-spotlight-host]::part(name),
-    [inert] [data-spotlight-host]::part(name) { animation-play-state: paused; }
+    [inert] [data-spotlight-host]::part(name),
+    [data-animate="false"] [data-spotlight-host]::part(title),
+    [inert] [data-spotlight-host]::part(title) { animation-play-state: paused; }
     @media (prefers-reduced-motion: reduce) {
       [data-spotlight],
-      [data-spotlight-host]::part(name) {
+      [data-spotlight-host]::part(name),
+      [data-spotlight-host]::part(title) {
         @include spotlight-still;
       }
     }
     @media (forced-colors: active) {
       [data-spotlight],
-      [data-spotlight-host]::part(name) {
+      [data-spotlight-host]::part(name),
+      [data-spotlight-host]::part(title) {
         @include spotlight-still;
       }
     }

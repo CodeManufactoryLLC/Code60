@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DesktopRun, OrchestrationChat } from "../bridge/index.js";
 import {
-  activityAttributes,
   activityLabel,
   activityTooltip,
   agentActivity,
@@ -51,12 +50,7 @@ describe("agent activity", () => {
     expect(activityLabel(agentActivity(false, 0))).toBeUndefined();
   });
 
-  it("marks the spinner and joins the tooltip with a handle's name", () => {
-    expect(activityAttributes(agentActivity(false, 0))).toEqual({});
-    expect(activityAttributes(agentActivity(false, 3))).toEqual({
-      "data-working": "",
-      "data-activity": "monitoring",
-    });
+  it("joins the tooltip with a handle's name", () => {
     expect(activityTooltip(agentActivity(true, 0), "calm-fox")).toBe("Working · calm-fox");
     expect(activityTooltip(agentActivity(false, 0), "calm-fox")).toBe("calm-fox");
     expect(activityTooltip(agentActivity(false, 0), undefined)).toBeUndefined();
@@ -149,7 +143,7 @@ describe("agent activity", () => {
     expect(anim.startTime).toBe(9_100);
   });
 
-  it("observes data-working mutations, coalesces alignment frames, and disconnects on cleanup", () => {
+  it("observes labels being marked, coalesces alignment frames, and disconnects on cleanup", () => {
     const target = new EventTarget();
     const anim = {
       animationName: SPIN_ANIMATION,
@@ -157,6 +151,7 @@ describe("agent activity", () => {
       effect: { getTiming: () => ({ delay: 0 }) },
     };
     let observedCallback: (() => void) | undefined;
+    let observed: MutationObserverInit | undefined;
     let disconnected = false;
     const origObserver = globalThis.MutationObserver;
     const origRaf = globalThis.requestAnimationFrame;
@@ -168,7 +163,9 @@ describe("agent activity", () => {
       constructor(cb: () => void) {
         observedCallback = cb;
       }
-      observe() {}
+      observe(_target: Node, options: MutationObserverInit) {
+        observed = options;
+      }
       disconnect() {
         disconnected = true;
       }
@@ -192,6 +189,7 @@ describe("agent activity", () => {
         getAnimations: () => [anim] as unknown as Animation[],
         documentElement: {} as Element,
       });
+      expect(observed?.attributeFilter).toEqual(["data-spotlight", "data-spotlight-host"]);
       anim.startTime = 2_500;
       observedCallback?.();
       observedCallback?.();

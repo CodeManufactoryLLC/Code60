@@ -3,8 +3,8 @@ import { conversationId } from "./chats.js";
 import type { ShownActivity } from "./inherited-activity.js";
 
 /**
- * What a conversation is doing, as its activity spinner shows it: taking its own turn, or idle
- * while agents it dispatched still work ("monitoring"). Its own turn wins over its agents.
+ * What a conversation is doing: taking its own turn, or idle while agents it dispatched still
+ * work ("monitoring"). Its own turn wins over its agents.
  */
 export type AgentActivity =
   { kind: "working" } | { kind: "monitoring"; agents: number } | { kind: "idle" };
@@ -57,14 +57,6 @@ export function activityLabel(activity: AgentActivity): string | undefined {
   }
 }
 
-/** Attributes that show the activity spinner; monitoring marks it so it can look calmer. */
-export function activityAttributes(activity: AgentActivity): {
-  "data-working"?: string;
-  "data-activity"?: "working" | "monitoring";
-} {
-  return activity.kind === "idle" ? {} : { "data-working": "", "data-activity": activity.kind };
-}
-
 /**
  * What puts the spotlight on a label (`carbon/_spotlight.scss`): the attribute goes on the
  * element that holds the label's text. `own` is the element's own activity and `inherited` that
@@ -94,7 +86,7 @@ const IN_STEP: ReadonlySet<string> = new Set([
   `${SPOTLIGHT_ANIMATION}-rtl`,
 ]);
 /** Elements whose shadow root may hold such an animation. */
-const SHADOW_HOSTS = "[data-working], [data-spotlight-host]";
+const SHADOW_HOSTS = "[data-spotlight-host]";
 
 type WorkingAnimationRoot = Pick<Document, "getAnimations"> & {
   querySelectorAll?: Document["querySelectorAll"];
@@ -113,9 +105,9 @@ function alignAnimations(animations: readonly Animation[]): void {
 }
 
 /**
- * Pins every active spinner animation (across light DOM and open shadow roots
- * of `[data-working]` hosts) to the page timeline's zero, so all spinners turn in unison
- * regardless of when each agent started or its card/tab became visible.
+ * Pins every such animation (across light DOM and the open shadow roots of
+ * `[data-spotlight-host]` elements) to the page timeline's zero, so every spotlight sweeps at the
+ * same moment regardless of when each agent started or its card or tab became visible.
  */
 export function alignSpinners(root: WorkingAnimationRoot): void {
   alignAnimations(root.getAnimations());
@@ -130,9 +122,9 @@ export function alignSpinners(root: WorkingAnimationRoot): void {
 }
 
 /**
- * Synchronizes spinners whenever one starts animating in the document or a
- * `[data-working]` host is added/updated (including Shadow DOM hosts whose `animationstart`
- * events do not bubble across shadow boundaries). Returns a cleanup function.
+ * Keeps them in step: whenever one starts animating in the document, and whenever a label is
+ * marked or unmarked (a label in a shadow root starts an animation whose `animationstart` event
+ * does not cross the shadow boundary). Returns a cleanup function.
  */
 export function watchSpinners(
   page: WorkingAnimationRoot &
@@ -164,7 +156,7 @@ export function watchSpinners(
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["data-working", "data-activity", "data-spotlight", "data-spotlight-host"],
+      attributeFilter: ["data-spotlight", "data-spotlight-host"],
     });
   }
   alignSpinners(page);
