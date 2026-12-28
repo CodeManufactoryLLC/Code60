@@ -17,7 +17,7 @@ import { ErrorNotice } from "../error-notice.js";
 import type { NavigationActions } from "../navigation-actions.js";
 import type { ShownSnapshot } from "../shown-view.js";
 import { campaignTreeOpener } from "../tree-open-model.js";
-import { AssistantHeader } from "./campaign-assistant.js";
+import { AssistantHeader, SideChatHeader } from "./campaign-assistant.js";
 import { CampaignBrief } from "./campaign-brief.js";
 import { ConfirmationCard } from "./campaign-confirmations.js";
 import { CampaignHeader } from "./campaign-header.js";
@@ -223,9 +223,14 @@ export function useCampaignViews({
   const assistant = homeView
     ? undefined
     : view?.assistants.find(({ agent }) => agent.id === shownAssistant)?.agent;
+  const sideChat = homeView
+    ? undefined
+    : view?.sideChats.find(({ agent }) => agent.id === shownAssistant)?.agent;
+  // A side chat's row is chosen as an assistant's is.
+  const member = assistant ?? sideChat;
   const ownerShown =
-    !homeView && !workerId && !assistant && snapshot?.chat.campaign?.id === view?.summary.id;
-  const headed = !!assistant || !!(view && ownerShown && !view.summary.archived);
+    !homeView && !workerId && !member && snapshot?.chat.campaign?.id === view?.summary.id;
+  const headed = !!member || !!(view && ownerShown && !view.summary.archived);
 
   /** The folder's runtime, loaded first when no window has it open. */
   const projectOf = async (summary: Pick<CampaignSummary, "projectId">) => {
@@ -628,8 +633,8 @@ export function useCampaignViews({
           emptySearch={<p className="chat-history-empty">No matching campaigns.</p>}
           selected={
             activeItem ??
-            (summary && assistant
-              ? { kind: "assistant", campaignId: summary.id, assistantId: assistant.id }
+            (summary && member
+              ? { kind: "assistant", campaignId: summary.id, assistantId: member.id }
               : summary && shownId
                 ? homeView
                   ? { kind: "campaign", campaignId: summary.id }
@@ -652,6 +657,14 @@ export function useCampaignViews({
               void navigation.open({ kind: "custom-agent", id: agent.id });
             })
           }
+          onNewSideChat={(campaign) =>
+            attempt(async () => {
+              if (!client.customAgent) throw new Error("Side chats are not available here.");
+              const { agent } = await client.customAgent({ type: "create-side", campaign });
+              if (!agent) throw new Error("The side chat was not saved.");
+              await navigation.open({ kind: "custom-agent", id: agent.id });
+            })
+          }
           onItem={open}
         />
       ) : null,
@@ -663,6 +676,23 @@ export function useCampaignViews({
         name={assistant.name}
         paused={!!assistant.paused}
         onAction={(action) => assistants?.run(action, assistant)}
+      />
+    ) : sideChat ? (
+      <SideChatHeader
+        key={sideChat.id}
+        timers={setTimerTarget}
+        id={sideChat.id}
+        name={sideChat.name}
+        onRename={async (name) => {
+          if (!client.customAgent) throw new Error("Side chats are not available here.");
+          await client.customAgent({
+            type: "rename",
+            id: sideChat.id,
+            revision: sideChat.revision,
+            name,
+          });
+        }}
+        onAction={(action) => assistants?.run(action, sideChat)}
       />
     ) : summary && (ownerShown || homeView) && !summary.archived ? (
       <>

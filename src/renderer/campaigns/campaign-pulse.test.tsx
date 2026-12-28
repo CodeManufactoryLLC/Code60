@@ -68,6 +68,7 @@ const card = (shown: CampaignView, selected?: CampaignRow) =>
       onAgent={noop}
       onAssistant={noop}
       onNewAssistant={noop}
+      onNewSideChat={noop}
       onItem={noop}
     />,
   );

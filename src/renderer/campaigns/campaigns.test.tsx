@@ -63,6 +63,7 @@ const handlers = {
   onAgent: noop,
   onAssistant: noop,
   onNewAssistant: noop,
+  onNewSideChat: noop,
   onItem: noop,
 };
 /** The parts of a campaign's accordion under its header, as the person sees them. */
@@ -542,7 +543,8 @@ describe("a campaign's card", () => {
     expect(open).toContain(`class="campaign-card-body" id="${body}"`);
     // Parts are groups, not one region landmark each.
     expect(open).not.toContain("<section");
-    expect(open.match(/role="group" aria-labelledby="/g)).toHaveLength(3);
+    // Assistants, Side Chats, Pull Requests and Tasks.
+    expect(open.match(/role="group" aria-labelledby="/g)).toHaveLength(4);
   });
 
   it("folds each section from its header, keeps the row on show, and names only what is drawn", () => {

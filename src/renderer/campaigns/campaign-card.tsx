@@ -437,7 +437,8 @@ export interface CampaignCardProps extends Omit<CampaignHandlers, "onOpen"> {
 
 /**
  * One campaign as an accordion: a header row that shows its Home, over its Campaign Manager, its
- * assistants with the subagents they started, its open pull requests and its unfinished tasks.
+ * assistants and side chats with the subagents they started, its open pull requests and its
+ * unfinished tasks.
  */
 export function CampaignCard({
   view,
@@ -455,6 +456,7 @@ export function CampaignCard({
   onAgent,
   onAssistant,
   onNewAssistant,
+  onNewSideChat,
   onItem,
 }: CampaignCardProps) {
   const bodyId = useId();
@@ -580,6 +582,22 @@ export function CampaignCard({
               <ul className="campaign-rows">
                 {assistants.map((row) =>
                   agentLine(row, () => row.id && onAssistant(row.id), !assistantsOpen),
+                )}
+              </ul>
+            )}
+          </Section>
+          {/* Always drawn with its heading and its +, also while it has no side chat. */}
+          <Section
+            label="Side Chats"
+            open={sidesOpen}
+            shown={shownActivity(sections.sides)}
+            onToggle={(next) => onSection("sides", next)}
+            add={{ label: "New Side Chat", disabled, onAdd: () => onNewSideChat(campaignId) }}
+          >
+            {sideChats.length > 0 && (
+              <ul className="campaign-rows">
+                {sideChats.map((row) =>
+                  agentLine(row, () => row.id && onAssistant(row.id), !sidesOpen),
                 )}
               </ul>
             )}
