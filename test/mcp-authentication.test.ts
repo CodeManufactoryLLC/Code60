@@ -601,7 +601,13 @@ it("revokes prior active OAuth grants on reauthorization and aborts pending atte
   await fetch(callbackUrl).catch(() => undefined);
   expect(remote.counts.token).toBe(tokensBeforeForget);
 });
-type AttemptView = { id: string; scope: string; status: string; ended: boolean };
+type AttemptView = {
+  id: string;
+  scope: string;
+  status: string;
+  ended: boolean;
+  done: Promise<void>;
+};
 const attemptsOf = (target: McpAuthentication) => [
   ...(target as unknown as { attempts: Map<string, AttemptView> }).attempts.values(),
 ];
@@ -689,6 +695,7 @@ it(
 
       // Pending attempts are never pruned; once they end, each scope keeps exactly one.
       repeated.invalidateOwners();
+      await Promise.all(pending.map((entry) => entry.done));
       await vi.waitFor(() => expect(attemptsOf(repeated).every((entry) => entry.ended)).toBe(true));
       expect(aborted.every((signal) => signal.aborted)).toBe(true);
       expect(attemptsOf(repeated)).toHaveLength(33);
