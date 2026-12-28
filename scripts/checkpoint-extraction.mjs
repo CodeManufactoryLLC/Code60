@@ -354,6 +354,8 @@ export function checkpointCases(deps) {
    * wording as committed. Every miss on the merits was a memory that named "Phase 3" or "the
    * proposed behavior" without saying what it was; one of the last six was a stray key in the
    * reply. When the case passes every trial, move it into the list below and record the suite.
+   * No issue tracks this yet: the follow-up is listed in the pull request for #553. Look at it
+   * again by 2027-01-10.
    * `node scripts/evaluate-checkpoint-extraction.mjs --pending` runs it live; it refuses --record.
    */
   const pending = [
