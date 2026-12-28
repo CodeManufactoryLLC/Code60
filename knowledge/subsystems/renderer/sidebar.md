@@ -28,7 +28,8 @@ Keep the Primary Sidebar borderless and free of full-height divider overlays. Re
 resizing. The borderless right-edge handle has visible focus and supports pointer, Left/Right,
 Home/End and double-click reset. Remember one local width across views, default 512px and bounded
 to 192–560px with space for content (`chat-history-width.ts`). Resizing is immediate and preserves
-drafts, selection and disclosures.
+drafts, selection and disclosures. Show the splitter line after 300ms of hover and immediately
+on drag or keyboard focus.
 
 Remember collapse locally. When closing, make mounted contents inert and hide them from assistive
 technology immediately. Collapse the track to zero. Keep the toggle and footer actions reachable.
@@ -51,7 +52,8 @@ and icon proportions. Use square buttons and highlights. Keep section dividers f
 label insets inside buttons. Start page labels at least 40px in, growing for icons, with 24px
 hierarchy steps and a 4px conversation offset. Add 15px inside the shared icon/text inset without
 changing the icon gap or moving the selection fill. Keep the 12px workspace inset separate from
-row fills.
+row fills. Campaign sections use their own insets. Indent agent content by 0.75rem and nested
+subagents by a further 0.5in while retaining the full-width row fill.
 
 Paint each conversation label, Rename and Archive actions and worker disclosure on one square
 outer row background with straight internal seams. Keep the buttons independent, their enabled
@@ -136,8 +138,11 @@ leading worker disclosure when present, otherwise in the decorative gutter. Use 
 fallback for unknown providers. Bound its size independently of text and activity. Preserve
 Light/Dark rendering, labels, selection, disclosure and read ownership.
 
-The Carbon history rail and search results use `agentLogoPartProps` on the item's `name` part for
-orchestrator rows only (project chats, Relay and Custom Assistants). Workers and rows without a
-run keep an empty aligned gutter. While queued or taking its own turn, including for workers, show
-a spotlight across the name without another gutter. Omit it when waiting for approval or solely
-for workers. Use a steady dotted underline for reduced motion.
+In Carbon history and its search results, show assigned handle icons for project chats, workers
+and Custom Assistants. Otherwise use `agentLogoPartProps` on the item's `name` part for project
+chats, Relay and Custom Assistants. Workers never get a provider mark. Keep an empty aligned
+gutter when there is no artwork. The campaign header and Work Owner chat share the campaign icon.
+
+Show a spotlight across a queued or working row’s name without another gutter, including for
+workers. Omit it when waiting for approval or solely for workers. A collapsed group can show
+hidden activity on its heading. Use a steady dotted underline for reduced motion or forced colors.

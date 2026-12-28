@@ -79,10 +79,15 @@ clipboard handling, keyboard controls, cancellation and save retry.
 
 Follow the [provider access and confirmation rules](../../reference/capabilities/providers-and-access.md#providers).
 Providers replaces Agents settings. Preserve v1 verified membership, model defaults, histories and
-external logins. Set-primary and disconnect are strictly human-only bridge actions. The backend
-guards against active work, setup and overlapping writes. Replace the primary before disconnecting
-unless it is the only connected provider. Disconnecting the last provider clears setup and returns
-to first-run setup without touching credentials. Publish backend blocking reasons and keep
+external logins. Setting the primary, reordering providers and disconnecting are strictly
+human-only bridge actions. The backend blocks all three during provider setup or an overlapping
+provider write.
+
+Any active agent work blocks changing the primary, including moves into or out of first place
+and disconnecting the sole provider. Active work blocks disconnecting a non-primary provider
+only when that work uses that provider. Replace the primary before disconnecting it unless it
+is the only connected provider. Disconnecting the last provider clears setup and returns to
+first-run setup without touching credentials. Publish backend blocking reasons and keep the
 sidebar, gallery, details and actions aligned.
 
 ## Approval policy

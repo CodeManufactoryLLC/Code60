@@ -41,11 +41,15 @@ area holds the chat's other views. Keep tab and panel controls out of page title
 
 ## Preview and kept tabs
 
-A plain choice in history or a page entry (`data-page-tab-choice`) reuses the single preview tab
-with an italic label. Double-click the entry or tab to keep it. Ctrl-click, Command-click or
-middle-click opens a new kept tab. A destination with a tab is focused, never duplicated. Each
-Settings section has its own tab. Give every tab a Close button, including the last. With no tabs,
-hide the Sidecar and show Code60 and the version on `main-default-page.tsx` without a tab. Closing
+A plain choice in history, a campaign chat row or a page entry reuses the single italic preview
+tab. Search links use the same rules via `data-page-tab-choice` or `data-chat-tab-choice`.
+Double-click the entry or tab to keep it. Ctrl-click, Command-click or middle-click opens a new
+kept tab beside the current tab without replacing a different preview. Focus an existing tab
+without duplicating it. Each Settings section has its own tab. Use semibold labels for kept tabs
+and their history and campaign agent rows. Selection alone never changes the label weight.
+
+Give every tab a Close button, including the last. With no tabs, hide the Sidecar and show
+Code60 and the version on `main-default-page.tsx` without a tab. Closing
 a chat's tab never stops or archives it. Tabs live in memory only. A campaign document or the New
 tab fills the work area under the strip in the chat's place (`data-document-view`). The chat stays
 mounted and inert with tabs, drafts, scroll and preview state intact. Selecting its tab or a chat
@@ -57,11 +61,12 @@ choice opens a kept tab.
 
 Arrows and Home/End move focus. Delete closes the focused tab. Support dragging and Alt+Left/Right
 within each group (chats and pages, or documents). Prevent browser navigation and announce the new
-position. Ellipsize long labels with full titles in tooltips. Preserve filename case independently
-of Button Text case. Paint each selected or hovered background beneath its label and Close action,
-keeping both controls separate and transparent. Use a named view region such as `Files: main.ts`
-or `Changes` instead of a tabpanel per tab. Preserve IDs, cached previews, reader and conversation
-ownership.
+position. Fade the trailing edge of clipped tab labels and keep full titles in tooltips. Remeasure
+when the title, width or kept state changes. Preserve filename case independently of Button Text
+case. Paint each selected or hovered background beneath its label and Close action. Keep the
+controls transparent with separate hit targets even when the label extends into the hidden Close
+button’s space. Use a named view region such as `Files: main.ts` or `Changes` instead of a
+tabpanel per tab. Preserve IDs, cached previews, reader and conversation ownership.
 
 ## Chat Sidecar
 
