@@ -101,6 +101,72 @@ it("disables the trigger and dims the 0 with nothing selected", () => {
   expect(html).toContain("cds--list-box--disabled");
 });
 
+/** The count tag, the hidden count words and the control's name, read from rendered markup. */
+function countParts(selected: string[], disabled = false) {
+  const html = renderToStaticMarkup(
+    <MultiSelect
+      label="Fruit"
+      options={options}
+      selected={selected}
+      disabled={disabled}
+      onChange={() => {}}
+    />,
+  );
+  // Found by shape, not by class: the element whose first child holds only the number.
+  const tag = html.match(/<(?:div|span) class="([^"]*)"><span class="([^"]*)"[^>]*>(\d+)<\/span>/);
+  const trigger = html.match(/<button[^>]*role="combobox"[^>]*>/)?.[0] ?? "";
+  const labelId = trigger.match(/aria-labelledby="([^"]+)"/)?.[1];
+  const hidden = html.match(
+    new RegExp(`<label[^>]*id="${labelId}"[^>]*>Fruit<span class="([^"]*)">([^<]*)</span></label>`),
+  );
+  if (!tag || !hidden) throw new Error(`No count tag or hidden count in ${html}`);
+  const [, tagClass = "", labelClass = "", count = ""] = tag;
+  const [, hiddenClass = "", hiddenText = ""] = hidden;
+  return {
+    tagClasses: tagClass.split(" ").sort(),
+    labelClass,
+    count,
+    hiddenClass,
+    // Single spaces, as a screen reader hears them.
+    words: hiddenText.replace(/\s+/g, " ").trim(),
+    // The control's name without any spacing: the label, then the hidden words.
+    name: `Fruit${hiddenText}`.replace(/\s+/g, ""),
+  };
+}
+
+it.each([
+  ["enabled", false],
+  ["disabled", true],
+])("draws the 0 as Carbon draws its own count, %s", (_state, disabled) => {
+  // Carbon renders its real tag for one selected entry; the adapter renders the 0 by hand. A
+  // Carbon upgrade that changes the prefix, the tag's markup or the words must fail here.
+  const carbon = countParts(["c"], disabled);
+  const ours = countParts([], disabled);
+  expect(carbon.count).toBe("1");
+  expect(ours.count).toBe("0");
+  // Carbon's tag has a clear button, so it is the filter variant; the 0 has nothing to clear and
+  // carries the adapter's own class. Every other class is the same.
+  expect(carbon.tagClasses.some((name) => name.endsWith("--filter"))).toBe(true);
+  expect(ours.tagClasses).toContain("code60-multi-select-none");
+  expect(ours.tagClasses.filter((name) => name !== "code60-multi-select-none")).toEqual(
+    carbon.tagClasses.filter((name) => !name.endsWith("--filter")),
+  );
+  expect(ours.tagClasses.includes("cds--tag--disabled")).toBe(disabled);
+  expect(ours.labelClass).toBe(carbon.labelClass);
+  expect(ours.hiddenClass).toBe(carbon.hiddenClass);
+  // The same words with only the number differing. Carbon then says how to clear the selection,
+  // which does not apply to none.
+  expect(ours.words).toMatch(/^\D+ 0$/);
+  const withOne = ours.words.replace(/0$/, "1");
+  expect(carbon.words.startsWith(withOne)).toBe(true);
+  expect(carbon.words.slice(withOne.length)).toMatch(/^\D*$/);
+  // The name: the label, the words, the number.
+  expect(ours.name).toMatch(/^Fruit\D+0$/);
+  const nameWithOne = ours.name.replace(/0$/, "1");
+  expect(carbon.name.startsWith(nameWithOne)).toBe(true);
+  expect(carbon.name.slice(nameWithOne.length)).toMatch(/^\D*$/);
+});
+
 type Item = (typeof options)[number];
 interface Captured {
   items: Item[];

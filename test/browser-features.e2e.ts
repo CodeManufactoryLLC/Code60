@@ -1216,9 +1216,25 @@ test("browser: Search result types are one multi-select dropdown, by keyboard an
       );
     execFileSync("git", ["add", "."], { cwd: path });
     commitFixture(path);
+    // File matches are bounded per project (ten each), so more projects make more than one page of
+    // 50 rows. Their names do not match the query, and their file names differ between projects.
+    const others = ["birch-1", "birch-2", "birch-3", "birch-4", "birch-5"];
+    for (const other of others) {
+      const folder = join(fixture.directory, other);
+      await mkdir(folder);
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: folder });
+      for (let index = 0; index < 12; index++)
+        await writeFile(
+          join(folder, `${other}-note-${String(index).padStart(2, "0")}.md`),
+          `# Note ${index}\nReview the cedar release checklist.\n`,
+        );
+      execFileSync("git", ["add", "."], { cwd: folder });
+      commitFixture(folder);
+    }
     const { page } = await fixture.open();
     await page.setViewportSize({ width: 1280, height: 640 });
     await start(page, fixture.directory);
+    for (const other of others) await openProject(page, fixture.directory, other);
     await openProject(page, fixture.directory, project);
     await openSearch(page);
     const panel = page.locator("#search-view");
@@ -1323,8 +1339,8 @@ test("browser: Search result types are one multi-select dropdown, by keyboard an
     for (const name of counted) expect(name).toMatch(/^[A-Z][a-z]+, \d+ results?$/);
     const count = (label: string) =>
       Number(counted.find((name) => name?.startsWith(`${label}, `))?.match(/, (\d+) /)?.[1]);
-    // File matches are bounded per project; these still fill more than the sidebar's height.
-    expect(count("Files")).toBeGreaterThanOrEqual(5);
+    // File matches are bounded per project: ten from each of the six, more than one page.
+    expect(count("Files")).toBe(60);
     expect(count("Projects")).toBe(1);
     expect(count("Memories")).toBe(0);
     // The visible entry shows the same count after the label.
@@ -1340,6 +1356,47 @@ test("browser: Search result types are one multi-select dropdown, by keyboard an
     await expect(
       list.locator(".search-result-source").filter({ hasText: /^File/ }),
     ).not.toHaveCount(0);
+
+    // More results continues the same selection and order, repeats no row and keeps the total.
+    // Each row is read as its type line and its title.
+    const more = panel.getByRole("button", { name: "More results", exact: true });
+    const read = () =>
+      rows.evaluateAll((all) =>
+        all.map((row) => ({
+          source: row.querySelector(".search-result-source")?.textContent ?? "",
+          title: row.querySelector(".search-result-title")?.textContent ?? "",
+        })),
+      );
+    const loadRest = async (expected: number, kinds: string[]) => {
+      expect(expected).toBeGreaterThan(50);
+      await expect(rows).toHaveCount(50);
+      await expect(more).toBeVisible();
+      const first = await read();
+      const pagesSent = sent("project-search-page");
+      await more.click();
+      await expect(rows).toHaveCount(expected);
+      const both = await read();
+      // The first page stays as it was, in its order, and the next rows follow it.
+      expect(both.slice(0, 50)).toEqual(first);
+      const keys = both.map((row) => `${row.source}\n${row.title}`);
+      expect(new Set(keys).size).toBe(keys.length);
+      // Every row is of a selected type, and each of these types has rows.
+      const kind = (row: { source: string }) => row.source.split(" › ")[0];
+      expect([...new Set(both.map(kind))].sort()).toEqual([...kinds].sort());
+      expect(new Set(both.slice(50).map(kind)).size).toBeGreaterThan(0);
+      await expect(total).toHaveText(`${expected} results`);
+      // One page was read and the search did not run again; nothing is left to load.
+      expect(sent("project-search-page")).toBe(pagesSent + 1);
+      expect(sent("project-search")).toBe(1);
+      await expect(more).toHaveCount(0);
+      return both;
+    };
+    // Projects and Files together: 61 rows of two types in one list, over two pages.
+    await page.keyboard.press("Escape");
+    await expect(types).toHaveAttribute("aria-expanded", "false");
+    const together = await loadRest(shown, ["File", "Project"]);
+    await types.click();
+    await expect(options).toHaveCount(6);
 
     // Unchecking a type reads the submitted search again (it is not run again), leaves the menu
     // open and starts the list at the top.
@@ -1361,19 +1418,15 @@ test("browser: Search result types are one multi-select dropdown, by keyboard an
     );
     await expect(selectedCount).toHaveText("4");
 
-    // More results continues the same selection and order, and repeats no row.
-    const more = panel.getByRole("button", { name: "More results", exact: true });
-    if (await more.count()) {
-      const before = await rows.count();
-      await more.click();
-      await expect.poll(() => rows.count()).toBeGreaterThan(before);
-    }
-    const titles = await list.locator(".search-result-title").allInnerTexts();
-    expect(new Set(titles).size).toBe(titles.length);
+    // With Projects off, More results gives the same file rows in the same order, without the
+    // project's row.
+    await page.keyboard.press("Escape");
+    await expect(types).toHaveAttribute("aria-expanded", "false");
+    const filesOnly = await loadRest(shown - 1, ["File"]);
+    expect(filesOnly).toEqual(together.filter((row) => !row.source.startsWith("Project")));
 
     // The count tag's clear button unchecks everything: no rows, one message, no error, and no
     // request for the empty selection.
-    await page.keyboard.press("Escape");
     const pagesCleared = sent("project-search-page");
     await panel.getByRole("button", { name: "Clear selected items", exact: true }).click();
     await expect(
