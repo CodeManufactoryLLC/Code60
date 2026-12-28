@@ -258,20 +258,27 @@ export function CampaignHome({
   const atWork = workingRuns(view.agents);
   const pulls = splitPulls(summary.pullRequests);
   const waiting = homeWaiting(view);
+  /** An assistant's shape handle, or a side chat's animal handle. */
+  const memberHandle = (id: string) => {
+    const assistant = view.assistants.find(({ agent }) => agent.id === id)?.agent;
+    if (assistant) return assistant.handle;
+    return view.sideChats?.find(({ agent }) => agent.id === id)?.agent.agentHandle;
+  };
   const proposals = waitingProposals(summary);
   const waitingIcon = (entry: (typeof waiting)[number]) => {
-    if (entry.kind === "assistant") {
-      const assistant = view.assistants.find(({ agent }) => agent.id === entry.id)?.agent;
-      return { handle: assistant?.handle, iconUrl: undefined };
-    }
+    if (entry.kind === "assistant") return { handle: memberHandle(entry.id), iconUrl: undefined };
     const agent = view.agents.find(({ id }) => id === entry.id);
     return {
       handle: agent?.handle,
       iconUrl: agent && isOwner(agent) ? workOwnerIconUrl : undefined,
     };
   };
-  const activeAgents = activeAgentList.length + (owned ? 0 : 1);
-  const workingAgents = activeAgentList.filter((agent) => agent.state === "working").length;
+  // Side chats are agents the person talks with, so they count with the rest.
+  const sideChats = view.sideChats ?? [];
+  const activeAgents = activeAgentList.length + (owned ? 0 : 1) + sideChats.length;
+  const workingAgents =
+    activeAgentList.filter((agent) => agent.state === "working").length +
+    sideChats.filter(({ state }) => state === "working").length;
   const agentRatio = `${workingAgents}/${activeAgents}`;
   return (
     <section className="campaign-home" aria-label={`${summary.title} home`}>
@@ -300,15 +307,11 @@ export function CampaignHome({
               {proposals.map((proposal) => {
                 // A-007: each proposal waiting on the person, linked to the chat with its card.
                 const { chat } = proposal;
-                const assistant =
-                  chat.kind === "assistant"
-                    ? view.assistants.find(({ agent }) => agent.id === chat.id)?.agent
-                    : undefined;
                 return (
                   <Row
                     key={`rule:${proposal.id}`}
                     label={`Rule proposal from ${proposal.agent}`}
-                    handle={assistant?.handle}
+                    handle={chat.kind === "assistant" ? memberHandle(chat.id) : undefined}
                     iconUrl={chat.kind === "owner" ? workOwnerIconUrl : undefined}
                     detail={proposal.state === "stale" ? "Out of date" : STATE.waiting}
                     onOpen={() => (chat.kind === "owner" ? onOwner() : onAssistant(chat.id))}
@@ -356,6 +359,17 @@ export function CampaignHome({
                   monitoring={agent.monitoring}
                   detail={STATE[agent.state]}
                   onOpen={() => onAgent(agent.id)}
+                />
+              ))}
+              {sideChats.map(({ agent, state, monitoring }) => (
+                <Row
+                  key={`side:${agent.id}`}
+                  label={agent.name}
+                  handle={agent.agentHandle}
+                  working={state === "working"}
+                  monitoring={monitoring}
+                  detail={STATE[state]}
+                  onOpen={() => onAssistant(agent.id)}
                 />
               ))}
             </ul>

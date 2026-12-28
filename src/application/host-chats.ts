@@ -238,6 +238,7 @@ export class HostChats {
         directNotes: takeDirectNotes(session, turn),
         changes: this.ports.campaigns().changes(session.campaign?.id, turn),
         assistants: this.ports.campaigns().assistants(session.campaign?.id),
+        sideChats: this.ports.campaigns().sideChats(session.campaign?.id),
         rules: this.ports.campaigns().ownPromptText(session.campaign?.id, "owner"),
         ownContract: this.ports.campaigns().ownPromptText(session.campaign?.id, "contract"),
       },

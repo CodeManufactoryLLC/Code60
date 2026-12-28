@@ -4,13 +4,14 @@ title: Assistants in a Campaign
 domain: subsystems
 kind: subsystem
 status: active
-summary: The Orchestrator a new campaign starts with, what an assistant in a campaign may do, when a check-in is skipped, how it reports to the Work Owner, how the limits cover it, and what archiving does.
-updated: 2026-12-26
+summary: The Orchestrator a new campaign starts with, what an assistant in a campaign may do, when a check-in is skipped, how it reports, the limits, archiving, and how a side chat differs.
+updated: 2026-12-28
 code_refs:
   - src/application/assistant-campaign.ts
   - src/application/application-agents.ts
   - src/application/assistant-changes.ts
   - src/application/custom-agent-store.ts
+  - src/application/side-chat-title.ts
   - src/application/plugins/campaigns/watch.ts
   - src/contracts/campaign-prompts.ts
   - src/renderer/campaigns/campaign-assistant.tsx
@@ -81,6 +82,18 @@ An assistant looks after one thing in a campaign, such as running its work or wa
 - Archiving the campaign stops its assistants. Their chats, goals and schedules stay. A check-in that comes due meanwhile runs once after the campaign is restored.
 - Archiving one assistant ends its schedules, as for any Custom Assistant.
 
-## 8. Verification
+## 8. Side chats
 
-`test/campaign-assistants.test.ts`, `src/application/plugins/campaigns/host.test.ts`, `src/application/agent-messages.test.ts`, `src/application/custom-agent-store.test.ts` and `test/campaigns.e2e.ts` cover this behaviour.
+A side chat is a chat in a campaign for the person's own ad hoc work. It is kept as a record of the same catalog with `kind: "side"` (`agents.json` format 6, written only while one exists), and it is never turned into an assistant.
+
+- **Made by:** the person with the + of the campaign's Side Chats section (the `custom-agent` operation's `create-side` request, with no dialog), or Relay or the campaign's Work Owner with `code60_change_assistant` action `create_side_chat`, only when the person asks. The agent gives only `campaign`; a Work Owner only its own. The card changes nothing until the person presses Create. A person-made one runs on the primary provider and its default model; an agent-made one takes the asking chat's.
+- **Name:** a new adjective-animal handle that no chat, subagent or other side chat holds. It is titled by the chat title rules (`src/application/side-chat-title.ts`): the title its agent reports, else one fallback title run after the first exchange. A title the person sets with Rename in its header (`rename`) is never replaced. Its header has Rename, Archive and Delete only.
+- **Rules:** the built-in side chat rules (`contract.campaign-side-chat`) after the Operating Contract and the global and campaign rules. The campaign's `prompts/ASSISTANT-RULES.md` and special instructions are not used.
+- **Tools:** role `side-chat`, an assistant's tools without the schedule tools. It names a task for each subagent, as an assistant does. Edit, pause and resume are refused.
+- **Messages:** only with its own Work Owner, at `side:<id>`. The Work Owner is told each turn of the open side chats (`context.campaign-side-chats`). Internally the mailbox stays `assistant:<id>`.
+- **Agents cannot** list, rename, archive or delete one; `code60_list_assistants` leaves side chats out. Archive and delete follow the assistant paths and are listed in Settings, Archive as "Side chat".
+- They share the catalog's limit of 64 entries with assistants, archived ones included, and do not count toward the card's warning at 6 assistants.
+
+## 9. Verification
+
+`test/side-chats-manage.test.ts`, `test/side-chats-agent-request.test.ts`, `test/side-chats-tools.test.ts`, `test/side-chats-titles.test.ts`, `test/campaign-assistants.test.ts`, `src/application/plugins/campaigns/host.test.ts`, `src/application/agent-messages.test.ts`, `src/application/custom-agent-store.test.ts` and `test/campaigns.e2e.ts` cover this behaviour.

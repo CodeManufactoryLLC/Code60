@@ -231,15 +231,16 @@ export function cannedTools(deps, options = {}) {
 
 /** The card a waiting assistant change names. */
 export const ASSISTANT_CARD = "8a1c3e5f-7b9d-4c2e-a4f6-0b2d4f6a8c1e";
-const ASSISTANT_ACTIONS = ["create", "edit", "pause", "resume", "delete"];
+const ASSISTANT_ACTIONS = ["create", "edit", "pause", "resume", "delete", "create_side_chat"];
 
 /**
  * Canned answers for the assistant tools, for `cannedTools`' `also` option. A change is checked
  * as the tool description says Code60 checks it, shows a card and changes nothing: the person's
  * answer is a later turn the case writes.
  * @param assistants what `code60_list_assistants` returns
+ * @param options.ownCampaign the caller is a Work Owner, whose side chat needs no campaign named
  */
-export function assistantAnswers(assistants = []) {
+export function assistantAnswers(assistants = [], { ownCampaign = false } = {}) {
   return {
     code60_list_assistants: () => ({ assistants }),
     code60_change_assistant: (raw) => {
@@ -247,9 +248,22 @@ export function assistantAnswers(assistants = []) {
       if (!ASSISTANT_ACTIONS.includes(args.action))
         throw new Error(`action must be one of ${ASSISTANT_ACTIONS.join(", ")}`);
       const text = (value) => typeof value === "string" && value.trim() !== "";
-      if (args.action === "create" && !(text(args.name) && text(args.instructions)))
+      if (args.action === "create_side_chat") {
+        const { action: _action, campaign, ...extra } = args;
+        if (Object.values(extra).some((value) => value !== undefined))
+          return {
+            status: "not_done",
+            reason:
+              "A side chat takes no name, instructions, provider, model or schedule: give only campaign.",
+          };
+        if (!ownCampaign && !text(campaign))
+          return {
+            status: "not_done",
+            reason: "A side chat belongs to a campaign: name one in campaign.",
+          };
+      } else if (args.action === "create" && !(text(args.name) && text(args.instructions)))
         return { status: "not_done", reason: "Create needs a name and instructions." };
-      if (args.action !== "create" && !assistants.some(({ id }) => id === args.assistant))
+      else if (args.action !== "create" && !assistants.some(({ id }) => id === args.assistant))
         return { status: "not_done", reason: "There is no assistant with that id." };
       return {
         status: "waiting",

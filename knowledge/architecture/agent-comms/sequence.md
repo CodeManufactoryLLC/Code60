@@ -5,7 +5,7 @@ domain: architecture
 kind: reference
 status: active
 summary: A sequence diagram of one message between agents, from Relay's code60_send to the Work Owner's reply arriving as Relay's next turn, with the retry, restart and spent paths.
-updated: 2026-12-22
+updated: 2026-12-28
 code_refs:
   - src/contracts/agent-routes.ts
   - src/application/host-chat-tools.ts
@@ -29,7 +29,7 @@ tags:
 
 # Agent Comms Sequence
 
-This example shows Relay contacting a Work Owner. Work Owners can also start messages to Relay and to other Work Owners. Every automatic route (`MAIL_ROUTES`) uses the same lower half: `postAutomatic`, then the `Mailbox` delivers at the next free turn. KB-ARCH-008 covers the envelope and KB-ARCH-009 the mailbox rules; this page shows the order. Steps 10 to 16 and 26 to 28 are explained in plain words in [How a Mail Turn Is Chosen](mail-turns.md) (KB-ARCH-011).
+This example shows Relay contacting a Work Owner. Work Owners can also start messages to Relay, to other Work Owners, and to their own assistants (`assistant:<id>`) and side chats (`side:<id>`), which can message only their Work Owner. Every automatic route (`MAIL_ROUTES`) uses the same lower half: `postAutomatic`, then the `Mailbox` delivers at the next free turn. KB-ARCH-008 covers the envelope and KB-ARCH-009 the mailbox rules; this page shows the order. Steps 10 to 16 and 26 to 28 are explained in plain words in [How a Mail Turn Is Chosen](mail-turns.md) (KB-ARCH-011).
 
 ```mermaid
 sequenceDiagram

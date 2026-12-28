@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, vi } from "vitest";
+import { assignAgentHandle } from "../../src/application/agent-handles.js";
 import { ApplicationAgents } from "../../src/application/application-agents.js";
 import { ScheduleHub } from "../../src/application/conversation-schedules.js";
 import {
@@ -11,7 +12,7 @@ import {
   PLUGIN_MIGRATIONS,
   sqliteStore,
 } from "../../src/application/plugins/index.js";
-import type { ConfirmationId } from "../../src/bridge/index.js";
+import type { AgentHandle, ConfirmationId } from "../../src/bridge/index.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../../src/core/index.js";
 import { FakeAgents, FakeGit, FakeProcesses, type FakeSession } from "../fakes.js";
 import { UNIT_CONDITION_WAIT_MS } from "./budgets.js";
@@ -30,7 +31,12 @@ const config = {
  * the real mailbox and a scheduler in memory. Only providers and Git are fakes, and the page's
  * dialog answers as `answer` says.
  */
-export async function assistantHost() {
+export async function assistantHost({
+  assignHandle,
+}: {
+  /** How a new side chat gets its handle, as the controller wires it; null wires none. */
+  assignHandle?: (() => AgentHandle) | null;
+} = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "code60-assistant-host-")));
   const project = join(root, "shop");
   await mkdir(project);
@@ -64,7 +70,7 @@ export async function assistantHost() {
   const asked: { presentation: ConfirmationId; detail: string }[] = [];
   const page = { answer: true };
   const env = { XDG_STATE_HOME: join(root, "state") };
-  const host = new ApplicationAgents(
+  const host: ApplicationAgents = new ApplicationAgents(
     { ...defaultDeps(), agents, git, processes: new FakeProcesses() },
     env,
     vi.fn(),
@@ -76,6 +82,11 @@ export async function assistantHost() {
     },
     ...([undefined, undefined, undefined, undefined, undefined, undefined] as const),
     hub,
+    undefined,
+    // As the controller wires it: every loaded chat's and subagent's handle, and the catalog's.
+    assignHandle === undefined
+      ? () => assignAgentHandle({ all: () => [] } as never, host)
+      : (assignHandle ?? undefined),
   );
   host.attachCampaigns({ campaigns: () => plugins.campaigns, databaseEpoch: () => 1 });
   attachRelayMailbox(host, env);

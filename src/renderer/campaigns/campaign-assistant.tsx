@@ -1,10 +1,14 @@
-import type { Ref } from "react";
+import { type Ref, useState } from "react";
 import type { AssistantGoal } from "../../bridge/index.js";
+import { Button } from "../carbon/button.js";
 import { Checkbox } from "../carbon/choices.js";
-import { Select } from "../carbon/fields.js";
+import { Select, TextInput } from "../carbon/fields.js";
 import { Textarea } from "../carbon/textarea.js";
 import { type AssistantAction, actionsFor } from "../chat-history-assistants.js";
 import { ContentPageHeader } from "../content-page-header.js";
+import { errorMessage } from "../error-message.js";
+import { ErrorNotice } from "../error-notice.js";
+import { Modal } from "../modal.js";
 
 /** What the person sets for a new assistant's check-ins. */
 export interface GoalDraft {
@@ -132,6 +136,95 @@ export function AssistantHeader({
           run: () => onAction(action),
         }))}
       />
+    </div>
+  );
+}
+
+/** The longest title a side chat takes, as an assistant's name. */
+const SIDE_CHAT_TITLE_MAX = 120;
+
+/**
+ * The title of the shown side chat above its chat, with what a person may do with it: Rename,
+ * Archive and Delete. It has no instructions or schedule to edit and cannot be paused. Code60
+ * asks in the page before an archive or delete.
+ */
+export function SideChatHeader({
+  id,
+  name,
+  timers,
+  onRename,
+  onAction,
+}: {
+  id: string;
+  /** Its title, or its handle's name while it has none. */
+  name: string;
+  /** Receives the place for the chat's timers. */
+  timers?: Ref<HTMLElement>;
+  /** Saves the person's title; a title they set is never replaced. */
+  onRename(name: string): Promise<void>;
+  onAction(action: Extract<AssistantAction, "Archive" | "Delete">): void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState(name);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const rename = () => {
+    const wanted = title.trim();
+    if (busy || !wanted) return;
+    setBusy(true);
+    setError("");
+    void onRename(wanted)
+      .then(() => setOpen(false))
+      .catch((cause) => setError(errorMessage(cause)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="campaign-heading">
+      <ContentPageHeader
+        portal={undefined}
+        ownerKey={`campaign-side-chat-${id}`}
+        title={name}
+        actionBarItems={<span ref={timers} />}
+        actionsBesideTitle
+        actions={[
+          {
+            id: "rename",
+            label: "Rename",
+            run: () => {
+              setTitle(name);
+              setError("");
+              setOpen(true);
+            },
+          },
+          { id: "archive", label: "Archive", danger: true, run: () => onAction("Archive") },
+          { id: "delete", label: "Delete", danger: true, run: () => onAction("Delete") },
+        ]}
+      />
+      {open && (
+        <Modal
+          title="Rename Side Chat"
+          size="sm"
+          busy={busy}
+          initialFocus="input"
+          onClose={() => setOpen(false)}
+          footer={
+            <Button variant="primary" disabled={busy || !title.trim()} onClick={rename}>
+              Rename
+            </Button>
+          }
+        >
+          <TextInput
+            labelText="Title"
+            value={title}
+            maxLength={SIDE_CHAT_TITLE_MAX}
+            onChange={(event) => setTitle(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") rename();
+            }}
+          />
+          {error && <ErrorNotice message={error} />}
+        </Modal>
+      )}
     </div>
   );
 }

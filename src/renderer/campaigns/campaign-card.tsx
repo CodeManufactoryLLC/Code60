@@ -437,7 +437,8 @@ export interface CampaignCardProps extends Omit<CampaignHandlers, "onOpen"> {
 
 /**
  * One campaign as an accordion: a header row that shows its Home, over its Campaign Manager, its
- * assistants with the subagents they started, its open pull requests and its unfinished tasks.
+ * assistants and side chats with the subagents they started, its open pull requests and its
+ * unfinished tasks.
  */
 export function CampaignCard({
   view,
@@ -455,6 +456,7 @@ export function CampaignCard({
   onAgent,
   onAssistant,
   onNewAssistant,
+  onNewSideChat,
   onItem,
 }: CampaignCardProps) {
   const bodyId = useId();
@@ -477,9 +479,12 @@ export function CampaignCard({
   const keeps = (row: AgentRowModel) =>
     row.state === "waiting" || shownChildren(row, false).length > 0;
   const assistantsOpen = sectionOpen("assistants");
+  const sidesOpen = sectionOpen("sides");
   const pullsOpen = sectionOpen("pulls");
   const tasksOpen = sectionOpen("tasks");
   const assistants = assistantsOpen ? model.assistants : model.assistants.filter(keeps);
+  // As Assistants: folded, it lists only the side chats that wait on the person.
+  const sideChats = sidesOpen ? model.sideChats : model.sideChats.filter(keeps);
   const pulls = pullsOpen ? model.pulls : [];
   const tasks = tasksOpen ? model.tasks : [];
   const unreadable = tasksOpen ? summary.unreadable : [];
@@ -499,6 +504,11 @@ export function CampaignCard({
       own: false,
       open: assistantsOpen,
       ...split(model.assistants, assistants, (row) => agentNode(row, false)),
+    },
+    sides: {
+      own: false,
+      open: sidesOpen,
+      ...split(model.sideChats, sideChats, (row) => agentNode(row, false)),
     },
     pulls: {
       own: false,
@@ -571,6 +581,22 @@ export function CampaignCard({
               <ul className="campaign-rows">
                 {assistants.map((row) =>
                   agentLine(row, () => row.id && onAssistant(row.id), !assistantsOpen),
+                )}
+              </ul>
+            )}
+          </Section>
+          {/* Always drawn with its heading and its +, also while it has no side chat. */}
+          <Section
+            label="Side Chats"
+            open={sidesOpen}
+            shown={shownActivity(sections.sides)}
+            onToggle={(next) => onSection("sides", next)}
+            add={{ label: "New Side Chat", disabled, onAdd: () => onNewSideChat(campaignId) }}
+          >
+            {sideChats.length > 0 && (
+              <ul className="campaign-rows">
+                {sideChats.map((row) =>
+                  agentLine(row, () => row.id && onAssistant(row.id), !sidesOpen),
                 )}
               </ul>
             )}

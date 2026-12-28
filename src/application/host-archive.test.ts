@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import type { CustomAgentSummary } from "../bridge/index.js";
+import { ARCHIVE_KIND_LABELS, type CustomAgentSummary } from "../bridge/index.js";
 import type { ArchiveChats } from "./archive-chats.js";
 import {
   type ArchiveEntry,
@@ -59,7 +59,7 @@ function archive(
 ) {
   const calls: string[] = [];
   const confirmDelete = vi.fn(async (_detail: string) => true);
-  const sources = (["chat", "campaign", "assistant"] as const).map((kind) =>
+  const sources = (["chat", "campaign", "assistant", "side-chat"] as const).map((kind) =>
     source(
       kind,
       entries.filter((item) => item.kind === kind),
@@ -265,6 +265,32 @@ describe("the database epoch and turns (#1112)", () => {
     expect(sources[2]?.delete).toHaveBeenCalled();
   });
 
+  it("lists, restores and deletes a side chat as its own kind, named for the person", async () => {
+    const side = entry({ kind: "side-chat", name: "Flaky test", project: shop.path, campaignId });
+    const { host, sources, calls, confirmDelete } = archive([side], {
+      campaigns: [{ id: campaignId, title: "Orders", archived: false }],
+    });
+    const { items } = await host.list();
+    expect(items).toMatchObject([
+      {
+        kind: "side-chat",
+        name: "Flaky test",
+        campaign: { id: campaignId, name: "Orders", archived: false },
+      },
+    ]);
+    expect(ARCHIVE_KIND_LABELS["side-chat"]).toBe("Side chat");
+    const identity = { kind: "side-chat" as const, id: side.id, projectId: shop.id };
+    // Like an assistant, it needs no database epoch of its own.
+    const restored = await host.restore({ ...identity, withCampaign: false });
+    expect(restored).toMatchObject({ name: "Flaky test", open: { kind: "custom-agent" } });
+    expect((await host.delete(identity)).deleted).toBe(true);
+    expect(confirmDelete).toHaveBeenCalledWith(
+      "Flaky test is deleted for good. Its chat history and its subagents' worktrees are deleted too. This cannot be undone. Nothing on GitHub changes.",
+    );
+    expect(calls).toEqual(["restore side-chat Flaky test", "delete side-chat Flaky test"]);
+    expect(sources[2]?.delete).not.toHaveBeenCalled();
+  });
+
   it("checks the epoch when an assistant's campaign is restored with it", async () => {
     const helper = entry({ kind: "assistant", name: "Helper", project: null, campaignId });
     const campaign = entry({ kind: "campaign", id: campaignId, name: "Orders" });
@@ -427,8 +453,17 @@ describe("the three kinds' sources", () => {
     };
     const own = agent({ campaign: campaignId, archived: false, name: "Own" });
     const archived = agent({ name: "Retired" });
+    const sideChat = agent({
+      ...{ kind: "side", campaign: campaignId, name: "Flaky test" },
+      agentHandle: { name: "humble-fox", animal: "fox", color: "blue" },
+      archivedAt: "2026-12-26T00:00:00.000Z",
+    });
+    const openSide = agent({ ...sideChat, id: randomUUID(), archived: false, name: "Open" });
     const assistants = {
-      allSummaries: vi.fn(async () => [own, archived, agent({ archived: false, name: "Live" })]),
+      allSummaries: vi.fn(async () => [
+        ...[own, archived, agent({ archived: false, name: "Live" })],
+        ...[sideChat, openSide],
+      ]),
       manage: vi.fn(async () => ({})),
       remove: vi.fn(async (id: string) => [`assistant ${id} left`]),
     };
@@ -444,16 +479,49 @@ describe("the three kinds' sources", () => {
       assertDatabase,
       ...over,
     };
-    const [chat, campaign, assistant] = archiveSources(ports) as [
+    const [chat, campaign, assistant, side] = archiveSources(ports) as [
+      ArchiveSource,
       ArchiveSource,
       ArchiveSource,
       ArchiveSource,
     ];
     return {
-      ...{ chat, campaign, assistant, campaigns, chats, assistants, workers, own, archived },
-      record,
+      ...{ chat, campaign, assistant, side, campaigns, chats, assistants, workers, own, archived },
+      ...{ record, sideChat },
     };
   }
+
+  it("lists archived side chats apart from assistants, with their campaign's project", async () => {
+    const { assistant, side, sideChat, assistants, workers } = sources();
+    expect((await side.list()).entries).toEqual([
+      {
+        kind: "side-chat",
+        id: sideChat.id,
+        name: "Flaky test",
+        project: shop.path,
+        archivedAt: "2026-12-26T00:00:00.000Z",
+        campaignId,
+      },
+    ]);
+    // An archived side chat is never listed as an assistant, nor an open one at all.
+    expect((await assistant.list()).entries.map(({ name }) => name)).toEqual(["Retired"]);
+    const item = entry({ kind: "side-chat", id: sideChat.id, name: "Flaky test" });
+    expect(await side.restore(item, undefined)).toEqual({ kind: "custom-agent", id: sideChat.id });
+    expect(assistants.manage).toHaveBeenCalledWith({
+      type: "restore",
+      id: sideChat.id,
+      revision: 2,
+    });
+    // Deleting removes its history and its subagents' worktrees, as for an assistant.
+    workers.mockResolvedValue(["a worktree left"]);
+    expect(await side.delete(item, undefined)).toEqual([
+      `assistant ${sideChat.id} left`,
+      "a worktree left",
+    ]);
+    await expect(
+      side.restore(entry({ kind: "side-chat", id: randomUUID() }), undefined),
+    ).rejects.toThrow("This side chat is no longer in the archive.");
+  });
 
   it("lists each kind with its archive time and campaign", async () => {
     const { chat, campaign, assistant, archived } = sources();
@@ -530,16 +598,21 @@ describe("the three kinds' sources", () => {
     });
   });
 
-  it("deletes a campaign with its chats and its own assistants, then its rows", async () => {
-    const { campaign, chats, assistants, campaigns, workers, own } = sources();
+  it("deletes a campaign with its chats, its own assistants and its side chats, then its rows", async () => {
+    const { campaign, chats, assistants, campaigns, workers, own, sideChat } = sources();
     const left = await campaign.delete(entry({ kind: "campaign", id: campaignId }), 1);
     const scope = expect.objectContaining({ id: campaignId });
     expect(chats.delete.mock.calls).toEqual([
       [shop.path, "d1", scope],
       [shop.path, "d2", scope],
     ]);
-    // Only the campaign's own assistant goes, and the workers it dispatched with it.
-    expect(assistants.remove.mock.calls).toEqual([[own.id, scope]]);
+    // Only the campaign's own assistant and side chats go, archived or open, and the workers
+    // they dispatched with them.
+    expect(assistants.remove.mock.calls).toEqual([
+      [own.id, scope],
+      [sideChat.id, scope],
+      [expect.any(String), scope],
+    ]);
     expect(workers).toHaveBeenCalledWith(shop.path, expect.any(Function));
     const owned = (
       workers.mock.calls[0] as unknown as [string, (record: { ownerAddress?: string }) => boolean]
@@ -556,6 +629,8 @@ describe("the three kinds' sources", () => {
       "chat d1 left",
       "chat d2 left",
       `assistant ${own.id} left`,
+      `assistant ${sideChat.id} left`,
+      expect.stringMatching(/^assistant .+ left$/),
       "campaign left",
     ]);
   });

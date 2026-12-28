@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  agentHandleSchema,
   assistantHandleSchema,
   parseValue,
   SCHEDULE_LIMITS,
@@ -42,6 +43,18 @@ export const customAgentSchema = z.strictObject({
    * default. Its provider is kept with its conversation, where the chat's provider switch saves it.
    */
   model: sessionValueSchema.optional(),
+  /**
+   * `side` for a side chat: a chat in a campaign for ad hoc work, with no special instructions
+   * and no schedule. Absent for an assistant. Nothing changes it once the record is made.
+   */
+  kind: z.literal("side").optional(),
+  /** A side chat's handle, as a project chat has one; it has no assistant handle (`handle`). */
+  agentHandle: agentHandleSchema.optional(),
+  /**
+   * Who set a side chat's title, which `name` holds; absent while it has none and `name` is its
+   * handle's name. A title the person set is never replaced.
+   */
+  titleSource: z.enum(["person", "agent", "fallback"]).optional(),
 });
 /** What a new assistant looks after, and how often it checks (REQ-8.1). */
 const goalSchema = z.strictObject({
@@ -91,6 +104,17 @@ const requestSchema = z.discriminatedUnion("type", [
     ...identity,
   }),
   z.strictObject({ type: z.literal("open"), id: identity.id }),
+  /**
+   * A new side chat in a campaign. It takes no name, instructions or schedule, so none can ride
+   * along. A provider and model are only what Code60 fills in for one an agent asked for.
+   */
+  z.strictObject({
+    type: z.literal("create-side"),
+    campaign: z.string().uuid(),
+    ...runsOn,
+  }),
+  /** The person's title for a side chat; an assistant is renamed in its form. */
+  z.strictObject({ type: z.literal("rename"), ...identity, name: fields.name }),
 ]);
 export type CustomAgent = z.infer<typeof customAgentSchema>;
 export type CustomAgentSummary = Omit<CustomAgent, "instructions">;
@@ -110,24 +134,41 @@ export interface CustomAgentResponse {
 }
 /**
  * What the page asks before the person pauses, resumes or deletes an assistant from its menu,
- * and before archiving it; nothing for an edit, which is its own form.
+ * and before archiving it; nothing for an edit, which is its own form. A side chat has no
+ * schedules to lose and cannot be paused.
  */
 export function assistantChangeText(
   type: CustomAgentRequest["type"],
   name: string,
   busy: boolean,
+  side = false,
 ):
   | {
       presentation:
         | "archive-assistant"
         | "pause-assistant"
         | "resume-assistant"
-        | "delete-assistant";
+        | "delete-assistant"
+        | "archive-side-chat"
+        | "delete-side-chat";
       detail: string;
     }
   | undefined {
   const working = (what: string) =>
     busy ? ` It is working now: ${what} stops its current turn first.` : "";
+  if (side) {
+    if (type === "archive")
+      return {
+        presentation: "archive-side-chat",
+        detail: `Archive ${name}? It and its subagents stop and it leaves the campaign's list. Its history and files are kept, and Settings, Archive restores it.`,
+      };
+    if (type === "delete")
+      return {
+        presentation: "delete-side-chat",
+        detail: `Delete ${name} for good? Its chat history and its subagents' worktrees are lost.${working("deleting")}`,
+      };
+    return undefined;
+  }
   switch (type) {
     case "archive":
       return {

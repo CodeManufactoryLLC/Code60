@@ -20,6 +20,7 @@ import {
   sessionValueSchema,
 } from "../bridge/index.js";
 import { diagnosticMessage } from "../platform/index.js";
+import { MAX_AGENTS } from "./custom-agent-store.js";
 import { readRelayState, storageCode, writeRelayState } from "./relay-storage.js";
 
 /**
@@ -76,7 +77,7 @@ const WAITING_NOTE =
 
 const id = z.string().trim().min(1).max(128);
 const changeArgs = z.strictObject({
-  action: z.enum(["create", "edit", "pause", "resume", "delete"]),
+  action: z.enum(["create", "edit", "pause", "resume", "delete", "create_side_chat"]),
   assistant: id.optional(),
   campaign: id.optional(),
   name: z
@@ -153,6 +154,13 @@ export function callerKey(caller: AssistantCaller): string {
 
 const bare = (value: string, prefix: string) =>
   value.startsWith(`${prefix}:`) ? value.slice(prefix.length + 1) : value;
+const isSide = (agent: Pick<CustomAgentSummary, "kind">) => agent.kind === "side";
+const SIDE_CHAT_CREATORS = "Only Relay and a campaign's Work Owner can ask for a side chat.";
+const SIDE_CHAT_BARE =
+  "A side chat takes no name, instructions, provider, model or schedule: give only campaign.";
+const SIDE_CHAT_NOT_ASSISTANT =
+  "That is a side chat, not an assistant. Only the person renames, archives or deletes a side chat.";
+const CATALOG_FULL = `Code60 holds ${MAX_AGENTS} assistants and side chats, archived ones included. The person can delete one in Settings, Archive.`;
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const statement = (instructions: string) =>
   instructions.trim().slice(0, SCHEDULE_LIMITS.statement).trim();
@@ -202,7 +210,8 @@ export class AssistantChanges {
     const scope = caller.kind === "work-owner" ? caller.campaignId : wanted;
     const assistants = this.ports
       .summaries()
-      .filter((agent) => !agent.archived)
+      // A side chat is not an assistant: these tools list and change none.
+      .filter((agent) => !agent.archived && !isSide(agent))
       .filter((agent) => (scope ? agent.campaign === scope : true))
       .filter((agent) => !agent.campaign || campaigns.some(({ id }) => id === agent.campaign));
     const primary = this.ports.primaryProvider();
@@ -304,6 +313,10 @@ export class AssistantChanges {
     result: CustomAgentResponse,
   ): string {
     const problem = result.problem ? ` But: ${result.problem}` : "";
+    if (request.type === "create-side") {
+      if (!result.agent) throw new Error("The side chat was not saved.");
+      return `Side chat ${result.agent.name}, address side:${result.agent.id}.${problem}`;
+    }
     if (request.type === "delete" || result.deleted)
       return `${card.assistant} is deleted for good. It was assistant:${"id" in request ? request.id : ""}.${problem}`;
     const agent = result.agent;
@@ -319,6 +332,7 @@ export class AssistantChanges {
   }
 
   private async prepare(caller: AssistantCaller, args: ChangeArgs, defaults: CallerDefaults) {
+    if (args.action === "create_side_chat") return this.prepareSideChat(caller, args, defaults);
     if (
       caller.kind === "assistant" &&
       args.assistant &&
@@ -331,10 +345,11 @@ export class AssistantChanges {
       throw new Error("Only Relay and a campaign's Work Owner manage assistants.");
     if (args.action === "create") return this.prepareCreate(caller, args, defaults);
     if (!args.assistant) throw new Error("Name the assistant to change by its id in assistant.");
-    const target = this.ports
-      .summaries()
-      .find((agent) => agent.id === bare(args.assistant ?? "", "assistant") && !agent.archived);
+    const named = bare(bare(args.assistant, "assistant"), "side");
+    const target = this.ports.summaries().find((agent) => agent.id === named && !agent.archived);
     if (!target) throw new Error("There is no such assistant. code60_list_assistants lists them.");
+    // Nothing an agent asks changes a side chat or turns it into an assistant.
+    if (isSide(target)) throw new Error(SIDE_CHAT_NOT_ASSISTANT);
     if (caller.kind === "work-owner" && target.campaign !== caller.campaignId)
       throw new Error("A Work Owner manages only its own campaign's assistants.");
     if (target.campaign && !this.ports.campaigns().some(({ id }) => id === target.campaign))
@@ -392,6 +407,47 @@ export class AssistantChanges {
     }
   }
 
+  /** A side chat for a campaign: only its campaign is named, and the person confirms it. */
+  private prepareSideChat(caller: AssistantCaller, args: ChangeArgs, defaults: CallerDefaults) {
+    if (caller.kind === "assistant") throw new Error(SIDE_CHAT_CREATORS);
+    const { action: _, campaign: wantedCampaign, ...extra } = args;
+    if (Object.values(extra).some((value) => value !== undefined)) throw new Error(SIDE_CHAT_BARE);
+    const wanted = wantedCampaign ? bare(wantedCampaign, "campaign") : undefined;
+    if (caller.kind === "work-owner" && wanted && wanted !== caller.campaignId)
+      throw new Error("A Work Owner asks for side chats only in its own campaign.");
+    const campaignId = caller.kind === "work-owner" ? caller.campaignId : wanted;
+    if (!campaignId) throw new Error("A side chat belongs to a campaign: name one in campaign.");
+    const campaign = this.ports.campaigns().find(({ id }) => id === campaignId);
+    if (!campaign)
+      throw new Error("There is no open campaign with that id. code60_list_campaigns lists them.");
+    if (this.ports.summaries().length >= MAX_AGENTS) throw new Error(CATALOG_FULL);
+    // The calling chat's provider and model, as for an assistant an agent asks for.
+    const provider = defaults.provider ?? this.ports.primaryProvider();
+    if (provider) this.checkProvider(provider);
+    const model = defaults.provider ? defaults.model : undefined;
+    const card: AssistantChangeCard = {
+      id: randomUUID(),
+      action: "create",
+      title: `Create a side chat in ${campaign.title}`,
+      assistant: "Side chat",
+      fields: [
+        { label: "Where", value: `Campaign ${campaign.title}` },
+        { label: "Provider", value: provider ?? "The primary provider" },
+        { label: "Model", value: model ?? "The provider's default" },
+      ],
+      warnings: [],
+      danger: false,
+      confirm: "Create",
+    };
+    const request: CustomAgentRequest = {
+      type: "create-side",
+      campaign: campaignId,
+      ...(provider && provider !== this.ports.primaryProvider() ? { provider } : {}),
+      ...(model ? { model } : {}),
+    };
+    return { card, request };
+  }
+
   private async prepareCreate(
     caller: Exclude<AssistantCaller, { kind: "assistant" }>,
     args: ChangeArgs,
@@ -423,7 +479,9 @@ export class AssistantChanges {
     const warnings = [...this.scheduleWarning(goal)];
     const members = this.ports
       .summaries()
-      .filter((agent) => !agent.archived && campaignId && agent.campaign === campaignId).length;
+      .filter(
+        (agent) => !agent.archived && !isSide(agent) && campaignId && agent.campaign === campaignId,
+      ).length;
     if (campaign && members >= ASSISTANT_TOOL_LIMITS.warnAssistants)
       warnings.push(`${campaign.title} already has ${members} assistants.`);
     const card: AssistantChangeCard = {
@@ -547,15 +605,15 @@ export class AssistantChanges {
 
   /** Refuses a name another assistant in the same campaign, or among the global ones, has. */
   private checkName(name: string, campaign: string | undefined, except?: string): void {
-    const clash = this.ports
-      .summaries()
-      .find(
-        (agent) =>
-          !agent.archived &&
-          agent.id !== except &&
-          agent.campaign === campaign &&
-          sameName(agent.name, name),
-      );
+    const clash = this.ports.summaries().find(
+      (agent) =>
+        !agent.archived &&
+        // A side chat's title is not a name: it may match an assistant's.
+        !isSide(agent) &&
+        agent.id !== except &&
+        agent.campaign === campaign &&
+        sameName(agent.name, name),
+    );
     if (clash)
       throw new Error(
         campaign
@@ -578,7 +636,7 @@ export class AssistantChanges {
     const kept =
       request.type === "edit" && request.provider === (await this.ports.ownProvider(request.id));
     if (
-      (request.type === "create" || request.type === "edit") &&
+      (request.type === "create" || request.type === "edit" || request.type === "create-side") &&
       request.provider &&
       !kept &&
       !this.ports.providers().includes(request.provider)
@@ -586,10 +644,10 @@ export class AssistantChanges {
       throw new Error(
         `${request.provider} is no longer a connected provider. Ask again for a new card.`,
       );
-    if (request.type === "create") {
+    if (request.type === "create" || request.type === "create-side") {
       if (request.campaign && !this.ports.campaigns().some(({ id }) => id === request.campaign))
         throw new Error("Its campaign is archived or not available now.");
-      this.checkName(request.name, request.campaign);
+      if (request.type === "create") this.checkName(request.name, request.campaign);
       return;
     }
     if (!("revision" in request)) return;

@@ -27,8 +27,8 @@ export const ORCHESTRATOR_NAME = "Orchestrator";
 export interface AgentRowModel {
   /** Unique within the campaign; the key its open or closed state is remembered by. */
   key: string;
-  kind: "owner" | "orchestrator" | "assistant" | "subagent";
-  /** The Work Owner's run, the assistant's id, or the subagent's run. */
+  kind: "owner" | "orchestrator" | "assistant" | "side" | "subagent";
+  /** The Work Owner's run, the assistant's or side chat's id, or the subagent's run. */
   id: string | undefined;
   label: string;
   state: AgentView["state"];
@@ -46,6 +46,8 @@ export interface AgentRowModel {
 export interface AccordionModel {
   manager: AgentRowModel;
   assistants: AgentRowModel[];
+  /** Its open side chats, by title, each with the subagents it started. */
+  sideChats: AgentRowModel[];
   /** Open pull requests; merged and closed ones drop off. */
   pulls: CampaignPull[];
   /** Tasks that are not done or cancelled, what is blocked or under way first. */
@@ -66,7 +68,7 @@ export function accordionModel(
   unread: UnreadCounts = {},
   selected?: CampaignRow,
 ): AccordionModel {
-  const { summary, owner, agents, assistants } = view;
+  const { summary, owner, agents, assistants, sideChats } = view;
   const campaignId = summary.id;
   const ownerId = owner && conversationId(owner);
   const ownerView = agents.find(({ id }) => id === ownerId);
@@ -74,7 +76,7 @@ export function accordionModel(
   const hasUnread = (id: string | undefined) => !!id && (unread[id] ?? 0) > 0;
   // Archived assistants are listed only in Settings, Archive (REQ-016).
   const listed = assistants.filter(({ agent }) => !agent.archived);
-  const listedIds = new Set(listed.map(({ agent }) => agent.id));
+  const listedIds = new Set([...listed, ...sideChats].map(({ agent }) => agent.id));
   const subagent = (agent: AgentView): AgentRowModel => ({
     key: `agent:${agent.id}`,
     kind: "subagent",
@@ -109,20 +111,24 @@ export function accordionModel(
     row: ownerId ? { kind: "agent", campaignId, runId: ownerId } : undefined,
     children: childrenOf(undefined),
   };
-  const rows = listed.map(
-    ({ agent, state, monitoring = 0, chatId }): AgentRowModel => ({
-      key: `assistant:${agent.id}`,
-      kind: agent.name === ORCHESTRATOR_NAME ? "orchestrator" : "assistant",
+  // A side chat's row is an assistant's row with its own key, kind and agent handle; it opens
+  // its chat as an assistant's row does.
+  const member =
+    (side: boolean) =>
+    ({ agent, state, monitoring = 0, chatId }: (typeof assistants)[number]): AgentRowModel => ({
+      key: `${side ? "side" : "assistant"}:${agent.id}`,
+      kind: side ? "side" : agent.name === ORCHESTRATOR_NAME ? "orchestrator" : "assistant",
       id: agent.id,
       label: agent.name,
       state,
       monitoring,
-      handle: agent.handle,
+      handle: side ? agent.agentHandle : agent.handle,
       unread: hasUnread(chatId),
       row: { kind: "assistant", campaignId, assistantId: agent.id },
       children: childrenOf(agent.id),
-    }),
-  );
+    });
+  const rows = listed.map(member(false));
+  const sides = sideChats.map(member(true));
   // The Orchestrator first, then the others in the order the view keeps them.
   const ordered = [
     ...rows.filter(({ kind }) => kind === "orchestrator"),
@@ -133,12 +139,12 @@ export function accordionModel(
   const tasks = splitTasks(summary).open;
   const atWork = workingRuns(agents);
   const taskFiles = summary.tasks.map(({ task }) => task);
-  const everyone = [manager, ...ordered].flatMap((row) => [row, ...row.children]);
+  const everyone = [manager, ...ordered, ...sides].flatMap((row) => [row, ...row.children]);
   const active =
     everyone.some(busy) ||
     pulls.some((pull) => pullWorking(pull, taskFiles, atWork)) ||
     tasks.some((task) => taskAgentWorking(task, atWork));
-  return { manager, assistants: ordered, pulls, tasks, active };
+  return { manager, assistants: ordered, sideChats: sides, pulls, tasks, active };
 }
 
 /**

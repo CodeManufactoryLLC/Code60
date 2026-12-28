@@ -19,7 +19,11 @@ vi.mock("react", async (original) => {
   return { ...actual, ...runtime.current.hooks };
 });
 
-import { AssistantHeader, GoalFields } from "../src/renderer/campaigns/campaign-assistant.js";
+import {
+  AssistantHeader,
+  GoalFields,
+  SideChatHeader,
+} from "../src/renderer/campaigns/campaign-assistant.js";
 import { CampaignBrief } from "../src/renderer/campaigns/campaign-brief.js";
 import { CampaignCard } from "../src/renderer/campaigns/campaign-card.js";
 import { CampaignConfirmations } from "../src/renderer/campaigns/campaign-confirmations.js";
@@ -459,6 +463,8 @@ function page(
     retired?: string[];
     /** Chats beside the Work Owner's that Code60 lists. */
     chats?: object[];
+    /** The client's Custom Assistant requests. */
+    customAgent?: ApplicationClient["customAgent"];
   } = {},
 ) {
   const owner = {
@@ -528,6 +534,7 @@ function page(
     openProject,
     openWebLink: vi.fn(),
     githubProjects,
+    ...(options.customAgent ? { customAgent: options.customAgent } : {}),
   } as unknown as ApplicationClient;
   const show = () =>
     shown(() =>
@@ -919,6 +926,7 @@ describe("Campaign Home", () => {
             owner: undefined,
             agents: [],
             assistants: [],
+            sideChats: [],
             waiting: 0,
             held: false,
           },
@@ -1542,6 +1550,134 @@ describe("a campaign's assistants", () => {
   });
 });
 
+describe("a campaign's side chats", () => {
+  const side = {
+    id: "s",
+    name: "calm-crane",
+    revision: 2,
+    archived: false,
+    campaign: "w",
+    kind: "side",
+    agentHandle: { name: "calm-crane", animal: "crane", color: "blue" },
+  };
+  const manager = () => ({ pending: false, create: vi.fn(), createIn: vi.fn(), run: vi.fn() });
+
+  it("New Side Chat makes one in the campaign with no form, then shows its chat", async () => {
+    const customAgent = vi.fn(async () => ({ agent: { ...side, id: "new" } }));
+    const assistants = manager();
+    const { show, navigation } = page([summary()], {
+      assistants,
+      customAgent: customAgent as never,
+    });
+    call(cardList(await show()), "onNewSideChat", "w");
+    await settle();
+    expect(customAgent.mock.calls).toEqual([[{ type: "create-side", campaign: "w" }]]);
+    expect(navigation.open).toHaveBeenLastCalledWith({ kind: "custom-agent", id: "new" });
+    expect(assistants.createIn).not.toHaveBeenCalled();
+  });
+
+  it("says why when one could not be made, and shows nothing new", async () => {
+    const customAgent = vi.fn(async () => {
+      throw new Error("This campaign is archived or not available.");
+    });
+    const { show, navigation, notify } = page([summary()], {
+      assistants: manager(),
+      customAgent: customAgent as never,
+    });
+    call(cardList(await show()), "onNewSideChat", "w");
+    await settle();
+    expect(notify).toHaveBeenCalledWith("This campaign is archived or not available.", "error");
+    expect(navigation.open).not.toHaveBeenCalled();
+  });
+
+  it("names the shown side chat above its chat with Rename, Archive and Delete only", async () => {
+    const assistants = manager();
+    const customAgent = vi.fn(async () => ({ agent: { ...side, name: "Login fix" } }));
+    const { show } = page([summary()], {
+      assistants,
+      customAgent: customAgent as never,
+      customAgents: [side],
+      chat: { id: "chat-s", kind: "relay", customAgentId: "s" },
+    });
+    await show();
+    await settle();
+    const parts = await show();
+    expect(cardList(parts).props.selected).toEqual({
+      kind: "assistant",
+      campaignId: "w",
+      assistantId: "s",
+    });
+    expect(all(parts.header).some((each) => each.type === AssistantHeader)).toBe(false);
+    const header = part(parts, SideChatHeader);
+    expect(header.props.name).toBe("calm-crane");
+    const onAction = header.props.onAction as (action: string) => void;
+    onAction("Archive");
+    onAction("Delete");
+    expect(assistants.run.mock.calls).toEqual([
+      ["Archive", side],
+      ["Delete", side],
+    ]);
+    // Rename is the person's title, sent against the version shown.
+    await (header.props.onRename as (name: string) => Promise<void>)("Login fix");
+    expect(customAgent).toHaveBeenCalledWith({
+      type: "rename",
+      id: "s",
+      revision: 2,
+      name: "Login fix",
+    });
+  });
+
+  it("renames in a dialog, sends the trimmed title, and keeps the dialog with the reason", async () => {
+    const onRename = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("The side chat changed."))
+      .mockResolvedValue(undefined);
+    const props = { id: "s", name: "calm-crane", onRename, onAction: vi.fn() };
+    const render = () => shown(() => SideChatHeader(props));
+    const actions = all(await render()).find((each) => Array.isArray(each.props.actions))?.props
+      .actions as { id: string }[];
+    expect(actions.map(({ id }) => id)).toEqual(["rename", "archive", "delete"]);
+    action(await render(), "archive");
+    action(await render(), "delete");
+    expect(props.onAction.mock.calls).toEqual([["Archive"], ["Delete"]]);
+    action(await render(), "rename");
+    type(await render(), "Title", "  Login fix  ");
+    click(await render(), "Rename");
+    const failed = await render();
+    expect(onRename).toHaveBeenLastCalledWith("Login fix");
+    expect(notices(failed)).toEqual(["The side chat changed."]);
+    click(failed, "Rename");
+    const done = await render();
+    expect(onRename).toHaveBeenCalledTimes(2);
+    expect(all(done).some((each) => each.props.labelText === "Title")).toBe(false);
+  });
+
+  it("lists them under Agents on Campaign Home, each opening its chat", async () => {
+    const onAssistant = vi.fn();
+    const view = campaignViews(
+      [summary()],
+      [
+        {
+          id: "chat-s",
+          kind: "relay",
+          customAgentId: "s",
+          run: { id: "chat-s", status: "running", pending: [] },
+        },
+      ] as never,
+      [],
+      [side] as never,
+    )[0];
+    if (!view) throw new Error("no view");
+    const home = await shown(() =>
+      CampaignHome({ view, onOwner: vi.fn(), onAgent: vi.fn(), onAssistant, onItem: vi.fn() }),
+    );
+    const row = all(home).find((each) => each.props.label === "calm-crane");
+    if (!row) throw new Error("No row calm-crane");
+    call(row, "onOpen");
+    expect(onAssistant).toHaveBeenCalledWith("s");
+  });
+});
+
 describe("the accordions", () => {
   const handlers = () => ({
     onCreate: vi.fn(),
@@ -1550,6 +1686,7 @@ describe("the accordions", () => {
     onAgent: vi.fn(),
     onAssistant: vi.fn(),
     onNewAssistant: vi.fn(),
+    onNewSideChat: vi.fn(),
     onItem: vi.fn(),
   });
   const view = (change: Partial<CampaignSummary> = {}) => ({
@@ -1565,6 +1702,7 @@ describe("the accordions", () => {
       { agent: { id: "bugs", name: "Bug Tracker", archived: false }, state: "idle" as const },
       { agent: { id: "old", name: "Old watcher", archived: true }, state: "idle" as const },
     ].map((entry) => ({ ...entry, agent: { ...entry.agent, revision: 1, campaign: "w" } })),
+    sideChats: [],
     waiting: 0,
     held: false,
   });

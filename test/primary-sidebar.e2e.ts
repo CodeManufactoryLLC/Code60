@@ -735,7 +735,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
 
     // Under it, in order: the Campaign Manager, then fixed labels for each part.
     const labels = card.locator(".campaign-section-label");
-    await expect(labels).toHaveText(["Assistants", "Pull Requests", "Tasks"]);
+    await expect(labels).toHaveText(["Assistants", "Side Chats", "Pull Requests", "Tasks"]);
     const top = (target: typeof banner) =>
       target.evaluate((node) => node.getBoundingClientRect().top);
     const tops = [
@@ -764,6 +764,9 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       });
       expect(line).toBe("solid 1px");
     }
+    // Side Chats starts open too; with no side chat it draws no list, so it names none.
+    await expect(fold("Side Chats")).toHaveAttribute("aria-expanded", "true");
+    await expect(fold("Side Chats")).not.toHaveAttribute("aria-controls", /./);
     const writeTask = row(/^Write the export, 1 of 2 steps done/);
     await fold("Tasks").click();
     await expect(fold("Tasks")).toHaveAttribute("aria-expanded", "false");
@@ -779,8 +782,8 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await page.keyboard.press("Enter");
     await expect(writeTask).toBeVisible();
     await expect(manager).toBeVisible();
-    // The header, the Campaign Manager and each of the three sections.
-    await expect(card.locator("[aria-expanded]")).toHaveCount(5);
+    // The header, the Campaign Manager and each of the four sections.
+    await expect(card.locator("[aria-expanded]")).toHaveCount(6);
     // The Orchestrator leads the assistants, with Carbon's icon; the tasks show their steps.
     const assistants = section.getByRole("group", { name: "Assistants", exact: true });
     await expect(assistants.getByRole("button", { name: /^Orchestrator/ })).toBeVisible();

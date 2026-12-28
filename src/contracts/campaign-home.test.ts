@@ -14,8 +14,8 @@ const offered = (role: (typeof MCP_ROLES)[number]) =>
   mcpToolsForRole(role).some((tool) => tool.name === CAMPAIGN_HOME_TOOL_NAME);
 
 describe("code60_open_campaign_home", () => {
-  it("is offered to a campaign's Work Owner and assistants, and to no chat outside a campaign", () => {
-    expect(MCP_ROLES.filter(offered)).toEqual(["campaign-assistant", "work-owner"]);
+  it("is offered to a campaign's Work Owner, assistants and side chats, and to no chat outside a campaign", () => {
+    expect(MCP_ROLES.filter(offered)).toEqual(["campaign-assistant", "side-chat", "work-owner"]);
     for (const role of ["relay", "assistant", "project"] as const)
       expect(offered(role)).toBe(false);
   });

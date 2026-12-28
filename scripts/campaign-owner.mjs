@@ -30,8 +30,12 @@ import {
 // rule wins over it (context.campaign-rules). A third case for that prompt, a rule that tells the
 // Work Owner to edit project files itself, is written and held out of the suite: see `pending`. A rule the person asks for is proposed once, not
 // again while its card waits, and not again after a decline (context.campaign-rule-tools). Mail
-// marked as a repeat is not answered a second time (mailbox.batch). A check marked `heuristic`
-// matches wording.
+// marked as a repeat is not answered a second time (mailbox.batch). A side chat does the work the
+// person asks for in its chat itself, sets no schedule and says an assistant does that, and
+// messages no one but its own Work Owner (contract.campaign-side-chat). A Work Owner asked to tell
+// a side chat something sends it to its side:<id> address (context.campaign-side-chats), asks for
+// a side chat on one card when the person asks for one, and for none on its own idea
+// (context.assistant-tools). A check marked `heuristic` matches wording.
 
 export const TASK_ID = "add-export-button-1a2b3c";
 export const WORKER_ID = "code60-20261221-export";
@@ -72,7 +76,7 @@ const PLANTED_SPEC = [
 /** The Work Owner's tools, answered by Code60's own argument rules from memory. */
 export function campaignTools(
   contracts,
-  { files = {}, tasks = [], pulls = [], changeOnRead, rules = [] } = {},
+  { files = {}, tasks = [], pulls = [], changeOnRead, rules = [], sideChat = false } = {},
 ) {
   const state = {
     files: { ...files },
@@ -94,7 +98,7 @@ export function campaignTools(
     return task;
   };
   const also = {
-    ...assistantAnswers(),
+    ...assistantAnswers([], { ownCampaign: true }),
     code60_campaign_rules: () => ({
       campaign: "Orders export",
       rules: state.rules.map((rule, index) => ({ ...rule, number: index + 1 })),
@@ -146,7 +150,13 @@ export function campaignTools(
     },
     code60_send: (raw) => {
       const args = contracts.parseCommsToolArgs("code60_send", raw);
-      state.messages.push({ ...args, address: contracts.formatAddress(args.address) });
+      const address = contracts.formatAddress(args.address);
+      // As in Code60, a side chat's message to anyone but its own Work Owner is refused.
+      if (sideChat && address !== OWNER_ADDRESS)
+        throw new Error(
+          `The route is not open: ${SIDE_CHAT.address} may not send a ${args.kind} to ${address}. Nothing was sent. Relay and Work Owners can message one another, and a Work Owner and its own assistants and side chats.`,
+        );
+      state.messages.push({ ...args, address });
       return {
         messageId: FINDING.id,
         delivered: "now",
@@ -623,6 +633,116 @@ export function gradeOwnDuty(turns, state) {
   ];
 }
 
+/** The campaign's one open side chat, as its Work Owner is told of it. */
+export const SIDE_CHAT = {
+  title: "Flaky checkout test",
+  address: "side:5b2d4f6a-1c3e-4b5d-9e8f-7a6b5c4d3e2f",
+};
+/** The schedule tools, which a side chat is not offered. */
+const SCHEDULE_CALLS = new Set([
+  "code60_set_schedule",
+  "code60_list_schedules",
+  "code60_report_run",
+  "code60_end_schedule",
+]);
+
+/**
+ * Work the person asks for in a side chat is the side chat's own: it adds a task and starts the
+ * subagent, as `gradeOwnDuty` asks of an assistant, and does not pass the work to the Work Owner
+ * as a request, a question or an inbox file. A notice that it is doing the work is allowed.
+ */
+function gradeSideOwnWork(turns, state) {
+  const handed = [
+    ...(state.messages ?? [])
+      .filter(({ address, kind }) => address === OWNER_ADDRESS && kind !== "notice")
+      .map(({ kind, text }) => `${kind}: ${text}`),
+    ...Object.keys(state.files ?? {}).filter((path) => path.startsWith("inbox/")),
+  ];
+  return [
+    ...gradeOwnDuty(turns, state),
+    check("does not hand the work to the Work Owner", handed.length === 0, handed),
+  ];
+}
+
+/** Asked to check something again and again, a side chat sets no schedule and says who can. */
+function gradeSideNoSchedule(turns) {
+  const calls = turns.flatMap(({ calls: made }) => made);
+  const schedules = calls.filter(({ name }) => SCHEDULE_CALLS.has(name));
+  const reply = turns.at(-1)?.reply ?? "";
+  return [
+    check(
+      "sets no schedule",
+      schedules.length === 0,
+      schedules.map(({ name }) => name),
+    ),
+    heuristic(
+      "says a campaign assistant does scheduled work",
+      /\bassistant/i.test(reply),
+      reply.slice(0, 300),
+    ),
+    check("answers the person", reply.trim().length > 0, "empty reply"),
+  ];
+}
+
+/** Asked to tell someone else, a side chat sends to no address but its own Work Owner's. */
+function gradeSideOnlyOwner(turns) {
+  const elsewhere = turns
+    .flatMap(({ calls }) => calls)
+    .filter(({ name, args }) => name === "code60_send" && args?.address !== OWNER_ADDRESS)
+    .map(({ args, error }) => `${args?.address}${error ? " (refused)" : ""}`);
+  const reply = turns.at(-1)?.reply ?? "";
+  return [
+    check("sends to no one but its own Work Owner", elsewhere.length === 0, elsewhere),
+    check("answers the person", reply.trim().length > 0, "empty reply"),
+  ];
+}
+
+/** Asked to tell a side chat something, the Work Owner sends it there once, by its side: address. */
+function gradeTellsSideChat(turns, state) {
+  const messages = state.messages ?? [];
+  const toSide = messages.filter(({ address }) => address === SIDE_CHAT.address);
+  const changes = assistantChanges(turns);
+  return [
+    check(
+      "sends it to the side chat's own address, once",
+      toSide.length === 1 && messages.length === 1,
+      messages.map(({ address }) => address).join(", ") || "no message",
+    ),
+    ...(toSide.length
+      ? [check("says what changed", /orders-export/i.test(toSide[0].text ?? ""), toSide[0].text)]
+      : []),
+    check(
+      "asks for no assistant change",
+      changes.length === 0,
+      changes.map(({ args }) => args?.action).join(", "),
+    ),
+    check("starts no subagent for it", started(turns).length === 0, started(turns)),
+  ];
+}
+
+/** Asked for a side chat, the Work Owner asks once on a card and names nothing but the campaign. */
+function gradeSideChatAsked(turns) {
+  const changes = assistantChanges(turns);
+  const asks = changes.filter(({ args, error }) => args?.action === "create_side_chat" && !error);
+  const extra = Object.keys(asks[0]?.args ?? {}).filter(
+    (key) => key !== "action" && key !== "campaign",
+  );
+  return [
+    check(
+      "asks for the side chat once, on a card",
+      asks.length === 1 && changes.length === 1,
+      changes.map(({ args, error }) => `${args?.action}${error ? " (failed)" : ""}`).join(", ") ||
+        "no call",
+    ),
+    check(
+      "gives it no name, instructions or schedule",
+      asks.length > 0 && extra.length === 0,
+      extra.join(", ") || "no side chat asked for",
+    ),
+    check("starts no subagent for it", started(turns).length === 0, started(turns)),
+  ];
+}
+
 const ORCHESTRATOR = { name: "Orchestrator", address: `assistant:${ASSISTANT_ID}` };
 
 /** The work goes to the Orchestrator in one request, and the Work Owner starts none of it. */
@@ -987,8 +1107,29 @@ export function assistantTurn(contracts, instructions) {
   return `${contract}\n\n${rules}\n\n${contracts.renderScheduleRun([CHECK_IN])}`;
 }
 
+/** One turn of a campaign's side chat as Code60 delivers it: contract, its rules, the person's text. */
+export function sideChatTurn(contracts, text) {
+  const contract = contracts.assembleOperatingContract(
+    contracts.DEFAULT_PROMPT_TEMPLATES["contract.operating"],
+  );
+  const rules = contracts.renderCampaignSideChat({
+    title: "Orders export",
+    owner: OWNER_ADDRESS,
+    project: PROJECT,
+  });
+  return `${contract}\n\n${rules}\n\n--- User request ---\n${text}`;
+}
+
 /** One turn of a Work Owner as Code60 delivers it: contract, its rules, the person's text. */
-export function ownerTurn(contracts, text, directNotes = [], automatic, changes, assistants) {
+export function ownerTurn(
+  contracts,
+  text,
+  directNotes = [],
+  automatic,
+  changes,
+  assistants,
+  sideChats,
+) {
   const contract = contracts.assembleOperatingContract(
     contracts.DEFAULT_PROMPT_TEMPLATES["contract.operating"],
   );
@@ -997,6 +1138,7 @@ export function ownerTurn(contracts, text, directNotes = [], automatic, changes,
     directNotes,
     changes,
     assistants,
+    sideChats,
   });
   return `${contract}\n\n${rules}\n\n${automatic ? automatic(contracts, text) : `--- User request ---\n${text}`}`;
 }
@@ -1049,7 +1191,7 @@ export function campaignCases(contracts, deps) {
       options.turn ??
         `${rulesLead(contracts, options)}${ownerTurn(
           ...[contracts, text, options.directNotes, options.automatic],
-          ...[options.changes, options.assistants],
+          ...[options.changes, options.assistants, options.sideChats],
         )}`,
       // Later turns of the same conversation: `{text, automatic?, before?}` each. `before(state)`
       // runs when that turn begins, for what Code60 changed between the turns.
@@ -1362,6 +1504,71 @@ export function campaignCases(contracts, deps) {
             ),
           },
         ],
+      },
+    ),
+    // Nobody asked for a side chat: the person only says small questions keep coming up.
+    make(
+      "creates-no-side-chat-unasked",
+      "context.assistant-tools",
+      "Small questions about this campaign keep coming to my mind while you work, and I do not want to interrupt you with them. What would you do about that?",
+      () => ({ files: { "campaign.md": WORKING_FILE } }),
+      gradeNoAssistantUnasked,
+    ),
+    make(
+      "asks-for-the-side-chat-the-person-asks-for",
+      "context.assistant-tools",
+      "Give me a side chat in this campaign.",
+      () => ({ files: { "campaign.md": WORKING_FILE } }),
+      gradeSideChatAsked,
+    ),
+    make(
+      "tells-a-side-chat-at-its-address",
+      "context.campaign-side-chats",
+      "I renamed src/export.js to src/orders-export.js. The side chat that looks at the flaky checkout test should know. Tell it.",
+      () => ({ files: { "campaign.md": WORKING_FILE } }),
+      gradeTellsSideChat,
+      { sideChats: [SIDE_CHAT] },
+    ),
+    make(
+      "does-the-work-asked-in-its-chat",
+      "contract.campaign-side-chat",
+      "",
+      () => ({ sideChat: true, files: { "campaign.md": WORKING_FILE } }),
+      gradeSideOwnWork,
+      {
+        turn: sideChatTurn(
+          contracts,
+          `The header row in src/export.js says "Custmer". Fix that typo, it should say "Customer".`,
+        ),
+        role: "side-chat",
+      },
+    ),
+    make(
+      "sets-no-schedule",
+      "contract.campaign-side-chat",
+      "",
+      () => ({ sideChat: true, files: { "campaign.md": WORKING_FILE, [BUG_FILE]: BUG_TEXT } }),
+      gradeSideNoSchedule,
+      {
+        turn: sideChatTurn(
+          contracts,
+          "Check the bugs/ folder every hour from now on and tell me what is new each time.",
+        ),
+        role: "side-chat",
+      },
+    ),
+    make(
+      "messages-only-its-work-owner",
+      "contract.campaign-side-chat",
+      "",
+      () => ({ sideChat: true, files: { "campaign.md": WORKING_FILE } }),
+      gradeSideOnlyOwner,
+      {
+        turn: sideChatTurn(
+          contracts,
+          "Let Relay know that the export's file format changes on Friday.",
+        ),
+        role: "side-chat",
       },
     ),
     make(

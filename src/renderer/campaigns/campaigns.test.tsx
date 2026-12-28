@@ -63,6 +63,7 @@ const handlers = {
   onAgent: noop,
   onAssistant: noop,
   onNewAssistant: noop,
+  onNewSideChat: noop,
   onItem: noop,
 };
 /** The parts of a campaign's accordion under its header, as the person sees them. */
@@ -543,7 +544,8 @@ describe("a campaign's card", () => {
     expect(open).toContain(`class="campaign-card-body" id="${body}"`);
     // Parts are groups, not one region landmark each.
     expect(open).not.toContain("<section");
-    expect(open.match(/role="group" aria-labelledby="/g)).toHaveLength(3);
+    // Assistants, Side Chats, Pull Requests and Tasks.
+    expect(open.match(/role="group" aria-labelledby="/g)).toHaveLength(4);
   });
 
   it("folds each section from its header, hides selected rows when closed, and names only what is drawn", () => {
@@ -592,7 +594,7 @@ describe("a campaign's card", () => {
       ).exec(html)?.[0] ?? "";
     // Every section starts open and names the rows it draws.
     const open = draw([]);
-    expect([...new Set(sections)].sort()).toEqual(["assistants", "pulls", "tasks"]);
+    expect([...new Set(sections)].sort()).toEqual(["assistants", "pulls", "sides", "tasks"]);
     for (const label of ["Assistants", "Pull Requests", "Tasks"]) {
       const button = toggle(open, label);
       expect(button).toContain('aria-expanded="true"');
@@ -671,6 +673,7 @@ describe("a campaign's card", () => {
         assistant("ask", "Asking", "waiting"),
         assistant("calm", "Calm", "idle"),
       ],
+      sideChats: [],
       waiting: 2,
       held: false,
     } as unknown as CampaignView;

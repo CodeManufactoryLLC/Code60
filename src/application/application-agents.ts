@@ -25,6 +25,7 @@ import {
 import type { CodebaseIndexService } from "./codebase-service.js";
 import type { ScheduleHub } from "./conversation-schedules.js";
 import { CustomAgentStore } from "./custom-agent-store.js";
+import { HelperDirectory } from "./helper-directory.js";
 import type { HeldMail } from "./mail/held-mail.js";
 import { postCampaign } from "./mail/post.js";
 import { relayMail } from "./mail/relay-mail.js";
@@ -40,6 +41,7 @@ import {
   RelayService,
 } from "./relay-service.js";
 import { savedConversationId, savedProvider, saveProvider } from "./relay-store.js";
+import type { SideChatTitlePorts } from "./side-chat-title.js";
 import type { WorkerMailHooks, WorkerMessages } from "./worker-messages.js";
 
 type Args = ConstructorParameters<typeof RelayService>;
@@ -62,6 +64,10 @@ export interface AgentMailHooks {
 }
 
 const ASSISTANT_PAUSED = "The assistant is paused";
+
+/** How a note about an ended agent names it. */
+const what = (agent: Pick<CustomAgent, "kind">) =>
+  agent.kind === "side" ? "side chat" : "assistant";
 
 /** An interval as `scheduleWhenText` words it, such as "every 2 hours", in minutes. */
 export function intervalMinutes(when: string): number | undefined {
@@ -89,6 +95,8 @@ export class ApplicationAgents {
   private campaigns: AssistantCampaignPorts | undefined;
   /** The conversation ids of campaign assistants that are not open, for their agent time. */
   private readonly saved = new Map<string, string>();
+  /** The private folder a side chat's title run works in. */
+  private readonly helpers = new HelperDirectory();
   private closing = false;
   /** The assistant tools' cards, which wait for the person's Confirm. */
   readonly changes = new AssistantChanges({
@@ -206,9 +214,9 @@ export class ApplicationAgents {
 
   /** The campaign an assistant belongs to, for Code60's own calls about it. */
   private campaignOf(id: string): AssistantCampaign | undefined {
-    const campaign = this.store?.list().find((agent) => agent.id === id)?.campaign;
-    return campaign && this.campaigns
-      ? new AssistantCampaign(this.campaigns, campaign, id)
+    const agent = this.store?.list().find((each) => each.id === id);
+    return agent?.campaign && this.campaigns
+      ? new AssistantCampaign(this.campaigns, agent.campaign, id, agent.kind === "side")
       : undefined;
   }
 
@@ -228,7 +236,7 @@ export class ApplicationAgents {
     list: (campaign) =>
       this.members(campaign)
         .filter((agent) => !agent.archived)
-        .map(({ id, name }) => ({ id, name })),
+        .map(({ id, name, kind }) => ({ id, name, ...(kind ? { side: true as const } : {}) })),
     turns: (campaign) => {
       // Archived ones count too: their turns were part of the day.
       const members = this.members(campaign);
@@ -309,7 +317,11 @@ export class ApplicationAgents {
       this.notify,
       this.dialogs,
       this.memory,
-      { ...definition, root: join(root, definition.id) },
+      {
+        ...definition,
+        root: join(root, definition.id),
+        ...(definition.kind === "side" ? { title: this.sideTitle(definition.id) } : {}),
+      },
       this.modelDefaults,
       this.orchestrationAutoApproval,
       this.connectorResources,
@@ -758,6 +770,19 @@ export class ApplicationAgents {
         problem = await this.runsOn(agent, request.provider);
         problem ??= request.goal && (await this.setGoal(agent, request.goal));
         break;
+      case "create-side": {
+        if (!this.campaignOpen(request.campaign))
+          throw new Error("This campaign is archived or not available.");
+        const created = await store.createSide(request.campaign, this.sideHandle(), request.model);
+        agent = { ...created, instructions: "" };
+        problem = await this.runsOn(agent, request.provider);
+        break;
+      }
+      case "rename":
+        await store.setTitle(request.id, request.name, "person", request.revision);
+        this.agents.get(request.id)?.titleNamed();
+        agent = await store.get(request.id);
+        break;
       case "edit":
       case "archive":
       case "restore":
@@ -765,6 +790,13 @@ export class ApplicationAgents {
       case "resume":
       case "delete": {
         const before = await store.get(request.id, request.revision);
+        if (before.kind === "side") {
+          // It stays what it was made as: nothing gives it instructions, a schedule or a pause.
+          if (request.type === "edit")
+            throw new Error("A side chat has no special instructions or schedule.");
+          if (request.type === "pause" || request.type === "resume")
+            throw new Error("A side chat cannot be paused.");
+        }
         const runtime = this.agents.get(request.id);
         if (runtime) this.suspended.add(runtime);
         try {
@@ -793,7 +825,7 @@ export class ApplicationAgents {
             agent = await store.setPaused(request.id, request.revision, undefined);
             await this.resumeSchedules(request.id, before.paused?.schedules ?? []);
           } else if (request.type === "delete") {
-            await this.campaignOf(request.id)?.ended("the assistant was deleted");
+            await this.campaignOf(request.id)?.ended(`the ${what(before)} was deleted`);
             const notRemoved = await this.removeNow(request.id, true);
             deleted = true;
             if (notRemoved.length) problem = notRemoved.join(" ");
@@ -801,7 +833,7 @@ export class ApplicationAgents {
           // An archived assistant runs no schedules; restoring it does not bring them back.
           if (request.type === "archive") {
             await this.scheduleHub?.endAll({ kind: "assistant", id: request.id });
-            await this.campaignOf(request.id)?.ended("the assistant was archived");
+            await this.campaignOf(request.id)?.ended(`the ${what(before)} was archived`);
             // Its waiting mail is passed along its chain instead of being left behind.
             this.mailHooks?.closed?.(`assistant:${request.id}`);
           }
@@ -857,9 +889,41 @@ export class ApplicationAgents {
     agent: CustomAgent,
     busy: boolean,
   ): Promise<boolean> {
-    const text = assistantChangeText(type, agent.name, busy);
+    const text = assistantChangeText(type, agent.name, busy, agent.kind === "side");
     if (!text) return Promise.resolve(true);
     return this.dialogs.confirm(text.presentation, text.detail);
+  }
+
+  /** A side chat's title as its conversation reads and sets it: kept with its record. */
+  private sideTitle(id: string): SideChatTitlePorts {
+    const record = () => this.summaries().find((agent) => agent.id === id);
+    return {
+      name: () => record()?.name,
+      source: () => record()?.titleSource,
+      helper: () => this.helpers.use(),
+      save: (title, source) => {
+        // In turn with the person's own changes, so the catalog is written by one at a time.
+        const saved = this.tail.then(async () => {
+          if (this.closing || !this.store) return false;
+          const changed = await this.store.setTitle(id, title, source);
+          if (changed) this.notify();
+          return changed;
+        });
+        this.tail = saved.catch(() => {});
+        return saved;
+      },
+    };
+  }
+
+  /**
+   * A handle for a new side chat that no loaded chat, subagent or other side chat holds. Only
+   * Code60's handle source sees all of those, so without it no side chat is made: the catalog
+   * alone could hand out a handle a loaded chat or subagent already holds.
+   */
+  private sideHandle(): AgentHandle {
+    if (!this.assignHandle)
+      throw new Error("A side chat cannot be made here: Code60 has no handle source for it.");
+    return this.assignHandle();
   }
 
   /** Sets the provider a closed assistant opens on; null is back to the primary one. */
@@ -1025,6 +1089,7 @@ export class ApplicationAgents {
     await this.opening?.catch(() => {});
     await this.each((a) => a.shutdown(force, true));
     await this.store?.close();
+    await this.helpers.remove().catch(() => {});
   }
 }
 

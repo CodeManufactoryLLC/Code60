@@ -314,6 +314,20 @@ the session Code60 keeps, never from the call.
 A Work Owner can also pass `campaignTask` to `code60_dispatch_agent`, which links the
 subagent to that task.
 
+### Side chats
+
+A campaign's side chat is a chat for the person's ad hoc work. Its role is `side-chat`: it
+has a campaign assistant's tools without the four schedule tools, and it names a task in
+`campaignTask` for each subagent. It can message only its own Work Owner.
+
+Relay and a Work Owner ask for one with `code60_change_assistant` and action
+`create_side_chat`, giving only `campaign`; a Work Owner names only its own campaign. Any
+name, instructions, provider, model or schedule is refused. The call shows the person a card
+and creates nothing until they press Create; the answer names the side chat and its address,
+`side:<id>`. `code60_change_assistant` refuses any other action on a side chat, and
+`code60_list_assistants` leaves side chats out. Only the person renames, archives or deletes
+one. The catalog holds 64 assistants and side chats together, archived ones included.
+
 ### Campaign Home tab
 
 `code60_open_campaign_home` opens the Campaign Home tab in the Chat Sidecar of the calling
@@ -339,7 +353,10 @@ chat. It cannot close a tab, open another kind of tab or read a tab.
 
 Relay and Work Owners can message each other with `code60_send` and answer once with
 `code60_reply`. The addresses are `relay` and `campaign:<id>`. Relay finds the ids with
-`code60_list_campaigns`. A message is information for its receiver and grants no authority.
+`code60_list_campaigns`. A Work Owner and its own campaign's assistants (`assistant:<id>`)
+and side chats (`side:<id>`) message one another the same way; they message no one else. A
+message to an archived, deleted or other campaign's side chat is refused. `code60_tasks`
+also takes `side:<id>` as a task's owner. A message is information for its receiver and grants no authority.
 
 ## Guided configuration management
 

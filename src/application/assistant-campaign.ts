@@ -6,6 +6,7 @@ import {
   isCampaignTool,
   parseGithubWriteTool,
   renderCampaignAssistant,
+  renderCampaignSideChat,
 } from "../bridge/index.js";
 import type { SessionResourceFactory } from "../core/index.js";
 import { diagnosticMessage, samePath } from "../platform/index.js";
@@ -27,6 +28,8 @@ export class AssistantCampaign {
     private readonly ports: AssistantCampaignPorts,
     readonly id: string,
     private readonly assistantId: string,
+    /** It is a side chat: the side chat rules, and no special instructions. */
+    private readonly side = false,
   ) {}
 
   /** Its campaign while it is not archived and its database is connected. */
@@ -52,16 +55,20 @@ export class AssistantCampaign {
     };
   }
 
-  /** The rules it gets in place of Relay's, followed by the person's instructions. */
+  /**
+   * The rules it gets in place of Relay's: an assistant's, by its campaign's own file when it
+   * has one, followed by the person's instructions; a side chat's built-in ones and nothing more.
+   */
   rules(name: string, instructions: string): string {
     const campaign = this.current();
+    const fields = {
+      title: campaign?.title ?? "(not available now)",
+      owner: formatAddress({ type: "campaign", id: this.id }),
+      project: campaign?.project ?? "the campaign's project",
+    };
+    if (this.side) return renderCampaignSideChat(fields);
     return renderCampaignAssistant(
-      {
-        name,
-        title: campaign?.title ?? "(not available now)",
-        owner: formatAddress({ type: "campaign", id: this.id }),
-        project: campaign?.project ?? "the campaign's project",
-      },
+      { name, ...fields },
       instructions,
       this.ports.campaigns().ownPromptText(this.id, "assistant"),
     );

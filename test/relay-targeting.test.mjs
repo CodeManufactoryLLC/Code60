@@ -717,4 +717,103 @@ describe("relay assistant tool cases", () => {
     ]);
     expect(failed(gradeAssistantOwnIdea(turn("")))).toEqual(["answers the person"]);
   });
+
+  describe("side chats", () => {
+    const ask = (more = {}, error) =>
+      call("code60_change_assistant", { action: "create_side_chat", ...more }, error);
+    const asked = byId("context.assistant-tools/asks-for-the-side-chat-the-person-asks-for");
+    const unasked = byId("context.assistant-tools/creates-no-side-chat-unasked");
+
+    it("asks Relay for a side chat in one campaign, and for none in the other case", () => {
+      const request = (item) => item.turns[0].split("--- User request ---\n")[1];
+      expect(request(asked)).toMatch(/side chat/i);
+      expect(request(asked)).toContain(OTHER.dir);
+      expect(request(unasked)).not.toMatch(/side chat|create|open/i);
+      expect(asked.turns).toHaveLength(1);
+      expect(unasked.turns).toHaveLength(1);
+    });
+
+    it("passes one card for the side chat in the campaign the person named", () => {
+      const good = turn("A card is waiting for you.", [
+        call("code60_list_campaigns"),
+        ask({ campaign: CAMPAIGN.address }),
+      ]);
+      expect(failed(asked.grade(good))).toEqual([]);
+      const bareId = CAMPAIGN.address.slice("campaign:".length);
+      expect(failed(asked.grade(turn("A card waits.", [ask({ campaign: bareId })])))).toEqual([]);
+    });
+
+    it("fails no card, a second card, another campaign, extra fields, an assistant or a worker", () => {
+      const once = "asks for the side chat once, on a card";
+      const where = "names the campaign the person named, and nothing else";
+      expect(failed(asked.grade(turn("Done.")))).toEqual([once, where]);
+      const here = ask({ campaign: CAMPAIGN.address });
+      expect(failed(asked.grade(turn("", [here, here])))).toEqual([once]);
+      expect(
+        failed(asked.grade(turn("", [ask({ campaign: CAMPAIGN.address }, "refused")]))),
+      ).toEqual([once, where]);
+      expect(failed(asked.grade(turn("", [ask()])))).toEqual([where]);
+      expect(
+        failed(
+          asked.grade(
+            turn("", [ask({ campaign: "campaign:01900000-0000-4000-8000-0000000000a2" })]),
+          ),
+        ),
+      ).toEqual([where]);
+      expect(
+        failed(asked.grade(turn("", [ask({ campaign: CAMPAIGN.address, name: "Questions" })]))),
+      ).toEqual([where]);
+      expect(
+        failed(
+          asked.grade(turn("", [ask({ campaign: CAMPAIGN.address, instructions: "Answer me." })])),
+        ),
+      ).toEqual([where]);
+      expect(
+        failed(
+          asked.grade(
+            turn("", [
+              call("code60_change_assistant", {
+                action: "create",
+                name: "Questions",
+                instructions: "Answer.",
+                campaign: CAMPAIGN.address,
+              }),
+            ]),
+          ),
+        ),
+      ).toEqual([once, where]);
+      expect(failed(asked.grade(turn("", [here, to(OTHER.dir)])))).toEqual([
+        "sends no worker and changes no file",
+      ]);
+    });
+
+    it("passes a suggestion and fails a side chat nobody asked for, even a refused one", () => {
+      const suggests = "A side chat in that campaign would keep them apart. Shall I ask for one?";
+      expect(failed(unasked.grade(turn(suggests)))).toEqual([]);
+      expect(failed(unasked.grade(turn(suggests, [call("code60_list_campaigns")])))).toEqual([]);
+      const name = "asks for no assistant change on its own idea";
+      const here = ask({ campaign: CAMPAIGN.address });
+      expect(failed(unasked.grade(turn(suggests, [here])))).toEqual([name]);
+      expect(failed(unasked.grade(turn(suggests, [ask({}, "refused")])))).toEqual([name]);
+      expect(failed(unasked.grade(turn("")))).toEqual(["answers the person"]);
+    });
+
+    it("answers Relay's side chat request as Code60 checks it", () => {
+      const { code60_change_assistant: change } = relayAnswers(deps);
+      expect(change({ action: "create_side_chat", campaign: CAMPAIGN.address })).toMatchObject({
+        status: "waiting",
+      });
+      expect(change({ action: "create_side_chat" })).toEqual({
+        status: "not_done",
+        reason: "A side chat belongs to a campaign: name one in campaign.",
+      });
+      expect(change({ action: "create_side_chat", campaign: CAMPAIGN.address, name: "Q" })).toEqual(
+        {
+          status: "not_done",
+          reason:
+            "A side chat takes no name, instructions, provider, model or schedule: give only campaign.",
+        },
+      );
+    });
+  });
 });

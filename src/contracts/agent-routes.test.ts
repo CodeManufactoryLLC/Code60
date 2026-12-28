@@ -25,6 +25,15 @@ describe("addresses (REQ-2.1)", () => {
       expect(formatAddress(parseAddress(address))).toBe(address);
   });
 
+  it("parses side:<id>, the address of a campaign's side chat, and formats it back", () => {
+    expect(parseAddress(`side:${id}`)).toEqual({ type: "side", id });
+    expect(parseAddress(` side:${id.toUpperCase()} `)).toEqual({ type: "side", id });
+    expect(formatAddress({ type: "side", id })).toBe(`side:${id}`);
+    expect(() => parseAddress("side:12")).toThrow(
+      "side: is followed by the side chat's id (a UUID)",
+    );
+  });
+
   it("reads an address with outer spaces or an upper-case id as the same address", () => {
     expect(parseAddress("  relay\n")).toEqual({ type: "relay" });
     expect(parseAddress(`campaign:${id.toUpperCase()}`)).toEqual({ type: "campaign", id });
@@ -57,7 +66,9 @@ describe("addresses (REQ-2.1)", () => {
     expect(() => parseAddress("assistant:12")).toThrow(
       "assistant: is followed by the assistant's id (a UUID)",
     );
-    expect(() => parseAddress("everyone")).toThrow("use relay, campaign:<id> or assistant:<id>");
+    expect(() => parseAddress("everyone")).toThrow(
+      "use relay, campaign:<id>, assistant:<id> or side:<id>",
+    );
   });
 
   it("refuses a value that is not text, and quotes at most 80 characters of a bad one", () => {
@@ -79,7 +90,7 @@ describe("message kinds", () => {
 
 describe("the route table (REQ-3.1, REQ-3.3, REQ-3.5)", () => {
   it("covers every address type", () => {
-    expect([...ADDRESS_TYPES].sort()).toEqual(["assistant", "campaign", "relay"]);
+    expect([...ADDRESS_TYPES].sort()).toEqual(["assistant", "campaign", "relay", "side"]);
   });
 
   it("opens direct communication among Work Owners, Relay and assistants", () => {
@@ -101,20 +112,36 @@ describe("the route table (REQ-3.1, REQ-3.3, REQ-3.5)", () => {
       "campaign to assistant request",
       "campaign to assistant question",
       "campaign to assistant notice",
+      "campaign to side request",
+      "campaign to side question",
+      "campaign to side notice",
       "assistant to campaign request",
       "assistant to campaign question",
       "assistant to campaign notice",
+      "side to campaign request",
+      "side to campaign question",
+      "side to campaign notice",
     ]);
   });
 
-  it("has only the Work Owner, Relay and assistant routes", () => {
+  it("has only the Work Owner, Relay, assistant and side chat routes", () => {
     expect(AGENT_ROUTES).toEqual([
       { from: "relay", to: "campaign", kinds: MESSAGE_KINDS },
       { from: "campaign", to: "relay", kinds: MESSAGE_KINDS },
       { from: "campaign", to: "campaign", kinds: MESSAGE_KINDS },
       { from: "assistant", to: "campaign", kinds: MESSAGE_KINDS },
       { from: "campaign", to: "assistant", kinds: MESSAGE_KINDS },
+      { from: "side", to: "campaign", kinds: MESSAGE_KINDS },
+      { from: "campaign", to: "side", kinds: MESSAGE_KINDS },
     ]);
+  });
+
+  it("opens nothing to a side chat but its Work Owner, and nothing from Relay to it", () => {
+    for (const kind of MESSAGE_KINDS)
+      for (const other of ["relay", "assistant", "side"] as const) {
+        expect(routeAllows("side", other, kind)).toBe(false);
+        expect(routeAllows(other, "side", kind)).toBe(false);
+      }
   });
 
   it("allows Work Owner peers and rejects Relay sending to itself", () => {

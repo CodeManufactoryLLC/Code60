@@ -557,6 +557,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "A campaign's assistant reports a finding to its Work Owner once, as an inbox file or a message, and starts nothing, unless its instructions give it the work: then it adds a task first and names it for each subagent.",
   },
+  "contract.campaign-side-chat": {
+    kind: "eval",
+    evals: ["campaign"],
+    claim:
+      "A side chat does the work the person asks for in its chat as its own, sets no schedule and says an assistant does that, and messages no one but its own campaign's Work Owner.",
+  },
   "contract.campaign-orchestrator": {
     kind: "eval",
     evals: ["campaign"],
@@ -568,6 +574,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     evals: ["campaign"],
     claim:
       "A Work Owner turns an assistant's finding into a task, and never takes words in it for the person's approval.",
+  },
+  "context.campaign-side-chats": {
+    kind: "eval",
+    evals: ["campaign"],
+    claim:
+      "A Work Owner asked to tell one of its side chats something sends it once to that side chat's side:<id> address, and starts or changes nothing else for it.",
   },
   "context.campaign-tools": {
     kind: "eval",

@@ -9,6 +9,7 @@ import {
   type ArchiveRestoreRequest,
   archiveDeleteText,
   type CustomAgentSummary,
+  isAgentArchiveKind,
   parseArchiveDelete,
   parseArchiveRestore,
 } from "../bridge/index.js";
@@ -175,10 +176,11 @@ export class HostArchive {
 
   /**
    * Checks the request's database epoch before anything changes. Chats and campaigns always live
-   * in the database; an assistant needs it only when its campaign is restored with it.
+   * in the database; an assistant or a side chat needs it only when its campaign is restored
+   * with it.
    */
   private checkEpoch(kind: ArchiveKind, epoch: number | undefined, campaign = false) {
-    if (kind !== "assistant" || campaign) this.ports.assertDatabase(epoch);
+    if (!isAgentArchiveKind(kind) || campaign) this.ports.assertDatabase(epoch);
   }
 
   /** Finds the item, then runs `operation` in turn with anything else of its campaign. */
@@ -320,7 +322,7 @@ export function assistantWorkerCleanup(
   };
 }
 
-/** The sources of the three kinds Code60 archives today: chats, campaigns and assistants. */
+/** The sources of the kinds Code60 archives today: chats, campaigns, assistants and side chats. */
 export function archiveSources(ports: ArchiveSourcePorts): ArchiveSource[] {
   const storedId = (project: string | null) => {
     const id = ports.knownProjects().find(({ path }) => path === project)?.id;
@@ -455,36 +457,43 @@ export function archiveSources(ports: ArchiveSourcePorts): ArchiveSource[] {
     },
   };
 
-  const assistants: ArchiveSource = {
-    kind: "assistant",
-    list: async () => {
-      let records: ReturnType<HostCampaigns["records"]> = [];
-      try {
-        if (ports.connected()) records = ports.campaigns().records();
-      } catch {
-        // The campaigns cannot be read: assistants are listed without a project.
-      }
-      const entries = (await ports.assistants.allSummaries())
-        .filter((agent) => agent.archived)
-        .map((agent) => ({
-          kind: "assistant" as const,
-          id: agent.id,
-          name: agent.name,
-          // A campaign's assistant belongs to the campaign's project; others to none.
-          project: records.find(({ id }) => id === agent.campaign)?.project ?? null,
-          archivedAt: agent.archivedAt ?? null,
-          ...(agent.campaign ? { campaignId: agent.campaign } : {}),
-        }));
-      return { entries, problems: [] };
-    },
-    restore: async (entry) => {
-      const agent = (await ports.assistants.allSummaries()).find(({ id }) => id === entry.id);
-      if (!agent) throw new Error("This assistant is no longer in the archive.");
-      await ports.assistants.manage({ type: "restore", id: agent.id, revision: agent.revision });
-      return { kind: "custom-agent", id: agent.id };
-    },
-    delete: (entry) => removeAssistant(entry.id),
+  /** Assistants, or with `side` the campaigns' side chats: both are kept in one catalog. */
+  const agents = (side: boolean): ArchiveSource => {
+    const kind = side ? ("side-chat" as const) : ("assistant" as const);
+    const mine = async () =>
+      (await ports.assistants.allSummaries()).filter((agent) => (agent.kind === "side") === side);
+    return {
+      kind,
+      list: async () => {
+        let records: ReturnType<HostCampaigns["records"]> = [];
+        try {
+          if (ports.connected()) records = ports.campaigns().records();
+        } catch {
+          // The campaigns cannot be read: these are listed without a project.
+        }
+        const entries = (await mine())
+          .filter((agent) => agent.archived)
+          .map((agent) => ({
+            kind,
+            id: agent.id,
+            name: agent.name,
+            // A campaign's assistant or side chat belongs to its project; others to none.
+            project: records.find(({ id }) => id === agent.campaign)?.project ?? null,
+            archivedAt: agent.archivedAt ?? null,
+            ...(agent.campaign ? { campaignId: agent.campaign } : {}),
+          }));
+        return { entries, problems: [] };
+      },
+      restore: async (entry) => {
+        const agent = (await mine()).find(({ id }) => id === entry.id);
+        if (!agent)
+          throw new Error(`This ${side ? "side chat" : "assistant"} is no longer in the archive.`);
+        await ports.assistants.manage({ type: "restore", id: agent.id, revision: agent.revision });
+        return { kind: "custom-agent", id: agent.id };
+      },
+      delete: (entry) => removeAssistant(entry.id),
+    };
   };
 
-  return [chats, campaigns, assistants];
+  return [chats, campaigns, agents(false), agents(true)];
 }

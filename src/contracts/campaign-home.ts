@@ -18,6 +18,7 @@ export const isCampaignHomeTool = (name: string): boolean => name === CAMPAIGN_H
 export const CAMPAIGN_HOME_TOOL_ROLES: ReadonlySet<string> = new Set([
   "work-owner",
   "campaign-assistant",
+  "side-chat",
 ]);
 
 /** What the tool returns. None of them carries anything Campaign Home shows. */

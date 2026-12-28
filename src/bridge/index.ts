@@ -441,6 +441,7 @@ export {
   renderCampaignRuleAnswer,
   renderCampaignRuleStale,
   renderCampaignRules,
+  renderCampaignSideChat,
   renderChatRules,
   renderCustomAssistantInstructions,
   renderPageContext,

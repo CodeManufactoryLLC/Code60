@@ -237,7 +237,7 @@ export const MCP_CAMPAIGN_TOOL_DEFINITIONS = [
       owner: {
         type: "string",
         description:
-          "For list: only tasks owned by me, by none, or by work_owner, assistant:<id> or worker:<run id>. For assign: the new owner in that form, or none.",
+          "For list: only tasks owned by me, by none, or by work_owner, assistant:<id>, side:<id> or worker:<run id>. For assign: the new owner in that form, or none.",
       },
       expected: { type: "string", description: "Digest from the last read, for update." },
       task: { ...taskFields, required: ["title"], description: "The new task, for create." },

@@ -118,6 +118,7 @@ describe("Antigravity always-load hints", () => {
     ["assistant", subagents],
     ["project", subagents],
     ["campaign-assistant", campaign],
+    ["side-chat", campaign],
     ["work-owner", campaign],
   ] as const)("marks the %s role's core tools and no others", async (role, expected) => {
     const tools = marked(await list(role));

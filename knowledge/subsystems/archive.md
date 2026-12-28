@@ -4,8 +4,8 @@ title: Archive
 domain: subsystems
 kind: subsystem
 status: active
-summary: How Settings, Archive lists every archived chat, campaign and Custom Assistant, how restore and restore-both work, and what delete removes and never touches.
-updated: 2026-12-24
+summary: How Settings, Archive lists every archived chat, campaign, Custom Assistant and side chat, how restore and restore-both work, and what delete removes and never touches.
+updated: 2026-12-28
 code_refs:
   - src/bridge/archive.ts
   - src/application/host-archive.ts
@@ -31,7 +31,7 @@ Settings, Archive is the one place that lists, restores and deletes archived ite
 
 ## 1. One list of every kind
 
-- `ARCHIVE_KINDS` (`src/bridge/archive.ts`) names every kind Code60 can archive: chats, campaigns and Custom Assistants. `HostArchive` reads each kind through its own `ArchiveSource`; a new kind adds an entry and a source, and the page needs nothing else.
+- `ARCHIVE_KINDS` (`src/bridge/archive.ts`) names every kind Code60 can archive: chats, campaigns, Custom Assistants and campaign side chats (`side-chat`, labelled Side chat). Assistants and side chats are read by two sources over the one assistants' catalog. `HostArchive` reads each kind through its own `ArchiveSource`; a new kind adds an entry and a source, and the page needs nothing else.
 - The list holds archived items of every known project, loaded or not. A chat of a project that is not loaded is read from its saved file, without loading the project.
 - Each row names the item, its kind, its project (None for an assistant of no campaign), when it was archived, and the campaign it belongs to.
 - Newest archived first. Items archived before archive times were kept come last. Chats keep `archivedAt` (saved chat format 3), assistants keep `archivedAt` (`agents.json` format 4), and campaigns keep `archived_at`.
@@ -51,7 +51,7 @@ Settings, Archive is the one place that lists, restores and deletes archived ite
 - A chat: its saved record and folder (transcript and run data), and its workers: each worktree, its local `code60/` branch and its run record. A worker belongs to the chat when its record names the chat as owner, or names no owner and the chat saved it.
 - A chat's mailbox (`chat:<runId>`) goes too, after its waiting mail is passed on. So do the memories scoped to the chat's own conversations, and the evidence only they cite. Project-scoped and shared memories stay.
 - Usage records stay: they are aggregate accounting history.
-- An assistant: its catalog entry, its current definition and its conversation folder, and the workers whose record names it as owner, in every known project.
+- An assistant or a side chat: its catalog entry, its current definition (a side chat has none) and its conversation folder, and the workers whose record names it as owner, in every known project.
 - A campaign: its own chats and assistants as above, its workspace folder (tasks, specs, notes, inbox) and its rows. Only a folder inside the Campaigns folder is removed, never the project.
 - A loaded chat's session is forgotten only once its record is gone from disk; a step that fails is listed and the rest still runs. Restore and delete of a project that is not loaded hold its chat store's writes across their read and write.
 - A worker that names no owner counts as a chat's only when no other saved chat lists it.

@@ -24,7 +24,7 @@ import { MCP_INCIDENT_TOOL_DEFINITIONS } from "./incidents.js";
 import { MCP_KNOWLEDGE_TOOL_DEFINITIONS } from "./knowledge.js";
 import { MCP_MEMORY_TOOL_DEFINITIONS } from "./memory-tools.js";
 import { MCP_OPTION_CARD_TOOL_DEFINITIONS } from "./option-cards.js";
-import { MCP_SCHEDULE_TOOL_DEFINITIONS } from "./schedule-tools.js";
+import { isScheduleTool, MCP_SCHEDULE_TOOL_DEFINITIONS } from "./schedule-tools.js";
 
 /**
  * Tool kinds that act on one project. A project chat's calls act on its own project; Relay and
@@ -70,6 +70,7 @@ export const MCP_ROLES = [
   "relay",
   "assistant",
   "campaign-assistant",
+  "side-chat",
   "work-owner",
   "project",
 ] as const;
@@ -92,9 +93,17 @@ const OWNER_ONLY = new Set<string>(["code60_ask_person"]);
  * and Custom Assistants name a project folder and dispatch workers to an explicit `cwd`. An
  * assistant in a campaign also gets its tasks, workspace and delivery, and starts its subagents
  * for one of its tasks, always in the campaign's own project. A Work Owner gets a project chat's
- * tools and every campaign tool, and is told of the task where it starts a subagent.
+ * tools and every campaign tool, and is told of the task where it starts a subagent. A side chat
+ * in a campaign gets what an assistant there gets, each tool as the assistant gets it, without
+ * the schedule tools: it has no schedule.
  */
-export function mcpToolsForRole(role: McpRole) {
+export function mcpToolsForRole(role: McpRole): ReturnType<typeof offeredTools> {
+  if (role === "side-chat")
+    return offeredTools("campaign-assistant").filter((tool) => !isScheduleTool(tool.name));
+  return offeredTools(role);
+}
+
+function offeredTools(role: Exclude<McpRole, "side-chat">) {
   // Only Relay and Work Owners manage assistants, and only when the person asks. Only a
   // campaign's Work Owner and assistants read and propose its rules, and open its Home tab.
   return toolsForRole(role).filter(
@@ -105,7 +114,7 @@ export function mcpToolsForRole(role: McpRole) {
   );
 }
 
-function toolsForRole(role: McpRole) {
+function toolsForRole(role: Exclude<McpRole, "side-chat">) {
   // A project chat gets the schedule tools too; the scheduler refuses it a goal.
   if (role === "project" || role === "work-owner") {
     const tools = MCP_TOOL_DEFINITIONS.filter((tool) => !isRelayOnlyTool(tool.name));

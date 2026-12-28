@@ -32,6 +32,8 @@ export interface CampaignHandlers {
   onAgent(runId: string): void;
   onAssistant(assistantId: string): void;
   onNewAssistant(campaignId: string): void;
+  /** Makes a side chat in the campaign at once, with no form, and shows its chat. */
+  onNewSideChat(campaignId: string): void;
   onItem(item: CampaignItem): void;
 }
 
