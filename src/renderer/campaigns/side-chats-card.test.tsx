@@ -130,6 +130,30 @@ describe("the Side Chats section of a campaign's card", () => {
     expect(names(folded)).toEqual([]);
   });
 
+  it("folded, hides even the shown working side chat, as Assistants does, but keeps a waiting one", () => {
+    const waiting = {
+      ...chat("c3", "c", "idle"),
+      optionCards: [{ id: "card" }],
+    } as unknown as OrchestrationChat;
+    const view = only(
+      campaignViews(
+        [summary],
+        [chat("c1", "a", "running"), waiting],
+        [],
+        [side("a", "Working one"), side("c", "Asking one")],
+      ),
+    );
+    const folded = section(
+      card(view, {
+        selected: { kind: "assistant", campaignId: "w", assistantId: "a" },
+        sectionOpen: (each) => each !== "sides",
+      }),
+      "Side Chats",
+    );
+    expect(names(folded)).toEqual(["Asking one"]);
+    expect(folded).toMatch(/data-spotlight="inherited"[^>]*>Side Chats</);
+  });
+
   it("lists a side chat's subagents under it once its row is opened", () => {
     const view = only(
       campaignViews(
