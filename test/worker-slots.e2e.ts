@@ -155,7 +155,8 @@ test("browser: Sessions shows worker slots from the backend, live, compact and l
     const sessions = page.getByRole("main", { name: "Sessions", exact: true });
     const slots = sessions.getByRole("region", { name: "Worker slots", exact: true });
     // The backend's own reading: nothing holds a slot yet, so one quiet line.
-    await expect(slots).toHaveText("Worker slotsNo worker holds a slot.");
+    await expect(slots.getByRole("heading", { name: "Worker slots", exact: true })).toBeVisible();
+    await expect(slots.getByText("No worker holds a slot.", { exact: true })).toBeVisible();
     await expect(slots.locator(".cds--structured-list")).toHaveCount(0);
     await shot("worker-slots-empty", slots);
 

@@ -6,7 +6,12 @@ import type { RunView } from "../core/index.js";
 import { ConversationCoordinator } from "./conversation-coordinator.js";
 import { HostSnapshots, type HostSnapshotsPorts } from "./host-snapshots.js";
 import type { KnowledgeCaller } from "./knowledge.js";
-import { batchSlots, type GatheredSlotOwner, workerSlotsFor } from "./worker-slots.js";
+import {
+  batchSlots,
+  type GatheredSlotOwner,
+  workerSlotsFor,
+  workerSlotsForPerson,
+} from "./worker-slots.js";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -296,12 +301,9 @@ describe("workerSlotsFor (#923 R2, R6)", () => {
 
   it("shows the person at the desktop what Relay sees (#923 R7)", () => {
     const totals = { liveWorkers: 7, lowDisk: false };
-    expect(workerSlotsFor("person", owners, new Set(), totals, 0)).toEqual(
-      workerSlotsFor(relay, owners, new Set(), totals, 0),
-    );
-    expect(
-      workerSlotsFor("person", owners, new Set(), totals, 0).owners.map((entry) => entry.name),
-    ).toContain("Other chat");
+    const person = workerSlotsForPerson(owners, totals, 0);
+    expect(person).toEqual(workerSlotsFor(relay, owners, new Set(), totals, 0));
+    expect(person.owners.map((entry) => entry.name)).toContain("Other chat");
   });
 });
 
@@ -396,5 +398,10 @@ describe("HostSnapshots.workerSlots (#923 R1, R2, R6)", () => {
     expect(strings.filter((text) => isAbsolute(text) || /^[A-Za-z]:\\/.test(text))).toEqual([]);
     expect(JSON.stringify(slots)).not.toContain("/Users");
     expect(strings).not.toContain(hostname());
+    // The Sessions page reads the person's view of the same owners: what Relay sees (#923 R7).
+    const now = Date.parse(slots.at);
+    expect(snapshots.workerSlotsForPerson(false, now)).toEqual(
+      snapshots.workerSlots(relay, false, now),
+    );
   });
 });

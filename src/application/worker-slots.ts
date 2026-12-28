@@ -70,26 +70,45 @@ export function batchSlots(
 }
 
 /**
- * The worker slots view for one caller. Relay, and the person at the desktop (`"person"`, for
- * the Sessions page), see every owner by name. Any other caller sees
- * every owner's counts and holders, but names only for owners in projects it can already see
+ * The worker slots view for one agent caller. Relay sees every owner by name. Any other caller
+ * sees every owner's counts and holders, but names only for owners in projects it can already see
  * (`visibleProjects`) and for itself; other Relay-side owners show without a name. A hidden
  * owner's holders show their handle only, never the label it gave them.
  */
 export function workerSlotsFor(
-  caller: KnowledgeCaller | "person",
+  caller: KnowledgeCaller,
   owners: readonly GatheredSlotOwner[],
   visibleProjects: ReadonlySet<string>,
   totals: { liveWorkers: number; lowDisk: boolean },
   now: number,
 ): WorkerSlotsSnapshot {
-  const relay = caller === "person" || (caller.kind === "relay" && caller.assistant === undefined);
+  const relay = caller.kind === "relay" && caller.assistant === undefined;
   const named = (owner: GatheredSlotOwner) =>
     relay ||
     owner.kind === "relay" ||
     (owner.project !== null && visibleProjects.has(owner.project.id)) ||
-    // `relay` is false here, so the caller is an agent, not the person.
     (caller.kind === "relay" && owner.conversationId === caller.conversationId);
+  return shapeWorkerSlots(owners, named, totals, now);
+}
+
+/**
+ * The worker slots view for the person at the desktop (the Sessions page): every owner by name,
+ * as Relay sees it. Only the application operation reads it; no agent caller reaches it.
+ */
+export function workerSlotsForPerson(
+  owners: readonly GatheredSlotOwner[],
+  totals: { liveWorkers: number; lowDisk: boolean },
+  now: number,
+): WorkerSlotsSnapshot {
+  return shapeWorkerSlots(owners, () => true, totals, now);
+}
+
+function shapeWorkerSlots(
+  owners: readonly GatheredSlotOwner[],
+  named: (owner: GatheredSlotOwner) => boolean,
+  totals: { liveWorkers: number; lowDisk: boolean },
+  now: number,
+): WorkerSlotsSnapshot {
   return {
     at: new Date(now).toISOString(),
     totalLiveWorkers: totals.liveWorkers,

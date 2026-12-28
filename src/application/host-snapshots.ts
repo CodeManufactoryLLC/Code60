@@ -49,7 +49,12 @@ import { promptStates } from "./prompt-templates.js";
 import type { RelayFiles } from "./relay-files.js";
 import { summarizeRun } from "./run-summary.js";
 import type { ScopedPoller } from "./scoped-poller.js";
-import { batchSlots, type GatheredSlotOwner, workerSlotsFor } from "./worker-slots.js";
+import {
+  batchSlots,
+  type GatheredSlotOwner,
+  workerSlotsFor,
+  workerSlotsForPerson,
+} from "./worker-slots.js";
 
 /** What the snapshot read model reads from the application host that owns it. */
 export interface HostSnapshotsPorts {
@@ -207,14 +212,29 @@ export class HostSnapshots {
    * How Code60 throttles workers right now (issue #923), for `code60_get_worker_slots`: each
    * owner's slot use read from the same state its admission check reads (`ExecutionHost.slots`,
    * `ConversationCoordinator.slots`, a direct batch's run statuses), never counted another way.
-   * `lowDisk` is Heartbeat's low-disk pause of scheduled jobs. The Sessions page reads it as
-   * `"person"`, with Relay's view.
+   * `lowDisk` is Heartbeat's low-disk pause of scheduled jobs.
    */
-  workerSlots(
-    caller: KnowledgeCaller | "person",
-    lowDisk: boolean,
-    now = Date.now(),
-  ): WorkerSlotsSnapshot {
+  workerSlots(caller: KnowledgeCaller, lowDisk: boolean, now = Date.now()): WorkerSlotsSnapshot {
+    const { owners, visible } = this.slotOwners(now);
+    return workerSlotsFor(
+      caller,
+      owners,
+      visible,
+      { liveWorkers: this.workload().liveWorkers, lowDisk },
+      now,
+    );
+  }
+
+  /** The same view for the person at the desktop (the Sessions page), naming every owner. */
+  workerSlotsForPerson(lowDisk: boolean, now = Date.now()): WorkerSlotsSnapshot {
+    return workerSlotsForPerson(
+      this.slotOwners(now).owners,
+      { liveWorkers: this.workload().liveWorkers, lowDisk },
+      now,
+    );
+  }
+
+  private slotOwners(now: number): { owners: GatheredSlotOwner[]; visible: Set<string> } {
     const owners: GatheredSlotOwner[] = this.ports.relay.workerSlots().map((entry) => ({
       kind: entry.kind,
       name: entry.name,
@@ -271,13 +291,7 @@ export class HostSnapshots {
         });
       }
     }
-    return workerSlotsFor(
-      caller,
-      owners,
-      visible,
-      { liveWorkers: this.workload().liveWorkers, lowDisk },
-      now,
-    );
+    return { owners, visible };
   }
 
   /** Currently executing (`status === "running"`) Relay, Custom Assistant, project chat, and worker agents. */

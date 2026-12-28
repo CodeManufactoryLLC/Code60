@@ -118,8 +118,7 @@ export function applicationOperations(
   return {
     "header-metrics": () => missionControl?.headerMetrics() ?? null,
     "worker-slots": () =>
-      controller.snapshots.workerSlots(
-        "person",
+      controller.snapshots.workerSlotsForPerson(
         heartbeat?.redactedStatus().lowDiskPausedByHeartbeat ?? false,
       ),
     "mission-control-snapshot": (query) => {
