@@ -591,8 +591,8 @@ export function CampaignCard({
                   row={child}
                   selected={selected}
                   disabled={disabled}
-                  open={false}
-                  onToggle={() => {}}
+                  open={rowOpen(child.key)}
+                  onToggle={(next) => onRow(child.key, next)}
                   onOpen={() => child.id && onAgent(child.id)}
                   onChild={onAgent}
                   nested

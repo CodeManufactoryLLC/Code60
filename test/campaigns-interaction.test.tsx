@@ -1885,6 +1885,32 @@ describe("the accordions", () => {
     expect(acts.onOwner).toHaveBeenCalledOnce();
   });
 
+  it("gives the Work Owner's subagents a working open state, as any agent row has", () => {
+    const acts = handlers();
+    const onRow = vi.fn();
+    const output = harness().render(() =>
+      CampaignCard({
+        ...acts,
+        onToggle: vi.fn(),
+        onRow,
+        view: view(),
+        selected: undefined,
+        disabled: false,
+        open: true,
+        rowOpen: (key) => key === "agent:writer",
+      }),
+    );
+    const writer = elements(output).find(
+      (each) =>
+        typeof each.type === "function" &&
+        each.type.name === "AgentLine" &&
+        (each.props.row as { key: string }).key === "agent:writer",
+    ) as Node;
+    expect(writer.props.open).toBe(true);
+    call(writer, "onToggle", false);
+    expect(onRow).toHaveBeenCalledWith("agent:writer", false);
+  });
+
   it("sends each row, chevron and + to its place", () => {
     const acts = handlers();
     const card = { onToggle: vi.fn(), onRow: vi.fn(), onSection: vi.fn() };
