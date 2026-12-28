@@ -105,12 +105,14 @@ interface GroupHost {
 /**
  * Says a collapsed group's inherited activity to assistive technology. The group's toggle is a
  * button inside Carbon's shadow root, which no attribute of the menu reaches, so the description
- * is set on that button itself: now if it is drawn, and again after the menu's next update.
+ * is set on that button itself: now if it is drawn, and again after the menu's next update. The
+ * toggle is the button Carbon's side nav menu marks `part="expando"`; without that part nothing
+ * is described, since any other button there is not the group's toggle.
  */
 export function describeHistoryGroup(host: GroupHost | null, text: string | undefined): void {
   if (!host) return;
   const apply = () => {
-    const button = host.shadowRoot?.querySelector("button") as
+    const button = host.shadowRoot?.querySelector('button[part="expando"]') as
       | Pick<Element, "setAttribute" | "removeAttribute">
       | null
       | undefined;

@@ -734,7 +734,10 @@ describe("chat history activity", () => {
     let drawn = false;
     const updated = Promise.resolve();
     const host = {
-      shadowRoot: { querySelector: () => (drawn ? button : null) },
+      shadowRoot: {
+        querySelector: (selector: string) =>
+          drawn && selector === 'button[part="expando"]' ? button : null,
+      },
       updateComplete: updated,
     };
     // The button is drawn after the element's first update.
@@ -747,5 +750,36 @@ describe("chat history activity", () => {
     expect(attributes.has("aria-description")).toBe(false);
     // Nothing to do before the element exists.
     expect(() => describeHistoryGroup(null, "x")).not.toThrow();
+  });
+
+  it("describes the group's expando, not another button drawn before it, and no button without one", () => {
+    const marks = (attributes: Map<string, string>) => ({
+      setAttribute: (name: string, value: string) => void attributes.set(name, value),
+      removeAttribute: (name: string) => void attributes.delete(name),
+    });
+    const before = new Map<string, string>();
+    const expando = new Map<string, string>();
+    // A plain `button` query finds the earlier button, as a real shadow root's would.
+    const buttons: Record<string, unknown> = {
+      button: marks(before),
+      'button[part="expando"]': marks(expando),
+    };
+    describeHistoryGroup(
+      { shadowRoot: { querySelector: (selector: string) => buttons[selector] ?? null } },
+      "An agent inside is working",
+    );
+    expect(expando.get("aria-description")).toBe("An agent inside is working");
+    expect(before.size).toBe(0);
+    // Without the part, the description goes nowhere rather than on the wrong button.
+    const other = new Map<string, string>();
+    describeHistoryGroup(
+      {
+        shadowRoot: {
+          querySelector: (selector: string) => (selector === "button" ? marks(other) : null),
+        },
+      },
+      "An agent inside is working",
+    );
+    expect(other.size).toBe(0);
   });
 });
