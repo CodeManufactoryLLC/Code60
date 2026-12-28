@@ -160,10 +160,8 @@ export function ChatWorkspace({
         : undefined,
     [api, openerRoot, openerProject, openerEpoch, offersOpenWith, notify],
   );
-  // Campaign Home takes the conversation's place, so no chat or file panel is active under it.
-  const home = campaigns.home !== null;
   const chatOnShow = tabs.active === "chat" && !tabs.empty;
-  const conversationActive = chatOnShow && !selectionPending && !home;
+  const conversationActive = chatOnShow && !selectionPending;
   const [revisionPreview, setRevisionPreview] = useState<{ id: number; preview: ReviewPreview }>();
   const {
     scope,
@@ -312,7 +310,7 @@ export function ChatWorkspace({
   const providers = useMemo(() => connectedProviders(snapshot?.agentSetup), [snapshot?.agentSetup]);
   // The window's tabs: open chats, then the shown chat's documents, which can fill the work area.
   const allChats = snapshot?.chats;
-  const filesAvailable = projectFiles && !home;
+  const filesAvailable = projectFiles;
   // A campaign's Work Owner and assistants open the File Explorer and Workspace tabs together.
   const sidecarAction =
     filesAvailable && campaigns.workspace
@@ -409,12 +407,12 @@ export function ChatWorkspace({
       terminal: relayPanel.terminalSource,
     },
   );
-  const chatShown = chatOnShow && !splash && !home;
+  const chatShown = chatOnShow && !splash;
   // The window's one New tab, listing chats to open.
   const { blank } = workArea;
   const blankShown = chatShown && blank.shown;
   // A campaign's document on show takes the work area from the chat and its Sidecar.
-  const extra = home ? undefined : campaigns.documents;
+  const extra = campaigns.documents;
   const campaignDocument = extra !== undefined && extra.active !== null;
   const documentView = chatShown && (campaignDocument || blankShown);
   const tabChats = useMemo(
@@ -498,7 +496,6 @@ export function ChatWorkspace({
   const inSidebar = usePublishSidebarHistory({
     ...historyOwned,
     selectedId: selectedHistoryId,
-    home,
     activeTarget: campaigns.activeTarget,
   });
   const chatEventsByRun = state?.chatEventsByRun;
@@ -512,12 +509,12 @@ export function ChatWorkspace({
         <ChatHistoryPanel
           excludeCampaigns
           chatOpen={chatOnShow}
-          conversationVisible={chatOnShow && !navigation.projectPending && !home}
+          conversationVisible={chatOnShow && !navigation.projectPending}
           chats={snapshot?.chats ?? []}
           runs={navigationRuns}
           loadedProjects={loadedProjects(snapshot ?? {})}
           customAgents={snapshot?.customAgents ?? []}
-          selectedId={home ? undefined : selectedHistoryId}
+          selectedId={selectedHistoryId}
           database={database}
           eventsByRun={eventsByRun}
           busy={busy}
@@ -563,7 +560,7 @@ export function ChatWorkspace({
             />
           )}
           {campaigns.header &&
-            (chatShown && !home ? (
+            (chatShown ? (
               <div className="chat-view-header">{campaigns.header}</div>
             ) : (
               campaigns.header
@@ -610,12 +607,12 @@ export function ChatWorkspace({
                     api={api}
                     notice={chat?.kind === "relay" ? null : projectNotice}
                     questions={
-                      !home && !workerId && isSelectedConversation(chat, snapshot?.chat)
+                      !workerId && isSelectedConversation(chat, snapshot?.chat)
                         ? campaigns.decisionNotice
                         : undefined
                     }
                     decisions={
-                      !home && !workerId && isSelectedConversation(chat, snapshot?.chat)
+                      !workerId && isSelectedConversation(chat, snapshot?.chat)
                         ? campaigns.decisions
                         : undefined
                     }
@@ -630,10 +627,7 @@ export function ChatWorkspace({
                         : undefined
                     }
                     hidden={
-                      !chatOnShow ||
-                      home ||
-                      !!workerId ||
-                      !isSelectedConversation(chat, snapshot?.chat)
+                      !chatOnShow || !!workerId || !isSelectedConversation(chat, snapshot?.chat)
                     }
                     selectionPending={selectionPending}
                     events={chat ? (state?.chatEventsByRun[chatEventKey(chat)] ?? []) : []}
@@ -710,7 +704,7 @@ export function ChatWorkspace({
                         : (events ?? transcripts.events[id] ?? [])
                     }
                     active={current && !splash && conversationActive && workerId === id}
-                    hidden={!current || splash || home || !chatOnShow || workerId !== id}
+                    hidden={!current || splash || !chatOnShow || workerId !== id}
                     selectionPending={selectionPending}
                     request={chatRequest}
                     loading={
@@ -730,7 +724,6 @@ export function ChatWorkspace({
               </Fragment>
             );
           })}
-          {chatOnShow && campaigns.home}
           {documentView && campaignDocument && extra?.view}
           {blankShown && !campaignDocument && (
             <ChatBlankTab
@@ -762,7 +755,7 @@ export function ChatWorkspace({
               onChooseNew={(choice) => host.act(sidecarChoiceAction(choice, host.terminal))}
             />
           )}
-          <section className="project-file-panel-scope" hidden={!projectFiles || home}>
+          <section className="project-file-panel-scope" hidden={!projectFiles}>
             <RetainedProjectPanels id={filePanel.identity} liveIds={retainedPanelIds}>
               <FilePanel
                 disabled={!database}

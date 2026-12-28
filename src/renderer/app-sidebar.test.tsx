@@ -35,7 +35,6 @@ describe("the left sidebar", () => {
     const store = new SidebarHistoryStore();
     store.publish({
       selectedId: undefined,
-      home: false,
       assistants: undefined,
       campaigns: () => "campaign list",
       onTabChoice: undefined,
@@ -147,7 +146,6 @@ let taken: boolean | undefined;
 function Probe() {
   taken = usePublishSidebarHistory({
     selectedId: undefined,
-    home: false,
     assistants: undefined,
     campaigns: undefined,
     onTabChoice: undefined,
@@ -163,7 +161,6 @@ describe("the sidebar's chat history store", () => {
     expect(store.read()).toBeUndefined();
     const owned = {
       selectedId: "a",
-      home: false,
       assistants: undefined,
       campaigns: undefined,
       onTabChoice: undefined,

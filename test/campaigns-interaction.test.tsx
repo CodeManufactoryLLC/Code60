@@ -797,18 +797,16 @@ describe("Campaign Home", () => {
   const viewOf = (parts: { sidecarHome: unknown }) =>
     homeOf(parts)?.props.view as { agents: unknown[]; waiting: number };
 
-  it("has no place of its own: the header opens the Work Owner's chat, also when it is on show", async () => {
+  it("is only a Sidecar tab: the header opens the Work Owner's chat, also when it is on show", async () => {
     const { show, navigation } = page([summary()], {
       chat: { id: "other", kind: "project", run: { id: "other-run", status: "idle", pending: [] } },
     });
-    expect((await show()).home).toBeNull();
     call(cardList(await show()), "onOwner", "w");
     await settle();
     expect(navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "owner" });
     harness().unmount();
     const onShow = page([summary()]);
     const parts = await onShow.show();
-    expect(parts.home).toBeNull();
     expect(rowOf(parts)).toEqual({ kind: "agent", campaignId: "w", runId: "owner" });
     // Above the chat the heading says whose chat it is; Rename and Archive still name the campaign.
     expect(part(parts, CampaignHeader).props.title).toBe("Orders");
@@ -820,7 +818,6 @@ describe("Campaign Home", () => {
     call(cardList(parts), "onOwner", "w");
     await settle();
     expect(onShow.navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "owner" });
-    expect((await onShow.show()).home).toBeNull();
   });
 
   it("starts the Work Owner of a campaign that has no chat yet, from the header", async () => {
@@ -956,8 +953,7 @@ describe("Campaign Home in the Sidecar", () => {
       summary({ questions: [question] } as unknown as Partial<CampaignSummary>),
     ]);
     const parts = await show();
-    // The Main Tab Area still shows the chat: this is not the Home that takes its place.
-    expect(parts.home).toBeNull();
+    // The Main Tab Area still shows the chat; Home is beside it.
     const tab = tabOf(parts);
     expect(tab).toMatchObject({ campaign: "w", archived: false });
     expect(tab.node.type).toBe(CampaignHome);

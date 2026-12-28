@@ -8,15 +8,11 @@ import { ErrorNotice } from "../error-notice.js";
 import { Modal } from "../modal.js";
 import { LimitsDialog } from "./campaign-limits.js";
 
-/**
- * The heading above a campaign's Work Owner chat or its Home, with what a person may do.
- * Above the chat it says "Work Owner"; above Home it names the campaign.
- */
+/** The heading above a campaign's Work Owner chat, with what a person may do. */
 export function CampaignHeader({
   ownerKey,
   title,
   heading = title,
-  banner,
   limits,
   briefing,
   timers,
@@ -30,8 +26,6 @@ export function CampaignHeader({
   title: string;
   /** What the heading says; the campaign's name when left out. */
   heading?: string;
-  /** True on Campaign Home to render the campaign banner. */
-  banner?: boolean | undefined;
   limits: CampaignLimits;
   /** A brief is being written already. */
   briefing: boolean;
@@ -74,9 +68,7 @@ export function CampaignHeader({
       actionBarItems={<span ref={timers} />}
       actionsBesideTitle
       actions={[
-        ...(banner
-          ? []
-          : [{ id: "catch-up", label: "Catch Me Up", disabled: briefing, run: onCatchUp }]),
+        { id: "catch-up", label: "Catch Me Up", disabled: briefing, run: onCatchUp },
         { id: "rename", label: "Rename", run: () => show("rename") },
         { id: "limits", label: "Limits", run: () => show("limits") },
         { id: "archive", label: "Archive", danger: true, run: () => show("archive") },
@@ -84,19 +76,8 @@ export function CampaignHeader({
     />
   );
   return (
-    <div className={banner ? "campaign-heading campaign-home-banner" : "campaign-heading"}>
-      {banner ? (
-        <div className="campaign-home-banner-band">
-          <div className="campaign-home-banner-inner">
-            <div className="campaign-home-banner-heading">
-              <span className="campaign-home-eyebrow">Campaign</span>
-              {pageHeader}
-            </div>
-          </div>
-        </div>
-      ) : (
-        pageHeader
-      )}
+    <div className="campaign-heading">
+      {pageHeader}
       {open === "rename" && (
         <Modal
           title="Rename Campaign"

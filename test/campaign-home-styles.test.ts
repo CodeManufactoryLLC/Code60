@@ -47,35 +47,13 @@ it("lays Campaign Home's two columns on shared rows so side-by-side section titl
   expect(css).not.toContain("campaign-home-status");
   expect(css).not.toContain(".cds--accordion__title::before");
   expect(css).not.toMatch(/border-radius:\s+(?!0\s*;)/);
-  const band = rule(css, ".carbon-app .campaign-home-banner .campaign-home-banner-band");
-  expect(band).toContain("background: #0f2447");
-  expect(band).toMatch(/padding:.*4\.25rem/);
-  expect(band).not.toContain("linear-gradient");
-  const darkBand = rule(
-    css,
-    ".carbon-app[data-color-scheme=dark] .campaign-home-banner .campaign-home-banner-band",
-  );
-  expect(darkBand).toContain("background: #000000");
+  // Home shows only as a Sidecar tab now, so the banner that headed it in the chat's place is gone.
+  expect(css).not.toContain("campaign-home-banner");
+  expect(css).not.toContain("campaign-home-eyebrow");
   expect(rule(css, ".campaign-home")).toContain("background: #f7f8fa");
   expect(rule(css, ".carbon-app[data-color-scheme=dark] .campaign-home")).toContain(
     "background: var(--cds-background)",
   );
-  const eyebrow = rule(
-    css,
-    ".carbon-app .campaign-home-banner .campaign-home-banner-band .campaign-home-eyebrow",
-  );
-  expect(eyebrow).toContain("text-transform: uppercase");
-  const title = rule(
-    css,
-    ".carbon-app .campaign-home-banner .campaign-home-banner-band .content-page-title",
-  );
-  expect(title).toContain("color: var(--code60-white, #ffffff)");
-  const titleText = rule(
-    css,
-    ".carbon-app .campaign-home-banner .campaign-home-banner-band .content-page-title .page-title-text",
-  );
-  expect(titleText).toContain("IBM Plex Serif");
-  expect(titleText).toContain("font-weight: 400");
   expect(css).not.toMatch(/font-weight:\s*(?:100|200|300|lighter)\b/);
 });
 

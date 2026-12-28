@@ -6,9 +6,6 @@
 
 $card-radius: 5px;
 
-// The deep navy of a campaign's Home banner.
-$banner: #0f2447;
-$on-banner: #ffffff;
 // The campaign accordion's header row: gray (darker than row selection) in light mode, black in dark mode.
 $header-light: #c6c6c6;
 $header-light-hover: #b8b8b8;
@@ -349,7 +346,7 @@ $pulse: 1.6s;
   }
 
   // On the campaign's header, before its chevron: it waits on the person, or its day is used up.
-  // Carbon's Yellow 30 with dark text reads on the banner's blue in both themes.
+  // Carbon's Yellow 30 with dark text reads on the header in both themes.
   .campaign-attention {
     @include type.type-style('label-01');
     flex: none;
@@ -900,82 +897,8 @@ $pulse: 1.6s;
   }
 }
 
-// Campaign Home: solid deep navy banner (#0f2447, #000000 in dark mode), neutral page canvas, and
-// fixed-height scrollable drop-shadow section cards.
+// Campaign Home: neutral page canvas and fixed-height scrollable drop-shadow section cards.
 @layer carbon-app {
-  .carbon-app .campaign-home-banner {
-    flex: 0 0 auto;
-
-    .campaign-home-banner-inner {
-      inline-size: 100%;
-      max-inline-size: 62rem;
-    }
-
-    // ~30% narrower than 1in (68px = 4.25rem) left inset from the banner's leading edge.
-    .campaign-home-banner-band {
-      padding: 1.375rem space.$spacing-06 1.375rem 4.25rem;
-      background: $banner;
-
-      .campaign-home-banner-heading {
-        display: flex;
-        flex: 1 1 auto;
-        flex-direction: column;
-        gap: 0.1875rem;
-        min-inline-size: 0;
-      }
-
-      .campaign-home-eyebrow {
-        display: block;
-        font-family: var(--cds-body-font-family, 'IBM Plex Sans', sans-serif);
-        font-size: 0.6875rem;
-        font-weight: 400;
-        letter-spacing: 0.09em;
-        line-height: 1.2;
-        text-transform: uppercase;
-        color: rgba(255, 255, 255, 0.78);
-      }
-
-      .content-page-heading {
-        flex: 1 1 auto;
-        min-inline-size: 0;
-        min-block-size: 0;
-        padding: 0;
-        border: 0;
-      }
-
-      .content-page-title {
-        color: var(--code60-white, #ffffff);
-        font-family: 'IBM Plex Serif', Georgia, serif;
-        font-size: 1.5rem;
-        font-weight: 400;
-        line-height: 1.25;
-
-        .page-title-text {
-          font-family: 'IBM Plex Serif', Georgia, serif;
-          font-weight: 400;
-        }
-      }
-
-      .cds--overflow-menu.cds--btn {
-        color: var(--code60-white, #ffffff);
-
-        .cds--btn__icon {
-          fill: var(--code60-white, #ffffff);
-        }
-
-        &:hover:not(:disabled) {
-          background-color: rgba(255, 255, 255, 0.16);
-        }
-
-        &[aria-expanded='true'],
-        &.cds--overflow-menu--open {
-          background-color: rgba(255, 255, 255, 0.22);
-          box-shadow: none;
-        }
-      }
-    }
-  }
-
   .campaign-home {
     display: flex;
     flex: 1 1 auto;
@@ -987,8 +910,8 @@ $pulse: 1.6s;
     scrollbar-gutter: stable;
     background: #f7f8fa;
 
-    // The content keeps a readable width and aligns with the banner's profile box above. Taller
-    // than the page, Home scrolls rather than squeezing a card.
+    // The content keeps a readable width. Taller than its panel, Home scrolls rather than
+    // squeezing a card.
     > * {
       flex-shrink: 0;
       inline-size: 100%;
@@ -1295,10 +1218,6 @@ $pulse: 1.6s;
   }
 
   .carbon-app[data-color-scheme='dark'] {
-    .campaign-home-banner .campaign-home-banner-band {
-      background: #000000;
-    }
-
     .campaign-home {
       background: var(--cds-background);
     }

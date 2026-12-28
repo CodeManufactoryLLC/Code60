@@ -40,14 +40,13 @@ import { type PageId, type PageTabs, type SettingsSectionId, shownPage } from ".
 import { sameJson, useStable } from "./use-stable.js";
 
 /**
- * What only Chats knows about its chat history: the chat it shows, whether Campaign Home stands
- * over it, the assistant and campaign views it owns, and what a choice of a chat asks of its tabs.
+ * What only Chats knows about its chat history: the chat it shows, the assistant and campaign
+ * views it owns, and what a choice of a chat asks of its tabs.
  * Chats publishes these as it renders; the sidebar takes the rest from the app, so a hidden Chats
  * page never renders again just to keep the sidebar current.
  */
 export interface SidebarHistoryOwned {
   selectedId: string | undefined;
-  home: boolean;
   activeTarget?: { key: string; section: HistorySection } | undefined;
   assistants: ChatHistoryPanelProps["assistants"];
   campaigns: ChatHistoryPanelProps["campaigns"];
@@ -246,8 +245,8 @@ function OwnedHistory({
       {...shared}
       section={section}
       embedded
-      selectedId={owned.home ? undefined : owned.selectedId}
-      conversationVisible={shared.chatOpen && !shared.navigation.projectPending && !owned.home}
+      selectedId={owned.selectedId}
+      conversationVisible={shared.chatOpen && !shared.navigation.projectPending}
       {...forwarded}
     />
   );

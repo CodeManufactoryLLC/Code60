@@ -51,7 +51,7 @@ interface Context {
   runs: readonly DesktopRun[];
   workerId: string | undefined;
   navigation: NavigationActions;
-  /** Goes up at every open of a conversation, wherever it starts; each one ends Home. */
+  /** Goes up at every open of a conversation, wherever it starts. */
   conversationOpens: number;
   /** The Chats page is on screen. */
   shown: boolean;
@@ -65,28 +65,18 @@ export interface ActiveHistoryTarget {
   section: "chats" | "campaigns";
 }
 
-/** Classifies whether the currently displayed conversation or Campaign Home belongs to Campaigns or normal Chats. */
+/** Classifies whether the currently displayed conversation belongs to Campaigns or normal Chats. */
 export function classifyHistoryTarget(options: {
   snapshot: Pick<ShownSnapshot, "chat"> | undefined;
   workerId: string | undefined;
   shownId: string | undefined;
   shownAssistant: string | undefined;
-  homeCampaignId: string | undefined;
   chatCampaignId: string | undefined;
   connected: boolean;
   viewsLoaded: boolean;
 }): ActiveHistoryTarget | undefined {
-  const {
-    snapshot,
-    workerId,
-    shownId,
-    shownAssistant,
-    homeCampaignId,
-    chatCampaignId,
-    connected,
-    viewsLoaded,
-  } = options;
-  if (homeCampaignId) return { key: `home:${homeCampaignId}`, section: "campaigns" };
+  const { snapshot, workerId, shownId, shownAssistant, chatCampaignId, connected, viewsLoaded } =
+    options;
   if (chatCampaignId)
     return {
       key: `campaign:${shownAssistant ?? shownId ?? chatCampaignId}`,
@@ -108,7 +98,7 @@ export interface CampaignParts {
   list(query: string, unread?: Readonly<Record<string, number>>): ReactNode;
   /** Opens the Create Campaign dialog. */
   create(): void;
-  /** Which sidebar history section the currently shown view belongs to, if resolved. */
+  /** Which sidebar history section the currently shown chat belongs to, if resolved. */
   activeTarget: ActiveHistoryTarget | undefined;
   header: ReactNode;
   /** Where the shown chat puts its timers; undefined when no header is shown for it. */
@@ -119,9 +109,7 @@ export interface CampaignParts {
   decisions: readonly DecisionItem[];
   /** Said above the decisions: an answer that is saved but did not reach the Work Owner. */
   decisionNotice: ReactNode;
-  /** Campaign Home, shown in the chat's place; null while a chat is shown. */
-  home: ReactNode;
-  /** What is open as tabs from the shown chat's campaign; absent under Home. */
+  /** What is open as tabs from the shown chat's campaign. */
   documents: CampaignDocuments | undefined;
   dialog: ReactNode;
   /** The shown Work Owner's or assistant's campaign workspace, for its Workspace tab. */
@@ -185,24 +173,13 @@ export function useCampaignViews({
   const [unsent, setUnsent] = useState<{ id: string; message: string; error: string }>();
   const shownId = workerId ?? (snapshot && conversationId(snapshot.chat));
   const shownAssistant = workerId ? undefined : snapshot?.chat.customAgentId;
-  // The campaign whose Home takes the chat's place, with the conversation it was opened over
-  // and the count of opens then. Any open of a conversation since ends it, also of that same
-  // one, and so does another conversation being shown; it is then forgotten, so it never comes
-  // back by itself.
-  const [home, setHome] = useState<{ id: string; over: string; opens: number }>();
-  const over = JSON.stringify([shownAssistant, shownId]);
-  const homeStands = home?.over === over && home.opens === conversationOpens;
-  if (home && !homeStands) setHome(undefined);
-  const homeView = homeStands
-    ? views?.find(({ summary }) => summary.id === home.id && !summary.archived)
-    : undefined;
-  // The campaign of the conversation on show, whatever Home stands over it.
+  // The campaign of the conversation on show.
   const chatView = views?.find(
     (each) =>
       (!shownAssistant && each.agents.some((agent) => agent.id === shownId)) ||
       (!!shownAssistant && hasMember(each, shownAssistant)),
   );
-  const view = homeView ?? chatView;
+  const view = chatView;
   // Each campaign's open tabs, kept while the window is.
   const [tabs, setTabs] = useState<Record<string, CampaignTabs>>({});
   const tabAction = (id: string, action: CampaignTabAction) =>
@@ -220,16 +197,11 @@ export function useCampaignViews({
     setArriving(undefined);
     for (const id of Object.keys(tabs)) if (id !== arriving) tabAction(id, { type: "leave" });
   }
-  const assistant = homeView
-    ? undefined
-    : view?.assistants.find(({ agent }) => agent.id === shownAssistant)?.agent;
-  const sideChat = homeView
-    ? undefined
-    : view?.sideChats.find(({ agent }) => agent.id === shownAssistant)?.agent;
+  const assistant = view?.assistants.find(({ agent }) => agent.id === shownAssistant)?.agent;
+  const sideChat = view?.sideChats.find(({ agent }) => agent.id === shownAssistant)?.agent;
   // A side chat's row is chosen as an assistant's is.
   const member = assistant ?? sideChat;
-  const ownerShown =
-    !homeView && !workerId && !member && snapshot?.chat.campaign?.id === view?.summary.id;
+  const ownerShown = !workerId && !member && snapshot?.chat.campaign?.id === view?.summary.id;
   const headed = !!member || !!(view && ownerShown && !view.summary.archived);
 
   /** The folder's runtime, loaded first when no window has it open. */
@@ -293,13 +265,12 @@ export function useCampaignViews({
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const briefKey = `${summary?.id}:${summary?.brief?.at}`;
   const openLink = useCallback((link: { url: string }) => client.openWebLink(link), [client]);
-  /** Opens a tab over its campaign's chat, so Home and any other chat give way to that chat. */
+  /** Opens a tab over its campaign's chat, so any other chat gives way to that chat. */
   const open = (next: CampaignItem) => {
     const id = next.campaignId;
     const target = find(id);
     tabAction(id, { type: "open", item: next });
-    if (chatView?.summary.id === id) return setHome(undefined);
-    if (!target) return;
+    if (chatView?.summary.id === id || !target) return;
     setArriving(id);
     attempt(() =>
       show(target).catch((cause) => {
@@ -313,9 +284,9 @@ export function useCampaignViews({
   };
 
   const drafts = useRef(new Map<string, unknown>());
-  // The tabs of the chat on show; under Home there is no tab strip to list them. A task or pull
-  // request that cannot be read just now is left out until it can.
-  const chatSummary = homeView ? undefined : chatView?.summary;
+  // The tabs of the chat on show. A task or pull request that cannot be read just now is left out
+  // until it can.
+  const chatSummary = chatView?.summary;
   const openTabs = (chatSummary && tabs[chatSummary.id]) || noCampaignTabs;
   const documentTabs = useMemo(
     () =>
@@ -395,9 +366,7 @@ export function useCampaignViews({
       />
     );
   };
-  const workspaceOf = homeView
-    ? undefined
-    : workspaceCampaign(views ?? [], snapshot?.chat, workerId);
+  const workspaceOf = workspaceCampaign(views ?? [], snapshot?.chat, workerId);
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
   const openWith = snapshot?.openWith === true;
@@ -431,7 +400,7 @@ export function useCampaignViews({
 
   // A rule proposal's card shows only in the chat of the agent that proposed it (A-006).
   const ruleCards =
-    summary && !homeView && !summary.archived
+    summary && !summary.archived
       ? summary.ruleProposals.filter(({ chat }) =>
           assistant
             ? chat.kind === "assistant" && chat.id === assistant.id
@@ -469,7 +438,7 @@ export function useCampaignViews({
         }}
       />
     ) : null;
-  const decisionNotice: ReactNode = summary && (ownerShown || homeView) ? noticeOf(summary) : null;
+  const decisionNotice: ReactNode = summary && ownerShown ? noticeOf(summary) : null;
   // What the Work Owner waits on, each with when it was asked, so the chat can put every kind of
   // decision in one list, oldest first.
   const askedOf = (summary: CampaignSummary): DecisionItem[] => [
@@ -526,7 +495,7 @@ export function useCampaignViews({
       }),
     ),
   ];
-  const asked = summary && (ownerShown || homeView) ? askedOf(summary) : [];
+  const asked = summary && ownerShown ? askedOf(summary) : [];
   const decisions: DecisionItem[] = [...asked, ...proposals];
   /** What Home lists as waiting on the person for one campaign: its notice, then its cards. */
   const waitingOf = (summary: CampaignSummary): ReactNode => {
@@ -614,7 +583,6 @@ export function useCampaignViews({
     workerId,
     shownId,
     shownAssistant,
-    homeCampaignId: homeView?.summary.id,
     chatCampaignId: chatView?.summary.id ?? (!workerId ? snapshot?.chat.campaign?.id : undefined),
     connected,
     viewsLoaded: views !== undefined,
@@ -636,9 +604,7 @@ export function useCampaignViews({
             (summary && member
               ? { kind: "assistant", campaignId: summary.id, assistantId: member.id }
               : summary && shownId
-                ? homeView
-                  ? { kind: "campaign", campaignId: summary.id }
-                  : { kind: "agent", campaignId: summary.id, runId: shownId }
+                ? { kind: "agent", campaignId: summary.id, runId: shownId }
                 : undefined)
           }
           disabled={navigation.pending || !!assistants?.pending}
@@ -691,7 +657,7 @@ export function useCampaignViews({
         }}
         onAction={(action) => assistants?.run(action, sideChat)}
       />
-    ) : summary && (ownerShown || homeView) && !summary.archived ? (
+    ) : summary && ownerShown && !summary.archived ? (
       <>
         <CampaignHeader
           key={summary.id}
@@ -705,8 +671,7 @@ export function useCampaignViews({
           }
           ownerKey={`campaign-${summary.id}`}
           title={summary.title}
-          heading={homeView ? summary.title : "Work Owner"}
-          banner={Boolean(homeView)}
+          heading="Work Owner"
           limits={summary.limits}
           onLimits={async (limits, asDefault) => {
             await api.setLimits({ ...identity(summary), limits, asDefault });
@@ -722,28 +687,25 @@ export function useCampaignViews({
             await refresh();
           }}
         />
-        {!homeView && (
-          <CampaignBrief
-            brief={summary.brief}
-            briefing={summary.briefing}
-            open={!closed.has(briefKey)}
-            onToggle={(open) =>
-              setClosed((now) => {
-                const next = new Set(now);
-                if (open) next.delete(briefKey);
-                else next.add(briefKey);
-                return next;
-              })
-            }
-            openLink={openLink}
-          />
-        )}
+        <CampaignBrief
+          brief={summary.brief}
+          briefing={summary.briefing}
+          open={!closed.has(briefKey)}
+          onToggle={(open) =>
+            setClosed((now) => {
+              const next = new Set(now);
+              if (open) next.delete(briefKey);
+              else next.add(briefKey);
+              return next;
+            })
+          }
+          openLink={openLink}
+        />
       </>
     ) : null,
     questions,
     decisions,
     decisionNotice,
-    home: homeView ? homeOf(homeView, questions) : null,
     documents,
     workspace,
     sidecarHome,
