@@ -219,7 +219,8 @@ export class SearchSession {
   /**
    * The selected types and the sort read the submitted search again; they never rescan projects.
    * A change may arrive while an earlier read is in flight: the latest one wins and earlier
-   * answers are dropped, so the control that makes the change never has to wait.
+   * answers are dropped, so the control that makes the change never has to wait. If the latest
+   * read fails, the selection returns to the shown rows' own.
    */
   async changeView(change: SearchView) {
     const view = { scopes: normalizeSearchScopes(change.scopes), sort: change.sort };
@@ -253,7 +254,14 @@ export class SearchSession {
       if (!latest() || !this.state.submitted) return;
       this.set({ submitted: { ...this.state.submitted, page }, expanded: [], focus: null });
     } catch (error) {
-      if (latest()) this.set({ sourceError: errorMessage(error) });
+      // The change did not happen: the selection goes back to the one the shown rows belong to,
+      // so the dropdown, Sort by and the list agree, and the error says why.
+      const shown = this.state.submitted?.page;
+      if (latest())
+        this.set({
+          sourceError: errorMessage(error),
+          ...(shown && { view: { scopes: shown.scopes, sort: shown.sort } }),
+        });
     } finally {
       if (latest()) this.set({ pageLoading: false });
     }

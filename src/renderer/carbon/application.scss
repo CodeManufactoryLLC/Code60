@@ -2051,8 +2051,30 @@ $activity-bar-width: 3rem;
         inline-size: 100%;
         min-inline-size: 0;
         padding: space.$spacing-05 space.$spacing-05 0;
+        // A size container, so the Result type menu can fit the height below it. The view's
+        // height comes from the rail, never from its contents.
+        // It also adds layout and style containment: a fixed-position popover placed inside the
+        // search page is positioned against this view, not the window.
+        container-type: size;
         .cds--search-input {
           border-block-end: 0;
+        }
+        // The menu is placed by CSS (`autoAlign` is off) in a view that clips, so in a short window
+        // it ends 8px above the view's bottom and scrolls inside: 100cqb (the view's content box,
+        // so its top padding is already out) less what stands above the menu (the 3rem query
+        // field, the 8px gap and the 40px trigger) and the 8px margin. It keeps at least two
+        // entries, and eight at most as everywhere else. Two entries need a 184px content box,
+        // a 200px view, which a window 280px tall gives (the 48px header and 32px footer).
+        // The cap repeats sizes set elsewhere; change it with them: the query's `size="lg"` in
+        // search-page.tsx, the gap in `.search-entry` in styles/search.css, and the trigger row
+        // (`$row`), Carbon's default md size, as the MultiSelect in carbon/multi-select.tsx sets none.
+        .cds--multi-select.cds--list-box--expanded .cds--list-box__menu {
+          $row: var(--cds-layout-size-height-local);
+          max-block-size: clamp(
+            #{$row} * 2,
+            100cqb - (3rem + 0.5rem + #{$row} + #{space.$spacing-03}),
+            #{$row} * 8
+          );
         }
         .search-content {
           padding-block-start: space.$spacing-05;

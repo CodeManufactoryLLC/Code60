@@ -354,6 +354,89 @@ describe("SearchSession", () => {
     expect(session.state.opening).toBe(false);
   });
 
+  /** A session whose page reads each wait to be answered or failed, keyed "types/sort". */
+  async function heldReads() {
+    const answers = new Map<
+      string,
+      { resolve(page: ProjectSearchPage): void; reject(error: Error): void }
+    >();
+    const api = fakeApi({
+      searchProjectsPage: vi.fn(
+        (request) =>
+          new Promise<ProjectSearchPage>((resolve, reject) => {
+            answers.set(`${request.scopes.join()}/${request.sort}`, { resolve, reject });
+          }),
+      ),
+    });
+    const { session } = create(api);
+    await session.submit("parser");
+    const shown = { scopes: [...DEFAULT_SEARCH_SCOPES], sort: "relevance" };
+    // The dropdown and Sort by describe the same selection as the rows, the total and More results.
+    const agrees = (view: { scopes: string[]; sort: string }) => {
+      expect(session.state.view).toEqual(view);
+      expect(session.state.submitted?.page).toMatchObject(view);
+    };
+    return { session, answers, shown, agrees };
+  }
+
+  it("puts the selected types back to the shown rows' own when the latest read fails", async () => {
+    const { session, answers, shown, agrees } = await heldReads();
+    const types = session.changeView({ scopes: ["files"], sort: "relevance" });
+    answers.get("files/relevance")?.reject(new Error("expired"));
+    await types;
+    agrees(shown);
+    expect(session.state).toMatchObject({ sourceError: "Expired.", pageLoading: false });
+
+    // Several changes in a row, the last fails: back to the shown rows, not to the change before.
+    const one = session.changeView({ scopes: ["help"], sort: "relevance" });
+    const two = session.changeView({ scopes: ["help", "files"], sort: "relevance" });
+    answers.get("files,help/relevance")?.reject(new Error("expired"));
+    await two;
+    agrees(shown);
+    answers.get("help/relevance")?.resolve(page({ scopes: ["help"], results: [help] }));
+    await one;
+    agrees(shown);
+    expect(session.state.sourceError).toBe("Expired.");
+  });
+
+  it("puts Sort by back to the shown rows' order when the latest read fails", async () => {
+    const { session, answers, shown, agrees } = await heldReads();
+    const sorted = session.changeView({ scopes: [...DEFAULT_SEARCH_SCOPES], sort: "newest" });
+    answers.get(`${DEFAULT_SEARCH_SCOPES.join()}/newest`)?.reject(new Error("expired"));
+    await sorted;
+    agrees(shown);
+    expect(session.state).toMatchObject({ sourceError: "Expired.", pageLoading: false });
+  });
+
+  it("lets a stale failure undo no newer change, in flight or answered", async () => {
+    const { session, answers, shown, agrees } = await heldReads();
+    // The older read fails while the newer one is still in flight: the dropdown keeps the newer
+    // selection, which the rows take on once its read answers.
+    const pending = session.changeView({ scopes: ["files"], sort: "relevance" });
+    const latest = session.changeView({ scopes: ["projects"], sort: "relevance" });
+    answers.get("files/relevance")?.reject(new Error("expired"));
+    await pending;
+    expect(session.state.view).toEqual({ scopes: ["projects"], sort: "relevance" });
+    expect(session.state.submitted?.page).toMatchObject(shown);
+    expect(session.state).toMatchObject({ sourceError: "", pageLoading: true });
+    answers.get("projects/relevance")?.resolve(page({ scopes: ["projects"], results: [] }));
+    await latest;
+    agrees({ scopes: ["projects"], sort: "relevance" });
+
+    // The older read fails after the newer one succeeded.
+    const older = session.changeView({ scopes: ["memories"], sort: "relevance" });
+    const newer = session.changeView({ scopes: ["help"], sort: "newest" });
+    answers
+      .get("help/newest")
+      ?.resolve(page({ scopes: ["help"], sort: "newest", results: [help] }));
+    await newer;
+    answers.get("memories/relevance")?.reject(new Error("expired"));
+    await older;
+    agrees({ scopes: ["help"], sort: "newest" });
+    expect(session.state.submitted?.page?.results).toEqual([help]);
+    expect(session.state).toMatchObject({ sourceError: "", pageLoading: false });
+  });
+
   it("opens conversations through the backend, and says why a chat archived since cannot open", async () => {
     const archived = fakeApi({
       openSearchSource: vi.fn(async () =>
