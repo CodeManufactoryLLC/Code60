@@ -41,7 +41,7 @@ it("renders Carbon controls, alphabetical domain sections, canonical IDs, and 13
   expect(html).toContain("<textarea");
   expect(html.match(/<textarea/g)).toHaveLength(13);
   expect(html).toContain("contract.operating");
-  expect(html).toContain("All (69)");
+  expect(html).toContain("All (71)");
   expect(html).toContain("Editable (9)");
   expect(html).toContain("Read-only (60)");
   let previousDomainIndex = -1;
