@@ -163,7 +163,11 @@ export class CustomAgentStore {
     return agent;
   }
   /** A new side chat of `campaign`, named by its handle until it has a title. */
-  async createSide(campaign: string, handle: AgentHandle): Promise<CustomAgentSummary> {
+  async createSide(
+    campaign: string,
+    handle: AgentHandle,
+    model?: string,
+  ): Promise<CustomAgentSummary> {
     const side = {
       id: randomUUID(),
       revision: 1,
@@ -172,6 +176,7 @@ export class CustomAgentStore {
       campaign,
       kind: "side" as const,
       agentHandle: handle,
+      ...(model ? { model } : {}),
     };
     await this.commit(this.next(side));
     return side;

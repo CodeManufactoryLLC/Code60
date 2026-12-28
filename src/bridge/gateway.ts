@@ -70,6 +70,8 @@ export const confirmationPresentation = {
   "pause-assistant": { title: "Pause assistant?", action: "Pause assistant", danger: false },
   "resume-assistant": { title: "Resume assistant?", action: "Resume assistant", danger: false },
   "delete-assistant": { title: "Delete assistant?", action: "Delete assistant", danger: true },
+  "archive-side-chat": { title: "Archive side chat?", action: "Archive side chat", danger: true },
+  "delete-side-chat": { title: "Delete side chat?", action: "Delete side chat", danger: true },
   "delete-automation": { title: "Delete automation?", action: "Delete automation", danger: true },
   "end-schedule": { title: "End schedule?", action: "End schedule", danger: true },
   "undo-changes": { title: "Undo reviewed changes?", action: "Undo changes", danger: true },

@@ -108,8 +108,8 @@ export interface CampaignToolScope {
 
 /** The campaigns' assistants, as the application holds them. */
 export interface CampaignAssistants {
-  /** Those that are not archived. */
-  list(campaignId: string): { id: string; name: string }[];
+  /** Those that are not archived; `side` marks a side chat, whose name is its title. */
+  list(campaignId: string): { id: string; name: string; side?: true }[];
   /** The conversations their turns are recorded under, and when the running ones began. */
   turns(campaignId: string): { conversationIds: string[]; running: number[] };
   /** Mail that waited for the daily limit is looked at again. */
@@ -179,7 +179,8 @@ export interface ActiveCampaign {
   working: boolean;
   /** Its pull requests, newest first, as Code60 last read them. */
   pulls: Pick<CampaignPull, "number" | "title" | "base" | "state" | "updatedAt">[];
-  assistants: { id: string; name: string }[];
+  /** Its assistants and, marked `side`, its side chats. */
+  assistants: { id: string; name: string; side?: true }[];
 }
 
 type OwnerArgs = Extract<
@@ -357,10 +358,20 @@ export class HostCampaigns {
   /** The assistants a Work Owner is told of, with the address of each. */
   assistants(id: string | undefined): { name: string; address: string }[] {
     const list = id === undefined ? undefined : this.#assistants?.list(id);
-    return (list ?? []).map((assistant) => ({
-      name: assistant.name,
-      address: formatAddress({ type: "assistant", id: assistant.id }),
-    }));
+    return (list ?? [])
+      .filter(({ side }) => !side)
+      .map((assistant) => ({
+        name: assistant.name,
+        address: formatAddress({ type: "assistant", id: assistant.id }),
+      }));
+  }
+
+  /** The open side chats a Work Owner is told of, with the address of each. */
+  sideChats(id: string | undefined): { title: string; address: string }[] {
+    const list = id === undefined ? undefined : this.#assistants?.list(id);
+    return (list ?? [])
+      .filter(({ side }) => side)
+      .map((chat) => ({ title: chat.name, address: `side:${chat.id}` }));
   }
 
   /**
