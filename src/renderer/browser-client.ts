@@ -365,6 +365,7 @@ export function createBrowserClient(
     usageClear: () => call("usage-clear", { confirm: true }),
     onUsageChanged: (listener) => events.on("usage-changed", listener),
     headerMetrics: () => call("header-metrics"),
+    workerSlots: () => call("worker-slots"),
     missionControlSnapshot: (query) => call("mission-control-snapshot", query ?? {}),
     memorySnapshot: () => call("memory-snapshot"),
     browseMemories: (request) => call("memory-browse", request),

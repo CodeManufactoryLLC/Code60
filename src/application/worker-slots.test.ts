@@ -293,6 +293,16 @@ describe("workerSlotsFor (#923 R2, R6)", () => {
     const all = workerSlotsFor(relay, labelled, new Set(), totals, 0);
     expect(all.owners[1]?.holders.map((item) => item.name)).toEqual(["amber-otter", label]);
   });
+
+  it("shows the person at the desktop what Relay sees (#923 R7)", () => {
+    const totals = { liveWorkers: 7, lowDisk: false };
+    expect(workerSlotsFor("person", owners, new Set(), totals, 0)).toEqual(
+      workerSlotsFor(relay, owners, new Set(), totals, 0),
+    );
+    expect(
+      workerSlotsFor("person", owners, new Set(), totals, 0).owners.map((entry) => entry.name),
+    ).toContain("Other chat");
+  });
 });
 
 describe("HostSnapshots.workerSlots (#923 R1, R2, R6)", () => {

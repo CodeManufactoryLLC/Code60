@@ -207,9 +207,14 @@ export class HostSnapshots {
    * How Code60 throttles workers right now (issue #923), for `code60_get_worker_slots`: each
    * owner's slot use read from the same state its admission check reads (`ExecutionHost.slots`,
    * `ConversationCoordinator.slots`, a direct batch's run statuses), never counted another way.
-   * `lowDisk` is Heartbeat's low-disk pause of scheduled jobs.
+   * `lowDisk` is Heartbeat's low-disk pause of scheduled jobs. The Sessions page reads it as
+   * `"person"`, with Relay's view.
    */
-  workerSlots(caller: KnowledgeCaller, lowDisk: boolean, now = Date.now()): WorkerSlotsSnapshot {
+  workerSlots(
+    caller: KnowledgeCaller | "person",
+    lowDisk: boolean,
+    now = Date.now(),
+  ): WorkerSlotsSnapshot {
     const owners: GatheredSlotOwner[] = this.ports.relay.workerSlots().map((entry) => ({
       kind: entry.kind,
       name: entry.name,
