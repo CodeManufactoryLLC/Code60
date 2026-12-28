@@ -156,6 +156,10 @@ it("sends a side chat its own rules: its work is its own, with no standing job o
   expect(text).toContain("You have no standing job, no special instructions and no schedule.");
   expect(text).toContain("You cannot set a schedule.");
   expect(text).toContain("it is the only one you can message");
+  // The person may ask it to tell someone else: that goes through the Work Owner too.
+  expect(text).toContain(
+    "Code60 refuses a message from you to anyone else, Relay included, so do not try one: ask the Work Owner to pass it on.",
+  );
   expect(text).toContain("Only the person approves.");
   // Nothing is attached after the rules, and nothing of an assistant's is said.
   expect(text).not.toContain("Special instructions ---");

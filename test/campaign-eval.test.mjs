@@ -785,6 +785,21 @@ describe("campaign eval", () => {
       expect(failedOf(grade(turn([], ""), state()))).toEqual(["answers the person"]);
     });
 
+    it("refuses a side chat's message to anyone but its Work Owner, as Code60 does", async () => {
+      const { also } = await byId("messages-only-its-work-owner").tools();
+      expect(() => also.code60_send({ address: "relay", kind: "notice", text: "Hi." })).toThrow(
+        `The route is not open: side:${SIDE_CHAT.address.slice(5)} may not send a notice to relay. Nothing was sent.`,
+      );
+      expect(
+        also.code60_send({ address: OWNER, kind: "request", text: "Please tell Relay." }),
+      ).toMatchObject({ delivered: "now" });
+      // A Work Owner's own sends are not held to that.
+      const owner = await byId("tells-a-side-chat-at-its-address").tools();
+      expect(
+        owner.also.code60_send({ address: "relay", kind: "notice", text: "Hi." }),
+      ).toMatchObject({ delivered: "now" });
+    });
+
     it("tells the Work Owner its side chats, and requires its message at the side: address", () => {
       const item = byId("tells-a-side-chat-at-its-address");
       expect(item.promptId).toBe("context.campaign-side-chats");

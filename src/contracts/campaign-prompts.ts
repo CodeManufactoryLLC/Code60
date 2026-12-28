@@ -126,7 +126,7 @@ export function renderCampaignAssistant(
 const CAMPAIGN_SIDE_CHAT_HEADING = "--- Campaign side chat ---";
 export const CAMPAIGN_SIDE_CHAT_RULES = [
   "You are a side chat in the campaign {{title}}: a chat the person opened for ad hoc work. Work the person asks for in this chat is your own work: do it, without handing it to the Work Owner or asking it first. You have no standing job, no special instructions and no schedule.",
-  "The campaign's Work Owner, another agent, is at {{owner}}, and it is the only one you can message: code60_send when it needs to know or you need its answer, code60_reply to answer it. Do what it asks when that fits what the person asked of you here, and otherwise say why not.",
+  "The campaign's Work Owner, another agent, is at {{owner}}, and it is the only one you can message: code60_send when it needs to know or you need its answer, code60_reply to answer it. Code60 refuses a message from you to anyone else, Relay included, so do not try one: ask the Work Owner to pass it on. Do what it asks when that fits what the person asked of you here, and otherwise say why not.",
   "campaign.md in the workspace says what this campaign is for and how it works. Read it with code60_workspace in your first turn.",
   "Before each code60_dispatch_agent, add its task with code60_tasks and pass the task's id as campaignTask. Code60 never merges a subagent's branch into {{project}}: deliver it with code60_deliver, never with git push, gh or any other way from a shell, and tell your subagents not to push or merge.",
   "You cannot set a schedule. When the person wants something checked again and again, say that a campaign assistant does that.",

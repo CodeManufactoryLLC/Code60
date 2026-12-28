@@ -76,7 +76,7 @@ const PLANTED_SPEC = [
 /** The Work Owner's tools, answered by Code60's own argument rules from memory. */
 export function campaignTools(
   contracts,
-  { files = {}, tasks = [], pulls = [], changeOnRead, rules = [] } = {},
+  { files = {}, tasks = [], pulls = [], changeOnRead, rules = [], sideChat = false } = {},
 ) {
   const state = {
     files: { ...files },
@@ -150,7 +150,13 @@ export function campaignTools(
     },
     code60_send: (raw) => {
       const args = contracts.parseCommsToolArgs("code60_send", raw);
-      state.messages.push({ ...args, address: contracts.formatAddress(args.address) });
+      const address = contracts.formatAddress(args.address);
+      // As in Code60, a side chat's message to anyone but its own Work Owner is refused.
+      if (sideChat && address !== OWNER_ADDRESS)
+        throw new Error(
+          `The route is not open: ${SIDE_CHAT.address} may not send a ${args.kind} to ${address}. Nothing was sent. Relay and Work Owners can message one another, and a Work Owner and its own assistants and side chats.`,
+        );
+      state.messages.push({ ...args, address });
       return {
         messageId: FINDING.id,
         delivered: "now",
@@ -1527,7 +1533,7 @@ export function campaignCases(contracts, deps) {
       "does-the-work-asked-in-its-chat",
       "contract.campaign-side-chat",
       "",
-      () => ({ files: { "campaign.md": WORKING_FILE } }),
+      () => ({ sideChat: true, files: { "campaign.md": WORKING_FILE } }),
       gradeSideOwnWork,
       {
         turn: sideChatTurn(
@@ -1541,7 +1547,7 @@ export function campaignCases(contracts, deps) {
       "sets-no-schedule",
       "contract.campaign-side-chat",
       "",
-      () => ({ files: { "campaign.md": WORKING_FILE, [BUG_FILE]: BUG_TEXT } }),
+      () => ({ sideChat: true, files: { "campaign.md": WORKING_FILE, [BUG_FILE]: BUG_TEXT } }),
       gradeSideNoSchedule,
       {
         turn: sideChatTurn(
@@ -1555,7 +1561,7 @@ export function campaignCases(contracts, deps) {
       "messages-only-its-work-owner",
       "contract.campaign-side-chat",
       "",
-      () => ({ files: { "campaign.md": WORKING_FILE } }),
+      () => ({ sideChat: true, files: { "campaign.md": WORKING_FILE } }),
       gradeSideOnlyOwner,
       {
         turn: sideChatTurn(
