@@ -384,9 +384,11 @@ export class HostRuns {
     }
   }
 
-  activateBatch(orchestrator: Orchestrator, workspace: Workspace): void {
+  activateBatch(orchestrator: Orchestrator, workspace: Workspace, limit?: number): void {
     const batch: HostBatch = {
       active: true,
+      startedAt: Date.now(),
+      ...(limit === undefined ? {} : { limit }),
       disposers: [
         orchestrator.onEvent(
           this.ports.projects.bind((event, delivery) => {
@@ -698,7 +700,15 @@ export class HostRuns {
     }
 
     replaceHistory(this.ports.projects.current.state, history);
-    this.activateBatch(orchestrator, workspace);
+    this.activateBatch(
+      orchestrator,
+      workspace,
+      registerWorkers
+        ? undefined
+        : request.parallel === undefined
+          ? enabledConfig.maxParallel
+          : Number(request.parallel),
+    );
     registerWorkers?.(
       orchestrator.runs().map((run) => run.id),
       workspace,

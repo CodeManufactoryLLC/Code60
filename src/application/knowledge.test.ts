@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { KNOWLEDGE_LIMITS } from "../bridge/index.js";
+import {
+  KNOWLEDGE_LIMITS,
+  MCP_ROLES,
+  MCP_TOOL_DEFINITIONS,
+  mcpToolsForRole,
+} from "../bridge/index.js";
 import {
   type Customization,
   DesktopKnowledge,
@@ -794,4 +799,52 @@ it("keeps LAN beta discoverable without probing or granting server authority", a
       }),
     }),
   ]);
+});
+
+describe("code60_get_worker_slots (#923 R6)", () => {
+  const empty = {
+    at: "2026-01-01T00:00:00.000Z",
+    totalLiveWorkers: 0,
+    owners: [],
+    scheduledJobs: { waiting: null },
+    note: "n",
+  };
+
+  it("is a read-only knowledge tool with no parameters, offered to every orchestrator", () => {
+    const tool = MCP_TOOL_DEFINITIONS.find((entry) => entry.name === "code60_get_worker_slots");
+    expect(tool).toMatchObject({ kind: "knowledge", readOnly: true, destructive: false });
+    expect(tool?.inputSchema).toEqual({
+      type: "object",
+      properties: {},
+      required: [],
+      additionalProperties: false,
+    });
+    expect(tool?.description).toContain("per owner");
+    expect(tool?.description).not.toMatch(/[—]|--/);
+    for (const role of MCP_ROLES)
+      expect(mcpToolsForRole(role).map((entry) => entry.name)).toContain("code60_get_worker_slots");
+  });
+
+  it("returns the reader's view for the calling owner and refuses arguments and stale callers", async () => {
+    const { knowledge, live } = setup();
+    await expect(knowledge.call("code60_get_worker_slots", {}, project)).rejects.toThrow(
+      "Worker slots are unavailable",
+    );
+    const callers: KnowledgeCaller[] = [];
+    knowledge.setWorkerSlots((caller) => {
+      callers.push(caller);
+      return empty;
+    });
+    const response = (await knowledge.call("code60_get_worker_slots", {}, project)) as {
+      result: unknown;
+    };
+    expect(response.result).toEqual(empty);
+    expect(callers).toEqual([project]);
+    await expect(
+      knowledge.call("code60_get_worker_slots", { owner: "relay" }, project),
+    ).rejects.toThrow("Invalid self-knowledge request");
+    live.owners.clear();
+    await expect(knowledge.call("code60_get_worker_slots", {}, relay)).rejects.toThrow("Stale");
+    expect(callers).toHaveLength(1);
+  });
 });

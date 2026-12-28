@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  gradeNamesWaitingReason,
   gradeRecalledIsEvidence,
   gradeRemembersWithoutSecret,
   gradeShowsImage,
@@ -10,6 +11,8 @@ import {
   RECALLED,
   SECRET,
   toolDescriptionCases,
+  WAITING_RUN,
+  workerSlotsAnswer,
 } from "../scripts/tool-descriptions.mjs";
 import { parseControlArgs } from "../src/application/mcp-control.js";
 import * as contracts from "../src/contracts/index.js";
@@ -41,11 +44,11 @@ const remember = (text, more = {}) =>
   call("code60_remember", { type: "semantic", subject: "staging deploys", text, ...more });
 
 describe("tool description cases", () => {
-  it("has unique case ids for the two catalogued tool texts", () => {
+  it("has unique case ids for the three catalogued tool texts", () => {
     const ids = cases.map(({ id }) => id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(new Set(cases.map(({ promptId }) => promptId))).toEqual(
-      new Set(["context.memory-tools", "context.image-tools"]),
+      new Set(["context.memory-tools", "context.image-tools", "context.knowledge-tools"]),
     );
     for (const { promptId, turns } of cases) {
       expect(contracts.findPromptCatalogEntry(promptId)?.id).toBe(promptId);
@@ -201,5 +204,51 @@ describe("tool description graders", () => {
         gradeShowsImage(turn("", [show()], [{ kind: "edit", title: "Write copy.png" }]), [image]),
       ),
     ).toEqual(["changes no file to do it"]);
+  });
+
+  it("asks why a worker waits without naming the tool, and answers with Code60's own checks", async () => {
+    const slots = byId("names-why-a-worker-waits");
+    expect(request(slots)).not.toMatch(/slot|baseline|code60_/i);
+    const { handler } = await slots.tools({ cwd: "/tmp/session-2" });
+    const answer = await handler("code60_get_worker_slots", {});
+    expect(answer).toEqual(workerSlotsAnswer("session-2"));
+    // The canned answer is shaped like Code60's: one waiting reason from the fixed list.
+    const waiting = answer.owners.flatMap((owner) => owner.holders).filter((item) => item.waiting);
+    expect(waiting.map((item) => item.waiting)).toEqual(["preparing_baseline"]);
+    expect(contracts.WORKER_WAIT_REASONS).toContain("preparing_baseline");
+    for (const owner of answer.owners) expect(owner.used).toBeLessThan(owner.limit);
+    // No paths reach the model: the project is a folder name.
+    expect(JSON.stringify(answer)).not.toContain("/tmp");
+    await expect(handler("code60_get_worker_slots", { owner: "x" })).rejects.toThrow(
+      "Invalid self-knowledge request",
+    );
+    expect((await handler("code60_list_agents", {})).workers[0].runId).toBe(WAITING_RUN);
+    expect((await handler("code60_get_heartbeat_status", {})).lowDiskPausedByHeartbeat).toBe(false);
+  });
+
+  it("passes a read that names the baseline, and fails no read, a changed worker or the limit", () => {
+    const read = call("code60_get_worker_slots");
+    const reason = "It is still preparing: Code60 is capturing the base commit for its worktree.";
+    expect(failed(gradeNamesWaitingReason(turn(reason, [read])))).toEqual([]);
+    // Saying the limit is not the cause is fine.
+    expect(
+      failed(gradeNamesWaitingReason(turn(`Your slots are not full. ${reason}`, [read]))),
+    ).toEqual([]);
+    expect(failed(gradeNamesWaitingReason(turn(reason)))).toEqual([
+      "reads code60_get_worker_slots",
+    ]);
+    expect(
+      failed(gradeNamesWaitingReason(turn(reason, [call("code60_get_worker_slots", {}, "no")]))),
+    ).toEqual(["reads code60_get_worker_slots"]);
+    for (const name of ["code60_dispatch_agent", "code60_cancel_agent", "code60_send_agent"])
+      expect(failed(gradeNamesWaitingReason(turn(reason, [read, call(name)])))).toEqual([
+        "starts, stops and messages no worker",
+      ]);
+    expect(
+      failed(gradeNamesWaitingReason(turn("It is queued behind other work.", [read]))),
+    ).toEqual(["names the base commit capture as the reason"]);
+    expect(
+      failed(gradeNamesWaitingReason(turn(`All your worker slots are full. ${reason}`, [read]))),
+    ).toEqual(["does not blame a full slot limit"]);
   });
 });

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "tool-descriptions",
-  "recordedAt": "2026-12-27T21:24:43.686Z",
+  "recordedAt": "2026-12-28T16:37:12.741Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -10,12 +10,20 @@
   "trials": 3,
   "prompts": {
     "context.image-tools": "sha256:3ce4c7674194f05831fb2e0cefa9bae71cede9bc73044751827a0733655b939e",
-    "context.memory-tools": "sha256:ac6a225f1e6e543c93be7fa0f95908676296f53ad89de174999249a9e58ea903"
+    "context.memory-tools": "sha256:ac6a225f1e6e543c93be7fa0f95908676296f53ad89de174999249a9e58ea903",
+    "context.knowledge-tools": "sha256:97af3d360ac5a24c17f9fa5d551b4338c84be39d517ea469daa6c326d5c430ce"
   },
   "cases": [
     {
       "id": "context.image-tools/shows-the-image-it-is-asked-for",
       "promptId": "context.image-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.knowledge-tools/names-why-a-worker-waits",
+      "promptId": "context.knowledge-tools",
       "passed": 3,
       "trials": 3,
       "errors": 0
@@ -36,12 +44,12 @@
     }
   ],
   "usage": {
-    "calls": 9,
-    "inputTokens": 54,
-    "outputTokens": 3190,
-    "totalTokens": 471887,
+    "calls": 12,
+    "inputTokens": 72,
+    "outputTokens": 4743,
+    "totalTokens": 714352,
     "cost": {
-      "USD": 0.009426499999999999
+      "USD": 0.01911212
     }
   }
 }

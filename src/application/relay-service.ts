@@ -111,7 +111,12 @@ import { confirmOutcome, type OutcomeDialogs } from "./confirm-outcome.js";
 import { ConversationReplies } from "./conversation-replies.js";
 import type { ConversationSchedules, ScheduleHub } from "./conversation-schedules.js";
 import { EventWindow } from "./event-window.js";
-import { ExecutionHost, type ExecutionOwner, type ExecutionWorker } from "./execution-host.js";
+import {
+  ExecutionHost,
+  type ExecutionOwner,
+  type ExecutionSlots,
+  type ExecutionWorker,
+} from "./execution-host.js";
 import { migrateSavedGoals } from "./goal-migration.js";
 import { withWorkingState } from "./host-messages.js";
 import type { DesktopKnowledge, KnowledgeCaller } from "./knowledge.js";
@@ -1345,6 +1350,31 @@ export class RelayService {
           context.length + 2,
         ),
       ],
+    };
+  }
+  /**
+   * This conversation's worker slots for the worker slots view, read from the same check
+   * `dispatch` uses. Absent before its first human request, when it can hold no worker.
+   */
+  workerSlots():
+    | {
+        kind: "relay" | "assistant";
+        name: string;
+        conversationId: string;
+        campaign: string | null;
+        limit: number;
+        slots: ExecutionSlots;
+      }
+    | undefined {
+    const owner = this.task;
+    if (!owner) return undefined;
+    return {
+      kind: this.identity ? "assistant" : "relay",
+      name: this.name,
+      conversationId: owner.id,
+      campaign: this.campaign?.current()?.title ?? null,
+      limit: this.tasks.get(owner.taskId)?.config.maxParallel ?? this.config?.maxParallel ?? 4,
+      slots: this.execution.slots(owner),
     };
   }
   knowledgeLiveWorkers(): number {

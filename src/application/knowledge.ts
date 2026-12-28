@@ -89,6 +89,9 @@ export class DesktopKnowledge {
   private heartbeatStatusReader:
     | (() => import("../bridge/index.js").RedactedHeartbeatStatus)
     | null = null;
+  private workerSlotsReader:
+    | ((caller: KnowledgeCaller) => import("../bridge/index.js").WorkerSlotsSnapshot)
+    | null = null;
 
   constructor(
     private readonly sources: Sources,
@@ -97,6 +100,12 @@ export class DesktopKnowledge {
 
   setHeartbeatStatus(reader: () => import("../bridge/index.js").RedactedHeartbeatStatus): void {
     this.heartbeatStatusReader = reader;
+  }
+
+  setWorkerSlots(
+    reader: (caller: KnowledgeCaller) => import("../bridge/index.js").WorkerSlotsSnapshot,
+  ): void {
+    this.workerSlotsReader = reader;
   }
 
   rendererIdentity() {
@@ -534,6 +543,10 @@ export class DesktopKnowledge {
             nextRunAt: null,
             lastRun: null,
           };
+    } else if (name === "code60_get_worker_slots") {
+      parseKnowledge(name, args);
+      if (!this.workerSlotsReader) throw new Error("Worker slots are unavailable");
+      result = this.workerSlotsReader(caller);
     } else if (name === "code60_read_customization") {
       const request = parseKnowledge(name, args);
       if (request.revision !== meta.customizations.revision)

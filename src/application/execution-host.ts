@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
-import type { AgentHandle, OwnerAddress } from "../bridge/index.js";
+import type {
+  AgentHandle,
+  OwnerAddress,
+  WorkerRefusalReason,
+  WorkerSlotHolder,
+  WorkerWaitReason,
+} from "../bridge/index.js";
+import { firstWaitReason, WORKER_REFUSAL_MEMORY_MS, workerSlotStatus } from "../bridge/index.js";
 import type {
   Config,
   CoreDeps,
@@ -48,6 +55,23 @@ export interface ExecutionWorker {
   exploratory?: true;
   /** Only a default-base dispatch freezes this task/target baseline. */
   taskBaseline?: { taskId: string; commit: string };
+  /** When the dispatch that made it was accepted (epoch milliseconds). */
+  acceptedAt?: number;
+}
+/** Where an accepted dispatch is in `prepare`, for the worker slots view. */
+interface PreparationProgress {
+  since: number;
+  provider: string;
+  label?: string | undefined;
+  phase: "target" | "baseline" | "checkpoint" | "launching";
+  /** The canonical folder, once resolved. */
+  cwd?: string;
+}
+/** An owner's slot use as its own check counts it, with each holder (see `ExecutionHost.slots`). */
+export interface ExecutionSlots {
+  used: number;
+  holders: WorkerSlotHolder[];
+  lastRefusal: { at: number; reason: WorkerRefusalReason } | null;
 }
 export interface TargetDispatch {
   requestId: string;
@@ -95,8 +119,15 @@ export class ExecutionHost {
   private readonly controls = new Map<string, Promise<unknown>>();
   private readonly preparations = new Map<
     Promise<unknown>,
-    { owner: ExecutionOwner; target: Promise<ExecutionTarget>; abort: AbortController }
+    {
+      owner: ExecutionOwner;
+      target: Promise<ExecutionTarget>;
+      abort: AbortController;
+      progress: PreparationProgress;
+    }
   >();
+  /** Each owner's last refused dispatch, kept for `WORKER_REFUSAL_MEMORY_MS`. */
+  private readonly refusals = new Map<string, { at: number; reason: WorkerRefusalReason }>();
   private readonly folderPauses = new Set<Promise<string>>();
   private readonly orphans = new Map<Orchestrator, ExecutionTarget>();
   private epoch = 0;
@@ -173,6 +204,61 @@ export class ExecutionHost {
     );
   }
 
+  /**
+   * The owner's slot use exactly as `dispatch` counts it (`liveCount`), each worker and
+   * preparation it holds, and its last refusal in the past ten minutes. Read-only.
+   */
+  slots(owner: ExecutionOwner, now = Date.now()): ExecutionSlots {
+    const key = ownerKey(owner);
+    const holders: WorkerSlotHolder[] = [];
+    for (const entry of this.preparations.values()) {
+      if (ownerKey(entry.owner) !== key) continue;
+      const { progress } = entry;
+      const applies: WorkerWaitReason[] = [];
+      if (this.folderPauses.size > 0) applies.push("folder_stop_in_progress");
+      if (progress.cwd !== undefined && this.paused.has(taskTarget(entry.owner, progress.cwd)))
+        applies.push("task_paused");
+      if (progress.phase === "baseline") applies.push("preparing_baseline");
+      if (progress.phase === "checkpoint") applies.push("checkpointing");
+      holders.push({
+        name: progress.label?.trim() || null,
+        provider: progress.provider,
+        status: "preparing",
+        holdsSlot: true,
+        heldSince: new Date(progress.since).toISOString(),
+        waiting: firstWaitReason(applies),
+      });
+    }
+    for (const worker of this.list(owner)) {
+      const status = worker.orchestrator.runs()[0]?.status;
+      if (!status) continue;
+      const holdsSlot = worker.orchestrator.runs().some((run) => ACTIVE_STATUSES.has(run.status));
+      if (!holdsSlot && status !== "paused") continue;
+      holders.push({
+        name: worker.record.handle?.name ?? (worker.label?.trim() || null),
+        provider: worker.provider,
+        status: workerSlotStatus(status),
+        holdsSlot,
+        heldSince:
+          worker.acceptedAt === undefined ? null : new Date(worker.acceptedAt).toISOString(),
+        waiting: status === "paused" ? "paused_by_user" : null,
+      });
+    }
+    const refusal = this.refusals.get(key);
+    if (refusal && now - refusal.at >= WORKER_REFUSAL_MEMORY_MS) this.refusals.delete(key);
+    return { used: this.liveCount(owner), holders, lastRefusal: this.refusals.get(key) ?? null };
+  }
+  private refused(owner: ExecutionOwner, reason: WorkerRefusalReason): void {
+    const key = ownerKey(owner);
+    this.refusals.delete(key);
+    // Bounded like the other per-owner entries: the oldest refusal goes first.
+    if (this.refusals.size >= 256) {
+      const oldest = this.refusals.keys().next().value;
+      if (oldest !== undefined) this.refusals.delete(oldest);
+    }
+    this.refusals.set(key, { at: Date.now(), reason });
+  }
+
   private async resolve(cwd: string): Promise<ExecutionTarget> {
     if (
       cwd.length > 32_768 ||
@@ -223,7 +309,10 @@ export class ExecutionHost {
   ): Promise<ExecutionWorker> {
     try {
       this.hooks.authorize(owner);
-      if (this.closing || this.stopping) throw new Error("Execution host is stopping");
+      if (this.closing || this.stopping) {
+        this.refused(owner, "host_stopping");
+        throw new Error("Execution host is stopping");
+      }
       if (request.exploratory && request.workspaceMode !== "worktree")
         throw new Error("Exploratory workers need worktree mode.");
       this.sweep();
@@ -239,27 +328,41 @@ export class ExecutionHost {
         throw new Error(
           "This launch reached its worker request limit. Stop work before restarting.",
         );
-      if (this.liveCount(owner) >= config.maxParallel)
+      if (this.liveCount(owner) >= config.maxParallel) {
+        this.refused(owner, "owner_slots_full");
         throw new Error(
           `All ${config.maxParallel} worker slots are in use, including idle workers.`,
         );
+      }
       // Reserve synchronously, before canonicalization, baseline capture or any other await.
       const capacity = ownerKey(owner);
       this.reservations.set(capacity, (this.reservations.get(capacity) ?? 0) + 1);
       const epoch = this.epoch;
       const target = this.resolve(request.cwd);
       const abort = new AbortController();
-      const result = this.prepare(owner, request, config, epoch, target, abort.signal).finally(
-        () => {
-          const remaining = (this.reservations.get(capacity) ?? 1) - 1;
-          if (remaining) this.reservations.set(capacity, remaining);
-          else this.reservations.delete(capacity);
-          this.preparations.delete(result);
-        },
-      );
+      const progress: PreparationProgress = {
+        since: Date.now(),
+        provider: request.provider,
+        label: request.label,
+        phase: "target",
+      };
+      const result = this.prepare(
+        owner,
+        request,
+        config,
+        epoch,
+        target,
+        abort.signal,
+        progress,
+      ).finally(() => {
+        const remaining = (this.reservations.get(capacity) ?? 1) - 1;
+        if (remaining) this.reservations.set(capacity, remaining);
+        else this.reservations.delete(capacity);
+        this.preparations.delete(result);
+      });
       const entry: RequestEntry = { key, result, epoch };
       this.requests.set(requestKey, entry);
-      this.preparations.set(result, { owner, target, abort });
+      this.preparations.set(result, { owner, target, abort, progress });
       void result.then(
         (worker) => {
           entry.workerId = worker.id;
@@ -282,8 +385,10 @@ export class ExecutionHost {
     epoch: number,
     targetPromise: Promise<ExecutionTarget>,
     signal: AbortSignal,
+    progress: PreparationProgress,
   ): Promise<ExecutionWorker> {
     const target = await targetPromise;
+    progress.cwd = target.cwd;
     const authorize = () => {
       signal.throwIfAborted();
       this.hooks.authorize(owner);
@@ -296,12 +401,15 @@ export class ExecutionHost {
     };
     await Promise.allSettled([...this.folderPauses]);
     authorize();
+    if (request.workspaceMode === "worktree") progress.phase = "baseline";
     const base =
       request.workspaceMode === "worktree"
         ? await this.baselines.capture(owner, target, request.base, signal, epoch)
         : request.base;
     authorize();
+    progress.phase = "checkpoint";
     await this.hooks.checkpoint?.(owner, target, request.workspaceMode);
+    progress.phase = "launching";
     await this.revalidate(request.cwd, target);
     authorize();
     let accepted: ExecutionWorker | undefined;
@@ -418,6 +526,7 @@ export class ExecutionHost {
       ...(request.workspaceMode === "worktree" && request.base === undefined && base !== undefined
         ? { taskBaseline: { taskId: owner.taskId, commit: base } }
         : {}),
+      acceptedAt: progress.since,
     };
     const lifetime = { epoch, ended: false };
     this.workers.set(id, worker);

@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, the GitHub connection, and concurrency limits.
-updated: 2026-12-22
+updated: 2026-12-28
 code_refs:
   - src/core/orchestrator.ts
   - src/core/index.ts
@@ -15,6 +15,7 @@ code_refs:
   - src/application/github.ts
   - src/application/relay-reviews.ts
   - src/gateway/campaign-delivery.ts
+  - src/application/worker-slots.ts
 related:
   - KB-REF-011
   - KB-REF-015
@@ -101,7 +102,9 @@ Yes. Code60 has a built-in GitHub connection for the `github.com` repositories o
 
 Yes. Code60 applies per-feature concurrency limits alongside the host machine's resources and each **Agent Provider's** rate limits.
 
-- **Interactive workers:** Each orchestration conversation (such as **Relay**, a **Custom Assistant**, or a project chat) defaults to **4** simultaneous workers (`maxParallel` in `config.json`). Idle workers still hold a slot while their process stays alive. Finishing or stopping an idle worker frees its slot.
+- **Interactive workers:** Each orchestration conversation (such as **Relay**, a **Custom Assistant**, or a project chat) defaults to **4** simultaneous workers (`maxParallel` in `config.json`). The limit is per conversation, with no machine-wide pool. Idle workers still hold a slot while their process stays alive, and paused workers do not.
+- **When a conversation is full:** Finishing or stopping an idle worker frees its slot. A conversation at its limit is refused, not queued. Only a batch you start yourself queues its surplus.
+- **Seeing slot use:** Agents call `code60_get_worker_slots` to see each conversation's slots in use and who holds them. It also shows the one reason a worker waits and the last refused dispatch.
 - **Adjusting worker slots:** A user can raise `maxParallel` to any positive integer in `config.json`. Manual multi-copy runs cap at **32** copies per batch.
 - **Scheduled Jobs:** At most **1** job runs at a time. It holds its repository lock until it finishes or stops.
 - **Campaigns:** Each Work Owner has the same worker limit as a project chat. One delivery runs at a time in each campaign.

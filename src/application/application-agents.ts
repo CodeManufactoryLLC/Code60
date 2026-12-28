@@ -1061,6 +1061,10 @@ export class ApplicationAgents {
       liveIds: snapshots.flatMap((s) => s.liveIds),
     };
   }
+  /** Relay's and each Custom Assistant's worker slots: each is one owner. */
+  workerSlots() {
+    return this.all().flatMap((agent) => agent.workerSlots() ?? []);
+  }
   /** The most live workers any one of Relay and the Custom Assistants has: each is one owner. */
   busiestWorkerCount(): number {
     return Math.max(0, ...this.all().map((agent) => agent.workerSnapshot(true).liveIds.length));

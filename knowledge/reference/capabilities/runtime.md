@@ -4,7 +4,7 @@ title: "Capabilities: Runtime Lifecycle and Monitoring"
 domain: reference
 kind: reference
 status: active
-summary: Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Usage, Alerts and Core Heartbeat. The Debugger is in KB-REF-004.
+summary: Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Usage, Alerts, Heartbeat and Worker slots. The Debugger is in KB-REF-004.
 updated: 2026-11-30
 code_refs:
   - src/contracts/knowledge.ts
@@ -121,3 +121,17 @@ Schema version: 1
 - Pages: `heartbeat`
 - Settings sections: none
 - Tools: `code60_get_heartbeat_status`
+
+## Worker slots
+
+- ID: `worker-slots`
+- Status: shipped
+- Purpose: Each owner's worker slots, holders and wait reasons.
+- Access: code60_get_worker_slots
+- Prerequisite: none
+- Agent access: read
+- Confirmation: None; read-only.
+- Limits: Per owner, no machine-wide pool: Relay, each Custom Assistant, each project chat (maxParallel), each direct batch (parallel). Idle workers keep their slot. A full owner is refused, not queued; last refusal kept 10 min. One reason code per waiting worker. No paths or prompts.
+- Pages: none
+- Settings sections: none
+- Tools: `code60_get_worker_slots`
