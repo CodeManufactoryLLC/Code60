@@ -72,6 +72,7 @@ export const ALWAYS_LOADED_TOOLS: Record<McpRole, readonly string[]> = {
   assistant: SUBAGENT_CORE,
   project: SUBAGENT_CORE,
   "campaign-assistant": CAMPAIGN_CORE,
+  "side-chat": CAMPAIGN_CORE,
   "work-owner": CAMPAIGN_CORE,
 };
 

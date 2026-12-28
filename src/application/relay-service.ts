@@ -301,11 +301,16 @@ const MAIL_NOT_CONNECTED = "The conversation is not connected";
 const MAIL_NOT_STARTED = "The conversation did not start the turn";
 const MAIL_NOT_FREE = "The conversation is not free";
 
+/** What a side chat is told when it asks for a schedule; it is not offered the schedule tools. */
+const SIDE_CHAT_SCHEDULES =
+  "A side chat has no schedules. A campaign assistant does scheduled work.";
+
 /** What makes each kind of conversation what it is, after the Operating Contract. */
 const CONTRACTS = {
   relay: "contract.relay-addendum",
   assistant: "contract.custom-assistant",
   "campaign-assistant": "contract.campaign-assistant",
+  "side-chat": "contract.campaign-assistant",
 } as const;
 
 const operatingContract = assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"]);
@@ -510,6 +515,8 @@ export class RelayService {
       root: string;
       /** The model a Custom Assistant starts with, chosen once its session offers it. */
       model?: string | undefined;
+      /** `side` for a campaign's side chat: no special instructions and no schedule. */
+      kind?: "side" | undefined;
     },
     private readonly modelDefaults?: ModelDefaults,
     private readonly orchestrationAutoApproval: () => boolean = () => true,
@@ -1242,9 +1249,14 @@ export class RelayService {
     this.knowledge = knowledge;
   }
   /** What this conversation is to Code60's tool server. */
-  private get role(): "relay" | "assistant" | "campaign-assistant" {
+  private get role(): "relay" | "assistant" | "campaign-assistant" | "side-chat" {
     if (!this.identity) return "relay";
+    if (this.side) return "side-chat";
     return this.campaign ? "campaign-assistant" : "assistant";
+  }
+  /** Whether this conversation is a campaign's side chat. */
+  private get side(): boolean {
+    return this.identity?.kind === "side" && !!this.campaign;
   }
   private knowledgeCaller(): KnowledgeCaller {
     if (!this.store) throw new Error("Relay is unavailable");
@@ -1607,7 +1619,8 @@ export class RelayService {
   /** Opens this conversation's schedules, and moves goals it saved before them, once. */
   private openSchedules(store: RelayStore): void {
     const hub = this.scheduleHub;
-    if (!hub || this.schedules) return;
+    // A side chat has no schedule, so it owns none and none is ever opened for it.
+    if (!hub || this.schedules || this.side) return;
     const owner = this.identity
       ? ({ kind: "assistant", id: this.identity.id } as const)
       : ({ kind: "relay" } as const);
@@ -3321,9 +3334,11 @@ export class RelayService {
       return this.projectTools.message(
         name,
         args,
-        this.identity
-          ? { type: "assistant", id: this.identity.id, campaignId: this.campaign?.id }
-          : { type: "relay" },
+        !this.identity
+          ? { type: "relay" }
+          : this.side && this.campaign
+            ? { type: "side", id: this.identity.id, campaignId: this.campaign.id }
+            : { type: "assistant", id: this.identity.id, campaignId: this.campaign?.id },
       );
     }
     if (isCampaignTool(name)) {
@@ -3355,6 +3370,7 @@ export class RelayService {
       });
     }
     if (isScheduleTool(name)) {
+      if (this.side) throw new Error(SIDE_CHAT_SCHEDULES);
       if (!this.schedules) throw new Error("Schedules are unavailable");
       const result = await this.schedules.call(name, args, {
         taskId: this.task?.taskId,

@@ -22,7 +22,7 @@ export type KnowledgeCaller =
       conversationId: string;
       generation: number;
       /** A Custom Assistant, and whether it belongs to a campaign. */
-      assistant?: "assistant" | "campaign-assistant";
+      assistant?: "assistant" | "campaign-assistant" | "side-chat";
     }
   | {
       kind: "project";

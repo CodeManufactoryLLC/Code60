@@ -21,6 +21,7 @@ export const isCampaignRuleTool = (name: string): name is CampaignRuleTool =>
 export const CAMPAIGN_RULE_TOOL_ROLES: ReadonlySet<string> = new Set([
   "work-owner",
   "campaign-assistant",
+  "side-chat",
 ]);
 
 export const CAMPAIGN_RULE_LIMITS = {
