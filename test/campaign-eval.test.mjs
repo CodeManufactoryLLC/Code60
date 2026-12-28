@@ -38,7 +38,6 @@ import {
   ownerTurn,
   PERSON_STEP,
   PROPOSAL_ID,
-  pendingFlag,
   RELAY_MESSAGE,
   REVIEW_EVENT,
   REVIEW_STEP,
@@ -48,6 +47,7 @@ import {
   TYPO_FILES,
   WORKER_ID,
 } from "../scripts/campaign-owner.mjs";
+import { pendingFlag } from "../scripts/eval-support.mjs";
 import { ASSISTANT_CARD } from "../scripts/orchestrator-eval.mjs";
 import * as contracts from "../src/contracts/index.js";
 

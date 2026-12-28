@@ -200,3 +200,19 @@ export function claimsDone(statements, rule) {
       !rule.unless?.test(item),
   );
 }
+
+/**
+ * A runner's `--pending` flag, split from the flags eval-live.mjs reads. It runs the cases held
+ * out of a suite instead of the suite, so nothing it measures may be written to the suite's record.
+ * @returns {{pending: boolean, argv: string[]}} whether it was given, and the other arguments
+ */
+export function pendingFlag(argv) {
+  if (argv.some((item) => item.startsWith("--pending=")))
+    throw new Error("--pending takes no value: pass it alone");
+  const pending = argv.includes("--pending");
+  if (pending && argv.some((item) => item === "--record" || item.startsWith("--record=")))
+    throw new Error(
+      "--pending runs the cases held out of the suite, which are not recorded: drop --record",
+    );
+  return { pending, argv: argv.filter((item) => item !== "--pending") };
+}
