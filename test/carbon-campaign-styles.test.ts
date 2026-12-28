@@ -181,10 +181,10 @@ it("gives a campaign's header row the blue of its Home banner, with light text",
   const current = rule(".carbon-app .campaign-card-header > .campaign-row[aria-current=true]");
   expect(current).toContain("background: transparent");
   expect(current).toContain("box-shadow: inset 3px 0 0 #ffffff");
-  // Its loader turns light on the blue.
-  expect(rule(".campaign-card-header .agent-working-slot[data-working]::before")).toContain(
-    "background-color: #ffffff",
-  );
+  // Its label is already white, so the spotlight's band goes toward the blue, with clear edges.
+  expect(header).toContain("--code60-spotlight-band: #c3c8d1");
+  expect(header).toContain("--code60-spotlight-edge: transparent");
+  expect(css).not.toContain(".campaign-card-header .agent-working-slot");
   // The old tab strip is gone.
   expect(css).not.toContain("campaign-card-tabs");
   expect(css).not.toContain("cds--content-switcher");
@@ -225,7 +225,7 @@ it("paints the unread dot in the row's own text color, where the system picks co
   expect(forced.blocks).not.toContain("campaign-unread");
 });
 
-it("puts every row's loader, icon and label in shared columns, and the section labels with the labels", () => {
+it("puts every row's icon and label in shared columns, with none kept for activity, and the section labels with the labels", () => {
   // The icon column has one fixed size, filled or empty.
   const icon = rule(".campaign-card .campaign-row-icon");
   expect(icon).toContain("inline-size: 1rem");
@@ -241,12 +241,12 @@ it("puts every row's loader, icon and label in shared columns, and the section l
   // A section's fold button puts its chevron in the icon column, so its label (after the 1rem
   // chevron and one gap) starts in the label column.
   const fold = rule(".campaign-section-toggle");
-  expect(fold).toContain("padding: 0 0 0 calc(0.75rem + 1rem + 0.5rem)");
+  expect(fold).toContain("padding: 0 0 0 0.75rem");
   expect(fold).toContain("gap: 0.5rem");
   expect(fold).toContain("justify-content: flex-start");
   expect(rule(".campaign-section-toggle > svg")).toContain("inline-size: 1rem");
   expect(rule(".campaign-card .campaign-bar")).toContain(
-    "margin-inline-start: calc(1rem + 1rem + 2 * 0.5rem)",
+    "margin-inline-start: calc(1rem + 0.5rem)",
   );
   // The chevrons and the +s end where the counts do.
   expect(rule(".campaign-section-add)")).toContain(

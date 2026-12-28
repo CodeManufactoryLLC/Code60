@@ -13,15 +13,15 @@ $on-banner: #ffffff;
 // blue instead, and stays readable on the hovered header too.
 $banner-spotlight: #c3c8d1;
 
-// The columns every row of a campaign's accordion shares: its loader, its icon, then its label.
+// The columns every row of a campaign's accordion shares: its icon, then its label. A row that
+// works shows it on the label itself (the spotlight), so no column is kept for it.
 $row-inset: space.$spacing-04;
 // Where the sidebar draws its scrollbar over the cards' right edge, what a row holds keeps clear
 // of it: the cards run to the edge, and their content stops this far short (0 elsewhere).
 $row-inset-end: calc(#{$row-inset} + var(--overlay-scrollbar-size, 0px));
-$loader: 1rem;
 $icon: 1rem;
 $column-gap: space.$spacing-03;
-$label-start: calc(#{$row-inset} + #{$loader} + #{$icon} + 2 * #{$column-gap});
+$label-start: calc(#{$row-inset} + #{$icon} + #{$column-gap});
 
 // A chevron turns with the content it opens.
 @mixin turn {
@@ -189,7 +189,7 @@ $pulse: 1.6s;
     transform: rotate(180deg);
   }
 
-  // The campaign's own row: the blue of its Home banner, with light text, icons and loader.
+  // The campaign's own row: the blue of its Home banner, with light text and icons.
   .carbon-app .campaign-card-header {
     background: $banner;
     color: $on-banner;
@@ -224,10 +224,6 @@ $pulse: 1.6s;
     > .campaign-row[aria-current='true'] {
       background: transparent;
       box-shadow: inset 3px 0 0 $on-banner;
-    }
-
-    .agent-working-slot[data-working]::before {
-      background-color: $on-banner;
     }
 
     --code60-spotlight-band: #{$banner-spotlight};
@@ -340,7 +336,7 @@ $pulse: 1.6s;
   // room. (The round dot after a row's name is the unread mark, a different thing.) An agent row's
   // state word (Needs you, Working) is not drawn either, so the name, an indented subagent's most
   // of all, keeps room for more than a few letters; the row's accessible name and tooltip still
-  // say it, and its loader still spins while it works.
+  // say it, and its name still shows the spotlight while it works.
   @container campaign (max-width: 15rem) {
     .campaign-agent .campaign-row-detail {
       display: none;
@@ -372,9 +368,8 @@ $pulse: 1.6s;
     list-style: none;
   }
 
-  // A subagent sits under the agent that started it, one column in: its loader stays in the shared
-  // loader column, Chat History's arrow takes its parent's icon column, and its icon and name
-  // start where its parent's name does.
+  // A subagent sits under the agent that started it, one column in: Chat History's arrow takes
+  // its parent's icon column, and its icon and name start where its parent's name does.
   .campaign-row-arrow {
     display: inline-flex;
     flex: none;
@@ -405,7 +400,7 @@ $pulse: 1.6s;
   }
 
   .campaign-card .campaign-bar {
-    margin-inline-start: calc(#{$loader} + #{$icon} + 2 * #{$column-gap});
+    margin-inline-start: calc(#{$icon} + #{$column-gap});
   }
 
   .campaign-bar {
@@ -460,7 +455,7 @@ $pulse: 1.6s;
   .campaign-box:focus-visible .campaign-step-next {
     @include type.type-style('helper-text-01');
     display: block;
-    padding-inline-start: calc(#{$loader} + #{$icon} + 2 * #{$column-gap});
+    padding-inline-start: calc(#{$icon} + #{$column-gap});
     overflow: hidden;
     color: var(--cds-text-secondary);
     text-overflow: ellipsis;
@@ -494,7 +489,7 @@ $pulse: 1.6s;
     justify-content: flex-start;
     gap: $column-gap;
     min-inline-size: 0;
-    padding: 0 0 0 calc(#{$row-inset} + #{$loader} + #{$column-gap});
+    padding: 0 0 0 $row-inset;
     border: 0;
     border-radius: 0;
     margin: 0;
