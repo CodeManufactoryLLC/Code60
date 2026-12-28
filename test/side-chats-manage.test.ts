@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CustomAgentStore } from "../src/application/custom-agent-store.js";
 import { parseAutomationUiRequest, parseCustomAgentRequest } from "../src/bridge/index.js";
 import { type AssistantHost, assistantHost, wait } from "./support/assistant-host.js";
 
@@ -191,9 +192,31 @@ it("deletes a busy one for good: its turn stops first, then its history goes", a
   expect(h.asked.at(-1)?.detail).not.toMatch(/schedule/i);
   expect(h.agents.sessions[1]?.turnActive).toBe(true);
 
+  // What happens, in order: its turn is stopped before its history and its worktrees go.
+  const order: string[] = [];
+  const session = h.agents.sessions[1];
+  if (!session) throw new Error("Missing the side chat's session");
+  const stop = session.stop.bind(session);
+  vi.spyOn(session, "stop").mockImplementation(async (grace) => {
+    order.push("stop");
+    await stop(grace);
+  });
+  const remove = CustomAgentStore.prototype.remove;
+  vi.spyOn(CustomAgentStore.prototype, "remove").mockImplementation(async function (
+    this: CustomAgentStore,
+    ...args
+  ) {
+    order.push("remove history");
+    return remove.apply(this, args);
+  });
+  h.host.attachWorkerCleanup(async () => {
+    order.push("remove worktrees");
+    return [];
+  });
   h.page.answer = true;
   const result = await h.host.manage({ type: "delete", id: chat.id, revision: chat.revision });
   expect(result).toEqual({ deleted: true });
+  expect(order).toEqual(["stop", "remove history", "remove worktrees"]);
   expect(h.agents.sessions[1]?.stops.length).toBeGreaterThan(0);
   expect(summary(chat.id)).toBeUndefined();
   expect(await h.host.mailTarget(`assistant:${chat.id}`)).toBe("gone");
