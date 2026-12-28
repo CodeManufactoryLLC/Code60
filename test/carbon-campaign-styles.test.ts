@@ -181,14 +181,12 @@ it("runs a tab's title up to its close button and fades out a title that is cut 
   expect(rule(".campaign-agent .campaign-row[data-kept-tab] .campaign-row-name", css)).toContain(
     "font-weight: 600",
   );
-  // Unhovered/unselected tabs let the title expand into the close button's space on the right
-  // without overlapping .chat-tab-close when the tab is hovered, focused or selected.
-  expect(rule(".carbon-app .chat-tab-strip .chat-tab-close", tabs)).toContain(
-    "pointer-events: none",
+  // Unhovered/unselected tabs let the label extend into the close button's space on the right
+  // without overlapping .chat-tab-close or intercepting its pointer events.
+  expect(rule("[data-selected]) .chat-tab-label", tabs)).toContain(
+    "margin-inline-end: calc(-1.5rem - 0.25rem + 0.5rem)",
   );
-  expect(rule("[data-selected]) .chat-tab-button", tabs)).toContain(
-    "margin-inline-end: calc(-1.5rem - 0.25rem)",
-  );
+  expect(rule("[data-selected]) .chat-tab-label", tabs)).toContain("pointer-events: none");
 });
 
 it("gives a campaign's header row a dark gray background with bold light gray text", () => {

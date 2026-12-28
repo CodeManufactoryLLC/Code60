@@ -172,13 +172,14 @@ export function displayedPageTab(
  */
 export function pageTabChoice(
   event: Pick<MouseEvent, "type" | "button" | "metaKey" | "ctrlKey" | "composedPath">,
+  attribute = "data-page-tab-choice",
 ): { how: TabIntent | undefined; open: boolean } | undefined {
   const entry = event
     .composedPath()
     .some(
       (node) =>
         typeof (node as Element).getAttribute === "function" &&
-        (node as Element).getAttribute("data-page-tab-choice") !== null,
+        (node as Element).getAttribute(attribute) !== null,
     );
   if (!entry) return undefined;
   if (event.type === "dblclick") return { how: "keep", open: false };

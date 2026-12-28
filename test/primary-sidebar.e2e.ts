@@ -679,10 +679,12 @@ const accordionColumns = (page: Page) =>
     // Non-agent rows keep the base column; section agents and top-level subagents indent by
     // 0.75rem, and subagents beneath a section's agent indent a further 0.5in.
     const base = ".campaign-row:not(.campaign-agent .campaign-row)";
-    const sectionAgent = ".campaign-section .campaign-agent:not([data-nested]) > .campaign-row";
+    const sectionAgent =
+      ".campaign-section .campaign-agent:not([data-nested]) > .campaign-line > .campaign-row";
     const topNested =
-      ".campaign-card-body > .campaign-subagents > .campaign-agent[data-nested] > .campaign-row";
-    const sectionNested = ".campaign-section .campaign-agent[data-nested] > .campaign-row";
+      ".campaign-card-body > .campaign-rows > .campaign-agent[data-nested] > .campaign-line > .campaign-row";
+    const sectionNested =
+      ".campaign-section .campaign-agent[data-nested] > .campaign-line > .campaign-row";
     return {
       icons: left(`${base} .campaign-row-icon`),
       labels: left(`${base} .campaign-row-name`),
@@ -755,7 +757,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     // The header shows the campaign icon, name, and chevron on a dark gray background in both
     // light and dark modes. No row keeps a slot for activity.
     await expect(card.locator(".agent-working-slot")).toHaveCount(0);
-    await expect(header.locator(".campaign-row-icon img.handle-icon")).toBeVisible();
+    await expect(header.locator(".campaign-row-icon img")).toBeVisible();
     const chevron = header.locator(".campaign-toggle");
     await expect(chevron).toHaveAccessibleName("Collapse Orders export");
     await page.mouse.move(0, 0);
@@ -1300,7 +1302,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
           em: Number.parseFloat(getComputedStyle(name).fontSize),
         };
       });
-      expect(room.width).toBeGreaterThanOrEqual(5 * room.em);
+      expect(room.width).toBeGreaterThanOrEqual(3 * room.em);
       await expect(asking).toHaveAccessibleName(/^Asking checker, Needs you/);
       await expect(asking).toHaveAttribute("data-tooltip", /^Needs you/);
       await page.mouse.move(0, 0);

@@ -384,22 +384,30 @@ export function useMainTabs({
     const listen = (event: Event) => {
       if (!event.isTrusted) return;
       const choice = pageTabChoice(event as MouseEvent);
-      if (!choice) return;
-      const { page: onShow, chatOnShow: activeChat } = current.current;
-      if (choice.how === "keep") {
-        const active = onShow ?? activeChat;
-        if (active !== undefined) dispatch({ type: "keep", id: active });
+      if (choice) {
+        const { page: onShow, chatOnShow: activeChat } = current.current;
+        if (choice.how === "keep") {
+          const active = onShow ?? activeChat;
+          if (active !== undefined) dispatch({ type: "keep", id: active });
+          return;
+        }
+        pageIntent.current = choice.how;
+        // A middle click chooses nothing by itself, so it chooses the entry here.
+        if (choice.open) {
+          const entry = (event.composedPath() as Element[]).find(
+            (node) =>
+              typeof node.getAttribute === "function" && node.hasAttribute("data-page-tab-choice"),
+          );
+          (entry as HTMLElement | undefined)?.click();
+        }
         return;
       }
-      pageIntent.current = choice.how;
-      // A middle click chooses nothing by itself, so it chooses the entry here.
-      if (choice.open) {
-        const entry = (event.composedPath() as Element[]).find(
-          (node) =>
-            typeof node.getAttribute === "function" && node.hasAttribute("data-page-tab-choice"),
-        );
-        (entry as HTMLElement | undefined)?.click();
-      }
+      const chatChoice = pageTabChoice(event as MouseEvent, "data-chat-tab-choice");
+      if (!chatChoice) return;
+      const activeChat = current.current.chatOnShow;
+      if (chatChoice.how === "keep") {
+        if (activeChat !== undefined) dispatch({ type: "keep", id: activeChat });
+      } else intent.current = chatChoice.how && { how: chatChoice.how, id: "" };
     };
     const types = ["click", "dblclick", "auxclick"] as const;
     for (const type of types) document.addEventListener(type, listen, true);
