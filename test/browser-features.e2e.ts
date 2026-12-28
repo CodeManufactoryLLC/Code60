@@ -1568,6 +1568,115 @@ test("browser: Search result types are one multi-select dropdown, by keyboard an
   }
 });
 
+test("browser: in a short window every Result type entry can be reached and seen, by keyboard and pointer", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const project = "cedar-short";
+    const path = join(fixture.directory, project);
+    await mkdir(path);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: path });
+    await writeFile(join(path, "note.md"), "# Cedar\n");
+    execFileSync("git", ["add", "."], { cwd: path });
+    commitFixture(path);
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    await openProject(page, fixture.directory, project);
+    // At 640px all six entries show. Without a cap the menu ends 400px down whatever the height,
+    // and here the view ends at 328px: Projects is cut and Thinking hidden.
+    await page.setViewportSize({ width: 1280, height: 360 });
+    await openSearch(page);
+    const panel = page.locator("#search-view");
+    const types = panel.getByRole("combobox", { name: /^Result type/ });
+    const menu = panel.locator(".search-types [role=listbox]");
+    const options = panel.locator(".search-types").getByRole("option");
+    const all = ["Conversations", "Memories", "Files", "Help", "Projects", "Thinking"];
+    const control = panel.locator(".search-types");
+    const closed = await control.boundingBox();
+    /**
+     * How much of the entry shows: the part of its box inside the window and inside every
+     * ancestor that clips (the menu, the view and the sidebar). 1 is the whole entry.
+     */
+    const shown = (entry: Locator) =>
+      entry.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        let top = Math.max(box.top, 0);
+        let bottom = Math.min(box.bottom, window.innerHeight);
+        for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+          if (getComputedStyle(parent).overflowY === "visible") continue;
+          const clip = parent.getBoundingClientRect();
+          top = Math.max(top, clip.top);
+          bottom = Math.min(bottom, clip.bottom);
+        }
+        return Math.max(0, bottom - top) / box.height;
+      });
+    const checked = (name: string) =>
+      options.filter({ hasText: name }).first().getAttribute("aria-selected");
+    // Nothing but the menu may scroll to bring an entry into view.
+    const stillScrolls = () =>
+      panel.evaluate((view) => {
+        const moved: string[] = [];
+        for (let parent: Element | null = view; parent; parent = parent.parentElement)
+          if (parent.scrollTop) moved.push(parent.className);
+        return moved;
+      });
+
+    // Keyboard: Arrow Down brings each entry into view, and Space toggles it.
+    await types.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(options).toHaveCount(6);
+    for (const [index, name] of all.entries()) {
+      if (index) await page.keyboard.press("ArrowDown");
+      const entry = options.nth(index);
+      await expect(entry).toHaveAttribute("aria-label", name);
+      expect(await types.getAttribute("aria-activedescendant")).toBe(
+        await entry.getAttribute("id"),
+      );
+      await expect.poll(() => shown(entry), { message: `${name} shows whole` }).toBe(1);
+      const before = await checked(name);
+      await page.keyboard.press("Space");
+      await expect.poll(() => checked(name)).not.toBe(before);
+      await page.keyboard.press("Space");
+      await expect.poll(() => checked(name)).toBe(before);
+    }
+    expect(await stillScrolls()).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(types).toHaveAttribute("aria-expanded", "false");
+
+    // Pointer: the menu scrolls under the wheel, and each entry is clicked where it shows.
+    await types.click();
+    await expect(options).toHaveCount(6);
+    for (const name of all) {
+      const entry = options.filter({ hasText: name }).first();
+      while ((await shown(entry)) < 1) {
+        const scrolled = await menu.evaluate((list) => list.scrollTop);
+        const area = await menu.boundingBox();
+        if (!area) throw new Error("The menu has no box");
+        await page.mouse.move(area.x + area.width / 2, area.y + Math.min(area.height, 40) / 2);
+        await page.mouse.wheel(0, 40);
+        await expect
+          .poll(() => menu.evaluate((list) => list.scrollTop), {
+            message: `${name} is cut off and the menu does not scroll`,
+          })
+          .toBeGreaterThan(scrolled);
+      }
+      const box = await entry.boundingBox();
+      if (!box) throw new Error(`${name} has no box`);
+      const before = await checked(name);
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await expect.poll(() => checked(name)).not.toBe(before);
+    }
+    await expect(types).toHaveAttribute("aria-expanded", "true");
+    expect(await stillScrolls()).toEqual([]);
+    await page.keyboard.press("Escape");
+    // The closed control keeps its box.
+    expect(await control.boundingBox()).toEqual(closed);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: concurrent project conversations retain their own streaming response and draft", async ({
   browser,
 }) => {

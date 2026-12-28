@@ -2051,8 +2051,23 @@ $activity-bar-width: 3rem;
         inline-size: 100%;
         min-inline-size: 0;
         padding: space.$spacing-05 space.$spacing-05 0;
+        // A size container, so the Result type menu can fit the height below it. The view's
+        // height comes from the rail, never from its contents.
+        container-type: size;
         .cds--search-input {
           border-block-end: 0;
+        }
+        // The menu is placed by CSS (`autoAlign` is off) in a view that clips, so in a short window
+        // it ends above the view's bottom and scrolls inside: the view's height, less what stands
+        // above the menu (the top padding, the large query field, the 8px gap and the trigger) and
+        // a margin. It keeps at least two entries, and eight at most as everywhere else.
+        .cds--multi-select.cds--list-box--expanded .cds--list-box__menu {
+          $row: var(--cds-layout-size-height-local);
+          max-block-size: clamp(
+            #{$row} * 2,
+            100cqb - (#{space.$spacing-05} + 3rem + 0.5rem + #{$row} + #{space.$spacing-03}),
+            #{$row} * 8
+          );
         }
         .search-content {
           padding-block-start: space.$spacing-05;
