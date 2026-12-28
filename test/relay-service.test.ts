@@ -1268,14 +1268,21 @@ it("retains earlier Relay turns while tiny fragments arrive within the character
     await relay.action({ type: "send", id, text });
     await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"), { timeout: 5000 });
   }
-  const events = relay.snapshot().events;
-  expect(events.flatMap(({ event }) => (event.type === "prompt" ? [event.text] : []))).toEqual([
+  // Relay reads as idle before its last events' ledger appends settle, so wait for the text itself.
+  const events = () => relay.snapshot().events;
+  await vi.waitFor(
+    () =>
+      expect(
+        events()
+          .flatMap(({ event }) => (event.type === "message" ? [event.text] : []))
+          .join(""),
+      ).toBe("😀".repeat(1400)),
+    { timeout: UNIT_CONDITION_WAIT_MS },
+  );
+  expect(events().flatMap(({ event }) => (event.type === "prompt" ? [event.text] : []))).toEqual([
     "First request",
     "Second request",
   ]);
-  expect(
-    events.flatMap(({ event }) => (event.type === "message" ? [event.text] : [])).join(""),
-  ).toBe("😀".repeat(1400));
 });
 
 it("evicts only above one million serialized characters and resets the budget on reconnect", async () => {
@@ -1585,7 +1592,11 @@ it("posts an incident brief only while Relay is free, once, and holds it after S
       expect.stringContaining("Incident brief one"),
     ]),
   );
-  await relayIdle();
+  // Relay reads as idle a moment before a brief's mail settles. Mail still open when the person
+  // cancels or stops is held, which keeps the lane shut, so wait for the lane itself.
+  const ready = () =>
+    vi.waitFor(() => expect(relay.systemReady()).toBe(true), { timeout: UNIT_CONDITION_WAIT_MS });
+  await ready();
   expect(await tool("code60_incident_probe", { id: randomUUID() })).toMatchObject({
     outcome: "ok",
     name: "code60_incident_probe",
@@ -1597,8 +1608,7 @@ it("posts an incident brief only while Relay is free, once, and holds it after S
   expect(relay.systemBusy()).toBe(false);
   expect(await relay.systemBrief("Incident brief held")).toBe(false);
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Carry on" });
-  await relayIdle();
-  expect(relay.systemReady()).toBe(true);
+  await ready();
   expect(await relay.systemBrief("Incident brief three")).toBe(true);
   // The brief waits in the mailbox while Relay still reads as idle, so wait for its turn itself:
   // a brief left waiting would be caught by the Stop below and keep the lane busy after Restart.
@@ -1607,7 +1617,7 @@ it("posts an incident brief only while Relay is free, once, and holds it after S
       "Incident brief three",
     ),
   );
-  await relayIdle();
+  await ready();
   const prompts = agents.sessions.flatMap((session) => session.prompts).join("\n");
   expect(prompts).not.toContain("Incident brief held");
   expect(prompts).not.toContain("Incident brief two");
@@ -1616,8 +1626,7 @@ it("posts an incident brief only while Relay is free, once, and holds it after S
   expect(await relay.systemBrief("Incident brief stopped")).toBe(false);
   expect(relay.systemBusy()).toBe(false);
   await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });
-  await relayIdle();
-  expect(relay.systemReady()).toBe(true);
+  await ready();
 });
 it("keeps Relay's waiting mail across a restart and delivers it once, worker results without their task", async () => {
   // Left in the mailbox's file while Relay is down: a brief on an open case and the result of a
@@ -1734,15 +1743,20 @@ it("holds a reply for Relay's next free turn, through a running turn and a perso
   await relay.action({ type: "send", id, text: "Carry on" });
   await vi.waitFor(() => expect(state(during.id)).toBe("delivered"));
   await relayIdle();
-  const prompts = relay
-    .snapshot()
-    .events.flatMap(({ event }) => (event.type === "prompt" ? [event] : []));
-  expect(prompts.map((event) => event.text)).toEqual([
-    "Reply before connect",
-    "Long request",
-    "Carry on",
-    "Reply during a turn",
-  ]);
+  const prompted = () =>
+    relay.snapshot().events.flatMap(({ event }) => (event.type === "prompt" ? [event] : []));
+  // Relay reads as idle before its last events' ledger appends settle, so wait for the prompts.
+  await vi.waitFor(
+    () =>
+      expect(prompted().map((event) => event.text)).toEqual([
+        "Reply before connect",
+        "Long request",
+        "Carry on",
+        "Reply during a turn",
+      ]),
+    { timeout: UNIT_CONDITION_WAIT_MS },
+  );
+  const prompts = prompted();
   // Automatic activity from the stamped sender, never a person's message.
   expect(prompts.map((event) => event.origin)).toEqual([
     "automatic",
