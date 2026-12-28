@@ -14,6 +14,8 @@ import {
   parseValue,
 } from "../../contracts/index.js";
 import {
+  htmlPreviewPathSchema,
+  htmlPreviewSchema,
   openWithAppsSchema,
   openWithChoiceSchema,
   openWithConfirmedSchema,
@@ -111,6 +113,7 @@ const openWithRequestSchema = z.strictObject({
   choice: openWithChoiceSchema,
   confirmed: openWithConfirmedSchema,
 });
+const htmlPreviewRequestSchema = z.strictObject({ ...one, path: htmlPreviewPathSchema });
 const answerSchema = z.strictObject({
   ...one,
   questionId: id,
@@ -136,6 +139,7 @@ export type SaveCampaignTask = z.infer<typeof saveTaskSchema>;
 export type AnswerCampaign = z.infer<typeof answerSchema>;
 export type CampaignOpenWithAppsRequest = z.infer<typeof openWithAppsRequestSchema>;
 export type CampaignOpenWithRequest = z.infer<typeof openWithRequestSchema>;
+export type CampaignHtmlPreviewRequest = z.infer<typeof htmlPreviewRequestSchema>;
 
 const method = <S extends z.ZodType, R extends z.ZodType>(
   request: S,
@@ -156,6 +160,8 @@ export const CAMPAIGNS_METHODS = {
   openWithApps: method(openWithAppsRequestSchema, openWithAppsSchema),
   /** Opens workspace items in an app, or each in its default app. */
   openWith: method(openWithRequestSchema, openWithOutcomeSchema),
+  /** Serves a workspace HTML file, and the files beside it, as a page. */
+  htmlPreview: method(htmlPreviewRequestSchema, htmlPreviewSchema),
   writeFile: method(writeFileSchema, campaignFileSchema),
   saveTask: method(saveTaskSchema, campaignTaskSchema),
   /** Records the answer, and gives the message the browser sends to the Work Owner. */

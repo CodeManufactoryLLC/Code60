@@ -265,6 +265,34 @@ button.file-open-link {
   margin: 0;
 }
 
+.html-preview-toolbar {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 0 16px 12px;
+}
+
+.html-preview-views {
+  inline-size: 11rem;
+}
+
+.html-preview-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* A page that sets no background shows the browser's own, never the app's surface. */
+.html-preview-frame {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  background: Canvas;
+}
+
 .file-preview-editor {
   --letter-spacing: normal;
   text-transform: none;

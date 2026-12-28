@@ -8,6 +8,7 @@ import type {
   CampaignFile,
   CampaignFileEntry,
   CampaignFilesRequest,
+  CampaignHtmlPreviewRequest,
   CampaignLimits,
   CampaignOpenWithAppsRequest,
   CampaignOpenWithRequest,
@@ -15,6 +16,7 @@ import type {
   CampaignTask,
   ConfirmCampaignAction,
   CreateCampaign,
+  HtmlPreview,
   LimitCampaign,
   OpenWithApps,
   OpenWithOutcome,
@@ -38,6 +40,7 @@ export interface CampaignsApi {
   readFile(request: ReadCampaignFile): Promise<CampaignFile>;
   openWithApps(request: CampaignOpenWithAppsRequest): Promise<OpenWithApps>;
   openWith(request: CampaignOpenWithRequest): Promise<OpenWithOutcome>;
+  htmlPreview(request: CampaignHtmlPreviewRequest): Promise<HtmlPreview>;
   writeFile(request: WriteCampaignFile): Promise<CampaignFile>;
   saveTask(request: SaveCampaignTask): Promise<CampaignTask>;
   answer(request: AnswerCampaign): Promise<{ message: string }>;
@@ -66,6 +69,7 @@ export function campaignsApi(client: Pick<ApplicationClient, "pluginCall">): Cam
       readFile: (request) => client.pluginCall("campaigns", "readFile", request),
       openWithApps: (request) => client.pluginCall("campaigns", "openWithApps", request),
       openWith: (request) => client.pluginCall("campaigns", "openWith", request),
+      htmlPreview: (request) => client.pluginCall("campaigns", "htmlPreview", request),
       writeFile: (request) => client.pluginCall("campaigns", "writeFile", request),
       saveTask: (request) => client.pluginCall("campaigns", "saveTask", request),
       answer: (request) => client.pluginCall("campaigns", "answer", request),

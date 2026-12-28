@@ -985,6 +985,10 @@ export interface ApplicationClient {
   openWith(
     request: import("./open-with.js").OpenWithRequest,
   ): Promise<import("./open-with.js").OpenWithOutcome>;
+  /** Serves an HTML file of a chat's File Explorer, and the files beside it, as a page. */
+  htmlPreview(
+    request: import("./open-with.js").HtmlPreviewRequest,
+  ): Promise<import("./open-with.js").HtmlPreview>;
   orchestrationChatAction(request: OrchestrationChatAction): Promise<OrchestrationChatResult>;
   snapshot(): Promise<Snapshot>;
   /** Initial app state and gap recovery without transcript/file payloads. */

@@ -64,6 +64,19 @@ try {
     ["undefined", "undefined", "undefined"],
   );
 
+  // An HTML preview's own origin loads in a frame. No preview is open here, so it says so.
+  await page.evaluate((port) => {
+    const frame = document.createElement("iframe");
+    frame.src = `http://${"0".repeat(32)}.localhost:${port}/index.html`;
+    document.body.append(frame);
+  }, new URL(origin).port);
+  const framed = await until(
+    "the preview frame",
+    () => page.frames().find((frame) => frame.url().includes(".localhost:")),
+    10_000,
+  );
+  await framed.getByText("This preview has ended.").waitFor({ timeout: 10_000 });
+
   // Navigation away from the backend is refused and no second window opens.
   await page.evaluate(() => {
     window.location.href = "https://example.invalid/";

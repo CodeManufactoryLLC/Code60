@@ -165,6 +165,10 @@ it("requires LAN-scoped pairing and denies local tokens, management and remote a
         })
       ).status,
     ).toBe(403);
+  // Pages of a file tree are never served to another device.
+  expect(
+    (await f.raw(origin, "/", { headers: { Host: `${"0".repeat(32)}.localhost` } })).status,
+  ).toBe(403);
   expect((await f.raw(origin, "/private.map")).status).toBe(404);
   expect((await f.raw(origin, "/?import")).status).toBe(400);
   expect(

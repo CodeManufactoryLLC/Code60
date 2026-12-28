@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   campaignTreeOpener,
   failureMessages,
@@ -16,6 +16,42 @@ const labels = (groups: { label: string; disabled?: boolean | undefined }[][]) =
   groups.map((group) => group.map((item) => (item.disabled ? `(${item.label})` : item.label)));
 
 describe("tree Open menu model", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("offers Preview last, when it is given", () => {
+    const preview = vi.fn();
+    const state = { status: "loading" as const };
+    for (const openWith of [true, false]) {
+      const items = openMenuItems({ openWith }, state, vi.fn(), preview);
+      expect(items.at(-1)?.label).toBe("Preview");
+      items.at(-1)?.run();
+    }
+    expect(preview).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives the address of an HTML file of either tree, on this computer only", async () => {
+    const api = {
+      openWithApps: vi.fn(),
+      openWith: vi.fn(),
+      htmlPreview: vi.fn().mockResolvedValue({ id: "ab" }),
+    };
+    const target = { projectId: "p", databaseEpoch: 2, root: "/r" };
+    const campaign = { projectId: "p", databaseEpoch: 2, id: "c" };
+    const openers = () => [
+      projectTreeOpener(api, target, true, vi.fn()),
+      campaignTreeOpener(api, campaign, true, vi.fn()),
+    ];
+    vi.stubGlobal("location", { protocol: "http:", hostname: "192.168.1.4", port: "6060" });
+    for (const opener of openers()) expect(opener.preview).toBeUndefined();
+    vi.stubGlobal("location", { protocol: "http:", hostname: "127.0.0.1", port: "6060" });
+    for (const opener of openers())
+      expect(await opener.preview?.("a.html")).toBe("http://ab.localhost:6060/a.html");
+    expect(api.htmlPreview.mock.calls).toEqual([
+      [{ ...target, path: "a.html" }],
+      [{ ...campaign, path: "a.html" }],
+    ]);
+  });
+
   it("acts on the whole selection only when the clicked row is part of it", () => {
     expect(menuTargets("a", ["a", "b"])).toEqual(["a", "b"]);
     expect(menuTargets("c", ["a", "b"])).toEqual(["c"]);
@@ -189,6 +225,7 @@ describe("tree Open menu model", () => {
     const api = {
       openWithApps: vi.fn().mockResolvedValue(apps),
       openWith: vi.fn().mockResolvedValue(outcome),
+      htmlPreview: vi.fn().mockResolvedValue({ id: "ab" }),
     };
     const target = { projectId: "p", databaseEpoch: 2, root: "/r" };
     const fail = vi.fn();

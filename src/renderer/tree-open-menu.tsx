@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import type { OpenWithChoice } from "../bridge/index.js";
+import { isHtmlPath, type OpenWithChoice } from "../bridge/index.js";
 import { AnchoredMenu } from "./anchored-menu.js";
 import { Button as AppButton } from "./carbon/button.js";
 import type { TreePoint, TreeSelection } from "./carbon/tree.js";
@@ -40,9 +40,13 @@ export interface TreeOpenMenu {
 /**
  * Open and Open with for a file tree's rows: a right-click menu, several selected rows, and a
  * double-click that opens a file in its default app. The apps are asked for as the menu opens,
- * so they are usually listed by the time the person points at Open with.
+ * so they are usually listed by the time the person points at Open with. `onPreview` shows one
+ * HTML file as a page.
  */
-export function useTreeOpenMenu(opener: TreeOpener | undefined): TreeOpenMenu {
+export function useTreeOpenMenu(
+  opener: TreeOpener | undefined,
+  onPreview?: (path: string) => void,
+): TreeOpenMenu {
   const [selected, setSelected] = useState<readonly string[]>([]);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
@@ -97,6 +101,14 @@ export function useTreeOpenMenu(opener: TreeOpener | undefined): TreeOpenMenu {
     const current = latest.current;
     if (current) void openItems(current, paths, choice, confirm);
   };
+  const [only, ...others] = menu?.paths ?? [];
+  const preview =
+    opener?.preview && onPreview && only !== undefined && !others.length && isHtmlPath(only)
+      ? () => {
+          close();
+          onPreview(only);
+        }
+      : undefined;
   return {
     selection: opener ? { ids: selected, onChange: setSelected } : undefined,
     onContextMenu: opener ? show : undefined,
@@ -113,7 +125,7 @@ export function useTreeOpenMenu(opener: TreeOpener | undefined): TreeOpenMenu {
             label={menu.paths.length > 1 ? `${menu.paths.length} selected items` : "File actions"}
             x={menu.point.x}
             y={menu.point.y}
-            items={openMenuItems(opener, menu.apps, choose(menu.paths))}
+            items={openMenuItems(opener, menu.apps, choose(menu.paths), preview)}
             onClose={close}
           />
         )}

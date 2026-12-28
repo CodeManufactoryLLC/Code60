@@ -294,6 +294,8 @@ export function applicationOperations(
         choice,
         confirmed === true,
       ),
+    "html-preview": async ({ path, ...target }) =>
+      controller.openWith.preview(await controller.polling.fileRoot(target), path),
     poll: ({ keys, ...identity }) => controller.polling.poll(keys, identity),
     "poll-settings": (settings) => controller.polling.setPollSettings(settings),
     "poll-paused": (paused) => controller.polling.setPollingPaused(paused),

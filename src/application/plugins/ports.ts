@@ -1,5 +1,6 @@
 import type {
   ConfirmationId,
+  HtmlPreview,
   OpenWithApps,
   OpenWithChoice,
   OpenWithOutcome,
@@ -41,5 +42,7 @@ export interface PluginHostPorts {
       choice: OpenWithChoice,
       confirmed: boolean,
     ): Promise<OpenWithOutcome>;
+    /** Lets the gateway serve an HTML file, with the files beside it, as a page. */
+    preview(root: string, path: string): Promise<HtmlPreview>;
   };
 }
