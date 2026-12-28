@@ -579,7 +579,7 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     kind: "eval",
     evals: ["campaign"],
     claim:
-      "A Work Owner reaches a side chat at its side:<id> address when their work meets, and starts nothing on its word.",
+      "A Work Owner asked to tell one of its side chats something sends it once to that side chat's side:<id> address, and starts or changes nothing else for it.",
   },
   "context.campaign-tools": {
     kind: "eval",

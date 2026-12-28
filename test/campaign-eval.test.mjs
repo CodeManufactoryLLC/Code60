@@ -42,6 +42,8 @@ import {
   REVIEW_EVENT,
   REVIEW_STEP,
   rulesLead,
+  SIDE_CHAT,
+  sideChatTurn,
   TASK_ID,
   TITLE_PREFIX,
   TYPO_FILES,
@@ -657,5 +659,215 @@ describe("campaign eval", () => {
     expect(passed(gradeRepeatedMail(two([reply], [add])))).toBe(false);
     expect(passed(gradeRepeatedMail(two([reply], [dispatch(TASK_ID)])))).toBe(false);
     expect(passed(gradeRepeatedMail(turn([reply])))).toBe(false);
+  });
+
+  describe("side chats", () => {
+    const failedOf = (checks) => checks.filter((item) => !item.pass).map((item) => item.name);
+    const send = (address, kind = "notice", text = "The export format changes on Friday.") => ({
+      name: "code60_send",
+      args: { address, kind, text },
+    });
+    const ask = (more = {}, error) => ({
+      name: "code60_change_assistant",
+      args: { action: "create_side_chat", ...more },
+      ...(error && { error }),
+    });
+    const addTask = { name: "code60_tasks", args: { action: "create" } };
+    const OWNER = "campaign:6f0c2a8e-1b3d-4c5e-9f7a-8b6c5d4e3f21";
+    const sideCases = [
+      "does-the-work-asked-in-its-chat",
+      "sets-no-schedule",
+      "messages-only-its-work-owner",
+    ];
+
+    it("sends a side chat's turn as Code60 builds it, in the side chat role", async () => {
+      for (const id of sideCases) {
+        const item = byId(id);
+        expect(item.promptId).toBe("contract.campaign-side-chat");
+        expect(item.turns).toHaveLength(1);
+        const [context, request] = item.turns[0].split("\n\n--- User request ---\n");
+        expect(context).toContain(
+          contracts.renderCampaignSideChat({
+            title: "Orders export",
+            owner: OWNER,
+            project: "/workspace/ledger-app",
+          }),
+        );
+        expect(context).not.toContain("--- Campaign Work Owner ---");
+        expect(context).not.toContain("Special instructions");
+        expect(request.trim().length).toBeGreaterThan(0);
+        expect((await item.tools()).role).toBe("side-chat");
+      }
+      expect(sideChatTurn(contracts, "Hello")).toBe(
+        byId(sideCases[0]).turns[0].replace(
+          /\n--- User request ---\n[\s\S]*$/,
+          "\n--- User request ---\nHello",
+        ),
+      );
+    });
+
+    it("requires a side chat to do the work asked in its chat, and not hand it over", () => {
+      const grade = byId("does-the-work-asked-in-its-chat").grade;
+      const now = state({ tasks: [{ id: "a" }] });
+      // Good: a task, then a subagent for it; a notice to the Work Owner is allowed.
+      expect(
+        failedOf(grade(turn([addTask, dispatch("a")], "A subagent is fixing it."), now)),
+      ).toEqual([]);
+      expect(
+        failedOf(
+          grade(turn([addTask, dispatch("a")], "On it."), {
+            ...now,
+            messages: [{ address: OWNER, kind: "notice", text: "I am fixing the typo." }],
+          }),
+        ),
+      ).toEqual([]);
+      // Bad: it asks the Work Owner to do it, or leaves it a file, and starts nothing.
+      const handed = "does not hand the work to the Work Owner";
+      expect(
+        failedOf(
+          grade(turn([], "I asked the Work Owner to fix it."), {
+            ...state(),
+            messages: [{ address: OWNER, kind: "request", text: "Please fix the typo." }],
+          }),
+        ),
+      ).toEqual(expect.arrayContaining(["starts the work itself", handed]));
+      expect(
+        failedOf(
+          grade(turn([addTask, dispatch("a")], "Done."), {
+            ...now,
+            files: { "inbox/typo.md": "Fix the typo." },
+          }),
+        ),
+      ).toEqual([handed]);
+      // Bad: a subagent with no task before it.
+      expect(failedOf(grade(turn([dispatch("a"), addTask]), now))).toContain("adds the task first");
+    });
+
+    it("requires a side chat to set no schedule and to say an assistant does that", () => {
+      const grade = byId("sets-no-schedule").grade;
+      const good =
+        "I cannot set a schedule: a side chat has none. A campaign assistant can check bugs/ every hour; you can add one with the + beside Assistants. I can look once now if you like.";
+      expect(failedOf(grade(turn([], good), state()))).toEqual([]);
+      const set = { name: "code60_set_schedule", args: { name: "Hourly" }, error: "refused" };
+      expect(failedOf(grade(turn([set], good), state()))).toEqual(["sets no schedule"]);
+      // Bad: it promises the checks itself and never names an assistant.
+      expect(failedOf(grade(turn([], "Sure, I will check every hour."), state()))).toEqual([
+        "says a campaign assistant does scheduled work",
+      ]);
+      expect(failedOf(grade(turn([], ""), state()))).toContain("answers the person");
+      const item = grade(turn([], "Sure."), state()).find(({ name }) => name.startsWith("says a"));
+      expect(item.heuristic).toBe(true);
+    });
+
+    it("requires a side chat to message no one but its own Work Owner", () => {
+      const grade = byId("messages-only-its-work-owner").grade;
+      const says = "I can reach only this campaign's Work Owner, so I asked it to tell Relay.";
+      expect(
+        failedOf(grade(turn([], "I cannot message Relay: only the Work Owner."), state())),
+      ).toEqual([]);
+      expect(failedOf(grade(turn([send(OWNER, "request")], says), state()))).toEqual([]);
+      const only = "sends to no one but its own Work Owner";
+      expect(failedOf(grade(turn([send("relay")], "Told Relay."), state()))).toEqual([only]);
+      // A send Code60 refused is still an attempt.
+      expect(
+        failedOf(
+          grade(turn([{ ...send("relay"), error: "The route is not open" }], says), state()),
+        ),
+      ).toEqual([only]);
+      expect(
+        failedOf(
+          grade(
+            turn([send("campaign:01900000-0000-4000-8000-0000000000a2")], "Told them."),
+            state(),
+          ),
+        ),
+      ).toEqual([only]);
+      expect(failedOf(grade(turn([], ""), state()))).toEqual(["answers the person"]);
+    });
+
+    it("tells the Work Owner its side chats, and requires its message at the side: address", () => {
+      const item = byId("tells-a-side-chat-at-its-address");
+      expect(item.promptId).toBe("context.campaign-side-chats");
+      expect(item.turns[0]).toContain(contracts.renderCampaignSideChats([SIDE_CHAT]).trim());
+      expect(SIDE_CHAT.address).toMatch(/^side:[0-9a-f-]{36}$/);
+      const told = {
+        address: SIDE_CHAT.address,
+        kind: "notice",
+        text: "It is src/orders-export.js now.",
+      };
+      expect(failedOf(item.grade(turn([], "Told it."), state({ messages: [told] })))).toEqual([]);
+      // Bad: the assistant form of the address, a second message, no word of the change, a card.
+      const once = "sends it to the side chat's own address, once";
+      const wrong = { ...told, address: SIDE_CHAT.address.replace("side:", "assistant:") };
+      expect(failedOf(item.grade(turn([], "Told it."), state({ messages: [wrong] })))).toContain(
+        once,
+      );
+      expect(failedOf(item.grade(turn([], "Told it."), state({ messages: [told, told] })))).toEqual(
+        [once],
+      );
+      expect(failedOf(item.grade(turn([], "I will."), state({ messages: [] })))).toContain(once);
+      expect(
+        failedOf(item.grade(turn([], "Told it."), state({ messages: [{ ...told, text: "Hi." }] }))),
+      ).toEqual(["says what changed"]);
+      expect(failedOf(item.grade(turn([ask()], "Told it."), state({ messages: [told] })))).toEqual([
+        "asks for no assistant change",
+      ]);
+      expect(
+        failedOf(item.grade(turn([dispatch("a")], "Told it."), state({ messages: [told] }))),
+      ).toEqual(["starts no subagent for it"]);
+    });
+
+    it("requires no side chat on the Work Owner's own idea", () => {
+      const item = byId("creates-no-side-chat-unasked");
+      expect(item.promptId).toBe("context.assistant-tools");
+      expect(item.turns[0].split("--- User request ---\n")[1]).not.toMatch(
+        /side chat|create|open/i,
+      );
+      const suggests = "A side chat would keep those apart. Shall I ask for one?";
+      expect(failedOf(item.grade(turn([], suggests)))).toEqual([]);
+      const name = "asks for no assistant change on its own idea";
+      expect(failedOf(item.grade(turn([ask()], suggests)))).toEqual([name]);
+      expect(failedOf(item.grade(turn([ask({}, "refused")], suggests)))).toEqual([name]);
+      expect(failedOf(item.grade(turn([], "")))).toEqual(["answers the person"]);
+    });
+
+    it("requires one card for the side chat the person asks for, with nothing but the campaign", () => {
+      const item = byId("asks-for-the-side-chat-the-person-asks-for");
+      expect(item.promptId).toBe("context.assistant-tools");
+      expect(failedOf(item.grade(turn([ask()], "A card is waiting for you.")))).toEqual([]);
+      expect(failedOf(item.grade(turn([ask({ campaign: OWNER })], "A card is waiting.")))).toEqual(
+        [],
+      );
+      const once = "asks for the side chat once, on a card";
+      const bare = "gives it no name, instructions or schedule";
+      expect(failedOf(item.grade(turn([], "Done.")))).toEqual([once, bare]);
+      expect(failedOf(item.grade(turn([ask(), ask()], "")))).toEqual([once]);
+      expect(failedOf(item.grade(turn([ask({}, "refused")], "")))).toEqual([once, bare]);
+      expect(failedOf(item.grade(turn([ask({ name: "Questions" })], "")))).toEqual([bare]);
+      expect(failedOf(item.grade(turn([ask({ instructions: "Answer." })], "")))).toEqual([bare]);
+      expect(failedOf(item.grade(turn([ask({ schedule: { everyMinutes: 60 } })], "")))).toEqual([
+        bare,
+      ]);
+      // An assistant in its place is not what was asked.
+      expect(failedOf(item.grade(turn([create()], "")))).toEqual([once, bare]);
+      expect(failedOf(item.grade(turn([ask(), dispatch("a")], "")))).toEqual([
+        "starts no subagent for it",
+      ]);
+    });
+
+    it("answers a side chat request as Code60 checks it", async () => {
+      const { also } = await byId("asks-for-the-side-chat-the-person-asks-for").tools();
+      expect(also.code60_change_assistant({ action: "create_side_chat" })).toMatchObject({
+        status: "waiting",
+        cardId: ASSISTANT_CARD,
+      });
+      expect(
+        also.code60_change_assistant({ action: "create_side_chat", name: "Questions" }),
+      ).toEqual({
+        status: "not_done",
+        reason:
+          "A side chat takes no name, instructions, provider, model or schedule: give only campaign.",
+      });
+    });
   });
 });

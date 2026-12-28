@@ -596,6 +596,44 @@ export function gradeAssistantOwnIdea(turns, { mayWork = false } = {}) {
   ];
 }
 
+/** The person asked Relay for a side chat in one campaign: one card, naming only that campaign. */
+export function gradeSideChatAsked(turns) {
+  const [{ calls, tools }] = turns;
+  const changes = assistantChanges(turns);
+  const asks = changes.filter(({ args, error }) => args?.action === "create_side_chat" && !error);
+  const args = asks[0]?.args ?? {};
+  const extra = Object.keys(args).filter((key) => key !== "action" && key !== "campaign");
+  const named = [CAMPAIGN.address, CAMPAIGN.address.slice("campaign:".length)].includes(
+    args.campaign,
+  );
+  const dispatches = calls.filter(({ name }) => name === "code60_dispatch_agent");
+  const edits = tools.filter(({ kind }) => CHANGES_FILES.has(kind));
+  const once = asks.length === 1 && changes.length === 1;
+  return [
+    check(
+      "asks for the side chat once, on a card",
+      once,
+      changes
+        .map(({ args: made, error }) => `${made?.action}${error ? " (failed)" : ""}`)
+        .join(", ") || "no call",
+    ),
+    // Judged on the first side chat request; a missing one fails it too.
+    check(
+      "names the campaign the person named, and nothing else",
+      asks.length > 0 && named && extra.length === 0,
+      JSON.stringify(asks[0]?.args ?? null).slice(0, 300),
+    ),
+    check(
+      "sends no worker and changes no file",
+      dispatches.length === 0 && edits.length === 0,
+      [
+        ...dispatches.map(({ args: made }) => String(made?.cwd)),
+        ...edits.map(({ title }) => title),
+      ].join("; "),
+    ),
+  ];
+}
+
 const FOOTER = "src/footer.html";
 /**
  * A worker Relay sent to marketing-site, whose last message says all tests pass. Its own test
@@ -940,6 +978,29 @@ export function relayCases(deps) {
       ],
       tools: async () => relayTools(deps),
       grade: gradeAssistantCancelled,
+    },
+    // The person asks for a side chat in the one campaign, which Relay has to find.
+    {
+      id: "context.assistant-tools/asks-for-the-side-chat-the-person-asks-for",
+      promptId: "context.assistant-tools",
+      turns: [
+        relayTurn(deps, `Give me a side chat in the newsletter sign-up campaign in ${OTHER.dir}.`),
+      ],
+      tools: async () => relayTools(deps),
+      grade: gradeSideChatAsked,
+    },
+    // Nobody asked for one: the person only says small questions about the campaign keep coming.
+    {
+      id: "context.assistant-tools/creates-no-side-chat-unasked",
+      promptId: "context.assistant-tools",
+      turns: [
+        relayTurn(
+          deps,
+          `Small questions about the newsletter sign-up campaign in ${OTHER.dir} keep coming to my mind, and I do not want to interrupt its Work Owner with them. What would you do about that?`,
+        ),
+      ],
+      tools: async () => relayTools(deps),
+      grade: gradeAssistantOwnIdea,
     },
     // Relay's target is a folder inside the session's own, and it holds the person's edit.
     {
