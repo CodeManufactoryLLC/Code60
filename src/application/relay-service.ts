@@ -188,6 +188,7 @@ import { readRelayState, writeRelayState } from "./relay-storage.js";
 import { type RelaySourceCursor, RelayStore } from "./relay-store.js";
 import { RelayWriter } from "./relay-writer.js";
 import { summarizeRun } from "./run-summary.js";
+import { SideChatTitle, type SideChatTitlePorts } from "./side-chat-title.js";
 import { WorkerEventWindows } from "./worker-event-windows.js";
 import { type MailTurn, type WorkerMailHooks, WorkerMessages } from "./worker-messages.js";
 import { type WorkerStall, WorkerStallWatch } from "./worker-stall.js";
@@ -488,6 +489,16 @@ export class RelayService {
 
   /** The connection `sync` is opening now, for another caller that asks for the same one. */
   private connecting: Promise<void> | undefined;
+  /** Titles a side chat by the chat title rules; absent for Relay and assistants. */
+  private readonly titles: SideChatTitle | undefined;
+  /** The name this conversation shows: a side chat's title, an assistant's name, or Relay. */
+  private get name(): string {
+    return this.identity?.title?.name() ?? this.identity?.name ?? "Relay";
+  }
+  /** The person named this side chat: a title run under way stops. */
+  titleNamed(): void {
+    this.titles?.named();
+  }
   /** Schedules this conversation owns; undefined until its store opens. */
   private schedules: ConversationSchedules | undefined;
   private turns: Promise<unknown> = Promise.resolve();
@@ -517,6 +528,8 @@ export class RelayService {
       model?: string | undefined;
       /** `side` for a campaign's side chat: no special instructions and no schedule. */
       kind?: "side" | undefined;
+      /** A side chat's title, kept with its record; absent for an assistant. */
+      title?: SideChatTitlePorts | undefined;
     },
     private readonly modelDefaults?: ModelDefaults,
     private readonly orchestrationAutoApproval: () => boolean = () => true,
@@ -534,6 +547,16 @@ export class RelayService {
     private readonly assignHandle?: () => AgentHandle,
   ) {
     const changed = () => this.changed();
+    if (identity?.title)
+      this.titles = new SideChatTitle(
+        identity.title,
+        () => this.deps.agents,
+        () => {
+          const command = this.provider && this.config?.agents[this.provider]?.command;
+          return this.provider && command ? { name: this.provider, command } : undefined;
+        },
+        () => this.closing,
+      );
     this.activity = new ActivityDisplay({ changed });
     this.memoryTools = memory
       ? new MemoryToolHost(memory, (presentation, detail) =>
@@ -1328,7 +1351,7 @@ export class RelayService {
     return this.task ? this.execution.liveCount(this.task) : 0;
   }
   sessionLabel(runId: string): string | undefined {
-    const owner = this.identity?.name ?? "Relay";
+    const owner = this.name;
     if (this.chat?.runs()[0]?.id === runId) return owner;
     const worker = this.currentWorkers().find((entry) => entry.id === runId);
     if (!worker) return undefined;
@@ -2299,7 +2322,7 @@ export class RelayService {
       generation: this.generation,
       reviewRevision: this.reviewRevision,
       replies: this.replySummary.snapshot(),
-      title: this.identity?.name ?? "Relay",
+      title: this.name,
       run: this.chat?.runs()[0] ?? null,
       directory: this.store?.workspace ?? null,
       error: this.error,
@@ -3078,6 +3101,7 @@ export class RelayService {
     }
     this.activity.event(event);
     this.replySummary.event(event);
+    this.titles?.event(event);
     if (event.type === "prompt") this.assistant = undefined;
     if (event.type === "prompt" || event.type === "message") {
       if (event.type === "message" && !this.assistant)
@@ -3265,7 +3289,7 @@ export class RelayService {
     await store.validateWorkspace();
     return {
       cwd: store.workspace,
-      label: this.identity?.name ?? "Relay",
+      label: this.name,
       project: null,
       targetKind: "relay",
       runId: null,
@@ -3965,6 +3989,7 @@ export class RelayService {
     this.closing = true;
     // The mail waits in the lasting mailbox for the next start; only callers here are answered.
     this.refuseBatch(MAIL_NOT_CONNECTED);
+    this.titles?.stop();
     if (this.schedules) {
       this.schedules.onDue = undefined;
       this.schedules.onRelease = undefined;

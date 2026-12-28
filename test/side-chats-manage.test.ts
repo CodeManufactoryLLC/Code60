@@ -87,7 +87,10 @@ it("keeps the title the person gives it, and renames no assistant this way", asy
     campaign: h.campaign,
   });
   await expect(
-    h.host.manage({ type: "rename", id: agent!.id, revision: agent!.revision, name: "Bugs" }),
+    h.host.manage({
+      ...{ type: "rename", id: agent?.id ?? "", revision: agent?.revision ?? 0 },
+      name: "Bugs",
+    }),
   ).rejects.toThrow("Only a side chat is renamed this way.");
 });
 
@@ -144,7 +147,7 @@ it("archives and restores one in the person's words for a side chat", async () =
   expect(h.plugins.campaigns.sideChats(h.campaign)).toEqual([]);
   expect(await h.host.mailTarget(`assistant:${chat.id}`)).toBe("gone");
 
-  await h.host.manage({ type: "restore", id: chat.id, revision: summary(chat.id)!.revision });
+  await h.host.manage({ type: "restore", id: chat.id, revision: summary(chat.id)?.revision ?? 0 });
   expect(summary(chat.id)).toMatchObject({ archived: false, kind: "side" });
   expect(h.plugins.campaigns.sideChats(h.campaign)).toHaveLength(1);
 });

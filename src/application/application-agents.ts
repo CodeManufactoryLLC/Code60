@@ -26,6 +26,7 @@ import {
 import type { CodebaseIndexService } from "./codebase-service.js";
 import type { ScheduleHub } from "./conversation-schedules.js";
 import { CustomAgentStore } from "./custom-agent-store.js";
+import { HelperDirectory } from "./helper-directory.js";
 import type { HeldMail } from "./mail/held-mail.js";
 import { postCampaign } from "./mail/post.js";
 import { relayMail } from "./mail/relay-mail.js";
@@ -41,6 +42,7 @@ import {
   RelayService,
 } from "./relay-service.js";
 import { savedConversationId, savedProvider, saveProvider } from "./relay-store.js";
+import type { SideChatTitlePorts } from "./side-chat-title.js";
 import type { WorkerMailHooks, WorkerMessages } from "./worker-messages.js";
 
 type Args = ConstructorParameters<typeof RelayService>;
@@ -94,6 +96,8 @@ export class ApplicationAgents {
   private campaigns: AssistantCampaignPorts | undefined;
   /** The conversation ids of campaign assistants that are not open, for their agent time. */
   private readonly saved = new Map<string, string>();
+  /** The private folder a side chat's title run works in. */
+  private readonly helpers = new HelperDirectory();
   private closing = false;
   /** The assistant tools' cards, which wait for the person's Confirm. */
   readonly changes = new AssistantChanges({
@@ -314,7 +318,11 @@ export class ApplicationAgents {
       this.notify,
       this.dialogs,
       this.memory,
-      { ...definition, root: join(root, definition.id) },
+      {
+        ...definition,
+        root: join(root, definition.id),
+        ...(definition.kind === "side" ? { title: this.sideTitle(definition.id) } : {}),
+      },
       this.modelDefaults,
       this.orchestrationAutoApproval,
       this.connectorResources,
@@ -773,6 +781,7 @@ export class ApplicationAgents {
       }
       case "rename":
         await store.setTitle(request.id, request.name, "person", request.revision);
+        this.agents.get(request.id)?.titleNamed();
         agent = await store.get(request.id);
         break;
       case "edit":
@@ -884,6 +893,27 @@ export class ApplicationAgents {
     const text = assistantChangeText(type, agent.name, busy, agent.kind === "side");
     if (!text) return Promise.resolve(true);
     return this.dialogs.confirm(text.presentation, text.detail);
+  }
+
+  /** A side chat's title as its conversation reads and sets it: kept with its record. */
+  private sideTitle(id: string): SideChatTitlePorts {
+    const record = () => this.summaries().find((agent) => agent.id === id);
+    return {
+      name: () => record()?.name,
+      source: () => record()?.titleSource,
+      helper: () => this.helpers.use(),
+      save: (title, source) => {
+        // In turn with the person's own changes, so the catalog is written by one at a time.
+        const saved = this.tail.then(async () => {
+          if (this.closing || !this.store) return false;
+          const changed = await this.store.setTitle(id, title, source);
+          if (changed) this.notify();
+          return changed;
+        });
+        this.tail = saved.catch(() => {});
+        return saved;
+      },
+    };
   }
 
   /** A handle for a new side chat that no loaded chat, subagent or other side chat holds. */
@@ -1055,6 +1085,7 @@ export class ApplicationAgents {
     await this.opening?.catch(() => {});
     await this.each((a) => a.shutdown(force, true));
     await this.store?.close();
+    await this.helpers.remove().catch(() => {});
   }
 }
 
