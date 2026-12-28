@@ -15,6 +15,7 @@ import {
   type IncidentTool,
   isActivityTool,
   isAssistantTool,
+  isCampaignHomeTool,
   isCampaignRuleTool,
   isCampaignTool,
   isChatStateTool,
@@ -47,6 +48,7 @@ import {
   type PromptSender,
   type RunEvent,
   type RunView,
+  type SessionResourceFactory,
   stopRun,
   TaskLoop,
   type Workspace,
@@ -57,6 +59,7 @@ import type { AgentSetup } from "./agent-setup.js";
 import type { ApplicationAgents } from "./application-agents.js";
 import { runModel } from "./assistant-changes.js";
 import { BrowserAutomation } from "./browser-automation.js";
+import { CampaignHomeTabs } from "./campaign-home-tabs.js";
 import type { CodebaseIndexService } from "./codebase-service.js";
 import type { ChatSession } from "./conversation-coordinator.js";
 import type { GithubService } from "./github.js";
@@ -68,6 +71,7 @@ import type { HostReviews } from "./host-reviews.js";
 import { replaceHistory } from "./host-runs.js";
 import type { HostSnapshots } from "./host-snapshots.js";
 import { type ControlArgs, parseControlArgs, workerTranscript } from "./mcp-control.js";
+import type { McpRuntimePorts } from "./mcp-runtime.js";
 import { type McpTableRow, readMcpTool } from "./mcp-tables.js";
 import { queuedDecisions } from "./option-card-actions.js";
 import type { HostCampaigns } from "./plugins/index.js";
@@ -197,6 +201,8 @@ export interface HostChatToolsPorts {
   campaigns(): HostCampaigns;
   /** Publishes a new snapshot. */
   changed(): void;
+  /** The broker that offers a session a tool server of Code60's own. */
+  expose?(): McpRuntimePorts["expose"] | undefined;
 }
 
 /** The authenticated MCP tools a project chat uses to dispatch and control its own workers. */
@@ -238,8 +244,28 @@ export function dispatchOrigin(
   };
 }
 
+const OWNER_CHAT = { kind: "owner" } as const;
+
 export class HostChatTools {
   constructor(private readonly ports: HostChatToolsPorts) {}
+
+  /** Agents' opens of the Campaign Home tab in their own chats' Sidecars, which the page takes. */
+  readonly campaignHome = new CampaignHomeTabs({
+    state: (id) => {
+      try {
+        const record = this.ports
+          .campaigns()
+          .records()
+          .find((each) => each.id === id);
+        return record && (record.archived ? "archived" : "active");
+      } catch {
+        // No database is connected: Code60 knows no campaign now.
+        return undefined;
+      }
+    },
+    changed: () => this.ports.changed(),
+    expose: () => this.ports.expose?.(),
+  });
 
   /** The Supervisor's incident tools, attached by the gateway that owns the Debugger. */
   #incidents: { call(name: IncidentTool, args: unknown): Promise<unknown> } | undefined;
@@ -320,6 +346,11 @@ export class HostChatTools {
       return this.ports.campaigns().tool(name, args, this.campaignScope(session), signal);
     if (isCampaignRuleTool(name))
       return this.ports.campaigns().ruleTool(name, args, this.campaignScope(session));
+    if (isCampaignHomeTool(name)) {
+      const campaign = session.revoked ? undefined : session.campaign?.id;
+      const target = campaign === undefined ? undefined : { campaign, chat: OWNER_CHAT };
+      return { result: await this.campaignHome.open(target, args, signal) };
+    }
     // The campaign a chat leads comes from the session Code60 keeps, never from the call.
     if (isAssistantTool(name)) {
       const { campaignId } = this.campaignScope(session);
@@ -453,6 +484,30 @@ export class HostChatTools {
    * its Work Owner's campaign's, and none for any other chat's worker (REQ-012).
    */
   workerCampaignRules(id: string): { campaignRules?: () => string | undefined } {
+    const campaign = this.workerCampaign(id);
+    if (campaign === undefined) return {};
+    return { campaignRules: () => this.ports.campaigns().rulesText(campaign) };
+  }
+
+  /**
+   * The Campaign Home tool for this project's subagents: offered to a run only while it belongs
+   * to a campaign, and it opens the tab of that run's own chat.
+   */
+  workerHomeResources(): SessionResourceFactory | undefined {
+    const { projects } = this.ports;
+    const owner = projects.current;
+    return this.campaignHome.resources((runId) => {
+      // A revoked chat's Work Owner is refused the tool, and so are that chat's subagents.
+      const campaign = projects.run(owner, () => this.workerCampaign(runId, true));
+      return campaign === undefined ? undefined : { campaign, chat: { kind: "worker", id: runId } };
+    });
+  }
+
+  /**
+   * The campaign a worker of this project belongs to, if any. With `current`, none for a worker
+   * whose chat is revoked.
+   */
+  private workerCampaign(id: string, current = false): string | undefined {
     const conversations = this.ports.projects.current.state.conversations;
     const worker = conversations.worker(id);
     // The chat that dispatched it, or the one that took its place after a restart or rewind,
@@ -463,13 +518,12 @@ export class HostChatTools {
       conversations.sessions.find((each) => each.retiredWorkers.has(id));
     // Else the campaign whose task it was dispatched for.
     const project = this.ports.projects.current.state.workspace?.dir;
-    const campaign = session
+    if (current && session?.revoked) return undefined;
+    return session
       ? session.campaign?.id
       : project === undefined
         ? undefined
         : this.ports.campaigns().campaignOfAgent(project, id);
-    if (campaign === undefined) return {};
-    return { campaignRules: () => this.ports.campaigns().rulesText(campaign) };
   }
 
   /** A Work Owner's campaign rules, read at each turn of its subagents (REQ-012). */

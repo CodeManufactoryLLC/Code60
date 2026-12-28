@@ -27,12 +27,14 @@ import {
   type CampaignItem,
   type CampaignTabAction,
   type CampaignTabs,
+  type CampaignView,
   campaignTab,
   campaignViews,
   noCampaignTabs,
   provisionalTitle,
   rowKey,
   updateCampaignTabs,
+  workerCampaign,
   workspaceCampaign,
 } from "./campaign-model.js";
 import { PullView, TaskView, WorkspaceFileView } from "./campaign-panel.js";
@@ -123,7 +125,21 @@ export interface CampaignParts {
   dialog: ReactNode;
   /** The shown Work Owner's or assistant's campaign workspace, for its Workspace tab. */
   workspace: WorkspaceSource | undefined;
+  /** Campaign Home for the Sidecar tab of the chat on show. */
+  sidecarHome: SidecarHome;
+  /**
+   * What an open Campaign Home tab says while `sidecarHome` is unknown: that the campaign is
+   * loading, or why reading the campaigns failed. Null otherwise.
+   */
+  sidecarHomeStatus: ReactNode;
 }
+
+/**
+ * What a chat's Campaign Home tab shows: the Home of the campaign the chat belongs to, as its
+ * Work Owner's, an assistant's or a subagent's chat, or that the campaign is archived. `none` for
+ * a chat of no campaign, and `unknown` until the campaigns have been read.
+ */
+type SidecarHome = "unknown" | "none" | { campaign: string; archived: boolean; node: ReactNode };
 
 /** Tasks, Workspace files and pull requests in the strip, after the session's own documents. */
 interface CampaignDocuments {
@@ -270,19 +286,6 @@ export function useCampaignViews({
   // A brief the person closed stays closed; a newer one opens.
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const briefKey = `${summary?.id}:${summary?.brief?.at}`;
-  const readFile = useCallback(
-    (path: string) => {
-      if (!summary || epoch === undefined)
-        return Promise.reject(new Error("Connect to a database first."));
-      return api.readFile({
-        projectId: summary.projectId,
-        databaseEpoch: epoch,
-        id: summary.id,
-        path,
-      });
-    },
-    [api, summary, epoch],
-  );
   const openLink = useCallback((link: { url: string }) => client.openWebLink(link), [client]);
   /** Opens a tab over its campaign's chat, so Home and any other chat give way to that chat. */
   const open = (next: CampaignItem) => {
@@ -449,8 +452,8 @@ export function useCampaignViews({
       }))
     : [];
   // An answer that is saved but did not reach the Work Owner: said above the cards.
-  const decisionNotice: ReactNode =
-    summary && (ownerShown || homeView) && unsent?.id === summary.id ? (
+  const noticeOf = (summary: CampaignSummary): ReactNode =>
+    unsent?.id === summary.id ? (
       <ErrorNotice
         title="Your answer is saved but did not reach the Work Owner."
         message={unsent.error}
@@ -460,69 +463,76 @@ export function useCampaignViews({
         }}
       />
     ) : null;
+  const decisionNotice: ReactNode = summary && (ownerShown || homeView) ? noticeOf(summary) : null;
   // What the Work Owner waits on, each with when it was asked, so the chat can put every kind of
   // decision in one list, oldest first.
-  const asked: DecisionItem[] =
-    summary && (ownerShown || homeView)
-      ? [
-          ...summary.confirmations.map(
-            (action): DecisionItem => ({
-              id: action.id,
-              kind: "delivery",
-              title: action.title,
-              askedAt: action.askedAt,
-              asker: "Work Owner",
-              node: (
-                <ConfirmationCard
-                  action={action}
-                  openLink={openLink}
-                  onConfirm={async (action, confirmed) => {
-                    const { message } = await api.confirm({
-                      ...identity(summary),
-                      actionId: action.id,
-                      confirmed,
-                    });
-                    await deliver(summary.id, message);
-                    await refresh();
-                  }}
-                />
-              ),
-            }),
-          ),
-          ...summary.questions.map(
-            (question): DecisionItem => ({
-              id: question.id,
-              kind: "question",
-              title: question.path ?? question.question,
-              askedAt: question.askedAt,
-              asker: "Work Owner",
-              node: (
-                <QuestionCard
-                  question={question}
-                  readFile={readFile}
-                  openLink={openLink}
-                  onOpenFile={(path) => open({ kind: "file", campaignId: summary.id, path })}
-                  onAnswer={async (
-                    question: CampaignQuestion,
-                    answer: CampaignAnswer,
-                    note: string,
-                  ) => {
-                    const { message } = await api.answer({
-                      ...identity(summary),
-                      questionId: question.id,
-                      answer,
-                      ...(note ? { note } : {}),
-                    });
-                    await deliver(summary.id, message);
-                    await refresh();
-                  }}
-                />
-              ),
-            }),
-          ),
-        ]
-      : [];
+  const askedOf = (summary: CampaignSummary): DecisionItem[] => [
+    ...summary.confirmations.map(
+      (action): DecisionItem => ({
+        id: action.id,
+        kind: "delivery",
+        title: action.title,
+        askedAt: action.askedAt,
+        asker: "Work Owner",
+        node: (
+          <ConfirmationCard
+            action={action}
+            openLink={openLink}
+            onConfirm={async (action, confirmed) => {
+              const { message } = await api.confirm({
+                ...identity(summary),
+                actionId: action.id,
+                confirmed,
+              });
+              await deliver(summary.id, message);
+              await refresh();
+            }}
+          />
+        ),
+      }),
+    ),
+    ...summary.questions.map(
+      (question): DecisionItem => ({
+        id: question.id,
+        kind: "question",
+        title: question.path ?? question.question,
+        askedAt: question.askedAt,
+        asker: "Work Owner",
+        node: (
+          <QuestionCard
+            question={question}
+            // The file of the campaign that asks, which for a Sidecar tab is the tab's own.
+            readFile={async (path) => api.readFile({ ...identity(summary), path })}
+            openLink={openLink}
+            onOpenFile={(path) => open({ kind: "file", campaignId: summary.id, path })}
+            onAnswer={async (question: CampaignQuestion, answer: CampaignAnswer, note: string) => {
+              const { message } = await api.answer({
+                ...identity(summary),
+                questionId: question.id,
+                answer,
+                ...(note ? { note } : {}),
+              });
+              await deliver(summary.id, message);
+              await refresh();
+            }}
+          />
+        ),
+      }),
+    ),
+  ];
+  const asked = summary && (ownerShown || homeView) ? askedOf(summary) : [];
   const decisions: DecisionItem[] = [...asked, ...proposals];
+  /** What Home lists as waiting on the person for one campaign: its notice, then its cards. */
+  const waitingOf = (summary: CampaignSummary): ReactNode => {
+    const notice = noticeOf(summary);
+    const items = askedOf(summary);
+    return notice || items.length ? (
+      <>
+        {notice}
+        <DecisionStack items={items} />
+      </>
+    ) : null;
+  };
   const questions: ReactNode =
     decisionNotice || decisions.length ? (
       <>
@@ -530,6 +540,62 @@ export function useCampaignViews({
         <DecisionStack items={decisions} />
       </>
     ) : null;
+  /** Campaign Home of one campaign, with what waits on the person there. */
+  const homeOf = (view: CampaignView, waiting: ReactNode): ReactNode => (
+    <CampaignHome
+      key={view.summary.id}
+      view={view}
+      questions={waiting}
+      rules={
+        <CampaignRulesCard
+          rules={view.summary.rules}
+          history={view.summary.ruleHistory}
+          onSave={async (save) => {
+            await api.saveRule({ ...identity(view.summary), ...save });
+            await refresh();
+          }}
+        />
+      }
+      onOwner={() => attempt(() => show(view.summary))}
+      onAgent={openAgent}
+      onAssistant={(id) => void navigation.open({ kind: "custom-agent", id })}
+      onItem={open}
+    />
+  );
+  // The Sidecar tab shows the campaign of the chat on show, whichever of its chats that is, with
+  // the same waiting questions and confirmations Home lists for it.
+  // A chat Code60 itself ties to a campaign, or a subagent whose run is not listed yet, is not
+  // called a chat of no campaign just because the page has not caught up with it.
+  const tied = workerId
+    ? !runs.some((run) => run.record.id === workerId)
+    : !!snapshot?.chat.campaign?.id ||
+      !!customAgents?.find((agent) => agent.id === shownAssistant)?.campaign;
+  // A subagent's chat belongs where Code60's host says it does for the open tool, decided in the
+  // host's order (`workerCampaign`), so the page offers the tab exactly where the tool is offered.
+  const tabView = workerId ? workerCampaign(views ?? [], chats ?? [], workerId) : chatView;
+  const sidecarHome: SidecarHome = !tabView
+    ? connected && (views === undefined || tied)
+      ? "unknown"
+      : "none"
+    : {
+        campaign: tabView.summary.id,
+        archived: tabView.summary.archived,
+        node: tabView.summary.archived ? (
+          <p className="file-panel-empty" role="status">
+            This campaign is archived.
+          </p>
+        ) : (
+          homeOf(tabView, waitingOf(tabView.summary))
+        ),
+      };
+  const sidecarHomeStatus: ReactNode =
+    sidecarHome !== "unknown" ? null : error ? (
+      <ErrorNotice message={error} />
+    ) : (
+      <p className="files-status" role="status">
+        Loading campaign…
+      </p>
+    );
   // A project that is not loaded is loaded when its Work Owner starts.
   const projects = (snapshot?.knownProjects ?? []).filter((project) => !project.unsaved);
   const create = () => {
@@ -649,29 +715,11 @@ export function useCampaignViews({
     questions,
     decisions,
     decisionNotice,
-    home: homeView ? (
-      <CampaignHome
-        key={homeView.summary.id}
-        view={homeView}
-        questions={questions}
-        rules={
-          <CampaignRulesCard
-            rules={homeView.summary.rules}
-            history={homeView.summary.ruleHistory}
-            onSave={async (save) => {
-              await api.saveRule({ ...identity(homeView.summary), ...save });
-              await refresh();
-            }}
-          />
-        }
-        onOwner={() => attempt(() => show(homeView.summary))}
-        onAgent={openAgent}
-        onAssistant={(id) => void navigation.open({ kind: "custom-agent", id })}
-        onItem={open}
-      />
-    ) : null,
+    home: homeView ? homeOf(homeView, questions) : null,
     documents,
     workspace,
+    sidecarHome,
+    sidecarHomeStatus,
     dialog: creating ? (
       <CreateCampaignDialog
         projects={projects}

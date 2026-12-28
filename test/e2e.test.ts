@@ -95,6 +95,8 @@ it("serves the Code60 MCP stdio protocol from a separate process", async () => {
     // The server's default role is a project chat's, which is not offered the assistant tools.
     expect(listed).toHaveLength(63);
     expect(listed.map((tool) => tool.name)).not.toContain("code60_change_assistant");
+    // Nor a campaign's Campaign Home tool: this chat belongs to no campaign.
+    expect(listed.map((tool) => tool.name)).not.toContain("code60_open_campaign_home");
     expect(listed.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "code60_github_pull_requests",

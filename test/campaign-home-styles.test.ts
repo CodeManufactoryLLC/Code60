@@ -78,3 +78,26 @@ it("lays Campaign Home's two columns on shared rows so side-by-side section titl
   expect(titleText).toContain("font-weight: 400");
   expect(css).not.toMatch(/font-weight:\s*(?:100|200|300|lighter)\b/);
 });
+
+it("lets Campaign Home in a Sidecar tab fill the panel, and fall into one column when narrow", () => {
+  const { css } = compile(
+    fileURLToPath(new URL("../src/renderer/carbon/campaigns.scss", import.meta.url)),
+    {
+      loadPaths: [fileURLToPath(new URL("../node_modules", import.meta.url))],
+      logger: { warn: () => {}, debug: () => {} },
+    },
+  );
+  const tab = rule(css, ".chat-sidecar-campaign-home");
+  expect(tab).toContain("display: flex");
+  expect(tab).toContain("flex-direction: column");
+  expect(tab).toContain("block-size: 100%");
+  // The tab may shrink with the Sidecar, so the columns measure the Sidecar and not the page.
+  expect(tab).toContain("min-inline-size: 0");
+  expect(tab).not.toMatch(/(?:^|\s)(?:min-)?(?:inline-size|width):\s*\d+(?:rem|px)/);
+  // Each column needs 18rem: two side by side while both fit, one below that. No width of the
+  // page decides it, so the same rule holds in the Main Tab Area and in a narrow Sidecar.
+  expect(rule(css, ".campaign-home-columns")).toMatch(
+    /grid-template-columns: repeat\(auto-fit, minmax\(min\(100%, 18rem\), 1fr\)\)/,
+  );
+  expect(css).not.toMatch(/@media[^{]*\{[^}]*\.campaign-home-columns/);
+});

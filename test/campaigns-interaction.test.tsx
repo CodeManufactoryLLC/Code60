@@ -452,6 +452,13 @@ function page(
     assistants?: AssistantManager;
     chat?: object;
     customAgents?: object[];
+    /** The Work Owner's subagents, and the one whose chat is on show. */
+    runs?: object[];
+    workerId?: string;
+    /** Subagents the Work Owner's chat keeps only as retired, after a restart or a rewind. */
+    retired?: string[];
+    /** Chats beside the Work Owner's that Code60 lists. */
+    chats?: object[];
   } = {},
 ) {
   const owner = {
@@ -459,7 +466,10 @@ function page(
     kind: "project",
     run: { id: "owner", status: "idle", pending: [] },
     campaign: { id: "w" },
-    workers: [],
+    workers: (options.runs ?? [])
+      .map((run) => (run as { record: { id: string } }).record.id)
+      .filter((id) => !options.retired?.includes(id)),
+    ...(options.retired ? { retiredWorkers: options.retired } : {}),
   };
   const pluginCall = vi.fn(async (_plugin: string, method: string, _input: unknown) => {
     if (method === "listAll") return list as unknown;
@@ -476,7 +486,7 @@ function page(
   const openProject = vi.fn(async () => "loaded-now");
   // As in the app: every conversation that is shown is counted, whoever opened it, and the
   // count is what tells Campaign Home to step aside.
-  const app = { opens: 0, chat: undefined as object | undefined };
+  const app = { opens: 0, chat: undefined as object | undefined, revision: 0 };
   const navigation = {
     pending: false,
     open: vi.fn(async (_target: unknown) => true),
@@ -504,7 +514,7 @@ function page(
     knownProjects: [
       { id: "stored", path: "/shop", ...(loaded ? { instanceId: "live", loaded: {} } : {}) },
     ],
-    chats: options.shownOwner === false ? [] : [owner],
+    chats: [...(options.shownOwner === false ? [] : [owner]), ...(options.chats ?? [])],
     chat: options.chat ?? (options.shownOwner === false ? { id: "other" } : owner),
     customAgents: options.customAgents ?? [],
   };
@@ -523,9 +533,13 @@ function page(
     shown(() =>
       useCampaignViews({
         api: client,
-        snapshot: (app.chat ? { ...base, chat: app.chat } : base) as unknown as ShownSnapshot,
-        runs: [],
-        workerId: undefined,
+        snapshot: {
+          ...base,
+          ...(app.chat ? { chat: app.chat } : {}),
+          pluginRevisions: { campaigns: app.revision },
+        } as unknown as ShownSnapshot,
+        runs: (options.runs ?? []) as never,
+        workerId: options.workerId,
         navigation: counted as unknown as NavigationActions,
         conversationOpens: app.opens,
         shown: true,
@@ -542,6 +556,10 @@ function page(
       ...counted,
       show(chat: object | undefined) {
         app.chat = chat;
+      },
+      /** The campaigns changed: Code60 tells the page to read them again. */
+      changed() {
+        app.revision++;
       },
       owner,
     },
@@ -1010,6 +1028,199 @@ describe("Campaign Home", () => {
       campaignId: "w",
       path: "a.md",
     });
+  });
+});
+
+describe("Campaign Home in the Sidecar", () => {
+  type Parts = { sidecarHome: unknown };
+  const tabOf = (parts: Parts) =>
+    parts.sidecarHome as { campaign: string; archived: boolean; node: Node };
+  const other = {
+    id: "other",
+    kind: "project",
+    run: { id: "other-run", status: "idle", pending: [] },
+  };
+  const agent = { id: "bugs", name: "Bug Tracker", revision: 1, archived: false, campaign: "w" };
+  const worker = { record: { id: "sub", agent: "codex", status: "running" } };
+
+  it("is the shown chat's own campaign with what Home shows, while the chat stays on show", async () => {
+    const question = { id: "q", question: "Right?", askedAt: "" };
+    const { show, navigation } = page([
+      summary({ questions: [question] } as unknown as Partial<CampaignSummary>),
+    ]);
+    const parts = await show();
+    // The Main Tab Area still shows the chat: this is not the Home that takes its place.
+    expect(parts.home).toBeNull();
+    const tab = tabOf(parts);
+    expect(tab).toMatchObject({ campaign: "w", archived: false });
+    expect(tab.node.type).toBe(CampaignHome);
+    expect(tab.node.props.view).toMatchObject({ summary: { id: "w", title: "Orders" } });
+    expect(all(tab.node.props.rules).some((each) => each.type === CampaignRulesCard)).toBe(true);
+    const cards = all(tab.node.props.questions).filter((each) => each.type === QuestionCard);
+    expect(cards.map((each) => each.props.question)).toEqual([question]);
+    // Its rows open in the Main Tab Area what they open from Home.
+    call(tab.node, "onItem", { kind: "task", campaignId: "w", taskId: "t" });
+    expect(viewed(await show()).type).toBe(TaskView);
+    call(tab.node, "onAgent", "sub");
+    expect(navigation.open).toHaveBeenLastCalledWith({ kind: "conversation", id: "sub" });
+    call(tab.node, "onAssistant", "bugs");
+    expect(navigation.open).toHaveBeenLastCalledWith({ kind: "custom-agent", id: "bugs" });
+    call(tab.node, "onOwner");
+    await settle();
+    expect(navigation.open).toHaveBeenLastCalledWith({ kind: "conversation", id: "owner" });
+  });
+
+  it("answers a waiting question as Home does", async () => {
+    const question = { id: "q", question: "Right?", askedAt: "" };
+    const { show, calls, chatAction } = page([
+      summary({ questions: [question] } as unknown as Partial<CampaignSummary>),
+    ]);
+    const [card] = all(tabOf(await show()).node.props.questions).filter(
+      (each) => each.type === QuestionCard,
+    );
+    await call(card as Node, "onAnswer", question, "approve", "");
+    expect(calls("answer")).toEqual([
+      { projectId: "stored", databaseEpoch: 3, id: "w", questionId: "q", answer: "approve" },
+    ]);
+    expect(chatAction).toHaveBeenCalledWith({ type: "send", id: "chat", text: "Approved: a.md" });
+  });
+
+  it("is there in an assistant's chat and in a subagent's chat of the campaign", async () => {
+    const assistant = page([summary()], {
+      customAgents: [agent],
+      chat: { id: "a", kind: "relay", conversationId: "c", customAgentId: "bugs" },
+    });
+    expect(tabOf(await assistant.show())).toMatchObject({ campaign: "w", archived: false });
+    harness().unmount();
+    const subagent = page([summary()], { runs: [worker], workerId: "sub" });
+    const tab = tabOf(await subagent.show());
+    expect(tab).toMatchObject({ campaign: "w", archived: false });
+    expect(tab.node.type).toBe(CampaignHome);
+  });
+
+  it("reads a question's file from the tab's own campaign, for a retired subagent's chat", async () => {
+    // Only the retired entry places this chat in the campaign: Home lists no agent for it.
+    const question = { id: "q", question: "Right?", path: "a.md", askedAt: "" };
+    const { show, calls } = page(
+      [summary({ questions: [question] } as unknown as Partial<CampaignSummary>)],
+      { runs: [worker], workerId: "sub", retired: ["sub"] },
+    );
+    const [card] = all(tabOf(await show()).node.props.questions).filter(
+      (each) => each.type === QuestionCard,
+    );
+    await call(card as Node, "readFile", "a.md");
+    expect(calls("readFile")).toEqual([
+      { projectId: "stored", databaseEpoch: 3, id: "w", path: "a.md" },
+    ]);
+  });
+
+  it("is there for a subagent the Work Owner's chat keeps as retired after a restart", async () => {
+    // Code60's host counts such a subagent as the campaign's and offers it the tool, so the page
+    // must too: no task links it, and the restarted chat no longer lists it as a worker.
+    const { show } = page([summary()], { runs: [worker], workerId: "sub", retired: ["sub"] });
+    const tab = tabOf(await show());
+    expect(tab).toMatchObject({ campaign: "w", archived: false });
+    expect(tab.node.type).toBe(CampaignHome);
+    // Home itself lists what it listed before: the retired subagent is not added to its agents.
+    const view = tab.node.props.view as { agents: { id: string }[] };
+    expect(view.agents.map(({ id }) => id)).toEqual(["owner"]);
+    // Another chat's retired subagent belongs to no campaign.
+    harness().unmount();
+    const stray = page([summary()], {
+      chat: { ...other, retiredWorkers: ["sub"] },
+      shownOwner: false,
+      runs: [worker],
+      workerId: "sub",
+    });
+    expect((await stray.show()).sidecarHome).toBe("none");
+  });
+
+  it("is none for a subagent of a chat of no campaign, though a campaign's task names it", async () => {
+    // Code60's host refuses such a subagent the tool, so the page must not offer the tab.
+    const linked = { ...task("1"), task: { ...task("1").task, agents: [{ id: "sub" }] } };
+    const plain = { ...other, workers: ["sub"] };
+    const { show } = page([summary({ tasks: [linked] } as never)], {
+      chat: plain,
+      chats: [plain],
+      runs: [worker],
+      retired: ["sub"],
+      workerId: "sub",
+    });
+    // The Work Owner's chat keeps it as retired, but the chat that lists it now decides.
+    expect((await show()).sidecarHome).toBe("none");
+  });
+
+  it("is none for a chat that belongs to no campaign, and unknown until campaigns are read", async () => {
+    const { show } = page([summary()], { chat: other });
+    expect((await show()).sidecarHome).toBe("none");
+    // A subagent of a chat outside the campaign belongs to none either.
+    harness().unmount();
+    const stray = page([summary()], {
+      shownOwner: false,
+      chat: other,
+      runs: [{ record: { id: "elsewhere", agent: "codex", status: "running" } }],
+      workerId: "elsewhere",
+    });
+    expect((await stray.show()).sidecarHome).toBe("none");
+    // A subagent whose run the page has not been told of yet is not called one of no campaign.
+    harness().unmount();
+    const early = page([summary()], { chat: other, workerId: "not-listed-yet" });
+    expect((await early.show()).sidecarHome).toBe("unknown");
+    harness().unmount();
+    const empty = page([], { chat: other });
+    empty.pluginCall.mockImplementation(() => new Promise(() => {}));
+    expect((await empty.show()).sidecarHome).toBe("unknown");
+  });
+
+  it("says it is loading until the campaigns are read, and why when the read failed", async () => {
+    const loading = page([summary()]);
+    loading.pluginCall.mockImplementation(() => new Promise(() => {}));
+    const waiting = await loading.show();
+    expect(waiting.sidecarHome).toBe("unknown");
+    expect(renderToStaticMarkup(waiting.sidecarHomeStatus as never)).toBe(
+      '<p class="files-status" role="status">Loading campaign…</p>',
+    );
+    harness().unmount();
+    const failed = page([summary()]);
+    failed.pluginCall.mockRejectedValue(new Error("Disconnected"));
+    const after = await failed.show();
+    expect(after.sidecarHome).toBe("unknown");
+    // The reason, as the Campaigns list gives it.
+    expect(notices(after.sidecarHomeStatus)).toEqual(["Disconnected."]);
+    expect(renderToStaticMarkup(after.sidecarHomeStatus as never)).not.toContain("Loading");
+    // Once the campaign is known, or the chat is known to belong to none, there is no status.
+    harness().unmount();
+    expect((await page([summary()]).show()).sidecarHomeStatus).toBeNull();
+    harness().unmount();
+    expect((await page([summary()], { chat: other }).show()).sidecarHomeStatus).toBeNull();
+  });
+
+  it("follows the campaign as its tasks and pull requests change, without being opened again", async () => {
+    const list = [summary()];
+    const { show, app } = page(list);
+    const shownView = async () =>
+      tabOf(await show()).node.props.view as { summary: CampaignSummary };
+    expect((await shownView()).summary.tasks).toHaveLength(1);
+    list[0] = summary({
+      tasks: [task("1"), { ...task("2", "Ship"), task: { ...task("2", "Ship").task, id: "t2" } }],
+      pullRequests: [{ repository: "acme/shop", number: 7, title: "Ship", state: "open" }],
+    } as unknown as Partial<CampaignSummary>);
+    app.changed();
+    const view = await shownView();
+    expect(view.summary.tasks.map(({ task }) => task.title)).toEqual(["Write", "Ship"]);
+    expect(view.summary.pullRequests.map(({ number }) => number)).toEqual([7]);
+  });
+
+  it("says the campaign is archived in place of its Home", async () => {
+    const list = [summary()];
+    const { show, app } = page(list);
+    expect(tabOf(await show()).archived).toBe(false);
+    list[0] = summary({ archived: true });
+    app.changed();
+    const tab = tabOf(await show());
+    expect(tab.archived).toBe(true);
+    expect(all(tab.node).some((each) => each.type === CampaignHome)).toBe(false);
+    expect(renderToStaticMarkup(tab.node as never)).toContain("This campaign is archived.");
   });
 });
 

@@ -566,6 +566,10 @@ export function createFakeAgent(options = {}) {
           );
           const listed = (block?.[1] ?? "").split("\n").filter((line) => /^\d+\. /.test(line));
           steps = [{ message: `Rules I was sent: ${listed.join(" | ") || "none"}` }];
+        } else if (request.startsWith("Show me Campaign Home")) {
+          // The Work Owner opens Campaign Home beside its own chat and says what Code60 answered.
+          const { result } = await tool("code60_open_campaign_home");
+          steps = [{ message: result }];
         } else if (request.startsWith("Merge pull request")) {
           const { status } = await tool("code60_deliver", { action: "merge", number: 412 });
           steps = [{ message: `The merge is ${status}.` }];

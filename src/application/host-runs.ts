@@ -496,6 +496,7 @@ export class HostRuns {
         composeSessionResources(
           this.ports.connectorResources("worker", workspace.dir),
           this.ports.codebaseSessionResources(workspace.dir),
+          this.ports.chatTools.workerHomeResources(),
         ),
         this.ports.chatTools.workerCampaignRules(id),
       );
@@ -564,6 +565,7 @@ export class HostRuns {
       composeSessionResources(
         this.ports.connectorResources("worker", workspace.dir),
         this.ports.codebaseSessionResources(workspace.dir),
+        this.ports.chatTools.workerHomeResources(),
       ),
       this.ports.chatTools.workerCampaignRules(id),
     );
@@ -652,6 +654,7 @@ export class HostRuns {
         sessionResources: composeSessionResources(
           this.ports.connectorResources("worker", workspace.dir),
           this.ports.codebaseSessionResources(workspace.dir),
+          this.ports.chatTools.workerHomeResources(),
         )!,
         ...(registerWorkers
           ? {

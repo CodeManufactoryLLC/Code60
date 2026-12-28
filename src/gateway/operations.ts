@@ -376,6 +376,7 @@ export function applicationOperations(
     "search-summary-cancel": (requestId) => controller.search.cancelSearchSummary(requestId),
     "delivered-text": (sha256) => controller.deliveredText(sha256),
     "shown-image": async (sha256) => (await controller.readShownImage(sha256)) ?? null,
+    "campaign-home-claim": (claim) => controller.chatTools.campaignHome.claim(claim),
 
     start: (request) => controller.startRuns(request),
     "prompt-save": ({ request, databaseEpoch }) =>
