@@ -180,25 +180,12 @@ it("gives a campaign's header row a gray background in light mode and black in d
   // Home shown keeps the header background and marks the leading edge instead.
   const current = rule(".carbon-app .campaign-card-header > .campaign-row[aria-current=true]");
   expect(current).toContain("background: transparent");
-<<<<<<< HEAD
-  expect(current).toContain("box-shadow: inset 3px 0 0 #ffffff");
-  // Its label is already white, so the spotlight's band goes toward the blue, with clear edges.
-  expect(header).toContain("--code60-spotlight-band: #c3c8d1");
-  expect(header).toContain("--code60-spotlight-edge: transparent");
-  expect(css).not.toContain(".campaign-card-header .agent-working-slot");
-||||||| 2efcb3f85
-  expect(current).toContain("box-shadow: inset 3px 0 0 #ffffff");
-  // Its loader turns light on the blue.
-  expect(rule(".campaign-card-header .agent-working-slot[data-working]::before")).toContain(
-    "background-color: #ffffff",
-  );
-=======
   expect(current).toContain("box-shadow: inset 3px 0 0 var(--cds-text-primary)");
-  // Its loader matches the theme's primary icon color.
-  expect(rule(".campaign-card-header .agent-working-slot[data-working]::before")).toContain(
-    "background-color: var(--cds-icon-primary)",
-  );
->>>>>>> 68303f3b131046cded4148f38c54eb4db4dd28c3
+  // Its name takes the theme's spotlight in light; in dark its own band, a little dimmer than the
+  // theme's, keeps under the ceiling for light text on black (theme-palette.test.mjs).
+  expect(header).not.toContain("--code60-spotlight-band");
+  expect(darkHeader).toContain("--code60-spotlight-band: #d8d8d8");
+  expect(css).not.toContain(".campaign-card-header .agent-working-slot");
   // The old tab strip is gone.
   expect(css).not.toContain("campaign-card-tabs");
   expect(css).not.toContain("cds--content-switcher");

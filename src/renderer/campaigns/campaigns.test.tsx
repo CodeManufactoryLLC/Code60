@@ -1232,11 +1232,15 @@ describe("inherited activity in a campaign's accordion", () => {
     expect(heading(card(made("finished"), { sectionOpen: () => false }), "Tasks")[2]).toBe("");
   });
 
-  it("leaves a folded section's heading still for a working row it still lists", () => {
+  it("hides a working row on show in a folded section, and its heading takes the work", () => {
     const selected = { kind: "task", campaignId: "one", taskId: "t" } as const;
     const html = card(made("running"), { sectionOpen: (section) => section !== "tasks", selected });
-    expect(heading(html, "Tasks")[2]).toBe("");
-    expect(name(html, "t")).toBe(' data-spotlight="own"');
+    expect(name(html, "t")).toBe("none");
+    expect(heading(html, "Tasks")[2]).toBe(' data-spotlight="inherited"');
+    // Opened, the row is back with its own spotlight and the heading is still.
+    const open = card(made("running"), { selected });
+    expect(name(open, "t")).toBe(' data-spotlight="own"');
+    expect(heading(open, "Tasks")[2]).toBe("");
   });
 });
 

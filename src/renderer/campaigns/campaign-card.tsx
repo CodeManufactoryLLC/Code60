@@ -118,11 +118,11 @@ const leaf = (own: boolean): ActivityNode => ({ own });
 
 /**
  * An agent's row as the inherited rule sees it. Its subagents are hidden while it is closed,
- * except one that waits on the person or is shown now. Agents it waits on count as work folded
+ * except one that waits on the person. Agents it waits on count as work folded
  * away inside it; a row that lists no subagents has nothing to open, so it counts as closed.
  */
-function agentNode(row: AgentRowModel, open: boolean, selected?: CampaignRow): ActivityNode {
-  const kept = shownChildren(row, false, selected);
+function agentNode(row: AgentRowModel, open: boolean): ActivityNode {
+  const kept = shownChildren(row, false);
   const child = (each: AgentRowModel) => leaf(each.state === "working");
   return {
     own: row.state === "working",
@@ -169,19 +169,13 @@ function AgentLine({
   // The detail already says Working; the tooltip names only what the row does not show.
   const unsaid = activityLabel(activity) === detail ? agentActivity(false, 0) : activity;
   const chosen = !!selected && !!row.row && rowKey(selected) === rowKey(row.row);
-<<<<<<< HEAD
-  const children = shownChildren(row, open && !folded, selected);
+  const children = shownChildren(row, open && !folded);
   const shown = nested
     ? shownActivity(leaf(row.state === "working"))
-    : shownActivity(agentNode(row, open && !folded, selected));
+    : shownActivity(agentNode(row, open && !folded));
   // In words: what it waits on, or failing that, that something under it is at work.
   const inside =
     shown === "inherited" && activity.kind !== "monitoring" ? INHERITED_ACTIVITY_TEXT : undefined;
-||||||| 2efcb3f85
-  const children = shownChildren(row, open && !folded, selected);
-=======
-  const children = shownChildren(row, open && !folded);
->>>>>>> 68303f3b131046cded4148f38c54eb4db4dd28c3
   return (
     <li className="campaign-agent" data-kind={row.kind} data-nested={nested || undefined}>
       <div className="campaign-line">
@@ -504,7 +498,7 @@ export function CampaignCard({
     assistants: {
       own: false,
       open: assistantsOpen,
-      ...split(model.assistants, assistants, (row) => agentNode(row, false, selected)),
+      ...split(model.assistants, assistants, (row) => agentNode(row, false)),
     },
     pulls: {
       own: false,

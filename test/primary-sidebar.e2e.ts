@@ -717,16 +717,9 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     const manager = row(/^Campaign Manager/);
     await expect(manager).toHaveAttribute("aria-current", "true");
 
-<<<<<<< HEAD
-    // The header shows the name and the chevron, on the banner's blue. It has no icon, only the
-    // empty icon column; the Campaign Manager keeps its Flag. No row keeps a slot for activity.
-||||||| 2efcb3f85
-    // The header shows the loader, the name and the chevron, on the banner's blue. It has no
-    // icon, only the empty icon column; the Campaign Manager keeps its Flag.
-=======
-    // The header shows the loader, the name and the chevron, gray in light mode and black in dark
-    // mode. It has no icon, only the empty icon column; the Campaign Manager keeps its Flag.
->>>>>>> 68303f3b131046cded4148f38c54eb4db4dd28c3
+    // The header shows the name and the chevron, gray in light mode and black in dark mode. It has
+    // no icon, only the empty icon column; the Campaign Manager keeps its Flag. No row keeps a slot
+    // for activity.
     const header = card.locator(".campaign-card-header");
     await expect(card.locator(".agent-working-slot")).toHaveCount(0);
     await expect(header.locator(".campaign-row-icon")).toBeEmpty();
@@ -1032,8 +1025,9 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(nameOf(tracker)).toHaveAttribute("data-spotlight", "own");
     const heading = card.locator(".campaign-section-label", { hasText: "Assistants" });
     await expect(heading).not.toHaveAttribute("data-spotlight", /./);
-    // The row on show stays listed in a folded section, so another row is shown first.
-    await manager.click();
+    // Folded, the section hides even the row on show (the working assistant), and its heading
+    // takes that row's work.
+    await expect(tracker).toHaveAttribute("aria-current", "true");
     await fold("Assistants").click();
     await expect(tracker).toHaveCount(0);
     await expect(heading).toHaveAttribute("data-spotlight", "inherited");
