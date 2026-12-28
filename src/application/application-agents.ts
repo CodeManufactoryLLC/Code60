@@ -609,15 +609,29 @@ export class ApplicationAgents {
   get active() {
     return this.pendingSends > 0 || this.all().some((agent) => agent.active);
   }
+  /** True while Relay or any open assistant has a send or turn in flight (excluding idle workers). */
+  get hasBusyWork() {
+    return this.pendingSends > 0 || this.all().some((agent) => agent.hasBusyWork);
+  }
+  /** Providers pinned or actively used by a busy Relay/Custom Assistant. */
+  busyProviders(): string[] {
+    const ids = new Set<string>();
+    for (const agent of this.all()) for (const id of agent.busyProviders()) ids.add(id);
+    return [...ids];
+  }
+  busyWithProvider(provider: string): boolean {
+    return this.all().some((agent) => agent.busyProviders().includes(provider));
+  }
   runningAgentCount(): number {
     return this.all().reduce((sum, agent) => sum + agent.runningAgentCount(), 0);
   }
   workingAgentCount(): number {
     return this.all().reduce((sum, agent) => sum + agent.workingAgentCount(), 0);
   }
-  beginProviderChange(): () => void {
-    if (this.providerTransition || this.active)
-      throw new Error("Finish or stop active agent work before changing providers");
+  beginProviderChange(requiresIdle = true): () => void {
+    if (this.providerTransition) throw new Error("Wait for the provider change to finish");
+    if (requiresIdle && this.hasBusyWork)
+      throw new Error("Finish or stop active agent work before changing the primary provider");
     this.providerTransition = true;
     return () => {
       this.providerTransition = false;

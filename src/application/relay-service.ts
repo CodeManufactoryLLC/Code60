@@ -1886,6 +1886,28 @@ export class RelayService {
         .some((worker) => worker.orchestrator.runs().some((run) => ACTIVE_STATUSES.has(run.status)))
     );
   }
+  /** True while this agent's chat or any of its workers has a turn in flight or waiting for approval. */
+  get hasBusyWork(): boolean {
+    return (
+      this.chat?.runs().some((run) => ["queued", "running", "waiting"].includes(run.status)) ===
+        true ||
+      this.execution
+        .list()
+        .some((worker) =>
+          worker.orchestrator
+            .runs()
+            .some((run) => ["queued", "running", "waiting"].includes(run.status)),
+        )
+    );
+  }
+  /** Providers this agent would be disrupted by if disconnected right now. */
+  busyProviders(): string[] {
+    if (!this.hasBusyWork) return [];
+    const ids = new Set<string>();
+    if (this.provider) ids.add(this.provider);
+    if (this.store?.provider) ids.add(this.store.provider);
+    return [...ids];
+  }
   runningAgentCount(): number {
     let count = 0;
     for (const run of this.chat?.runs() ?? []) {

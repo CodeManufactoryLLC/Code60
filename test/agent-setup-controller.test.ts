@@ -332,18 +332,19 @@ it.runIf(sqliteAvailable())(
       (await call("code60_browser", { action: "set-mode", mode: "visible" })).body.result,
     ).toMatchObject({ mode: "visible", connected: false });
     expect((await call("code60_browser", { action: "set-mode", mode: "native" })).status).toBe(400);
-    expect(controller.snapshot().agentSetup?.management?.blockedReason).toContain(
+    expect(controller.snapshot().agentSetup?.management?.blockedReason).toBeNull();
+    expect(controller.snapshot().agentSetup?.management?.primaryBlockedReason).toContain(
       "active agent work",
     );
     await expect(
       controller.providers.providerAction({ type: "set-primary", provider: "codex" }),
     ).rejects.toThrow("active agent work");
-    await expect(
-      controller.providers.providerAction({ type: "disconnect", provider: "codex" }),
-    ).rejects.toThrow("active agent work");
     await expect(controller.providers.beginAgentSetup({ mode: "primary" })).rejects.toThrow(
       "active orchestration work",
     );
+    // Disconnecting a non-primary provider not pinned by a busy assistant still works while busy.
+    await controller.providers.providerAction({ type: "disconnect", provider: "codex" });
+    expect(controller.snapshot().agentSetup?.enabled).toEqual(["claude"]);
   },
 );
 
@@ -611,3 +612,61 @@ it("falls back to the next ready provider in the saved order, not the catalog or
   expect(controller.snapshot().agentSetup?.enabled).toEqual(["codex", "claude"]);
   expect(controller.defaultProvider()).toBe("codex");
 });
+
+it.runIf(sqliteAvailable())(
+  "does not block primary provider changes when interactive workers are idle",
+  async () => {
+    let working = false;
+    const { dir, controller, identity, attempt } = await fixture(() =>
+      working ? "hang" : "end_turn",
+    );
+    await controller.providers.beginAgentSetup({ mode: "primary" });
+    await attempt("claude");
+    await attempt("codex");
+    await controller.providers.finishAgentSetup(identity());
+    await controller.connect(join(dir, "projects.sqlite"), true);
+    await relayIdle(controller);
+    const projectId = await controller.open(dir);
+    const [workerId] = await controller.runs.start({
+      agents: ["claude"],
+      allow: [],
+      allowAll: false,
+      projectId,
+      databaseEpoch: controller.snapshot().databaseEpoch as number,
+    });
+    expect(workerId).toBeDefined();
+    // Wait for the interactive worker to finish starting and sit idle while its batch stays live.
+    await vi.waitFor(() => {
+      expect(controller.active).toBe(true);
+      expect(controller.hasBusyWork).toBe(false);
+    });
+    // The interactive worker batch is still live (controller.active === true), but idle.
+    expect(controller.active).toBe(true);
+    expect(controller.hasBusyWork).toBe(false);
+    expect(controller.snapshot().agentSetup?.management?.blockedReason).toBeNull();
+    expect(controller.snapshot().agentSetup?.management?.primaryBlockedReason).toBeNull();
+    await controller.providers.providerAction({ type: "set-primary", provider: "codex" });
+    expect(controller.snapshot().orchestration.provider).toBe("codex");
+    expect(controller.snapshot().agentSetup?.primary).toBe("codex");
+    await relayIdle(controller);
+    // Once a worker starts an active turn, primary changes are blocked again.
+    working = true;
+    await controller.runs.start({
+      agents: ["codex"],
+      allow: [],
+      allowAll: false,
+      prompt: "busy turn",
+      projectId,
+      databaseEpoch: controller.snapshot().databaseEpoch as number,
+    });
+    await vi.waitFor(() =>
+      expect(controller.snapshot().agentSetup?.management?.primaryBlockedReason).toContain(
+        "active agent work",
+      ),
+    );
+    expect(controller.snapshot().agentSetup?.management?.blockedReason).toBeNull();
+    await expect(
+      controller.providers.providerAction({ type: "set-primary", provider: "claude" }),
+    ).rejects.toThrow("active agent work");
+  },
+);

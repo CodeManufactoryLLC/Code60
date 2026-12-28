@@ -6,7 +6,7 @@ import { commandIdentity, PROVIDERS, ProviderMissingError } from "./provider-cat
 import type { ProviderLoginContext } from "./provider-setup-policy.js";
 import { loginMethods, ProviderSetupError } from "./provider-setup-policy.js";
 
-function fixture(id: SetupProviderId = "claude") {
+function fixture(id: SetupProviderId = "claude", canChangePrimary: () => boolean = () => true) {
   let found = false;
   let authenticated = false;
   const command = [
@@ -42,7 +42,7 @@ function fixture(id: SetupProviderId = "claude") {
     providers: { [id]: policy },
     save,
     changed: () => {},
-    canChangePrimary: () => true,
+    canChangePrimary,
   });
   setup.begin({ mode: "primary" });
   const request = {
@@ -242,5 +242,29 @@ it("keeps a sign-in again on its provider and refuses providers it cannot sign i
   // Codex has no sign-in policy in this fixture, so Code60 cannot sign in to it.
   expect(() => f.setup.begin({ mode: "reauth", provider: "codex" })).toThrow(
     "Code60 cannot sign in to this provider",
+  );
+});
+
+it("allows login sign-in while busy, while still blocking binary installation", async () => {
+  let busy = false;
+  const f = fixture("claude", () => !busy);
+  await connected(f);
+  busy = true;
+  // Re-authenticating (login, not install) works while active work is running.
+  f.setup.begin({ mode: "reauth", provider: "claude" });
+  const sessionId = f.setup.snapshot().session?.id ?? "";
+  const started = f.setup.startProvider({ ...f.request, sessionId }, "page", false);
+  const address = { sessionId, provider: "claude" as const, attemptId: started.attemptId };
+  await vi.waitFor(() => expect(f.setup.readProvider(address, "page").challenge).not.toBeNull());
+  await f.setup.cancelProvider(address, "page");
+  await f.setup.abandon({ sessionId });
+
+  // Installing a provider binary still refuses while busy.
+  busy = false;
+  const fInstall = fixture("claude", () => !busy);
+  await fInstall.setup.attempt({ sessionId: fInstall.request.sessionId, provider: "claude" });
+  busy = true;
+  expect(() => fInstall.setup.startProvider(fInstall.request, "page", true)).toThrow(
+    "active agent work",
   );
 });

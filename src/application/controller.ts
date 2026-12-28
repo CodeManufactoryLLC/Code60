@@ -780,7 +780,8 @@ export class ApplicationHost {
         await this.storage.preferences.setAgentSetup(record);
       },
       changed: () => this.changed(),
-      canChangePrimary: () => !this.hasActiveWork,
+      canChangePrimary: () => !this.hasBusyWork,
+      canDisconnectProvider: (provider) => !this.relay.busyWithProvider(provider),
     });
     this.snapshots = new HostSnapshots({
       projects: this.projectHost,
@@ -795,7 +796,8 @@ export class ApplicationHost {
       closing: () => this.closing,
       providerMutation: () => this.providers.providerMutation,
       orchestration: () => this.orchestration,
-      hasActiveWork: () => this.hasActiveWork,
+      hasBusyWork: () => this.hasBusyWork,
+      busyProviders: () => this.relay.busyProviders(),
       active: () => this.active,
       liveView: (id) => this.runs.liveView(id),
       revision: () => this.revision,
@@ -908,7 +910,7 @@ export class ApplicationHost {
         this.projectHost.scopeOrApplication.state.chatKey = "";
       },
       syncOrchestrationChat: () => this.chats.syncOrchestrationChat(),
-      beginProviderChange: () => this.relay.beginProviderChange(),
+      beginProviderChange: (requiresIdle) => this.relay.beginProviderChange(requiresIdle),
       cancelSearchSummary: () => this.search.cancelSearchSummary(),
       changed: () => this.changed(),
     });
@@ -1231,6 +1233,33 @@ export class ApplicationHost {
 
   /** Who the conversations are, for older records' owners (REQ-2.1). */
   ownerDirectory = () => ownerDirectory(this.relay.ownerConversations(), this.projectHost.all());
+
+  /** True while any chat or worker has a turn in flight or waiting for approval (excludes idle workers). */
+  get hasBusyWork(): boolean {
+    return (
+      this.relay.hasBusyWork ||
+      this.projectHost
+        .all()
+        .some((owner) =>
+          this.projectHost.run(
+            owner,
+            () =>
+              [...owner.state.batches.entries()].some(
+                ([orchestrator, batch]) =>
+                  batch.active &&
+                  orchestrator
+                    .runs()
+                    .some((run) => ["queued", "running", "waiting"].includes(run.status)),
+              ) ||
+              this.conversations.sessions.some((session) =>
+                session.chat
+                  ?.runs()
+                  .some((run) => ["queued", "running", "waiting"].includes(run.status)),
+              ),
+          ),
+        )
+    );
+  }
 
   get hasActiveWork(): boolean {
     return (

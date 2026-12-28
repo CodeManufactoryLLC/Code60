@@ -138,6 +138,27 @@ it("derives primary and work restrictions consistently for every management surf
     primary: "Finish active work",
     signIn: "Finish active work",
   });
+  const busySetup = {
+    ...setup,
+    providers: setup.providers.map((item) => ({ ...item, loginMethods: ["default" as const] })),
+    management: {
+      blockedReason: null,
+      primaryBlockedReason: "Finish or stop active agent work before changing the primary provider",
+      busyProviders: ["claude"],
+    },
+  };
+  expect(providerActionReasons(busySetup, "codex")).toEqual({
+    disconnect: null,
+    move: null,
+    primary: "Finish or stop active agent work before changing the primary provider",
+    signIn: null,
+  });
+  expect(
+    providerActionReasons(
+      { ...busySetup, management: { ...busySetup.management, busyProviders: ["codex"] } },
+      "codex",
+    ).disconnect,
+  ).toContain("using this provider");
 });
 
 it("offers signing in again only for connected providers Code60 can sign in to", () => {
