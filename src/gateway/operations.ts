@@ -12,6 +12,7 @@ import type {
 } from "../application/index.js";
 import { logProjectId } from "../application/index.js";
 import {
+  isAgentArchiveKind,
   loadedProjects,
   OPERATIONS,
   type OperationContext,
@@ -197,11 +198,13 @@ export function applicationOperations(
     "archive-list": () => controller.archive.list(),
     // Chats and campaigns live in the database: a stale epoch changes nothing.
     "archive-restore": (request) => {
-      if (request.kind !== "assistant") controller.assertDatabaseRequest(request.databaseEpoch);
+      if (!isAgentArchiveKind(request.kind))
+        controller.assertDatabaseRequest(request.databaseEpoch);
       return controller.archive.restore(request);
     },
     "archive-delete": (request) => {
-      if (request.kind !== "assistant") controller.assertDatabaseRequest(request.databaseEpoch);
+      if (!isAgentArchiveKind(request.kind))
+        controller.assertDatabaseRequest(request.databaseEpoch);
       return controller.archive.delete(request);
     },
 

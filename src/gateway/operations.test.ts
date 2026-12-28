@@ -183,6 +183,11 @@ describe("archive-restore and archive-delete (#1112)", () => {
       "delete",
       "restore",
     ]);
+    // A side chat is kept where assistants are, so it is asked for as one is.
+    const side = { kind: "side-chat" as const, id: "s1", projectId: null };
+    await all["archive-delete"](side, context);
+    await all["archive-restore"]({ ...side, withCampaign: false }, context);
+    expect(calls.slice(8)).toEqual(["delete", "restore"]);
   });
 });
 

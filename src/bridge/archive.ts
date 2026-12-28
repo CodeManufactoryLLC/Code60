@@ -8,7 +8,7 @@ z.config({ jitless: true });
  * through one source per kind (`HostArchive`); a new archivable kind adds an entry here and a
  * source there, and the page needs nothing else.
  */
-const ARCHIVE_KINDS = ["chat", "campaign", "assistant"] as const;
+const ARCHIVE_KINDS = ["chat", "campaign", "assistant", "side-chat"] as const;
 export type ArchiveKind = (typeof ARCHIVE_KINDS)[number];
 
 /** How the Archive page names each kind. */
@@ -16,7 +16,15 @@ export const ARCHIVE_KIND_LABELS: Record<ArchiveKind, string> = {
   chat: "Chat",
   campaign: "Campaign",
   assistant: "Custom assistant",
+  "side-chat": "Side chat",
 };
+
+/**
+ * Kinds kept in the assistants' own catalog, outside any database: an assistant and a campaign's
+ * side chat. Neither needs a database epoch of its own.
+ */
+export const isAgentArchiveKind = (kind: ArchiveKind): boolean =>
+  kind === "assistant" || kind === "side-chat";
 
 /** One archived item, from any project. */
 export interface ArchivedItem {
@@ -66,7 +74,9 @@ export function archiveDeleteText(item: Pick<ArchivedItem, "kind" | "name">): st
       ? " Its chats, assistants, workspace folder and its workers' worktrees are deleted too."
       : item.kind === "chat"
         ? " Its transcript and its workers' worktrees are deleted too."
-        : "";
+        : item.kind === "side-chat"
+          ? " Its chat history and its subagents' worktrees are deleted too."
+          : "";
   return `${item.name} is deleted for good.${also} This cannot be undone. Nothing on GitHub changes.`;
 }
 
