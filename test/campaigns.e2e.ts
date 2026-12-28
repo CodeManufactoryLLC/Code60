@@ -1010,6 +1010,11 @@ test("browser: Campaign Home opens as a Sidecar tab, by the person and by the ca
     await openChat(page);
     await open();
     await expect(choices).toHaveText(["File Explorer", "Terminal", "Changes", "Memory Recall"]);
+    // The person gives it an Explorer tab, then hides the Sidecar.
+    await choices.filter({ hasText: "File Explorer" }).click();
+    await expect(tabs()).toHaveText(["Explorer"]);
+    await toggle.click();
+    await expect(sidecar).toBeHidden();
 
     const section = await openCampaigns(page);
     await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
@@ -1045,6 +1050,38 @@ test("browser: Campaign Home opens as a Sidecar tab, by the person and by the ca
     expect(boxes[1]?.top).toBeGreaterThan(boxes[0]?.top ?? 0);
     await shot("1-sidecar-home");
 
+    // 5.5: the project chat's Sidecar is as the person left it, hidden with its Explorer tab;
+    // only the Work Owner's chat got its own.
+    const chatTabs = page
+      .getByRole("tablist", { name: "Open tabs", exact: true })
+      .filter({ visible: true })
+      .getByRole("tab");
+    const ownerAt = await chatTabs.evaluateAll((all) =>
+      all.findIndex((tab) => tab.getAttribute("aria-selected") === "true"),
+    );
+    const otherAt = ownerAt === 0 ? 1 : 0;
+    await chatTabs.nth(otherAt).click();
+    await expect(chatTabs.nth(otherAt)).toHaveAttribute("aria-selected", "true");
+    await expect(sidecar).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await chatTabs.nth(ownerAt).click();
+    await expect(sidecar).toBeVisible();
+    await expect(tabs()).toHaveText(["Campaign Home"]);
+    // Shown in the project chat by the person, it is a plain toggle: the Explorer tab is there.
+    await chatTabs.nth(otherAt).click();
+    await toggle.click();
+    await expect(sidecar).toBeVisible();
+    await expect(tabs()).toHaveText(["Explorer"]);
+    await expect(tabs().first()).toHaveAttribute("aria-selected", "true");
+    // A shown Sidecar stays shown, with its tabs, through a visit to the Work Owner's chat.
+    await chatTabs.nth(ownerAt).click();
+    await expect(tabs()).toHaveText(["Campaign Home"]);
+    await chatTabs.nth(otherAt).click();
+    await expect(sidecar).toBeVisible();
+    await expect(tabs()).toHaveText(["Explorer"]);
+    await chatTabs.nth(ownerAt).click();
+    await expect(sidecar).toBeVisible();
+
     // 2.2, 1.3, 1.4: the + menu offers it first, and choosing it selects the tab that is there.
     await showExplorer(page);
     await sidecar.getByRole("button", { name: "Open sidecar tab", exact: true }).click();
@@ -1068,14 +1105,6 @@ test("browser: Campaign Home opens as a Sidecar tab, by the person and by the ca
     await expect(tabs()).toHaveText(["Campaign Home", "Explorer", "Workspace"]);
     await expect(tabs().first()).toHaveAttribute("aria-selected", "true");
     // A switch back through a Main Tab Area tab leaves the Sidecar as the person left it.
-    const chatTabs = page
-      .getByRole("tablist", { name: "Open tabs", exact: true })
-      .filter({ visible: true })
-      .getByRole("tab");
-    const ownerAt = await chatTabs.evaluateAll((all) =>
-      all.findIndex((tab) => tab.getAttribute("aria-selected") === "true"),
-    );
-    const otherAt = ownerAt === 0 ? 1 : 0;
     await tabs().nth(1).click();
     await chatTabs.nth(otherAt).click();
     await expect(chatTabs.nth(otherAt)).toHaveAttribute("aria-selected", "true");
@@ -1097,6 +1126,17 @@ test("browser: Campaign Home opens as a Sidecar tab, by the person and by the ca
     await expect(sidecar).toBeHidden();
     await header.click();
     await expect(composer()).toBeVisible();
+    await expect(sidecar).toBeHidden();
+    // Hidden by the person, it is not opened again: not on a switch back, nor on an open.
+    await chatTabs.nth(otherAt).click();
+    await chatTabs.nth(ownerAt).click();
+    await expect(composer()).toBeVisible();
+    await expect(sidecar).toBeHidden();
+    await chatTabs.nth(otherAt).click();
+    // The project chat's Primary Sidebar view is Chat History; the header is under Campaigns.
+    await openCampaigns(page);
+    await header.click();
+    await expect(chatTabs.nth(ownerAt)).toHaveAttribute("aria-selected", "true");
     await expect(sidecar).toBeHidden();
 
     // 2.1, 7.3: its New Tab page offers it first; the other choices keep label and order.

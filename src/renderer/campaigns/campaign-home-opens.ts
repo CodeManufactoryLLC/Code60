@@ -12,8 +12,8 @@ export type ManagerHome = "unknown" | "none" | "archived" | "live";
 
 /**
  * What the person's open of the Campaign Manager's chat does to its Sidecar: a Sidecar that has
- * never had Campaign Home gets it, shown, and the Sidecar opens; one that has it shows it; one
- * whose tab the person closed is left alone.
+ * never had Campaign Home gets it, shown, and the Sidecar opens for that chat alone; one that has
+ * it shows it; one whose tab the person closed is left alone.
  */
 function managerHomeStep(tabs: FileTabs): "add" | "select" | "none" {
   if (!tabs.campaignHomeOpened) return "add";
@@ -49,7 +49,7 @@ export function useManagerCampaignHome(options: {
   tabs: FileTabs | undefined;
   /** Changes its Sidecar tabs without opening the Sidecar. */
   add(action: FileTabAction): void;
-  /** Opens the Sidecar. */
+  /** Opens the Sidecar for the chat on show alone. */
   reveal(): void;
 }): void {
   const { opens, shown, chatKey, home, onShow, tabs } = options;
@@ -120,8 +120,8 @@ export function managerHomeOptions(context: {
   onShow: boolean;
   tabs: FileTabs | undefined;
   host: { add(action: FileTabAction): void } | undefined;
-  /** Opens or closes the Sidecar. */
-  onReveal: ((open: boolean) => void) | undefined;
+  /** Opens the Sidecar for this chat alone, by its Sidecar key, leaving other chats' as they are. */
+  onReveal: ((key: string) => void) | undefined;
 }): Parameters<typeof useManagerCampaignHome>[0] {
   const { sidecarHome, host, onReveal } = context;
   return {
@@ -135,7 +135,9 @@ export function managerHomeOptions(context: {
     onShow: context.onShow,
     tabs: context.tabs,
     add: (action) => host?.add(action),
-    reveal: () => onReveal?.(true),
+    reveal: () => {
+      if (context.chatKey) onReveal?.(context.chatKey);
+    },
   };
 }
 

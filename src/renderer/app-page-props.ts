@@ -78,6 +78,8 @@ export interface AppPagesProps {
   openAlert(alert: AlertRecord): void;
   /** Whether the Chat Sidecar is toggled open (`true` by default). */
   sidecarOpen?: boolean;
+  /** Opens the Sidecar by Code60's own choice for one chat alone, by its `shownChatKey`. */
+  onRevealSidecar?(key: string): void;
   /** True once the user explicitly opened the Sidecar in the current toggle cycle (for mobile viewports). */
   mobileSidecarExplicit?: boolean;
   onSidecarOpenChange?(open: boolean): void;

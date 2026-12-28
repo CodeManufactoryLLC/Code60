@@ -357,8 +357,11 @@ describe("managerHomeOptions", () => {
     expect(options.shown).toEqual(expect.any(String));
     options.add({ type: "campaign-home" });
     expect(add).toHaveBeenCalledWith({ type: "campaign-home" });
+    // It opens the Sidecar for this chat alone.
     options.reveal();
-    expect(reveal).toHaveBeenCalledWith(true);
+    expect(reveal).toHaveBeenCalledWith("owner:w");
+    managerHomeOptions({ ...base, chatKey: undefined }).reveal();
+    expect(reveal).toHaveBeenCalledOnce();
     expect(managerHomeOptions({ ...base, passive: true }).passive).toBe(true);
     expect(managerHomeOptions({ ...base, workerId: "r" }).shown).toBeUndefined();
     expect(managerHomeOptions({ ...base, chat: undefined }).shown).toBeUndefined();

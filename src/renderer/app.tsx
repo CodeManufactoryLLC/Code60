@@ -31,6 +31,7 @@ import { AppPages } from "./app-pages.js";
 import type { useAppPreferences } from "./app-preferences.js";
 import { AppSidebar, SidebarHistoryContext, showOnChats, useAppSidebar } from "./app-sidebar.js";
 import { AskStore, AskStoreContext, useAskState } from "./ask-store.js";
+import { shownChatKey as sidecarChatKey } from "./campaigns/campaign-home-opens.js";
 import { displayedPageTab, pageTabTarget } from "./chat-tabs.js";
 import { builtinRelayId, conversationId } from "./chats.js";
 import { definitionMap } from "./command-registry.js";
@@ -92,6 +93,7 @@ import {
 } from "./shortcut-runner.js";
 import { ShowChatContext, type ShownChat, useShownView } from "./shown-view.js";
 import { useMainAreaTabs, useShowSidebarPage, useSidebarSearch } from "./sidebar-search.js";
+import { useSidecarVisibility } from "./sidecar-visibility.js";
 import { hasOrchestrationProvider } from "./snapshot-state.js";
 import { Splash } from "./splash.js";
 import { useSplashEntry } from "./splash-entry.js";
@@ -214,27 +216,19 @@ export function App({
   const { busy, attempt, setBusy } = useAppActions(setError);
   const { theme, setTheme } = preferences;
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId | null>(null);
-  const [sidecarOpen, setSidecarOpen] = useState(true);
+  // The person's choice is window-wide; Code60's own first-visit opening is for one chat alone.
+  const sidecarVisibility = useSidecarVisibility();
   const [sidecarAvailable, setSidecarAvailable] = useState(false);
-  const [mobileSidecarExplicit, setMobileSidecarExplicit] = useState(false);
-  const handleSidecarOpenChange = useCallback((open: boolean) => {
-    setSidecarOpen(open);
-    setMobileSidecarExplicit(open);
-    if (!open && typeof document !== "undefined") {
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && active.closest("#chat-sidecar")) {
-        requestAnimationFrame(() => document.getElementById("header-sidecar-toggle")?.focus());
-      }
-    }
-  }, []);
+  const handleSidecarOpenChange = sidecarVisibility.change;
+  const windowSidecarOpen = sidecarVisibility.open;
   const toggleSidecar = useCallback(() => {
     const sidecarElement =
       typeof document !== "undefined" ? document.getElementById("chat-sidecar") : null;
     const shownNow = sidecarElement
       ? !sidecarElement.hidden && getComputedStyle(sidecarElement).display !== "none"
-      : sidecarOpen;
+      : windowSidecarOpen;
     handleSidecarOpenChange(!shownNow);
-  }, [sidecarOpen, handleSidecarOpenChange]);
+  }, [windowSidecarOpen, handleSidecarOpenChange]);
   const { splash, splashReady, setSetupOpen, enterApp, returnSplash } = useSplashEntry(snapshot);
   const alerts = useAlerts(transport, !splash && connected !== false);
   const services = useServiceDots(transport, !splash && connected !== undefined, connected);
@@ -286,9 +280,14 @@ export function App({
     onChatNavigation: (request) => history.expectChat(request),
     onShowChat: showChat,
     onOpenConversation: countOpen,
-    sidecarOpen,
+    sidecarOpen: sidecarVisibility.open,
+    sidecarRevealedFor: sidecarVisibility.revealedFor,
     onSidecarOpenChange: handleSidecarOpenChange,
   });
+  // The Sidecar of the chat on show, by the key Code60 opens it for (the Campaign Manager's).
+  const sidecarKey = sidecarChatKey(snapshot?.chat, workerId);
+  const sidecarOpen = sidecarVisibility.shownFor(sidecarKey);
+  const mobileSidecarExplicit = sidecarVisibility.mobileExplicitFor(sidecarKey);
   // The Project Selector belongs to the database it was opened for.
   const [projectRequest, setProjectRequest] = useState<{
     database: string;
@@ -867,6 +866,7 @@ export function App({
           sidecarOpen={sidecarOpen}
           mobileSidecarExplicit={mobileSidecarExplicit}
           onSidecarOpenChange={handleSidecarOpenChange}
+          onRevealSidecar={sidecarVisibility.revealFor}
           onSidecarAvailableChange={setSidecarAvailable}
         />
       </div>

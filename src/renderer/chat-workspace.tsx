@@ -104,6 +104,7 @@ type ChatWorkspaceProps = Pick<
   | "sidecarOpen"
   | "mobileSidecarExplicit"
   | "onSidecarOpenChange"
+  | "onRevealSidecar"
   | "onSidecarAvailableChange"
 >;
 export function ChatWorkspace({
@@ -132,6 +133,7 @@ export function ChatWorkspace({
   sidecarOpen = true,
   mobileSidecarExplicit = false,
   onSidecarOpenChange,
+  onRevealSidecar,
   onSidecarAvailableChange,
 }: ChatWorkspaceProps) {
   const snapshot = state?.snapshot;
@@ -461,7 +463,7 @@ export function ChatWorkspace({
       ...{ opens: conversationOpens, opened: openedChat, passive: openedFromStrip },
       ...{ workerId, chat: snapshot?.chat, chatKey, sidecarHome, onShow: sidecarAvailable },
       ...{ tabs: host?.files, host },
-      onReveal: onSidecarOpenChange,
+      onReveal: onRevealSidecar,
     }),
   );
   // A chat that stopped belonging to a campaign loses its Campaign Home tab there too.
