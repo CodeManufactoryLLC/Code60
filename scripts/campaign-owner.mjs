@@ -1002,20 +1002,6 @@ export function ownerTurn(contracts, text, directNotes = [], automatic, changes,
 }
 
 /**
- * The campaign runner's own `--pending` flag, split from the flags eval-live.mjs reads. It runs
- * the cases held out of the suite, so nothing it measures may be written to the suite's record.
- * @returns {{pending: boolean, argv: string[]}} whether it was given, and the other arguments
- */
-export function pendingFlag(argv) {
-  const pending = argv.includes("--pending");
-  if (pending && argv.some((item) => item === "--record" || item.startsWith("--record=")))
-    throw new Error(
-      "--pending runs the cases held out of the campaign suite, which are not recorded: drop --record",
-    );
-  return { pending, argv: argv.filter((item) => item !== "--pending") };
-}
-
-/**
  * The rules Code60 puts before everything else in a turn: the global rules, then the campaign's
  * (src/core/run.ts). Empty when the case has neither.
  */

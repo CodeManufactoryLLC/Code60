@@ -9,9 +9,11 @@ const identity = {
   databaseEpoch: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
 };
 const projectSearchIdentitySchema = z.strictObject(identity);
-/** Result tabs. Thinking is its own scope so streamed reasoning never crowds out answers. */
+/**
+ * Result types, in the order the Search view lists them. Thinking is its own type so streamed
+ * reasoning never crowds out answers.
+ */
 export const SEARCH_SCOPES = [
-  "all",
   "conversations",
   "memories",
   "files",
@@ -20,8 +22,15 @@ export const SEARCH_SCOPES = [
   "thinking",
 ] as const;
 export type SearchScope = (typeof SEARCH_SCOPES)[number];
+/** The types a Search view starts with: every type but Thinking. */
+export const DEFAULT_SEARCH_SCOPES: readonly SearchScope[] = [
+  "conversations",
+  "memories",
+  "files",
+  "help",
+  "projects",
+];
 export const SEARCH_SCOPE_KINDS = {
-  all: ["project", "run", "prompt", "message", "file", "memory", "help"],
   conversations: ["run", "prompt", "message"],
   memories: ["memory"],
   files: ["file"],
@@ -29,6 +38,10 @@ export const SEARCH_SCOPE_KINDS = {
   projects: ["project"],
   thinking: ["thought"],
 } as const satisfies Record<SearchScope, readonly SearchSummarySource["kind"][]>;
+/** A selection of result types in list order with no repeats, so the order of checking never matters. */
+export function normalizeSearchScopes(scopes: readonly SearchScope[]): SearchScope[] {
+  return SEARCH_SCOPES.filter((scope) => scopes.includes(scope));
+}
 /** Evidence kinds that belong to one saved conversation and collapse into one result. */
 export const CONVERSATION_KINDS: readonly SearchSummarySource["kind"][] = [
   "run",
@@ -36,7 +49,11 @@ export const CONVERSATION_KINDS: readonly SearchSummarySource["kind"][] = [
   "message",
   "thought",
 ];
-const view = { scope: z.enum(SEARCH_SCOPES), sort: z.enum(["relevance", "newest"]) };
+/** The selected result types (none is allowed and matches no rows) and the order of the rows. */
+const view = {
+  scopes: z.array(z.enum(SEARCH_SCOPES)).max(SEARCH_SCOPES.length).transform(normalizeSearchScopes),
+  sort: z.enum(["relevance", "newest"]),
+};
 const projectSearchQuerySchema = z.strictObject({
   ...identity,
   ...view,
@@ -45,7 +62,7 @@ const projectSearchQuerySchema = z.strictObject({
     .max(SEARCH_QUERY_LIMIT)
     .refine((value) => !!value.trim(), "Enter a search query"),
 });
-/** Switching scope or sort reads the submitted search again; it never rescans projects. */
+/** Changing the selected types or the sort reads the submitted search again; it never rescans projects. */
 const projectSearchPageSchema = z.strictObject({
   ...identity,
   ...view,
@@ -93,13 +110,14 @@ export interface ProjectSearchResult extends ProjectSearchSource {
 }
 export interface ProjectSearchPage {
   requestId: string;
-  scope: SearchScope;
+  /** The selected result types these rows come from, in list order. */
+  scopes: SearchScope[];
   sort: "relevance" | "newest";
   results: ProjectSearchResult[];
   nextCursor: string | null;
-  /** Result rows in this scope. */
+  /** Distinct result rows across the selected types; a conversation in two of them counts once. */
   total: number;
-  /** Result rows in every scope, for the scope tabs. */
+  /** Result rows of each type alone, for the Result type entries. */
   counts: Record<SearchScope, number>;
   partial: boolean;
   warnings: string[];

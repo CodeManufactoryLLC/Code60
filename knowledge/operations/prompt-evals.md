@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: How to add or change a prompt Code60 sends to a model, write eval cases for it, run the billed live evals with --record, read the evals status report, and ask for a waiver.
-updated: 2026-12-26
+updated: 2026-12-27
 code_refs:
   - src/contracts/prompt-evals.ts
   - src/contracts/prompt-catalog.ts
@@ -68,6 +68,7 @@ The built-in Code60 Agent needs an OpenRouter key. The runner uses `OPENROUTER_A
 - The run exits 1 when a case misses its threshold, and prints which.
 - After the first "not signed in" failure the remaining calls are skipped. When no trial completed, `--record` writes nothing and the existing record stays.
 - `test:sessions:live` defaults to one trial; pass `--trials 3` with `--record`.
+- `--pending` (`test:checkpoint:live` and `test:campaign:live` only) runs the cases held out of the suite instead of the suite, such as `memory.checkpoint-extract/memories-stand-alone`. The held-out cases are in `scripts/checkpoint-extraction.mjs` and `scripts/campaign-owner.mjs`; each is held out by a decision written in the comment above it. `--pending` refuses `--record`.
 
 ## Waivers and overrides
 

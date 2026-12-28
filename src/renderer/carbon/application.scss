@@ -144,6 +144,7 @@ $activity-bar-width: 3rem;
     @include meta.load-css('@carbon/react/scss/components/menu');
     @include meta.load-css('@carbon/styles/scss/components/menu-button');
     @include meta.load-css('@carbon/react/scss/components/dropdown');
+    @include meta.load-css('@carbon/react/scss/components/multiselect');
     @include meta.load-css('@carbon/react/scss/components/pagination');
     @include meta.load-css('@carbon/react/scss/components/notification');
     @include meta.load-css('@carbon/react/scss/components/tag');
@@ -232,6 +233,50 @@ $activity-bar-width: 3rem;
     }
     .cds--list-box__menu-item {
       list-style: none;
+    }
+    // The app's base button rule centers a button's content, and Carbon does not say otherwise:
+    // a multi-select's label starts beside its count tag, as Carbon draws it.
+    .cds--multi-select .cds--list-box__field {
+      justify-content: flex-start;
+    }
+    // With nothing selected the adapter draws the count itself: a tag reading 0. It is part of the
+    // trigger (so it is no control and no focus stop) but stands in the box of Carbon's count tag:
+    // the same start, and the size of a one-digit count with its clear button. The trigger starts
+    // after it as it does with a selection, so the trigger and its label keep their boxes when the
+    // count reaches zero. Carbon's tag is 8px, the digit, then 2px and a 24px clear button, with
+    // 16px before it and 8px after; 1ch is the digit in the tag's type size, which the trigger
+    // takes here so both lengths agree (its label and icon set their own sizes). The tag stands
+    // outside the trigger's box, so the trigger shows its overflow and may still shrink.
+    .cds--multi-select .cds--list-box__field:has(.code60-multi-select-none) {
+      overflow: visible;
+      min-inline-size: 0;
+      font-size: 0.75rem;
+      margin-inline-start: calc(#{space.$spacing-05} + 2.125rem + 1ch + #{space.$spacing-03});
+      padding-inline-start: 0;
+    }
+    .cds--multi-select .cds--list-box__field .code60-multi-select-none {
+      position: absolute;
+      inset-block-start: calc(50% - 0.75rem);
+      inset-inline-end: calc(100% + #{space.$spacing-03});
+      justify-content: center;
+      inline-size: calc(2.125rem + 1ch);
+      margin: 0;
+      padding: 0;
+    }
+    // A short list shows whole: up to eight entries before the menu scrolls (Carbon stops at
+    // five and a half).
+    .cds--multi-select.cds--list-box--expanded .cds--list-box__menu {
+      max-block-size: calc(var(--cds-layout-size-height-local) * 8);
+    }
+    // A multi-select entry: its label, then a short detail such as a count.
+    .code60-multi-select-option {
+      display: inline-flex;
+      gap: space.$spacing-03;
+      min-inline-size: 0;
+    }
+    .code60-multi-select-option-detail {
+      color: var(--cds-text-secondary);
+      font-variant-numeric: tabular-nums;
     }
     // Keep labels and switches together even in full-width settings rows.
     .code60-switch {

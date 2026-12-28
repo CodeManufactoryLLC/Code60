@@ -1,7 +1,7 @@
 /* Search styles. Imported into its declared layer by style.css. */
 
 /*
- * A web search page: the query box and result-type tabs stay put, and everything below them
+ * A web search page: the query box and the Result type dropdown stay put, and everything below them
  * scrolls as one column. Nothing inside the column scrolls on its own.
  */
 .search-page {
@@ -11,7 +11,7 @@
   min-height: 0;
   overflow: hidden;
   padding: 0 var(--page-padding) 0;
-  /* Query, tabs and results align with the page title. */
+  /* Query, result types and results align with the page title. */
   padding-inline: 0;
 }
 
@@ -44,60 +44,9 @@
   min-width: 0;
 }
 
-/* Result types as underlined text buttons in one wrapping row, as on a web search page. */
-.search-scopes {
-  display: flex;
-  flex-wrap: wrap;
-  border-block-end: 1px solid var(--cds-border-subtle-01);
-}
-
-.search-scope {
-  appearance: none;
-  min-height: 0;
-  height: auto;
-  margin: 0 0 -1px;
-  padding: 10px 12px;
-  border: 0;
-  border-block-end: 2px solid transparent;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-  color: var(--cds-text-secondary);
-  font: inherit;
-  font-size: 0.875rem;
-  letter-spacing: inherit;
-  text-transform: none;
-}
-
-.search-scope:disabled {
-  cursor: default;
-}
-
-.search-scope:focus-visible {
-  outline: 2px solid var(--cds-focus);
-  outline-offset: -2px;
-}
-
-.search-scope:is(:hover, :active):not(:disabled) {
-  background: var(--cds-layer-hover-01);
-  color: var(--cds-text-primary);
-}
-
-.search-scope[aria-pressed="true"] {
-  border-block-end-color: var(--cds-border-interactive);
-  background: none;
-  color: var(--cds-text-primary);
-}
-
-.search-scope-count {
-  margin-inline-start: 6px;
-  color: var(--cds-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Before a search the counts are unknown; the hidden digit keeps each tab's width. */
-.search-scope-count[data-pending] {
-  visibility: hidden;
+/* The Result type dropdown spans the entry column, under the query field. */
+.search-types {
+  min-width: 0;
 }
 
 .search-content {

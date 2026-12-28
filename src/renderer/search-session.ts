@@ -1,9 +1,11 @@
-import type {
-  ApplicationClient,
-  ProjectSearchOpened,
-  ProjectSearchPage,
-  ProjectSearchResult,
-  ProjectSearchSource,
+import {
+  type ApplicationClient,
+  DEFAULT_SEARCH_SCOPES,
+  normalizeSearchScopes,
+  type ProjectSearchOpened,
+  type ProjectSearchPage,
+  type ProjectSearchResult,
+  type ProjectSearchSource,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { errorMessage } from "./error-message.js";
@@ -19,7 +21,7 @@ export type SearchApi = Pick<
   | "summarizeSearch"
   | "cancelSearchSummary"
 >;
-export type SearchView = Pick<ProjectSearchPage, "scope" | "sort">;
+export type SearchView = Pick<ProjectSearchPage, "scopes" | "sort">;
 interface SearchSubmission {
   requestId: string;
   query: string;
@@ -59,7 +61,7 @@ export interface SearchSessionPorts {
 
 export const noProviderOverview = "No provider connected.";
 export const initialSearchState: SearchState = {
-  view: { scope: "all", sort: "relevance" },
+  view: { scopes: [...DEFAULT_SEARCH_SCOPES], sort: "relevance" },
   submitted: null,
   expanded: [],
   focus: null,
@@ -78,6 +80,8 @@ export class SearchSession {
   state: SearchState = initialSearchState;
   private active: string | undefined;
   private summary: string | undefined;
+  /** Counts changes of the selected types and sort; a page read answers only the latest one. */
+  private viewTurn = 0;
 
   constructor(
     private readonly ports: SearchSessionPorts,
@@ -172,7 +176,7 @@ export class SearchSession {
       if (this.active !== id || page.requestId !== id) return;
       this.set({
         submitted: { requestId: id, query: text, page },
-        view: { scope: page.scope, sort: page.sort },
+        view: { scopes: page.scopes, sort: page.sort },
       });
       await this.overview();
     } catch (error) {
@@ -212,24 +216,46 @@ export class SearchSession {
     }
   }
 
-  /** Scope and sort read the submitted search again; they never rescan projects. */
-  async changeView(view: SearchView) {
+  /**
+   * The selected types and the sort read the submitted search again; they never rescan projects.
+   * A change may arrive while an earlier read is in flight: the latest one wins and earlier
+   * answers are dropped, so the control that makes the change never has to wait.
+   */
+  async changeView(change: SearchView) {
+    const view = { scopes: normalizeSearchScopes(change.scopes), sort: change.sort };
+    const turn = ++this.viewTurn;
     this.set({ view });
     const id = this.active;
-    if (!id || !this.state.submitted?.page) return;
+    const submitted = this.state.submitted;
+    if (!id || !submitted?.page) return;
+    if (!view.scopes.length) {
+      // Nothing selected matches no rows, which needs no read.
+      this.set({
+        submitted: {
+          ...submitted,
+          page: { ...submitted.page, ...view, results: [], nextCursor: null, total: 0 },
+        },
+        expanded: [],
+        focus: null,
+        pageLoading: false,
+        sourceError: "",
+      });
+      return;
+    }
     this.set({ pageLoading: true, sourceError: "" });
+    const latest = () => this.active === id && this.viewTurn === turn;
     try {
       const page = await this.ports.api.searchProjectsPage({
         requestId: id,
         databaseEpoch: this.ports.databaseEpoch,
         ...view,
       });
-      if (this.active !== id || !this.state.submitted) return;
+      if (!latest() || !this.state.submitted) return;
       this.set({ submitted: { ...this.state.submitted, page }, expanded: [], focus: null });
     } catch (error) {
-      if (this.active === id) this.set({ sourceError: errorMessage(error) });
+      if (latest()) this.set({ sourceError: errorMessage(error) });
     } finally {
-      if (this.active === id) this.set({ pageLoading: false });
+      if (latest()) this.set({ pageLoading: false });
     }
   }
 
@@ -237,17 +263,20 @@ export class SearchSession {
     const id = this.active;
     const page = this.state.submitted?.page;
     if (!id || !page?.nextCursor || this.state.pageLoading) return;
+    const turn = this.viewTurn;
+    // A change of the selected types or sort retires this read; its rows belong to the old list.
+    const latest = () => this.active === id && this.viewTurn === turn;
     this.set({ pageLoading: true });
     try {
       const next = await this.ports.api.searchProjectsPage({
         requestId: id,
         databaseEpoch: this.ports.databaseEpoch,
-        scope: page.scope,
+        scopes: page.scopes,
         sort: page.sort,
         cursor: page.nextCursor,
       });
       const current = this.state.submitted;
-      if (this.active !== id || !current?.page) return;
+      if (!latest() || !current?.page) return;
       const seen = new Set(current.page.results.map((row) => row.id));
       this.set({
         submitted: {
@@ -259,9 +288,9 @@ export class SearchSession {
         },
       });
     } catch (error) {
-      if (this.active === id) this.set({ sourceError: errorMessage(error) });
+      if (latest()) this.set({ sourceError: errorMessage(error) });
     } finally {
-      if (this.active === id) this.set({ pageLoading: false });
+      if (latest()) this.set({ pageLoading: false });
     }
   }
 
