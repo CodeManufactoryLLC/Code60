@@ -671,6 +671,14 @@ $activity-bar-width: 3rem;
         filter: var(--icon-base-filter, none);
       }
       &::part(date) { padding-inline-start: 1.375rem; }
+      // A label is as wide as its text (up to the row), so the spotlight on a working chat's
+      // name crosses the text from its start to its end. Carbon stretches a search result's
+      // name across the row; its text starts at the same place either way.
+      &::part(name) {
+        flex: 0 1 auto;
+        inline-size: auto;
+        max-inline-size: 100%;
+      }
       // A row with no actions fills Carbon's actions slot with this placeholder, the size of the
       // overflow menu it replaces, so a label keeps its width while actions come and go (they
       // drop out while any chat action is pending).

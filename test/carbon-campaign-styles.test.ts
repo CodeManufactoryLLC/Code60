@@ -432,4 +432,17 @@ it("keeps no slot or gutter for activity before a chat's name in the history", (
   );
   expect(body(`${row}::part(name)`)).toContain("padding-inline-start: 1.375rem");
   expect(body(`${row}::part(date)`)).toContain("padding-inline-start: 1.375rem");
+  // A name is as wide as its text, up to the row, so the spotlight crosses the text itself.
+  const hug = app.slice(app.lastIndexOf(`${row}::part(name) {`));
+  expect(hug.slice(0, hug.indexOf("}"))).toContain("inline-size: auto");
+  expect(hug.slice(0, hug.indexOf("}"))).toContain("max-inline-size: 100%");
+});
+
+it("keeps a row's name as wide as its text, so the spotlight crosses the text and not the row's spare room", () => {
+  const name = rule(".campaign-row-name");
+  // The room after the name is a margin, not part of the name's box; what follows it (a state
+  // word, the unread dot) stays where it was.
+  expect(name).toContain("flex: 0 1 auto");
+  expect(name).toContain("margin-inline-end: auto");
+  expect(name).toContain("text-overflow: ellipsis");
 });

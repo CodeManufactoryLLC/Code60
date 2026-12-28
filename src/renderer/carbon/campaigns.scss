@@ -275,9 +275,12 @@ $pulse: 1.6s;
     }
   }
 
-  // A long name is cut off with an ellipsis; its count or state never is.
+  // A long name is cut off with an ellipsis; its count or state never is. The name is as wide as
+  // its text and the row's spare room is a margin after it, so the spotlight on a working row's
+  // name crosses the text from its start to its end, and what follows the name stays at the edge.
   .campaign-row-name {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
+    margin-inline-end: auto;
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
