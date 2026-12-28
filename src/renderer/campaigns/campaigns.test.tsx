@@ -139,9 +139,10 @@ describe("the campaign list", () => {
     expect(names(cardTab(one, "agents"))).toEqual(["Campaign Manager"]);
     expect(names(cardTab(one, "agents", { subagents: true }))).toHaveLength(2);
     expect(cardTab(one, "agents")).toContain('aria-label="Expand Campaign Manager"');
-    // One that is shown, or needs the person, is never left out.
+    // A closed row hides even its selected subagent, while still showing one that needs the person.
     const selected = { kind: "agent", campaignId: "one", runId: "run-1" } as const;
-    expect(cardTab(one, "agents", { selected })).toContain('aria-current="true"');
+    expect(cardTab(one, "agents", { selected })).not.toContain('aria-current="true"');
+    expect(cardTab(one, "agents", { selected, subagents: true })).toContain('aria-current="true"');
     const asking = one.agents.map((agent) => ({ ...agent, state: "waiting" as const }));
     expect(names(cardTab({ ...one, agents: asking }, "agents"))).toHaveLength(2);
     // A campaign without a chat yet still offers its Work Owner, with nothing to open under it.
@@ -545,7 +546,7 @@ describe("a campaign's card", () => {
     expect(open.match(/role="group" aria-labelledby="/g)).toHaveLength(3);
   });
 
-  it("folds each section from its header, keeps the row on show, and names only what is drawn", () => {
+  it("folds each section from its header, hides selected rows when closed, and names only what is drawn", () => {
     const tracker = {
       id: "Tracker",
       name: "Tracker",
@@ -611,25 +612,24 @@ describe("a campaign's card", () => {
     expect(closed).not.toContain("No open");
     for (const name of ["Tracker", "#3 Change 3", "Write"])
       expect(names(closed)).not.toContain(name);
-    // The row on show stays listed while its section is closed, and the others do not.
+    // A closed section hides its rows even when one of them is currently shown.
     const shown = draw(["pulls", "tasks"], { kind: "task", campaignId: "one", taskId: "Ship" });
-    expect(names(shown)).toContain("Ship");
+    expect(names(shown)).not.toContain("Ship");
     expect(names(shown)).not.toContain("Write");
     expect(toggle(shown, "Tasks")).toContain('aria-expanded="false"');
-    const id = /aria-controls="([^"]+)"/.exec(toggle(shown, "Tasks"))?.[1];
-    expect(shown).toContain(`class="campaign-section-body" id="${id}"`);
+    expect(toggle(shown, "Tasks")).not.toContain("aria-controls");
     const pull = draw(["pulls"], { kind: "pull", campaignId: "one", number: 4 });
-    expect(names(pull)).toContain("#4 Change 4");
+    expect(names(pull)).not.toContain("#4 Change 4");
     expect(names(pull)).not.toContain("#3 Change 3");
     const assistant = draw(["assistants"], {
       kind: "assistant",
       campaignId: "one",
       assistantId: "Tracker",
     });
-    expect(names(assistant)).toContain("Tracker");
+    expect(names(assistant)).not.toContain("Tracker");
   });
 
-  it("drops an unreadable task file from a folded Tasks section, and keeps the task on show", () => {
+  it("drops all tasks and unreadable task files from a folded Tasks section, including the selected task", () => {
     const [view] = campaignViews(
       [
         summary("one", {
@@ -648,8 +648,8 @@ describe("a campaign's card", () => {
     // Open, it lists every task and the file it cannot read.
     expect(names(draw(false))).toEqual(["Write", "Ship", "broken"]);
     expect(draw(false)).toContain(">Unreadable<");
-    // Folded, only the task on show is left: an unreadable file is never on show, so it goes.
-    expect(names(draw(true))).toEqual(["Ship"]);
+    // Folded, everything under Tasks is hidden, including the selected task.
+    expect(names(draw(true))).toEqual([]);
     expect(draw(true)).not.toContain("Unreadable");
   });
 

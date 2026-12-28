@@ -138,7 +138,7 @@ function AgentLine({
   // The detail already says Working; the tooltip names only what the row does not show.
   const unsaid = activityLabel(activity) === detail ? agentActivity(false, 0) : activity;
   const chosen = !!selected && !!row.row && rowKey(selected) === rowKey(row.row);
-  const children = shownChildren(row, open && !folded, selected);
+  const children = shownChildren(row, open && !folded);
   return (
     <li className="campaign-agent" data-kind={row.kind} data-nested={nested || undefined}>
       <div className="campaign-line">
@@ -324,7 +324,7 @@ function Section({
   open: boolean;
   onToggle(open: boolean): void;
   add?: { label: string; disabled?: boolean; onAdd(): void } | undefined;
-  /** What it lists now: all of it while open, and while closed only the row shown, if any. */
+  /** What it lists now: all of it while open, and while closed only rows waiting on the person. */
   children: ReactNode;
 }) {
   const labelId = useId();
@@ -421,22 +421,20 @@ export function CampaignCard({
   const model = accordionModel(view, unread, selected);
   const atWork = workingRuns(agents);
   const taskFiles = summary.tasks.map(({ task }) => task);
-  // A folded section still lists the row shown now, so what is on show is never hidden, and the
-  // agent rows that wait on the person, as a closed agent row still lists its waiting subagents.
+  // A folded section hides its rows (including the currently shown row), keeping only agent rows
+  // that wait on the person, as a closed agent row still lists its waiting subagents.
   const pullRow = (pull: CampaignPull) =>
     ({ kind: "pull", campaignId, number: pull.number }) as const;
   const taskRow = (task: CampaignTaskFile) =>
     ({ kind: "task", campaignId, taskId: task.id }) as const;
   const keeps = (row: AgentRowModel) =>
-    row.state === "waiting" ||
-    (!!row.row && is(row.row)) ||
-    shownChildren(row, false, selected).length > 0;
+    row.state === "waiting" || shownChildren(row, false).length > 0;
   const assistantsOpen = sectionOpen("assistants");
   const pullsOpen = sectionOpen("pulls");
   const tasksOpen = sectionOpen("tasks");
   const assistants = assistantsOpen ? model.assistants : model.assistants.filter(keeps);
-  const pulls = pullsOpen ? model.pulls : model.pulls.filter((pull) => is(pullRow(pull)));
-  const tasks = tasksOpen ? model.tasks : model.tasks.filter((task) => is(taskRow(task)));
+  const pulls = pullsOpen ? model.pulls : [];
+  const tasks = tasksOpen ? model.tasks : [];
   const unreadable = tasksOpen ? summary.unreadable : [];
   const agentLine = (row: AgentRowModel, onRowOpen: () => void, folded = false) => (
     <AgentLine
