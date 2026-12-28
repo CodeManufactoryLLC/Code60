@@ -89,16 +89,24 @@ describe("HtmlFile", () => {
     expect(view.open).toHaveBeenCalledTimes(2);
   });
 
-  it("shows the source without asking for a page, and switches between them", () => {
+  it("shows a compact single-line header with the file name and no content switcher or Open in browser link", async () => {
+    const { render } = show();
+    render();
+    await settle();
+    const tree = render();
+    const pathEl = tree.find((element) => element.props.className === "html-preview-path");
+    expect(pathEl?.props.children).toBe("a.html");
+    expect(pathEl?.props.title).toBe("a.html");
+    expect(tree.find((element) => element.props["aria-label"] === "Show file as")).toBeUndefined();
+    expect(tree.find((element) => element.props.className === "html-preview-open")).toBeUndefined();
+    expect(tree.find((element) => element.props["aria-label"] === "Reload preview")).toBeDefined();
+  });
+
+  it("shows the source without asking for a page when source mode is requested", () => {
     const { view, render } = show({ source: true });
     const tree = render();
     expect(frame(tree)).toBeUndefined();
     expect(view.open).not.toHaveBeenCalled();
-    const views = tree.find((element) => element.props["aria-label"] === "Show file as");
-    const change = views?.props.onChange as (selection: { name: string }) => void;
-    change({ name: "Preview" });
-    change({ name: "Source" });
-    expect(vi.mocked(view.onSource).mock.calls).toEqual([[false], [true]]);
   });
 
   it("says why a page cannot be shown", async () => {

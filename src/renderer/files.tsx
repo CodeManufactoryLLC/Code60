@@ -458,15 +458,18 @@ export function FileInspector({
       )}
     </>
   );
+  const isHtmlPreview = Boolean(html && isHtmlPath(path));
   return (
     <aside className="file-inspector" aria-label="File preview">
-      <div className="file-inspector-context">
-        <span>
-          {browser.roots.find((root) => root.path === browser.root)?.label ?? browser.root}
-        </span>
-        <code>{path}</code>
-      </div>
-      {html && isHtmlPath(path) ? (
+      {!isHtmlPreview && (
+        <div className="file-inspector-context">
+          <span>
+            {browser.roots.find((root) => root.path === browser.root)?.label ?? browser.root}
+          </span>
+          <code>{path}</code>
+        </div>
+      )}
+      {isHtmlPreview && html ? (
         <HtmlFile
           key={`${browser.root}:${path}`}
           path={path}
