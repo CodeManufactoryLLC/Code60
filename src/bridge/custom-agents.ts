@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  agentHandleSchema,
   assistantHandleSchema,
   parseValue,
   SCHEDULE_LIMITS,
@@ -42,6 +43,18 @@ export const customAgentSchema = z.strictObject({
    * default. Its provider is kept with its conversation, where the chat's provider switch saves it.
    */
   model: sessionValueSchema.optional(),
+  /**
+   * `side` for a side chat: a chat in a campaign for ad hoc work, with no special instructions
+   * and no schedule. Absent for an assistant. Nothing changes it once the record is made.
+   */
+  kind: z.literal("side").optional(),
+  /** A side chat's handle, as a project chat has one; it has no assistant handle (`handle`). */
+  agentHandle: agentHandleSchema.optional(),
+  /**
+   * Who set a side chat's title, which `name` holds; absent while it has none and `name` is its
+   * handle's name. A title the person set is never replaced.
+   */
+  titleSource: z.enum(["person", "agent", "fallback"]).optional(),
 });
 /** What a new assistant looks after, and how often it checks (REQ-8.1). */
 const goalSchema = z.strictObject({

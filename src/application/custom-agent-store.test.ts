@@ -141,7 +141,7 @@ it("keeps format 1 until an assistant has a campaign, then writes format 3", asy
     campaign,
   });
   await store.close();
-  const newer = JSON.stringify({ ...JSON.parse(await readFile(path, "utf8")), format: 6 });
+  const newer = JSON.stringify({ ...JSON.parse(await readFile(path, "utf8")), format: 7 });
   await writeFile(path, newer);
   await expect(open()).rejects.toThrow(/newer/i);
   expect(await readFile(path, "utf8")).toBe(newer);
@@ -245,4 +245,92 @@ it("lets a campaign's delete take its own assistant that is not archived, and no
   await expect(store.remove(free.id, campaign)).rejects.toThrow("Archive this assistant");
   expect(await store.remove(own.id, campaign)).toEqual([]);
   expect(store.list().map((agent) => agent.name)).toEqual(["Free"]);
+});
+
+const CAMPAIGN = "6f0c2a8e-1b3d-4c5e-9f7a-8b6c5d4e3f21";
+const HANDLE = { name: "humble-fox", animal: "fox", color: "blue" } as const;
+
+it("writes format 6 once a campaign has a side chat, and reads formats 1 to 5 unchanged", async () => {
+  let store = await open();
+  const path = join(store.root, "agents.json");
+  const format = async () => JSON.parse(await readFile(path, "utf8")).format;
+  const assistant = await store.save({
+    name: "Tracker",
+    instructions: "Track",
+    campaign: CAMPAIGN,
+  });
+  expect(await format()).toBe(3);
+  const side = await store.createSide(CAMPAIGN, HANDLE);
+  expect(await format()).toBe(6);
+  // It has an agent handle and never an assistant handle, and its name is that handle's
+  // until it has a title.
+  expect(side).toEqual({
+    id: side.id,
+    revision: 1,
+    name: "humble-fox",
+    archived: false,
+    campaign: CAMPAIGN,
+    kind: "side",
+    agentHandle: HANDLE,
+  });
+  // No definition file holds instructions for it.
+  expect(await readdir(join(store.root, "definitions"))).toHaveLength(1);
+  await store.close();
+  store = await open();
+  expect(store.list()).toContainEqual(side);
+  expect(store.list().find(({ id }) => id === assistant.id)?.handle).toEqual(assistant.handle);
+  // Read whole, it carries no special instructions.
+  expect(await store.get(side.id)).toEqual({ ...side, instructions: "" });
+  // Once the last side chat goes, the catalog is one an earlier Code60 reads again.
+  expect(await store.remove(side.id, true)).toEqual([]);
+  expect(await format()).toBe(3);
+});
+
+it("titles a side chat by the chat title rules: a person's title is never replaced", async () => {
+  const store = await open();
+  const side = await store.createSide(CAMPAIGN, HANDLE);
+  expect(await store.setTitle(side.id, "Fix the flaky test", "agent")).toBe(true);
+  expect(store.list()[0]).toMatchObject({
+    name: "Fix the flaky test",
+    titleSource: "agent",
+    // A title Code60 or the agent sets leaves the revision, so the person's next action fits.
+    revision: 1,
+  });
+  expect(await store.setTitle(side.id, "Flaky test", "person", 1)).toBe(true);
+  expect(store.list()[0]).toMatchObject({ name: "Flaky test", titleSource: "person", revision: 2 });
+  expect(await store.setTitle(side.id, "Another", "agent")).toBe(false);
+  expect(await store.setTitle(side.id, "Another", "fallback")).toBe(false);
+  expect(store.list()[0]).toMatchObject({ name: "Flaky test", titleSource: "person" });
+  await expect(store.setTitle(side.id, "Stale", "person", 1)).rejects.toThrow("changed");
+  await expect(store.setTitle(side.id, "two\nlines", "person", 2)).rejects.toThrow();
+  const assistant = await store.save({ name: "Tracker", instructions: "Track" });
+  await expect(store.setTitle(assistant.id, "Renamed", "person", 1)).rejects.toThrow(
+    "Only a side chat is renamed this way.",
+  );
+});
+
+it("refuses instructions, a pause and a second kind of handle for a side chat", async () => {
+  const store = await open();
+  const side = await store.createSide(CAMPAIGN, HANDLE);
+  await expect(
+    store.save({ name: "Promoted", instructions: "Look after releases" }, side.id, 1),
+  ).rejects.toThrow("A side chat has no special instructions.");
+  await expect(store.setPaused(side.id, 1, { schedules: [] })).rejects.toThrow(
+    "A side chat cannot be paused.",
+  );
+  await store.close();
+  // Opening it again gives it no assistant handle.
+  const again = await open();
+  expect(again.list()[0]).toEqual(side);
+  await again.archive(side.id, 1, true);
+  expect(again.list()[0]).toMatchObject({ archived: true, kind: "side", agentHandle: HANDLE });
+});
+
+it("says why when the catalog is full, for an assistant and for a side chat", async () => {
+  const store = await open();
+  for (let i = 0; i < 63; i++) await store.save({ name: `Agent ${i}`, instructions: "x" });
+  await store.createSide(CAMPAIGN, HANDLE);
+  const full = "Code60 holds 64 assistants and side chats, archived ones included.";
+  await expect(store.createSide(CAMPAIGN, HANDLE)).rejects.toThrow(full);
+  await expect(store.save({ name: "extra", instructions: "x" })).rejects.toThrow(full);
 });
