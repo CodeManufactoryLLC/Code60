@@ -77,7 +77,7 @@ function navigation(
 }
 
 describe("database connection navigation", () => {
-  it("renders the activity bar with Relay (Code60 logo), Chats, Campaigns, Projects, Search at top and Workspace above Settings at bottom, keeping Commands in the header", () => {
+  it("renders the activity bar with Campaigns, Projects, Search at top and Workspace above Settings at bottom, keeping Commands in the header", () => {
     const html = navigation(null);
     expect(html).not.toContain("data-sidebar-item");
     expect(html).not.toContain('role="tablist"');
@@ -99,13 +99,12 @@ describe("database connection navigation", () => {
     const top = bar.match(/<div class="product-activity-bar-top">[\s\S]*?<\/div>/)?.[0] ?? "";
     const bottom = bar.match(/<div class="product-activity-bar-bottom">[\s\S]*?<\/div>/)?.[0] ?? "";
     expect([...top.matchAll(/data-activity-item="([^"]+)"/g)].map((m) => m[1])).toEqual([
-      "relay",
-      "chats",
       "campaigns",
       "projects",
       "search",
     ]);
-    expect(top).toContain('class="activity-bar-logo"');
+    expect(top).not.toContain('data-activity-item="relay"');
+    expect(top).not.toContain('data-activity-item="chats"');
     // From bottom: Settings at the very bottom, Workspace directly above it.
     expect([...bottom.matchAll(/data-activity-item="([^"]+)"/g)].map((m) => m[1])).toEqual([
       "workspace",
@@ -114,8 +113,7 @@ describe("database connection navigation", () => {
     const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
     expect(new Set(ids).size).toBe(ids.length);
   });
-  it("marks Chats or Campaigns in the activity bar according to the active sidebar history on Chats, and disables Campaigns without a database", () => {
-    const chatsButton = (html: string) => html.match(/<button[^>]*id="activity-chats"[^>]*>/)?.[0];
+  it("marks Campaigns in the activity bar according to the active sidebar history on Chats, and disables Campaigns without a database", () => {
     const campaignsButton = (html: string) =>
       html.match(/<button[^>]*id="activity-campaigns"[^>]*>/)?.[0];
 
@@ -130,8 +128,6 @@ describe("database connection navigation", () => {
       undefined,
       "campaigns",
     );
-    expect(chatsButton(noDb)).toContain('aria-current="page"');
-    expect(chatsButton(noDb)).not.toContain("disabled");
     expect(campaignsButton(noDb)).toContain("disabled");
     expect(campaignsButton(noDb)).not.toContain("aria-current");
 
@@ -146,7 +142,6 @@ describe("database connection navigation", () => {
       undefined,
       "chats",
     );
-    expect(chatsButton(onChats)).toContain('aria-current="page"');
     expect(campaignsButton(onChats)).not.toContain("disabled");
     expect(campaignsButton(onChats)).not.toContain("aria-current");
 
@@ -161,7 +156,6 @@ describe("database connection navigation", () => {
       undefined,
       "campaigns",
     );
-    expect(chatsButton(onCampaigns)).not.toContain("aria-current");
     expect(campaignsButton(onCampaigns)).toContain('aria-current="page"');
 
     const onProjects = navigation(
@@ -175,7 +169,6 @@ describe("database connection navigation", () => {
       undefined,
       "campaigns",
     );
-    expect(chatsButton(onProjects)).not.toContain("aria-current");
     expect(campaignsButton(onProjects)).not.toContain("aria-current");
   });
   it("shows the Projects view from its Activity Bar icon, which marks it while the view shows", () => {
@@ -489,38 +482,11 @@ describe("database connection navigation", () => {
     expect(cleared).not.toContain("<kbd");
     expect(cleared).toContain('title="Commands"');
   });
-  it("offers Relay in the activity bar with its shortcut, marked while the sidebar shows it", () => {
-    const withoutAsk = headerWithKeymap("mac");
-    expect(withoutAsk).toContain('data-activity-item="relay"');
-    expect(withoutAsk).not.toContain("ask-drawer");
-    const ask = { onShow: () => {} };
-    const chats = headerWithKeymap("mac", emptyUserKeymap, ask);
-    expect(chats).toMatch(
-      /data-activity-item="relay"[^>]*title="Relay \(⌘K\)"[^>]*aria-label="Ask"/,
-    );
-    expect(chats).not.toContain("<kbd");
-    // It shows a view in the sidebar, not a drawer it opens and closes.
-    expect(chats).not.toMatch(/data-activity-item="relay"[^>]*aria-expanded/);
-    expect(chats).not.toMatch(/data-activity-item="relay"[^>]*aria-current/);
-    const relay = headerWithKeymap("mac", emptyUserKeymap, ask, undefined, "relay");
-    expect(relay).toMatch(/data-activity-item="relay"[^>]*aria-current="page"/);
-    expect(relay).not.toMatch(/data-activity-item="chats"[^>]*aria-current/);
-    // Chosen but not on show (hidden, or Mission Control's own column), it marks nothing.
-    const toggle = () => {};
-    for (const sidebar of [
-      { hidden: true, shown: false, onToggle: toggle },
-      { hidden: false, shown: false, onToggle: toggle },
-    ])
-      expect(
-        headerWithKeymap("mac", emptyUserKeymap, ask, undefined, "relay", sidebar),
-      ).not.toMatch(/data-activity-item="relay"[^>]*aria-current/);
-    expect(
-      headerWithKeymap("mac", emptyUserKeymap, ask, undefined, "relay", {
-        hidden: false,
-        shown: true,
-        onToggle: toggle,
-      }),
-    ).toMatch(/data-activity-item="relay"[^>]*aria-current="page"/);
+  it("omits Relay and Chats from the activity bar", () => {
+    const html = headerWithKeymap("mac", emptyUserKeymap, { onShow: () => {} });
+    expect(html).not.toContain('data-activity-item="relay"');
+    expect(html).not.toContain('data-activity-item="chats"');
+    expect(html).not.toContain("ask-drawer");
   });
   it("shows Relay in the sidebar from its icon, or the Chats page without one", () => {
     const onShow = vi.fn();
@@ -623,7 +589,7 @@ describe("database connection navigation", () => {
     expect(settings).toContain('aria-current="page"');
     // The icon changes only the sidebar, so a double or modified click asks nothing of the tabs.
     expect(settings).not.toContain("data-page-tab-choice");
-    expect(html.match(/<button[^>]*id="activity-chats"[^>]*>/)?.[0]).not.toContain("aria-current");
+    expect(html).not.toContain('id="activity-chats"');
   });
   it.each(["github", "providers", "prompts", "web-server", "token-vision", "advanced"] as const)(
     "marks the Settings icon while %s, a page Settings lists, shows",
