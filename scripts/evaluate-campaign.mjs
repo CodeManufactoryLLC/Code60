@@ -3,8 +3,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parseControlArgs } from "../dist/application/mcp-control.js";
 import * as contracts from "../dist/contracts/index.js";
-import { campaignCases, pendingFlag } from "./campaign-owner.mjs";
+import { campaignCases } from "./campaign-owner.mjs";
 import { runCheckedEval } from "./eval-live.mjs";
+import { pendingFlag } from "./eval-support.mjs";
 import { cannedTools } from "./orchestrator-eval.mjs";
 
 // Opt-in live eval (E23): does a campaign's Work Owner show a spec and wait, link its subagents to
