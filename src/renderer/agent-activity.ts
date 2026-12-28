@@ -1,5 +1,6 @@
 import type { DesktopRun, OrchestrationChat } from "../bridge/index.js";
 import { conversationId } from "./chats.js";
+import type { ShownActivity } from "./inherited-activity.js";
 
 /**
  * What a conversation is doing, as its activity spinner shows it: taking its own turn, or idle
@@ -64,8 +65,36 @@ export function activityAttributes(activity: AgentActivity): {
   return activity.kind === "idle" ? {} : { "data-working": "", "data-activity": activity.kind };
 }
 
+/**
+ * What puts the spotlight on a label (`carbon/_spotlight.scss`): the attribute goes on the
+ * element that holds the label's text. `own` is the element's own activity and `inherited` that
+ * of something folded away inside it; both look the same.
+ */
+export function spotlightAttributes(shown: ShownActivity): {
+  "data-spotlight"?: "own" | "inherited";
+} {
+  return shown ? { "data-spotlight": shown } : {};
+}
+
+/** The same for an element that draws its label inside its shadow root, on its `name` part. */
+export function spotlightHostAttributes(shown: ShownActivity): {
+  "data-spotlight-host"?: "own" | "inherited";
+} {
+  return shown ? { "data-spotlight-host": shown } : {};
+}
+
 /** The CSS animation name shared by every working and monitoring spinner. */
 export const SPIN_ANIMATION = "wheel-spin";
+/** The CSS animation name of every spotlight. */
+export const SPOTLIGHT_ANIMATION = "label-spotlight";
+/** Animations kept in step across the page, so every spotlight sweeps at the same moment. */
+const IN_STEP: ReadonlySet<string> = new Set([
+  SPIN_ANIMATION,
+  SPOTLIGHT_ANIMATION,
+  `${SPOTLIGHT_ANIMATION}-rtl`,
+]);
+/** Elements whose shadow root may hold such an animation. */
+const SHADOW_HOSTS = "[data-working], [data-spotlight-host]";
 
 type WorkingAnimationRoot = Pick<Document, "getAnimations"> & {
   querySelectorAll?: Document["querySelectorAll"];
@@ -73,7 +102,7 @@ type WorkingAnimationRoot = Pick<Document, "getAnimations"> & {
 
 function alignAnimations(animations: readonly Animation[]): void {
   for (const animation of animations) {
-    if (!("animationName" in animation) || animation.animationName !== SPIN_ANIMATION) {
+    if (!("animationName" in animation) || !IN_STEP.has(String(animation.animationName))) {
       continue;
     }
     // Setting a start time would set a spinner paused in a hidden view turning again.
@@ -91,7 +120,7 @@ function alignAnimations(animations: readonly Animation[]): void {
 export function alignSpinners(root: WorkingAnimationRoot): void {
   alignAnimations(root.getAnimations());
   if (typeof root.querySelectorAll === "function") {
-    for (const host of root.querySelectorAll("[data-working]")) {
+    for (const host of root.querySelectorAll(SHADOW_HOSTS)) {
       const shadow = host.shadowRoot;
       if (shadow && typeof shadow.getAnimations === "function") {
         alignAnimations(shadow.getAnimations());
@@ -123,7 +152,7 @@ export function watchSpinners(
     });
   };
   const onStart = (event: Event) => {
-    if ((event as AnimationEvent).animationName === SPIN_ANIMATION) {
+    if (IN_STEP.has((event as AnimationEvent).animationName)) {
       alignSpinners(page);
     }
   };
@@ -135,7 +164,7 @@ export function watchSpinners(
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["data-working", "data-activity"],
+      attributeFilter: ["data-working", "data-activity", "data-spotlight", "data-spotlight-host"],
     });
   }
   alignSpinners(page);

@@ -8,6 +8,9 @@ import {
   alignSpinners,
   monitoredAgents,
   SPIN_ANIMATION,
+  SPOTLIGHT_ANIMATION,
+  spotlightAttributes,
+  spotlightHostAttributes,
   watchSpinners,
 } from "./agent-activity.js";
 
@@ -57,6 +60,36 @@ describe("agent activity", () => {
     expect(activityTooltip(agentActivity(true, 0), "calm-fox")).toBe("Working · calm-fox");
     expect(activityTooltip(agentActivity(false, 0), "calm-fox")).toBe("calm-fox");
     expect(activityTooltip(agentActivity(false, 0), undefined)).toBeUndefined();
+  });
+
+  it("marks a label for the spotlight, on itself or on the host of its shadow root", () => {
+    expect(spotlightAttributes(undefined)).toEqual({});
+    expect(spotlightAttributes("own")).toEqual({ "data-spotlight": "own" });
+    expect(spotlightAttributes("inherited")).toEqual({ "data-spotlight": "inherited" });
+    expect(spotlightHostAttributes(undefined)).toEqual({});
+    expect(spotlightHostAttributes("own")).toEqual({ "data-spotlight-host": "own" });
+  });
+
+  it("keeps every spotlight in step, on labels and inside shadow roots", () => {
+    expect(SPOTLIGHT_ANIMATION).toBe("label-spotlight");
+    const animation = (startTime: number) => ({
+      animationName: SPOTLIGHT_ANIMATION,
+      startTime,
+      effect: { getTiming: () => ({ delay: 0 }) },
+    });
+    const late = animation(4_321);
+    const inShadow = animation(6_000);
+    let asked = "";
+    alignSpinners({
+      getAnimations: () => [late] as unknown as Animation[],
+      querySelectorAll: ((selector: string) => {
+        asked = selector;
+        return [{ shadowRoot: { getAnimations: () => [inShadow] } }];
+      }) as unknown as Document["querySelectorAll"],
+    });
+    expect(late.startTime).toBe(0);
+    expect(inShadow.startTime).toBe(0);
+    expect(asked).toContain("[data-spotlight-host]");
   });
 
   it("synchronizes every active spinner animation to the page timeline's zero", () => {

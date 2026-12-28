@@ -9,6 +9,9 @@ $card-radius: 5px;
 // The deep navy of a campaign's Home banner, which its accordion's header shares.
 $banner: #0f2447;
 $on-banner: #ffffff;
+// The spotlight's band on the banner: its label is already white, so the band goes toward the
+// blue instead, and stays readable on the hovered header too.
+$banner-spotlight: #c3c8d1;
 
 // The columns every row of a campaign's accordion shares: its loader, its icon, then its label.
 $row-inset: space.$spacing-04;
@@ -226,6 +229,9 @@ $pulse: 1.6s;
     .agent-working-slot[data-working]::before {
       background-color: $on-banner;
     }
+
+    --code60-spotlight-band: #{$banner-spotlight};
+    --code60-spotlight-edge: transparent;
   }
 
   // A card's or a group's content slides open and closed. While it moves it is clipped; open, it is

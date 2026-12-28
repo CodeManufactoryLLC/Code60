@@ -1,6 +1,7 @@
 @use 'sass:meta';
 @use './accent';
 @use './wheel-spinner' as *;
+@use './spotlight' as *;
 @use '@carbon/react/scss/config' with (
   $css--body: false,
   $css--reset: false,
@@ -40,6 +41,7 @@ $activity-bar-width: 3rem;
     --code60-oxblood-mid: #7a2e2e;
     --code60-oxblood-tint: #f3e9e7;
     --wheel-spinner-color: var(--code60-oxblood);
+    --code60-spotlight-band: #000000;
     --code60-gray-10: #f4f4f4;
     --code60-gray-30: #c6c6c6;
     --code60-sidebar-surface: #f7f7f7;
@@ -715,6 +717,38 @@ $activity-bar-width: 3rem;
       to { transform: rotate(1turn); }
     }
     &[data-color-scheme='dark'] { --wheel-spinner-color: #d0d0d0; }
+    // The spotlight on a working label (`_spotlight.scss`). `data-spotlight` is on the label
+    // itself; a label drawn inside a shadow root has `data-spotlight-host` on its host, which
+    // must not take the rule itself: the fill would pass down to everything in the row.
+    [data-spotlight],
+    [data-spotlight-host]::part(name) {
+      @include spotlight;
+    }
+    [data-spotlight]:dir(rtl),
+    [data-spotlight-host]:dir(rtl)::part(name) {
+      animation-name: label-spotlight-rtl;
+    }
+    [data-animate="false"] [data-spotlight],
+    [inert] [data-spotlight],
+    [data-animate="false"] [data-spotlight-host]::part(name),
+    [inert] [data-spotlight-host]::part(name) { animation-play-state: paused; }
+    @media (prefers-reduced-motion: reduce) {
+      [data-spotlight],
+      [data-spotlight-host]::part(name) {
+        @include spotlight-still;
+      }
+    }
+    @media (forced-colors: active) {
+      [data-spotlight],
+      [data-spotlight-host]::part(name) {
+        @include spotlight-still;
+      }
+    }
+    @include spotlight-keyframes;
+    // Lighter than the text, and under the ceiling for light text on the dark surfaces.
+    &[data-color-scheme='dark'] { --code60-spotlight-band: #e4e4e4; }
+    // Its edges there: the secondary text color, readable on every dark surface.
+    &[data-color-scheme='dark'] { --code60-spotlight-edge: var(--cds-text-secondary); }
     &[data-color-scheme='dark'] .carbon-chat-history-shell {
       [data-agent='codex'], [data-agent='copilot'], [data-agent='opencode'], [data-agent='terminal'] {
         --icon-base-filter: invert(1);

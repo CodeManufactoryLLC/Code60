@@ -367,3 +367,65 @@ it("shows one turning, flashing wheel everywhere something is under way, still f
   // Carbon's own spinner is no longer shipped.
   expect(app).not.toContain("cds--loading");
 });
+
+it("draws one spotlight for every working label: a band a third wide that sweeps in 1.6s", () => {
+  const label = rule(".carbon-app [data-spotlight]", app);
+  expect(label).toContain("-webkit-text-fill-color: transparent");
+  expect(label).toContain("background-color: currentColor");
+  expect(label).toContain("background-clip: text");
+  expect(label).toContain("background-size: 33.34% 100%");
+  expect(label).toContain("var(--code60-spotlight-band)");
+  expect(label).toContain("animation: label-spotlight 1.6s linear infinite");
+  // It changes paint only: nothing that could move or resize a label.
+  expect(label).not.toMatch(/font|padding|margin|inline-size|block-size|display|position:/);
+  // A label inside a shadow root gets the same rule on its part.
+  const part = rule("[data-spotlight-host]::part(name)", app);
+  expect(part).toContain("animation: label-spotlight 1.6s linear infinite");
+  expect(part).toContain("background-size: 33.34% 100%");
+  // One speed and one width for all of them.
+  expect(new Set(app.match(/animation: label-spotlight[^;]*/g))).toEqual(
+    new Set(["animation: label-spotlight 1.6s linear infinite"]),
+  );
+  // The band starts before the label and ends past it, then rests, so the repeat has no jump.
+  const sweep = app.slice(app.indexOf("@keyframes label-spotlight {"));
+  expect(sweep).toMatch(/^[^{]*\{\s*from\s*\{\s*background-position-x: -50%;\s*\}/);
+  expect(sweep).toMatch(/85%, to\s*\{\s*background-position-x: 150%;/);
+  // Right to left, it still runs from the start of the text to its end.
+  expect(rule("[data-spotlight]:dir(rtl)", app)).toContain("animation-name: label-spotlight-rtl");
+  // A hidden view holds it still.
+  expect(rule("[data-animate=false] [data-spotlight]", app)).toContain(
+    "animation-play-state: paused",
+  );
+  expect(rule("[inert] [data-spotlight]", app)).toContain("animation-play-state: paused");
+});
+
+it("shows a steady dotted underline in place of the spotlight for reduced motion and forced colors", () => {
+  const block = (query: string) => {
+    const found: string[] = [];
+    for (let at = app.indexOf(query); at >= 0; at = app.indexOf(query, at + 1)) {
+      let depth = 0;
+      let end = app.indexOf("{", at);
+      for (; end < app.length; end++) {
+        if (app[end] === "{") depth++;
+        if (app[end] === "}" && --depth === 0) break;
+      }
+      found.push(app.slice(at, end + 1));
+    }
+    return found.filter((text) => text.includes("[data-spotlight]")).join("\n");
+  };
+  for (const query of [
+    "@media (prefers-reduced-motion: reduce)",
+    "@media (forced-colors: active)",
+  ]) {
+    const still = rule(".carbon-app [data-spotlight]", block(query));
+    expect(still, query).toContain("animation: none");
+    expect(still, query).toContain("background: none");
+    expect(still, query).toContain("-webkit-text-fill-color: currentColor");
+    expect(still, query).toContain("text-decoration: underline dotted");
+    expect(rule("[data-spotlight-host]::part(name)", block(query)), query).toContain(
+      "text-decoration: underline dotted",
+    );
+  }
+  // High contrast names no color of its own: the system picks every one.
+  expect(block("@media (forced-colors: active)")).not.toMatch(/#[0-9a-f]{3,6}|gradient/);
+});
