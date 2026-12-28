@@ -168,8 +168,24 @@
 .search-overview-pending {
   display: grid;
   align-self: stretch;
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
-  min-block-size: calc(6 * 1.6em + 8px + 1.25rem);
+  block-size: calc(6 * 1.6em + 8px + 1.25rem);
+}
+
+/* In a narrow sidebar the label wraps; the artwork shrinks so the wait never outgrows that height. */
+.search-overview-pending > .piston-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-block-size: 100%;
+}
+
+.search-overview-pending > .piston-loading > .piston-loader {
+  flex: 0 1 96px;
+  min-block-size: 0;
+  inline-size: auto;
+  aspect-ratio: 1;
 }
 
 .search-overview-error {
