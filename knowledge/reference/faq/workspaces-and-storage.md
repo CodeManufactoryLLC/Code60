@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, chat export, and disk usage.
-updated: 2026-12-26
+updated: 2026-12-27
 code_refs:
   - src/git/tasks.ts
   - src/application/health-check.ts
@@ -28,7 +28,7 @@ tags:
 
 # FAQ: Workspaces, Worktrees, Data, and Storage
 
-> **Applies to:** Code60 `v1.0.0-alpha.26` · **Last update:** `2026-12-22`
+> **Applies to:** Code60 `v1.0.0-alpha.27` · **Last update:** `2026-12-27`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Workspaces and Worktrees
@@ -86,6 +86,13 @@ The record and transcript of every finished agent turn. Code60 writes files as t
 - **If a flush fails:** The turn keeps its result, and Code60 warns once for that run.
 - **Flushed on every write:** Relay's journal, worker reply queues and other private state files written with `writePrivateJson`.
 - **Never flushed:** Preferences, Relay state and reviews are replaced atomically but not flushed. Logs are appended and not flushed.
+
+### Can Code60 show an HTML file as a page?
+
+Yes, from a project chat's **File Explorer** or a campaign's **Workspace**. Right-click an `.html` or `.htm` file and choose **Preview**. The page opens in the Chat Sidecar, and **Source** shows its text.
+
+- **Isolation:** The page runs without Code60's credentials and cannot change files. Its scripts can reach the internet.
+- **Limits:** Previews work only on the computer that runs Code60. **Relay** and **Custom Assistant** chats show the source.
 
 ### Can I save a chat as a file?
 

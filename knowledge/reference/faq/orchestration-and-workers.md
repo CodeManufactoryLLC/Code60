@@ -29,7 +29,7 @@ tags:
 
 # FAQ: Orchestration, Workers, MCP, and Concurrency
 
-> **Applies to:** Code60 `v1.0.0-alpha.26` · **Last update:** `2026-12-22`
+> **Applies to:** Code60 `v1.0.0-alpha.27` · **Last update:** `2026-12-22`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Orchestration and Workers
