@@ -647,6 +647,176 @@ test("browser: an assistant in a campaign checks by itself and its finding becom
   }
 });
 
+test("browser: a side chat is made with +, worked in, renamed, listed on Home, archived and deleted", async ({
+  browser,
+}, info) => {
+  const fixture = await browserApp(browser, ["--session-info", "--campaign", "--restore"]);
+  try {
+    const repo = join(fixture.directory, "shop");
+    await mkdir(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    commitFixture(repo);
+    const { page } = await fixture.open();
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "shop");
+    const section = await openCampaigns(page);
+    const row = (name: string | RegExp) => section.getByRole("button", { name });
+    await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Create Campaign" });
+    await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(row(/^Orders export/)).toBeVisible();
+    const card = section.locator("article.campaign-card");
+    const sides = section.getByRole("group", { name: "Side Chats", exact: true });
+    const sideRows = sides.locator(".campaign-agent .campaign-row");
+    const label = card.locator(".campaign-section-label", { hasText: "Side Chats" });
+    // Sets every spotlight to one moment of its sweep, so a still picture shows the band.
+    const sweepTo = (time: number | null) =>
+      page.evaluate((at) => {
+        for (const animation of document.getAnimations()) {
+          if ((animation as CSSAnimation).animationName !== "label-spotlight") continue;
+          if (at === null) animation.play();
+          else {
+            animation.pause();
+            animation.currentTime = at;
+          }
+        }
+      }, time);
+    /** The campaign's card in Light and Dark. */
+    const shots = async (name: string) => {
+      await page.mouse.move(0, 0);
+      await sweepTo(650);
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+        const path = info.outputPath(`side-chats-${name}-${colorScheme}.png`);
+        await card.screenshot({ path });
+        await info.attach(`${name}-${colorScheme}`, { path, contentType: "image/png" });
+      }
+      await page.emulateMedia({ colorScheme: "light" });
+      await sweepTo(null);
+    };
+
+    // With no side chat, the section shows its heading and its + only, right below Assistants.
+    await expect(card.locator(".campaign-section-label")).toHaveText([
+      "Assistants",
+      "Side Chats",
+      "Pull Requests",
+      "Tasks",
+    ]);
+    await expect(sides.getByRole("button", { name: "New Side Chat", exact: true })).toBeVisible();
+    await expect(sideRows).toHaveCount(0);
+    await shots("empty");
+
+    // The + makes one at once, with no form, and shows its chat, named by its handle.
+    const message = page.getByRole("textbox", { name: "Message", exact: true });
+    await sides.getByRole("button", { name: "New Side Chat", exact: true }).click();
+    await expect(sideRows).toHaveCount(1);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(sideRows.first()).toHaveAttribute("aria-current", "true");
+    const first = (await sideRows.first().locator(".campaign-row-name").textContent()) ?? "";
+    expect(first).toMatch(/^[a-z]+(-[a-z]+)+$/);
+    await expect(page.getByRole("heading", { name: first, exact: true, level: 2 })).toBeVisible();
+    await expect(message).toBeVisible();
+    // It is not an assistant.
+    await expect(
+      section.getByRole("group", { name: "Assistants", exact: true }).getByText(first),
+    ).toHaveCount(0);
+
+    // A second one works; its name carries the spotlight, the idle one's does not.
+    await sides.getByRole("button", { name: "New Side Chat", exact: true }).click();
+    await expect(sideRows).toHaveCount(2);
+    // The new one's chat is shown once the page has opened it.
+    const current = sides.locator('.campaign-row[aria-current="true"] .campaign-row-name');
+    await expect(current).toHaveCount(1);
+    await expect(current).not.toHaveText(first);
+    const second = (await current.textContent()) ?? "";
+    await expect(page.getByRole("heading", { name: second, exact: true, level: 2 })).toBeVisible();
+
+    // Rename gives it the person's title, which its row and heading then show. The title rules
+    // never replace it, so it keeps the name after its first exchange.
+    await page.getByRole("button", { name: "Actions", exact: true }).click();
+    await expect(page.getByRole("menuitem")).toHaveText(["Rename", "Archive", "Delete"]);
+    await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+    const rename = page.getByRole("dialog", { name: "Rename Side Chat" });
+    await expect(rename.getByLabel("Title", { exact: true })).toHaveValue(second);
+    await rename.getByLabel("Title", { exact: true }).fill("Login fix");
+    await rename.getByRole("button", { name: "Rename", exact: true }).click();
+    await expect(rename).toHaveCount(0);
+    await expect(sides.locator(".campaign-row", { hasText: "Login fix" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Login fix", exact: true, level: 2 }),
+    ).toBeVisible();
+    await message.fill("Work until I stop you");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    const stop = page.getByRole("button", { name: "Stop", exact: true });
+    await expect(stop).toBeVisible();
+    const working = sides.locator(".campaign-row", { hasText: "Login fix" });
+    const idle = sides.locator(".campaign-row", { hasText: first });
+    await expect(working.locator(".campaign-row-name")).toHaveAttribute("data-spotlight", "own");
+    // The band really moves on it, and nothing moves on the idle one.
+    const animation = (target: Locator) =>
+      target.locator(".campaign-row-name").evaluate((node) => getComputedStyle(node).animationName);
+    await expect.poll(() => animation(working)).toBe("label-spotlight");
+    expect(await animation(idle)).toBe("none");
+    await expect(idle.locator(".campaign-row-name")).not.toHaveAttribute("data-spotlight", /./);
+    await expect(working.locator(".agent-working-slot")).toHaveCount(0);
+    await expect(label).not.toHaveAttribute("data-spotlight", /./);
+    await shots("working-and-idle");
+    // Folded, the section's label shows the work it hides; open again, the row shows it.
+    await idle.click();
+    await sides.getByRole("button", { name: "Side Chats", exact: true }).click();
+    await expect(working).toHaveCount(0);
+    await expect(label).toHaveAttribute("data-spotlight", "inherited");
+    await sides.getByRole("button", { name: "Side Chats", exact: true }).click();
+    await expect(label).not.toHaveAttribute("data-spotlight", /./);
+    await working.click();
+    await stop.click();
+    await expect(stop).toHaveCount(0);
+    await expect(working.locator(".campaign-row-name")).not.toHaveAttribute("data-spotlight", /./);
+
+    // Campaign Home lists both under Agents, and a row there opens its chat.
+    await row(/^Orders export/)
+      .first()
+      .click();
+    const agents = page.locator(".campaign-home-section", {
+      has: page.getByRole("heading", { name: "Agents", exact: true }),
+    });
+    await expect(agents.getByRole("button", { name: "Login fix", exact: true })).toBeVisible();
+    await expect(agents.getByRole("button", { name: first, exact: true })).toBeVisible();
+    await agents.getByRole("button", { name: "Login fix", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "Login fix", exact: true, level: 2 }),
+    ).toBeVisible();
+
+    // Archived after the person confirms, it leaves the section; Settings, Archive lists it.
+    await page.getByRole("button", { name: "Actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Archive", exact: true }).click();
+    const archive = page.getByRole("dialog", { name: "Archive side chat?" });
+    await archive.getByRole("button", { name: "Archive side chat", exact: true }).click();
+    await expect(sides.locator(".campaign-row", { hasText: "Login fix" })).toHaveCount(0);
+    await expect(sideRows).toHaveCount(1);
+
+    // Deleted after the person confirms, the other one is gone too, and the section stays.
+    await idle.click();
+    await page.getByRole("button", { name: "Actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+    const remove = page.getByRole("dialog", { name: "Delete side chat?" });
+    await remove.getByRole("button", { name: "Delete side chat", exact: true }).click();
+    await expect(sideRows).toHaveCount(0);
+    await expect(sides.getByRole("button", { name: "New Side Chat", exact: true })).toBeVisible();
+
+    await openSettingsPage(page, "Archive");
+    const listed = page.locator("section.archive-page");
+    await expect(listed.getByText("Login fix", { exact: true })).toBeVisible();
+    await expect(listed.getByText("Side chat", { exact: true })).toBeVisible();
+    await expect(listed.getByText(first, { exact: true })).toHaveCount(0);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: a campaign's Work Owner and assistant browse the project and the campaign's workspace", async ({
   browser,
 }, info) => {

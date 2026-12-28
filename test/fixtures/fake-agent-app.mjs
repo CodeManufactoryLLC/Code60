@@ -577,6 +577,14 @@ export function createFakeAgent(options = {}) {
           steps = [{ message: "The export is merged." }];
         }
       }
+      if (options.campaign && gateway.CODE60_MCP_ROLE === "side-chat") {
+        const request = text.split(/--- (?:User request|New human request) ---\n/).at(-1);
+        // A side chat that stays in its turn, as the Work Owner and an assistant do.
+        if (request.startsWith("Work until I stop you")) {
+          await waitForCancel();
+          return { stopReason: "cancelled" };
+        }
+      }
       if (options.campaign && gateway.CODE60_MCP_ROLE === "campaign-assistant") {
         const request = text.split(/--- (?:User request|New human request) ---\n/).at(-1);
         // An assistant that stays in its turn, as the Work Owner does for the same words.
