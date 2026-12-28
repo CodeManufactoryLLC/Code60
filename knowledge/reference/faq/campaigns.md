@@ -34,10 +34,10 @@ tags:
 A campaign is a lasting body of work in one project, led by one agent, its **Work Owner**. Describe what you want, and the Work Owner agrees the details with you. A second agent, the **Orchestrator**, runs the work.
 
 - **Create one:** Open **Chats** and choose **Create Campaign**. Pick the project, say what you want to do, and set the limits. Only a person can create or archive one.
-- **Its accordion:** The sidebar shows each campaign as **Campaign Manager**, **Assistants**, open **Pull Requests** and unfinished **Tasks**, with a dot on unread replies. Its files are in the chat's **Workspace** tab.
-- **Home:** Choose its name to show its Home in the chat's place. It lists the agents, open and closed pull requests, and each task with a bar for its finished steps.
+- **Its accordion:** The sidebar shows each campaign under its name: the Campaign Manager's subagents, then **Assistants**, **Side Chats**, open **Pull Requests** and unfinished **Tasks**, with a dot on unread replies. Only the chevron opens and closes it. Its files are in the chat's **Workspace** tab.
+- **Home:** The **Campaign Home** tab beside the Campaign Manager's chat opens the first time you open that chat. It lists the agents, open and closed pull requests, and each task with a bar for its finished steps.
 - **Stats:** Home counts the pull requests merged in the last 24 hours, by the day and by the hour. A dash means a merge time is not known.
-- **Its chat:** Choose **Campaign Manager**, or **Work Owner** on Home. The chevron on its row, or on an assistant's, lists the subagents it started.
+- **Its chat:** Choose the campaign's name to open the Campaign Manager's chat (its Work Owner), or **Work Owner** on Home. The chevron on an assistant's row lists the subagents it started.
 - **Finished subagents:** A subagent leaves the sidebar once its tasks are finished, unless it is the one shown. Home still lists it.
 - **No fixed steps:** The Work Owner decides how to plan, test and review. You can write to it, or to any of its subagents, at any time.
 - **A project needs Git:** Subagents work on their own branches, and Code60 never merges them into the project folder.
