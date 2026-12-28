@@ -87,7 +87,7 @@ Schema version: 1
 - Prerequisite: runtime
 - Agent access: existing-tools
 - Confirmation: Existing permissions apply.
-- Limits: Presentation only; reports never change work or permissions. Sidebar names follow live connection, work and worker-monitoring states; approval, stopping, idle and saved entries stay static. Hidden views, reduced motion and forced colors disable the spotlight.
+- Limits: Display only; changes no work or permissions. Sidebar names spotlight live work, and closed groups, campaigns and rows with work inside; monitoring alone shows in words; approval, stopping, idle and saved entries stay static. Hidden views, reduced motion and forced colors stop it.
 - Pages: none
 - Settings sections: none
 - Tools: `code60_get_activity_context`, `code60_report_activity`
