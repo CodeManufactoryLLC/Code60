@@ -2,7 +2,7 @@ import { Bot, Branch, ChartBar, CheckboxChecked, Rule, WarningAlt } from "@carbo
 import { Accordion, AccordionItem, ProgressBar } from "@carbon/react";
 import { type ReactNode, useId, useState } from "react";
 import type { CampaignPull, CampaignTaskFile } from "../../bridge/index.js";
-import { activityAttributes, activityLabel, agentActivity } from "../agent-activity.js";
+import { activityLabel, agentActivity, spotlightAttributes } from "../agent-activity.js";
 import { Button } from "../carbon/button.js";
 import { conversationId } from "../chats.js";
 import { handleIconUrl, type OrigamiHandle, workOwnerIconUrl } from "../handle-icon.js";
@@ -66,7 +66,10 @@ function Row({
   label: string;
   detail?: string | undefined;
   working?: boolean | undefined;
-  /** Agents it dispatched that are at work: the spinner shows while it waits on them. */
+  /**
+   * Agents it dispatched that are at work. Home lists every agent, so their own rows show that
+   * work; this row only says in words that it waits on them.
+   */
   monitoring?: number | undefined;
   /** A subagent's or assistant's handle: its icon before the name, and its own name on hover. */
   handle?: OrigamiHandle | undefined;
@@ -76,28 +79,11 @@ function Row({
 }) {
   const icon = (handle && handleIconUrl(handle)) || iconUrl;
   const activity = agentActivity(working ?? false, monitoring);
-  // The detail already says Working; only an activity the row does not show gets a tooltip.
+  // The detail already says Working; only an activity the row does not say gets it in words, on
+  // the button the keyboard already reaches.
   const unsaid = activityLabel(activity) === detail ? undefined : activityLabel(activity);
   return (
     <li className="campaign-home-row">
-      {working !== undefined &&
-        (unsaid ? (
-          <span
-            className="agent-working-slot"
-            {...activityAttributes(activity)}
-            role="img"
-            aria-label={unsaid}
-            data-tooltip={unsaid}
-            // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard access exposes the activity tooltip.
-            tabIndex={0}
-          />
-        ) : (
-          <span
-            className="agent-working-slot"
-            {...activityAttributes(activity)}
-            aria-hidden="true"
-          />
-        ))}
       {icon && (
         <img
           className="campaign-row-icon"
@@ -108,8 +94,20 @@ function Row({
           data-tooltip={handle?.name}
         />
       )}
-      <Button className="small" title={label} onClick={onOpen}>
-        {label}
+      <Button
+        className="small"
+        title={label}
+        aria-description={unsaid}
+        data-tooltip={unsaid}
+        onClick={onOpen}
+      >
+        {/* The name is cut off in its own box, so the spotlight crosses only what shows. */}
+        <span
+          className="campaign-home-name"
+          {...spotlightAttributes(activity.kind === "working" ? "own" : undefined)}
+        >
+          {label}
+        </span>
       </Button>
       {detail && <span className="campaign-home-detail">{detail}</span>}
     </li>

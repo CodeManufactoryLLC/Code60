@@ -9,7 +9,7 @@ export { errorMessage } from "./error-message.js";
 export { ErrorNotice } from "./error-notice.js";
 export { githubProblemText } from "./github-model.js";
 export { GithubChecksCell, githubExternal, githubLink, githubOverviewText } from "./github-rows.js";
+export { LoadingLine } from "./loading-line.js";
 export { PageTitle } from "./page-title.js";
 export { useSelectProject } from "./project-selector.js";
 export { SelectProjectButton } from "./select-project-button.js";
-export { LoadingLine } from "./wheel-spinner.js";

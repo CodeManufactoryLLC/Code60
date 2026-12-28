@@ -108,4 +108,34 @@ describe("the piston loader", () => {
     expect(svg.all("wave").every((part) => part.attributes.opacity === "0")).toBe(true);
     expect(request).not.toHaveBeenCalled();
   });
+
+  it("draws the wheel as a solid hub inside a gap, then a rim of eight teeth", () => {
+    const markup = renderToStaticMarkup(<PistonLoader />);
+    const rim = markup.match(/class="piston-loader-rim" d="([^"]+)"/)?.[1] ?? "";
+    const hub = Number(markup.match(/class="piston-loader-hub" r="([^"]+)"/)?.[1]);
+    const box =
+      markup
+        .match(/viewBox="([^"]+)"/)?.[1]
+        ?.split(" ")
+        .map(Number) ?? [];
+    const room = (box[2] ?? 0) / 2;
+    const radius = (x: string, y: string) => Math.hypot(Number(x), Number(y));
+    const teeth = rim.match(/M[^Z]+Z/g) ?? [];
+    expect(teeth).toHaveLength(8);
+    for (const tooth of teeth) {
+      // Each tooth: start on the outer edge, arc along it, step in, arc back along the inner edge.
+      const points = [...tooth.matchAll(/(?:M|L|A[\d. ]+ \d \d \d )(-?[\d.]+) (-?[\d.]+)/g)];
+      expect(points).toHaveLength(4);
+      const [outerFrom, outerTo, innerFrom, innerTo] = points.map(([, x = "", y = ""]) =>
+        radius(x, y),
+      );
+      expect(outerFrom).toBeCloseTo(outerTo ?? 0, 0);
+      expect(innerFrom).toBeCloseTo(innerTo ?? 0, 0);
+      expect(outerFrom).toBeLessThan(room);
+      // The teeth have depth, and a gap keeps them off the hub.
+      expect(innerFrom).toBeLessThan(outerFrom ?? 0);
+      expect(hub).toBeGreaterThan(0);
+      expect(hub).toBeLessThan(innerFrom ?? 0);
+    }
+  });
 });

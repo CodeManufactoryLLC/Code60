@@ -14,16 +14,23 @@ $header-light: #c6c6c6;
 $header-light-hover: #b8b8b8;
 $header-dark: #000000;
 $header-dark-hover: #1a1a1a;
+// The spotlight on the dark header. The theme's dark band is past the ceiling for light text on
+// black, so this band is as light as that ceiling allows (14.9:1), which leaves it only a little
+// lighter than the label. The sweep shows through its edges instead: darker than the theme's,
+// so the band reads as dark, light, dark against the still label, and readable on both fills.
+// In light the theme's band serves as it is.
+$header-dark-spotlight: #d9d9d9;
+$header-dark-spotlight-edge: #969696;
 
-// The columns every row of a campaign's accordion shares: its loader, its icon, then its label.
+// The columns every row of a campaign's accordion shares: its icon, then its label. A row that
+// works shows it on the label itself (the spotlight), so no column is kept for it.
 $row-inset: space.$spacing-04;
 // Where the sidebar draws its scrollbar over the cards' right edge, what a row holds keeps clear
 // of it: the cards run to the edge, and their content stops this far short (0 elsewhere).
 $row-inset-end: calc(#{$row-inset} + var(--overlay-scrollbar-size, 0px));
-$loader: 1rem;
 $icon: 1rem;
 $column-gap: space.$spacing-03;
-$label-start: calc(#{$row-inset} + #{$loader} + #{$icon} + 2 * #{$column-gap});
+$label-start: calc(#{$row-inset} + #{$icon} + #{$column-gap});
 
 // A chevron turns with the content it opens.
 @mixin turn {
@@ -191,7 +198,8 @@ $pulse: 1.6s;
     transform: rotate(180deg);
   }
 
-  // The campaign's own row: gray in light mode, black in dark mode.
+  // The campaign's own row: gray in light mode, black in dark mode, with the theme's text and
+  // icons. Its name carries the theme's spotlight in light and a dimmer band in dark (above).
   .carbon-app .campaign-card-header {
     background: $header-light;
     color: var(--cds-text-primary);
@@ -228,13 +236,12 @@ $pulse: 1.6s;
       box-shadow: inset 3px 0 0 var(--cds-text-primary);
     }
 
-    .agent-working-slot[data-working]::before {
-      background-color: var(--cds-icon-primary);
-    }
   }
 
   .carbon-app[data-color-scheme='dark'] .campaign-card-header {
     background: $header-dark;
+    --code60-spotlight-band: #{$header-dark-spotlight};
+    --code60-spotlight-edge: #{$header-dark-spotlight-edge};
 
     > :is(.campaign-row, .campaign-toggle):is(:hover, :focus-visible, :active):not(:disabled) {
       background: $header-dark-hover;
@@ -286,9 +293,12 @@ $pulse: 1.6s;
     }
   }
 
-  // A long name is cut off with an ellipsis; its count or state never is.
+  // A long name is cut off with an ellipsis; its count or state never is. The name is as wide as
+  // its text and the row's spare room is a margin after it, so the spotlight on a working row's
+  // name crosses the text from its start to its end, and what follows the name stays at the edge.
   .campaign-row-name {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
+    margin-inline-end: auto;
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -347,7 +357,7 @@ $pulse: 1.6s;
   // room. (The round dot after a row's name is the unread mark, a different thing.) An agent row's
   // state word (Needs you, Working) is not drawn either, so the name, an indented subagent's most
   // of all, keeps room for more than a few letters; the row's accessible name and tooltip still
-  // say it, and its loader still spins while it works.
+  // say it, and its name still shows the spotlight while it works.
   @container campaign (max-width: 15rem) {
     .campaign-agent .campaign-row-detail {
       display: none;
@@ -379,9 +389,8 @@ $pulse: 1.6s;
     list-style: none;
   }
 
-  // A subagent sits under the agent that started it, one column in: its loader stays in the shared
-  // loader column, Chat History's arrow takes its parent's icon column, and its icon and name
-  // start where its parent's name does.
+  // A subagent sits under the agent that started it, one column in: Chat History's arrow takes
+  // its parent's icon column, and its icon and name start where its parent's name does.
   .campaign-row-arrow {
     display: inline-flex;
     flex: none;
@@ -412,7 +421,7 @@ $pulse: 1.6s;
   }
 
   .campaign-card .campaign-bar {
-    margin-inline-start: calc(#{$loader} + #{$icon} + 2 * #{$column-gap});
+    margin-inline-start: calc(#{$icon} + #{$column-gap});
   }
 
   .campaign-bar {
@@ -467,7 +476,7 @@ $pulse: 1.6s;
   .campaign-box:focus-visible .campaign-step-next {
     @include type.type-style('helper-text-01');
     display: block;
-    padding-inline-start: calc(#{$loader} + #{$icon} + 2 * #{$column-gap});
+    padding-inline-start: calc(#{$icon} + #{$column-gap});
     overflow: hidden;
     color: var(--cds-text-secondary);
     text-overflow: ellipsis;
@@ -501,7 +510,7 @@ $pulse: 1.6s;
     justify-content: flex-start;
     gap: $column-gap;
     min-inline-size: 0;
-    padding: 0 0 0 calc(#{$row-inset} + #{$loader} + #{$column-gap});
+    padding: 0 0 0 $row-inset;
     border: 0;
     border-radius: 0;
     margin: 0;
@@ -1104,10 +1113,6 @@ $pulse: 1.6s;
     }
   }
 
-  .campaign-home-row > .agent-working-slot {
-    margin-inline-end: calc(space.$spacing-02 - space.$spacing-04);
-  }
-
   .campaign-home-row > .campaign-row-icon {
     margin-inline-end: calc(space.$spacing-03 - space.$spacing-04);
   }
@@ -1124,6 +1129,14 @@ $pulse: 1.6s;
     text-align: start;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  // A row's name is cut off in its own box inside the button, so the spotlight on a working
+  // agent's name crosses only the part that shows.
+  .campaign-home-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .campaign-home-detail {

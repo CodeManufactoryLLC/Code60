@@ -2,15 +2,20 @@ import { Add, Branch, ChevronDown, ChevronRight, Flag, Orchestrate } from "@carb
 import { type ReactNode, useId } from "react";
 import type { CampaignPull, CampaignTaskFile } from "../../bridge/index.js";
 import {
-  type AgentActivity,
-  activityAttributes,
   activityLabel,
   activityTooltip,
   agentActivity,
+  spotlightAttributes,
 } from "../agent-activity.js";
 import { SUBAGENT_ARROW } from "../chat-history-model.js";
 import { ErrorNotice } from "../error-notice.js";
 import { handleIconUrl } from "../handle-icon.js";
+import {
+  type ActivityNode,
+  INHERITED_ACTIVITY_TEXT,
+  type ShownActivity,
+  shownActivity,
+} from "../inherited-activity.js";
 import {
   type AgentRowModel,
   accordionModel,
@@ -40,12 +45,7 @@ const STATE = { waiting: "Needs you", working: "Working", idle: undefined } as c
 
 const named = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(", ");
 
-/** The first column of every row: a loader that spins while its work runs. */
-const Loader = ({ activity }: { activity: AgentActivity }) => (
-  <span className="agent-working-slot" {...activityAttributes(activity)} aria-hidden="true" />
-);
-
-/** The second column of every row, empty for a row without an icon so its label still lines up. */
+/** The first column of every row, empty for a row without an icon so its label still lines up. */
 const Icon = ({ children }: { children?: ReactNode }) => (
   <span className="campaign-row-icon" aria-hidden="true">
     {children}
@@ -61,11 +61,22 @@ const Arrow = () => (
 
 /**
  * A row's name, then a dot in the row's own text color while its chat has a reply the person has
- * not read. The row's accessible name says Unread.
+ * not read. The row's accessible name says Unread. The name carries the spotlight while the row
+ * works, or while something folded away inside it does.
  */
-const Name = ({ label, unread = false }: { label: string; unread?: boolean | undefined }) => (
+const Name = ({
+  label,
+  unread = false,
+  shown,
+}: {
+  label: string;
+  unread?: boolean | undefined;
+  shown?: ShownActivity;
+}) => (
   <>
-    <span className="campaign-row-name">{label}</span>
+    <span className="campaign-row-name" {...spotlightAttributes(shown)}>
+      {label}
+    </span>
     {/* Drawn as a shape, so its fill follows the row's text color even where the system picks it. */}
     {unread && (
       <svg className="campaign-unread" viewBox="0 0 6 6" aria-hidden="true" focusable="false">
@@ -100,6 +111,26 @@ function Toggle({
       <ChevronDown aria-hidden="true" />
     </button>
   );
+}
+
+/** A row or a section whose own work is `own`, with nothing nested in it. */
+const leaf = (own: boolean): ActivityNode => ({ own });
+
+/**
+ * An agent's row as the inherited rule sees it. Its subagents are hidden while it is closed,
+ * except one that waits on the person. Agents it waits on count as work folded
+ * away inside it; a row that lists no subagents has nothing to open, so it counts as closed.
+ */
+function agentNode(row: AgentRowModel, open: boolean): ActivityNode {
+  const kept = shownChildren(row, false);
+  const child = (each: AgentRowModel) => leaf(each.state === "working");
+  return {
+    own: row.state === "working",
+    open: row.children.length > 0 && open,
+    children: row.children.filter((each) => !kept.includes(each)).map(child),
+    kept: kept.map(child),
+    hidden: row.monitoring > 0,
+  };
 }
 
 const agentIcon = (row: AgentRowModel) => {
@@ -139,6 +170,12 @@ function AgentLine({
   const unsaid = activityLabel(activity) === detail ? agentActivity(false, 0) : activity;
   const chosen = !!selected && !!row.row && rowKey(selected) === rowKey(row.row);
   const children = shownChildren(row, open && !folded);
+  const shown = nested
+    ? shownActivity(leaf(row.state === "working"))
+    : shownActivity(agentNode(row, open && !folded));
+  // In words: what it waits on, or failing that, that something under it is at work.
+  const inside =
+    shown === "inherited" && activity.kind !== "monitoring" ? INHERITED_ACTIVITY_TEXT : undefined;
   return (
     <li className="campaign-agent" data-kind={row.kind} data-nested={nested || undefined}>
       <div className="campaign-line">
@@ -147,18 +184,24 @@ function AgentLine({
           className="campaign-row"
           // The state word leads the tooltip, since a narrow sidebar hides it on the row.
           data-tooltip={
-            [detail, activityTooltip(unsaid, row.handle?.name)].filter(Boolean).join(" · ") ||
-            undefined
+            [detail, inside, activityTooltip(unsaid, row.handle?.name)]
+              .filter(Boolean)
+              .join(" · ") || undefined
           }
-          aria-label={named(row.label, detail, activityLabel(unsaid), row.unread && "Unread")}
+          aria-label={named(
+            row.label,
+            detail,
+            activityLabel(unsaid),
+            inside,
+            row.unread && "Unread",
+          )}
           aria-current={chosen || undefined}
           disabled={disabled && row.kind !== "subagent"}
           onClick={onOpen}
         >
-          <Loader activity={activity} />
           {nested && <Arrow />}
           <Icon>{agentIcon(row)}</Icon>
-          <Name label={row.label} unread={row.unread} />
+          <Name label={row.label} unread={row.unread} shown={shown} />
           {detail && <span className="campaign-row-detail">{detail}</span>}
         </button>
         {row.children.length > 0 && (
@@ -199,7 +242,7 @@ function PullLine({
   onOpen,
 }: {
   pull: CampaignPull;
-  /** It is being worked on, so its loader spins and its bar pulses. */
+  /** It is being worked on, so its name shows the spotlight and its bar pulses. */
   working: boolean;
   selected: boolean;
   onOpen(): void;
@@ -225,11 +268,10 @@ function PullLine({
         onClick={onOpen}
       >
         <span className="campaign-box-heading">
-          <Loader activity={agentActivity(working, 0)} />
           <Icon>
             <Branch />
           </Icon>
-          <Name label={name} />
+          <Name label={name} shown={shownActivity(leaf(working))} />
           <span className="campaign-row-detail">
             {[shown, checks && `${checks.passed}/${checks.total}`].filter(Boolean).join(" ")}
           </span>
@@ -258,7 +300,7 @@ function TaskLine({
   task: CampaignTaskFile;
   /** It is being worked on, so its bar pulses. */
   working: boolean;
-  /** An agent is at work on it now, so its loader spins. */
+  /** An agent is at work on it now, so its name shows the spotlight. */
   running: boolean;
   selected: boolean;
   onOpen(): void;
@@ -279,9 +321,8 @@ function TaskLine({
         onClick={onOpen}
       >
         <span className="campaign-box-heading">
-          <Loader activity={agentActivity(running, 0)} />
           <Icon />
-          <Name label={task.title} />
+          <Name label={task.title} shown={shownActivity(leaf(running))} />
           <span className="campaign-row-detail">{[detail, count].filter(Boolean).join(" ")}</span>
         </span>
         {/* Focus shows the words of the next step; hover names each segment. */}
@@ -311,17 +352,21 @@ function TaskLine({
 /**
  * A part of the campaign under a header that folds it, as a section of VS Code's Explorer does: a
  * chevron and the label, with an Add action at its right when it has one. The + is a button of
- * its own, so choosing it never folds the section.
+ * its own, so choosing it never folds the section. Folded over work that is under way, its label
+ * shows the spotlight and its toggle says so.
  */
 function Section({
   label,
   open,
+  shown,
   onToggle,
   add,
   children,
 }: {
   label: string;
   open: boolean;
+  /** What its label shows: the work of rows it hides while folded. */
+  shown?: ShownActivity;
   onToggle(open: boolean): void;
   add?: { label: string; disabled?: boolean; onAdd(): void } | undefined;
   /** What it lists now: all of it while open, and while closed only rows waiting on the person. */
@@ -340,10 +385,12 @@ function Section({
             className="campaign-section-toggle"
             aria-expanded={open}
             aria-controls={drawn ? bodyId : undefined}
+            aria-description={shown === "inherited" ? INHERITED_ACTIVITY_TEXT : undefined}
+            data-tooltip={shown === "inherited" ? INHERITED_ACTIVITY_TEXT : undefined}
             onClick={() => onToggle(!open)}
           >
             <ChevronRight aria-hidden="true" />
-            <span id={labelId} className="campaign-section-label">
+            <span id={labelId} className="campaign-section-label" {...spotlightAttributes(shown)}>
               {label}
             </span>
           </button>
@@ -436,6 +483,37 @@ export function CampaignCard({
   const pulls = pullsOpen ? model.pulls : [];
   const tasks = tasksOpen ? model.tasks : [];
   const unreadable = tasksOpen ? summary.unreadable : [];
+  // What each label shows of the work nested under it (inherited-activity.ts). A folded section
+  // hides its rows except the ones it still lists; a closed campaign hides everything.
+  const split = <Item,>(
+    all: readonly Item[],
+    listed: readonly Item[],
+    node: (item: Item) => ActivityNode,
+  ) => ({
+    children: all.filter((item) => !listed.includes(item)).map(node),
+    kept: all.filter((item) => listed.includes(item)).map(node),
+  });
+  const pullWorks = (pull: CampaignPull) => pullWorking(pull, taskFiles, atWork);
+  const sections = {
+    assistants: {
+      own: false,
+      open: assistantsOpen,
+      ...split(model.assistants, assistants, (row) => agentNode(row, false)),
+    },
+    pulls: {
+      own: false,
+      open: pullsOpen,
+      ...split(model.pulls, pulls, (pull) => leaf(pullWorks(pull))),
+    },
+    tasks: {
+      own: false,
+      open: tasksOpen,
+      ...split(model.tasks, tasks, (task) => leaf(taskAgentWorking(task, atWork))),
+    },
+  } satisfies Record<AccordionSection, ActivityNode>;
+  // The campaign has no turn of its own: closed, its title shows whatever works inside it.
+  const campaignShown = shownActivity({ own: false, open, hidden: model.active });
+  const inside = campaignShown === "inherited" ? INHERITED_ACTIVITY_TEXT : undefined;
   const agentLine = (row: AgentRowModel, onRowOpen: () => void, folded = false) => (
     <AgentLine
       key={row.key}
@@ -456,16 +534,15 @@ export function CampaignCard({
         <button
           type="button"
           className="campaign-row campaign-card-title"
-          aria-label={named(summary.title, detail)}
+          aria-label={named(summary.title, detail, inside)}
           aria-current={is({ kind: "campaign", campaignId }) || undefined}
-          title={detail ? `${summary.title}\n${detail}` : summary.title}
+          title={[summary.title, detail, inside].filter(Boolean).join("\n")}
           disabled={disabled}
           onClick={onOpen}
         >
-          <Loader activity={agentActivity(model.active, 0)} />
           {/* No icon, but its column stays, so the name starts where the rows' names do. */}
           <Icon />
-          <Name label={summary.title} />
+          <Name label={summary.title} shown={campaignShown} />
           {attention && (
             <span className="campaign-attention" aria-hidden="true">
               {attention}
@@ -486,6 +563,7 @@ export function CampaignCard({
           <Section
             label="Assistants"
             open={assistantsOpen}
+            shown={shownActivity(sections.assistants)}
             onToggle={(next) => onSection("assistants", next)}
             add={{ label: "New Assistant", disabled, onAdd: () => onNewAssistant(campaignId) }}
           >
@@ -500,6 +578,7 @@ export function CampaignCard({
           <Section
             label="Pull Requests"
             open={pullsOpen}
+            shown={shownActivity(sections.pulls)}
             onToggle={(next) => onSection("pulls", next)}
           >
             {pulls.length > 0 ? (
@@ -508,7 +587,7 @@ export function CampaignCard({
                   <PullLine
                     key={`${pull.repository}#${pull.number}`}
                     pull={pull}
-                    working={pullWorking(pull, taskFiles, atWork)}
+                    working={pullWorks(pull)}
                     selected={is(pullRow(pull))}
                     onOpen={() => onItem(pullRow(pull))}
                   />
@@ -521,6 +600,7 @@ export function CampaignCard({
           <Section
             label="Tasks"
             open={tasksOpen}
+            shown={shownActivity(sections.tasks)}
             onToggle={(next) => onSection("tasks", next)}
             add={{ label: "New Task", onAdd: () => onItem({ kind: "new-task", campaignId }) }}
           >
@@ -539,7 +619,6 @@ export function CampaignCard({
                 {unreadable.map(({ id, problem }) => (
                   <li key={id} className="campaign-row campaign-box" title={problem}>
                     <span className="campaign-box-heading">
-                      <Loader activity={agentActivity(false, 0)} />
                       <Icon />
                       <Name label={id} />
                       <span className="campaign-row-detail">Unreadable</span>

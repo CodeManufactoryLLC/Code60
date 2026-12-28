@@ -748,7 +748,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Chat transcript activity line and chat history sidebar names",
     "runtime",
     "existing-tools",
-    "Presentation only; reports never change work or permissions. Sidebar names follow live connection, work and worker-monitoring states; approval, stopping, idle and saved entries stay static. Hidden views, reduced motion and forced colors disable the spotlight.",
+    "Display only; changes no work or permissions. Sidebar names spotlight live work, and closed groups, campaigns and rows with work inside; monitoring alone shows in words; approval, stopping, idle and saved entries stay static. Hidden views, reduced motion and forced colors stop it.",
   ),
   feature(
     "codebase-search",

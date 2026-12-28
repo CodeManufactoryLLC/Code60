@@ -645,8 +645,8 @@ test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no
 });
 
 /**
- * Where each column of a campaign's accordion starts and ends in its rows: every loader, icon and
- * label, every section label, and the right edge of every count, chevron and +.
+ * Where each column of a campaign's accordion starts and ends in its rows: every icon and label,
+ * every section label, and the right edge of every count, chevron and +.
  */
 const accordionColumns = (page: Page) =>
   page.locator("#navigation-sidebar .campaign-card").evaluate((card) => {
@@ -662,7 +662,6 @@ const accordionColumns = (page: Page) =>
     const top = ".campaign-row:not(.campaign-agent[data-nested] .campaign-row)";
     const nested = ".campaign-agent[data-nested] .campaign-row";
     return {
-      loaders: left(".campaign-row .agent-working-slot"),
       icons: left(`${top} .campaign-row-icon`),
       labels: left(`${top} .campaign-row-name`),
       arrows: left(`${nested} .campaign-row-arrow`),
@@ -718,10 +717,11 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     const manager = row(/^Campaign Manager/);
     await expect(manager).toHaveAttribute("aria-current", "true");
 
-    // The header shows the loader, the name and the chevron, gray in light mode and black in dark
-    // mode. It has no icon, only the empty icon column; the Campaign Manager keeps its Flag.
+    // The header shows the name and the chevron, gray in light mode and black in dark mode. It has
+    // no icon, only the empty icon column; the Campaign Manager keeps its Flag. No row keeps a slot
+    // for activity.
     const header = card.locator(".campaign-card-header");
-    await expect(header.locator(".agent-working-slot")).toHaveCount(1);
+    await expect(card.locator(".agent-working-slot")).toHaveCount(0);
     await expect(header.locator(".campaign-row-icon")).toBeEmpty();
     await expect(manager.locator(".campaign-row-icon svg")).toHaveCount(1);
     await expect(header.locator(".campaign-toggle")).toHaveAccessibleName("Collapse Orders export");
@@ -885,22 +885,173 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(mark).toHaveCount(0);
     await expect(tracker).not.toHaveAccessibleName(/Unread/);
 
-    // A row's loader spins while its agent works, and the header's while anything does.
+    // A row's name carries the spotlight while its agent works. The campaign is open, so its
+    // title shows none of it; closed, the title shows it on the Campaign Manager's behalf.
     await manager.click();
     await message.fill("Work until I stop you");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     const stop = page.getByRole("button", { name: "Stop", exact: true });
     await expect(stop).toBeVisible();
-    const spinning = (target: typeof banner) =>
-      target.evaluate((node) => {
-        const slot = node.querySelector(".agent-working-slot");
-        return slot ? getComputedStyle(slot, "::before").animationName : "";
+    const title = header.locator(".campaign-card-title");
+    const nameOf = (target: Locator) => target.locator(".campaign-row-name").first();
+    /** How a label is painted, and where it is. */
+    const painted = (target: Locator) =>
+      nameOf(target).evaluate((node) => {
+        const style = getComputedStyle(node);
+        const box = node.getBoundingClientRect();
+        return {
+          animation: style.animationName,
+          gradient: style.backgroundImage.includes("gradient"),
+          line: `${style.textDecorationLine} ${style.textDecorationStyle}`,
+          // Where the text starts and how tall it is. Its box takes the row's spare width, which
+          // changes when the state word beside it (Working) comes and goes, so width is left out.
+          box: [box.left, box.top, box.height].map(Math.round).join(" "),
+          font: `${style.fontFamily} ${style.fontSize} ${style.fontWeight}`,
+          // The box the band crosses is the text itself, or its visible part when it is cut off:
+          // how much wider the box's content area is than the text in it.
+          spare:
+            node.scrollWidth > node.clientWidth
+              ? 0
+              : Math.round(
+                  box.width -
+                    Number.parseFloat(style.paddingLeft) -
+                    Number.parseFloat(style.paddingRight) -
+                    (() => {
+                      const range = document.createRange();
+                      range.selectNodeContents(node);
+                      return range.getBoundingClientRect().width;
+                    })(),
+                ),
+        };
       });
-    await expect.poll(() => spinning(manager)).toBe("wheel-spin");
-    await expect.poll(() => spinning(header)).toBe("wheel-spin");
+    // Sets every spotlight to one moment of its sweep, or lets them run again.
+    const sweepTo = (time: number | null) =>
+      page.evaluate((at) => {
+        for (const animation of document.getAnimations()) {
+          if ((animation as CSSAnimation).animationName !== "label-spotlight") continue;
+          if (at === null) animation.play();
+          else {
+            animation.pause();
+            animation.currentTime = at;
+          }
+        }
+      }, time);
+    const evidence = async (name: string) => {
+      await page.mouse.move(0, 0);
+      // Mid-sweep, so a still picture shows the band.
+      await sweepTo(650);
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+        await page.screenshot({ path: info.outputPath(`spotlight-${name}-${colorScheme}.png`) });
+      }
+      await page.emulateMedia({ colorScheme: "light" });
+      await sweepTo(null);
+    };
+    await expect.poll(async () => (await painted(manager)).animation).toBe("label-spotlight");
+    await expect(nameOf(manager)).toHaveAttribute("data-spotlight", "own");
+    await expect(manager).toHaveAccessibleName(/Working/);
+    await expect(nameOf(title)).not.toHaveAttribute("data-spotlight", /./);
+    expect((await painted(title)).animation).toBe("none");
+    await expect(title).not.toHaveAccessibleName(/An agent inside is working/);
+    const working = await painted(manager);
+    const titleOpen = await painted(title);
+    // The band crosses the name's text from its start to its end, not the row's spare room.
+    expect(working.spare).toBeLessThanOrEqual(1);
+    expect(titleOpen.spare).toBeLessThanOrEqual(1);
+    await evidence("campaign-open");
+
+    // The person closes it: the spotlight starts on its title, and its name says why.
+    await row("Collapse Orders export").click();
+    await expect(nameOf(title)).toHaveAttribute("data-spotlight", "inherited");
+    await expect.poll(async () => (await painted(title)).animation).toBe("label-spotlight");
+    await expect(title).toHaveAccessibleName("Orders export, An agent inside is working");
+    await expect(title).toHaveAttribute("title", "Orders export\nAn agent inside is working");
+    // The title's text is where it was and as it was: only its paint changed.
+    expect({ ...(await painted(title)), animation: "none", gradient: false }).toEqual(titleOpen);
+    await evidence("campaign-closed");
+    // One sweep in sixteen frames, each set on the animation's own clock, for a short recording.
+    for (let frame = 0; frame < 16; frame++) {
+      await sweepTo(frame * 100);
+      await page.screenshot({
+        path: info.outputPath(`spotlight-recording-${String(frame).padStart(2, "0")}.png`),
+        clip: { x: 0, y: 0, width: 520, height: 260 },
+      });
+    }
+    await sweepTo(null);
+    // Without motion it is steady: no movement and no gradient, a dotted line under the title.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await painted(title)).toMatchObject({
+      animation: "none",
+      gradient: false,
+      line: "underline dotted",
+      box: titleOpen.box,
+    });
+    await page.screenshot({
+      path: info.outputPath("spotlight-campaign-closed-reduced-motion.png"),
+    });
+    // Where the system picks the colors it is the same steady line, with no gradient.
+    await page.emulateMedia({ reducedMotion: "no-preference", forcedColors: "active" });
+    expect(await painted(title)).toMatchObject({
+      animation: "none",
+      gradient: false,
+      line: "underline dotted",
+    });
+    await page.screenshot({ path: info.outputPath("spotlight-campaign-closed-forced-colors.png") });
+    await page.emulateMedia({ forcedColors: "none" });
+
+    // Opened again, the title stops and the Campaign Manager's own row shows it.
+    await row("Expand Orders export").click();
+    await expect(nameOf(title)).not.toHaveAttribute("data-spotlight", /./);
+    await expect(title).toHaveAccessibleName("Orders export");
+    await expect(nameOf(manager)).toHaveAttribute("data-spotlight", "own");
+
+    // Its work ends: the spotlight stops, and the name has not moved or changed.
     await stop.click();
     await expect(stop).toHaveCount(0);
-    await expect.poll(() => spinning(manager)).toBe("none");
+    await expect(nameOf(manager)).not.toHaveAttribute("data-spotlight", /./);
+    expect(await painted(manager)).toEqual({ ...working, animation: "none", gradient: false });
+    // Closed with nothing at work, the title shows nothing.
+    await row("Collapse Orders export").click();
+    await expect(nameOf(title)).not.toHaveAttribute("data-spotlight", /./);
+    await expect(title).toHaveAccessibleName("Orders export");
+    await row("Expand Orders export").click();
+
+    // A folded section shows the work of an assistant it hides, on its heading, and says so.
+    await tracker.click();
+    await message.fill("Work until I stop you");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(stop).toBeVisible();
+    await expect(nameOf(tracker)).toHaveAttribute("data-spotlight", "own");
+    const heading = card.locator(".campaign-section-label", { hasText: "Assistants" });
+    await expect(heading).not.toHaveAttribute("data-spotlight", /./);
+    // Folded, the section hides even the row on show (the working assistant), and its heading
+    // takes that row's work.
+    await expect(tracker).toHaveAttribute("aria-current", "true");
+    await fold("Assistants").click();
+    await expect(tracker).toHaveCount(0);
+    await expect(heading).toHaveAttribute("data-spotlight", "inherited");
+    expect(
+      await heading.evaluate((node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return Math.round(node.getBoundingClientRect().width - range.getBoundingClientRect().width);
+      }),
+    ).toBeLessThanOrEqual(1);
+    await expect(fold("Assistants")).toHaveAttribute(
+      "aria-description",
+      "An agent inside is working",
+    );
+    await expect(nameOf(title)).not.toHaveAttribute("data-spotlight", /./);
+    await evidence("section-folded");
+    await fold("Assistants").click();
+    await expect(heading).not.toHaveAttribute("data-spotlight", /./);
+    await expect(fold("Assistants")).not.toHaveAttribute("aria-description", /./);
+    await expect(nameOf(tracker)).toHaveAttribute("data-spotlight", "own");
+    await tracker.click();
+    await stop.click();
+    await expect(stop).toHaveCount(0);
+    await expect(nameOf(tracker)).not.toHaveAttribute("data-spotlight", /./);
 
     // Open and closed rows, and a folded section, stay as the person left them across a reload.
     await fold("Pull Requests").click();
@@ -915,7 +1066,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(fold("Tasks")).toHaveAttribute("aria-expanded", "true");
     await expect(fold("Assistants")).toHaveAttribute("aria-expanded", "true");
 
-    // Loaders, icons and labels each keep one column, at the default width and the narrowest.
+    // Icons and labels each keep one column, at the default width and the narrowest.
     await page.mouse.move(0, 0);
     const handle = page.getByRole("separator", { name: "Resize sidebar" });
     const shots = async (width: string) => {
@@ -923,7 +1074,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       for (const [name, xs] of Object.entries(columns))
         expect(new Set(xs).size, `${width} ${name}: ${xs.join(", ")}`).toBe(1);
       expect(columns.sections[0]).toBe(columns.labels[0]);
-      expect(columns.loaders.length).toBeGreaterThanOrEqual(8);
+      expect(columns.icons.length).toBeGreaterThanOrEqual(6);
       // Both open agents list a subagent: the arrow stands in its parent's icon column, and the
       // subagent's icon where its parent's name starts.
       expect(columns.arrows).toHaveLength(2);

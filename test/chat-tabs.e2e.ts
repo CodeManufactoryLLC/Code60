@@ -377,10 +377,9 @@ test("browser: chat history rows hold still through hover, selection and scrolli
     // Rows, the panel and the menus inside them never fade (UX-2.1.5), here or in the chat.
     const durations = await page.evaluate(() => {
       const found: string[] = [];
-      // Each element, and everything inside its shadow root, recursively. Loading and working
-      // spinners are left out, as the CSS rule leaves them out.
+      // Each element, and everything inside its shadow root, recursively. Nothing is left out:
+      // the spotlight on a working label is an animation and has no transition.
       const check = (element: Element) => {
-        if (element.matches(".wheel-spinner, [data-working]")) return;
         const { transitionDuration } = getComputedStyle(element);
         if (transitionDuration.split(",").some((value) => Number.parseFloat(value) > 0)) {
           found.push(`${element.tagName.toLowerCase()}.${element.getAttribute("class") ?? ""}`);
@@ -391,12 +390,7 @@ test("browser: chat history rows hold still through hover, selection and scrolli
       for (const surface of document.querySelectorAll(
         ".chat-history-rail, .chat-conversations, .chat-surface, .chat-sidecar",
       )) {
-        const walker = document.createTreeWalker(surface, NodeFilter.SHOW_ELEMENT, {
-          acceptNode: (node) =>
-            (node as Element).matches(".wheel-spinner, [data-working]")
-              ? NodeFilter.FILTER_REJECT
-              : NodeFilter.FILTER_ACCEPT,
-        });
+        const walker = document.createTreeWalker(surface, NodeFilter.SHOW_ELEMENT);
         for (let node: Node | null = walker.currentNode; node; node = walker.nextNode()) {
           check(node as Element);
         }

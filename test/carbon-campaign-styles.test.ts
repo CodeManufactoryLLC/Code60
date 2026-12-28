@@ -155,12 +155,8 @@ it("runs a tab's title up to its close button and fades out a title that is cut 
   const button = rule(".carbon-app .chat-tab-strip .chat-tab-button", tabs);
   expect(button).toContain("justify-content: flex-start");
   expect(button).toContain("padding-inline: 15px 0");
-  expect(
-    rule(
-      ".carbon-app .chat-tab-strip .chat-tab-button > .agent-working-slot:not([data-working])",
-      tabs,
-    ),
-  ).toContain("display: none");
+  // No slot for activity: a working chat's title carries the spotlight itself.
+  expect(tabs).not.toContain("agent-working-slot");
   const label = rule(".chat-tab-label", tabs);
   expect(label).toContain("text-overflow: clip");
   expect(label).not.toContain("ellipsis");
@@ -185,10 +181,13 @@ it("gives a campaign's header row a gray background in light mode and black in d
   const current = rule(".carbon-app .campaign-card-header > .campaign-row[aria-current=true]");
   expect(current).toContain("background: transparent");
   expect(current).toContain("box-shadow: inset 3px 0 0 var(--cds-text-primary)");
-  // Its loader matches the theme's primary icon color.
-  expect(rule(".campaign-card-header .agent-working-slot[data-working]::before")).toContain(
-    "background-color: var(--cds-icon-primary)",
-  );
+  // Its name takes the theme's spotlight in light; in dark its own band, at the ceiling for light
+  // text on black, and darker edges that make the sweep show (theme-palette.test.mjs).
+  expect(header).not.toContain("--code60-spotlight-band");
+  expect(header).not.toContain("--code60-spotlight-edge");
+  expect(darkHeader).toContain("--code60-spotlight-band: #d9d9d9");
+  expect(darkHeader).toContain("--code60-spotlight-edge: #969696");
+  expect(css).not.toContain(".campaign-card-header .agent-working-slot");
   // The old tab strip is gone.
   expect(css).not.toContain("campaign-card-tabs");
   expect(css).not.toContain("cds--content-switcher");
@@ -229,7 +228,7 @@ it("paints the unread dot in the row's own text color, where the system picks co
   expect(forced.blocks).not.toContain("campaign-unread");
 });
 
-it("puts every row's loader, icon and label in shared columns, and the section labels with the labels", () => {
+it("puts every row's icon and label in shared columns, with none kept for activity, and the section labels with the labels", () => {
   // The icon column has one fixed size, filled or empty.
   const icon = rule(".campaign-card .campaign-row-icon");
   expect(icon).toContain("inline-size: 1rem");
@@ -245,12 +244,12 @@ it("puts every row's loader, icon and label in shared columns, and the section l
   // A section's fold button puts its chevron in the icon column, so its label (after the 1rem
   // chevron and one gap) starts in the label column.
   const fold = rule(".campaign-section-toggle");
-  expect(fold).toContain("padding: 0 0 0 calc(0.75rem + 1rem + 0.5rem)");
+  expect(fold).toContain("padding: 0 0 0 0.75rem");
   expect(fold).toContain("gap: 0.5rem");
   expect(fold).toContain("justify-content: flex-start");
   expect(rule(".campaign-section-toggle > svg")).toContain("inline-size: 1rem");
   expect(rule(".campaign-card .campaign-bar")).toContain(
-    "margin-inline-start: calc(1rem + 1rem + 2 * 0.5rem)",
+    "margin-inline-start: calc(1rem + 0.5rem)",
   );
   // The chevrons and the +s end where the counts do.
   expect(rule(".campaign-section-add)")).toContain(
@@ -351,24 +350,107 @@ it("marks a campaign that waits on the person with a yellow pill that becomes a 
   expect(forced.blocks).toMatch(/\.campaign-attention\s*\{\s*border: 1px solid CanvasText/);
 });
 
-it("shows one turning, flashing wheel everywhere something is under way, still for reduced motion", () => {
-  for (const place of [
-    ".wheel-spinner",
-    ".agent-working-slot[data-working]::before",
-    "[data-working]::part(name)::after",
-  ]) {
-    const start = app.indexOf(`${place} {`);
-    expect(start, place).toBeGreaterThan(-1);
-    const body = app.slice(start, app.indexOf("}", start));
-    expect(body, place).toMatch(/mask: url\("?\.\.\/wheel-spinner\.svg"?\)/);
-    expect(body, place).toContain("animation: wheel-spin 6s linear infinite");
-    expect(body, place).toContain("inline-size: 1rem");
+it("ships no small spinner: neither the wheel nor Carbon's own", () => {
+  for (const sheet of [app, css, chat, tabs]) {
+    expect(sheet).not.toContain("wheel-spin");
+    expect(sheet).not.toContain("cds--loading");
   }
-  const spin = app.slice(app.indexOf("@keyframes wheel-spin"));
-  expect(spin).toMatch(/^[^{]*\{[^@]*opacity: 0\.15;[^@]*transform: rotate\(1turn\)/);
-  expect(
-    app.match(/prefers-reduced-motion: reduce\)[^}]*animation: none/g)?.length,
-  ).toBeGreaterThan(2);
-  // Carbon's own spinner is no longer shipped.
-  expect(app).not.toContain("cds--loading");
+});
+
+it("draws one spotlight for every working label: a band a third wide that sweeps in 1.6s", () => {
+  const label = rule(".carbon-app [data-spotlight]", app);
+  expect(label).toContain("-webkit-text-fill-color: transparent");
+  expect(label).toContain("background-color: currentColor");
+  expect(label).toContain("background-clip: text");
+  expect(label).toContain("background-size: 33.34% 100%");
+  expect(label).toContain("var(--code60-spotlight-band)");
+  expect(label).toContain("animation: label-spotlight 1.6s linear infinite");
+  // It changes paint only: nothing that could move or resize a label.
+  expect(label).not.toMatch(/font|padding|margin|inline-size|block-size|display|position:/);
+  // A label inside a shadow root gets the same rule on its part.
+  const part = rule("[data-spotlight-host]::part(name)", app);
+  expect(part).toContain("animation: label-spotlight 1.6s linear infinite");
+  expect(part).toContain("background-size: 33.34% 100%");
+  // So does a chat group's title, drawn in the group menu's shadow root.
+  expect(rule("[data-spotlight-host]::part(title)", app)).toContain(
+    "animation: label-spotlight 1.6s linear infinite",
+  );
+  // One speed and one width for all of them.
+  expect(new Set(app.match(/animation: label-spotlight[^;]*/g))).toEqual(
+    new Set(["animation: label-spotlight 1.6s linear infinite"]),
+  );
+  // The band starts before the label and ends past it, then rests, so the repeat has no jump.
+  const sweep = app.slice(app.indexOf("@keyframes label-spotlight {"));
+  expect(sweep).toMatch(/^[^{]*\{\s*from\s*\{\s*background-position-x: -50%;\s*\}/);
+  expect(sweep).toMatch(/85%, to\s*\{\s*background-position-x: 150%;/);
+  // Right to left, it still runs from the start of the text to its end.
+  expect(rule("[data-spotlight]:dir(rtl)", app)).toContain("animation-name: label-spotlight-rtl");
+  // A hidden view holds it still.
+  expect(rule("[data-animate=false] [data-spotlight]", app)).toContain(
+    "animation-play-state: paused",
+  );
+  expect(rule("[inert] [data-spotlight]", app)).toContain("animation-play-state: paused");
+});
+
+it("shows a steady dotted underline in place of the spotlight for reduced motion and forced colors", () => {
+  const block = (query: string) => {
+    const found: string[] = [];
+    for (let at = app.indexOf(query); at >= 0; at = app.indexOf(query, at + 1)) {
+      let depth = 0;
+      let end = app.indexOf("{", at);
+      for (; end < app.length; end++) {
+        if (app[end] === "{") depth++;
+        if (app[end] === "}" && --depth === 0) break;
+      }
+      found.push(app.slice(at, end + 1));
+    }
+    return found.filter((text) => text.includes("[data-spotlight]")).join("\n");
+  };
+  for (const query of [
+    "@media (prefers-reduced-motion: reduce)",
+    "@media (forced-colors: active)",
+  ]) {
+    const still = rule(".carbon-app [data-spotlight]", block(query));
+    expect(still, query).toContain("animation: none");
+    expect(still, query).toContain("background: none");
+    expect(still, query).toContain("-webkit-text-fill-color: currentColor");
+    expect(still, query).toContain("text-decoration: underline dotted");
+    expect(rule("[data-spotlight-host]::part(name)", block(query)), query).toContain(
+      "text-decoration: underline dotted",
+    );
+  }
+  // High contrast names no color of its own: the system picks every one.
+  expect(block("@media (forced-colors: active)")).not.toMatch(/#[0-9a-f]{3,6}|gradient/);
+});
+
+it("keeps no slot or gutter for activity before a chat's name in the history", () => {
+  expect(app).not.toContain("agent-working-slot");
+  expect(app).not.toContain("[data-working]::part(name)");
+  // Its selector holds commas, so the rule is cut out of the sheet by its text.
+  const body = (selector: string) => {
+    const start = app.indexOf(`${selector} {`);
+    expect(start, selector).toBeGreaterThan(-1);
+    return app.slice(start, app.indexOf("}", start));
+  };
+  const row =
+    ".carbon-chat-history-shell :is(cds-aichat-history-panel-item, cds-aichat-history-search-item)";
+  // The mark starts the row, and the name follows it: 1rem of mark and a 0.375rem gap.
+  expect(body(`${row}:is([data-agent], [data-handle-icon])::part(name)::before`)).toContain(
+    "inset-inline-start: 0",
+  );
+  expect(body(`${row}::part(name)`)).toContain("padding-inline-start: 1.375rem");
+  expect(body(`${row}::part(date)`)).toContain("padding-inline-start: 1.375rem");
+  // A name is as wide as its text, up to the row, so the spotlight crosses the text itself.
+  const hug = app.slice(app.lastIndexOf(`${row}::part(name) {`));
+  expect(hug.slice(0, hug.indexOf("}"))).toContain("inline-size: auto");
+  expect(hug.slice(0, hug.indexOf("}"))).toContain("max-inline-size: 100%");
+});
+
+it("keeps a row's name as wide as its text, so the spotlight crosses the text and not the row's spare room", () => {
+  const name = rule(".campaign-row-name");
+  // The room after the name is a margin, not part of the name's box; what follows it (a state
+  // word, the unread dot) stays where it was.
+  expect(name).toContain("flex: 0 1 auto");
+  expect(name).toContain("margin-inline-end: auto");
+  expect(name).toContain("text-overflow: ellipsis");
 });

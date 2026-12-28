@@ -1,9 +1,9 @@
 import { useState } from "react";
 import type { ActivityState } from "../bridge/index.js";
+import { spotlightAttributes } from "./agent-activity.js";
 import { durationText, type LiveStatus } from "./chat-presentation.js";
 import { Icon, type IconName } from "./icons.js";
 import { useTicker } from "./ticker.js";
-import { WheelSpinner } from "./wheel-spinner.js";
 
 /** Presentation is local: the MCP vocabulary never contains these choices. */
 const visuals: Partial<Record<ActivityState, IconName>> = {
@@ -57,7 +57,9 @@ function ActivityTimer({ visible }: { visible: boolean }) {
 
 /**
  * The single live status of a conversation. It is always the last transcript row,
- * keeps one height, and replaces its label in place without motion.
+ * keeps one height, and replaces its label in place. While the conversation works, the label
+ * carries the spotlight; it is the row's one live region, and the spotlight is paint only, so the
+ * label is announced when its words change and not while the spotlight repeats.
  */
 export function ChatStatusRow({
   status,
@@ -76,9 +78,15 @@ export function ChatStatusRow({
       data-animate={visible}
     >
       <span className="chat-status-visual" aria-hidden="true">
-        {status.active && !stopping ? <WheelSpinner /> : <Icon name={activityIcon(status.state)} />}
+        <Icon name={activityIcon(status.state)} />
       </span>
-      <span className="chat-status-label" role="status" aria-live="polite" aria-atomic="true">
+      <span
+        className="chat-status-label"
+        {...spotlightAttributes(status.active && !stopping ? "own" : undefined)}
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
         {status.label}
         {status.active ? "..." : ""}
       </span>

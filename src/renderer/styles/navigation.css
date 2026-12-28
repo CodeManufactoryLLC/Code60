@@ -1040,8 +1040,11 @@
 /*
  * The sidebar responds at once: rows, hover fills, chevrons, group disclosures and
  * icons change without fades, slides or hover delays. !important in this earlier layer also
- * overrides Carbon's own side-nav transitions, while allowing live working/pulse indicators
- * (.agent-working-slot[data-working] and [data-pulse]) to animate.
+ * overrides Carbon's own side-nav transitions. Two things alone may animate: the spotlight on
+ * the label of something that works ([data-spotlight], carbon/_spotlight.scss) and the pulse on
+ * a working bar ([data-pulse]). The spotlight is drawn on the label element itself, so no
+ * pseudo-element animates. A label inside a shadow root (a chat row's name, a group's title) is
+ * not reached by these rules and takes the same spotlight on its part.
  */
 .app-sidebar,
 .app-sidebar *,
@@ -1051,8 +1054,8 @@
 }
 
 .app-sidebar,
-.app-sidebar :not(.agent-working-slot[data-working], [data-pulse]),
-.app-sidebar :not(.agent-working-slot[data-working])::before,
-.app-sidebar :not(.agent-working-slot[data-working])::after {
+.app-sidebar :not([data-spotlight], [data-pulse]),
+.app-sidebar *::before,
+.app-sidebar *::after {
   animation: none !important;
 }

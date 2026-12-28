@@ -191,12 +191,11 @@ describe("the campaign list", () => {
     expect(row("Docs writer")).toContain('data-tooltip="calm-fox"');
     expect(row("Docs writer")).toMatch(/class="campaign-row-icon" aria-hidden="true"><img/);
     expect(html).not.toContain(">humble-dragonfly<");
-    // A subagent's row has Chat History's arrow between its loader and its icon; its parent's
-    // has none.
+    // A subagent's row starts with Chat History's arrow, before its icon; its parent's has none.
     expect(SUBAGENT_ARROW).toBe("↳");
     for (const name of ["Test runner", "Docs writer"])
       expect(row(name)).toMatch(
-        /<span class="agent-working-slot"[^>]*><\/span><span class="campaign-row-arrow" aria-hidden="true">↳<\/span><span class="campaign-row-icon"/,
+        /^[^>]*><span class="campaign-row-arrow" aria-hidden="true">↳<\/span><span class="campaign-row-icon"/,
       );
     expect(row("Campaign Manager")).not.toContain("campaign-row-arrow");
     // Unshown, the one whose work is over drops off.
@@ -278,7 +277,7 @@ describe("a campaign's card", () => {
     expect(matchingViews(views, "else").map((view) => view.summary.id)).toEqual(["two"]);
   });
 
-  it("sets each row's loader, icon and name in their own columns", () => {
+  it("sets each row's icon and name in their own columns, with no slot kept for activity", () => {
     const tracker = {
       id: "Tracker",
       name: "Tracker",
@@ -308,11 +307,12 @@ describe("a campaign's card", () => {
         onOpen={noop}
       />,
     );
-    // Every row, the header too: the loader, then the icon (empty for the header and a task),
-    // then the name. The slot is narrower than the icon, so an icon inside it would spill over
-    // the name. The header has no Flag; the Campaign Manager keeps its own.
+    // Every row, the header too: the icon (empty for the header and a task), then the name.
+    // The header has no Flag; the Campaign Manager keeps its own. Activity shows on the name
+    // itself, so no row keeps an empty place for it.
+    expect(html).not.toContain("agent-working-slot");
     const columns =
-      /<span class="agent-working-slot"[^>]*><\/span><span class="campaign-row-icon" aria-hidden="true">(<svg|<img|<\/span>)/g;
+      /<button[^>]*>(?:<span class="campaign-box-heading">)?<span class="campaign-row-icon" aria-hidden="true">(<svg|<img|<\/span>)/g;
     expect([...html.matchAll(columns)].map(([, icon]) => icon)).toEqual([
       "</span>",
       "<svg",
@@ -759,7 +759,7 @@ describe("a campaign's card", () => {
     expect(workspaceEntries("", entries).map((entry) => entry.path)).toEqual(["notes.md"]);
   });
 
-  it("marks a row with an unread reply after its name, and spins the loaders of work that runs", () => {
+  it("marks a row with an unread reply after its name, and spotlights the names of work that runs", () => {
     const owner = {
       id: "chat-1",
       run: { id: "chat-1", status: "idle", pending: [] },
@@ -803,26 +803,27 @@ describe("a campaign's card", () => {
       />,
     );
     expect(unread).toMatch(
-      /aria-label="Campaign Manager, Unread"[^>]*>.*?>Campaign Manager<\/span><svg class="campaign-unread" viewBox="0 0 6 6" aria-hidden="true" focusable="false"><circle cx="3" cy="3" r="3"><\/circle><\/svg>/,
+      /aria-label="Campaign Manager, An agent inside is working, Unread"[^>]*>.*?>Campaign Manager<\/span><svg class="campaign-unread" viewBox="0 0 6 6" aria-hidden="true" focusable="false"><circle cx="3" cy="3" r="3"><\/circle><\/svg>/,
     );
     // The dot is drawn, not written: no "!" or other text for a screen reader to read twice.
     expect(unread).not.toContain(">!<");
     const read = list(views);
     expect(read).not.toContain("campaign-unread");
-    // The header spins while anything in the campaign runs; each pull request and task by itself.
-    const loader = (html: string, name: string) =>
-      /<span class="agent-working-slot"([^>]*)>/.exec(
-        html.split("<button").find((each) => each.includes(`>${name}<`)) ?? "",
-      )?.[1] ?? "";
-    expect(loader(read, "one")).toContain("data-working");
-    expect(loader(read, "#3 Checking")).toContain("data-working");
-    expect(loader(read, "#4 Settled")).not.toContain("data-working");
-    expect(loader(read, "going")).toContain("data-working");
-    // In progress with no agent at work: its loader stays still, though its bar still pulses.
-    expect(loader(read, "left")).not.toContain("data-working");
+    // Each pull request and task shows its own work on its name. The campaign is open, so its
+    // header shows none of it.
+    const spot = (html: string, name: string) =>
+      new RegExp(`<span class="campaign-row-name"([^>]*)>${name}<`).exec(html)?.[1] ?? "none";
+    expect(read).not.toContain("agent-working-slot");
+    expect(spot(read, "one")).toBe("");
+    expect(spot(read, "#3 Checking")).toBe(' data-spotlight="own"');
+    expect(spot(read, "#4 Settled")).toBe("");
+    expect(spot(read, "going")).toBe(' data-spotlight="own"');
+    // In progress with no agent at work: its name stays still, though its bar still pulses.
+    expect(spot(read, "left")).toBe("");
     expect(read.split("<button").find((each) => each.includes(">left<"))).toContain("data-pulse");
-    expect(loader(read, "resting")).not.toContain("data-working");
-    expect(loader(read, "Campaign Manager")).not.toContain("data-working");
+    expect(spot(read, "resting")).toBe("");
+    // The agent on "going" is folded away under the Campaign Manager, whose name shows it.
+    expect(spot(read, "Campaign Manager")).toBe(' data-spotlight="inherited"');
   });
 
   it("offers Create Campaign before there is one, and hides on a search without a match", () => {
@@ -1116,6 +1117,133 @@ describe("Campaign Home", () => {
   });
 });
 
+describe("inherited activity in a campaign's accordion", () => {
+  const owner = {
+    id: "chat-1",
+    run: { id: "owner-1", status: "idle", pending: [] },
+    campaign: { id: "one" },
+    workers: ["run-a"],
+  } as unknown as OrchestrationChat;
+  const tracker = {
+    id: "Tracker",
+    name: "Tracker",
+    revision: 1,
+    archived: false,
+    campaign: "one",
+  } as CustomAgentSummary;
+  const trackerChat = (status: string) =>
+    ({
+      kind: "relay",
+      customAgentId: "Tracker",
+      conversationId: "conv-t",
+      run: { id: "tracker-run", status, pending: [] },
+    }) as unknown as OrchestrationChat;
+  const worker = (status: string) =>
+    ({
+      record: { id: "run-a", status },
+      view: { id: "run-a", status, pending: [] },
+      label: "Writer",
+    }) as unknown as DesktopRun;
+  const made = (workerStatus: string, trackerStatus = "idle") => {
+    const [view] = campaignViews(
+      [
+        summary("one", {
+          tasks: [task("t", { status: "in_progress", agents: [{ id: "run-a", label: "Writer" }] })],
+        }),
+      ],
+      [owner, trackerChat(trackerStatus)],
+      [worker(workerStatus)],
+      [tracker],
+    );
+    if (!view) throw new Error("no view");
+    return view;
+  };
+  const card = (view: CampaignView, props: Partial<Parameters<typeof CampaignCard>[0]> = {}) =>
+    renderToStaticMarkup(
+      <CampaignCard
+        {...handlers}
+        view={view}
+        selected={undefined}
+        disabled={false}
+        open
+        onToggle={noop}
+        rowOpen={() => false}
+        onRow={noop}
+        onOpen={noop}
+        {...props}
+      />,
+    );
+  const name = (html: string, label: string) =>
+    new RegExp(`<span class="campaign-row-name"([^>]*)>${label}<`).exec(html)?.[1] ?? "none";
+  const heading = (html: string, label: string) =>
+    new RegExp(
+      `<button type="button" class="campaign-section-toggle"([^>]*)>.{0,400}?<span id="[^"]*" class="campaign-section-label"([^>]*)>${label}<`,
+    ).exec(html) ?? [];
+  const title = (html: string) => html.slice(0, html.indexOf("campaign-toggle"));
+
+  it("shows on a closed campaign's title, in words too, and not on an open one's", () => {
+    const closed = title(card(made("running"), { open: false }));
+    expect(name(closed, "one")).toBe(' data-spotlight="inherited"');
+    expect(closed).toContain('aria-label="one, An agent inside is working"');
+    expect(closed).toContain('title="one\nAn agent inside is working"');
+    // Opened, the title stops and the rows inside show it.
+    const open = card(made("running"));
+    expect(name(open, "one")).toBe("");
+    expect(title(open)).toContain('aria-label="one"');
+    expect(title(open)).not.toContain("An agent inside is working");
+    expect(open).toContain("data-spotlight");
+    // Its last worker stops: a closed title stops too.
+    const done = title(card(made("finished"), { open: false }));
+    expect(name(done, "one")).toBe("");
+    expect(done).not.toContain("An agent inside is working");
+  });
+
+  it("shows on an agent row whose working subagents are folded away, and on them once it is open", () => {
+    const closed = card(made("running"));
+    expect(name(closed, "Campaign Manager")).toBe(' data-spotlight="inherited"');
+    expect(closed).not.toContain(">Writer<");
+    const open = card(made("running"), { rowOpen: () => true });
+    expect(name(open, "Campaign Manager")).toBe("");
+    expect(name(open, "Writer")).toBe(' data-spotlight="own"');
+    // What it waits on is still said in words while it is open.
+    expect(open).toContain('aria-label="Campaign Manager, Monitoring 1 agent"');
+    expect(name(card(made("finished")), "Campaign Manager")).toBe("");
+  });
+
+  it("shows on a folded section's heading, in words too, and not on the campaign around it", () => {
+    const folded = card(made("idle", "running"), {
+      sectionOpen: (section) => section !== "assistants",
+    });
+    const [, toggle = "", label = ""] = heading(folded, "Assistants");
+    expect(label).toBe(' data-spotlight="inherited"');
+    expect(toggle).toContain('aria-description="An agent inside is working"');
+    expect(toggle).toContain('data-tooltip="An agent inside is working"');
+    expect(name(folded, "one")).toBe("");
+    expect(folded).not.toContain(">Tracker<");
+    // Open, the heading stops and the assistant's own row shows it.
+    const open = card(made("idle", "running"));
+    const [, openToggle = "", openLabel = ""] = heading(open, "Assistants");
+    expect(openLabel).toBe("");
+    expect(openToggle).not.toContain("aria-description");
+    expect(name(open, "Tracker")).toBe(' data-spotlight="own"');
+    // A folded Tasks section shows the work of an agent on one of its tasks.
+    const tasks = card(made("running"), { sectionOpen: (section) => section !== "tasks" });
+    expect(heading(tasks, "Tasks")[2]).toBe(' data-spotlight="inherited"');
+    expect(heading(card(made("finished"), { sectionOpen: () => false }), "Tasks")[2]).toBe("");
+  });
+
+  it("hides a working row on show in a folded section, and its heading takes the work", () => {
+    const selected = { kind: "task", campaignId: "one", taskId: "t" } as const;
+    const html = card(made("running"), { sectionOpen: (section) => section !== "tasks", selected });
+    expect(name(html, "t")).toBe("none");
+    expect(heading(html, "Tasks")[2]).toBe(' data-spotlight="inherited"');
+    // Opened, the row is back with its own spotlight and the heading is still.
+    const open = card(made("running"), { selected });
+    expect(name(open, "t")).toBe(' data-spotlight="own"');
+    expect(heading(open, "Tasks")[2]).toBe("");
+  });
+});
+
 describe("the Work Owner's activity spinner", () => {
   // Each case builds its own owner and runs, so the cases do not depend on their order.
   const owner = (status: string) =>
@@ -1156,37 +1284,49 @@ describe("the Work Owner's activity spinner", () => {
 
   it("shows while idle with agents at work, and names how many", () => {
     const row = ownerRow(view("idle", "running", "queued"));
-    expect(row).toContain('data-working=""');
-    expect(row).toContain('data-activity="monitoring"');
+    // Its subagents are folded away under it, so its name shows their work.
+    expect(row).toContain('<span class="campaign-row-name" data-spotlight="inherited">');
+    expect(row).not.toContain("agent-working-slot");
     expect(row).toContain('data-tooltip="Monitoring 2 agents"');
     expect(row).toContain('aria-label="Campaign Manager, Monitoring 2 agents"');
   });
 
   it("is hidden once its agents end", () => {
     const row = ownerRow(view("idle", "finished", "cancelled"));
-    expect(row).not.toContain("data-working");
+    expect(row).not.toContain("data-spotlight");
     expect(row).not.toContain("data-tooltip");
     expect(row).toContain('aria-label="Campaign Manager"');
   });
 
   it("says Working in its detail while its own turn runs, and in its tooltip once", () => {
     const row = ownerRow(view("running", "running", "finished"));
-    expect(row).toContain('data-activity="working"');
+    expect(row).toContain('<span class="campaign-row-name" data-spotlight="own">');
     expect(row).toContain(">Working<");
     // A narrow sidebar hides the word, so hover still says it, without saying it twice.
     expect(row).toContain('data-tooltip="Working"');
   });
 
-  it("on Home, is a focusable icon whose tooltip names the activity", () => {
-    const row = homeRow(view("idle", "running", "finished"));
-    expect(row).toContain('data-activity="monitoring"');
-    expect(row).toContain('role="img"');
-    expect(row).toContain('aria-label="Monitoring 1 agent"');
-    expect(row).toContain('data-tooltip="Monitoring 1 agent"');
-    expect(row).toContain('tabindex="0"');
+  it("on Home, shows its own turn on its name and says what it waits on in words on its button", () => {
+    // Home lists every agent, so one that only waits on others shows no spotlight: theirs do.
+    const waiting = homeRow(view("idle", "running", "finished"));
+    expect(waiting).not.toContain("agent-working-slot");
+    expect(waiting).not.toContain("data-spotlight");
+    expect(waiting).toContain('aria-description="Monitoring 1 agent"');
+    expect(waiting).toContain('data-tooltip="Monitoring 1 agent"');
+    // The words are on the row's button, which the keyboard already reaches: no stop of its own.
+    expect(waiting).not.toContain("tabindex");
+    expect(waiting).not.toContain('role="img"');
     const idle = homeRow(view("idle", "finished", "finished"));
-    expect(idle).not.toContain("data-working");
-    expect(idle).not.toContain("tabindex");
+    expect(idle).not.toContain("data-spotlight");
+    expect(idle).not.toContain("aria-description");
+    expect(idle).toContain('<span class="campaign-home-name">Work Owner</span>');
+    // Its own turn: the spotlight on its name; the detail beside it already says Working.
+    const working = homeRow(view("running", "running", "finished"));
+    expect(working).toContain(
+      '<span class="campaign-home-name" data-spotlight="own">Work Owner</span>',
+    );
+    expect(working).toContain(">Working<");
+    expect(working).not.toContain("aria-description");
   });
 
   it("shows on an assistant that waits on the agents it dispatched", () => {
@@ -1213,7 +1353,7 @@ describe("the Work Owner's activity spinner", () => {
       cardTab(made, "Assistants")
         .split("<button")
         .find((each) => each.includes(">Reviewer<")) ?? "";
-    expect(row).toContain('data-activity="monitoring"');
+    expect(row).toContain('<span class="campaign-row-name" data-spotlight="inherited">');
     expect(row).toContain('data-tooltip="Monitoring 1 agent"');
   });
 });

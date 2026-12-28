@@ -8,6 +8,8 @@ import type {
 } from "../bridge/index.js";
 import CarbonChatHistory, {
   type CarbonChatHistoryProps,
+  describeHistoryGroup,
+  historyGroupProps,
   historyRowProps,
 } from "./carbon-chat-history.js";
 import { buildChatHistorySections, filterChatHistoryItems } from "./chat-history-model.js";
@@ -391,8 +393,9 @@ describe("Carbon chat history", () => {
       expect(items.get(worker)).toBeDefined();
       expect(items.get(worker)).not.toHaveProperty("data-agent");
       expect(items.get(worker)).not.toHaveProperty("style");
-      // The working ring still spins in the worker's empty gutter.
-      expect(items.get(worker)?.["data-working"]).toBe("");
+      // A working worker shows it on its name, with no mark before it.
+      expect(items.get(worker)?.["data-spotlight-host"]).toBe("own");
+      expect(items.get(worker)).not.toHaveProperty("data-working");
     }
   });
 
@@ -411,7 +414,7 @@ describe("Carbon chat history", () => {
       expect(items.get(worker)).toBeDefined();
       expect(items.get(worker)).not.toHaveProperty("data-agent");
       expect(items.get(worker)).not.toHaveProperty("style");
-      expect(items.get(worker)?.["data-working"]).toBe("");
+      expect(items.get(worker)?.["data-spotlight-host"]).toBe("own");
     }
   });
 
@@ -638,7 +641,7 @@ describe("Carbon chat history assistants", () => {
   });
 });
 
-describe("chat history activity spinner", () => {
+describe("chat history activity", () => {
   // Each case builds its own chats and runs, so the cases do not depend on their order.
   const rows = (chatStatus: string, workerStatuses: Record<string, string>) => {
     const ownChats = chats.map((chat) =>
@@ -661,37 +664,122 @@ describe("chat history activity spinner", () => {
     return new Map(items.map((item) => [item.id, historyRowProps(item)]));
   };
 
-  it("shows the spinner on an idle chat while a worker it dispatched runs", () => {
-    const chat = rows("idle", { "worker-1": "running" }).get("chat-1");
-    expect(chat?.["data-working"]).toBe("");
-    expect(chat?.["data-activity"]).toBe("monitoring");
+  it("leaves a chat that only waits on its workers still, and says what it waits on in words", () => {
+    // Its workers are listed under it, and their own names show their work.
+    const all = rows("idle", { "worker-1": "running" });
+    const chat = all.get("chat-1");
+    expect(chat).not.toHaveProperty("data-spotlight-host");
+    expect(chat).not.toHaveProperty("data-working");
     expect(chat?.["data-tooltip"]).toBe("Monitoring 1 agent");
-  });
-
-  it("shows the spinner on Relay while its own worker runs", () => {
+    expect(all.get("worker-1")?.["data-spotlight-host"]).toBe("own");
     const relay = rows("idle", { "relay-worker": "queued" }).get("relay-1");
-    expect(relay?.["data-activity"]).toBe("monitoring");
+    expect(relay).not.toHaveProperty("data-spotlight-host");
     expect(relay?.["data-tooltip"]).toBe("Monitoring 1 agent");
   });
 
-  it("hides the spinner once the workers end", () => {
+  it("shows nothing once the workers end", () => {
     const ended = rows("idle", { "worker-1": "finished", "relay-worker": "idle" });
     for (const id of ["chat-1", "relay-1"]) {
-      expect(ended.get(id)).not.toHaveProperty("data-working");
-      expect(ended.get(id)).not.toHaveProperty("data-activity");
+      expect(ended.get(id)).not.toHaveProperty("data-spotlight-host");
       expect(ended.get(id)).not.toHaveProperty("data-tooltip");
     }
   });
 
-  it("says Working while the chat's own turn runs, though its workers run too", () => {
+  it("puts the spotlight on a chat's name while its own turn runs, and says Working", () => {
     const chat = rows("running", { "worker-1": "running" }).get("chat-1");
-    expect(chat?.["data-working"]).toBe("");
-    expect(chat?.["data-activity"]).toBe("working");
+    expect(chat?.["data-spotlight-host"]).toBe("own");
     expect(chat?.["data-tooltip"]).toBe("Working");
   });
 
   it("does not count a worker that waits on an approval", () => {
     const chat = rows("idle", { "worker-1": "waiting" }).get("chat-1");
-    expect(chat).not.toHaveProperty("data-working");
+    expect(chat).not.toHaveProperty("data-spotlight-host");
+    expect(chat).not.toHaveProperty("data-tooltip");
+  });
+
+  const group = (collapsed: boolean, workerStatus: string) => {
+    const [section] = buildChatHistorySections({
+      chats: chats.filter((chat) => chat.kind === "project"),
+      runs: runs.map((run) =>
+        run.record.id === "worker-1"
+          ? { ...run, record: { ...run.record, status: workerStatus } }
+          : run,
+      ) as DesktopRun[],
+      loadedProjects: [projectA],
+      customAgents: [],
+      selectedId: undefined,
+      chatOpen: false,
+      database: "/db.sqlite",
+      pending: false,
+    });
+    if (!section) throw new Error("no section");
+    return historyGroupProps(section, collapsed);
+  };
+
+  it("shows a collapsed group's working chats on its title, and stops once it is open or they end", () => {
+    expect(group(true, "running")).toEqual({
+      "data-spotlight-host": "inherited",
+      "data-tooltip": "An agent inside is working",
+    });
+    expect(group(false, "running")).toEqual({});
+    expect(group(true, "finished")).toEqual({});
+  });
+
+  it("tells assistive technology on the group's own button, once it is drawn, and takes it back", async () => {
+    const attributes = new Map<string, string>();
+    const button = {
+      setAttribute: (name: string, value: string) => void attributes.set(name, value),
+      removeAttribute: (name: string) => void attributes.delete(name),
+    };
+    let drawn = false;
+    const updated = Promise.resolve();
+    const host = {
+      shadowRoot: {
+        querySelector: (selector: string) =>
+          drawn && selector === 'button[part="expando"]' ? button : null,
+      },
+      updateComplete: updated,
+    };
+    // The button is drawn after the element's first update.
+    describeHistoryGroup(host, "An agent inside is working");
+    expect(attributes.size).toBe(0);
+    drawn = true;
+    await updated;
+    expect(attributes.get("aria-description")).toBe("An agent inside is working");
+    describeHistoryGroup(host, undefined);
+    expect(attributes.has("aria-description")).toBe(false);
+    // Nothing to do before the element exists.
+    expect(() => describeHistoryGroup(null, "x")).not.toThrow();
+  });
+
+  it("describes the group's expando, not another button drawn before it, and no button without one", () => {
+    const marks = (attributes: Map<string, string>) => ({
+      setAttribute: (name: string, value: string) => void attributes.set(name, value),
+      removeAttribute: (name: string) => void attributes.delete(name),
+    });
+    const before = new Map<string, string>();
+    const expando = new Map<string, string>();
+    // A plain `button` query finds the earlier button, as a real shadow root's would.
+    const buttons: Record<string, unknown> = {
+      button: marks(before),
+      'button[part="expando"]': marks(expando),
+    };
+    describeHistoryGroup(
+      { shadowRoot: { querySelector: (selector: string) => buttons[selector] ?? null } },
+      "An agent inside is working",
+    );
+    expect(expando.get("aria-description")).toBe("An agent inside is working");
+    expect(before.size).toBe(0);
+    // Without the part, the description goes nowhere rather than on the wrong button.
+    const other = new Map<string, string>();
+    describeHistoryGroup(
+      {
+        shadowRoot: {
+          querySelector: (selector: string) => (selector === "button" ? marks(other) : null),
+        },
+      },
+      "An agent inside is working",
+    );
+    expect(other.size).toBe(0);
   });
 });

@@ -50,7 +50,7 @@ export interface AccordionModel {
   pulls: CampaignPull[];
   /** Tasks that are not done or cancelled, what is blocked or under way first. */
   tasks: CampaignTaskFile[];
-  /** Whether anything in the campaign has work running now, so its header's loader spins. */
+  /** Whether anything in the campaign has work running now. */
   active: boolean;
 }
 

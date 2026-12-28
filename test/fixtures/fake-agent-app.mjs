@@ -579,6 +579,11 @@ export function createFakeAgent(options = {}) {
       }
       if (options.campaign && gateway.CODE60_MCP_ROLE === "campaign-assistant") {
         const request = text.split(/--- (?:User request|New human request) ---\n/).at(-1);
+        // An assistant that stays in its turn, as the Work Owner does for the same words.
+        if (request.startsWith("Work until I stop you")) {
+          await waitForCancel();
+          return { stopReason: "cancelled" };
+        }
         if (request.startsWith("Look in ten seconds")) {
           await tool("code60_set_schedule", {
             name: "Look once",

@@ -40,6 +40,26 @@ import {
 } from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
+/**
+ * How much wider the box a spotlight crosses is than the text in it, in pixels: 0 when the box is
+ * the text, or when the text is cut off and fills it. `part` names a label inside a shadow root.
+ */
+function spotlightSpare(element: Element, part?: string) {
+  const node = part ? element.shadowRoot?.querySelector(`[part="${part}"]`) : element;
+  if (!node) return Number.NaN;
+  if (node.scrollWidth > node.clientWidth) return 0;
+  const style = getComputedStyle(node);
+  const range = document.createRange();
+  // A part whose slot is filled holds no text itself: the text is then the host's own.
+  range.selectNodeContents(node.querySelector("slot")?.assignedNodes().length ? element : node);
+  return Math.round(
+    node.getBoundingClientRect().width -
+      Number.parseFloat(style.paddingLeft) -
+      Number.parseFloat(style.paddingRight) -
+      range.getBoundingClientRect().width,
+  );
+}
+
 test("browser: Relay manages its timers in a dialog and keeps the draft", async ({ browser }) => {
   const fixture = await browserApp(browser, ["--relay", "--session-info"], false);
   try {
@@ -280,16 +300,20 @@ test("browser: approved conversation continues with no browser and reattaches wi
     await composer.press("Enter");
     const chat = first.page.locator(".orchestration-chat-page:visible");
     const status = chat.locator(".chat-status");
-    const wheel = status.locator(".wheel-spinner");
+    // While the turn runs, the status label carries the spotlight; no wheel stands beside it.
+    const label = status.locator(".chat-status-label");
     const rowKinds = () =>
       chat
         .locator(".chat-row")
         .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-kind")));
-    await expect(wheel).toBeVisible();
-    await expect(wheel).toHaveCSS("animation-name", "wheel-spin");
+    await expect(status.locator(".wheel-spinner")).toHaveCount(0);
+    await expect(label).toHaveAttribute("data-spotlight", "own");
+    await expect(label).toHaveCSS("animation-name", "label-spotlight");
+    // The band crosses the label's text, not spare room beside it.
+    expect(await label.evaluate(spotlightSpare)).toBeLessThanOrEqual(1);
+    await expect(status.locator(".chat-status-visual svg")).toBeVisible();
     await expect(status).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(status).toHaveCSS("border-top-width", "0px");
-    await expect(status.locator(".chat-status-label")).toHaveCSS("animation-name", "none");
     // The live status is one row, and it is always the last row of the transcript.
     await expect(status).toHaveCount(1);
     await expect.poll(rowKinds).toEqual(["prompt", "status"]);
@@ -305,11 +329,22 @@ test("browser: approved conversation continues with no browser and reattaches wi
     await first.page.emulateMedia({ colorScheme: "dark" });
     await status.hover();
     await checkScrollbar();
-    await expect(wheel).toHaveCSS("mask-image", /wheel-spinner.*\.svg/);
+    await expect(label).toHaveCSS("background-clip", "text");
     await expect(status).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    await first.page.screenshot({ path: test.info().outputPath("chat-activity-wheel-dark.png") });
+    await first.page.screenshot({
+      path: test.info().outputPath("chat-activity-spotlight-dark.png"),
+    });
+    await first.page.emulateMedia({ colorScheme: "light" });
+    await first.page.screenshot({
+      path: test.info().outputPath("chat-activity-spotlight-light.png"),
+    });
+    await first.page.emulateMedia({ colorScheme: "dark" });
+    // Without motion the label is steady, with a dotted line under it that an idle one lacks.
     await first.page.emulateMedia({ reducedMotion: "reduce" });
-    await expect(wheel).toHaveCSS("animation-name", "none");
+    await expect(label).toHaveCSS("animation-name", "none");
+    await expect(label).toHaveCSS("text-decoration-line", "underline");
+    await expect(label).toHaveCSS("text-decoration-style", "dotted");
+    await expect(label).toHaveCSS("background-image", "none");
     await first.page.emulateMedia({ forcedColors: "none", reducedMotion: "no-preference" });
     await writeFile(startReply, "release");
     await expect(chat.getByRole("article", { name: "Assistant" })).toContainText(
@@ -317,7 +352,7 @@ test("browser: approved conversation continues with no browser and reattaches wi
     );
     await expect(chat.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
     // The reply streams above the status; nothing in the conversation is in motion
-    // except the status spinner, and nothing renders below the composer.
+    // except the spotlight on the status label, and nothing renders below the composer.
     await expect.poll(rowKinds).toEqual(["prompt", "reply", "status"]);
     const contract = await chat.evaluate((root) => {
       const surface = root.querySelector(".chat-surface");
@@ -327,7 +362,7 @@ test("browser: approved conversation continues with no browser and reattaches wi
         .filter((effect): effect is KeyframeEffect => effect instanceof KeyframeEffect)
         .map((effect) => effect.target)
         .filter((target): target is Element => target instanceof Element)
-        .filter((target) => !target.closest(".chat-status-visual"))
+        .filter((target) => !target.matches("[data-spotlight]"))
         .map((target) => target.className.toString());
       return {
         moving,
@@ -2577,7 +2612,11 @@ test("browser: the worker prompt line owns its permission decision and follow-up
     // The worker shows the same single live status as every chat: last row, after approvals.
     const workerStatus = worker.locator(".chat-status");
     await expect(workerStatus).toHaveCount(1);
-    await expect(workerStatus.locator(".wheel-spinner")).toBeVisible();
+    await expect(workerStatus.locator(".wheel-spinner")).toHaveCount(0);
+    await expect(workerStatus.locator(".chat-status-label")).toHaveAttribute(
+      "data-spotlight",
+      "own",
+    );
     await expect(workerStatus).toContainText("Waiting for approval");
     await expect(worker.locator(".chat-row").last()).toHaveAttribute("data-kind", "status");
     await expect(
@@ -3239,49 +3278,148 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
       JSON.stringify([{ waitForFile: replyGate }, { message: "Hello from assistant" }]),
     );
     await promptInput.press("Enter");
-    // While Chat 1 takes its turn, its history row turns a theme-colored wheel to the
-    // left of its mark without shifting the mark or name when it appears or disappears.
-    const workingRow = page.locator("cds-aichat-history-shell [data-working]");
+    // While Chat 1 takes its turn, its history row's name carries the spotlight. Nothing is
+    // drawn beside it, and neither the mark nor the name moves when it starts or ends.
+    const workingRow = page.locator("cds-aichat-history-shell [data-spotlight-host]");
     await expect(workingRow).toHaveCount(1);
+    await expect(workingRow).toHaveAttribute("data-spotlight-host", "own");
     const workingMetrics = await workingRow.evaluate((item) => {
       const name = item.shadowRoot?.querySelector('[part="name"]');
       if (!name) return null;
       const nameStyle = getComputedStyle(name);
-      const before = getComputedStyle(name, "::before");
-      const after = getComputedStyle(name, "::after");
       return {
-        animation: after.animationName,
-        width: Number.parseFloat(after.width),
-        height: Number.parseFloat(after.height),
-        afterLeft: Number.parseFloat(after.left),
-        beforeLeft: Number.parseFloat(before.left),
+        animation: nameStyle.animationName,
+        clip: nameStyle.backgroundClip,
+        after: getComputedStyle(name, "::after").content,
+        beforeLeft: Number.parseFloat(getComputedStyle(name, "::before").left),
         paddingLeft: Number.parseFloat(nameStyle.paddingLeft),
       };
     });
     expect(workingMetrics).toMatchObject({
-      animation: "wheel-spin",
-      width: 16,
-      height: 16,
+      animation: "label-spotlight",
+      clip: "text",
+      after: "none",
+      beforeLeft: 0,
+      paddingLeft: 22,
     });
     if (!workingMetrics) throw new Error("Expected working metrics on history row");
-    expect(workingMetrics.afterLeft + workingMetrics.width).toBeLessThan(workingMetrics.beforeLeft);
+    // Its tab's title carries the spotlight too, though it is the tab on show, and says so.
+    const shownTab = page.locator(
+      ".chat-tab-strip:not(.chat-sidecar-tab-strip) .chat-tab[data-selected]",
+    );
+    await expect(shownTab.locator(".chat-tab-label")).toHaveAttribute("data-spotlight", "own");
+    await expect(shownTab.locator(".chat-tab-label")).toHaveCSS(
+      "animation-name",
+      "label-spotlight",
+    );
+    await expect(shownTab.getByRole("tab")).toHaveAttribute("aria-description", "Working");
+    // On the row and on the tab, the band crosses the text itself, not spare room beside it.
+    expect(await shownTab.locator(".chat-tab-label").evaluate(spotlightSpare)).toBeLessThanOrEqual(
+      1,
+    );
+    expect(await workingRow.evaluate(spotlightSpare, "name")).toBeLessThanOrEqual(1);
+    await expect(page.locator(".agent-working-slot")).toHaveCount(0);
+    // Out of the search, its group is open: the row shows the work and the group's title does not.
+    // Sets every spotlight, in the page and in shadow roots, to one moment of its sweep.
+    const sweepTo = (time: number | null) =>
+      page.evaluate((at) => {
+        const roots: (Document | ShadowRoot)[] = [document];
+        for (const host of document.querySelectorAll("[data-spotlight-host]"))
+          if (host.shadowRoot) roots.push(host.shadowRoot);
+        for (const root of roots)
+          for (const animation of root.getAnimations()) {
+            if (!(animation as CSSAnimation).animationName?.startsWith("label-spotlight")) continue;
+            if (at === null) animation.play();
+            else {
+              animation.pause();
+              animation.currentTime = at;
+            }
+          }
+      }, time);
+    const spotlightShots = async (name: string) => {
+      await page.mouse.move(0, 0);
+      // Mid-sweep, so a still picture shows the band.
+      await sweepTo(650);
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+        await page.screenshot({
+          path: test.info().outputPath(`spotlight-${name}-${colorScheme}.png`),
+        });
+      }
+      await page.emulateMedia({ colorScheme: "light" });
+      await sweepTo(null);
+    };
+    await searchInput.fill("");
+    await expect(projectMenu).toBeVisible();
+    await expect(
+      projectMenu.locator("cds-aichat-history-panel-item[data-spotlight-host]"),
+    ).toHaveCount(1);
+    await expect(projectMenu).not.toHaveAttribute("data-spotlight-host", /./);
+    const workingHistoryRow = projectMenu.locator(
+      "cds-aichat-history-panel-item[data-spotlight-host]",
+    );
+    expect(await workingHistoryRow.evaluate(spotlightSpare, "name")).toBeLessThanOrEqual(1);
+    // The chat's row is followed by its id: its first reply retitles it, so its name changes.
+    const workingChatId = await workingHistoryRow.getAttribute("data-conversation-id");
+    expect(workingChatId).toBeTruthy();
+    const gutter = (item: Element) => {
+      const name = item.shadowRoot?.querySelector('[part="name"]');
+      if (!name?.isConnected) return null;
+      return {
+        beforeLeft: Number.parseFloat(getComputedStyle(name, "::before").left),
+        paddingLeft: Number.parseFloat(getComputedStyle(name).paddingLeft),
+      };
+    };
+    const workingRowGutter = await workingHistoryRow.evaluate(gutter);
+    expect(workingRowGutter).toEqual({
+      beforeLeft: workingMetrics.beforeLeft,
+      paddingLeft: workingMetrics.paddingLeft,
+    });
+    await spotlightShots("history-and-tabs-open");
+    // The person collapses the group: its title takes the spotlight and its toggle says why.
+    const expando = projectMenu.locator('button[part="expando"]');
+    await expando.click();
+    await expect(projectMenu).toHaveAttribute("data-spotlight-host", "inherited");
+    await expect(expando).toHaveAttribute("aria-description", "An agent inside is working");
+    await expect
+      .poll(() =>
+        projectMenu.evaluate((menu) => {
+          const title = menu.shadowRoot?.querySelector('[part="title"]');
+          return title ? getComputedStyle(title).animationName : "";
+        }),
+      )
+      .toBe("label-spotlight");
+    expect(await projectMenu.evaluate(spotlightSpare, "title")).toBeLessThanOrEqual(1);
+    await spotlightShots("history-group-collapsed");
+    // Opened again, the title stops and the row shows it.
+    await expando.click();
+    await expect(projectMenu).not.toHaveAttribute("data-spotlight-host", /./);
+    await expect(expando).not.toHaveAttribute("aria-description", /./);
+    await searchInput.fill("Chat 1");
+    await expect(searchResult).toBeVisible();
     await writeFile(replyGate, "release");
     await expect(chatMain.getByRole("article", { name: "Assistant" })).toHaveText(
       /Hello from assistant/,
     );
     await expect(workingRow).toHaveCount(0);
-    const idleMetrics = await searchResult.evaluate((item) => {
-      const name = item.shadowRoot?.querySelector('[part="name"]');
-      if (!name) return null;
-      return {
-        beforeLeft: Number.parseFloat(getComputedStyle(name, "::before").left),
-        paddingLeft: Number.parseFloat(getComputedStyle(name).paddingLeft),
-      };
-    });
-    expect(idleMetrics).toEqual({
-      beforeLeft: workingMetrics.beforeLeft,
-      paddingLeft: workingMetrics.paddingLeft,
-    });
+    await expect(shownTab.locator(".chat-tab-label")).not.toHaveAttribute("data-spotlight", /./);
+    await expect(shownTab.getByRole("tab")).not.toHaveAttribute("aria-description", /./);
+    // At rest, the same chat's row keeps the same gutter. Its first reply retitles it, so a
+    // search for "Chat 1" would drop it; the search is cleared and the row found by its id. The
+    // row may be redrawn as the title lands, so the read waits for a drawn name.
+    await searchInput.fill("");
+    const idleHistoryRow = projectMenu.locator(
+      `cds-aichat-history-panel-item[data-conversation-id="${workingChatId}"]`,
+    );
+    await expect(idleHistoryRow).toHaveCount(1);
+    await expect(idleHistoryRow).not.toHaveAttribute("data-spotlight-host", /./);
+    await expect
+      .poll(() => idleHistoryRow.evaluate(gutter))
+      .toEqual({
+        beforeLeft: workingMetrics.beforeLeft,
+        paddingLeft: workingMetrics.paddingLeft,
+      });
     // Messages carry no repeated speaker heading: the user's bubble sits at the trailing
     // edge and the reply starts at the leading edge of the same reading column.
     await expect(chatMain.locator(".chat-row").first()).toHaveAttribute("data-kind", "prompt");
