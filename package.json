@@ -108,13 +108,13 @@
     "verify:artifact": "node scripts/verify-artifact-handoff.mjs"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "^2.15.0",
+    "@agentclientprotocol/sdk": "^2.16.1",
     "@carbon/ai-chat-components": "1.16.0",
     "@carbon/icons-react": "11.94.0",
     "@carbon/react": "1.123.0",
-    "@earendil-works/pi-ai": "1.10.0",
-    "@earendil-works/pi-codemode": "1.10.0",
-    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-ai": "1.11.0",
+    "@earendil-works/pi-codemode": "1.11.0",
+    "@earendil-works/pi-coding-agent": "1.11.0",
     "@fontsource/ibm-plex-sans": "5.3.1",
     "@fontsource/ibm-plex-serif": "5.3.1",
     "@huggingface/transformers": "4.3.2",
@@ -128,7 +128,7 @@
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
-    "sharp": "0.35.5",
+    "sharp": "0.35.6",
     "zod": "4.6.7"
   },
   "overrides": {
