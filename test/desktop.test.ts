@@ -1108,7 +1108,7 @@ describe("retained project runtimes", {
         requestId: searchId,
         databaseEpoch,
         query: "evidence",
-        scope: "all",
+        scopes: ["conversations", "memories", "files", "help", "projects"],
         sort: "relevance",
       });
       agents.script = () => "hang";
@@ -8541,7 +8541,7 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
     const result = await controller.search.searchProjects({
       ...identity,
       query: "needle",
-      scope: "all",
+      scopes: ["conversations", "memories", "files", "help", "projects"],
       sort: "relevance",
     });
     expect(result.partial).toBe(false);
@@ -8568,7 +8568,7 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
     const result = await controller.search.searchProjects({
       ...identity,
       query: "needle",
-      scope: "files",
+      scopes: ["files"],
       sort: "relevance",
     });
     agents.script = (prompt, session) => {
@@ -8615,7 +8615,7 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
       const pending = controller.search.searchProjects({
         ...identity,
         query: "needle",
-        scope: "all",
+        scopes: ["conversations", "memories", "files", "help", "projects"],
         sort: "relevance",
       });
       const stopped = expect(pending).rejects.toThrow(/cancelled/);
@@ -8632,7 +8632,7 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
     const result = await controller.search.searchProjects({
       ...identity,
       query: "needle",
-      scope: "conversations",
+      scopes: ["conversations"],
       sort: "relevance",
     });
     const matches = result.results.flatMap((row) => row.conversation?.matches ?? [row]);
@@ -8681,7 +8681,7 @@ describe.skipIf(!sqliteAvailable())("registered-project Search navigation", () =
     const request = {
       ...identity,
       query: "needle",
-      scope: "files" as const,
+      scopes: ["files" as const],
       sort: "relevance" as const,
     };
     const result = await controller.search.searchProjects(request);
@@ -8726,7 +8726,7 @@ describe.skipIf(!sqliteAvailable())("database-scoped search overview helpers", (
       requestId: searchId,
       databaseEpoch,
       query,
-      scope: "all",
+      scopes: ["conversations", "memories", "files", "help", "projects"],
       sort: "relevance",
     });
     return { requestId: randomUUID(), searchId, databaseEpoch };

@@ -1,12 +1,19 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type {
-  ProjectSearchOpened,
-  ProjectSearchPage,
-  ProjectSearchResult,
-  ProjectSearchSource,
+import {
+  DEFAULT_SEARCH_SCOPES,
+  type ProjectSearchOpened,
+  type ProjectSearchPage,
+  type ProjectSearchResult,
+  type ProjectSearchSource,
 } from "../bridge/index.js";
-import { resultLink, SearchResultsView, SearchView } from "./search-page.js";
+import {
+  emptyResultsMessage,
+  resultLink,
+  resultTypeOptions,
+  SearchResultsView,
+  SearchView,
+} from "./search-page.js";
 import {
   initialSearchState,
   noProviderOverview,
@@ -45,7 +52,6 @@ const help: ProjectSearchResult = {
   ref: "help:search",
 };
 const counts = {
-  all: 2,
   conversations: 1,
   memories: 0,
   files: 0,
@@ -55,7 +61,7 @@ const counts = {
 };
 const page = (extra: Partial<ProjectSearchPage> = {}): ProjectSearchPage => ({
   requestId: "",
-  scope: "all",
+  scopes: [...DEFAULT_SEARCH_SCOPES],
   sort: "relevance",
   results: [conversation, help],
   nextCursor: null,
@@ -68,9 +74,11 @@ const page = (extra: Partial<ProjectSearchPage> = {}): ProjectSearchPage => ({
 
 function fakeApi(overrides: Partial<SearchApi> = {}) {
   const api = {
-    searchProjects: vi.fn(async (request) => page({ requestId: request.requestId })),
+    searchProjects: vi.fn(async (request) =>
+      page({ requestId: request.requestId, scopes: request.scopes, sort: request.sort }),
+    ),
     searchProjectsPage: vi.fn(async (request) =>
-      page({ requestId: request.requestId, scope: request.scope, sort: request.sort }),
+      page({ requestId: request.requestId, scopes: request.scopes, sort: request.sort }),
     ),
     cancelProjectSearch: vi.fn(async () => {}),
     openSearchSource: vi.fn(
@@ -113,7 +121,7 @@ describe("SearchSession", () => {
     expect(api.searchProjects).toHaveBeenCalledWith(
       expect.objectContaining({
         query: "parser",
-        scope: "all",
+        scopes: ["conversations", "memories", "files", "help", "projects"],
         sort: "relevance",
         databaseEpoch: 3,
       }),
@@ -146,40 +154,167 @@ describe("SearchSession", () => {
     expect(session.state.expanded).toEqual(["m1", "h"]);
     session.toggle("m1");
     expect(session.state.expanded).toEqual(["h"]);
-    await session.changeView({ scope: "help", sort: "relevance" });
+    await session.changeView({ scopes: ["help"], sort: "relevance" });
     expect(session.state.expanded).toEqual([]);
     session.toggle("h");
     session.clear();
     expect(session.state.expanded).toEqual([]);
   });
 
-  it("changes scope and sort without rescanning, and pages more results", async () => {
+  it("changes the selected types and sort without rescanning, and pages more results", async () => {
     const more = message("m9");
+    const cursor = "00000000-0000-4000-8000-000000000000";
     const api = fakeApi({
       searchProjectsPage: vi.fn(async (request) =>
         request.cursor
-          ? page({ requestId: request.requestId, results: [help, more], nextCursor: null })
+          ? page({
+              requestId: request.requestId,
+              scopes: request.scopes,
+              sort: request.sort,
+              results: [help, more],
+              nextCursor: null,
+            })
           : page({
               requestId: request.requestId,
-              scope: request.scope,
+              scopes: request.scopes,
               sort: request.sort,
-              nextCursor: "00000000-0000-4000-8000-000000000000",
+              nextCursor: cursor,
             }),
       ),
     });
     const { session } = create(api);
-    await session.changeView({ scope: "help", sort: "relevance" });
+    // Before any search a change is kept for the first one, and reads nothing.
+    await session.changeView({ scopes: ["thinking", "help"], sort: "relevance" });
     expect(api.searchProjectsPage).not.toHaveBeenCalled();
-    expect(session.state.view.scope).toBe("help");
+    // The selection is kept in list order, however it was checked.
+    expect(session.state.view.scopes).toEqual(["help", "thinking"]);
     await session.submit("parser");
-    await session.changeView({ scope: "conversations", sort: "newest" });
+    // A new query keeps the selection and applies it.
+    expect(api.searchProjects).toHaveBeenLastCalledWith(
+      expect.objectContaining({ query: "parser", scopes: ["help", "thinking"] }),
+    );
+    expect(session.state.view.scopes).toEqual(["help", "thinking"]);
+    await session.changeView({ scopes: ["files", "conversations"], sort: "newest" });
     expect(api.searchProjects).toHaveBeenCalledTimes(1);
-    expect(session.state.submitted?.page).toMatchObject({ scope: "conversations", sort: "newest" });
+    expect(api.searchProjectsPage).toHaveBeenLastCalledWith({
+      requestId: session.state.submitted?.requestId,
+      databaseEpoch: 3,
+      scopes: ["conversations", "files"],
+      sort: "newest",
+    });
+    expect(session.state.submitted?.page).toMatchObject({
+      scopes: ["conversations", "files"],
+      sort: "newest",
+    });
     expect(session.state.pageLoading).toBe(false);
     await session.loadMore();
+    // More results reads the same selection and order from the page's cursor, and repeats no row.
+    expect(api.searchProjectsPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scopes: ["conversations", "files"], sort: "newest", cursor }),
+    );
     expect(session.state.submitted?.page?.results.map((row) => row.id)).toEqual(["m1", "h", "m9"]);
     await session.loadMore();
     expect(api.searchProjectsPage).toHaveBeenCalledTimes(2);
+    await session.submit("lexer");
+    expect(api.searchProjects).toHaveBeenLastCalledWith(
+      expect.objectContaining({ query: "lexer", scopes: ["conversations", "files"] }),
+    );
+  });
+
+  it("lets the selection change while a page read is in flight: the latest selection wins", async () => {
+    const answers = new Map<string, (page: ProjectSearchPage) => void>();
+    const api = fakeApi({
+      searchProjectsPage: vi.fn(
+        (request) =>
+          new Promise<ProjectSearchPage>((resolve) => {
+            answers.set(request.cursor ?? request.scopes.join(), resolve);
+          }),
+      ),
+    });
+    const { session } = create(api);
+    await session.submit("parser");
+    const answer = (key: string, extra: Partial<ProjectSearchPage>) =>
+      answers.get(key)?.(page({ requestId: session.state.submitted?.requestId ?? "", ...extra }));
+    const first = session.changeView({ scopes: ["files"], sort: "relevance" });
+    expect(session.state.pageLoading).toBe(true);
+    // A second change does not wait for the first read.
+    const second = session.changeView({ scopes: ["files", "help"], sort: "relevance" });
+    expect(api.searchProjectsPage).toHaveBeenCalledTimes(2);
+    expect(session.state.view.scopes).toEqual(["files", "help"]);
+    // The later answer arrives first; the earlier one is then dropped, and never ends the wait.
+    answer("files,help", { scopes: ["files", "help"], results: [help] });
+    await second;
+    expect(session.state.pageLoading).toBe(false);
+    answer("files", { scopes: ["files"], results: [] });
+    await first;
+    expect(session.state.submitted?.page).toMatchObject({
+      scopes: ["files", "help"],
+      results: [help],
+    });
+    expect(session.state.pageLoading).toBe(false);
+
+    // The earlier answer arriving first is dropped too, and the wait lasts until the latest.
+    const third = session.changeView({ scopes: ["memories"], sort: "relevance" });
+    const fourth = session.changeView({ scopes: ["help"], sort: "relevance" });
+    answer("memories", { scopes: ["memories"], results: [] });
+    await third;
+    expect(session.state.submitted?.page?.scopes).toEqual(["files", "help"]);
+    expect(session.state.pageLoading).toBe(true);
+    answer("help", { scopes: ["help"], results: [help] });
+    await fourth;
+    expect(session.state.submitted?.page?.scopes).toEqual(["help"]);
+    expect(session.state.pageLoading).toBe(false);
+
+    // A change retires More results in flight: its rows belong to the old list.
+    const cursor = "00000000-0000-4000-8000-000000000000";
+    const paged = session.changeView({ scopes: ["conversations"], sort: "relevance" });
+    answer("conversations", { scopes: ["conversations"], nextCursor: cursor });
+    await paged;
+    const more = session.loadMore();
+    const changed = session.changeView({ scopes: ["help"], sort: "relevance" });
+    answer(cursor, { scopes: ["conversations"], results: [message("m9")] });
+    await more;
+    expect(session.state.pageLoading).toBe(true);
+    answer("help", { scopes: ["help"], results: [help] });
+    await changed;
+    expect(session.state.submitted?.page?.results.map((row) => row.id)).toEqual(["h"]);
+    expect(session.state.pageLoading).toBe(false);
+  });
+
+  it("shows no rows and reads nothing when no type is selected", async () => {
+    const answers: ((page: ProjectSearchPage) => void)[] = [];
+    const api = fakeApi({
+      searchProjectsPage: vi.fn(
+        () => new Promise<ProjectSearchPage>((resolve) => answers.push(resolve)),
+      ),
+    });
+    const { session } = create(api);
+    await session.submit("parser");
+    session.toggle("m1");
+    const pending = session.changeView({ scopes: ["files"], sort: "relevance" });
+    await session.changeView({ scopes: [], sort: "relevance" });
+    // No request for an empty selection, and the read in flight no longer counts.
+    expect(api.searchProjectsPage).toHaveBeenCalledTimes(1);
+    expect(session.state).toMatchObject({
+      view: { scopes: [] },
+      pageLoading: false,
+      sourceError: "",
+      expanded: [],
+    });
+    expect(session.state.submitted).toMatchObject({
+      query: "parser",
+      page: { scopes: [], results: [], total: 0, nextCursor: null, counts },
+    });
+    expect(session.state.submitted?.error).toBeUndefined();
+    answers[0]?.(page({ scopes: ["files"] }));
+    await pending;
+    expect(session.state.submitted?.page).toMatchObject({ scopes: [], results: [] });
+    // Checking a type again reads the submitted search; nothing is searched again.
+    const again = session.changeView({ scopes: ["help"], sort: "relevance" });
+    answers[1]?.(page({ scopes: ["help"], results: [help], total: 1 }));
+    await again;
+    expect(session.state.submitted?.page).toMatchObject({ scopes: ["help"], results: [help] });
+    expect(api.searchProjects).toHaveBeenCalledTimes(1);
   });
 
   it("reports search, page and open failures where they happened", async () => {
@@ -212,7 +347,7 @@ describe("SearchSession", () => {
       status: "error",
       error: expect.stringMatching(/provider down/i),
     });
-    await session.changeView({ scope: "files", sort: "relevance" });
+    await session.changeView({ scopes: ["files"], sort: "relevance" });
     expect(session.state.sourceError).toMatch(/expired/i);
     await session.open(conversation);
     expect(session.state.sourceError).toMatch(/moved/i);
@@ -447,30 +582,50 @@ describe("SearchResultsView", () => {
     expect(render({ submitted })).toContain("Retry overview");
   });
 
-  it("explains empty scopes and empty searches", () => {
-    expect(
-      render({
-        submitted: { ...submitted, page: page({ results: [], total: 0, scope: "files" }) },
-      }),
-    ).toContain("No files match. Try another type.");
-    expect(
-      render({
-        submitted: {
-          ...submitted,
-          page: page({
-            results: [],
-            total: 0,
-            counts: Object.fromEntries(Object.keys(counts).map((key) => [key, 0])) as typeof counts,
-          }),
-        },
-      }),
-    ).toContain("Nothing matches “parser”.");
+  it("explains an empty selection, empty selected types and empty searches", () => {
+    const none = Object.fromEntries(Object.keys(counts).map((key) => [key, 0])) as typeof counts;
+    const elsewhere = render({
+      submitted: { ...submitted, page: page({ results: [], total: 0, scopes: ["files"] }) },
+    });
+    expect(elsewhere).toContain("No matches in the selected types. Try another type.");
+    expect(elsewhere).toContain("Clear search");
+    const nowhere = render({
+      submitted: { ...submitted, page: page({ results: [], total: 0, counts: none }) },
+    });
+    expect(nowhere).toContain("Nothing matches “parser”. Try fewer or different words.");
+    // Nothing selected is a state, not a failure: one message, no rows, no error notice.
+    const unselected = render({
+      view: { scopes: [], sort: "relevance" },
+      submitted: { ...submitted, page: page({ results: [], total: 0, scopes: [] }) },
+    });
+    expect(unselected).toContain('<p role="status">Select at least one result type.</p>');
+    expect(unselected).not.toContain("search-result-title");
+    expect(unselected).not.toContain("Try another type");
+    expect(unselected).not.toContain("Clear search");
+    expect(unselected).not.toMatch(/error|Could not/i);
+    expect(emptyResultsMessage({ scopes: [], counts: none }, "parser")).toBe(
+      "Select at least one result type.",
+    );
+  });
+
+  it("shows several selected types as one list, each row naming its type", () => {
+    const markup = render({
+      submitted: {
+        ...submitted,
+        page: page({ scopes: ["conversations", "help", "thinking"] }),
+      },
+    });
+    expect(markup.match(/<ol /g)).toHaveLength(1);
+    expect(markup.match(/class="search-result"/g)).toHaveLength(2);
+    expect(markup).toContain(">Conversation › app<");
+    expect(markup).toContain(">Help › Activity bar → Search<");
+    expect(markup).toContain('<p role="status">2 results</p>');
   });
 });
 
 describe("SearchView", () => {
-  it("renders the query and result-type tabs before any search", () => {
-    const markup = renderToStaticMarkup(
+  const view = () =>
+    renderToStaticMarkup(
       <SearchView
         api={fakeApi()}
         provider="claude"
@@ -481,23 +636,56 @@ describe("SearchView", () => {
         onOpen={() => {}}
       />,
     );
+
+  it("renders the query and one closed Result type dropdown before any search", () => {
+    const markup = view();
     expect(markup).toContain("Search conversations, memories, files and help");
-    for (const label of [
-      "All",
+    expect(markup).not.toContain("Best match");
+    // No row of result-type buttons or tabs is left.
+    expect(markup).not.toContain("search-scope");
+    expect(markup).not.toContain("aria-pressed");
+    expect(markup).not.toContain('role="tab"');
+    expect(markup).not.toContain(">All<");
+    // One dropdown, after the query field in the page's order, named Result type and closed.
+    expect(markup.match(/role="combobox"/g)).toHaveLength(1);
+    expect(markup.indexOf('role="combobox"')).toBeGreaterThan(markup.indexOf("Query"));
+    const trigger = markup.match(/<button[^>]*role="combobox"[^>]*>/)?.[0] ?? "";
+    expect(trigger).toContain('aria-expanded="false"');
+    expect(trigger).toContain('aria-haspopup="listbox"');
+    expect(trigger).not.toContain("disabled");
+    const labelId = trigger.match(/aria-labelledby="([^"]+)"/)?.[1];
+    expect(markup).toMatch(new RegExp(`<label[^>]*id="${labelId}"[^>]*>Result type`));
+    expect(markup).toMatch(/class="cds--list-box__label"[^>]*>Result type</);
+    // Closed, it shows how many types are selected (the five default ones) and no entries.
+    expect(markup).toMatch(/class="cds--tag__label" title="5">5</);
+    expect(markup).not.toContain('role="option"');
+    for (const label of ["Conversations", "Memories", "Files", "Projects", "Thinking"])
+      expect(markup).not.toContain(`>${label}<`);
+  });
+
+  it("lists six types in order, with counts only once a search has results", () => {
+    const before = resultTypeOptions(undefined);
+    expect(before.map((option) => option.label)).toEqual([
       "Conversations",
       "Memories",
       "Files",
       "Help",
       "Projects",
       "Thinking",
-    ])
-      expect(markup).toContain(`>${label}<`);
-    expect(markup).toContain('aria-pressed="true"');
-    expect(markup).not.toContain("Best match");
-    // Each tab holds a hidden count until the counts arrive, so the tabs never widen.
-    expect(
-      markup.match(/class="search-scope-count" data-pending="true" aria-hidden="true">0</g),
-    ).toHaveLength(7);
+    ]);
+    expect(before.every((option) => !("detail" in option) && !("name" in option))).toBe(true);
+    const after = resultTypeOptions({ ...counts, memories: 12 });
+    expect(after.map((option) => option.id)).toEqual(before.map((option) => option.id));
+    expect(after.map((option) => option.detail)).toEqual(["1", "12", "0", "1", "0", "0"]);
+    // A screen reader hears each entry's name with its count.
+    expect(after.map((option) => option.name)).toEqual([
+      "Conversations, 1 result",
+      "Memories, 12 results",
+      "Files, 0 results",
+      "Help, 1 result",
+      "Projects, 0 results",
+      "Thinking, 0 results",
+    ]);
   });
 
   it("is a Primary Sidebar view: a labelled region with no page title of its own", () => {

@@ -1199,6 +1199,375 @@ test("browser: reads a search result in place under the query and recovers from 
   }
 });
 
+test("browser: Search result types are one multi-select dropdown, by keyboard and pointer", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const project = "cedar-release";
+    const path = join(fixture.directory, project);
+    await mkdir(path);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: path });
+    // Enough matching files for a list longer than the sidebar is tall.
+    for (let index = 0; index < 24; index++)
+      await writeFile(
+        join(path, `note-${String(index).padStart(2, "0")}.md`),
+        `# Cedar note ${index}\nReview the cedar release checklist.\n`,
+      );
+    execFileSync("git", ["add", "."], { cwd: path });
+    commitFixture(path);
+    // File matches are bounded per project (ten each), so more projects make more than one page of
+    // 50 rows. Their names do not match the query, and their file names differ between projects.
+    const others = ["birch-1", "birch-2", "birch-3", "birch-4", "birch-5"];
+    for (const other of others) {
+      const folder = join(fixture.directory, other);
+      await mkdir(folder);
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: folder });
+      for (let index = 0; index < 12; index++)
+        await writeFile(
+          join(folder, `${other}-note-${String(index).padStart(2, "0")}.md`),
+          `# Note ${index}\nReview the cedar release checklist.\n`,
+        );
+      execFileSync("git", ["add", "."], { cwd: folder });
+      commitFixture(folder);
+    }
+    const { page } = await fixture.open();
+    await page.setViewportSize({ width: 1280, height: 640 });
+    await start(page, fixture.directory);
+    for (const other of others) await openProject(page, fixture.directory, other);
+    await openProject(page, fixture.directory, project);
+    await openSearch(page);
+    const panel = page.locator("#search-view");
+    const query = panel.getByRole("searchbox", { name: "Query", exact: true });
+    const types = panel.getByRole("combobox", { name: /^Result type/ });
+    // The Sort by select holds options of its own, so these are the dropdown's.
+    const options = panel.locator(".search-types").getByRole("option");
+    const names = () => options.evaluateAll((all) => all.map((one) => one.ariaLabel));
+    const checked = () =>
+      options.evaluateAll((all) =>
+        all.filter((one) => one.ariaSelected === "true").map((one) => one.ariaLabel),
+      );
+    const active = async () => {
+      const id = await types.getAttribute("aria-activedescendant");
+      return id ? page.locator(`[id="${id}"]`).getAttribute("aria-label") : null;
+    };
+    const selectedCount = panel.locator(".search-types .cds--tag__label");
+    const all = ["Conversations", "Memories", "Files", "Help", "Projects", "Thinking"];
+
+    // One dropdown named Result type, no row of buttons or tabs, closed, five types selected.
+    await expect(types).toHaveCount(1);
+    await expect(panel.locator(".search-scope, [role=tab], [aria-pressed]")).toHaveCount(0);
+    await expect(types).toHaveAttribute("aria-expanded", "false");
+    await expect(types).toContainText("Result type");
+    await expect(selectedCount).toHaveText("5");
+    await expect(options).toHaveCount(0);
+
+    // Tab reaches it after the query field; Enter, Space and Arrow Down each open it, and Escape
+    // closes it with focus back on it.
+    await expect(query).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(types).toBeFocused();
+    for (const key of ["Enter", "Space", "ArrowDown"]) {
+      await page.keyboard.press(key);
+      await expect(types).toHaveAttribute("aria-expanded", "true");
+      await expect(options).toHaveCount(6);
+      await page.keyboard.press("Escape");
+      await expect(types).toHaveAttribute("aria-expanded", "false");
+      await expect(types).toBeFocused();
+      await expect(selectedCount).toHaveText("5");
+    }
+
+    await page.screenshot({ path: test.info().outputPath("search-result-types-closed.png") });
+    // Carbon's look: the count of selected types, then the label beside it.
+    const gap = await panel.locator(".search-types").evaluate((control) => {
+      const tag = control.querySelector(".cds--tag")?.getBoundingClientRect();
+      const label = control.querySelector(".cds--list-box__label")?.getBoundingClientRect();
+      return tag && label ? label.left - tag.right : null;
+    });
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(32);
+    // Open: six entries in order with a checkbox each, no All entry, and no counts before a search.
+    await page.keyboard.press("Enter");
+    expect(await names()).toEqual(all);
+    // All six show at once: the menu does not scroll.
+    expect(
+      await panel
+        .locator(".search-types [role=listbox]")
+        .evaluate((menu) => menu.scrollHeight <= menu.clientHeight),
+    ).toBe(true);
+    await expect(options.locator("input[type=checkbox]")).toHaveCount(6);
+    expect(await options.allInnerTexts()).toEqual(all);
+    expect(await checked()).toEqual(all.slice(0, 5));
+    // Arrow keys move between entries; Space and Enter check and uncheck the one they are on.
+    expect(await active()).toBe("Conversations");
+    await page.keyboard.press("ArrowDown");
+    expect(await active()).toBe("Memories");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowUp");
+    expect(await active()).toBe("Memories");
+    await page.keyboard.press("Space");
+    await expect.poll(checked).toEqual(["Conversations", "Files", "Help", "Projects"]);
+    await expect(selectedCount).toHaveText("4");
+    await page.keyboard.press("Enter");
+    await expect.poll(checked).toEqual(all.slice(0, 5));
+    // Checking and unchecking leaves the menu open.
+    await expect(types).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(types).toBeFocused();
+
+    // A search: disabled while it runs, then every entry shows and names its count.
+    const operations: string[] = [];
+    page.on("request", (request) => {
+      if (!request.url().endsWith("/api/operation") || request.method() !== "POST") return;
+      const operation = request.postDataJSON()?.operation;
+      if (typeof operation === "string" && operation.startsWith("project-search"))
+        operations.push(operation);
+    });
+    const sent = (operation: string) => operations.filter((one) => one === operation).length;
+    await query.fill("cedar");
+    await query.press("Enter");
+    const list = panel.getByRole("list", { name: "Search results" });
+    const rows = list.getByRole("listitem");
+    const total = panel.locator(".search-stats [role=status]");
+    await expect(rows.first()).toBeVisible();
+    await expect(types).toBeEnabled();
+    await expect(selectedCount).toHaveText("5");
+    await types.click();
+    await expect(options).toHaveCount(6);
+    const counted = await names();
+    expect(counted.map((name) => name?.replace(/, \d+ results?$/, ""))).toEqual(all);
+    for (const name of counted) expect(name).toMatch(/^[A-Z][a-z]+, \d+ results?$/);
+    const count = (label: string) =>
+      Number(counted.find((name) => name?.startsWith(`${label}, `))?.match(/, (\d+) /)?.[1]);
+    // File matches are bounded per project: ten from each of the six, more than one page.
+    expect(count("Files")).toBe(60);
+    expect(count("Projects")).toBe(1);
+    expect(count("Memories")).toBe(0);
+    // The visible entry shows the same count after the label.
+    await expect(options.nth(4)).toHaveText(/^Projects\s*1$/);
+    // One list of the selected types together, each row naming its type; the count line is the
+    // number of rows in them.
+    const shown = count("Conversations") + count("Files") + count("Help") + count("Projects");
+    await expect(total).toHaveText(`${shown} results`);
+    await expect(panel.locator("#search-results")).toHaveCount(1);
+    await expect(list.locator(".search-result-source").filter({ hasText: /^Project/ })).toHaveCount(
+      1,
+    );
+    await expect(
+      list.locator(".search-result-source").filter({ hasText: /^File/ }),
+    ).not.toHaveCount(0);
+
+    // More results continues the same selection and order, repeats no row and keeps the total.
+    // Each row is read as its type line and its title.
+    const more = panel.getByRole("button", { name: "More results", exact: true });
+    const read = () =>
+      rows.evaluateAll((all) =>
+        all.map((row) => ({
+          source: row.querySelector(".search-result-source")?.textContent ?? "",
+          title: row.querySelector(".search-result-title")?.textContent ?? "",
+        })),
+      );
+    const loadRest = async (expected: number, kinds: string[]) => {
+      expect(expected).toBeGreaterThan(50);
+      await expect(rows).toHaveCount(50);
+      await expect(more).toBeVisible();
+      const first = await read();
+      const pagesSent = sent("project-search-page");
+      await more.click();
+      await expect(rows).toHaveCount(expected);
+      const both = await read();
+      // The first page stays as it was, in its order, and the next rows follow it.
+      expect(both.slice(0, 50)).toEqual(first);
+      const keys = both.map((row) => `${row.source}\n${row.title}`);
+      expect(new Set(keys).size).toBe(keys.length);
+      // Every row is of a selected type, and each of these types has rows.
+      const kind = (row: { source: string }) => row.source.split(" › ")[0];
+      expect([...new Set(both.map(kind))].sort()).toEqual([...kinds].sort());
+      expect(new Set(both.slice(50).map(kind)).size).toBeGreaterThan(0);
+      await expect(total).toHaveText(`${expected} results`);
+      // One page was read and the search did not run again; nothing is left to load.
+      expect(sent("project-search-page")).toBe(pagesSent + 1);
+      expect(sent("project-search")).toBe(1);
+      await expect(more).toHaveCount(0);
+      return both;
+    };
+    // Projects and Files together: 61 rows of two types in one list, over two pages.
+    await page.keyboard.press("Escape");
+    await expect(types).toHaveAttribute("aria-expanded", "false");
+    const together = await loadRest(shown, ["File", "Project"]);
+    await types.click();
+    await expect(options).toHaveCount(6);
+
+    // Unchecking a type reads the submitted search again (it is not run again), leaves the menu
+    // open and starts the list at the top.
+    const content = panel.locator(".search-content");
+    await content.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    expect(await content.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    const pagesBefore = sent("project-search-page");
+    await options.nth(4).click();
+    await expect(total).toHaveText(`${shown - 1} results`);
+    await expect(types).toHaveAttribute("aria-expanded", "true");
+    await expect(types).toBeEnabled();
+    expect(await content.evaluate((element) => element.scrollTop)).toBe(0);
+    expect(sent("project-search")).toBe(1);
+    expect(sent("project-search-page")).toBe(pagesBefore + 1);
+    await expect(list.locator(".search-result-source").filter({ hasText: /^Project/ })).toHaveCount(
+      0,
+    );
+    await expect(selectedCount).toHaveText("4");
+
+    // With Projects off, More results gives the same file rows in the same order, without the
+    // project's row.
+    await page.keyboard.press("Escape");
+    await expect(types).toHaveAttribute("aria-expanded", "false");
+    const filesOnly = await loadRest(shown - 1, ["File"]);
+    expect(filesOnly).toEqual(together.filter((row) => !row.source.startsWith("Project")));
+
+    // The count tag's clear button unchecks everything: no rows, one message, no error, and no
+    // request for the empty selection.
+    const pagesCleared = sent("project-search-page");
+    await panel.getByRole("button", { name: "Clear selected items", exact: true }).click();
+    await expect(
+      panel.getByText("Select at least one result type.", { exact: true }),
+    ).toBeVisible();
+    await expect(list).toHaveCount(0);
+    // Closed with nothing selected, the control still shows a count, 0, and says so in its name.
+    await expect(types).toHaveAttribute("aria-expanded", "false");
+    await expect(selectedCount).toHaveText("0");
+    await expect(types).toContainText("Result type");
+    await expect(types).toHaveAccessibleName("Result type Total items selected: 0");
+    await expect(panel.getByRole("button", { name: /^Clear selected/ })).toHaveCount(0);
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await expect(panel.locator(".transcript-errors")).toHaveCount(0);
+    expect(sent("project-search-page")).toBe(pagesCleared);
+
+    // Only a type with no matches, while other types have some.
+    await types.click();
+    await options.nth(1).click();
+    await expect(
+      panel.getByText("No matches in the selected types. Try another type.", { exact: true }),
+    ).toBeVisible();
+    await expect(selectedCount).toHaveText("1");
+    // With Files as well, its rows are back without another search.
+    await options.nth(2).click();
+    await expect(total).toHaveText(`${count("Files")} results`);
+    expect(sent("project-search")).toBe(1);
+    expect(await checked()).toEqual([
+      expect.stringMatching(/^Memories, /),
+      expect.stringMatching(/^Files, /),
+    ]);
+    await page.screenshot({ path: test.info().outputPath("search-result-types-open.png") });
+    await page.keyboard.press("Escape");
+
+    // A new query keeps the selection and applies it to the new results.
+    await query.fill("unmatched446247ceacd");
+    await query.press("Enter");
+    await expect(
+      panel.getByText("Nothing matches “unmatched446247ceacd”. Try fewer or different words."),
+    ).toBeVisible();
+    await expect(selectedCount).toHaveText("2");
+    expect(sent("project-search")).toBe(2);
+    await types.click();
+    expect(await checked()).toEqual(["Memories, 0 results", "Files, 0 results"]);
+    await page.screenshot({ path: test.info().outputPath("search-result-types-empty.png") });
+    await page.keyboard.press("Escape");
+
+    // The count going to zero and back never resizes or moves the control or its trigger, at the
+    // narrowest sidebar in the light theme and the widest in the dark one, with the menu closed or
+    // open: the 0 stands where Carbon's count stands, and looks like it.
+    const look = () =>
+      panel.locator(".search-types").evaluate((column) => {
+        const box = (element: Element | null) => {
+          const rect = element?.getBoundingClientRect();
+          return rect ? [rect.x, rect.y, rect.width, rect.height].map(Math.round).join(" ") : null;
+        };
+        const tag = column.querySelector(".cds--tag");
+        return {
+          column: box(column),
+          control: box(column.querySelector(".cds--multi-select")),
+          // The trigger itself, and inside the control the count, the label and the arrow.
+          trigger: box(column.querySelector("[role=combobox]")),
+          count: box(tag),
+          label: box(column.querySelector(".cds--list-box__label")),
+          arrow: box(column.querySelector(".cds--list-box__menu-icon")),
+          // The count's look: its fill, its text color, its corners and its type size.
+          paint: ["background-color", "color", "border-radius", "font-size"]
+            .map((property) => (tag ? getComputedStyle(tag).getPropertyValue(property) : ""))
+            .join(", "),
+        };
+      });
+    const clear = panel.getByRole("button", { name: /^Clear selected/ });
+    const handle = page.getByRole("separator", { name: "Resize sidebar", exact: true });
+    const widths: string[] = [];
+    const paints: string[] = [];
+    for (const [key, colorScheme] of [
+      ["Home", "light"],
+      ["End", "dark"],
+    ] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      await handle.press(key);
+      await expect(selectedCount).toHaveText("2");
+      const some = await look();
+      for (const [part, value] of Object.entries(some))
+        if (part !== "paint") expect(value).toMatch(/^\d+ \d+ \d+ \d+$/);
+      paints.push(some.paint);
+      widths.push(some.trigger ?? "");
+      // The same with focus on the trigger, as Escape leaves it.
+      await types.focus();
+      const focused = await look();
+      // The count tag's clear button, menu closed.
+      await clear.click();
+      await expect(selectedCount).toHaveText("0");
+      await expect(types).toHaveAttribute("aria-expanded", "false");
+      await expect(clear).toHaveCount(0);
+      expect(await look()).toEqual(some);
+      await page.screenshot({
+        path: test.info().outputPath(`search-result-types-none-${key.toLowerCase()}.png`),
+      });
+      // Back to one type, then unchecking that last one, menu open and then closed.
+      await types.click();
+      await options.nth(1).click();
+      await expect(selectedCount).toHaveText("1");
+      expect(await look()).toEqual(some);
+      await options.nth(1).click();
+      await expect(selectedCount).toHaveText("0");
+      await expect(types).toHaveAttribute("aria-expanded", "true");
+      expect(await look()).toEqual(some);
+      await page.keyboard.press("Escape");
+      await expect(types).toHaveAttribute("aria-expanded", "false");
+      await expect(selectedCount).toHaveText("0");
+      await expect(types).toHaveAccessibleName("Result type Total items selected: 0");
+      await expect(types).toBeFocused();
+      expect(await look()).toEqual(focused);
+      // Tab stops on the trigger alone: the 0 is not a control.
+      expect(
+        await panel
+          .locator(".search-types")
+          .evaluate((column) =>
+            Array.from(
+              column.querySelectorAll("button, input, a[href], [role=button], [tabindex]"),
+            ).map(
+              (element) => `${element.getAttribute("role")} ${(element as HTMLElement).tabIndex}`,
+            ),
+          ),
+      ).toEqual(["combobox 0"]);
+      // Two types again for the next width.
+      await types.click();
+      await options.nth(1).click();
+      await options.nth(2).click();
+      await page.keyboard.press("Escape");
+    }
+    // The two widths and the two themes differ, so the checks above ran on two different looks.
+    expect(new Set(widths).size).toBe(2);
+    expect(new Set(paints).size).toBe(2);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: concurrent project conversations retain their own streaming response and draft", async ({
   browser,
 }) => {
