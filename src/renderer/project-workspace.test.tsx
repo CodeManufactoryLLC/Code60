@@ -114,9 +114,12 @@ function ReviewProbe({
   archived = false,
   onShowChat,
   onSidecarOpenChange,
+  sidecar,
 }: {
   api: ApplicationClient;
   archived?: boolean;
+  /** The window's Sidecar choice, and the one chat Code60 opened it for. */
+  sidecar?: { open: boolean; revealedFor: string | undefined };
   onShowChat?(key: string | undefined): void;
   onSidecarOpenChange?(open: boolean): void;
   capture(workspace: ReturnType<typeof useProjectWorkspace>): void;
@@ -149,6 +152,7 @@ function ReviewProbe({
       onWorkerSelection: vi.fn(),
       ...(onShowChat ? { onShowChat } : {}),
       ...(onSidecarOpenChange ? { onSidecarOpenChange } : {}),
+      ...(sidecar ? { sidecarOpen: sidecar.open, sidecarRevealedFor: sidecar.revealedFor } : {}),
     }),
   );
   return null;
@@ -182,6 +186,36 @@ it("opens the sidecar on tab actions, ignores moves, and closes the sidecar when
   expect(onSidecarOpenChange).not.toHaveBeenCalled();
   workspace?.fileAction({ type: "close", id: 1 });
   expect(onSidecarOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+});
+
+it("leaves the window's Sidecar alone for a tab opened where Code60 opened it for that chat alone", () => {
+  const onSidecarOpenChange = vi.fn();
+  let workspace: ReturnType<typeof useProjectWorkspace> | undefined;
+  const draw = (revealedFor: string | undefined) =>
+    renderToStaticMarkup(
+      <ReviewProbe
+        api={api}
+        sidecar={{ open: false, revealedFor }}
+        onSidecarOpenChange={onSidecarOpenChange}
+        capture={(value) => {
+          workspace = value;
+        }}
+      />,
+    );
+  // The chat on show (the selected worker's) is the one its Sidecar was opened for: a new tab
+  // keeps that, and every other chat's Sidecar stays hidden (R5.5).
+  draw("worker:worker");
+  workspace?.fileAction({ type: "file", path: "src/index.ts" });
+  expect(onSidecarOpenChange).not.toHaveBeenCalled();
+  // Closing its last tabs is still the person's choice for the whole window.
+  workspace?.fileAction({ type: "close", id: 2 });
+  workspace?.fileAction({ type: "close", id: 1 });
+  expect(onSidecarOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  onSidecarOpenChange.mockClear();
+  // Where the Sidecar is hidden, a new tab opens it, as before.
+  draw("owner:other");
+  workspace?.fileAction({ type: "browse" });
+  expect(onSidecarOpenChange).toHaveBeenCalledExactlyOnceWith(true);
 });
 
 it("opens a review in its owning chat without changing the selected worker's tabs", async () => {

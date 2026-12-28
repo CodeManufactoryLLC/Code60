@@ -1067,6 +1067,15 @@ test("browser: Campaign Home opens as a Sidecar tab, by the person and by the ca
     await chatTabs.nth(ownerAt).click();
     await expect(sidecar).toBeVisible();
     await expect(tabs()).toHaveText(["Campaign Home"]);
+    // A tab opened there keeps the Sidecar to that chat: the project chat's stays hidden.
+    await sidecar.getByRole("button", { name: "Open sidecar tab", exact: true }).click();
+    await page.getByRole("menuitem", { name: "File Explorer", exact: true }).click();
+    await expect(tabs()).toHaveText(["Campaign Home", "Explorer", "Workspace"]);
+    await chatTabs.nth(otherAt).click();
+    await expect(chatTabs.nth(otherAt)).toHaveAttribute("aria-selected", "true");
+    await expect(sidecar).toBeHidden();
+    await chatTabs.nth(ownerAt).click();
+    await expect(sidecar).toBeVisible();
     // Shown in the project chat by the person, it is a plain toggle: the Explorer tab is there.
     await chatTabs.nth(otherAt).click();
     await toggle.click();
@@ -1075,7 +1084,7 @@ test("browser: Campaign Home opens as a Sidecar tab, by the person and by the ca
     await expect(tabs().first()).toHaveAttribute("aria-selected", "true");
     // A shown Sidecar stays shown, with its tabs, through a visit to the Work Owner's chat.
     await chatTabs.nth(ownerAt).click();
-    await expect(tabs()).toHaveText(["Campaign Home"]);
+    await expect(tabs()).toHaveText(["Campaign Home", "Explorer", "Workspace"]);
     await chatTabs.nth(otherAt).click();
     await expect(sidecar).toBeVisible();
     await expect(tabs()).toHaveText(["Explorer"]);
