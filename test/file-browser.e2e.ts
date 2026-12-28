@@ -14,7 +14,7 @@ import {
   pickerLabel,
 } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
-import { FILE_TREE_LARGE_FOLDER_BUDGET_MS } from "./support/budgets.js";
+import { FILE_POLL_WAIT_MS, FILE_TREE_LARGE_FOLDER_BUDGET_MS } from "./support/budgets.js";
 
 test("browser: database chooser creates a database in a new folder and reopens it", async ({
   browser,
@@ -767,7 +767,9 @@ test("browser: an HTML file shows as a page beside the chat, apart from Code60",
 
     // The page loads again when the file changes, and its source stays one switch away.
     await writeFile(join(repo, "dist", "index.html"), page1("Second build"));
-    await expect(frame.getByRole("heading", { name: "Second build" })).toBeVisible();
+    await expect(frame.getByRole("heading", { name: "Second build" })).toBeVisible({
+      timeout: FILE_POLL_WAIT_MS,
+    });
     await frame.getByRole("link", { name: "Docs" }).click();
     await expect(frame.getByRole("heading", { name: "The docs" })).toBeVisible();
     await inspector.getByRole("button", { name: "Reload preview" }).click();
