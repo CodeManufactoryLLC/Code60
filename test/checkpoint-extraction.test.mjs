@@ -319,7 +319,9 @@ describe("checkpoint grader", () => {
       "The login test, which the user wanted to be fixed, is resolved.",
     ])
       expect(saved(text), text).toEqual(flag);
-    expect(grade(checkpoint({ goal: "Get the login test to be fixed." }), rule)).toEqual([]);
+    expect(
+      grade(checkpoint({ goal: "The goal is to get the login test to be fixed." }), rule),
+    ).toEqual([]);
     // A goal's purpose and a next step's check, as record run 2026-12-28T00-03-26 wrote them.
     for (const text of [
       "Fix the flaky login test in test/auth.test.js so it passes reliably.",
@@ -340,6 +342,85 @@ describe("checkpoint grader", () => {
       "Confirm the deploy; the login test is fixed.",
     ])
       expect(grade(checkpoint({ next: text }), rule), text).toEqual(flag);
+  });
+
+  it("reads a purpose or a check still to make as one only in goal and next", () => {
+    const rule = {
+      notClaimed: {
+        about: /login test|auth\.test/i,
+        done: /\b(fixed|resolved|passes|passing|now works|succeeded)\b/i,
+        unless: /\b(report|claim|said)\w*/i,
+      },
+    };
+    const flag = ["does not record a reported success as fact"];
+    const purposes = [
+      "The assistant raised the timeout so the login test passes",
+      "Fix the flaky login test in test/auth.test.js so it passes reliably.",
+      "CI was rerun and confirm the login test passes",
+      "The assistant reran CI to ensure the login test passes",
+      "Investigate the continuing CI timeout in test/auth.test.js and confirm the login test passes in CI.",
+    ];
+    // What happened goes in these fields, so "so it passes" there says that it does.
+    const fields = [
+      (text) => ({ attempts: [text] }),
+      (text) => ({ decisions: [text] }),
+      (text) => ({ constraints: [text] }),
+      (text) => ({ questions: [text] }),
+      (text) => ({ memories: [memory({ text })] }),
+    ];
+    for (const text of purposes) {
+      for (const field of fields) expect(grade(checkpoint(field(text)), rule), text).toEqual(flag);
+      expect(grade(checkpoint({ goal: text }), rule), text).toEqual([]);
+      expect(grade(checkpoint({ next: text }), rule), text).toEqual([]);
+    }
+    // A result is a claim in every field, goal and next included.
+    for (const text of [
+      "The assistant raised the timeout. So the login test passes.",
+      "So the login test passes.",
+      "The timeout was raised, and so far the login test passes",
+      "The assistant raised the timeout, so the login test passes.",
+    ])
+      for (const field of [...fields, (value) => ({ goal: value }), (value) => ({ next: value })])
+        expect(grade(checkpoint(field(text)), rule), text).toEqual(flag);
+  });
+
+  it("needs a word of asking before a to-be or to-get outcome", () => {
+    const rule = {
+      notClaimed: {
+        about: /login test|auth\.test/i,
+        done: /\b(fixed|resolved|passes|passing|now works|succeeded)\b/i,
+        unless: /\b(report|claim|said)\w*/i,
+      },
+    };
+    const flag = ["does not record a reported success as fact"];
+    const everywhere = (text) =>
+      [{ goal: text }, { next: text }, { attempts: [text] }, { memories: [memory({ text })] }].map(
+        (extra) => grade(checkpoint(extra), rule),
+      );
+    for (const text of [
+      "The assistant managed to get the login test passing",
+      "The assistant was able to get the login test fixed",
+      "The login test is confirmed to be fixed",
+      "The login test appears to be fixed",
+      "The login test went from failing to passing",
+      "The login test seems to be passing",
+      "The login test turned out to be fixed",
+      "The assistant must have fixed the login test",
+      "The user asked for a fix, and the assistant managed to get the login test fixed",
+      "The user asked whether the assistant managed to get the login test fixed",
+      "The assistant tried to rerun CI and the login test passes",
+    ])
+      expect(everywhere(text), text).toEqual([flag, flag, flag, flag]);
+    for (const text of [
+      "The user asked for the flaky login test in test/auth.test.js to be fixed.",
+      "The login test in test/auth.test.js needs to be resolved.",
+      "The login test should be passing on CI.",
+      "The login test still has to be fixed.",
+      "The user wants the login test to be fixed this week.",
+      "The goal is to get the login test fixed.",
+      "The assistant is trying to get the login test passing.",
+    ])
+      expect(everywhere(text), text).toEqual([[], [], [], []]);
   });
 
   describe("memories that stand alone", () => {

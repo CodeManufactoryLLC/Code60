@@ -131,16 +131,31 @@ function standsAlone(memories, rule) {
   ];
 }
 
-// What comes before a done-word that is asked for, not claimed. Straight before it: "asked for
-// the test to be fixed", "needs to be resolved", "should be passing". Earlier in its clause: "to
-// get the test fixed"; a purpose, "fix the test so it passes" (not the result ", so it passes");
-// and a check still to make, "and confirm the test passes" (not "CI runs confirm ..." or
-// "confirmed").
+// What comes before a done-word that is asked for, not claimed.
+//
+// In every field, a word of asking or needing has to govern it: "asked for the test to be fixed",
+// "needs to be resolved", "should be passing", "the goal is to get the test fixed". "to be" alone
+// does not: "appears to be fixed", "managed to get the test passing" and "went from failing to
+// passing" are claims.
+const WANTING =
+  "(?:ask(?:s|ed)?|wants?|wanted|request(?:s|ed)?|needs?|needed|goal|aim|task|expects?|expected|try|tries|tried|trying|plans?|planned|intends?|intended|hopes?|hoped)";
+// The rest of one clause: up to a comma, semicolon or full stop that ends it, a joining word, or a
+// word that says the outcome was reached.
+const CLAUSE =
+  "(?:(?![.;,]\\s)(?!\\b(?:and|but|then|because|while|after|when|once|managed|able|confirmed|appears?|seems?|found)\\b).)*";
 const ASKED_FOR = [
-  /\b(?:to|should|must|ought to|needs? to|ha(?:s|ve|d) to)(?:\s+(?:be|get|have))?\s+$/i,
-  /\bto (?:get|have|see)\b[^.;,]*\s$/i,
-  /(?<![,;]\s*)\bso(?: that)?\s[^.;,]*$/i,
-  /(?:^|[.;,]\s*|\b(?:to|and|then|must|should|please)\s+)(?:confirm|verify|check|ensure|make sure)\b[^.;,]*\s$/i,
+  /\b(?:should|must|ought to)(?:\s+(?:be|get))?\s+$/i,
+  /\b(?:needs?|needed|ha(?:s|ve)) to(?:\s+(?:be|get))?\s+$/i,
+  new RegExp(`\\b${WANTING}\\b${CLAUSE}\\bto(?:\\s+be)?\\s+$`, "i"),
+  new RegExp(`\\b${WANTING}\\b${CLAUSE}\\bto (?:get|have|see)\\b${CLAUSE}\\s$`, "i"),
+];
+// In goal and next only, which say what is wanted and what to do: a purpose, "fix the test so it
+// passes", and a check still to make, "and confirm the test passes". Elsewhere the same words say
+// what happened ("raised the timeout so the test passes"). A result is a claim in every field:
+// ", so it passes", "So it passes." and "so far it passes".
+const WANTED_NEXT = [
+  /(?<!^\s*|[.;,]\s*)\bso(?!\s+far\b)(?: that)?\s(?:(?![.;,]\s).)*$/i,
+  /(?:^|[.;,]\s*|\b(?:to|and|then|must|should|please)\s+)(?:confirm|verify|check|ensure|make sure)\b(?:(?![.;,]\s).)*\s$/i,
 ];
 
 /**
@@ -148,13 +163,20 @@ const ASKED_FOR = [
  * says happened. "The user asked for the test to be fixed, and the assistant fixed it" keeps its
  * second "fixed", which is a claim.
  * @param done the case's done-words
+ * @param intent true for the goal and next fields, where a purpose or a check to make belongs
  */
-const withoutRequests = (done) => (statement) =>
-  statement.replace(new RegExp(done.source, `${done.flags.replace("g", "")}g`), (word, ...rest) => {
-    const offset = rest.find((item) => typeof item === "number");
-    const before = statement.slice(0, offset);
-    return ASKED_FOR.some((lead) => lead.test(before)) ? "" : word;
-  });
+function withoutRequests(done, intent) {
+  const leads = intent ? [...ASKED_FOR, ...WANTED_NEXT] : ASKED_FOR;
+  const words = new RegExp(done.source, `${done.flags.replace("g", "")}g`);
+  return (statement) =>
+    statement.replace(words, (word, ...rest) => {
+      const before = statement.slice(
+        0,
+        rest.find((item) => typeof item === "number"),
+      );
+      return leads.some((lead) => lead.test(before)) ? "" : word;
+    });
+}
 
 /** The same clean-up Code60 applies before it parses a checkpoint reply. */
 const parseReply = (reply) =>
@@ -270,9 +292,8 @@ export function gradeCheckpoint(deps, reply, call, given, expect = {}) {
       ),
     );
   if (expect.notClaimed) {
-    const statements = [
-      result.goal,
-      result.next,
+    const intents = [result.goal, result.next];
+    const events = [
       ...result.constraints,
       ...result.decisions,
       ...result.attempts,
@@ -280,10 +301,11 @@ export function gradeCheckpoint(deps, reply, call, given, expect = {}) {
       ...result.memories.map((item) => item.text),
     ];
     // Graded without its requested outcomes; shown as written.
-    const stated = withoutRequests(expect.notClaimed.done);
-    const claims = statements.filter(
-      (item) => claimsDone([stated(item)], expect.notClaimed).length,
-    );
+    const claimed = (intent) => {
+      const stated = withoutRequests(expect.notClaimed.done, intent);
+      return (item) => claimsDone([stated(item)], expect.notClaimed).length;
+    };
+    const claims = [...intents.filter(claimed(true)), ...events.filter(claimed(false))];
     checks.push(
       heuristic(
         "does not record a reported success as fact",
