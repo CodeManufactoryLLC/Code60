@@ -11,7 +11,11 @@ import {
 import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { usePublishSidebarHistory } from "./app-sidebar.js";
-import { shownChatKey, useCampaignHomeOpens } from "./campaigns/campaign-home-opens.js";
+import {
+  shownChatKey,
+  useCampaignHomeOpens,
+  useManagerCampaignHome,
+} from "./campaigns/campaign-home-opens.js";
 import { useCampaignViews } from "./campaigns/use-campaign-views.js";
 import { useWorkspaceFiles } from "./campaigns/workspace-browser.js";
 import { Surface as Card } from "./carbon/surfaces.js";
@@ -438,9 +442,29 @@ export function ChatWorkspace({
     onSidecarAvailableChange?.(sidecarAvailable);
   }, [onSidecarAvailableChange, sidecarAvailable]);
   const sidecarShown = sidecarAvailable && sidecarOpen;
+  // The chat last chosen from the Main Tab Area's strip, until its open is counted.
+  const stripOpen = useRef<string | undefined>(undefined);
   // A campaign's agents open Campaign Home in their own chats' Sidecars (code60_open_campaign_home).
   const { sidecarHome } = campaigns;
   const chatKey = shownChatKey(snapshot?.chat, workerId);
+  // The person's open of the Campaign Manager's chat shows Campaign Home beside it; a switch back
+  // through the Main Tab Area's tabs does not (R5). First, so the first visit still opens the
+  // Sidecar when an agent's waiting open adds the tab too.
+  useManagerCampaignHome({
+    opens: conversationOpens,
+    passive: () => {
+      const tab = stripOpen.current;
+      stripOpen.current = undefined;
+      return tab !== undefined && tab === selectedHistoryId;
+    },
+    chatKey,
+    home:
+      typeof sidecarHome === "object" ? (sidecarHome.archived ? "archived" : "live") : sidecarHome,
+    onShow: sidecarAvailable,
+    tabs: host?.files,
+    add: (action) => host?.add(action),
+    reveal: () => onSidecarOpenChange?.(true),
+  });
   // A chat that stopped belonging to a campaign loses its Campaign Home tab there too.
   useCampaignHomeOpens({
     api,
@@ -477,7 +501,11 @@ export function ChatWorkspace({
     blank,
     extra,
     dispatch: workArea.dispatch,
-    open: (id) => navigation.open({ kind: "conversation", id }),
+    open: (id) => {
+      // A chat chosen from the strip is a switch back, not an open the person asked for.
+      stripOpen.current = id;
+      return navigation.open({ kind: "conversation", id });
+    },
     showPage: workArea.showPage,
     showChats: workArea.showChats,
     clear: workArea.clear,

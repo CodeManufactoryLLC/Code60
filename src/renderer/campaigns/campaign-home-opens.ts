@@ -6,6 +6,73 @@ import type {
 } from "../../bridge/index.js";
 import { campaignHomeTab, type FileTabAction, type FileTabs } from "../file-tabs.js";
 
+/** What the Campaign Home tab of the Campaign Manager's chat stands on: its campaign, as known. */
+export type ManagerHome = "unknown" | "none" | "archived" | "live";
+
+/**
+ * What the person's open of the Campaign Manager's chat does to its Sidecar: a Sidecar that has
+ * never had Campaign Home gets it, shown, and the Sidecar opens; one that has it shows it; one
+ * whose tab the person closed is left alone.
+ */
+export function managerHomeStep(tabs: FileTabs): "add" | "select" | "none" {
+  if (!tabs.campaignHomeOpened) return "add";
+  return campaignHomeTab(tabs) ? "select" : "none";
+}
+
+/**
+ * Campaign Home beside the Campaign Manager's chat (the Work Owner's) when the person opens that
+ * chat: from its campaign's header, a Campaign Home link, search or Relay, anything that counts
+ * an open of a conversation. A switch back through a Main Tab Area tab (`passive`) changes
+ * nothing. The open is taken for the chat on show as it counted, and waits until that chat's
+ * Sidecar can hold a tab and its campaign is known; it is dropped once another chat shows, or
+ * when the campaign is archived or the chat belongs to none. Every other chat is left as it is.
+ */
+export function useManagerCampaignHome(options: {
+  /** Goes up at every open of a conversation, also of the one already shown. */
+  opens: number;
+  /** The open just counted came from the Main Tab Area's tabs. */
+  passive(): boolean;
+  /** The key of the chat on show (`shownChatKey`). */
+  chatKey: string | undefined;
+  home: ManagerHome;
+  /** That chat is on show with its Sidecar available. */
+  onShow: boolean;
+  /** Its Sidecar tabs; undefined while it has no Sidecar to hold a tab. */
+  tabs: FileTabs | undefined;
+  /** Changes its Sidecar tabs without opening the Sidecar. */
+  add(action: FileTabAction): void;
+  /** Opens the Sidecar. */
+  reveal(): void;
+}): void {
+  const { opens, chatKey, home, onShow, tabs } = options;
+  const live = useRef(options);
+  live.current = options;
+  const counted = useRef(opens);
+  // The chat the open was counted for, and whether its Sidecar had never had Campaign Home then
+  // (unknown while it has no Sidecar yet), so a tab an agent's open adds meanwhile still counts as
+  // the first visit.
+  const [pending, setPending] = useState<{ key: string | undefined; first?: boolean }>();
+  useEffect(() => {
+    if (counted.current === opens) return;
+    counted.current = opens;
+    const now = live.current;
+    if (now.passive()) return setPending(undefined);
+    const first = now.tabs ? !now.tabs.campaignHomeOpened : undefined;
+    setPending({ key: now.chatKey, ...(first === undefined ? {} : { first }) });
+  }, [opens]);
+  useEffect(() => {
+    if (!pending) return;
+    const owner = pending.key === chatKey && !!chatKey?.startsWith("owner:");
+    if (!owner || home === "none" || home === "archived") return setPending(undefined);
+    if (home !== "live" || !onShow || !tabs) return;
+    setPending(undefined);
+    const step = managerHomeStep(tabs);
+    if (step === "none") return;
+    live.current.add({ type: "campaign-home" });
+    if (step === "add" || pending.first) live.current.reveal();
+  }, [pending, chatKey, home, onShow, tabs]);
+}
+
 /**
  * The chat an agent's open is for, as one key: a campaign has one Work Owner, and an assistant or
  * a subagent is known by its own id whichever chat is on show.

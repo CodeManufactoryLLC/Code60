@@ -428,6 +428,19 @@ describe("Chat Sidecar Campaign Home tab", () => {
     expect(again.nextId).toBe(state.nextId);
   });
 
+  it("remembers that the Sidecar has had a Campaign Home tab, also once it is closed", () => {
+    expect(emptyFileTabs().campaignHomeOpened).toBeUndefined();
+    const other = updateFileTabs(emptyFileTabs(), { type: "changes" });
+    expect(other.campaignHomeOpened).toBeUndefined();
+    const opened = updateFileTabs(other, { type: "campaign-home" });
+    expect(opened.campaignHomeOpened).toBe(true);
+    const closed = updateFileTabs(opened, { type: "close", id: 2 });
+    expect(campaignHomeTab(closed)).toBeUndefined();
+    expect(closed.campaignHomeOpened).toBe(true);
+    // Later tabs keep the record.
+    expect(updateFileTabs(closed, { type: "recall" }).campaignHomeOpened).toBe(true);
+  });
+
   it("is labelled Campaign Home, and reads no project files", () => {
     const state = updateFileTabs(updateFileTabs(emptyFileTabs(), { type: "browse" }), {
       type: "campaign-home",

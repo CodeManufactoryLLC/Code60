@@ -77,6 +77,11 @@ export interface FileTabs {
   entries: FileTab[];
   active: number | null;
   nextId: number;
+  /**
+   * This Sidecar has had a Campaign Home tab, also if it was closed since. Kept with the tabs, so
+   * in memory only: the Campaign Manager's chat gets the tab by default only while this is unset.
+   */
+  campaignHomeOpened?: true;
 }
 
 export const emptyFileTabs = (): FileTabs => ({
@@ -245,9 +250,11 @@ export function updateFileTabs(state: FileTabs, action: FileTabAction): FileTabs
   if ((action.type === "browse" || action.type === "workspace") && action.pair)
     return paired(state, tab);
   return {
+    ...state,
     entries: [...state.entries, tab],
     active: tab.id,
     nextId: state.nextId + 1,
+    ...(tab.kind === "campaign-home" ? { campaignHomeOpened: true as const } : {}),
   };
 }
 
@@ -260,6 +267,7 @@ function paired(state: FileTabs, tab: FileTab): FileTabs {
   const at = partner ? state.entries.indexOf(partner) : state.entries.length;
   const rest = state.entries.filter((entry) => entry !== partner);
   return {
+    ...state,
     entries: [...rest.slice(0, at), ...pair, ...rest.slice(at)],
     active: tab.id,
     nextId: state.nextId + (partner ? 1 : 2),
