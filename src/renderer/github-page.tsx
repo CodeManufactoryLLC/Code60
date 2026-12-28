@@ -58,12 +58,12 @@ import {
   initialGithubView,
 } from "./github-model.js";
 import { GithubChecksCell, githubExternal, githubLink, githubOverviewText } from "./github-rows.js";
+import { LoadingLine } from "./loading-line.js";
 import { Modal } from "./modal.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { observeServiceStatusPolling } from "./service-status-polling.js";
 import { SharingNotice } from "./sharing-notice.js";
-import { LoadingLine } from "./wheel-spinner.js";
 
 /** A change to one listed item that the user finishes or confirms in a dialog. */
 export type GithubItemDialog =

@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { DesktopRun, OrchestrationChat } from "../bridge/index.js";
 import {
-  activityAttributes,
   activityLabel,
   activityTooltip,
   agentActivity,
-  alignSpinners,
+  alignSpotlights,
   monitoredAgents,
-  SPIN_ANIMATION,
-  watchSpinners,
+  SPOTLIGHT_ANIMATION,
+  spotlightAttributes,
+  spotlightHostAttributes,
+  watchSpotlights,
 } from "./agent-activity.js";
 
 const run = (id: string, status: string, relay?: string) =>
@@ -48,34 +49,59 @@ describe("agent activity", () => {
     expect(activityLabel(agentActivity(false, 0))).toBeUndefined();
   });
 
-  it("marks the spinner and joins the tooltip with a handle's name", () => {
-    expect(activityAttributes(agentActivity(false, 0))).toEqual({});
-    expect(activityAttributes(agentActivity(false, 3))).toEqual({
-      "data-working": "",
-      "data-activity": "monitoring",
-    });
+  it("joins the tooltip with a handle's name", () => {
     expect(activityTooltip(agentActivity(true, 0), "calm-fox")).toBe("Working · calm-fox");
     expect(activityTooltip(agentActivity(false, 0), "calm-fox")).toBe("calm-fox");
     expect(activityTooltip(agentActivity(false, 0), undefined)).toBeUndefined();
   });
 
-  it("synchronizes every active spinner animation to the page timeline's zero", () => {
+  it("marks a label for the spotlight, on itself or on the host of its shadow root", () => {
+    expect(spotlightAttributes(undefined)).toEqual({});
+    expect(spotlightAttributes("own")).toEqual({ "data-spotlight": "own" });
+    expect(spotlightAttributes("inherited")).toEqual({ "data-spotlight": "inherited" });
+    expect(spotlightHostAttributes(undefined)).toEqual({});
+    expect(spotlightHostAttributes("own")).toEqual({ "data-spotlight-host": "own" });
+  });
+
+  it("keeps every spotlight in step, on labels and inside shadow roots", () => {
+    expect(SPOTLIGHT_ANIMATION).toBe("label-spotlight");
+    const animation = (startTime: number) => ({
+      animationName: SPOTLIGHT_ANIMATION,
+      startTime,
+      effect: { getTiming: () => ({ delay: 0 }) },
+    });
+    const late = animation(4_321);
+    const inShadow = animation(6_000);
+    let asked = "";
+    alignSpotlights({
+      getAnimations: () => [late] as unknown as Animation[],
+      querySelectorAll: ((selector: string) => {
+        asked = selector;
+        return [{ shadowRoot: { getAnimations: () => [inShadow] } }];
+      }) as unknown as Document["querySelectorAll"],
+    });
+    expect(late.startTime).toBe(0);
+    expect(inShadow.startTime).toBe(0);
+    expect(asked).toContain("[data-spotlight-host]");
+  });
+
+  it("synchronizes every running spotlight to the page timeline's zero", () => {
     const makeAnimation = (name: string | undefined, startTime: number, delay = 0) => ({
       ...(name ? { animationName: name } : {}),
       startTime,
       effect: { getTiming: () => ({ delay }) },
     });
-    const late = makeAnimation(SPIN_ANIMATION, 12_345, 0);
-    const delayed = makeAnimation(SPIN_ANIMATION, 9_999, -400);
-    const aligned = makeAnimation(SPIN_ANIMATION, 0, 0);
-    const paused = { ...makeAnimation(SPIN_ANIMATION, 8_000, 0), playState: "paused" };
+    const late = makeAnimation(SPOTLIGHT_ANIMATION, 12_345, 0);
+    const delayed = makeAnimation(SPOTLIGHT_ANIMATION, 9_999, -400);
+    const aligned = makeAnimation(SPOTLIGHT_ANIMATION, 0, 0);
+    const paused = { ...makeAnimation(SPOTLIGHT_ANIMATION, 8_000, 0), playState: "paused" };
     const other = makeAnimation("other-animation", 5_000, 0);
     const plain = makeAnimation(undefined, 7_000, 0);
-    const shadowAnim = makeAnimation(SPIN_ANIMATION, 6_543, 0);
+    const shadowAnim = makeAnimation(SPOTLIGHT_ANIMATION, 6_543, 0);
     const shadowHost = {
       shadowRoot: { getAnimations: () => [shadowAnim] as unknown as Animation[] },
     };
-    alignSpinners({
+    alignSpotlights({
       getAnimations: () => [late, delayed, aligned, paused, other, plain] as unknown as Animation[],
       querySelectorAll: () => [shadowHost] as unknown as NodeListOf<Element>,
     });
@@ -88,14 +114,14 @@ describe("agent activity", () => {
     expect(plain.startTime).toBe(7_000);
   });
 
-  it("re-aligns spinners on animationstart and cleans up the listener", () => {
+  it("re-aligns spotlights on animationstart and cleans up the listener", () => {
     const target = new EventTarget();
     const anim = {
-      animationName: SPIN_ANIMATION,
+      animationName: SPOTLIGHT_ANIMATION,
       startTime: 4_200,
       effect: { getTiming: () => ({ delay: 0 }) },
     };
-    const stop = watchSpinners({
+    const stop = watchSpotlights({
       addEventListener: target.addEventListener.bind(target),
       removeEventListener: target.removeEventListener.bind(target),
       getAnimations: () => [anim] as unknown as Animation[],
@@ -106,7 +132,7 @@ describe("agent activity", () => {
     target.dispatchEvent(otherEvent);
     expect(anim.startTime).toBe(8_500);
     const matchEvent = Object.assign(new Event("animationstart"), {
-      animationName: SPIN_ANIMATION,
+      animationName: SPOTLIGHT_ANIMATION,
     });
     target.dispatchEvent(matchEvent);
     expect(anim.startTime).toBe(0);
@@ -116,14 +142,15 @@ describe("agent activity", () => {
     expect(anim.startTime).toBe(9_100);
   });
 
-  it("observes data-working mutations, coalesces alignment frames, and disconnects on cleanup", () => {
+  it("observes labels being marked, coalesces alignment frames, and disconnects on cleanup", () => {
     const target = new EventTarget();
     const anim = {
-      animationName: SPIN_ANIMATION,
+      animationName: SPOTLIGHT_ANIMATION,
       startTime: 1_000,
       effect: { getTiming: () => ({ delay: 0 }) },
     };
     let observedCallback: (() => void) | undefined;
+    let observed: MutationObserverInit | undefined;
     let disconnected = false;
     const origObserver = globalThis.MutationObserver;
     const origRaf = globalThis.requestAnimationFrame;
@@ -135,7 +162,9 @@ describe("agent activity", () => {
       constructor(cb: () => void) {
         observedCallback = cb;
       }
-      observe() {}
+      observe(_target: Node, options: MutationObserverInit) {
+        observed = options;
+      }
       disconnect() {
         disconnected = true;
       }
@@ -153,12 +182,13 @@ describe("agent activity", () => {
       pending.delete(id);
     };
     try {
-      const stop = watchSpinners({
+      const stop = watchSpotlights({
         addEventListener: target.addEventListener.bind(target),
         removeEventListener: target.removeEventListener.bind(target),
         getAnimations: () => [anim] as unknown as Animation[],
         documentElement: {} as Element,
       });
+      expect(observed?.attributeFilter).toEqual(["data-spotlight", "data-spotlight-host"]);
       anim.startTime = 2_500;
       observedCallback?.();
       observedCallback?.();

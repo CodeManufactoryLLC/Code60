@@ -40,6 +40,26 @@ import {
 } from "./support/fake-github.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
 
+/**
+ * How much wider the box a spotlight crosses is than the text in it, in pixels: 0 when the box is
+ * the text, or when the text is cut off and fills it. `part` names a label inside a shadow root.
+ */
+function spotlightSpare(element: Element, part?: string) {
+  const node = part ? element.shadowRoot?.querySelector(`[part="${part}"]`) : element;
+  if (!node) return Number.NaN;
+  if (node.scrollWidth > node.clientWidth) return 0;
+  const style = getComputedStyle(node);
+  const range = document.createRange();
+  // A part whose slot is filled holds no text itself: the text is then the host's own.
+  range.selectNodeContents(node.querySelector("slot")?.assignedNodes().length ? element : node);
+  return Math.round(
+    node.getBoundingClientRect().width -
+      Number.parseFloat(style.paddingLeft) -
+      Number.parseFloat(style.paddingRight) -
+      range.getBoundingClientRect().width,
+  );
+}
+
 test("browser: Relay manages its timers in a dialog and keeps the draft", async ({ browser }) => {
   const fixture = await browserApp(browser, ["--relay", "--session-info"], false);
   try {
@@ -280,16 +300,20 @@ test("browser: approved conversation continues with no browser and reattaches wi
     await composer.press("Enter");
     const chat = first.page.locator(".orchestration-chat-page:visible");
     const status = chat.locator(".chat-status");
-    const wheel = status.locator(".wheel-spinner");
+    // While the turn runs, the status label carries the spotlight; no wheel stands beside it.
+    const label = status.locator(".chat-status-label");
     const rowKinds = () =>
       chat
         .locator(".chat-row")
         .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-kind")));
-    await expect(wheel).toBeVisible();
-    await expect(wheel).toHaveCSS("animation-name", "wheel-spin");
+    await expect(status.locator(".wheel-spinner")).toHaveCount(0);
+    await expect(label).toHaveAttribute("data-spotlight", "own");
+    await expect(label).toHaveCSS("animation-name", "label-spotlight");
+    // The band crosses the label's text, not spare room beside it.
+    expect(await label.evaluate(spotlightSpare)).toBeLessThanOrEqual(1);
+    await expect(status.locator(".chat-status-visual svg")).toBeVisible();
     await expect(status).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(status).toHaveCSS("border-top-width", "0px");
-    await expect(status.locator(".chat-status-label")).toHaveCSS("animation-name", "none");
     // The live status is one row, and it is always the last row of the transcript.
     await expect(status).toHaveCount(1);
     await expect.poll(rowKinds).toEqual(["prompt", "status"]);
@@ -305,11 +329,22 @@ test("browser: approved conversation continues with no browser and reattaches wi
     await first.page.emulateMedia({ colorScheme: "dark" });
     await status.hover();
     await checkScrollbar();
-    await expect(wheel).toHaveCSS("mask-image", /wheel-spinner.*\.svg/);
+    await expect(label).toHaveCSS("background-clip", "text");
     await expect(status).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    await first.page.screenshot({ path: test.info().outputPath("chat-activity-wheel-dark.png") });
+    await first.page.screenshot({
+      path: test.info().outputPath("chat-activity-spotlight-dark.png"),
+    });
+    await first.page.emulateMedia({ colorScheme: "light" });
+    await first.page.screenshot({
+      path: test.info().outputPath("chat-activity-spotlight-light.png"),
+    });
+    await first.page.emulateMedia({ colorScheme: "dark" });
+    // Without motion the label is steady, with a dotted line under it that an idle one lacks.
     await first.page.emulateMedia({ reducedMotion: "reduce" });
-    await expect(wheel).toHaveCSS("animation-name", "none");
+    await expect(label).toHaveCSS("animation-name", "none");
+    await expect(label).toHaveCSS("text-decoration-line", "underline");
+    await expect(label).toHaveCSS("text-decoration-style", "dotted");
+    await expect(label).toHaveCSS("background-image", "none");
     await first.page.emulateMedia({ forcedColors: "none", reducedMotion: "no-preference" });
     await writeFile(startReply, "release");
     await expect(chat.getByRole("article", { name: "Assistant" })).toContainText(
@@ -317,7 +352,7 @@ test("browser: approved conversation continues with no browser and reattaches wi
     );
     await expect(chat.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
     // The reply streams above the status; nothing in the conversation is in motion
-    // except the status spinner, and nothing renders below the composer.
+    // except the spotlight on the status label, and nothing renders below the composer.
     await expect.poll(rowKinds).toEqual(["prompt", "reply", "status"]);
     const contract = await chat.evaluate((root) => {
       const surface = root.querySelector(".chat-surface");
@@ -327,7 +362,7 @@ test("browser: approved conversation continues with no browser and reattaches wi
         .filter((effect): effect is KeyframeEffect => effect instanceof KeyframeEffect)
         .map((effect) => effect.target)
         .filter((target): target is Element => target instanceof Element)
-        .filter((target) => !target.closest(".chat-status-visual"))
+        .filter((target) => !target.matches("[data-spotlight]"))
         .map((target) => target.className.toString());
       return {
         moving,
@@ -1194,6 +1229,375 @@ test("browser: reads a search result in place under the query and recovers from 
     ).toBeVisible();
     await panel.getByRole("button", { name: "Retry search" }).click();
     await expect(result).toBeVisible();
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: Search result types are one multi-select dropdown, by keyboard and pointer", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const project = "cedar-release";
+    const path = join(fixture.directory, project);
+    await mkdir(path);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: path });
+    // Enough matching files for a list longer than the sidebar is tall.
+    for (let index = 0; index < 24; index++)
+      await writeFile(
+        join(path, `note-${String(index).padStart(2, "0")}.md`),
+        `# Cedar note ${index}\nReview the cedar release checklist.\n`,
+      );
+    execFileSync("git", ["add", "."], { cwd: path });
+    commitFixture(path);
+    // File matches are bounded per project (ten each), so more projects make more than one page of
+    // 50 rows. Their names do not match the query, and their file names differ between projects.
+    const others = ["birch-1", "birch-2", "birch-3", "birch-4", "birch-5"];
+    for (const other of others) {
+      const folder = join(fixture.directory, other);
+      await mkdir(folder);
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: folder });
+      for (let index = 0; index < 12; index++)
+        await writeFile(
+          join(folder, `${other}-note-${String(index).padStart(2, "0")}.md`),
+          `# Note ${index}\nReview the cedar release checklist.\n`,
+        );
+      execFileSync("git", ["add", "."], { cwd: folder });
+      commitFixture(folder);
+    }
+    const { page } = await fixture.open();
+    await page.setViewportSize({ width: 1280, height: 640 });
+    await start(page, fixture.directory);
+    for (const other of others) await openProject(page, fixture.directory, other);
+    await openProject(page, fixture.directory, project);
+    await openSearch(page);
+    const panel = page.locator("#search-view");
+    const query = panel.getByRole("searchbox", { name: "Query", exact: true });
+    const types = panel.getByRole("combobox", { name: /^Result type/ });
+    // The Sort by select holds options of its own, so these are the dropdown's.
+    const options = panel.locator(".search-types").getByRole("option");
+    const names = () => options.evaluateAll((all) => all.map((one) => one.ariaLabel));
+    const checked = () =>
+      options.evaluateAll((all) =>
+        all.filter((one) => one.ariaSelected === "true").map((one) => one.ariaLabel),
+      );
+    const active = async () => {
+      const id = await types.getAttribute("aria-activedescendant");
+      return id ? page.locator(`[id="${id}"]`).getAttribute("aria-label") : null;
+    };
+    const selectedCount = panel.locator(".search-types .cds--tag__label");
+    const all = ["Conversations", "Memories", "Files", "Help", "Projects", "Thinking"];
+
+    // One dropdown named Result type, no row of buttons or tabs, closed, five types selected.
+    await expect(types).toHaveCount(1);
+    await expect(panel.locator(".search-scope, [role=tab], [aria-pressed]")).toHaveCount(0);
+    await expect(types).toHaveAttribute("aria-expanded", "false");
+    await expect(types).toContainText("Result type");
+    await expect(selectedCount).toHaveText("5");
+    await expect(options).toHaveCount(0);
+
+    // Tab reaches it after the query field; Enter, Space and Arrow Down each open it, and Escape
+    // closes it with focus back on it.
+    await expect(query).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(types).toBeFocused();
+    for (const key of ["Enter", "Space", "ArrowDown"]) {
+      await page.keyboard.press(key);
+      await expect(types).toHaveAttribute("aria-expanded", "true");
+      await expect(options).toHaveCount(6);
+      await page.keyboard.press("Escape");
+      await expect(types).toHaveAttribute("aria-expanded", "false");
+      await expect(types).toBeFocused();
+      await expect(selectedCount).toHaveText("5");
+    }
+
+    await page.screenshot({ path: test.info().outputPath("search-result-types-closed.png") });
+    // Carbon's look: the count of selected types, then the label beside it.
+    const gap = await panel.locator(".search-types").evaluate((control) => {
+      const tag = control.querySelector(".cds--tag")?.getBoundingClientRect();
+      const label = control.querySelector(".cds--list-box__label")?.getBoundingClientRect();
+      return tag && label ? label.left - tag.right : null;
+    });
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(32);
+    // Open: six entries in order with a checkbox each, no All entry, and no counts before a search.
+    await page.keyboard.press("Enter");
+    expect(await names()).toEqual(all);
+    // All six show at once: the menu does not scroll.
+    expect(
+      await panel
+        .locator(".search-types [role=listbox]")
+        .evaluate((menu) => menu.scrollHeight <= menu.clientHeight),
+    ).toBe(true);
+    await expect(options.locator("input[type=checkbox]")).toHaveCount(6);
+    expect(await options.allInnerTexts()).toEqual(all);
+    expect(await checked()).toEqual(all.slice(0, 5));
+    // Arrow keys move between entries; Space and Enter check and uncheck the one they are on.
+    expect(await active()).toBe("Conversations");
+    await page.keyboard.press("ArrowDown");
+    expect(await active()).toBe("Memories");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowUp");
+    expect(await active()).toBe("Memories");
+    await page.keyboard.press("Space");
+    await expect.poll(checked).toEqual(["Conversations", "Files", "Help", "Projects"]);
+    await expect(selectedCount).toHaveText("4");
+    await page.keyboard.press("Enter");
+    await expect.poll(checked).toEqual(all.slice(0, 5));
+    // Checking and unchecking leaves the menu open.
+    await expect(types).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(types).toBeFocused();
+
+    // A search: disabled while it runs, then every entry shows and names its count.
+    const operations: string[] = [];
+    page.on("request", (request) => {
+      if (!request.url().endsWith("/api/operation") || request.method() !== "POST") return;
+      const operation = request.postDataJSON()?.operation;
+      if (typeof operation === "string" && operation.startsWith("project-search"))
+        operations.push(operation);
+    });
+    const sent = (operation: string) => operations.filter((one) => one === operation).length;
+    await query.fill("cedar");
+    await query.press("Enter");
+    const list = panel.getByRole("list", { name: "Search results" });
+    const rows = list.getByRole("listitem");
+    const total = panel.locator(".search-stats [role=status]");
+    await expect(rows.first()).toBeVisible();
+    await expect(types).toBeEnabled();
+    await expect(selectedCount).toHaveText("5");
+    await types.click();
+    await expect(options).toHaveCount(6);
+    const counted = await names();
+    expect(counted.map((name) => name?.replace(/, \d+ results?$/, ""))).toEqual(all);
+    for (const name of counted) expect(name).toMatch(/^[A-Z][a-z]+, \d+ results?$/);
+    const count = (label: string) =>
+      Number(counted.find((name) => name?.startsWith(`${label}, `))?.match(/, (\d+) /)?.[1]);
+    // File matches are bounded per project: ten from each of the six, more than one page.
+    expect(count("Files")).toBe(60);
+    expect(count("Projects")).toBe(1);
+    expect(count("Memories")).toBe(0);
+    // The visible entry shows the same count after the label.
+    await expect(options.nth(4)).toHaveText(/^Projects\s*1$/);
+    // One list of the selected types together, each row naming its type; the count line is the
+    // number of rows in them.
+    const shown = count("Conversations") + count("Files") + count("Help") + count("Projects");
+    await expect(total).toHaveText(`${shown} results`);
+    await expect(panel.locator("#search-results")).toHaveCount(1);
+    await expect(list.locator(".search-result-source").filter({ hasText: /^Project/ })).toHaveCount(
+      1,
+    );
+    await expect(
+      list.locator(".search-result-source").filter({ hasText: /^File/ }),
+    ).not.toHaveCount(0);
+
+    // More results continues the same selection and order, repeats no row and keeps the total.
+    // Each row is read as its type line and its title.
+    const more = panel.getByRole("button", { name: "More results", exact: true });
+    const read = () =>
+      rows.evaluateAll((all) =>
+        all.map((row) => ({
+          source: row.querySelector(".search-result-source")?.textContent ?? "",
+          title: row.querySelector(".search-result-title")?.textContent ?? "",
+        })),
+      );
+    const loadRest = async (expected: number, kinds: string[]) => {
+      expect(expected).toBeGreaterThan(50);
+      await expect(rows).toHaveCount(50);
+      await expect(more).toBeVisible();
+      const first = await read();
+      const pagesSent = sent("project-search-page");
+      await more.click();
+      await expect(rows).toHaveCount(expected);
+      const both = await read();
+      // The first page stays as it was, in its order, and the next rows follow it.
+      expect(both.slice(0, 50)).toEqual(first);
+      const keys = both.map((row) => `${row.source}\n${row.title}`);
+      expect(new Set(keys).size).toBe(keys.length);
+      // Every row is of a selected type, and each of these types has rows.
+      const kind = (row: { source: string }) => row.source.split(" › ")[0];
+      expect([...new Set(both.map(kind))].sort()).toEqual([...kinds].sort());
+      expect(new Set(both.slice(50).map(kind)).size).toBeGreaterThan(0);
+      await expect(total).toHaveText(`${expected} results`);
+      // One page was read and the search did not run again; nothing is left to load.
+      expect(sent("project-search-page")).toBe(pagesSent + 1);
+      expect(sent("project-search")).toBe(1);
+      await expect(more).toHaveCount(0);
+      return both;
+    };
+    // Projects and Files together: 61 rows of two types in one list, over two pages.
+    await page.keyboard.press("Escape");
+    await expect(types).toHaveAttribute("aria-expanded", "false");
+    const together = await loadRest(shown, ["File", "Project"]);
+    await types.click();
+    await expect(options).toHaveCount(6);
+
+    // Unchecking a type reads the submitted search again (it is not run again), leaves the menu
+    // open and starts the list at the top.
+    const content = panel.locator(".search-content");
+    await content.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    expect(await content.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    const pagesBefore = sent("project-search-page");
+    await options.nth(4).click();
+    await expect(total).toHaveText(`${shown - 1} results`);
+    await expect(types).toHaveAttribute("aria-expanded", "true");
+    await expect(types).toBeEnabled();
+    expect(await content.evaluate((element) => element.scrollTop)).toBe(0);
+    expect(sent("project-search")).toBe(1);
+    expect(sent("project-search-page")).toBe(pagesBefore + 1);
+    await expect(list.locator(".search-result-source").filter({ hasText: /^Project/ })).toHaveCount(
+      0,
+    );
+    await expect(selectedCount).toHaveText("4");
+
+    // With Projects off, More results gives the same file rows in the same order, without the
+    // project's row.
+    await page.keyboard.press("Escape");
+    await expect(types).toHaveAttribute("aria-expanded", "false");
+    const filesOnly = await loadRest(shown - 1, ["File"]);
+    expect(filesOnly).toEqual(together.filter((row) => !row.source.startsWith("Project")));
+
+    // The count tag's clear button unchecks everything: no rows, one message, no error, and no
+    // request for the empty selection.
+    const pagesCleared = sent("project-search-page");
+    await panel.getByRole("button", { name: "Clear selected items", exact: true }).click();
+    await expect(
+      panel.getByText("Select at least one result type.", { exact: true }),
+    ).toBeVisible();
+    await expect(list).toHaveCount(0);
+    // Closed with nothing selected, the control still shows a count, 0, and says so in its name.
+    await expect(types).toHaveAttribute("aria-expanded", "false");
+    await expect(selectedCount).toHaveText("0");
+    await expect(types).toContainText("Result type");
+    await expect(types).toHaveAccessibleName("Result type Total items selected: 0");
+    await expect(panel.getByRole("button", { name: /^Clear selected/ })).toHaveCount(0);
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await expect(panel.locator(".transcript-errors")).toHaveCount(0);
+    expect(sent("project-search-page")).toBe(pagesCleared);
+
+    // Only a type with no matches, while other types have some.
+    await types.click();
+    await options.nth(1).click();
+    await expect(
+      panel.getByText("No matches in the selected types. Try another type.", { exact: true }),
+    ).toBeVisible();
+    await expect(selectedCount).toHaveText("1");
+    // With Files as well, its rows are back without another search.
+    await options.nth(2).click();
+    await expect(total).toHaveText(`${count("Files")} results`);
+    expect(sent("project-search")).toBe(1);
+    expect(await checked()).toEqual([
+      expect.stringMatching(/^Memories, /),
+      expect.stringMatching(/^Files, /),
+    ]);
+    await page.screenshot({ path: test.info().outputPath("search-result-types-open.png") });
+    await page.keyboard.press("Escape");
+
+    // A new query keeps the selection and applies it to the new results.
+    await query.fill("unmatched446247ceacd");
+    await query.press("Enter");
+    await expect(
+      panel.getByText("Nothing matches “unmatched446247ceacd”. Try fewer or different words."),
+    ).toBeVisible();
+    await expect(selectedCount).toHaveText("2");
+    expect(sent("project-search")).toBe(2);
+    await types.click();
+    expect(await checked()).toEqual(["Memories, 0 results", "Files, 0 results"]);
+    await page.screenshot({ path: test.info().outputPath("search-result-types-empty.png") });
+    await page.keyboard.press("Escape");
+
+    // The count going to zero and back never resizes or moves the control or its trigger, at the
+    // narrowest sidebar in the light theme and the widest in the dark one, with the menu closed or
+    // open: the 0 stands where Carbon's count stands, and looks like it.
+    const look = () =>
+      panel.locator(".search-types").evaluate((column) => {
+        const box = (element: Element | null) => {
+          const rect = element?.getBoundingClientRect();
+          return rect ? [rect.x, rect.y, rect.width, rect.height].map(Math.round).join(" ") : null;
+        };
+        const tag = column.querySelector(".cds--tag");
+        return {
+          column: box(column),
+          control: box(column.querySelector(".cds--multi-select")),
+          // The trigger itself, and inside the control the count, the label and the arrow.
+          trigger: box(column.querySelector("[role=combobox]")),
+          count: box(tag),
+          label: box(column.querySelector(".cds--list-box__label")),
+          arrow: box(column.querySelector(".cds--list-box__menu-icon")),
+          // The count's look: its fill, its text color, its corners and its type size.
+          paint: ["background-color", "color", "border-radius", "font-size"]
+            .map((property) => (tag ? getComputedStyle(tag).getPropertyValue(property) : ""))
+            .join(", "),
+        };
+      });
+    const clear = panel.getByRole("button", { name: /^Clear selected/ });
+    const handle = page.getByRole("separator", { name: "Resize sidebar", exact: true });
+    const widths: string[] = [];
+    const paints: string[] = [];
+    for (const [key, colorScheme] of [
+      ["Home", "light"],
+      ["End", "dark"],
+    ] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      await handle.press(key);
+      await expect(selectedCount).toHaveText("2");
+      const some = await look();
+      for (const [part, value] of Object.entries(some))
+        if (part !== "paint") expect(value).toMatch(/^\d+ \d+ \d+ \d+$/);
+      paints.push(some.paint);
+      widths.push(some.trigger ?? "");
+      // The same with focus on the trigger, as Escape leaves it.
+      await types.focus();
+      const focused = await look();
+      // The count tag's clear button, menu closed.
+      await clear.click();
+      await expect(selectedCount).toHaveText("0");
+      await expect(types).toHaveAttribute("aria-expanded", "false");
+      await expect(clear).toHaveCount(0);
+      expect(await look()).toEqual(some);
+      await page.screenshot({
+        path: test.info().outputPath(`search-result-types-none-${key.toLowerCase()}.png`),
+      });
+      // Back to one type, then unchecking that last one, menu open and then closed.
+      await types.click();
+      await options.nth(1).click();
+      await expect(selectedCount).toHaveText("1");
+      expect(await look()).toEqual(some);
+      await options.nth(1).click();
+      await expect(selectedCount).toHaveText("0");
+      await expect(types).toHaveAttribute("aria-expanded", "true");
+      expect(await look()).toEqual(some);
+      await page.keyboard.press("Escape");
+      await expect(types).toHaveAttribute("aria-expanded", "false");
+      await expect(selectedCount).toHaveText("0");
+      await expect(types).toHaveAccessibleName("Result type Total items selected: 0");
+      await expect(types).toBeFocused();
+      expect(await look()).toEqual(focused);
+      // Tab stops on the trigger alone: the 0 is not a control.
+      expect(
+        await panel
+          .locator(".search-types")
+          .evaluate((column) =>
+            Array.from(
+              column.querySelectorAll("button, input, a[href], [role=button], [tabindex]"),
+            ).map(
+              (element) => `${element.getAttribute("role")} ${(element as HTMLElement).tabIndex}`,
+            ),
+          ),
+      ).toEqual(["combobox 0"]);
+      // Two types again for the next width.
+      await types.click();
+      await options.nth(1).click();
+      await options.nth(2).click();
+      await page.keyboard.press("Escape");
+    }
+    // The two widths and the two themes differ, so the checks above ran on two different looks.
+    expect(new Set(widths).size).toBe(2);
+    expect(new Set(paints).size).toBe(2);
   } finally {
     await fixture.close();
   }
@@ -2099,7 +2503,11 @@ test("browser: the worker prompt line owns its permission decision and follow-up
     // The worker shows the same single live status as every chat: last row, after approvals.
     const workerStatus = worker.locator(".chat-status");
     await expect(workerStatus).toHaveCount(1);
-    await expect(workerStatus.locator(".wheel-spinner")).toBeVisible();
+    await expect(workerStatus.locator(".wheel-spinner")).toHaveCount(0);
+    await expect(workerStatus.locator(".chat-status-label")).toHaveAttribute(
+      "data-spotlight",
+      "own",
+    );
     await expect(workerStatus).toContainText("Waiting for approval");
     await expect(worker.locator(".chat-row").last()).toHaveAttribute("data-kind", "status");
     await expect(
@@ -2761,37 +3169,118 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
       JSON.stringify([{ waitForFile: replyGate }, { message: "Hello from assistant" }]),
     );
     await promptInput.press("Enter");
-    // While Chat 1 takes its turn, its history row turns a theme-colored wheel to the
-    // left of its mark without shifting the mark or name when it appears or disappears.
-    const workingRow = page.locator("cds-aichat-history-shell [data-working]");
+    // While Chat 1 takes its turn, its history row's name carries the spotlight. Nothing is
+    // drawn beside it, and neither the mark nor the name moves when it starts or ends.
+    const workingRow = page.locator("cds-aichat-history-shell [data-spotlight-host]");
     await expect(workingRow).toHaveCount(1);
+    await expect(workingRow).toHaveAttribute("data-spotlight-host", "own");
     const workingMetrics = await workingRow.evaluate((item) => {
       const name = item.shadowRoot?.querySelector('[part="name"]');
       if (!name) return null;
       const nameStyle = getComputedStyle(name);
-      const before = getComputedStyle(name, "::before");
-      const after = getComputedStyle(name, "::after");
       return {
-        animation: after.animationName,
-        width: Number.parseFloat(after.width),
-        height: Number.parseFloat(after.height),
-        afterLeft: Number.parseFloat(after.left),
-        beforeLeft: Number.parseFloat(before.left),
+        animation: nameStyle.animationName,
+        clip: nameStyle.backgroundClip,
+        after: getComputedStyle(name, "::after").content,
+        beforeLeft: Number.parseFloat(getComputedStyle(name, "::before").left),
         paddingLeft: Number.parseFloat(nameStyle.paddingLeft),
       };
     });
     expect(workingMetrics).toMatchObject({
-      animation: "wheel-spin",
-      width: 16,
-      height: 16,
+      animation: "label-spotlight",
+      clip: "text",
+      after: "none",
+      beforeLeft: 0,
+      paddingLeft: 22,
     });
     if (!workingMetrics) throw new Error("Expected working metrics on history row");
-    expect(workingMetrics.afterLeft + workingMetrics.width).toBeLessThan(workingMetrics.beforeLeft);
+    // Its tab's title carries the spotlight too, though it is the tab on show, and says so.
+    const shownTab = page.locator(
+      ".chat-tab-strip:not(.chat-sidecar-tab-strip) .chat-tab[data-selected]",
+    );
+    await expect(shownTab.locator(".chat-tab-label")).toHaveAttribute("data-spotlight", "own");
+    await expect(shownTab.locator(".chat-tab-label")).toHaveCSS(
+      "animation-name",
+      "label-spotlight",
+    );
+    await expect(shownTab.getByRole("tab")).toHaveAttribute("aria-description", "Working");
+    // On the row and on the tab, the band crosses the text itself, not spare room beside it.
+    expect(await shownTab.locator(".chat-tab-label").evaluate(spotlightSpare)).toBeLessThanOrEqual(
+      1,
+    );
+    expect(await workingRow.evaluate(spotlightSpare, "name")).toBeLessThanOrEqual(1);
+    await expect(page.locator(".agent-working-slot")).toHaveCount(0);
+    // Out of the search, its group is open: the row shows the work and the group's title does not.
+    // Sets every spotlight, in the page and in shadow roots, to one moment of its sweep.
+    const sweepTo = (time: number | null) =>
+      page.evaluate((at) => {
+        const roots: (Document | ShadowRoot)[] = [document];
+        for (const host of document.querySelectorAll("[data-spotlight-host]"))
+          if (host.shadowRoot) roots.push(host.shadowRoot);
+        for (const root of roots)
+          for (const animation of root.getAnimations()) {
+            if (!(animation as CSSAnimation).animationName?.startsWith("label-spotlight")) continue;
+            if (at === null) animation.play();
+            else {
+              animation.pause();
+              animation.currentTime = at;
+            }
+          }
+      }, time);
+    const spotlightShots = async (name: string) => {
+      await page.mouse.move(0, 0);
+      // Mid-sweep, so a still picture shows the band.
+      await sweepTo(650);
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+        await page.screenshot({
+          path: test.info().outputPath(`spotlight-${name}-${colorScheme}.png`),
+        });
+      }
+      await page.emulateMedia({ colorScheme: "light" });
+      await sweepTo(null);
+    };
+    await searchInput.fill("");
+    await expect(projectMenu).toBeVisible();
+    await expect(
+      projectMenu.locator("cds-aichat-history-panel-item[data-spotlight-host]"),
+    ).toHaveCount(1);
+    await expect(projectMenu).not.toHaveAttribute("data-spotlight-host", /./);
+    expect(
+      await projectMenu
+        .locator("cds-aichat-history-panel-item[data-spotlight-host]")
+        .evaluate(spotlightSpare, "name"),
+    ).toBeLessThanOrEqual(1);
+    await spotlightShots("history-and-tabs-open");
+    // The person collapses the group: its title takes the spotlight and its toggle says why.
+    const expando = projectMenu.locator('button[part="expando"]');
+    await expando.click();
+    await expect(projectMenu).toHaveAttribute("data-spotlight-host", "inherited");
+    await expect(expando).toHaveAttribute("aria-description", "An agent inside is working");
+    await expect
+      .poll(() =>
+        projectMenu.evaluate((menu) => {
+          const title = menu.shadowRoot?.querySelector('[part="title"]');
+          return title ? getComputedStyle(title).animationName : "";
+        }),
+      )
+      .toBe("label-spotlight");
+    expect(await projectMenu.evaluate(spotlightSpare, "title")).toBeLessThanOrEqual(1);
+    await spotlightShots("history-group-collapsed");
+    // Opened again, the title stops and the row shows it.
+    await expando.click();
+    await expect(projectMenu).not.toHaveAttribute("data-spotlight-host", /./);
+    await expect(expando).not.toHaveAttribute("aria-description", /./);
+    await searchInput.fill("Chat 1");
+    await expect(searchResult).toBeVisible();
     await writeFile(replyGate, "release");
     await expect(chatMain.getByRole("article", { name: "Assistant" })).toHaveText(
       /Hello from assistant/,
     );
     await expect(workingRow).toHaveCount(0);
+    await expect(shownTab.locator(".chat-tab-label")).not.toHaveAttribute("data-spotlight", /./);
+    await expect(shownTab.getByRole("tab")).not.toHaveAttribute("aria-description", /./);
     const idleMetrics = await searchResult.evaluate((item) => {
       const name = item.shadowRoot?.querySelector('[part="name"]');
       if (!name) return null;

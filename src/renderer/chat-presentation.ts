@@ -251,7 +251,7 @@ function activityLabel(state: ActivityState): string {
 export interface LiveStatus {
   state: ActivityState;
   label: string;
-  /** Work is in progress: show the spinner and elapsed time. */
+  /** Work is in progress: show the spotlight on the label, and the elapsed time. */
   active: boolean;
   /** Delegated work, for the accessible description. */
   detail: string;

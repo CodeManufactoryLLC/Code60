@@ -1,9 +1,10 @@
 import type { DesktopRun, OrchestrationChat } from "../bridge/index.js";
 import { conversationId } from "./chats.js";
+import type { ShownActivity } from "./inherited-activity.js";
 
 /**
- * What a conversation is doing, as its activity spinner shows it: taking its own turn, or idle
- * while agents it dispatched still work ("monitoring"). Its own turn wins over its agents.
+ * What a conversation is doing: taking its own turn, or idle while agents it dispatched still
+ * work ("monitoring"). Its own turn wins over its agents.
  */
 export type AgentActivity =
   { kind: "working" } | { kind: "monitoring"; agents: number } | { kind: "idle" };
@@ -56,16 +57,30 @@ export function activityLabel(activity: AgentActivity): string | undefined {
   }
 }
 
-/** Attributes that show the activity spinner; monitoring marks it so it can look calmer. */
-export function activityAttributes(activity: AgentActivity): {
-  "data-working"?: string;
-  "data-activity"?: "working" | "monitoring";
+/**
+ * What puts the spotlight on a label (`carbon/_spotlight.scss`): the attribute goes on the
+ * element that holds the label's text. `own` is the element's own activity and `inherited` that
+ * of something folded away inside it; both look the same.
+ */
+export function spotlightAttributes(shown: ShownActivity): {
+  "data-spotlight"?: "own" | "inherited";
 } {
-  return activity.kind === "idle" ? {} : { "data-working": "", "data-activity": activity.kind };
+  return shown ? { "data-spotlight": shown } : {};
 }
 
-/** The CSS animation name shared by every working and monitoring spinner. */
-export const SPIN_ANIMATION = "wheel-spin";
+/** The same for an element that draws its label inside its shadow root, on its `name` part. */
+export function spotlightHostAttributes(shown: ShownActivity): {
+  "data-spotlight-host"?: "own" | "inherited";
+} {
+  return shown ? { "data-spotlight-host": shown } : {};
+}
+
+/** The CSS animation name of every spotlight. */
+export const SPOTLIGHT_ANIMATION = "label-spotlight";
+/** Animations kept in step across the page, so every spotlight sweeps at the same moment. */
+const IN_STEP: ReadonlySet<string> = new Set([SPOTLIGHT_ANIMATION, `${SPOTLIGHT_ANIMATION}-rtl`]);
+/** Elements whose shadow root may hold such an animation. */
+const SHADOW_HOSTS = "[data-spotlight-host]";
 
 type WorkingAnimationRoot = Pick<Document, "getAnimations"> & {
   querySelectorAll?: Document["querySelectorAll"];
@@ -73,10 +88,10 @@ type WorkingAnimationRoot = Pick<Document, "getAnimations"> & {
 
 function alignAnimations(animations: readonly Animation[]): void {
   for (const animation of animations) {
-    if (!("animationName" in animation) || animation.animationName !== SPIN_ANIMATION) {
+    if (!("animationName" in animation) || !IN_STEP.has(String(animation.animationName))) {
       continue;
     }
-    // Setting a start time would set a spinner paused in a hidden view turning again.
+    // Setting a start time would set a spotlight paused in a hidden view moving again.
     if (animation.playState === "paused") continue;
     const start = 0 - Number(animation.effect?.getTiming().delay ?? 0);
     if (animation.startTime !== start) animation.startTime = start;
@@ -84,14 +99,14 @@ function alignAnimations(animations: readonly Animation[]): void {
 }
 
 /**
- * Pins every active spinner animation (across light DOM and open shadow roots
- * of `[data-working]` hosts) to the page timeline's zero, so all spinners turn in unison
- * regardless of when each agent started or its card/tab became visible.
+ * Pins every such animation (across light DOM and the open shadow roots of
+ * `[data-spotlight-host]` elements) to the page timeline's zero, so every spotlight sweeps at the
+ * same moment regardless of when each agent started or its card or tab became visible.
  */
-export function alignSpinners(root: WorkingAnimationRoot): void {
+export function alignSpotlights(root: WorkingAnimationRoot): void {
   alignAnimations(root.getAnimations());
   if (typeof root.querySelectorAll === "function") {
-    for (const host of root.querySelectorAll("[data-working]")) {
+    for (const host of root.querySelectorAll(SHADOW_HOSTS)) {
       const shadow = host.shadowRoot;
       if (shadow && typeof shadow.getAnimations === "function") {
         alignAnimations(shadow.getAnimations());
@@ -101,11 +116,11 @@ export function alignSpinners(root: WorkingAnimationRoot): void {
 }
 
 /**
- * Synchronizes spinners whenever one starts animating in the document or a
- * `[data-working]` host is added/updated (including Shadow DOM hosts whose `animationstart`
- * events do not bubble across shadow boundaries). Returns a cleanup function.
+ * Keeps them in step: whenever one starts animating in the document, and whenever a label is
+ * marked or unmarked (a label in a shadow root starts an animation whose `animationstart` event
+ * does not cross the shadow boundary). Returns a cleanup function.
  */
-export function watchSpinners(
+export function watchSpotlights(
   page: WorkingAnimationRoot &
     Pick<Document, "addEventListener" | "removeEventListener"> & {
       documentElement?: Element | null;
@@ -114,17 +129,17 @@ export function watchSpinners(
   let frame: number | undefined;
   const scheduleAlign = () => {
     if (frame !== undefined || typeof requestAnimationFrame !== "function") {
-      if (typeof requestAnimationFrame !== "function") alignSpinners(page);
+      if (typeof requestAnimationFrame !== "function") alignSpotlights(page);
       return;
     }
     frame = requestAnimationFrame(() => {
       frame = undefined;
-      alignSpinners(page);
+      alignSpotlights(page);
     });
   };
   const onStart = (event: Event) => {
-    if ((event as AnimationEvent).animationName === SPIN_ANIMATION) {
-      alignSpinners(page);
+    if (IN_STEP.has((event as AnimationEvent).animationName)) {
+      alignSpotlights(page);
     }
   };
   page.addEventListener("animationstart", onStart, { capture: true });
@@ -135,10 +150,10 @@ export function watchSpinners(
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["data-working", "data-activity"],
+      attributeFilter: ["data-spotlight", "data-spotlight-host"],
     });
   }
-  alignSpinners(page);
+  alignSpotlights(page);
   return () => {
     page.removeEventListener("animationstart", onStart, { capture: true });
     observer?.disconnect();

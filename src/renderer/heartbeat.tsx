@@ -65,11 +65,11 @@ import { formatDateTime } from "./date-format.js";
 import { EntityMetadataCard } from "./entity-metadata-card.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
+import { LoadingLine } from "./loading-line.js";
 import type { ToastTone } from "./overlays.js";
 import { PageTitle } from "./page-title.js";
 import { RefreshAction } from "./refresh-action.js";
 import { useDocumentVisible } from "./use-document-visible.js";
-import { LoadingLine } from "./wheel-spinner.js";
 
 type IconIndicatorKind = ComponentProps<typeof IconIndicator>["kind"];
 type ActionOutcomeFilter = "all" | "attention" | "fixed" | "ok";

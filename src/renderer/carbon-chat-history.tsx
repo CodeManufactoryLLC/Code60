@@ -11,7 +11,7 @@ import {
 } from "@carbon/ai-chat-components/es/react/history/index.js";
 import { type ReactNode, useMemo, useState } from "react";
 import type { OpenProject } from "../bridge/index.js";
-import { activityAttributes, activityTooltip } from "./agent-activity.js";
+import { activityTooltip, spotlightHostAttributes } from "./agent-activity.js";
 import { agentLogoPartProps } from "./agent-logo.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { stillHistoryShadowRoots } from "./carbon/history-shadow-styles.js";
@@ -33,6 +33,7 @@ import { DatabaseActions } from "./database-actions.js";
 import { ErrorNotice } from "./error-notice.js";
 import { handleIconPartProps } from "./handle-icon.js";
 import { Icon } from "./icons.js";
+import { INHERITED_ACTIVITY_TEXT, shownActivity } from "./inherited-activity.js";
 import { itemAttributes, useItemSource } from "./item-commands.js";
 import { Modal } from "./modal.js";
 import type { NavigationActions } from "./navigation-actions.js";
@@ -59,8 +60,10 @@ function historyLogoProps(item: ChatHistoryItem) {
 }
 
 /**
- * A row's mark, activity spinner and tooltip. Carbon's history item draws its label in shadow DOM
- * with no slot before it, so the row itself carries the tooltip, as it does a handle's name.
+ * A row's mark, spotlight and tooltip. Carbon's history item draws its label in shadow DOM, so
+ * the row marks itself and the spotlight is drawn on its `name` part; the row itself carries the
+ * tooltip, as it does a handle's name. Only a chat's own turn puts the spotlight on its name: the
+ * workers it waits on are listed under it and show their own, and its tooltip still names them.
  */
 export function historyRowProps(item: ChatHistoryItem) {
   const logo = historyLogoProps(item);
@@ -70,9 +73,55 @@ export function historyRowProps(item: ChatHistoryItem) {
   );
   return {
     ...logo,
-    ...activityAttributes(item.activity),
+    ...spotlightHostAttributes(item.activity.kind === "working" ? "own" : undefined),
     ...(tooltip ? { "data-tooltip": tooltip } : {}),
   };
+}
+
+/**
+ * What a group's menu carries while it is collapsed over a chat that works or waits on agents:
+ * the spotlight on its title, and the words for a pointer. Open, its rows show their own.
+ */
+export function historyGroupProps(
+  section: ChatHistorySection,
+  collapsed: boolean,
+): { "data-spotlight-host"?: "own" | "inherited"; "data-tooltip"?: string } {
+  const shown = shownActivity({
+    own: false,
+    open: !collapsed,
+    children: section.items.map((item) => ({ own: item.activity.kind !== "idle" })),
+  });
+  return shown
+    ? { ...spotlightHostAttributes(shown), "data-tooltip": INHERITED_ACTIVITY_TEXT }
+    : {};
+}
+
+/** The parts of a group's menu element that saying its activity needs. */
+interface GroupHost {
+  shadowRoot: { querySelector(selector: string): unknown } | null;
+  updateComplete?: PromiseLike<unknown> | undefined;
+}
+
+/**
+ * Says a collapsed group's inherited activity to assistive technology. The group's toggle is a
+ * button inside Carbon's shadow root, which no attribute of the menu reaches, so the description
+ * is set on that button itself: now if it is drawn, and again after the menu's next update. The
+ * toggle is the button Carbon's side nav menu marks `part="expando"`; without that part nothing
+ * is described, since any other button there is not the group's toggle.
+ */
+export function describeHistoryGroup(host: GroupHost | null, text: string | undefined): void {
+  if (!host) return;
+  const apply = () => {
+    const button = host.shadowRoot?.querySelector('button[part="expando"]') as
+      | Pick<Element, "setAttribute" | "removeAttribute">
+      | null
+      | undefined;
+    if (!button) return;
+    if (text) button.setAttribute("aria-description", text);
+    else button.removeAttribute("aria-description");
+  };
+  apply();
+  void host.updateComplete?.then(apply);
 }
 
 // Stable action lists keep Lit's HistoryPanelItem from re-rendering its Shadow DOM on every parent render.
@@ -227,6 +276,15 @@ export default function CarbonChatHistory({
     ),
   );
 
+  /** A group's spotlight, tooltip and spoken description, for its menu element. */
+  const groupProps = (section: ChatHistorySection) => {
+    const props = historyGroupProps(section, collapsedGroups.has(section.id));
+    return {
+      ...props,
+      ref: (host: HTMLElement | null) =>
+        describeHistoryGroup(host as GroupHost | null, props["data-tooltip"]),
+    };
+  };
   const assistantMenu = (item: ChatHistoryItem): AssistantAction[] =>
     assistants ? assistantActions(item) : [];
   const renderPanelItem = (item: ChatHistoryItem) => {
@@ -386,6 +444,7 @@ export default function CarbonChatHistory({
                           data-history-group={section.title}
                           data-history-section-id={section.id}
                           expanded={!collapsedGroups.has(section.id)}
+                          {...groupProps(section)}
                         >
                           {section.items.map(renderPanelItem)}
                         </HistoryPanelMenu>
@@ -407,6 +466,7 @@ export default function CarbonChatHistory({
                         data-history-group={section.title}
                         data-history-section-id={section.id}
                         expanded={!collapsedGroups.has(section.id)}
+                        {...groupProps(section)}
                       >
                         {section.kind === "project" && <Icon name="folder" slot="title-icon" />}
                         {section.items.map(renderPanelItem)}
@@ -432,6 +492,7 @@ export default function CarbonChatHistory({
                         data-history-group={section.title}
                         data-history-section-id={section.id}
                         expanded={!collapsedGroups.has(section.id)}
+                        {...groupProps(section)}
                       >
                         <Icon name="folder" slot="title-icon" />
                         {section.items.map(renderPanelItem)}

@@ -284,3 +284,78 @@ describe("painted palette", () => {
     });
   }
 });
+
+// The spotlight on a working label (carbon/_spotlight.scss): a band that crosses the text while
+// the rest keeps its own color. The band is stronger than the text in light and lighter in dark,
+// so the text is readable inside it and outside it, and it stays under the dark ceiling.
+const campaigns = readFileSync(
+  new URL("../src/renderer/carbon/campaigns.scss", import.meta.url),
+  "utf8",
+);
+/** `mix` of `a` in `b`, as `color-mix(in srgb, a mix%, b)` paints it. */
+const mixed = (a, b, mix) =>
+  `#${channels(a)
+    .map((channel, index) =>
+      Math.round(channel * mix + channels(b)[index] * (1 - mix))
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+
+describe("spotlight band", () => {
+  const bands = {
+    light: declared(application, ".carbon-app {", "--code60-spotlight-band"),
+    dark: declared(
+      application,
+      "&[data-color-scheme='dark'] { --code60-spotlight-band",
+      "--code60-spotlight-band",
+    ),
+  };
+
+  it("is stronger than the text on every light surface", () => {
+    const { surfaces, text, secondary } = painted.light;
+    for (const surface of surfaces) {
+      for (const label of [text, secondary]) {
+        expect(contrast(label, surface), `${label} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(bands.light, surface), `band on ${surface}`).toBeGreaterThan(
+          contrast(label, surface),
+        );
+      }
+    }
+    expect(contrast(bands.light, text)).toBeGreaterThanOrEqual(1.5);
+  });
+
+  it("is lighter than the text on every dark surface, under the halation ceiling", () => {
+    const { surfaces, text, secondary } = painted.dark;
+    expect(bands.dark).not.toBe("#ffffff");
+    for (const surface of surfaces) {
+      for (const label of [text, secondary])
+        expect(contrast(bands.dark, surface), `band on ${surface}`).toBeGreaterThan(
+          contrast(label, surface),
+        );
+      expect(contrast(bands.dark, surface), `band on ${surface}`).toBeLessThanOrEqual(15);
+      expect(lightnessContrast(bands.dark, surface), `band on ${surface} (Lc)`).toBeLessThanOrEqual(
+        90,
+      );
+    }
+    expect(contrast(bands.dark, text)).toBeGreaterThanOrEqual(1.2);
+    // That is hard to see, so the band has edges in the secondary text color, which is readable
+    // on these surfaces (checked above), and its middle stands out against them.
+    expect(application).toContain(
+      "&[data-color-scheme='dark'] { --code60-spotlight-edge: var(--cds-text-secondary); }",
+    );
+    expect(contrast(bands.dark, secondary)).toBeGreaterThanOrEqual(1.8);
+  });
+
+  it("stays readable on a campaign's blue header, at rest and hovered", () => {
+    const banner = declared(campaigns, "$banner:", "\\$banner");
+    const label = declared(campaigns, "$on-banner:", "\\$on-banner");
+    const band = declared(campaigns, "$banner-spotlight:", "\\$banner-spotlight");
+    // The header's label is already white, so its band goes toward the fill instead.
+    for (const fill of [banner, mixed(banner, label, 0.82)]) {
+      expect(contrast(band, fill), `band on ${fill}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(label, fill), `label on ${fill}`).toBeGreaterThan(contrast(band, fill));
+    }
+    expect(contrast(label, band)).toBeGreaterThanOrEqual(1.5);
+  });
+});

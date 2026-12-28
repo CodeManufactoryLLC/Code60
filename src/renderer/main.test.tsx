@@ -15,7 +15,7 @@ vi.mock("react-dom/client", () => ({
   }),
 }));
 vi.mock("./browser-app.js", () => ({ BrowserApp: () => null }));
-vi.mock("./agent-activity.js", () => ({ watchSpinners: () => () => {} }));
+vi.mock("./agent-activity.js", () => ({ watchSpotlights: () => () => {} }));
 
 afterEach(() => {
   vi.unstubAllGlobals();

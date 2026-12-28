@@ -8,7 +8,6 @@
   :is(button, input, select, textarea):is(:disabled, [aria-disabled="true"]):not(
     .icon-button,
     [class*="cds--"],
-    .search-scope,
     .search-link
   ) {
   background-color: var(--disabled-fill);

@@ -101,3 +101,19 @@ it("lets Campaign Home in a Sidecar tab fill the panel, and fall into one column
   );
   expect(css).not.toMatch(/@media[^{]*\{[^}]*\.campaign-home-columns/);
 });
+
+it("cuts a Home row's name off in the name's own box, so the spotlight crosses only what shows", () => {
+  const { css } = compile(
+    fileURLToPath(new URL("../src/renderer/carbon/campaigns.scss", import.meta.url)),
+    {
+      loadPaths: [fileURLToPath(new URL("../node_modules", import.meta.url))],
+      logger: { warn: () => {}, debug: () => {} },
+    },
+  );
+  const name = rule(css, ".campaign-home-name");
+  expect(name).toContain("display: block");
+  expect(name).toContain("overflow: hidden");
+  expect(name).toContain("text-overflow: ellipsis");
+  // No slot is kept for activity anywhere in a campaign.
+  expect(css).not.toContain("agent-working-slot");
+});

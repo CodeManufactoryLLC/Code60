@@ -55,7 +55,7 @@ const WHEEL_RADIUS = 199;
  * The wheel: a solid hub, a gap, and a rim split into eight teeth. `teeth` is their share of the
  * radius left beside the gap, 0 to 1.
  */
-export function wheelShape(teeth: number) {
+function wheelShape(teeth: number) {
   const gap = 20.9;
   const notch = 55.8;
   const hub = Number(((WHEEL_RADIUS - gap) * (1 - teeth)).toFixed(1));

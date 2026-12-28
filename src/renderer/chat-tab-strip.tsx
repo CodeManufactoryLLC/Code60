@@ -165,32 +165,25 @@ export function ChatTabStrip({
                   ? { "data-page-tab": tab.id }
                   : { "data-chat-tab": tab.id })}
                 title={tab.label}
+                aria-description={tab.working ? "Working" : undefined}
                 onClick={() => onTab(tab.id)}
               >
                 {tab.kind === "page" ? (
                   <Icon name={tab.icon ?? "document"} />
+                ) : tab.iconUrl ? (
+                  <img
+                    className="chat-tab-icon"
+                    src={tab.iconUrl}
+                    alt=""
+                    width={16}
+                    height={16}
+                    draggable={false}
+                  />
                 ) : (
-                  <>
-                    <span
-                      className="agent-working-slot"
-                      data-working={tab.working ? "" : undefined}
-                      aria-hidden="true"
-                    />
-                    {tab.iconUrl ? (
-                      <img
-                        className="chat-tab-icon"
-                        src={tab.iconUrl}
-                        alt=""
-                        width={16}
-                        height={16}
-                        draggable={false}
-                      />
-                    ) : (
-                      <Icon name="chat" />
-                    )}
-                  </>
+                  <Icon name="chat" />
                 )}
-                <TabLabel text={tab.label} />
+                {/* A working chat shows it on its title, on the tab on show too. */}
+                <TabLabel text={tab.label} shown={tab.working ? "own" : undefined} />
               </button>
               <button
                 type="button"

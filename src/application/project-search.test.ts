@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  DEFAULT_SEARCH_SCOPES,
   type ProjectSearchQuery,
   parseProjectSearchOpen,
   parseProjectSearchPage,
@@ -20,7 +21,7 @@ const request = (extra: Partial<ProjectSearchQuery> = {}): ProjectSearchQuery =>
   requestId: randomUUID(),
   databaseEpoch: 1,
   query: "needle",
-  scope: "all",
+  scopes: [...DEFAULT_SEARCH_SCOPES],
   sort: "relevance",
   ...extra,
 });
@@ -60,7 +61,7 @@ const reader: SearchEvidenceReader = async (_project, _query, _files, _signal, a
 describe.skipIf(!sqliteAvailable())("database-wide project search", () => {
   it("includes >200 projects, qualifies duplicate IDs/names and pages an immutable result set", async () => {
     const projects = await Promise.all(Array.from({ length: 205 }, (_, i) => project(`${i}/same`)));
-    const input = request({ scope: "conversations" });
+    const input = request({ scopes: ["conversations"] });
     const page = await service.search(input, projects, reader, () => true);
     expect(page.total).toBe(205);
     expect(page.results).toHaveLength(50);
@@ -75,7 +76,7 @@ describe.skipIf(!sqliteAvailable())("database-wide project search", () => {
     expect(new Set(all.map((r) => r.id)).size).toBe(205);
     expect(service.page(input, input, page.nextCursor ?? undefined)).toEqual(pages[1]);
     expect(() =>
-      service.page(input, { scope: "files", sort: "relevance" }, page.nextCursor ?? undefined),
+      service.page(input, { scopes: ["files"], sort: "relevance" }, page.nextCursor ?? undefined),
     ).toThrow("cursor");
     expect(
       (await readdir(root)).filter((n) => n.startsWith("code60-project-search-")),
@@ -97,7 +98,7 @@ describe.skipIf(!sqliteAvailable())("database-wide project search", () => {
   it("ranks globally, supports newest/type filters, limits evidence and returns captured source ownership", async () => {
     const a = await project("a");
     const b = await project("b");
-    const input = request({ query: "needle", scope: "conversations" });
+    const input = request({ query: "needle", scopes: ["conversations"] });
     const read: SearchEvidenceReader = async (path, _q, _f, _s, add) => {
       for (let i = 0; i < 30; i++)
         add({
@@ -123,7 +124,7 @@ describe.skipIf(!sqliteAvailable())("database-wide project search", () => {
     expect(() => service.page(input, input, randomUUID())).toThrow("cursor");
     await service.cancel({ requestId: randomUUID(), databaseEpoch: 1 });
     expect(service.page(input, input).total).toBe(60);
-    const newest = request({ scope: "conversations", sort: "newest" });
+    const newest = request({ scopes: ["conversations"], sort: "newest" });
     expect((await service.search(newest, [a, b], read, () => true)).results[0]?.project?.path).toBe(
       b.path,
     );
@@ -153,13 +154,13 @@ describe.skipIf(!sqliteAvailable())("database-wide project search", () => {
       kind: "file",
       project: { path: a.path },
     });
-    const identity = request({ query: "a", scope: "projects" });
+    const identity = request({ query: "a", scopes: ["projects"] });
     expect((await service.search(identity, [a], reader, () => true)).results[0]?.kind).toBe(
       "project",
     );
   });
 
-  it("collapses conversations, hides thinking from All, matches question keywords and adds help and memories", async () => {
+  it("collapses conversations, leaves thinking out of the default types, matches question keywords and adds help and memories", async () => {
     const a = await project("a");
     const read: SearchEvidenceReader = async (_p, _q, _f, _s, add) => {
       add({
@@ -202,8 +203,9 @@ describe.skipIf(!sqliteAvailable())("database-wide project search", () => {
     };
     const input = request({ query: "how do I connect a provider?" });
     const page = await service.search(input, [a], read, () => true, global);
+    expect(page.scopes).toEqual(DEFAULT_SEARCH_SCOPES);
+    expect(page.total).toBe(2);
     expect(page.counts).toEqual({
-      all: 2,
       conversations: 1,
       memories: 0,
       files: 0,
@@ -220,14 +222,109 @@ describe.skipIf(!sqliteAvailable())("database-wide project search", () => {
       label: "Sidebar",
       ref: "help:providers",
     });
-    const thinking = service.page(input, { scope: "thinking", sort: "relevance" });
+    const thinking = service.page(input, { scopes: ["thinking"], sort: "relevance" });
     expect(thinking.results[0]?.conversation?.matches.map((m) => m.kind)).toEqual(["thought"]);
+    // The conversation matches in Conversations and in Thinking: together it is one row, counted
+    // once, never the sum of the two types' counts.
+    const both = service.page(input, { scopes: ["conversations", "thinking"], sort: "relevance" });
+    expect(both.total).toBe(1);
+    expect(both.results).toHaveLength(1);
+    expect(both.results[0]?.conversation).toMatchObject({ matchCount: 4 });
+    expect(both.results[0]?.conversation?.matches.map((m) => m.kind)).toEqual([
+      "prompt",
+      "message",
+      "thought",
+      "message",
+    ]);
+    const every = service.page(input, {
+      scopes: ["thinking", "projects", "help", "files", "memories", "conversations"],
+      sort: "relevance",
+    });
+    expect(every.total).toBe(2);
+    expect(every.results.filter((r) => r.conversation)).toHaveLength(1);
+    expect(every.results.filter((r) => r.kind === "help")).toHaveLength(1);
+    expect(Object.values(every.counts).reduce((sum, n) => sum + n, 0)).toBe(3);
+    // The selection comes back in list order, whatever order it was checked in.
+    expect(every.scopes).toEqual([
+      "conversations",
+      "memories",
+      "files",
+      "help",
+      "projects",
+      "thinking",
+    ]);
+    // Nothing selected matches no rows and is not an error.
+    expect(service.page(input, { scopes: [], sort: "relevance" })).toMatchObject({
+      scopes: [],
+      results: [],
+      total: 0,
+      nextCursor: null,
+      counts: page.counts,
+    });
     const restart = request({ query: "restart" });
     const memories = await service.search(restart, [a], read, () => true, global);
     expect(memories.results.map((r) => r.kind)).toEqual(["memory"]);
     await expect(service.source(restart, memories.results[0]?.id ?? "")).rejects.toThrow(
       "without a project",
     );
+  });
+
+  it("pages a combined selection as one sorted list with no repeated row, keyed by selection and sort", async () => {
+    const projects = await Promise.all(Array.from({ length: 40 }, (_, i) => project(`p-${i}`)));
+    const read: SearchEvidenceReader = async (path, _q, _f, _s, add) => {
+      const index = Number(path.split("-").at(-1));
+      const at = new Date(Date.UTC(2026, 0, 1 + index)).toISOString();
+      for (const [eventIndex, kind] of (["message", "thought"] as const).entries())
+        add({
+          id: `run:${eventIndex}`,
+          kind,
+          runId: "run",
+          eventIndex,
+          title: `${kind} / run`,
+          text: "needle",
+          at,
+        });
+      add({ id: "file:a.md", kind: "file", title: "a.md", path: "a.md", text: "needle", at });
+    };
+    const input = request({ scopes: ["files", "conversations", "thinking"], sort: "newest" });
+    const first = await service.search(input, projects, read, () => true);
+    expect(first.scopes).toEqual(["conversations", "files", "thinking"]);
+    expect(first.counts).toMatchObject({ conversations: 40, files: 40, thinking: 40 });
+    // 40 conversations (each also matching in Thinking) and 40 files: 80 rows, not 120.
+    expect(first.total).toBe(80);
+    expect(first.results).toHaveLength(50);
+    const view = { scopes: input.scopes, sort: input.sort };
+    // Another order of the same checked types continues the same list.
+    const second = service.page(
+      input,
+      { scopes: ["thinking", "conversations", "files"], sort: "newest" },
+      first.nextCursor ?? undefined,
+    );
+    expect(second.results).toHaveLength(30);
+    expect(second.nextCursor).toBeNull();
+    const rows = [...first.results, ...second.results];
+    expect(new Set(rows.map((row) => row.id)).size).toBe(80);
+    expect(rows.filter((row) => row.conversation)).toHaveLength(40);
+    expect(rows.filter((row) => row.kind === "file")).toHaveLength(40);
+    // One list in sort order across the types, not a section per type.
+    const times = rows.map((row) => Date.parse(row.at));
+    expect(times).toEqual([...times].sort((a, b) => b - a));
+    expect(first.results.some((row) => row.kind === "file")).toBe(true);
+    expect(first.results.some((row) => row.conversation)).toBe(true);
+    expect(service.page(input, view, first.nextCursor ?? undefined)).toEqual(second);
+    // A cursor belongs to its selection and sort.
+    for (const other of [
+      { scopes: ["conversations", "files"], sort: "newest" },
+      { scopes: [], sort: "newest" },
+      { ...view, sort: "relevance" },
+    ] as const)
+      expect(() =>
+        service.page(
+          input,
+          { scopes: [...other.scopes], sort: other.sort },
+          first.nextCursor ?? "",
+        ),
+      ).toThrow("cursor");
   });
 
   it("refuses stale database/membership and replaced directory identities", async () => {
@@ -292,14 +389,24 @@ it("validates narrow database-scoped query/page/source requests without paths or
     { directory: "/tmp" },
     { sources: [] },
     { databaseEpoch: -1 },
-    { scope: "invalid" },
+    { scopes: ["invalid"] },
+    { scopes: ["all"] },
+    { scopes: "help" },
+    { scope: "help" },
+    { scopes: Array.from({ length: 7 }, () => "help") },
     { kind: "all" },
     { query: "" },
     { query: "x".repeat(2049) },
   ])
     expect(() => parseProjectSearchQuery({ ...input, ...extra })).toThrow();
-  const view = { requestId: input.requestId, databaseEpoch: 1, scope: "help", sort: "newest" };
+  const view = { requestId: input.requestId, databaseEpoch: 1, scopes: ["help"], sort: "newest" };
   expect(parseProjectSearchPage(view)).toEqual(view);
+  // A selection is read in list order with no repeats; nothing selected is allowed.
+  expect(
+    parseProjectSearchPage({ ...view, scopes: ["thinking", "help", "thinking", "files"] }).scopes,
+  ).toEqual(["files", "help", "thinking"]);
+  expect(parseProjectSearchPage({ ...view, scopes: [] }).scopes).toEqual([]);
+  expect(() => parseProjectSearchPage({ ...view, scopes: undefined })).toThrow();
   expect(() => parseProjectSearchPage({ ...view, cursor: "offset:100" })).toThrow();
   expect(() =>
     parseProjectSearchOpen({ requestId: input.requestId, databaseEpoch: 1, sourceId: "../other" }),

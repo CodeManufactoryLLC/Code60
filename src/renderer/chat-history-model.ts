@@ -35,7 +35,7 @@ export interface ChatHistoryItem {
   handle?: AgentHandle | AssistantHandle | undefined;
   /** The run is starting or taking a turn; a run waiting on an approval is not working. */
   working: boolean;
-  /** What its activity spinner names: its own turn, else agents it dispatched still at work. */
+  /** What it is doing: its own turn, else agents it dispatched still at work. */
   activity: AgentActivity;
   unread: number;
   approvals: number;

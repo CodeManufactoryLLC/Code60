@@ -386,16 +386,21 @@ test("disabling composer, chat link, tree row and search controls moves and dims
     }
     await page.emulateMedia({ colorScheme: "light" });
 
-    // Search: the result-type scopes are disabled while a search runs.
+    // Search: the Result type dropdown is disabled while a search runs, and keeps its box.
     await page
       .locator("#activity-bar")
       .getByRole("button", { name: "Search", exact: true })
       .click();
     const panel = page.locator("#search-view");
-    const scopes = panel.locator(".search-scope");
-    await expect(scopes.first()).toBeVisible();
-    await expect(scopes.first()).toBeEnabled();
-    const ready = await looks(scopes);
+    const types = panel.getByRole("combobox", { name: /^Result type/ });
+    await expect(types).toHaveCount(1);
+    await expect(types).toBeVisible();
+    await expect(types).toBeEnabled();
+    await expect(panel.locator(".search-scope, [role=tab]")).toHaveCount(0);
+    // The control's own box and the entry column around it.
+    const boxes = panel.locator(".search-types, .search-types .cds--list-box__field");
+    const ready = await looks(boxes);
+    expect(ready).toHaveLength(2);
     let answer: (() => void) | undefined;
     const held = new Promise<void>((resolve) => {
       answer = resolve;
@@ -420,12 +425,12 @@ test("disabling composer, chat link, tree row and search controls moves and dims
     const query = panel.getByRole("searchbox", { name: "Query", exact: true });
     await query.fill("cedar");
     await query.press("Enter");
-    await expect(scopes.first()).toBeDisabled();
-    expect(await looks(scopes)).toEqual(ready);
+    await expect(types).toBeDisabled();
+    expect(await looks(boxes)).toEqual(ready);
     await unscoped(async () => {
-      expect((await looks(scopes))[0]?.opacity).toBe("0.6");
+      expect((await looks(boxes))[1]?.opacity).toBe("0.6");
     });
-    const header = panel.locator(".search-scopes").locator("..");
+    const header = panel.locator(".search-entry");
     for (const colorScheme of schemes) {
       await page.emulateMedia({ colorScheme });
       await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
@@ -433,7 +438,8 @@ test("disabling composer, chat link, tree row and search controls moves and dims
       await unscoped(() => shot(header, "search-running-before", colorScheme));
     }
     answer?.();
-    await expect(scopes.first()).toBeEnabled();
+    await expect(types).toBeEnabled();
+    expect(await looks(boxes)).toEqual(ready);
     await page.unroute("**/api/operation", holdSearch);
 
     // A legacy native button reserves its own border width, so disabling it keeps a visible,

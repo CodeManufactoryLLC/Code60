@@ -459,14 +459,22 @@ test("browser: Campaign Home cuts long names off, scrolls fixed-height cards and
     for (const name of [agentName, taskName]) {
       const label = home.getByRole("button", { name, exact: true });
       await expect(label).toHaveAttribute("title", name);
-      const shape = await label.evaluate((node) => ({
-        cut: node.scrollWidth > node.clientWidth,
-        lines: Math.round(node.clientHeight / Number.parseFloat(getComputedStyle(node).lineHeight)),
-        ellipsis: getComputedStyle(node).textOverflow,
-        inside:
-          node.getBoundingClientRect().right <=
-          (node.parentElement as HTMLElement).getBoundingClientRect().right + 1,
-      }));
+      // An agent's name is cut off in its own box inside the button (so the spotlight crosses
+      // only what shows); a task's name is cut off by the button itself. Measure the box that
+      // holds the text, and that it and the button stay inside the row.
+      const shape = await label.evaluate((node) => {
+        const text = node.querySelector<HTMLElement>(".campaign-home-name") ?? node;
+        const right = (each: Element) => each.getBoundingClientRect().right;
+        const row = node.parentElement as HTMLElement;
+        return {
+          cut: text.scrollWidth > text.clientWidth,
+          lines: Math.round(
+            text.clientHeight / Number.parseFloat(getComputedStyle(text).lineHeight),
+          ),
+          ellipsis: getComputedStyle(text).textOverflow,
+          inside: right(text) <= right(node) + 1 && right(node) <= right(row) + 1,
+        };
+      });
       expect(shape, name).toMatchObject({ cut: true, ellipsis: "ellipsis", inside: true });
       expect(shape.lines, name).toBeLessThanOrEqual(2);
     }

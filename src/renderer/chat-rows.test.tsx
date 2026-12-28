@@ -134,7 +134,7 @@ describe("notices and status", () => {
     );
   });
 
-  it("shows one spinner, label and timer while active, and a still icon otherwise", () => {
+  it("shows the spotlight on its label and a timer while active, with its icon and no wheel", () => {
     const status: LiveStatus = {
       state: "executing",
       label: "Executing",
@@ -144,10 +144,12 @@ describe("notices and status", () => {
     const active = renderToStaticMarkup(<ChatStatusRow status={status} />);
     expect(active).toContain('class="chat-status" data-activity="executing"');
     expect(active).toContain('data-tooltip="Observed activity: Executing, 1 other operation"');
+    // The label is the one live region; the spotlight on it is paint, so it is announced once.
     expect(active).toContain(
-      '<span class="chat-status-label" role="status" aria-live="polite" aria-atomic="true">Executing...</span>',
+      '<span class="chat-status-label" data-spotlight="own" role="status" aria-live="polite" aria-atomic="true">Executing...</span>',
     );
-    expect(active.match(/wheel-spinner/g)).toHaveLength(1);
+    expect(active).not.toContain("wheel-spinner");
+    expect(active).toMatch(/<span class="chat-status-visual" aria-hidden="true"><svg/);
     expect(active).toContain('class="chat-status-timer" role="timer" aria-live="off"');
     const stopping = renderToStaticMarkup(
       <ChatStatusRow
@@ -156,12 +158,13 @@ describe("notices and status", () => {
       />,
     );
     expect(stopping).toContain(">Stopping...</span>");
-    expect(stopping).not.toContain("wheel-spinner");
+    expect(stopping).not.toContain("data-spotlight");
     expect(stopping).toContain('data-animate="false"');
     const still = renderToStaticMarkup(
       <ChatStatusRow status={{ ...status, state: "waiting_for_workers", active: false }} />,
     );
     expect(still).not.toContain("chat-status-timer");
+    expect(still).not.toContain("data-spotlight");
     expect(still).not.toContain("...");
     expect(activityIcon("retrieving")).toBe("arrow--down");
     expect(activityIcon("working")).toBe("information");

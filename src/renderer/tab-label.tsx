@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
+import { spotlightAttributes } from "./agent-activity.js";
+import type { ShownActivity } from "./inherited-activity.js";
 
 /** Whether a label's text runs past its box and is cut off. */
 export function labelClipped(label: { scrollWidth: number; clientWidth: number }): boolean {
@@ -22,9 +24,10 @@ export function watchClippedLabel(label: Label, observe?: typeof ResizeObserver)
 
 /**
  * A tab's title. Text that does not fit fades out at its end (see `.chat-tab-label[data-clipped]`)
- * instead of ending in an ellipsis, which would take the room of several letters.
+ * instead of ending in an ellipsis, which would take the room of several letters. While the tab's
+ * chat works, the title carries the spotlight (`shown`); the fade lies over it.
  */
-export function TabLabel({ text }: { text: string }) {
+export function TabLabel({ text, shown }: { text: string; shown?: ShownActivity }) {
   const label = useRef<HTMLSpanElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new title is measured again
   useLayoutEffect(() => {
@@ -35,7 +38,7 @@ export function TabLabel({ text }: { text: string }) {
     );
   }, [text]);
   return (
-    <span className="chat-tab-label" ref={label}>
+    <span className="chat-tab-label" ref={label} {...spotlightAttributes(shown)}>
       {text}
     </span>
   );

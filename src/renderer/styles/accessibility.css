@@ -323,12 +323,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce), (forced-colors: active) {
-  .wheel-spinner {
-    animation: none;
-  }
-}
-
 /* Preserve card boundaries in system high-contrast themes. */
 @media (forced-colors: active) {
   .sidebar-navigation-card,

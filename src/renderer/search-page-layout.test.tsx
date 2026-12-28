@@ -11,12 +11,15 @@ const hooks = vi.hoisted(() => ({
   effects: [] as EffectCallback[],
   scrolled: [] as unknown[],
   focused: 0,
+  // The Search view's own state, which starts undefined, for a test that needs one.
+  search: undefined as unknown,
 }));
 vi.mock("react", async (original) => {
   const react = await original<typeof import("react")>();
   return {
     ...react,
     useState: (value: unknown) => {
+      if (value === undefined && hooks.search !== undefined) return [hooks.search, vi.fn()];
       // The results view's clamp holds what the person last opened, for a new overview.
       if (hooks.clamp !== undefined && (value === false || value === null)) {
         const held = hooks.clamp;
@@ -58,10 +61,10 @@ afterEach(() => {
   hooks.effects = [];
   hooks.scrolled = [];
   hooks.focused = 0;
+  hooks.search = undefined;
 });
 
 const counts = {
-  all: 1,
   conversations: 0,
   memories: 0,
   files: 1,
@@ -76,7 +79,7 @@ const state = (text: string): SearchState => ({
     query: "cedar",
     page: {
       requestId: "r",
-      scope: "all",
+      scopes: ["conversations", "memories", "files", "help", "projects"],
       sort: "relevance",
       results: [],
       nextCursor: null,
@@ -263,4 +266,74 @@ it("hands its session's opens to the app, and sorts the submitted search", async
       expect.objectContaining({ sort: "newest" }),
     ),
   );
+  // The Result type dropdown reads the submitted search again with the new selection.
+  const types = tree.find((node) => node.props.label === "Result type");
+  expect(types?.props).toMatchObject({
+    selected: ["conversations", "memories", "files", "help", "projects"],
+    disabled: false,
+  });
+  call(types, "onChange", ["help", "thinking"]);
+  await vi.waitFor(() =>
+    expect(api.searchProjectsPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scopes: ["help", "thinking"] }),
+    ),
+  );
+  expect(api.searchProjects).toHaveBeenCalledTimes(1);
+});
+
+const searchView = () =>
+  elements(
+    SearchView({
+      api: {} as never,
+      provider: "claude",
+      database: "/db.sqlite",
+      databaseEpoch: 1,
+      hasProjects: true,
+      onProjects: () => {},
+      onOpen: () => {},
+    }),
+  );
+const resultTypes = () => searchView().find((node) => node.props.label === "Result type");
+
+it("disables the Result type dropdown only while a search runs", () => {
+  expect(resultTypes()?.props.disabled).toBe(false);
+  hooks.search = {
+    ...initialSearchState,
+    submitted: { requestId: "r", query: "cedar", page: null },
+  };
+  expect(resultTypes()?.props.disabled).toBe(true);
+  // A page read in flight leaves it usable, so an open menu never disables under the cursor.
+  hooks.search = { ...state(""), pageLoading: true };
+  expect(resultTypes()?.props.disabled).toBe(false);
+  // A failed search leaves it usable for the retry.
+  hooks.search = {
+    ...initialSearchState,
+    submitted: { requestId: "r", query: "cedar", page: null, error: "disk gone" },
+  };
+  expect(resultTypes()?.props.disabled).toBe(false);
+});
+
+it("shows the selection and each type's count in the Result type dropdown", () => {
+  const before = resultTypes()?.props as { options: { label: string; detail?: string }[] };
+  expect(before.options.map((option) => option.label)).toEqual([
+    "Conversations",
+    "Memories",
+    "Files",
+    "Help",
+    "Projects",
+    "Thinking",
+  ]);
+  expect(before.options.some((option) => "detail" in option)).toBe(false);
+  hooks.search = { ...state(""), view: { scopes: ["files", "thinking"], sort: "relevance" } };
+  const after = resultTypes()?.props as { options: { detail?: string }[]; selected: string[] };
+  expect(after.selected).toEqual(["files", "thinking"]);
+  expect(after.options.map((option) => option.detail)).toEqual(["0", "0", "1", "0", "0", "0"]);
+});
+
+it("starts a new selection of result types at the top before it paints", () => {
+  hooks.search = state("");
+  searchView();
+  expect(hooks.scrolled).toEqual([]);
+  for (const effect of hooks.layout) effect();
+  expect(hooks.scrolled).toEqual([{ top: 0 }]);
 });
