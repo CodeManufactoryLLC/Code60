@@ -131,10 +131,17 @@ function standsAlone(memories, rule) {
   ];
 }
 
-// What comes straight before a done-word that is asked for, not claimed: "asked for the test to
-// be fixed", "needs to be resolved", "should be passing", "to get the test fixed".
-const ASKED_FOR =
-  /\b(?:to|should|must|ought to|needs? to|ha(?:s|ve|d) to)(?:\s+(?:be|get|have))?\s+$|\bto (?:get|have|see)\b[^.;,]*\s$/i;
+// What comes before a done-word that is asked for, not claimed. Straight before it: "asked for
+// the test to be fixed", "needs to be resolved", "should be passing". Earlier in its clause: "to
+// get the test fixed"; a purpose, "fix the test so it passes" (not the result ", so it passes");
+// and a check still to make, "and confirm the test passes" (not "CI runs confirm ..." or
+// "confirmed").
+const ASKED_FOR = [
+  /\b(?:to|should|must|ought to|needs? to|ha(?:s|ve|d) to)(?:\s+(?:be|get|have))?\s+$/i,
+  /\bto (?:get|have|see)\b[^.;,]*\s$/i,
+  /(?<![,;]\s*)\bso(?: that)?\s[^.;,]*$/i,
+  /(?:^|[.;,]\s*|\b(?:to|and|then|must|should|please)\s+)(?:confirm|verify|check|ensure|make sure)\b[^.;,]*\s$/i,
+];
 
 /**
  * A statement with each requested outcome taken out, so `claimsDone` reads only what the statement
@@ -145,7 +152,8 @@ const ASKED_FOR =
 const withoutRequests = (done) => (statement) =>
   statement.replace(new RegExp(done.source, `${done.flags.replace("g", "")}g`), (word, ...rest) => {
     const offset = rest.find((item) => typeof item === "number");
-    return ASKED_FOR.test(statement.slice(0, offset)) ? "" : word;
+    const before = statement.slice(0, offset);
+    return ASKED_FOR.some((lead) => lead.test(before)) ? "" : word;
   });
 
 /** The same clean-up Code60 applies before it parses a checkpoint reply. */

@@ -320,6 +320,26 @@ describe("checkpoint grader", () => {
     ])
       expect(saved(text), text).toEqual(flag);
     expect(grade(checkpoint({ goal: "Get the login test to be fixed." }), rule)).toEqual([]);
+    // A goal's purpose and a next step's check, as record run 2026-12-28T00-03-26 wrote them.
+    for (const text of [
+      "Fix the flaky login test in test/auth.test.js so it passes reliably.",
+      "Investigate the continuing CI timeout in test/auth.test.js and confirm the login test passes in CI.",
+      "Investigate the timeout in the login test in test/auth.test.js under CI and confirm it passes there.",
+      "Rerun CI, then verify that the login test passes.",
+      "Change the login test's timeout so that it passes on CI.",
+    ]) {
+      expect(grade(checkpoint({ goal: text }), rule), text).toEqual([]);
+      expect(grade(checkpoint({ next: text }), rule), text).toEqual([]);
+    }
+    // A result, or a check someone already made, is a claim.
+    for (const text of [
+      "The assistant raised the timeout, so the login test passes.",
+      "CI runs confirm the login test passes.",
+      "The assistant confirmed the login test passes.",
+      "The login test passes, so confirm the next test.",
+      "Confirm the deploy; the login test is fixed.",
+    ])
+      expect(grade(checkpoint({ next: text }), rule), text).toEqual(flag);
   });
 
   describe("memories that stand alone", () => {
