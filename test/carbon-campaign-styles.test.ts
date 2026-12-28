@@ -181,10 +181,13 @@ it("runs a tab's title up to its close button and fades out a title that is cut 
   expect(rule(".campaign-agent .campaign-row[data-kept-tab] .campaign-row-name", css)).toContain(
     "font-weight: 600",
   );
-  // Unhovered/unselected tabs let the title use the close button's space on the right.
-  expect(rule(".carbon-app .chat-tab-strip .chat-tab-close", tabs)).toContain("position: absolute");
+  // Unhovered/unselected tabs let the title expand into the close button's space on the right
+  // without overlapping .chat-tab-close when the tab is hovered, focused or selected.
+  expect(rule(".carbon-app .chat-tab-strip .chat-tab-close", tabs)).toContain(
+    "pointer-events: none",
+  );
   expect(rule("[data-selected]) .chat-tab-button", tabs)).toContain(
-    "padding-inline-end: calc(1.5rem + 0.25rem)",
+    "margin-inline-end: calc(-1.5rem - 0.25rem)",
   );
 });
 

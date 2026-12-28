@@ -37,6 +37,7 @@ const {
   useOwnedForwarders,
 } = await import("../src/renderer/app-sidebar.js");
 const { classifyHistoryTarget } = await import("../src/renderer/campaigns/use-campaign-views.js");
+const { HistoryResizeHandle } = await import("../src/renderer/chat-history-panel.js");
 const { NAVIGATION_DOCK_BUTTON_ID, NAVIGATION_HIDDEN_KEY, SIDEBAR_ID } = await import(
   "../src/renderer/navigation-dock.js"
 );
@@ -738,5 +739,60 @@ describe("classifyHistoryTarget and nextSectionForTarget", () => {
     expect(nextSectionForTarget(undefined, { key: "chat:relay", section: "chats" })).toEqual({
       key: "chat:relay",
     });
+  });
+
+  it("delays revealing the history resize splitter line on hover and reveals it immediately on drag", () => {
+    vi.useFakeTimers();
+    try {
+      const renderHandle = () =>
+        harness.render(() =>
+          HistoryResizeHandle({
+            rail: { current: null },
+            label: "Resize sidebar",
+            width: 280,
+            onWidth: vi.fn(),
+            onResizing: vi.fn(),
+          }),
+        );
+      let element = renderHandle();
+      expect(element.props["data-hover"]).toBeUndefined();
+
+      // Leaving before the 300ms delay cancels the timer and keeps the line hidden.
+      element.props.onPointerEnter();
+      vi.advanceTimersByTime(150);
+      element = renderHandle();
+      expect(element.props["data-hover"]).toBeUndefined();
+      element.props.onPointerLeave();
+      vi.advanceTimersByTime(300);
+      element = renderHandle();
+      expect(element.props["data-hover"]).toBeUndefined();
+
+      // Staying hovered past 300ms reveals the splitter line; leaving hides it again.
+      element.props.onPointerEnter();
+      vi.advanceTimersByTime(300);
+      element = renderHandle();
+      expect(element.props["data-hover"]).toBe(true);
+      element.props.onPointerLeave();
+      element = renderHandle();
+      expect(element.props["data-hover"]).toBeUndefined();
+
+      // Starting a pointer drag cancels any pending hover timer and shows the line immediately.
+      element.props.onPointerEnter();
+      element.props.onPointerDown({
+        button: 0,
+        clientX: 280,
+        pointerId: 1,
+        preventDefault: vi.fn(),
+        currentTarget: { setPointerCapture: vi.fn() },
+      });
+      element = renderHandle();
+      expect(element.props["data-hover"]).toBe(true);
+
+      // Unmounting with a pending timer cleans it up.
+      element.props.onPointerEnter();
+      harness.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

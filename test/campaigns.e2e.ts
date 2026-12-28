@@ -1015,6 +1015,13 @@ test("browser: Campaign Home opens as a Sidecar tab, by the person and by the ca
     await expect(tabs()).toHaveText(["Explorer"]);
     await toggle.click();
     await expect(sidecar).toBeHidden();
+    // Keep the project chat's tab so the campaign's Work Owner opens beside it in a preview tab.
+    await page
+      .getByRole("tablist", { name: "Open tabs", exact: true })
+      .filter({ visible: true })
+      .getByRole("tab")
+      .first()
+      .dblclick();
 
     const section = await openCampaigns(page);
     await page.getByRole("button", { name: "Create Campaign", exact: true }).click();

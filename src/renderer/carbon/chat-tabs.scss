@@ -130,14 +130,12 @@
     text-transform: none;
   }
 
-  // While the close button is hidden, let the title expand into the trailing space on the right.
+  // While the close button is hidden, expand into its flex space so the title runs to the right
+  // edge; once hovered, focused or selected, the negative margin clears so button and close sit
+  // side by side without ever overlapping.
   .carbon-app .chat-tab-strip .chat-tab:not(:hover, :focus-within, [data-selected]) .chat-tab-button {
+    margin-inline-end: calc(-1.5rem - #{space.$spacing-02});
     padding-inline-end: space.$spacing-03;
-  }
-
-  // Once hovered, focused or selected, reserve the close button's width so the title stops before it.
-  .carbon-app .chat-tab-strip .chat-tab:is(:hover, :focus-within, [data-selected]) .chat-tab-button {
-    padding-inline-end: calc(1.5rem + #{space.$spacing-02});
   }
 
   // A title that does not fit fades out at its end (`tab-label.tsx` marks it), which shows it is cut
@@ -156,15 +154,15 @@
     }
   }
 
-  // Positioned at the trailing edge so it takes no flex space while hidden, letting unhovered tab
-  // titles use the full width while keeping a real hit target for pointer and keyboard access.
+  // Kept as a flex sibling so it never overlaps .chat-tab-button when visible; hidden tabs set
+  // pointer-events: none while .chat-tab-button expands into its space.
   .carbon-app .chat-tab-strip .chat-tab-close {
-    position: absolute;
-    inset-block: 0;
-    inset-inline-end: space.$spacing-02;
+    flex: 0 0 auto;
     justify-content: center;
     inline-size: 1.5rem;
+    margin-inline-end: space.$spacing-02;
     opacity: 0;
+    pointer-events: none;
 
     &:hover {
       color: var(--cds-text-primary);
@@ -174,6 +172,7 @@
 
   .chat-tab:is(:hover, :focus-within, [data-selected]) .chat-tab-close {
     opacity: 0.7;
+    pointer-events: auto;
   }
 
   .chat-tab-divider {

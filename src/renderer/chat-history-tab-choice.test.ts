@@ -84,13 +84,17 @@ it("reports choices while it watches the history, and opens a middle-clicked cha
   send("dblclick", chat);
   send("auxclick", chat, 1);
   send("click", [{}]);
+  const trigger = vi.fn();
+  send("auxclick", [{}, campaignRow(trigger)], 1);
   expect(choose.mock.calls).toEqual([
     [undefined, "chat-1"],
     ["keep", "chat-1"],
     ["new", "chat-1"],
+    ["new", ""],
   ]);
   expect(open.mock.calls).toEqual([["chat-1"]]);
+  expect(trigger).toHaveBeenCalledOnce();
   stop();
   send("click", chat);
-  expect(choose).toHaveBeenCalledTimes(3);
+  expect(choose).toHaveBeenCalledTimes(4);
 });
