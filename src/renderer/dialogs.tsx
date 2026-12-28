@@ -4,15 +4,17 @@ import { TextInput } from "./carbon/fields.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Modal } from "./modal.js";
 
-/** Cancel takes focus before a danger action (UX-1.3.5); otherwise the action itself does. */
-export const CONFIRM_FOCUS = {
-  danger: ".cds--modal-footer .cds--btn--secondary:not(:disabled)",
-  primary: ".cds--modal-footer .cds--btn--primary:not(:disabled)",
-} as const;
+/**
+ * Cancel takes focus before a danger action (UX-1.3.5). Any other confirm keeps Modal's own order:
+ * the first enabled field in the body, else the primary action.
+ */
+export const DANGER_FOCUS = ".cds--modal-footer .cds--btn--secondary:not(:disabled)";
 
 /**
  * Asks before one action: Cancel and a primary or danger action, both disabled while busy, with a
- * failure shown under the body. Closing the dialog is the same as Cancel.
+ * failure shown under the body. Closing the dialog is the same as Cancel. The caller must set
+ * `busy` in the same handler that starts the action, before awaiting anything: the disabled
+ * buttons are what stop a second click from running it twice.
  */
 export function ConfirmDialog({
   title,
@@ -49,7 +51,7 @@ export function ConfirmDialog({
       title={title}
       size={size}
       busy={busy}
-      initialFocus={CONFIRM_FOCUS[tone]}
+      {...(tone === "danger" ? { initialFocus: DANGER_FOCUS } : {})}
       {...(className ? { className } : {})}
       onClose={onCancel}
       footer={
@@ -82,7 +84,9 @@ export function canSubmitPrompt(value: string, busy: boolean, validation: string
 /**
  * Asks for one line of text. Enter in the field submits, as the primary action does, only while
  * the value is filled in, valid and not busy. Cancel shows only when `cancelLabel` is given, since
- * the header close already dismisses the prompt.
+ * the header close already dismisses the prompt. Enter is ignored while an input method is still
+ * composing text. As with ConfirmDialog, `busy` must turn true in the handler that starts the
+ * submit, so a second Enter or click cannot submit twice.
  */
 export function TextPromptDialog({
   title,
@@ -147,7 +151,7 @@ export function TextPromptDialog({
         {...(validation ? { invalid: true, invalidText: validation } : {})}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && ready) onSubmit();
+          if (event.key === "Enter" && !event.nativeEvent.isComposing && ready) onSubmit();
         }}
       />
       {error && <ErrorNotice title={errorTitle} message={error} />}

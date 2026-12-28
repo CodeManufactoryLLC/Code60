@@ -4,9 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import { Button } from "./carbon/button.js";
 import { TextInput } from "./carbon/fields.js";
 import {
-  CONFIRM_FOCUS,
   ConfirmDialog,
   canSubmitPrompt,
+  DANGER_FOCUS,
   DetailDialog,
   TextPromptDialog,
 } from "./dialogs.js";
@@ -55,16 +55,16 @@ describe("ConfirmDialog", () => {
   it("focuses Cancel before a danger action and renders a Carbon danger button", () => {
     const { tree } = confirm({ tone: "danger" });
     const modal = byType(tree, Modal)[0];
-    expect(modal?.props.initialFocus).toBe(CONFIRM_FOCUS.danger);
+    expect(modal?.props.initialFocus).toBe(DANGER_FOCUS);
     const html = renderToStaticMarkup(tree);
     expect(html).toContain("cds--btn--danger");
     expect(html).toContain('aria-label="Archive campaign?"');
     expect(buttons(tree).map(label)).toEqual(["Cancel", "Archive"]);
   });
 
-  it("focuses the action itself when it is not destructive", () => {
+  it("leaves a non-destructive confirm to Modal's order: a body field, else the action", () => {
     const { tree } = confirm({ confirmLabel: "Replace draft" });
-    expect(byType(tree, Modal)[0]?.props.initialFocus).toBe(CONFIRM_FOCUS.primary);
+    expect(byType(tree, Modal)[0]?.props).not.toHaveProperty("initialFocus");
     const html = renderToStaticMarkup(tree);
     expect(html).toContain("cds--btn--primary");
     expect(html).not.toContain("cds--btn--danger");
@@ -123,8 +123,9 @@ function prompt(overrides: Partial<Parameters<typeof TextPromptDialog>[0]> = {})
   };
   const tree = TextPromptDialog(props);
   const field = byType(tree, TextInput)[0] as ReactElement<Props>;
-  const press = (key: string) =>
-    (field.props.onKeyDown as (event: { key: string }) => void)({ key });
+  type Key = { key: string; nativeEvent: { isComposing: boolean } };
+  const press = (key: string, isComposing = false) =>
+    (field.props.onKeyDown as (event: Key) => void)({ key, nativeEvent: { isComposing } });
   return { props, tree, field, press };
 }
 
@@ -154,6 +155,14 @@ describe("TextPromptDialog", () => {
     press("Enter");
     click(buttons(tree)[0]);
     expect(props.onSubmit).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores Enter while an input method is composing", () => {
+    const { props, press } = prompt();
+    press("Enter", true);
+    expect(props.onSubmit).not.toHaveBeenCalled();
+    press("Enter");
+    expect(props.onSubmit).toHaveBeenCalledOnce();
   });
 
   it("reports each edit", () => {
