@@ -4,6 +4,7 @@ import type {
   CampaignHomeRequest,
   OrchestrationChat,
 } from "../../bridge/index.js";
+import { shownChatKey as windowChatKey } from "../chats.js";
 import { campaignHomeTab, type FileTabAction, type FileTabs } from "../file-tabs.js";
 
 /** What the Campaign Home tab of the Campaign Manager's chat stands on: its campaign, as known. */
@@ -20,19 +21,58 @@ function managerHomeStep(tabs: FileTabs): "add" | "select" | "none" {
 }
 
 /**
+ * Which opens came from the Main Tab Area's tabs: a switch back to a chat, not an open the person
+ * asked for. A tab's open marks itself while it runs; the open it counts takes the mark
+ * (`take`). One that fails, or shows nothing, drops its mark, so it never makes the person's next
+ * open look like a switch back.
+ */
+export class StripOpens {
+  private mark: object | undefined;
+
+  async run(open: () => Promise<boolean>): Promise<boolean> {
+    const mark = {};
+    this.mark = mark;
+    const drop = () => {
+      if (this.mark === mark) this.mark = undefined;
+    };
+    try {
+      const opened = await open();
+      if (!opened) drop();
+      return opened;
+    } catch (cause) {
+      drop();
+      throw cause;
+    }
+  }
+
+  /** Whether the open just counted came from a tab; asked once per open. */
+  take(): boolean {
+    const marked = this.mark !== undefined;
+    this.mark = undefined;
+    return marked;
+  }
+}
+
+/**
  * Campaign Home beside the Campaign Manager's chat (the Work Owner's) when the person opens that
  * chat: from its campaign's header, a Campaign Home link, search or Relay, anything that counts
  * an open of a conversation. A switch back through a Main Tab Area tab (`passive`) changes
- * nothing. The open is taken for the chat on show as it counted, and waits until that chat's
- * Sidecar can hold a tab and its campaign is known; it is dropped once another chat shows, or
- * when the campaign is archived or the chat belongs to none. Every other chat is left as it is.
+ * nothing. The open waits for the chat it was counted for (`opened`) to show, which can be a
+ * render or more later (a project loaded first, a new Work Owner chat), then for that chat's
+ * Sidecar to hold a tab and its campaign to be known. It is dropped once another chat shows after
+ * it, by a later open, or when the campaign is archived or the chat is not a Work Owner's. Every
+ * other chat is left as it is.
  */
 export function useManagerCampaignHome(options: {
   /** Goes up at every open of a conversation, also of the one already shown. */
   opens: number;
+  /** The chat the last counted open is for, by its event key; undefined for a worker's chat. */
+  opened: string | undefined;
+  /** The chat on show, by the same key. */
+  shown: string | undefined;
   /** The open just counted came from the Main Tab Area's tabs. */
   passive(): boolean;
-  /** The key of the chat on show (`shownChatKey`). */
+  /** The Sidecar key of the chat on show (`shownChatKey`). */
   chatKey: string | undefined;
   home: ManagerHome;
   /** That chat is on show with its Sidecar available. */
@@ -44,33 +84,78 @@ export function useManagerCampaignHome(options: {
   /** Opens the Sidecar. */
   reveal(): void;
 }): void {
-  const { opens, chatKey, home, onShow, tabs } = options;
+  const { opens, shown, chatKey, home, onShow, tabs } = options;
   const live = useRef(options);
   live.current = options;
   const counted = useRef(opens);
-  // The chat the open was counted for, and whether its Sidecar had never had Campaign Home then
-  // (unknown while it has no Sidecar yet), so a tab an agent's open adds meanwhile still counts as
-  // the first visit.
-  const [pending, setPending] = useState<{ key: string | undefined; first?: boolean }>();
+  // The open still to settle: the chat it is for, whether that chat has shown since, and whether
+  // its Sidecar had never had Campaign Home when it first showed with tabs (so a tab an agent's
+  // open adds meanwhile still counts as the first visit).
+  const pending = useRef<{ target: string | undefined; seen: boolean; first?: boolean }>(undefined);
+  const [taken, took] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
     if (counted.current === opens) return;
     counted.current = opens;
     const now = live.current;
-    if (now.passive()) return setPending(undefined);
-    const first = now.tabs ? !now.tabs.campaignHomeOpened : undefined;
-    setPending({ key: now.chatKey, ...(first === undefined ? {} : { first }) });
+    pending.current = now.passive() ? undefined : { target: now.opened, seen: false };
+    took();
   }, [opens]);
   useEffect(() => {
-    if (!pending) return;
-    const owner = pending.key === chatKey && !!chatKey?.startsWith("owner:");
-    if (!owner || home === "none" || home === "archived") return setPending(undefined);
+    void taken;
+    const open = pending.current;
+    if (!open) return;
+    const drop = () => {
+      pending.current = undefined;
+    };
+    if (open.target === undefined) return drop();
+    if (shown !== open.target) {
+      if (open.seen) drop();
+      return;
+    }
+    open.seen = true;
+    if (open.first === undefined && tabs) open.first = !tabs.campaignHomeOpened;
+    if (!chatKey?.startsWith("owner:") || home === "none" || home === "archived") return drop();
     if (home !== "live" || !onShow || !tabs) return;
-    setPending(undefined);
+    drop();
     const step = managerHomeStep(tabs);
     if (step === "none") return;
     live.current.add({ type: "campaign-home" });
-    if (step === "add" || pending.first) live.current.reveal();
-  }, [pending, chatKey, home, onShow, tabs]);
+    if (step === "add" || open.first) live.current.reveal();
+  }, [taken, shown, chatKey, home, onShow, tabs]);
+}
+
+/**
+ * What the chat workspace gives `useManagerCampaignHome`: the chat on show named as the window
+ * names it (`showChat`), what is known of its campaign, and its Sidecar's own actions.
+ */
+export function managerHomeOptions(context: {
+  opens: number;
+  opened: string | undefined;
+  workerId: string | undefined;
+  chat: OrchestrationChat | undefined;
+  chatKey: string | undefined;
+  sidecarHome: "unknown" | "none" | { campaign: string; archived: boolean };
+  onShow: boolean;
+  tabs: FileTabs | undefined;
+  host: { add(action: FileTabAction): void } | undefined;
+  strip: StripOpens;
+  /** Opens or closes the Sidecar. */
+  onReveal: ((open: boolean) => void) | undefined;
+}): Parameters<typeof useManagerCampaignHome>[0] {
+  const { sidecarHome, host, strip, onReveal } = context;
+  return {
+    opens: context.opens,
+    opened: context.opened,
+    shown: context.workerId || !context.chat ? undefined : windowChatKey(context.chat),
+    passive: () => strip.take(),
+    chatKey: context.chatKey,
+    home:
+      typeof sidecarHome === "object" ? (sidecarHome.archived ? "archived" : "live") : sidecarHome,
+    onShow: context.onShow,
+    tabs: context.tabs,
+    add: (action) => host?.add(action),
+    reveal: () => onReveal?.(true),
+  };
 }
 
 /**

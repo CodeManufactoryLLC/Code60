@@ -34,6 +34,7 @@ import { AskStore, AskStoreContext, useAskState } from "./ask-store.js";
 import { displayedPageTab, pageTabTarget } from "./chat-tabs.js";
 import { builtinRelayId, conversationId } from "./chats.js";
 import { definitionMap } from "./command-registry.js";
+import { useConversationOpens } from "./conversation-opens.js";
 import { bindDatabaseWrites } from "./database-api.js";
 import { DatabaseNotice } from "./database-notice.js";
 import { useDesktopSnapshot } from "./desktop-snapshot.js";
@@ -125,18 +126,12 @@ export function App({
   const projectNavigationPending = useRef(false);
   // The chat this window shows is its own choice, not a selection held by the backend.
   const [shownChatKey, setShownChat] = useState<ShownChat>();
-  // Goes up each time a conversation is shown or a worker's chat chosen, also the one already
-  // shown. Every such open ends here, so a view that stands in a chat's place (Campaign Home)
-  // steps aside for all of them, whoever asked.
-  const [conversationOpens, setConversationOpens] = useState(0);
-  const countOpen = useCallback(() => setConversationOpens((count) => count + 1), []);
-  const showChat = useCallback(
-    (key: ShownChat) => {
-      countOpen();
-      setShownChat(key);
-    },
-    [countOpen],
-  );
+  const {
+    opens: conversationOpens,
+    openedChat,
+    countOpen,
+    showChat,
+  } = useConversationOpens(setShownChat);
   // The project this window showed last, which Relay's chats keep showing.
   const lastProject = useRef<string>(undefined);
   const ask = useMemo(() => new AskStore(), []);
@@ -840,6 +835,7 @@ export function App({
           navigation={navigation}
           navigationRuns={navigationRuns}
           conversationOpens={conversationOpens}
+          openedChat={openedChat}
           setSettingsSection={setSettingsSection}
           splash={splash}
           busy={busy}

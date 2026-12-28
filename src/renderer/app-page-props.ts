@@ -42,6 +42,8 @@ export interface AppPagesProps {
   navigationRuns: readonly DesktopRun[];
   /** Goes up at every open of a conversation, also of the one already shown. */
   conversationOpens: number;
+  /** The chat the last counted open was for, by its event key; undefined for a worker's chat. */
+  openedChat?: string | undefined;
   splash: boolean;
   busy: boolean;
   error: string;
