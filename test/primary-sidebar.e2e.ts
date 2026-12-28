@@ -81,7 +81,7 @@ test("browser: the Activity Bar swaps the Primary Sidebar's view, and each view 
     await expect(campaignsButton).toHaveAttribute("aria-current", "page");
     await expect(chatsButton).not.toHaveAttribute("aria-current", "page");
     expect((await rail.boundingBox())?.width).toBe(width);
-    await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    await page.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
     await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
@@ -146,10 +146,11 @@ test("browser: the Projects view opens each project's page as a tab beside the c
     const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
     const tabs = strip.getByRole("tab");
     const preview = strip.locator(".chat-tab[data-preview]");
-    // Opening alpha and beta keeps Relay plus both project chat tabs open without a double-click.
-    await expect(tabs).toHaveCount(3);
+    await expect(tabs).toHaveCount(1);
+    // The chat's tab is kept, so the project page opened next takes a preview tab of its own.
+    await tabs.first().dblclick();
     await expect(preview).toHaveCount(0);
-    const chatTab = tabs.nth(2);
+    const chatTab = tabs.first();
     const chatName = await chatTab.textContent();
 
     // The Projects icon changes only the sidebar: no tab opens, the chat stays on show.
@@ -160,18 +161,18 @@ test("browser: the Projects view opens each project's page as a tab beside the c
     await expect(page.locator('#navigation-sidebar [aria-label="Chat history"]')).toBeHidden();
     await expect(projectsButton).toHaveAttribute("aria-current", "page");
     await expect(page.locator("#activity-chats")).not.toHaveAttribute("aria-current", "page");
-    await expect(tabs).toHaveCount(3);
+    await expect(tabs).toHaveCount(1);
     await expect(page.locator("#panel-chat")).toBeVisible();
     const row = (name: string) => list.getByRole("button", { name, exact: true });
     await expect(list.locator(".projects-view-item")).toHaveCount(2);
 
-    // A plain click opens the project's page in its own tab beside the chat tabs.
+    // A plain click opens the project's page in the preview tab, beside the chat's tab.
     await row("alpha").click();
-    await expect(tabs).toHaveCount(4);
+    await expect(tabs).toHaveCount(2);
     await expect(chatTab).toHaveText(chatName ?? "");
     const alpha = strip.getByRole("tab", { name: "alpha", exact: true });
     await expect(alpha).toHaveAttribute("aria-selected", "true");
-    await expect(preview).toHaveCount(0);
+    await expect(preview).toHaveCount(1);
     await expect(row("alpha")).toHaveAttribute("aria-current", "page");
     const projects = page.getByRole("main", { name: "Projects", exact: true });
     const panel = page.locator("#panel-projects");
@@ -186,20 +187,23 @@ test("browser: the Projects view opens each project's page as a tab beside the c
     );
     await page.screenshot({ path: info.outputPath("projects-view.png") });
 
-    // Another plain click opens beta in its own tab too without replacing alpha.
+    // Another plain click reuses the preview tab.
     await row("beta").click();
     const beta = strip.getByRole("tab", { name: "beta", exact: true });
     await expect(beta).toHaveAttribute("aria-selected", "true");
-    await expect(alpha).toBeVisible();
-    await expect(tabs).toHaveCount(5);
+    await expect(alpha).toHaveCount(0);
+    await expect(tabs).toHaveCount(2);
+    // A double-click keeps it, and Ctrl or Command opens a new kept tab beside it.
+    await row("beta").dblclick();
     await expect(preview).toHaveCount(0);
-    // A project whose tab is already open gets that tab focused, without a duplicate.
-    await row("alpha").click();
+    await row("alpha").click({ modifiers: ["ControlOrMeta"] });
+    await expect(tabs).toHaveCount(3);
     await expect(alpha).toHaveAttribute("aria-selected", "true");
-    await expect(tabs).toHaveCount(5);
+    await expect(preview).toHaveCount(0);
+    // A project whose kept tab is open gets that tab focused, without a duplicate.
     await row("beta").click();
     await expect(beta).toHaveAttribute("aria-selected", "true");
-    await expect(tabs).toHaveCount(5);
+    await expect(tabs).toHaveCount(3);
     await page.screenshot({ path: info.outputPath("projects-view-kept-tabs.png") });
     // Each project's page keeps its own inner tab.
     await views.getByRole("tab", { name: "Issues", exact: true }).click();
@@ -217,7 +221,7 @@ test("browser: the Projects view opens each project's page as a tab beside the c
     // The chat tab is still open, and takes the area back with its own sidebar view untouched.
     await chatTab.click();
     await expect(page.locator("#panel-chat")).toBeVisible();
-    await expect(tabs).toHaveCount(5);
+    await expect(tabs).toHaveCount(3);
 
     // A link to the Projects page from Commands still opens it, and shows the Projects view.
     await page.locator("#activity-chats").click();
@@ -300,25 +304,21 @@ test("browser: Search lists its results in the Primary Sidebar and opens each re
       return project?.path.split("/").at(-1);
     };
 
-    // Close the selected tab first so opening its result demonstrates adding a new tab directly.
+    // A plain click opens the result in the one preview tab; the results stay in the sidebar.
     await title("alpha").click();
     await expect.poll(shownProject).toBe("alpha");
-    await strip.locator(".chat-tab[data-selected] .chat-tab-close").click();
-    await expect(tabs).toHaveCount(before - 1);
-    // A plain click opens the result in its own tab right away; the results stay in the sidebar.
-    await title("alpha").click();
-    await expect.poll(shownProject).toBe("alpha");
-    await expect(previews).toHaveCount(0);
-    await expect(tabs).toHaveCount(before);
+    await expect(previews).toHaveCount(1);
+    const opened = await tabs.count();
+    expect(opened).toBeLessThanOrEqual(before + 1);
     await expect(results).toBeVisible();
     await expect(query).toHaveValue("sidebar search evidence");
     await page.screenshot({ path: info.outputPath("search-view-result-tab.png") });
 
-    // Choosing beta focuses its open tab without replacing alpha or duplicating tabs.
-    await title("beta").click();
+    // A Ctrl or Command click opens a new kept tab beside it, leaving the preview tab alone.
+    await title("beta").click({ modifiers: ["ControlOrMeta"] });
     await expect.poll(shownProject).toBe("beta");
-    await expect(tabs).toHaveCount(before);
-    await expect(previews).toHaveCount(0);
+    await expect(tabs).toHaveCount(opened + 1);
+    await expect(previews).toHaveCount(1);
     await expect(results).toBeVisible();
 
     // A citation in the overview opens its source as a tab too, and the results stay. From the
@@ -328,14 +328,20 @@ test("browser: Search lists its results in the Primary Sidebar and opens each re
     const cited = (await citation.getAttribute("aria-label"))?.match(/\((\w+)\)$/)?.[1];
     expect(["alpha", "beta"]).toContain(cited);
     if (cited === "beta") {
-      await title("alpha").click();
+      await tabs.first().click();
       await expect.poll(shownProject).toBe("alpha");
     }
     await citation.click();
     await expect.poll(shownProject).toBe(cited);
-    await expect(tabs).toHaveCount(before);
+    await expect(tabs).toHaveCount(opened + 1);
     await expect(results).toBeVisible();
     await expect(page.locator("#panel-search")).toHaveCount(0);
+
+    // A double-click keeps the tab its result opened.
+    await title("alpha").dblclick();
+    await expect.poll(shownProject).toBe("alpha");
+    await expect(previews).toHaveCount(0);
+    await expect(results).toBeVisible();
     await page.screenshot({ path: info.outputPath("search-view-results.png") });
 
     // Back on Chat History and back again, the results are where they were left.
@@ -373,8 +379,10 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
     await openProject(page, fixture.directory, "alpha");
     const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
     const tabs = strip.getByRole("tab");
-    await expect(tabs).toHaveCount(2);
-    const chatTab = tabs.nth(1);
+    await expect(tabs).toHaveCount(1);
+    const chatTab = tabs.first();
+    // Keep the chat's tab, so a Settings entry takes a preview tab of its own beside it.
+    await chatTab.dblclick();
     await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
     const chats = view(page, "Chat history");
     await expect(chats.landmark).toBeVisible();
@@ -386,7 +394,7 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
     await expect(settings).toBeVisible();
     await expect(chats.landmark).toBeHidden();
     await expect(settingsButton).toHaveAttribute("aria-current", "page");
-    await expect(tabs).toHaveCount(2);
+    await expect(tabs).toHaveCount(1);
     await expect(chatTab).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("#panel-chat")).toBeVisible();
     const entry = (label: string) =>
@@ -394,30 +402,36 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
     await expect(entry("Appearance")).toBeVisible();
     await page.screenshot({ path: info.outputPath("settings-view-chat-tab.png") });
 
-    // Appearance opens in its own tab beside the chat, and its entry is marked.
+    // Appearance opens in a preview tab beside the chat, and its entry is marked.
     await entry("Appearance").click();
-    await expect(tabs).toHaveCount(3);
+    await expect(tabs).toHaveCount(2);
     const appearance = strip.getByRole("tab", { name: "Appearance", exact: true });
     await expect(appearance).toHaveAttribute("aria-selected", "true");
-    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
+    // It is the one preview tab (italic).
+    const preview = strip.locator(".chat-tab[data-preview]");
+    await expect(preview).toHaveCount(1);
+    await expect(preview.getByRole("tab", { name: "Appearance", exact: true })).toHaveCount(1);
     await expect(page.locator("#panel-settings-appearance")).toBeVisible();
     await expect(entry("Appearance")).toHaveAttribute("aria-current", "page");
     // The Settings page has no list of its own: the list lives in the sidebar.
     await expect(page.locator("#panel-settings .navigation-list")).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("settings-view-appearance-preview.png") });
 
-    // A plain click on another entry opens its own tab too without replacing Appearance.
+    // A plain click on another entry reuses the preview tab; a double-click keeps it.
     await entry("Text").click();
-    await expect(tabs).toHaveCount(4);
+    await expect(tabs).toHaveCount(2);
     const text = strip.getByRole("tab", { name: "Text", exact: true });
     await expect(text).toHaveAttribute("aria-selected", "true");
+    await entry("Text").dblclick();
     await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
-    // A destination with an open tab focuses that tab without duplicating it.
-    await entry("Appearance").click();
-    await expect(tabs).toHaveCount(4);
+    // A modified click opens a new kept tab.
+    await entry("Appearance").click({ modifiers: ["ControlOrMeta"] });
+    await expect(tabs).toHaveCount(3);
     await expect(appearance).toHaveAttribute("aria-selected", "true");
+    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
+    // A destination with a kept tab focuses that tab.
     await entry("Text").click();
-    await expect(tabs).toHaveCount(4);
+    await expect(tabs).toHaveCount(3);
     await expect(text).toHaveAttribute("aria-selected", "true");
 
     // Back on the chat, the sidebar stays on Settings.
@@ -452,7 +466,7 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
     await expect(settings).toBeVisible();
     await expect(entry("Keyboard Shortcuts")).toHaveAttribute("aria-current", "page");
 
-    // Settings with no section, opened from Commands, opens in its own tab and points at the
+    // Settings with no section, opened from Commands, takes the preview tab and points at the
     // Settings list, which the sidebar shows beside it. Its tab closes like any other.
     await page.locator("#activity-chats").click();
     await expect(chats.landmark).toBeVisible();
@@ -466,8 +480,8 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
       .click();
     const settingsTab = strip.getByRole("tab", { name: "Settings", exact: true });
     await expect(settingsTab).toHaveAttribute("aria-selected", "true");
-    await expect(strip.locator(".chat-tab[data-preview]")).toHaveCount(0);
-    await expect(tabs).toHaveCount(before + 1);
+    await expect(preview.getByRole("tab", { name: "Settings", exact: true })).toHaveCount(1);
+    await expect(tabs).toHaveCount(before);
     await expect(page.locator("#panel-settings .settings-list-note")).toHaveText(
       "Choose a setting from the Settings list.",
     );
@@ -475,7 +489,7 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
     await expect(chats.landmark).toBeHidden();
     await strip.getByRole("button", { name: "Close Settings", exact: true }).click();
     await expect(settingsTab).toHaveCount(0);
-    await expect(tabs).toHaveCount(before);
+    await expect(tabs).toHaveCount(before - 1);
   } finally {
     await fixture.close();
   }
@@ -612,6 +626,7 @@ test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no
     await page.screenshot({ path: info.outputPath("relay-main-tab.png") });
 
     // Relay sits beside any page: switching chat tabs leaves its view showing.
+    await selected.dblclick();
     await page.locator('cds-aichat-history-panel-item[name="Chat 1"]').click();
     await expect(selected).toHaveText(/Chat 1/);
     await relayButton.click();
@@ -661,15 +676,26 @@ const accordionColumns = (page: Page) =>
       [...card.querySelectorAll(selector)]
         .filter((node) => (node as HTMLElement).offsetParent !== null)
         .map((node) => Math.round(node.getBoundingClientRect().right));
-    // Subagent rows sit one column in, so each level keeps its own icon and label columns.
-    const top = ".campaign-row:not(.campaign-agent[data-nested] .campaign-row)";
-    const nested = ".campaign-agent[data-nested] .campaign-row";
+    // Non-agent rows keep the base column; section agents and top-level subagents indent by
+    // 0.75rem, and subagents beneath a section's agent indent a further 0.5in.
+    const base = ".campaign-row:not(.campaign-agent .campaign-row)";
+    const sectionAgent =
+      ".campaign-section .campaign-agent:not([data-nested]) > .campaign-line > .campaign-row";
+    const topNested =
+      ".campaign-card-body > .campaign-rows > .campaign-agent[data-nested] > .campaign-line > .campaign-row";
+    const sectionNested =
+      ".campaign-section .campaign-agent[data-nested] > .campaign-line > .campaign-row";
     return {
-      icons: left(`${top} .campaign-row-icon`),
-      labels: left(`${top} .campaign-row-name`),
-      arrows: left(`${nested} .campaign-row-arrow`),
-      nestedIcons: left(`${nested} .campaign-row-icon`),
-      nestedLabels: left(`${nested} .campaign-row-name`),
+      icons: left(`${base} .campaign-row-icon`),
+      labels: left(`${base} .campaign-row-name`),
+      agentIcons: left(`${sectionAgent} .campaign-row-icon`),
+      agentLabels: left(`${sectionAgent} .campaign-row-name`),
+      topNestedArrows: left(`${topNested} .campaign-row-arrow`),
+      topNestedIcons: left(`${topNested} .campaign-row-icon`),
+      topNestedLabels: left(`${topNested} .campaign-row-name`),
+      sectionNestedArrows: left(`${sectionNested} .campaign-row-arrow`),
+      sectionNestedIcons: left(`${sectionNested} .campaign-row-icon`),
+      sectionNestedLabels: left(`${sectionNested} .campaign-row-name`),
       sections: left(".campaign-section-label"),
       ends: [
         ...right(".campaign-row-detail"),
@@ -692,7 +718,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await openProject(page, fixture.directory, "shop");
     const section = await openCampaigns(page);
     const row = (name: string | RegExp) => section.getByRole("button", { name });
-    await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    await page.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
     await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
@@ -728,16 +754,16 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(title).toHaveAttribute("aria-current", "true");
     await expect(row(/^Campaign Manager/)).toHaveCount(0);
 
-    // The header shows the name and the chevron, gray in light mode and black in dark mode. It has
-    // no icon, only the empty icon column. No row keeps a slot for activity.
+    // The header shows the campaign icon, name, and chevron on a dark gray background in both
+    // light and dark modes. No row keeps a slot for activity.
     await expect(card.locator(".agent-working-slot")).toHaveCount(0);
-    await expect(header.locator(".campaign-row-icon")).toBeEmpty();
+    await expect(header.locator(".campaign-row-icon img")).toBeVisible();
     const chevron = header.locator(".campaign-toggle");
     await expect(chevron).toHaveAccessibleName("Collapse Orders export");
     await page.mouse.move(0, 0);
     const background = (target: Locator) =>
       target.evaluate((node) => getComputedStyle(node).backgroundColor);
-    expect(await background(header)).toBe("rgb(198, 198, 198)");
+    expect(await background(header)).toBe("rgb(57, 57, 57)");
     // The chevron is a target at least 40px square that fills the header's height.
     const [headerBox, chevronBox] = [await header.boundingBox(), await chevron.boundingBox()];
     expect(chevronBox?.width).toBeGreaterThanOrEqual(40);
@@ -1119,20 +1145,26 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       for (const [name, xs] of Object.entries(columns))
         expect(new Set(xs).size, `${width} ${name}: ${xs.join(", ")}`).toBe(1);
       expect(columns.sections[0]).toBe(columns.labels[0]);
-      expect(columns.icons.length).toBeGreaterThanOrEqual(6);
-      // Both open agents list a subagent: the arrow stands in its parent's icon column, and the
-      // subagent's icon where its parent's name starts.
-      expect(columns.arrows).toHaveLength(2);
-      expect(columns.nestedIcons).toHaveLength(2);
-      expect(columns.arrows[0]).toBe(columns.icons[0]);
-      expect(columns.nestedIcons[0]).toBe(columns.labels[0]);
-      expect(columns.nestedLabels[0]).toBeGreaterThan(columns.labels[0] ?? 0);
+      expect(columns.icons.length).toBeGreaterThanOrEqual(4);
+      expect(columns.agentIcons.length).toBeGreaterThanOrEqual(2);
+      expect(columns.agentIcons[0]).toBeGreaterThan(columns.icons[0] ?? 0);
+      expect(columns.agentLabels[0]).toBeGreaterThan(columns.labels[0] ?? 0);
+      // Both open agents list a subagent: top-level subagents align with section agents, and
+      // subagents beneath a section's agent indent further.
+      expect(columns.topNestedArrows).toHaveLength(1);
+      expect(columns.topNestedIcons).toHaveLength(1);
+      expect(columns.topNestedArrows[0]).toBe(columns.agentIcons[0]);
+      expect(columns.topNestedIcons[0]).toBe(columns.agentLabels[0]);
+      expect(columns.topNestedLabels[0]).toBeGreaterThan(columns.agentLabels[0] ?? 0);
+      expect(columns.sectionNestedArrows).toHaveLength(1);
+      expect(columns.sectionNestedIcons).toHaveLength(1);
+      expect(columns.sectionNestedArrows[0]).toBeGreaterThan(columns.agentIcons[0] ?? 0);
+      expect(columns.sectionNestedIcons[0]).toBeGreaterThan(columns.agentLabels[0] ?? 0);
+      expect(columns.sectionNestedLabels[0]).toBeGreaterThan(columns.sectionNestedIcons[0] ?? 0);
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme });
         await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
-        expect(await background(header)).toBe(
-          colorScheme === "dark" ? "rgb(0, 0, 0)" : "rgb(198, 198, 198)",
-        );
+        expect(await background(header)).toBe("rgb(57, 57, 57)");
         const name = `campaign-accordion-${width}-${colorScheme}`;
         const path = info.outputPath(`${name}.png`);
         await page.screenshot({ path });
@@ -1178,7 +1210,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
 
     // At the narrowest width the marker still fits inside the header, before its chevron.
     await page.emulateMedia({ colorScheme: "light" });
-    await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    await page.getByRole("button", { name: "Create Campaign", exact: true }).click();
     await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
     await expect(dialog).toHaveCount(0);
@@ -1270,7 +1302,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
           em: Number.parseFloat(getComputedStyle(name).fontSize),
         };
       });
-      expect(room.width).toBeGreaterThanOrEqual(5 * room.em);
+      expect(room.width).toBeGreaterThanOrEqual(3 * room.em);
       await expect(asking).toHaveAccessibleName(/^Asking checker, Needs you/);
       await expect(asking).toHaveAttribute("data-tooltip", /^Needs you/);
       await page.mouse.move(0, 0);

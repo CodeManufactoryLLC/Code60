@@ -192,6 +192,8 @@ export interface CarbonChatHistoryProps {
   assistants?: AssistantManager | undefined;
   campaigns?: ((query: string) => ReactNode) | undefined;
   onCreateCampaign?: (() => void) | undefined;
+  /** Conversation IDs that currently have a permanent (kept) tab open. */
+  keptChats?: ReadonlySet<string> | undefined;
 }
 
 export default function CarbonChatHistory({
@@ -212,6 +214,7 @@ export default function CarbonChatHistory({
   assistants,
   campaigns,
   onCreateCampaign,
+  keptChats,
 }: CarbonChatHistoryProps) {
   const [query, setQuery] = useState("");
   const [campaignQuery, setCampaignQuery] = useState("");
@@ -307,6 +310,7 @@ export default function CarbonChatHistory({
         key={item.id}
         id={elementId}
         data-conversation-id={item.id}
+        data-kept-tab={keptChats?.has(item.id) ? "" : undefined}
         {...(item.kind === "new-project-session" ? {} : itemAttributes("conversation", item.id))}
         {...historyRowProps(item)}
         name={renamingId === item.id ? item.rawLabel : item.label}
@@ -414,6 +418,7 @@ export default function CarbonChatHistory({
                     <HistorySearchItem
                       key={item.id}
                       id={idPrefix ? `${idPrefix}${item.id}` : item.id}
+                      data-kept-tab={keptChats?.has(item.id) ? "" : undefined}
                       {...historyRowProps(item)}
                       name={item.label}
                       date={item.groupLabel}

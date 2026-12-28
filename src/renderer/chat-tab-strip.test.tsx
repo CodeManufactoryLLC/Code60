@@ -16,6 +16,7 @@ vi.mock("react", async (original) => ({
 type StripProps = Parameters<typeof ChatTabStrip>[0];
 const handlers = () => ({
   onTab: vi.fn(),
+  onKeepTab: vi.fn(),
   onCloseTab: vi.fn(),
   onMoveTab: vi.fn(),
   onDocument: vi.fn(),
@@ -27,8 +28,8 @@ const handlers = () => ({
 });
 const props = (change: Partial<StripProps> = {}): StripProps => ({
   tabs: [
-    { id: "a", kind: "chat", label: "Plan" },
-    { id: "b", kind: "chat", label: "Build" },
+    { id: "a", kind: "chat", label: "Plan", kept: true },
+    { id: "b", kind: "chat", label: "Build", kept: false },
   ],
   documents: [
     { id: 1, label: "Write the export", title: "Write the export", icon: "task--tools" },
@@ -53,12 +54,11 @@ const find = (value: StripProps, match: (props: AnyProps) => boolean) => {
 it("lists open chats, then campaign documents, and marks what fills the work area", () => {
   const html = renderToStaticMarkup(<ChatTabStrip {...props()} />);
   expect(html.indexOf("Plan")).toBeLessThan(html.indexOf("Write the export"));
-  expect(html).toMatch(/data-selected="true"><button[^>]*data-chat-tab="b"/);
+  expect(html).toMatch(/data-selected="true" data-preview="true"><button[^>]*data-chat-tab="b"/);
   expect(html).toMatch(/aria-selected="true" tabindex="0" data-chat-tab="b"/);
   expect(html).toMatch(/aria-selected="false" tabindex="-1" data-chat-tab="a"/);
-  expect(html).toContain('title="Build"');
-  expect(html).not.toContain("data-preview");
-  expect(html).not.toContain("double-click to keep");
+  expect(html).toContain('title="Build (preview; double-click to keep this tab)"');
+  expect(html).toContain('title="Plan"');
   expect(html).toContain('aria-label="Close one.txt"');
   expect(html).toContain('aria-label="Close Write the export"');
   expect(html).toContain('aria-label="New tab"');
@@ -74,7 +74,7 @@ it("lists the open New tab last among the tabs, selected when it fills the work 
   expect(html.indexOf("one.txt")).toBeLessThan(html.indexOf("data-blank-tab"));
   expect(html).toMatch(/aria-selected="true" tabindex="0" data-blank-tab=""/);
   expect(html).toContain('aria-label="Close New tab"');
-  expect(html).toMatch(/data-owner="true"><button[^>]*data-chat-tab="b"/);
+  expect(html).toMatch(/data-owner="true" data-preview="true"><button[^>]*data-chat-tab="b"/);
   const value = props({ blank: true });
   find(value, (p) => p["data-blank-tab"] === "").onClick?.();
   find(value, (p) => p["aria-label"] === "Close New tab").onClick?.();
@@ -87,9 +87,9 @@ it("shows a working chat's spotlight on its tab's title, on the tab on show too,
     <ChatTabStrip
       {...props({
         tabs: [
-          { id: "a", kind: "chat", label: "Plan", working: true },
-          { id: "b", kind: "chat", label: "Build", working: false },
-          { id: "c", kind: "chat", label: "Ship", working: true },
+          { id: "a", kind: "chat", label: "Plan", kept: true, working: true },
+          { id: "b", kind: "chat", label: "Build", kept: true, working: false },
+          { id: "c", kind: "chat", label: "Ship", kept: true, working: true },
         ],
         selected: { kind: "tab", id: "a" },
       })}
@@ -118,10 +118,11 @@ it("replaces the generic chat icon with the origami figure or Work Owner flag wh
             id: "a",
             kind: "chat",
             label: "Work Owner",
+            kept: true,
             iconUrl: "/icons/location.svg",
           },
-          { id: "b", kind: "chat", label: "Subagent", iconUrl: "/icons/fox-blue.svg" },
-          { id: "c", kind: "chat", label: "Relay" },
+          { id: "b", kind: "chat", label: "Subagent", kept: true, iconUrl: "/icons/fox-blue.svg" },
+          { id: "c", kind: "chat", label: "Relay", kept: true },
         ],
       })}
     />,
@@ -141,7 +142,7 @@ it("selects a document, leaves out what has nothing to offer, and can close the 
   const html = renderToStaticMarkup(
     <ChatTabStrip
       {...props({
-        tabs: [{ id: "a", kind: "chat", label: "Plan" }],
+        tabs: [{ id: "a", kind: "chat", label: "Plan", kept: true }],
         documents: [],
         selected: undefined,
         onNewTab: undefined,
@@ -156,17 +157,18 @@ it("selects a document, leaves out what has nothing to offer, and can close the 
   );
   expect(shown).toMatch(/aria-selected="true" tabindex="0" data-document-tab="2"/);
   expect(shown).toMatch(/aria-selected="false" tabindex="-1" data-chat-tab="b"/);
-  expect(shown).toMatch(/data-owner="true"><button[^>]*data-chat-tab="b"/);
+  expect(shown).toMatch(/data-owner="true" data-preview="true"><button[^>]*data-chat-tab="b"/);
 });
 
 it("lists page tabs among the chats, with their page icon, and no tab at all", () => {
   const value = props({
     tabs: [
-      { id: "a", kind: "chat", label: "Plan" },
+      { id: "a", kind: "chat", label: "Plan", kept: true },
       {
         id: "page:settings:appearance",
         kind: "page",
         label: "Appearance",
+        kept: false,
         icon: "settings",
       },
     ],
@@ -174,9 +176,9 @@ it("lists page tabs among the chats, with their page icon, and no tab at all", (
   });
   const html = renderToStaticMarkup(<ChatTabStrip {...value} />);
   expect(html).toMatch(
-    /data-selected="true"><button[^>]*aria-selected="true" tabindex="0" data-page-tab="page:settings:appearance"/,
+    /data-selected="true" data-preview="true"><button[^>]*aria-selected="true" tabindex="0" data-page-tab="page:settings:appearance"/,
   );
-  expect(html).toContain('title="Appearance"');
+  expect(html).toContain('title="Appearance (preview; double-click to keep this tab)"');
   expect(html.indexOf("Plan")).toBeLessThan(html.indexOf("Appearance"));
   expect(html).not.toContain("data-spotlight");
   expect(html).toContain('aria-label="Close Appearance"');
@@ -195,11 +197,13 @@ it("lists page tabs among the chats, with their page icon, and no tab at all", (
 it("reports each choice to its owner", () => {
   const value = props();
   find(value, (p) => p["data-chat-tab"] === "a").onClick?.();
+  find(value, (p) => p["data-chat-tab"] === "b").onDoubleClick?.();
   find(value, (p) => p["aria-label"] === "Close Plan").onClick?.();
   find(value, (p) => p["data-document-tab"] === 2).onClick?.();
   find(value, (p) => p["aria-label"] === "Close one.txt").onClick?.();
   find(value, (p) => p.className === "chat-tab-add").onClick?.();
   expect(value.onTab).toHaveBeenCalledWith("a");
+  expect(value.onKeepTab).toHaveBeenCalledWith("b");
   expect(value.onCloseTab).toHaveBeenCalledWith("a");
   expect(value.onDocument).toHaveBeenCalledWith(2);
   expect(value.onCloseDocument).toHaveBeenCalledWith(2);
@@ -258,7 +262,7 @@ it("moves focus with the arrow keys and closes the focused tab with Delete", () 
   expect(vi.mocked(value.onMoveDocument).mock.calls).toEqual([[1, 1]]);
   expect(announce).toHaveBeenLastCalledWith("Tab moved to position 2 of 2.");
   // The last tab closes too.
-  const single = props({ tabs: [{ id: "a", kind: "chat", label: "Plan" }] });
+  const single = props({ tabs: [{ id: "a", kind: "chat", label: "Plan", kept: true }] });
   find(single, (p) => p.role === "tablist").onKeyDown?.({
     key: "Delete",
     altKey: false,

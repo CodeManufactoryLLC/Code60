@@ -78,7 +78,7 @@ test("browser: Settings, Archive lists, filters, restores and deletes archived i
     // A campaign in shop, as the person makes one.
     await openProject(page, fixture.directory, "shop");
     const campaigns = await openCampaigns(page);
-    await campaigns.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    await page.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const create = page.getByRole("dialog", { name: "Create Campaign" });
     await create.getByLabel("What do you want to do?").fill("Export orders as CSV");
     await create.getByRole("button", { name: "Create", exact: true }).click();

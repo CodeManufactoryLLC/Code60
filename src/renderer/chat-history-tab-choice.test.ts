@@ -5,19 +5,62 @@ const item = (kind: string, id: string) => ({
   getAttribute: (name: string) =>
     ({ "data-command-item": kind, "data-command-item-id": id })[name] ?? null,
 });
-const event = (type: string, path: unknown[], button = 0) => ({
+const campaignRow = (click = vi.fn()) => ({
+  getAttribute: (name: string) => (name === "data-chat-tab-choice" ? "" : null),
+  click,
+});
+const event = (
+  type: string,
+  path: unknown[],
+  extra: { button?: number; metaKey?: boolean; ctrlKey?: boolean } = {},
+) => ({
   type,
-  button,
+  button: extra.button ?? 0,
+  metaKey: extra.metaKey ?? false,
+  ctrlKey: extra.ctrlKey ?? false,
   composedPath: () => path as EventTarget[],
 });
 const chat = [{}, item("conversation", "chat-1"), { nodeType: 9 }];
 
-it("identifies a clicked or middle-clicked chat, opening it itself only on middle-click", () => {
-  expect(historyTabChoice(event("click", chat))).toEqual({ id: "chat-1", open: false });
-  expect(historyTabChoice(event("dblclick", chat))).toBeUndefined();
+it("identifies preview, keep and new-tab choices on chat history items", () => {
+  expect(historyTabChoice(event("click", chat))).toEqual({
+    how: undefined,
+    id: "chat-1",
+    open: false,
+  });
+  expect(historyTabChoice(event("dblclick", chat))).toEqual({
+    how: "keep",
+    id: "chat-1",
+    open: false,
+  });
+  expect(historyTabChoice(event("click", chat, { metaKey: true }))).toEqual({
+    how: "new",
+    id: "chat-1",
+    open: false,
+  });
+  expect(historyTabChoice(event("click", chat, { ctrlKey: true }))).toEqual({
+    how: "new",
+    id: "chat-1",
+    open: false,
+  });
   // Only a middle click opens the chat itself: the history ignores that button.
-  expect(historyTabChoice(event("auxclick", chat, 1))).toEqual({ id: "chat-1", open: true });
-  expect(historyTabChoice(event("auxclick", chat, 2))).toBeUndefined();
+  expect(historyTabChoice(event("auxclick", chat, { button: 1 }))).toEqual({
+    how: "new",
+    id: "chat-1",
+    open: true,
+  });
+  expect(historyTabChoice(event("auxclick", chat, { button: 2 }))).toBeUndefined();
+});
+
+it("identifies preview, keep and new-tab choices on campaign chat rows", () => {
+  const click = vi.fn();
+  const row = [{}, campaignRow(click)];
+  expect(historyTabChoice(event("click", row))).toEqual({ how: undefined, id: "", open: false });
+  expect(historyTabChoice(event("dblclick", row))).toEqual({ how: "keep", id: "", open: false });
+  const middle = historyTabChoice(event("auxclick", row, { button: 1 }));
+  expect(middle).toMatchObject({ how: "new", id: "", open: true });
+  middle?.trigger?.();
+  expect(click).toHaveBeenCalledOnce();
 });
 
 it("ignores clicks that are not on a chat", () => {
@@ -36,13 +79,22 @@ it("reports choices while it watches the history, and opens a middle-clicked cha
   const open = vi.fn();
   const stop = watchTabChoices(rail, choose, open);
   const send = (type: string, path: unknown[], button = 0) =>
-    listeners.get(type)?.(event(type, path, button) as unknown as Event);
+    listeners.get(type)?.(event(type, path, { button }) as unknown as Event);
   send("click", chat);
+  send("dblclick", chat);
   send("auxclick", chat, 1);
   send("click", [{}]);
-  expect(choose.mock.calls).toEqual([["chat-1"], ["chat-1"]]);
+  const trigger = vi.fn();
+  send("auxclick", [{}, campaignRow(trigger)], 1);
+  expect(choose.mock.calls).toEqual([
+    [undefined, "chat-1"],
+    ["keep", "chat-1"],
+    ["new", "chat-1"],
+    ["new", ""],
+  ]);
   expect(open.mock.calls).toEqual([["chat-1"]]);
+  expect(trigger).toHaveBeenCalledOnce();
   stop();
   send("click", chat);
-  expect(choose).toHaveBeenCalledTimes(2);
+  expect(choose).toHaveBeenCalledTimes(4);
 });

@@ -16,11 +16,11 @@ import {
 
 const tabs: MainTabs = {
   entries: [
-    { id: "a", kind: "chat" },
-    { id: "b", kind: "chat" },
+    { id: "a", kind: "chat", kept: true },
+    { id: "b", kind: "chat", kept: false },
   ],
 };
-const appearance = { id: "page:settings:appearance", kind: "page" } as const;
+const appearance = { id: "page:settings:appearance", kind: "page", kept: false } as const;
 const withPage: MainTabs = { entries: [...tabs.entries, appearance] };
 type Context = Parameters<typeof workAreaActions>[0];
 const blankOf = (change: { open?: boolean; shown?: boolean } = {}) => ({
@@ -63,11 +63,12 @@ function setup(
 
 it("names each open tab: a chat it cannot name is just Chat, a page has its name", () => {
   expect(stripTabs(withPage, [{ id: "a", label: "Plan", role: "orchestrator" }])).toEqual([
-    { id: "a", kind: "chat", label: "Plan" },
-    { id: "b", kind: "chat", label: "Chat" },
+    { id: "a", kind: "chat", kept: true, label: "Plan" },
+    { id: "b", kind: "chat", kept: false, label: "Chat" },
     {
       id: "page:settings:appearance",
       kind: "page",
+      kept: false,
       label: "Appearance",
       icon: "settings",
     },
@@ -83,26 +84,27 @@ it("names each open tab: a chat it cannot name is just Chat, a page has its name
     {
       id: "a",
       kind: "chat",
+      kept: true,
       label: "Plan",
       working: true,
       iconUrl: "/icons/fox-blue.svg",
     },
-    { id: "b", kind: "chat", label: "Chat", working: false },
+    { id: "b", kind: "chat", kept: false, label: "Chat", working: false },
   ]);
 });
 
 it("names a project's page tab for its project, and Projects while it has no name", () => {
   const projectTabs: MainTabs = {
     entries: [
-      { id: "page:projects:p-1", kind: "page" },
-      { id: "page:projects:p-2", kind: "page" },
+      { id: "page:projects:p-1", kind: "page", kept: true },
+      { id: "page:projects:p-2", kind: "page", kept: false },
     ],
   };
   expect(
     stripTabs(projectTabs, [], undefined, undefined, new Map([["page:projects:p-1", "alpha"]])),
   ).toEqual([
-    { id: "page:projects:p-1", kind: "page", label: "alpha", icon: "folder" },
-    { id: "page:projects:p-2", kind: "page", label: "Projects", icon: "folder" },
+    { id: "page:projects:p-1", kind: "page", kept: true, label: "alpha", icon: "folder" },
+    { id: "page:projects:p-2", kind: "page", kept: false, label: "Projects", icon: "folder" },
   ]);
 });
 
@@ -226,7 +228,7 @@ it("closes the page on show for the tab beside it, chat or page", async () => {
     }),
   );
   const chat = setup({
-    tabs: { entries: [{ id: "a", kind: "chat" }, appearance] },
+    tabs: { entries: [{ id: "a", kind: "chat", kept: true }, appearance] },
   });
   chat.actions.closeTab("a");
   expect(chat.context.showPage).toHaveBeenCalledWith("page:settings:appearance");

@@ -40,6 +40,7 @@ $activity-bar-width: 3rem;
     --code60-oxblood-mid: #7a2e2e;
     --code60-oxblood-tint: #f3e9e7;
     --code60-spotlight-band: #000000;
+    --code60-spotlight-edge: #b8b8b8;
     --code60-gray-10: #f4f4f4;
     --code60-gray-30: #c6c6c6;
     --code60-sidebar-surface: #f7f7f7;
@@ -701,8 +702,12 @@ $activity-bar-width: 3rem;
         position: relative;
         padding-inline-start: 1.375rem;
         // Carbon bolds the current row's label (400 to 600), which widens it and moves where it
-        // truncates. The fill and the leading bar already mark the current row.
+        // truncates. The fill and the leading bar already mark the current row; only rows with a
+        // permanent (kept) tab open bold their label below.
         font-weight: var(--cds-body-compact-01-font-weight, 400);
+      }
+      &[data-kept-tab]::part(name) {
+        font-weight: 600;
       }
       &:is([data-agent], [data-handle-icon])::part(name)::before {
         content: '';
@@ -771,10 +776,9 @@ $activity-bar-width: 3rem;
       }
     }
     @include spotlight-keyframes;
-    // Lighter than the text, and under the ceiling for light text on the dark surfaces.
+    // High-contrast neutral spotlight on dark surfaces, staying under the halation ceiling.
     &[data-color-scheme='dark'] { --code60-spotlight-band: #e4e4e4; }
-    // Its edges there: the secondary text color, readable on every dark surface.
-    &[data-color-scheme='dark'] { --code60-spotlight-edge: var(--cds-text-secondary); }
+    &[data-color-scheme='dark'] { --code60-spotlight-edge: #6f6f6f; }
     &[data-color-scheme='dark'] .carbon-chat-history-shell {
       [data-agent='codex'], [data-agent='copilot'], [data-agent='opencode'], [data-agent='terminal'] {
         --icon-base-filter: invert(1);
@@ -1469,8 +1473,9 @@ $activity-bar-width: 3rem;
       .chat-history-error {
         margin: space.$spacing-03;
       }
-      // The trailing edge is a window splitter: drag it, or focus it and use the arrow keys. Only
-      // the cursor marks it under the pointer; keyboard focus still shows it.
+      // The trailing edge is a window splitter: drag it, or focus it and use the arrow keys. The
+      // visible line appears after the same 300ms hover delay as the chat sidecar's Monaco sash
+      // (`data-hover`), immediately while dragging (`[data-resizing]`), or on keyboard focus.
       .chat-history-resize {
         position: absolute;
         inset-block: 0;
@@ -1479,7 +1484,7 @@ $activity-bar-width: 3rem;
         inline-size: 6px;
         cursor: col-resize;
         touch-action: none;
-        &:hover {
+        &[data-hover] {
           box-shadow: inset -2px 0 0 var(--cds-border-strong-01);
         }
         &:focus-visible {
@@ -1489,6 +1494,9 @@ $activity-bar-width: 3rem;
       }
       &[data-resizing] {
         user-select: none;
+        .chat-history-resize {
+          box-shadow: inset -2px 0 0 var(--cds-border-strong-01);
+        }
       }
     }
     .chat-conversations {

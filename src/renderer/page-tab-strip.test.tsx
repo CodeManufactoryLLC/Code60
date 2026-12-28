@@ -13,12 +13,13 @@ vi.mock("react", async (original) => ({
 const area = (change: Partial<MainTabArea> = {}): MainTabArea => ({
   tabs: {
     entries: [
-      { id: "chat-1", kind: "chat" },
-      { id: "chat-2", kind: "chat" },
-      { id: "page:settings:appearance", kind: "page" },
+      { id: "chat-1", kind: "chat", kept: true },
+      { id: "chat-2", kind: "chat", kept: false },
+      { id: "page:settings:appearance", kind: "page", kept: false },
     ],
   },
   dispatch: vi.fn(),
+  intend: vi.fn(),
   blank: { open: true, shown: false, set: vi.fn() },
   displayed: "page:settings:appearance",
   showPage: vi.fn(),
@@ -68,6 +69,8 @@ it("brings back the chat behind the page, opens another, and moves or opens tabs
   expect(open).toHaveBeenCalledWith({ kind: "conversation", id: "chat-2" });
   props.onMoveTab("chat-2", 0);
   expect(mainTabs.dispatch).toHaveBeenCalledWith({ type: "move", id: "chat-2", to: 0 });
+  props.onKeepTab("chat-2");
+  expect(mainTabs.dispatch).toHaveBeenCalledWith({ type: "keep", id: "chat-2" });
   props.onNewTab();
   expect(mainTabs.blank.set).toHaveBeenCalledWith({ open: true, shown: true });
 });

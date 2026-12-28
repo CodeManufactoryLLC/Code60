@@ -63,6 +63,7 @@ export function PageTabStrip({
       documents={noDocuments}
       selected={stripSelection(mainTabs.displayed)}
       onTab={actions.openTab}
+      onKeepTab={actions.keepTab}
       onCloseTab={actions.closeTab}
       onMoveTab={actions.moveTab}
       onDocument={ignore}

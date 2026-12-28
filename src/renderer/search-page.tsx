@@ -77,6 +77,7 @@ export function resultLink(
   open: () => void,
 ): {
   "data-page-tab-choice"?: "";
+  "data-chat-tab-choice"?: "";
   onClick(event: LinkEvent): void;
   onAuxClick?: (event: LinkEvent) => void;
 } {
@@ -89,6 +90,7 @@ export function resultLink(
       },
     };
   return {
+    "data-chat-tab-choice": "",
     onClick: (event) => {
       event.preventDefault();
       open();

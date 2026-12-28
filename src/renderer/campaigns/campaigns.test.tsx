@@ -101,7 +101,6 @@ const list = (views: readonly CampaignView[], query = "") =>
       query={query}
       selected={undefined}
       disabled={false}
-      onCreate={noop}
     />,
   );
 /** The names of what a piece of a card lists, in order. */
@@ -297,13 +296,13 @@ describe("a campaign's card", () => {
         onRow={noop}
       />,
     );
-    // Every row, the header too: the icon (empty for the header and a task), then the name.
-    // Activity shows on the name itself, so no row keeps an empty place for it.
+    // Every row, the header too: the icon (mountain-and-flag for the header, empty for a task),
+    // then the name. Activity shows on the name itself, so no row keeps an empty place for it.
     expect(html).not.toContain("agent-working-slot");
     const columns =
       /<button[^>]*>(?:<span class="campaign-box-heading">)?<span class="campaign-row-icon" aria-hidden="true">(<svg|<img|<\/span>)/g;
     expect([...html.matchAll(columns)].map(([, icon]) => icon)).toEqual([
-      "</span>",
+      "<img",
       "<svg",
       "<img",
       "<svg",
@@ -777,7 +776,6 @@ describe("a campaign's card", () => {
         unread={{ "chat-1": 1 }}
         selected={undefined}
         disabled={false}
-        onCreate={noop}
       />,
     );
     // The Work Owner's unread reply is marked on the header, which opens its chat.
@@ -806,8 +804,8 @@ describe("a campaign's card", () => {
     expect(read).toContain('aria-label="Subagents of Campaign Manager"');
   });
 
-  it("offers Create Campaign before there is one, and hides on a search without a match", () => {
-    expect(list([])).toContain("Create Campaign");
+  it("omits the duplicate Create Campaign button from the list and hides on a search without a match", () => {
+    expect(list([])).not.toContain("Create Campaign");
     expect(list([], "x")).toBe("");
   });
 });
@@ -1086,7 +1084,7 @@ describe("Campaign Home", () => {
     expect(rowsFor("Work Owner")).toHaveLength(2);
     for (const row of rowsFor("Work Owner")) {
       expect(row).toContain('class="campaign-row-icon"');
-      expect(row).toContain("4335");
+      expect(row).toContain(workOwnerIconUrl);
     }
     expect(rowsFor("Writer")[0]).toContain('class="campaign-row-icon"');
     expect(rowsFor("Writer")[0]).toContain('data-tooltip="humble-dragonfly"');

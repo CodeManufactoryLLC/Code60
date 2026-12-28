@@ -26,6 +26,7 @@ import {
   maxChatHistoryWidth,
   minChatHistoryWidth,
 } from "./chat-history-width.js";
+import type { TabIntent } from "./chat-tabs.js";
 import { conversationId, hasConversationRun } from "./chats.js";
 import type { NavigationActions } from "./navigation-actions.js";
 import { loadReadMarker, readMarkerKey, replyTurns, unreadCount } from "./unread.js";
@@ -66,12 +67,20 @@ export interface ChatHistoryPanelProps {
   onNewChatStarted?: () => void;
   /** Custom Assistants are created and changed in this history. */
   assistants?: AssistantManager | undefined;
-  /** The campaigns for a search text, with each conversation's unread replies for their rows. */
-  campaigns?: ((query: string, unread: Readonly<Record<string, number>>) => ReactNode) | undefined;
+  /** The campaigns for a search text, with each conversation's unread replies and kept tabs. */
+  campaigns?:
+    | ((
+        query: string,
+        unread: Readonly<Record<string, number>>,
+        keptChats?: ReadonlySet<string>,
+      ) => ReactNode)
+    | undefined;
   /** Starts the Create Campaign flow from the Campaigns history toolbar. */
   onCreateCampaign?: (() => void) | undefined;
-  /** Called when the user clicks or middle-clicks a conversation in the history. */
-  onTabChoice?: ((id: string) => void) | undefined;
+  /** Conversation IDs that currently have a permanent (kept) tab open. */
+  keptChats?: ReadonlySet<string> | undefined;
+  /** Reports what a click, double-click or middle-click on a conversation asks of its tab. */
+  onTabChoice?: ((how: TabIntent | undefined, id: string) => void) | undefined;
 }
 
 export function ChatHistoryPanel({
@@ -99,6 +108,7 @@ export function ChatHistoryPanel({
   assistants,
   campaigns,
   onCreateCampaign,
+  keptChats,
   onTabChoice,
 }: ChatHistoryPanelProps) {
   const open = collapsible?.open ?? true;
@@ -139,7 +149,7 @@ export function ChatHistoryPanel({
     if (!rail) return;
     return watchTabChoices(
       rail,
-      (id) => tabChoice.current?.(id),
+      (how, id) => tabChoice.current?.(how, id),
       (id) => void openConversation.current({ kind: "conversation", id }),
     );
   }, [open]);
@@ -256,8 +266,8 @@ export function ChatHistoryPanel({
   ]);
 
   const campaignList = useMemo(
-    () => campaigns && ((query: string) => campaigns(query, unreadById)),
-    [campaigns, unreadById],
+    () => campaigns && ((query: string) => campaigns(query, unreadById, keptChats)),
+    [campaigns, unreadById, keptChats],
   );
   if (!open) return null;
   const label = section === "campaigns" ? "Campaigns history" : "Chat history";
@@ -281,6 +291,7 @@ export function ChatHistoryPanel({
         assistants={assistants}
         campaigns={campaignList}
         onCreateCampaign={onCreateCampaign}
+        keptChats={keptChats}
       />
     </Suspense>
   );
@@ -317,6 +328,9 @@ export function ChatHistoryPanel({
   );
 }
 
+/** Matches Monaco Sash's default hover delay so crossing the splitter does not flash the line. */
+const HISTORY_RESIZE_HOVER_DELAY_MS = 300;
+
 /** The column's right edge, which drags or steps its width (the ARIA window splitter). */
 export function HistoryResizeHandle({
   rail,
@@ -331,44 +345,79 @@ export function HistoryResizeHandle({
   onWidth(width: number): void;
   onResizing(resizing: boolean): void;
 }) {
+  const [hovered, setHovered] = useState(false);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const clearHoverTimer = () => {
+    if (hoverTimer.current !== undefined) {
+      clearTimeout(hoverTimer.current);
+      hoverTimer.current = undefined;
+    }
+  };
+  useEffect(
+    () => () => {
+      if (hoverTimer.current !== undefined) clearTimeout(hoverTimer.current);
+    },
+    [],
+  );
+  const handlers = chatHistoryResizeHandlers({
+    width,
+    rail: () => chatHistoryRailBox(rail.current),
+    onWidth,
+    onResizing,
+  });
   return (
     // biome-ignore lint/a11y/useSemanticElements: A focusable separator is the ARIA window-splitter pattern; <hr> cannot take focus or keys.
     <div
       role="separator"
       tabIndex={0}
       className="chat-history-resize"
+      data-hover={hovered || undefined}
       aria-label={label}
       aria-orientation="vertical"
       aria-valuemin={minChatHistoryWidth}
       aria-valuemax={maxChatHistoryWidth}
       aria-valuenow={width}
-      {...chatHistoryResizeHandlers({
-        width,
-        rail: () => chatHistoryRailBox(rail.current),
-        onWidth,
-        onResizing,
-      })}
+      {...handlers}
+      onPointerEnter={() => {
+        clearHoverTimer();
+        hoverTimer.current = setTimeout(() => {
+          hoverTimer.current = undefined;
+          setHovered(true);
+        }, HISTORY_RESIZE_HOVER_DELAY_MS);
+      }}
+      onPointerLeave={() => {
+        clearHoverTimer();
+        setHovered(false);
+      }}
+      onPointerDown={(event) => {
+        clearHoverTimer();
+        setHovered(true);
+        handlers.onPointerDown(event);
+      }}
     />
   );
 }
 
 /**
- * Reports each click or middle-click on a chat in the history before the history acts on it.
- * Returns the function that stops watching.
+ * Reports each click, double-click or middle-click on a chat in the history or campaigns rail
+ * before the item acts on it. Returns the function that stops watching.
  */
 export function watchTabChoices(
   rail: Pick<EventTarget, "addEventListener" | "removeEventListener">,
-  choose: (id: string) => void,
+  choose: (how: TabIntent | undefined, id: string) => void,
   open: (id: string) => void,
 ) {
   const listen = (event: Event) => {
     const choice = historyTabChoice(event as MouseEvent);
     if (!choice) return;
-    choose(choice.id);
+    choose(choice.how, choice.id);
     // A middle click selects nothing by itself, so it opens the conversation here.
-    if (choice.open) open(choice.id);
+    if (choice.open) {
+      if (choice.id) open(choice.id);
+      else choice.trigger?.();
+    }
   };
-  const types = ["click", "auxclick"] as const;
+  const types = ["click", "dblclick", "auxclick"] as const;
   for (const type of types) rail.addEventListener(type, listen, true);
   return () => {
     for (const type of types) rail.removeEventListener(type, listen, true);
@@ -376,22 +425,38 @@ export function watchTabChoices(
 }
 
 /**
- * Which conversation a click or middle-click on a history item targets. Only a middle-click
- * needs the watcher to open the conversation itself.
+ * What a click on a history item or campaign chat row asks of the window's tabs: a double-click
+ * keeps the tab, a Ctrl, Command or middle click opens it in a new kept tab, and a plain click
+ * previews it. Only a middle click opens the conversation by itself.
  */
 export function historyTabChoice(
-  event: Pick<MouseEvent, "type" | "button" | "composedPath">,
-): { id: string; open: boolean } | undefined {
-  const item = event
-    .composedPath()
-    .find(
-      (node): node is Element =>
-        typeof (node as Element).getAttribute === "function" &&
-        (node as Element).getAttribute("data-command-item") === "conversation",
-    );
+  event: Pick<MouseEvent, "type" | "button" | "metaKey" | "ctrlKey" | "composedPath">,
+): { how: TabIntent | undefined; id: string; open: boolean; trigger?: () => void } | undefined {
+  const path = event.composedPath();
+  const item = path.find(
+    (node): node is Element =>
+      typeof (node as Element).getAttribute === "function" &&
+      (node as Element).getAttribute("data-command-item") === "conversation",
+  );
   const id = item?.getAttribute("data-command-item-id");
-  if (!id) return undefined;
-  if (event.type === "auxclick") return event.button === 1 ? { id, open: true } : undefined;
+  if (id) {
+    if (event.type === "dblclick") return { how: "keep", id, open: false };
+    if (event.type === "auxclick")
+      return event.button === 1 ? { how: "new", id, open: true } : undefined;
+    if (event.type !== "click") return undefined;
+    return { how: event.metaKey || event.ctrlKey ? "new" : undefined, id, open: false };
+  }
+  const campaignChat = path.find(
+    (node): node is HTMLElement =>
+      typeof (node as Element).getAttribute === "function" &&
+      (node as Element).getAttribute("data-chat-tab-choice") !== null,
+  );
+  if (!campaignChat) return undefined;
+  if (event.type === "dblclick") return { how: "keep", id: "", open: false };
+  if (event.type === "auxclick")
+    return event.button === 1
+      ? { how: "new", id: "", open: true, trigger: () => campaignChat.click() }
+      : undefined;
   if (event.type !== "click") return undefined;
-  return { id, open: false };
+  return { how: event.metaKey || event.ctrlKey ? "new" : undefined, id: "", open: false };
 }

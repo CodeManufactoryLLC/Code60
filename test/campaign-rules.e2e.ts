@@ -41,7 +41,7 @@ test("browser: campaign rules are written on Home and changed by an agent only t
     await openProject(page, fixture.directory, "shop");
     await openChat(page);
     const section = await openCampaigns(page);
-    await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    await page.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
     await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();

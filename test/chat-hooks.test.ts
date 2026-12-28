@@ -272,13 +272,13 @@ describe("visual stability hooks", () => {
     const result = harness().render(() =>
       useMainTabs({ ...base, shown: "relay", chatDisplayed: true, page: undefined }),
     );
-    expect(result.tabs.entries).toEqual([{ id: "relay", kind: "chat" }]);
+    expect(result.tabs.entries).toEqual([{ id: "relay", kind: "chat", kept: false }]);
     harness().unmount();
     // A page on show is the first tab when Chats is not.
     const page = harness().render(() =>
       useMainTabs({ ...base, shown: "relay", chatDisplayed: false, page: "page:settings" }),
     );
-    expect(page.tabs.entries).toEqual([{ id: "page:settings", kind: "page" }]);
+    expect(page.tabs.entries).toEqual([{ id: "page:settings", kind: "page", kept: false }]);
   });
 
   it("drops the tab of a project that is gone, once the chat lists have loaded", () => {
@@ -324,39 +324,48 @@ describe("visual stability hooks", () => {
       return render().tabs.entries.map(({ id }) => id);
     };
     expect(ids()).toEqual(["a"]);
-    // Every opened page or chat gets its own tab beside the current one (no preview replacement).
+    // A plain choice replaces the existing preview tab until kept.
     input = { ...input, chatDisplayed: false, page: "page:settings" };
-    expect(ids()).toEqual(["a", "page:settings"]);
-    input = { ...input, chatDisplayed: true, page: undefined, shown: "b", opens: 1 };
-    expect(ids()).toEqual(["a", "page:settings", "b"]);
-    // A middle click on a page entry activates it so its page opens as a tab.
+    expect(ids()).toEqual(["page:settings"]);
+    // Double-clicking a page entry keeps the active preview tab.
     const entry = {
       getAttribute: (name: string) => (name === "data-page-tab-choice" ? "" : null),
       hasAttribute: (name: string) => name === "data-page-tab-choice",
       click: vi.fn(),
     };
-    const click = (type: string, change: { button?: number; isTrusted?: boolean } = {}) =>
+    const click = (
+      type: string,
+      change: { button?: number; metaKey?: boolean; ctrlKey?: boolean; isTrusted?: boolean } = {},
+    ) =>
       listeners.get(type)?.({
         type,
         button: 0,
+        metaKey: false,
+        ctrlKey: false,
         isTrusted: true,
         ...change,
         composedPath: () => [entry],
       } as unknown as Event);
+    click("dblclick");
+    expect(render().tabs.entries).toEqual([{ id: "page:settings", kind: "page", kept: true }]);
+    // Now a plain choice of chat "b" opens a new preview tab beside the kept page tab.
+    input = { ...input, chatDisplayed: true, page: undefined, shown: "b", opens: 1 };
+    expect(ids()).toEqual(["page:settings", "b"]);
+    // A middle click on a page entry opens it in a new kept tab without replacing the preview tab.
     click("auxclick", { button: 1 });
     expect(entry.click).toHaveBeenCalledOnce();
     // Untrusted events do nothing.
     click("auxclick", { button: 1, isTrusted: false });
     expect(entry.click).toHaveBeenCalledOnce();
     input = { ...input, chatDisplayed: false, page: "page:inbox" };
-    expect(ids()).toEqual(["a", "page:settings", "b", "page:inbox"]);
+    expect(ids()).toEqual(["page:settings", "b", "page:inbox"]);
     // With its tab closed, the chat on show comes back with a tab when it is opened again.
     render().dispatch({ type: "close", id: "b" });
     input = { ...input, chatDisplayed: true, page: undefined };
-    expect(ids()).toEqual(["a", "page:settings", "page:inbox", "b"]);
+    expect(ids()).toEqual(["page:settings", "page:inbox", "b"]);
     render().dispatch({ type: "close", id: "b" });
     input = { ...input, opens: 2 };
-    expect(ids()).toEqual(["a", "page:settings", "page:inbox", "b"]);
+    expect(ids()).toEqual(["page:settings", "page:inbox", "b"]);
     harness().unmount();
     expect(listeners.size).toBe(0);
   });

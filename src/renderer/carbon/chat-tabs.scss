@@ -53,6 +53,18 @@
       color: var(--cds-text-primary);
     }
 
+    // Preview tabs show an italicized title; once kept (double-clicked), the title turns bold
+    // inside the tab's fixed inline-size so adjacent tabs and the close button never shift.
+    &[data-preview] .chat-tab-label {
+      font-style: italic;
+      font-weight: 400;
+    }
+
+    &:not([data-preview]) .chat-tab-label {
+      font-style: normal;
+      font-weight: 600;
+    }
+
     &[data-dragging] {
       opacity: 0.5;
     }
@@ -118,6 +130,14 @@
     text-transform: none;
   }
 
+  // While the close button is hidden, let the label visually extend into its trailing space while
+  // keeping .chat-tab-button and .chat-tab-close as non-overlapping flex siblings so neither ever
+  // intercepts pointer events meant for the other.
+  .carbon-app .chat-tab-strip .chat-tab:not(:hover, :focus-within, [data-selected]) .chat-tab-label {
+    margin-inline-end: calc(-1.5rem - #{space.$spacing-02} + #{space.$spacing-03});
+    pointer-events: none;
+  }
+
   // A title that does not fit fades out at its end (`tab-label.tsx` marks it), which shows it is cut
   // off for the width of a few pixels, where an ellipsis would take several letters' room.
   .chat-tab-label {
@@ -134,6 +154,8 @@
     }
   }
 
+  // Kept as a non-overlapping flex sibling so it never intercepts clicks on .chat-tab-button and
+  // always remains directly clickable for keyboard/pointer automation even before hover.
   .carbon-app .chat-tab-strip .chat-tab-close {
     flex: 0 0 auto;
     justify-content: center;

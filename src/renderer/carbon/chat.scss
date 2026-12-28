@@ -94,6 +94,12 @@
     display: flex;
   }
 
+  // Double the spacing above a user prompt so each turn separates cleanly from the previous one.
+  .chat-row + .chat-row[data-kind='prompt'],
+  .chat-row + .chat-row[data-kind='saved']:has(.event.prompt) {
+    margin-block-start: var(--chat-row-gap);
+  }
+
   // Restored prompts sit inside a saved-message wrapper, outside the live row's flex layout.
   .chat-row .event.prompt {
     inline-size: 100%;
@@ -103,6 +109,20 @@
 
   .chat-row .event.prompt:has(> .sent-message) > :first-child {
     justify-self: stretch;
+  }
+
+  // Keep the prompt's metadata row at a 24px hit target so Sent by, time ago and Copy sit
+  // tightly under the user message box instead of inheriting Carbon's 32px small-button height
+  // or the global <details> top padding from overlays.css.
+  .chat-row .event.prompt > .sent-message {
+    padding-block-start: 0;
+    border-block-start: 0;
+  }
+
+  .chat-row .event.prompt > .message-copy .cds--btn {
+    min-block-size: 1.5rem;
+    block-size: 1.5rem;
+    padding-block: 0;
   }
 
   // Time and Copy appear in the space between rows instead of adding to it.
@@ -132,7 +152,7 @@
   }
 
   .chat-transcript-frame:not([data-plain]) .chat-row[data-pending] .event.prompt {
-    padding-block-end: calc(max(24px, 1.5 * var(--text-size, 13px)) + 2px - #{space.$spacing-04});
+    padding-block-end: calc(max(24px, 1.5 * var(--text-size, 13px)) + 1px - #{space.$spacing-04});
   }
 
   .carbon-app[data-color-scheme='dark'] .chat-surface {

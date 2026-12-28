@@ -296,88 +296,60 @@ const campaigns = readFileSync(
 describe("spotlight band", () => {
   const bands = {
     light: declared(application, ".carbon-app {", "--code60-spotlight-band"),
+    lightEdge: declared(application, ".carbon-app {", "--code60-spotlight-edge"),
     dark: declared(
       application,
       "&[data-color-scheme='dark'] { --code60-spotlight-band",
       "--code60-spotlight-band",
     ),
+    darkEdge: declared(
+      application,
+      "&[data-color-scheme='dark'] { --code60-spotlight-edge",
+      "--code60-spotlight-edge",
+    ),
   };
 
-  it("is stronger than the text on every light surface", () => {
+  it("uses a high-contrast neutral band on every light surface", () => {
     const { surfaces, text, secondary } = painted.light;
     for (const surface of surfaces) {
       for (const label of [text, secondary]) {
         expect(contrast(label, surface), `${label} on ${surface}`).toBeGreaterThanOrEqual(4.5);
-        expect(contrast(bands.light, surface), `band on ${surface}`).toBeGreaterThan(
-          contrast(label, surface),
-        );
       }
+      expect(contrast(bands.light, surface), `band on ${surface}`).toBeGreaterThanOrEqual(15);
     }
-    expect(contrast(bands.light, text)).toBeGreaterThanOrEqual(1.5);
+    expect(contrast(bands.light, bands.lightEdge), "band against its edges").toBeGreaterThanOrEqual(
+      10,
+    );
   });
 
-  it("is lighter than the text on every dark surface, under the halation ceiling", () => {
-    const { surfaces, text, secondary } = painted.dark;
+  it("uses a high-contrast neutral band on every dark surface, under the halation ceiling", () => {
+    const { surfaces } = painted.dark;
     expect(bands.dark).not.toBe("#ffffff");
     for (const surface of surfaces) {
-      for (const label of [text, secondary])
-        expect(contrast(bands.dark, surface), `band on ${surface}`).toBeGreaterThan(
-          contrast(label, surface),
-        );
+      expect(contrast(bands.dark, surface), `band on ${surface}`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(bands.dark, surface), `band on ${surface}`).toBeLessThanOrEqual(15);
       expect(lightnessContrast(bands.dark, surface), `band on ${surface} (Lc)`).toBeLessThanOrEqual(
         90,
       );
     }
-    expect(contrast(bands.dark, text)).toBeGreaterThanOrEqual(1.2);
-    // That is hard to see, so the band has edges in the secondary text color, which is readable
-    // on these surfaces (checked above), and its middle stands out against them.
-    expect(application).toContain(
-      "&[data-color-scheme='dark'] { --code60-spotlight-edge: var(--cds-text-secondary); }",
+    expect(contrast(bands.dark, bands.darkEdge), "band against its edges").toBeGreaterThanOrEqual(
+      3,
     );
-    expect(contrast(bands.dark, secondary)).toBeGreaterThanOrEqual(1.8);
   });
 
-  it("shows on a campaign's header, gray in light and black in dark, at rest and hovered", () => {
+  it("shows a high-contrast neutral band on a campaign's dark gray header at rest and hovered", () => {
     const fill = (name) => declared(campaigns, `$${name}:`, `\\$${name}`);
-    // Light: the header's label is the theme's text, so the theme's band serves as it is.
-    for (const surface of [fill("header-light"), fill("header-light-hover")]) {
-      expect(contrast(painted.light.text, surface), `text on ${surface}`).toBeGreaterThanOrEqual(
-        4.5,
-      );
-      expect(contrast(bands.light, surface), `band on ${surface}`).toBeGreaterThan(
-        contrast(painted.light.text, surface),
-      );
-    }
-    // The same floor against the label as the theme's light band.
-    expect(contrast(bands.light, painted.light.text)).toBeGreaterThanOrEqual(1.5);
-
-    // Dark: the theme's band is past the ceiling on black, so the header has its own band, as
-    // light as the ceiling lets it be, and its own edges.
-    const black = fill("header-dark");
-    const band = fill("header-dark-spotlight");
-    const edge = fill("header-dark-spotlight-edge");
-    const { text } = painted.dark;
-    expect(contrast(bands.dark, black)).toBeGreaterThan(15);
-    expect(contrast(band, black), "band at the ceiling").toBeGreaterThanOrEqual(14.5);
-    // The label is already 13.6:1 on black, so under 15:1 no band can reach the theme's 1.2:1
-    // against it (the most is about 1.09:1). The band must still be lighter than the label...
-    const most = (15 * 0.05) / (luminance(text) + 0.05);
-    expect(most).toBeLessThan(1.2);
-    expect(contrast(band, text)).toBeGreaterThanOrEqual(Math.min(1.2, most) - 0.01);
-    for (const surface of [black, fill("header-dark-hover")]) {
+    const bg = fill("header-bg");
+    const hover = fill("header-bg-hover");
+    const text = fill("header-text");
+    const band = fill("header-spotlight");
+    const edge = fill("header-spotlight-edge");
+    for (const surface of [bg, hover]) {
       expect(contrast(text, surface), `text on ${surface}`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(band, surface), `band on ${surface}`).toBeGreaterThan(
-        contrast(text, surface),
-      );
+      expect(contrast(band, surface), `band on ${surface}`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(band, surface), `band on ${surface}`).toBeLessThanOrEqual(15);
       expect(lightnessContrast(band, surface), `band on ${surface} (Lc)`).toBeLessThanOrEqual(90);
-      // ...and the sweep shows through its edges, which cross the letters, so they stay readable.
-      expect(contrast(edge, surface), `edge on ${surface}`).toBeGreaterThanOrEqual(4.5);
     }
-    // The theme's floor between the band and its edges, and the same between the edges and the
-    // label at rest, so the moving dark-light-dark band differs visibly from the still label.
-    expect(contrast(band, edge), "band against its edges").toBeGreaterThanOrEqual(1.8);
-    expect(contrast(text, edge), "label against the edges").toBeGreaterThanOrEqual(1.8);
+    expect(contrast(band, edge), "band against its edges").toBeGreaterThanOrEqual(3);
   });
 });

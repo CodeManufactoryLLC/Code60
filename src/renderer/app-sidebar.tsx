@@ -51,6 +51,7 @@ export interface SidebarHistoryOwned {
   assistants: ChatHistoryPanelProps["assistants"];
   campaigns: ChatHistoryPanelProps["campaigns"];
   onCreateCampaign?: ChatHistoryPanelProps["onCreateCampaign"];
+  keptChats?: ChatHistoryPanelProps["keptChats"];
   onTabChoice: ChatHistoryPanelProps["onTabChoice"];
 }
 
@@ -94,6 +95,7 @@ type SharedHistoryProps = Omit<
   | "assistants"
   | "campaigns"
   | "onCreateCampaign"
+  | "keptChats"
   | "onTabChoice"
   | "conversationVisible"
 >;
@@ -156,7 +158,7 @@ function PublishedCampaigns({
   unread: Readonly<Record<string, number>>;
 }) {
   const owned = useSyncExternalStore(store.subscribe, store.read, store.read);
-  return owned?.campaigns?.(query, unread) ?? null;
+  return owned?.campaigns?.(query, unread, owned.keptChats) ?? null;
 }
 
 /**
@@ -246,6 +248,7 @@ function OwnedHistory({
       section={section}
       embedded
       selectedId={owned.selectedId}
+      keptChats={owned.keptChats}
       conversationVisible={shared.chatOpen && !shared.navigation.projectPending}
       {...forwarded}
     />

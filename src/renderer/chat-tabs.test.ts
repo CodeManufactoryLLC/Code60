@@ -16,23 +16,42 @@ const run = (actions: MainTabAction[], state: MainTabs = emptyMainTabs) =>
   actions.reduce(updateMainTabs, state);
 const ids = (state: MainTabs) => state.entries.map((tab) => tab.id);
 
-it("opens each chosen chat in its own tab beside the current one, without duplicating open tabs", () => {
-  const state = run([
-    { type: "show", id: "a" },
-    { type: "show", id: "b", from: "a" },
-    { type: "show", id: "c", from: "a" },
+it("replaces the preview tab on a plain choice, keeps on keep/double-click, and opens beside on new", () => {
+  const first = run([{ type: "show", id: "a" }]);
+  expect(first.entries).toEqual([{ id: "a", kind: "chat", kept: false }]);
+  // A second plain choice replaces the existing preview tab rather than opening a new one.
+  const replaced = updateMainTabs(first, { type: "show", id: "b", from: "a" });
+  expect(replaced.entries).toEqual([{ id: "b", kind: "chat", kept: false }]);
+  // Keeping promotes the preview tab; a subsequent plain choice opens a new preview beside it.
+  const kept = updateMainTabs(replaced, { type: "keep", id: "b" });
+  expect(kept.entries).toEqual([{ id: "b", kind: "chat", kept: true }]);
+  const withPreview = updateMainTabs(kept, { type: "show", id: "c", from: "b" });
+  expect(withPreview.entries).toEqual([
+    { id: "b", kind: "chat", kept: true },
+    { id: "c", kind: "chat", kept: false },
   ]);
-  expect(ids(state)).toEqual(["a", "c", "b"]);
-  // An open chat chosen again focuses its existing tab: nothing is added.
-  expect(updateMainTabs(state, { type: "show", id: "b" })).toBe(state);
-  expect(ids(run([{ type: "show", id: "x", from: "gone" }], state))).toEqual(["a", "c", "b", "x"]);
+  // Opening a new kept tab leaves the preview tab alone.
+  const withNew = updateMainTabs(withPreview, { type: "show", id: "d", from: "b", how: "new" });
+  expect(withNew.entries).toEqual([
+    { id: "b", kind: "chat", kept: true },
+    { id: "d", kind: "chat", kept: true },
+    { id: "c", kind: "chat", kept: false },
+  ]);
+  // An open kept chat chosen again focuses its existing tab: nothing is added.
+  expect(updateMainTabs(withNew, { type: "show", id: "b" })).toBe(withNew);
+  expect(ids(run([{ type: "show", id: "x", from: "gone", how: "new" }], withNew))).toEqual([
+    "b",
+    "d",
+    "c",
+    "x",
+  ]);
 });
 
 it("closes and reorders tabs", () => {
   const state = run([
-    { type: "show", id: "a" },
-    { type: "show", id: "b", from: "a" },
-    { type: "show", id: "c", from: "b" },
+    { type: "show", id: "a", how: "keep" },
+    { type: "show", id: "b", from: "a", how: "new" },
+    { type: "show", id: "c", from: "b", how: "new" },
   ]);
   expect(ids(updateMainTabs(state, { type: "move", id: "a", to: 2 }))).toEqual(["b", "c", "a"]);
   expect(ids(updateMainTabs(state, { type: "move", id: "c", to: -4 }))).toEqual(["c", "a", "b"]);
@@ -44,8 +63,8 @@ it("closes and reorders tabs", () => {
 
 it("names the tab that takes a closed tab's place", () => {
   const state = run([
-    { type: "show", id: "a" },
-    { type: "show", id: "b", from: "a" },
+    { type: "show", id: "a", how: "keep" },
+    { type: "show", id: "b", from: "a", how: "new" },
   ]);
   expect(tabAfterClose(state, "a")).toBe("b");
   expect(tabAfterClose(state, "b")).toBe("a");
@@ -55,35 +74,34 @@ it("names the tab that takes a closed tab's place", () => {
 
 it("drops tabs of chats that are gone, but never the shown chat", () => {
   const state = run([
-    { type: "show", id: "a" },
-    { type: "show", id: "b", from: "a" },
-    { type: "show", id: "c", from: "b" },
+    { type: "show", id: "a", how: "keep" },
+    { type: "show", id: "b", from: "a", how: "new" },
+    { type: "show", id: "c", from: "b", how: "new" },
   ]);
   const known = new Set(["a"]);
   expect(ids(updateMainTabs(state, { type: "prune", known, shown: "c" }))).toEqual(["a", "c"]);
   expect(updateMainTabs(state, { type: "prune", known: new Set(["a", "b", "c"]) })).toBe(state);
 });
 
-it("holds chats and pages in one strip, keeping each opened destination in its own tab", () => {
+it("holds chats and pages in one strip, sharing the one preview tab across both", () => {
   const state = run([
-    { type: "show", id: "a" },
+    { type: "show", id: "a", how: "keep" },
     { type: "show", id: pageTabKey("settings"), kind: "page", from: "a" },
     { type: "show", id: "b", from: "page:settings" },
-    { type: "show", id: pageTabKey("inbox"), kind: "page", from: "b" },
+    { type: "show", id: pageTabKey("inbox"), kind: "page", from: "b", how: "new" },
   ]);
   expect(state.entries).toEqual([
-    { id: "a", kind: "chat" },
-    { id: "page:settings", kind: "page" },
-    { id: "b", kind: "chat" },
-    { id: "page:inbox", kind: "page" },
+    { id: "a", kind: "chat", kept: true },
+    { id: "b", kind: "chat", kept: false },
+    { id: "page:inbox", kind: "page", kept: true },
   ]);
-  // Choosing a destination that already has a tab focuses it: nothing is added.
-  expect(updateMainTabs(state, { type: "show", id: "page:settings", kind: "page" })).toBe(state);
+  // Choosing a destination that already has a kept tab focuses it: nothing is added.
+  expect(updateMainTabs(state, { type: "show", id: "page:inbox", kind: "page" })).toBe(state);
 });
 
 it("reorders and closes page tabs like chat tabs, down to no tab at all", () => {
   const state = run([
-    { type: "show", id: "a" },
+    { type: "show", id: "a", how: "keep" },
     { type: "show", id: "page:settings", kind: "page", from: "a" },
   ]);
   expect(ids(updateMainTabs(state, { type: "move", id: "page:settings", to: 0 }))).toEqual([
@@ -97,7 +115,7 @@ it("reorders and closes page tabs like chat tabs, down to no tab at all", () => 
 
 it("never prunes a page tab, as pages are never archived", () => {
   const state = run([
-    { type: "show", id: "a" },
+    { type: "show", id: "a", how: "keep" },
     { type: "show", id: "page:settings", kind: "page", from: "a" },
   ]);
   expect(ids(updateMainTabs(state, { type: "prune", known: new Set() }))).toEqual([
@@ -107,11 +125,17 @@ it("never prunes a page tab, as pages are never archived", () => {
 
 it("drops a project's page tab once its project is gone, and the bare Projects tab once projects exist", () => {
   const state = run([
-    { type: "show", id: "a" },
-    { type: "show", id: "page:projects", kind: "page", from: "a" },
-    { type: "show", id: "page:projects:p-1", kind: "page", from: "page:projects" },
-    { type: "show", id: "page:projects:gone", kind: "page", from: "page:projects:p-1" },
-    { type: "show", id: "page:settings", kind: "page", from: "page:projects:gone" },
+    { type: "show", id: "a", how: "keep" },
+    { type: "show", id: "page:projects", kind: "page", from: "a", how: "new" },
+    { type: "show", id: "page:projects:p-1", kind: "page", from: "page:projects", how: "new" },
+    {
+      type: "show",
+      id: "page:projects:gone",
+      kind: "page",
+      from: "page:projects:p-1",
+      how: "new",
+    },
+    { type: "show", id: "page:settings", kind: "page", from: "page:projects:gone", how: "new" },
   ]);
   const known = new Set(["a"]);
   const projects = new Set(["page:projects:p-1"]);
@@ -159,18 +183,27 @@ it("names the page tab on show: none on Chats or with no tab open", () => {
   expect(displayedPageTab(updateTabs(settings, { type: "clear" }), null)).toBeUndefined();
 });
 
-it("detects middle-clicks on page entries so they open their tab", () => {
+it("detects preview, keep and new-tab clicks on page entries", () => {
   const entry = { getAttribute: (name: string) => (name === "data-page-tab-choice" ? "" : null) };
-  const event = (type: string, button = 0) => ({
+  const event = (
+    type: string,
+    extra: { button?: number; metaKey?: boolean; ctrlKey?: boolean } = {},
+  ) => ({
     type,
-    button,
+    button: extra.button ?? 0,
+    metaKey: extra.metaKey ?? false,
+    ctrlKey: extra.ctrlKey ?? false,
     composedPath: () => [{}, entry] as unknown as EventTarget[],
   });
-  expect(pageTabChoice(event("click"))).toBe(false);
-  expect(pageTabChoice(event("dblclick"))).toBe(false);
-  expect(pageTabChoice(event("auxclick", 1))).toBe(true);
-  expect(pageTabChoice(event("auxclick", 2))).toBe(false);
-  expect(pageTabChoice({ ...event("auxclick", 1), composedPath: () => [] })).toBe(false);
+  expect(pageTabChoice(event("click"))).toEqual({ how: undefined, open: false });
+  expect(pageTabChoice(event("dblclick"))).toEqual({ how: "keep", open: false });
+  expect(pageTabChoice(event("click", { metaKey: true }))).toEqual({ how: "new", open: false });
+  expect(pageTabChoice(event("click", { ctrlKey: true }))).toEqual({ how: "new", open: false });
+  expect(pageTabChoice(event("auxclick", { button: 1 }))).toEqual({ how: "new", open: true });
+  expect(pageTabChoice(event("auxclick", { button: 2 }))).toBeUndefined();
+  expect(
+    pageTabChoice({ ...event("auxclick", { button: 1 }), composedPath: () => [] }),
+  ).toBeUndefined();
 });
 
 it("keys a project's page tab by the project, so each project has a tab of its own", () => {

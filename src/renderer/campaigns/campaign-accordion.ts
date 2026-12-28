@@ -30,6 +30,8 @@ export interface AgentRowModel {
   kind: "owner" | "orchestrator" | "assistant" | "side" | "subagent";
   /** The Work Owner's run, the assistant's or side chat's id, or the subagent's run. */
   id: string | undefined;
+  /** The conversation id opened by this row, when it has one (for kept-tab bolding). */
+  chatId?: string | undefined;
   label: string;
   state: AgentView["state"];
   /** Agents it dispatched that are at work now. */
@@ -82,6 +84,7 @@ export function accordionModel(
     key: `agent:${agent.id}`,
     kind: "subagent",
     id: agent.id,
+    chatId: agent.id,
     label: agent.label,
     state: agent.state,
     monitoring: 0,
@@ -105,6 +108,7 @@ export function accordionModel(
     key: "owner",
     kind: "owner",
     id: ownerId,
+    chatId: ownerId,
     label: "Campaign Manager",
     state: ownerView?.state ?? "idle",
     monitoring: ownerView?.monitoring ?? 0,
@@ -120,6 +124,7 @@ export function accordionModel(
       key: `${side ? "side" : "assistant"}:${agent.id}`,
       kind: side ? "side" : agent.name === ORCHESTRATOR_NAME ? "orchestrator" : "assistant",
       id: agent.id,
+      chatId,
       label: agent.name,
       state,
       monitoring,
