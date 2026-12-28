@@ -45,7 +45,11 @@ test("browser: campaign rules are written on Home and changed by an agent only t
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
     await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Question from the Work Owner" })).toBeVisible();
+    await expect(
+      page
+        .locator(".orchestration-chat-page:visible")
+        .getByRole("region", { name: "Question from the Work Owner" }),
+    ).toBeVisible();
 
     const home = page.getByRole("region", { name: "Orders export home", exact: true });
     const rules = home.getByRole("region", { name: "Rules", exact: true });
@@ -163,7 +167,14 @@ test("browser: campaign rules are written on Home and changed by an agent only t
     // Pull Requests stays below the Rules card.
     await expect(home.getByRole("heading", { name: "Pull Requests", exact: true })).toBeVisible();
     await shot("home", home);
-    // With three rules the card scrolls, yet Add and History show without scrolling.
+    // With three rules the card scrolls, yet Add and History show without scrolling it. Home is
+    // a Sidecar tab in one column that keeps its scroll as any tab does, so the card is brought
+    // into view and its body back to its top first.
+    await rules.evaluate((node) => {
+      node.scrollIntoView({ block: "center" });
+      const body = node.querySelector(".campaign-home-card-body");
+      if (body) body.scrollTop = 0;
+    });
     await expect(rules.getByRole("button", { name: "Add", exact: true })).toBeInViewport();
     await expect(rules.getByRole("button", { name: /^History/ })).toBeInViewport();
     await shot("rules-card", rules);

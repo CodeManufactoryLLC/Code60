@@ -14,7 +14,7 @@ export type ManagerHome = "unknown" | "none" | "archived" | "live";
  * never had Campaign Home gets it, shown, and the Sidecar opens; one that has it shows it; one
  * whose tab the person closed is left alone.
  */
-export function managerHomeStep(tabs: FileTabs): "add" | "select" | "none" {
+function managerHomeStep(tabs: FileTabs): "add" | "select" | "none" {
   if (!tabs.campaignHomeOpened) return "add";
   return campaignHomeTab(tabs) ? "select" : "none";
 }
