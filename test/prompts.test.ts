@@ -37,9 +37,9 @@ import {
 describe("prompt catalog and canonical IDs", () => {
   it("gives every internal prompt and contract clause a unique, user-readable dotted ID", () => {
     expect(PROMPT_IDS).toHaveLength(9);
-    expect(READONLY_PROMPT_IDS).toHaveLength(60);
-    expect(INTERNAL_PROMPT_IDS).toHaveLength(69);
-    expect(PROMPT_CATALOG).toHaveLength(69);
+    expect(READONLY_PROMPT_IDS).toHaveLength(62);
+    expect(INTERNAL_PROMPT_IDS).toHaveLength(71);
+    expect(PROMPT_CATALOG).toHaveLength(71);
     // An answer given on a card and Code60's own conflict request are prompts of their own.
     expect(READONLY_PROMPT_IDS).toContain("context.decision-answer");
     expect(READONLY_PROMPT_IDS).toContain("review.conflict-notice");
