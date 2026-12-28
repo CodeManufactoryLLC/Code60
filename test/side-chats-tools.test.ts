@@ -15,7 +15,11 @@ beforeEach(async () => {
 });
 afterEach(() => h.close());
 
-const session = () => h.agents.sessions[1]!;
+const session = () => {
+  const [, second] = h.agents.sessions;
+  if (!second) throw new Error("The side chat has no session");
+  return second;
+};
 const tool = (name: string, args: unknown = {}) => h.tool(session(), name, args);
 const role = () => {
   const server = session().spec?.mcpServers?.find((entry) => entry.name === "code60");

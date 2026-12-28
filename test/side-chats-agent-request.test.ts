@@ -9,7 +9,7 @@ import { type AssistantHost, assistantHost, wait } from "./support/assistant-hos
 let h: AssistantHost;
 beforeEach(async () => {
   h = await assistantHost();
-  await vi.waitFor(() => expect(relayChat().run?.status).toBe("idle"), wait);
+  await vi.waitFor(() => expect(relayChat()?.run?.status).toBe("idle"), wait);
 });
 afterEach(() => h.close());
 
