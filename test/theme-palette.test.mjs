@@ -349,19 +349,35 @@ describe("spotlight band", () => {
         contrast(painted.light.text, surface),
       );
     }
-    // Dark: the theme's band is past the ceiling on black, so the header has its own, still
-    // lighter than the label and framed by the theme's edges in the secondary text color.
+    // The same floor against the label as the theme's light band.
+    expect(contrast(bands.light, painted.light.text)).toBeGreaterThanOrEqual(1.5);
+
+    // Dark: the theme's band is past the ceiling on black, so the header has its own band, as
+    // light as the ceiling lets it be, and its own edges.
+    const black = fill("header-dark");
     const band = fill("header-dark-spotlight");
-    expect(contrast(bands.dark, fill("header-dark"))).toBeGreaterThan(15);
-    const { text, secondary } = painted.dark;
-    for (const surface of [fill("header-dark"), fill("header-dark-hover")]) {
+    const edge = fill("header-dark-spotlight-edge");
+    const { text } = painted.dark;
+    expect(contrast(bands.dark, black)).toBeGreaterThan(15);
+    expect(contrast(band, black), "band at the ceiling").toBeGreaterThanOrEqual(14.5);
+    // The label is already 13.6:1 on black, so under 15:1 no band can reach the theme's 1.2:1
+    // against it (the most is about 1.09:1). The band must still be lighter than the label...
+    const most = (15 * 0.05) / (luminance(text) + 0.05);
+    expect(most).toBeLessThan(1.2);
+    expect(contrast(band, text)).toBeGreaterThanOrEqual(Math.min(1.2, most) - 0.01);
+    for (const surface of [black, fill("header-dark-hover")]) {
       expect(contrast(text, surface), `text on ${surface}`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(band, surface), `band on ${surface}`).toBeGreaterThan(
         contrast(text, surface),
       );
       expect(contrast(band, surface), `band on ${surface}`).toBeLessThanOrEqual(15);
       expect(lightnessContrast(band, surface), `band on ${surface} (Lc)`).toBeLessThanOrEqual(90);
+      // ...and the sweep shows through its edges, which cross the letters, so they stay readable.
+      expect(contrast(edge, surface), `edge on ${surface}`).toBeGreaterThanOrEqual(4.5);
     }
-    expect(contrast(band, secondary)).toBeGreaterThanOrEqual(1.6);
+    // The theme's floor between the band and its edges, and the same between the edges and the
+    // label at rest, so the moving dark-light-dark band differs visibly from the still label.
+    expect(contrast(band, edge), "band against its edges").toBeGreaterThanOrEqual(1.8);
+    expect(contrast(text, edge), "label against the edges").toBeGreaterThanOrEqual(1.8);
   });
 });

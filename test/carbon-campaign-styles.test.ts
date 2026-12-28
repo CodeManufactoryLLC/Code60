@@ -181,10 +181,12 @@ it("gives a campaign's header row a gray background in light mode and black in d
   const current = rule(".carbon-app .campaign-card-header > .campaign-row[aria-current=true]");
   expect(current).toContain("background: transparent");
   expect(current).toContain("box-shadow: inset 3px 0 0 var(--cds-text-primary)");
-  // Its name takes the theme's spotlight in light; in dark its own band, a little dimmer than the
-  // theme's, keeps under the ceiling for light text on black (theme-palette.test.mjs).
+  // Its name takes the theme's spotlight in light; in dark its own band, at the ceiling for light
+  // text on black, and darker edges that make the sweep show (theme-palette.test.mjs).
   expect(header).not.toContain("--code60-spotlight-band");
-  expect(darkHeader).toContain("--code60-spotlight-band: #d8d8d8");
+  expect(header).not.toContain("--code60-spotlight-edge");
+  expect(darkHeader).toContain("--code60-spotlight-band: #d9d9d9");
+  expect(darkHeader).toContain("--code60-spotlight-edge: #969696");
   expect(css).not.toContain(".campaign-card-header .agent-working-slot");
   // The old tab strip is gone.
   expect(css).not.toContain("campaign-card-tabs");
