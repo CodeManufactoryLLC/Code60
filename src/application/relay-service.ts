@@ -139,7 +139,7 @@ import {
   parseRelayDispatch,
   workerTranscript,
 } from "./mcp-control.js";
-import { createMcpGateway, type McpGateway, recordGatewayCall } from "./mcp-gateway.js";
+import { type McpGateway, type McpGatewayPort, recordGatewayCall } from "./mcp-gateway.js";
 import type { MemoryService } from "./memory-service.js";
 import { MemoryToolHost } from "./memory-tool-host.js";
 import {
@@ -344,6 +344,7 @@ export class RelayService {
   }>();
   private chat: Orchestrator | undefined;
   private gateway: McpGateway | undefined;
+  private mcpGatewayPort: McpGatewayPort | undefined;
   private browser: BrowserAutomation | undefined;
   private browserTurn: number | undefined;
   /**
@@ -606,6 +607,15 @@ export class RelayService {
   /** The saved provider order this conversation and its workers fall back through. */
   attachProviderOrder(source: ProviderFallbackSource): void {
     this.fallbackSource = source;
+  }
+  /** Opens this conversation's private MCP gateway; the gateway module owns its listener. */
+  attachMcpGateway(port: McpGatewayPort): void {
+    this.mcpGatewayPort = port;
+  }
+  private openMcpGateway(...args: Parameters<McpGatewayPort>): ReturnType<McpGatewayPort> {
+    if (!this.mcpGatewayPort)
+      return Promise.reject(new Error("The Code60 MCP gateway is unavailable"));
+    return this.mcpGatewayPort(...args);
   }
 
   /**
@@ -2162,7 +2172,7 @@ export class RelayService {
       this.writer = new RelayWriter(store, this.deps.log, () => this.changed());
       browser = new BrowserAutomation(store.workspace, this.env);
       this.browser = browser;
-      gateway = await createMcpGateway(
+      gateway = await this.openMcpGateway(
         (name, args, signal) => {
           if (!current()) return Promise.reject(new Error("Relay gateway is closed"));
           return this.tool(name, args, signal);
@@ -2915,7 +2925,7 @@ export class RelayService {
     const createdGateway = !this.gateway;
     const gateway =
       this.gateway ??
-      (await createMcpGateway(
+      (await this.openMcpGateway(
         (name, args, signal) => {
           if (this.closing) return Promise.reject(new Error("Relay gateway is closed"));
           return this.tool(name, args, signal);

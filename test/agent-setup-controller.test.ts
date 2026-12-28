@@ -7,6 +7,7 @@ import { ApplicationHost } from "../src/application/controller.js";
 import { filePreferences } from "../src/application/preferences.js";
 import { openProjectDatabase, sqliteAvailable } from "../src/application/projects.js";
 import type { CoreDeps } from "../src/core/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses, type TurnScript } from "./fakes.js";
 import { projectChat, relayChat } from "./support/host-view.js";
 
@@ -49,7 +50,7 @@ async function fixture(script?: TurnScript) {
       },
       env,
       { confirm: async () => true },
-      { preferences, openDatabase, detectAgent: detect },
+      { mcpGateway: createMcpGateway, preferences, openDatabase, detectAgent: detect },
     );
     controllers.push(controller);
     return controller;

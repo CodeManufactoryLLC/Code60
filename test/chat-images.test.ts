@@ -9,6 +9,7 @@ import { filePreferences } from "../src/application/preferences.js";
 import { openProjectDatabase } from "../src/application/projects.js";
 import type { OrchestrationChatAction } from "../src/bridge/index.js";
 import { defaultDeps, loadConfig } from "../src/core/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { code60Paths } from "../src/platform/index.js";
 import { verifiedAgents } from "./fixtures/verified-agents.js";
 import { PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
@@ -25,6 +26,7 @@ async function setup(kind: "relay" | "project", campaign?: { id: string }) {
       env,
       { confirm: async () => true },
       {
+        mcpGateway: createMcpGateway,
         preferences,
         openDatabase: openProjectDatabase,
         detectAgent: async () => {},

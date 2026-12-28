@@ -3,8 +3,8 @@ import { copyFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, expect, it } from "vitest";
-import { createMcpGateway } from "../src/application/mcp-gateway.js";
 import { readMcpTool } from "../src/application/mcp-tables.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // Inside node_modules so the compiled sidecar resolves the project's dependencies.

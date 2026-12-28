@@ -9,6 +9,7 @@ import { Mailbox, type MailReceiver } from "../src/application/mailbox.js";
 import { relayMailReceiver, type SystemTurns } from "../src/application/mailbox-relay-receiver.js";
 import { type MailAddress, systemActor } from "../src/bridge/index.js";
 import { DEFAULT_CONFIG, defaultDeps, type PromptSender } from "../src/core/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { FakeAgents, FakeGit, FakeProcesses } from "./fakes.js";
 import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
 import { attachRelayMailbox } from "./support/relay-mailbox.js";
@@ -73,6 +74,7 @@ async function startHost(before?: () => void): Promise<void> {
     { confirm: async () => true },
     undefined,
   );
+  host.attachMcpGateway(createMcpGateway);
   // What a test wires before Relay first connects, as the backend attaches its mailbox.
   before?.();
   await host.sync("claude", config);

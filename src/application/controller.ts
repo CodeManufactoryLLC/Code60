@@ -50,7 +50,6 @@ import {
   type Workspace,
 } from "../core/index.js";
 import {
-  type CredentialStorePort,
   code60Paths,
   diagnosticMessage,
   guardedFetch,
@@ -69,15 +68,12 @@ import {
   type OpenRouterKeyStore,
   openRouterKeyStore,
 } from "./code60-provider.js";
-import {
-  CodebaseIndexService,
-  type CodebaseWorkerClient,
-  composeSessionResources,
-} from "./codebase-service.js";
+import { CodebaseIndexService, composeSessionResources } from "./codebase-service.js";
 import { createCodexProvider } from "./codex-provider.js";
 import type { OutcomeDialogs } from "./confirm-outcome.js";
 import { ConversationCoordinator } from "./conversation-coordinator.js";
 import { ScheduleHub } from "./conversation-schedules.js";
+import type { DesktopStorage } from "./desktop-storage.js";
 import { DetailSubscriptions } from "./detail-subscriptions.js";
 import { DiffReads } from "./diff-reads.js";
 import { desktopPath } from "./environment.js";
@@ -105,27 +101,21 @@ import { HostRuns } from "./host-runs.js";
 import { HostSearch } from "./host-search.js";
 import { HostSnapshots } from "./host-snapshots.js";
 import { MailUpgrade, mailUpgradePath } from "./mail/upgrade.js";
-import { McpAuthentication, type McpAuthenticationPorts } from "./mcp-authentication.js";
+import { McpAuthentication } from "./mcp-authentication.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
 import { formatWorkerUpdate } from "./mcp-control.js";
 import { McpManagement } from "./mcp-management.js";
 import { McpOperations } from "./mcp-operations.js";
-import {
-  connectorEnvironment,
-  createCodeMode,
-  McpRuntime,
-  type McpRuntimePorts,
-} from "./mcp-runtime.js";
+import { connectorEnvironment, createCodeMode, McpRuntime } from "./mcp-runtime.js";
 import { MemoryService } from "./memory-service.js";
 import { ModelDefaults } from "./model-defaults.js";
 import { OpenWithService } from "./open-with.js";
 import { ownerDirectory } from "./owner-migration.js";
 import { HostPlugins, type PluginProjectIdentity } from "./plugins/index.js";
-import type { DesktopPreferences } from "./preferences.js";
 import { projectFolders } from "./project-folders.js";
 import { ProjectHost, projectActionConfirmation } from "./project-host.js";
 import { ProjectSessionStore } from "./project-session.js";
-import type { OpenProjectDatabase, ProjectDatabase } from "./projects.js";
+import type { ProjectDatabase } from "./projects.js";
 import { effectivePrompts } from "./prompt-templates.js";
 import { detectProvider, PROVIDERS } from "./provider-catalog.js";
 import type { ProviderFallbackSource } from "./provider-fallback.js";
@@ -140,33 +130,6 @@ import { ApplicationTerminals } from "./terminals.js";
 export interface DesktopDialogs extends Pick<OutcomeDialogs, "confirmOutcome"> {
   /** `title` names what is acted on, in place of the presentation's own title. */
   confirm(presentation: ConfirmationId, detail: string, title?: string): Promise<boolean>;
-}
-
-export interface DesktopStorage {
-  mcpRuntime?: McpRuntimePorts;
-  mcpAuthentication?: McpAuthenticationPorts;
-  /** OS keychain for the built-in Code60 Agent's OpenRouter key. Omit to disable in-app key entry. */
-  providerCredentials?: CredentialStorePort;
-  /** OpenRouter key taken from the backend environment at startup; read-only and never stored. */
-  openRouterEnvironmentKey?: string | null;
-  /** Network boundary of the GitHub integration; defaults to the guarded fetch. */
-  githubFetch?: typeof fetch;
-  /**
-   * The backend runs in a Code60 container (the image's gateway or the development container),
-   * so a GitHub sign-in the keychain cannot keep may, with consent, be kept in the container's
-   * private storage.
-   */
-  githubContainerStorage?: boolean;
-  ragModelRoot?: string;
-  codebaseWorker?: CodebaseWorkerClient;
-  /** Enable the application-owned memory integration for this desktop host. */
-  memory?: boolean;
-  openDatabase: OpenProjectDatabase;
-  preferences: DesktopPreferences;
-  detectAgent?: typeof detectProvider;
-  providerFetch?: typeof fetch;
-  providerDownload?: typeof import("./provider-archive.js").downloadProviderArtifact;
-  refreshPath?: (signal: AbortSignal) => Promise<void>;
 }
 
 const message = diagnosticMessage;
@@ -689,6 +652,7 @@ export class ApplicationHost {
       () => assignAgentHandle(this.projectHost, this.relay),
     );
     this.relay.attachProviderOrder(this.fallbackSource);
+    this.relay.attachMcpGateway(storage.mcpGateway);
     this.mailbox = new HostMailbox(env, this.projectHost, this.relay, {}, () => {
       // Feedback follows its messages: taken into a turn, delivered or passed on.
       this.reviewing.mailChanged();
@@ -1090,6 +1054,7 @@ export class ApplicationHost {
       deps: this.deps,
       dialogs: this.dialogs,
       helpers: this.helpers,
+      mcpGateway: storage.mcpGateway,
       projects: this.projectHost,
       relay: this.relay,
       memory: this.memory,

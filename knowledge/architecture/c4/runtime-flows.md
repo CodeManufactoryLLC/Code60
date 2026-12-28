@@ -30,7 +30,7 @@ Structurizr views: [dynamic.dsl](../../../architecture/structurizr/views/dynamic
 3. Browser holds `GET /api/events` (SSE with 15s heartbeats and resync snapshots) and submits validated mutations to `POST /api/operation` with UUID idempotency receipts.
 
 ## 2. `flow-agent-orchestration` — Chat Dispatch, Worktree & MCP Sidecar
-1. `ApplicationHost` creates an isolated Git worktree (`code60/*`) and pre-turn checkpoint snapshot, then starts loopback `mcp-gateway` (`127.0.0.1:<port>/v1/call`).
+1. `ApplicationHost` creates an isolated Git worktree (`code60/*`) and pre-turn checkpoint snapshot, then opens its loopback `mcp-gateway` (`127.0.0.1:<port>/v1/call`) through the port the Gateway supplies (`src/gateway/mcp-gateway.ts`).
 2. `Core` spawns the configured ACP harness over stdio with the `mcp-server.ts` sidecar descriptor and ephemeral Bearer token.
 3. Agent tool calls (`code60_*`, including `code60_browser` -> Playwright MCP) round-trip through the loopback gateway; ACP updates stream to `events.jsonl`, `usage.sqlite`, and browser SSE.
 

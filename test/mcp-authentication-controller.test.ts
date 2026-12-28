@@ -11,6 +11,7 @@ import type {
   McpTargetAddress,
 } from "../src/bridge/index.js";
 import { defaultDeps } from "../src/core/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { openOAuthCallback } from "../src/gateway/oauth-callback.js";
 import type { CredentialStorePort } from "../src/platform/index.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses } from "./fakes.js";
@@ -46,6 +47,7 @@ beforeEach(async () => {
     { XDG_CONFIG_HOME: join(root, "config"), XDG_STATE_HOME: join(root, "state") },
     { confirm: async () => true },
     {
+      mcpGateway: createMcpGateway,
       openDatabase: openProjectDatabase,
       preferences: filePreferences(join(root, "preferences.json")),
       mcpAuthentication: { credentials: native, callback: openOAuthCallback },
@@ -164,6 +166,7 @@ it("closes the credential vault cleanly even when connector cleanup fails at shu
     { XDG_CONFIG_HOME: join(root, "config"), XDG_STATE_HOME: join(root, "state") },
     { confirm: async () => true },
     {
+      mcpGateway: createMcpGateway,
       openDatabase: openProjectDatabase,
       preferences: filePreferences(join(root, "preferences.json")),
       mcpAuthentication: { credentials: native, callback: openOAuthCallback },

@@ -14,6 +14,7 @@ import {
 } from "../../src/application/plugins/index.js";
 import type { AgentHandle, ConfirmationId } from "../../src/bridge/index.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../../src/core/index.js";
+import { createMcpGateway } from "../../src/gateway/mcp-gateway.js";
 import { FakeAgents, FakeGit, FakeProcesses, type FakeSession } from "../fakes.js";
 import { UNIT_CONDITION_WAIT_MS } from "./budgets.js";
 import { attachMemoryScheduler } from "./memory-scheduler.js";
@@ -88,6 +89,7 @@ export async function assistantHost({
       ? () => assignAgentHandle({ all: () => [] } as never, host)
       : (assignHandle ?? undefined),
   );
+  host.attachMcpGateway(createMcpGateway);
   host.attachCampaigns({ campaigns: () => plugins.campaigns, databaseEpoch: () => 1 });
   attachRelayMailbox(host, env);
   await host.sync("claude", config);

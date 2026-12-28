@@ -72,7 +72,7 @@ import type { ProjectOwner, Projects } from "./host-project-state.js";
 import type { HostReviews } from "./host-reviews.js";
 import { logProjectId } from "./log-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
-import { createMcpGateway, recordGatewayCall } from "./mcp-gateway.js";
+import { type McpGatewayPort, recordGatewayCall } from "./mcp-gateway.js";
 import type { McpRuntime } from "./mcp-runtime.js";
 import type { MemoryService } from "./memory-service.js";
 import { chatMemoryTools } from "./memory-tool-host.js";
@@ -136,6 +136,8 @@ export interface HostChatsPorts {
   liveView(id: string): RunView | undefined;
   /** Whether a view shows this project's conversation with this run ID. */
   watchesChat(projectId: string, runId: string): boolean;
+  /** Opens a chat's private MCP gateway; the gateway module owns its loopback listener. */
+  mcpGateway: McpGatewayPort;
   /** Fresh per-session MCP connector resources for a role. */
   connectorResources(role: McpConnectorRole, root?: string): ReturnType<McpRuntime["factory"]>;
   changeHarnessMode(id: string, change: ModeChange, chat: boolean): Promise<void>;
@@ -407,7 +409,7 @@ export class HostChats {
   private async mcpAgentServer(session: ChatSession): Promise<AgentMcpServer[]> {
     if (!session.mcpGateway) {
       const owner = this.ports.projects.current;
-      session.mcpGateway = await createMcpGateway(
+      session.mcpGateway = await this.ports.mcpGateway(
         (name, args, signal) =>
           this.ports.projects.run(owner, async () => {
             this.ports.projects.assertCurrent(owner);

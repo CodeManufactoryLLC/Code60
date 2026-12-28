@@ -31,6 +31,7 @@ import {
 } from "../src/bridge/index.js";
 import { emptySessionState, mcpToolsForRole, renderIncidentBrief } from "../src/contracts/index.js";
 import { agentMessageSender, DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { privateDirectory } from "../src/platform/index.js";
 import { FakeAgents, FakeGit, FakeProcesses, flush } from "./fakes.js";
 import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
@@ -124,6 +125,7 @@ function create(
     undefined,
     schedules,
   );
+  service.attachMcpGateway(createMcpGateway);
   services.push(service);
   mailboxes.set(service, attachRelayMailbox(service, { XDG_STATE_HOME: join(root, "state") }));
   return service;
@@ -1731,6 +1733,7 @@ it("gives a Custom Assistant the incident tools but never an incident turn", asy
     undefined,
     { id: randomUUID(), name: "Helper", instructions: "Help.", root: join(root, "assistant") },
   );
+  assistant.attachMcpGateway(createMcpGateway);
   services.push(assistant);
   attachRelayMailbox(assistant, { XDG_STATE_HOME: join(root, "assistant-state") });
   const call = vi.fn(async () => ({ outcome: "ok" }));
@@ -1763,6 +1766,7 @@ async function connectAssistant() {
     undefined,
     { id: randomUUID(), name: "Helper", instructions: "Help.", root: join(root, "assistant") },
   );
+  assistant.attachMcpGateway(createMcpGateway);
   services.push(assistant);
   attachRelayMailbox(assistant, { XDG_STATE_HOME: join(root, "assistant-state") });
   await assistant.sync("claude", {
@@ -1772,6 +1776,29 @@ async function connectAssistant() {
   await vi.waitFor(() => expect(assistant.snapshot().run?.status).toBe("idle"));
   return assistant;
 }
+it("starts no session when the gateway module supplied no MCP gateway", async () => {
+  const assistant = new RelayService(
+    { ...defaultDeps(), agents, git: new FakeGit(), processes: new FakeProcesses() },
+    { XDG_STATE_HOME: join(root, "assistant-state") },
+    vi.fn(),
+    { confirm: async () => false },
+    undefined,
+    { id: randomUUID(), name: "Helper", instructions: "Help.", root: join(root, "assistant") },
+  );
+  services.push(assistant);
+  attachRelayMailbox(assistant, { XDG_STATE_HOME: join(root, "assistant-state") });
+  const started = agents.specs.length;
+  await assistant
+    .sync("claude", {
+      ...DEFAULT_CONFIG,
+      agents: { claude: required(DEFAULT_CONFIG.agents.claude) },
+    })
+    .catch(() => {});
+  await vi.waitFor(() =>
+    expect(assistant.snapshot().error).toContain("The Code60 MCP gateway is unavailable"),
+  );
+  expect(agents.specs).toHaveLength(started);
+});
 /** The Code60 tools the agent of the newest session is offered, by the role it was started with. */
 const offeredTools = () => {
   const env = agents.specs

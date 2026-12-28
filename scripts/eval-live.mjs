@@ -8,10 +8,10 @@ import {
   OPENROUTER_KEY_ENV,
   openRouterKeyStore,
 } from "../dist/application/code60-provider.js";
-import { createMcpGateway } from "../dist/application/mcp-gateway.js";
 import { commandIdentity, PROVIDERS } from "../dist/application/provider-catalog.js";
 import * as contracts from "../dist/contracts/index.js";
 import { defaultDeps, loadConfig } from "../dist/core/index.js";
+import { createMcpGateway } from "../dist/gateway/mcp-gateway.js";
 import { nativeCredentialStore } from "../dist/platform/index.js";
 import { estimateTurnUsage } from "../dist/usage/usage-estimator.js";
 import { buildRecord, caseFailures, recordPath } from "./eval-records.mjs";

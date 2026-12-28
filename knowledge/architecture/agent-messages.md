@@ -16,6 +16,7 @@ code_refs:
   - src/core/senders.ts
   - src/application/agent-messages.ts
   - src/application/mcp-gateway.ts
+  - src/gateway/mcp-gateway.ts
   - src/renderer/sent-message.tsx
 related:
   - KB-ARCH-006

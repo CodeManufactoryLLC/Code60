@@ -12,6 +12,7 @@ import {
 } from "../src/application/index.js";
 import { DEFAULT_MEMORY_SETTINGS } from "../src/bridge/index.js";
 import { defaultDeps } from "../src/core/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses } from "./fakes.js";
 
 vi.mock("node:child_process", async (original) => ({
@@ -117,6 +118,7 @@ describe("Heartbeat + ApplicationHost + MemoryService + HealthCheck seam", () =>
       env,
       { confirm: async () => true },
       {
+        mcpGateway: createMcpGateway,
         memory: true,
         openDatabase: openProjectDatabase,
         preferences: {

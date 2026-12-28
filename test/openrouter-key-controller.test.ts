@@ -6,6 +6,7 @@ import { ApplicationHost } from "../src/application/controller.js";
 import { filePreferences } from "../src/application/preferences.js";
 import { openProjectDatabase } from "../src/application/projects.js";
 import type { CoreDeps } from "../src/core/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import type { CredentialStorePort } from "../src/platform/index.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses } from "./fakes.js";
 import { syntheticSecret } from "./support/synthetic-secrets.js";
@@ -49,6 +50,7 @@ async function fixture(credentials?: CredentialStorePort, environmentKey?: strin
     { XDG_CONFIG_HOME: join(dir, "config"), XDG_STATE_HOME: join(dir, "state") },
     { confirm: async () => true },
     {
+      mcpGateway: createMcpGateway,
       preferences: filePreferences(join(dir, "state", "desktop.json")),
       openDatabase: vi.fn(openProjectDatabase),
       detectAgent: vi.fn(async () => {}),

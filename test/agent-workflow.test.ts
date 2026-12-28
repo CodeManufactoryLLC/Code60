@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { expect, it, vi } from "vitest";
 import { RelayService } from "../src/application/relay-service.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 import { attachRelayMailbox } from "./support/relay-mailbox.js";
 
@@ -46,6 +47,7 @@ it.each(["readable", "structured"] as const)(
       () => {},
       { confirm },
     );
+    service.attachMcpGateway(createMcpGateway);
     attachRelayMailbox(service, { XDG_STATE_HOME: join(root, "state") });
     const command: [string, ...string[]] = [
       process.execPath,
