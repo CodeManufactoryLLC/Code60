@@ -49,18 +49,27 @@ reading surface. Use 1px lines at 7% black in Light and 8% white in Dark. No ove
 interception. Navigation, inspectors, nested cards, fields, composers and messages retain their
 own fills. Keep the Chat wrapper transparent and omit the grid in forced colors.
 
-Navigation cards are 224px wide with 36px artwork, 18px default titles and 32px gaps as columns
-wrap. Scale independent Card Titles by 9/11 with an 8px minimum. Preserve saved choices. Never
-stretch one- or two-column rows. Navigation cards and chat retain their own heading spacing.
+`NavigationCards` renders Home destinations as list rows. Keep each Open button and its row
+actions as siblings. Preserve saved text choices and chat’s own heading spacing.
+
+The following dimensions apply only to the former `.home-cards` grid. Keep cards 224px wide
+with 36px artwork, 32px gaps between wrapping columns and separate heading spacing. Never stretch
+one- or two-column rows. For `.home-card-name`, scale the independent Card Titles size by 9/11
+with an 8px minimum and an 18px default.
 
 ## Workspace header
 
-Keep Back/Forward and global controls in the product header, without a current-page combobox or
-ancestor popup. Align with the conversation column, synchronize measured height with the Files
-header and retain responsive control insets. Halve the former horizontal padding, including
-control insets. Use a 54px minimum height, 2px vertical padding, 5px corners, 1px border and no
-shadow. Keep wrapped text and focus outlines unclipped. Use Canvas and CanvasText in forced
-colors. Avoid redundant writes when measuring and disconnect observers on disposal.
+Keep Back, Forward, the sidebar toggle and global controls in the Carbon product header, without
+a current-page combobox or ancestor popup. In the sidecar, `FilesPage` owns the Explorer and
+Workspace views’ `.files-header`. It wraps independently of the product header. Keep wrapped
+text and focus outlines unclipped. Use Canvas and CanvasText in forced colors. Avoid redundant
+writes when measuring and disconnect observers on disposal.
+
+The remaining `.workspace-header` and `.workspace-breadcrumbs` styles have no matching markup.
+For the former workspace header card only, align the card with the conversation column and
+synchronize its measured height with the Files header. Halve the original horizontal padding,
+including control insets. Retain responsive history and appearance controls, theme and forced
+colors, a 54px minimum height, 2px vertical padding, 5px corners, a 1px border and no shadow.
 
 ## Content headers
 

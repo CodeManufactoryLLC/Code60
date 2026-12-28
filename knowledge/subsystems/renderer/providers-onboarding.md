@@ -60,13 +60,18 @@ storage.
 ## Sign-in
 
 Use the existing setup dialog for every catalog harness. Only the controlling dialog receives
-temporary codes and official HTTPS sign-in URLs. Keep both out of browser storage and shared
-snapshots. Never include credentials in links or logs. Offer explicit human installation and
-browser sign-in for supported harnesses, with optional provider-owned device codes or
-authorization-code paste-back. The built-in Code60 Agent uses a write-only key instead.
+temporary codes and official HTTPS sign-in URLs. When the person follows the backend-supplied
+verification link, the dialog opens it directly without `openWebLink`. Use `target="_blank"` and
+`rel="noopener noreferrer"` for opener isolation. Never add sensitive data to the URL or forward
+it through another link. Keep secrets, codes and sign-in URLs out of browser storage and shared
+snapshots. Never include authentication details, credentials or sign-in codes in links or logs.
+
+Offer explicit human installation and browser sign-in for supported harnesses, with optional
+provider-owned device codes or authorization-code paste-back. The built-in Code60 Agent uses a
+write-only key instead.
 Render only typed, fixed login steps, never raw terminal output. Request owner-bound progress once
 per second while open through the polling mechanism. Clear challenge and input on step or owner change. Apply
-the [sign-in storage restrictions](../../../src/renderer/AGENTS.md#browser-and-data-boundaries).
+the [browser and data boundaries](../../../src/renderer/AGENTS.md#browser-and-data-boundaries).
 Show Connected only after a fresh ACP probe and automatic membership save. Reuse HTTP-safe
 clipboard handling, keyboard controls, cancellation and save retry.
 
