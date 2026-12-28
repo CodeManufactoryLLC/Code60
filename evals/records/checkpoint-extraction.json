@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "checkpoint-extraction",
-  "recordedAt": "2026-12-27T23:35:06.761Z",
+  "recordedAt": "2026-12-28T00:06:10.508Z",
   "provider": "code60",
   "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
   "models": [
@@ -9,7 +9,7 @@
   ],
   "trials": 3,
   "prompts": {
-    "memory.checkpoint-extract": "sha256:79fbb08fe9049e4f9a2021aeced0d6036adc1b9b89be92ec5894b011014c2273"
+    "memory.checkpoint-extract": "sha256:295732e1b6ac55062ed96ba6c123c07edceab1c4f4fa6a2f87a5b3645a659ee5"
   },
   "cases": [
     {
@@ -72,8 +72,8 @@
   "usage": {
     "calls": 24,
     "inputTokens": 96,
-    "outputTokens": 66620,
-    "totalTokens": 224792,
+    "outputTokens": 66722,
+    "totalTokens": 225815,
     "cost": {}
   }
 }
