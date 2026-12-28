@@ -8,6 +8,7 @@ export interface StripTab {
   id: string;
   kind: "chat" | "page";
   label: string;
+  kept: boolean;
   working?: boolean | undefined;
   /** Origami figure or Work Owner flag URL; replaces the generic chat icon when present. */
   iconUrl?: string | undefined;
@@ -48,6 +49,7 @@ export function ChatTabStrip({
   selected,
   owner,
   onTab,
+  onKeepTab,
   onCloseTab,
   onMoveTab,
   onDocument,
@@ -64,6 +66,7 @@ export function ChatTabStrip({
   /** The chat the listed documents belong to; marked while one of them fills the work area. */
   owner?: string | undefined;
   onTab(id: string): void;
+  onKeepTab(id: string): void;
   onCloseTab(id: string): void;
   onMoveTab(id: string, to: number): void;
   onDocument(id: number): void;
@@ -154,6 +157,7 @@ export function ChatTabStrip({
               {...drag.itemProps("tab", tab.id, index)}
               data-selected={active || undefined}
               data-owner={(!active && tab.id === owner) || undefined}
+              data-preview={!tab.kept || undefined}
             >
               <button
                 type="button"
@@ -164,9 +168,12 @@ export function ChatTabStrip({
                 {...(tab.kind === "page"
                   ? { "data-page-tab": tab.id }
                   : { "data-chat-tab": tab.id })}
-                title={tab.label}
+                title={
+                  tab.kept ? tab.label : `${tab.label} (preview; double-click to keep this tab)`
+                }
                 aria-description={tab.working ? "Working" : undefined}
                 onClick={() => onTab(tab.id)}
+                onDoubleClick={() => onKeepTab(tab.id)}
               >
                 {tab.kind === "page" ? (
                   <Icon name={tab.icon ?? "document"} />
@@ -183,7 +190,11 @@ export function ChatTabStrip({
                   <Icon name="chat" />
                 )}
                 {/* A working chat shows it on its title, on the tab on show too. */}
-                <TabLabel text={tab.label} shown={tab.working ? "own" : undefined} />
+                <TabLabel
+                  text={tab.label}
+                  shown={tab.working ? "own" : undefined}
+                  kept={tab.kept}
+                />
               </button>
               <button
                 type="button"

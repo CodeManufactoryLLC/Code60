@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import type { AgentHandle, AssistantHandle } from "../bridge/index.js";
+import campaignIconUrl from "./handle-icons/campaign.png";
 
 export type OrigamiHandle = AgentHandle | AssistantHandle;
 
@@ -17,8 +18,8 @@ export function handleIconUrl(
   return handleIcons[`./handle-icons/${noun}-${handle.color}.svg`];
 }
 
-/** The flag a campaign's Work Owner shows where its subagents show their origami handles. */
-export const workOwnerIconUrl: string | undefined = handleIcons["./handle-icons/location.svg"];
+/** The mountain-and-flag icon shown on a campaign's header and its Work Owner chat. */
+export const workOwnerIconUrl: string = campaignIconUrl;
 
 /**
  * Attributes that paint an origami handle icon before a Carbon history item's `name`

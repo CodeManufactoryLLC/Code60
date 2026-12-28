@@ -1,6 +1,4 @@
-import { Add } from "@carbon/icons-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Button } from "../carbon/button.js";
 import { conversationId } from "../chats.js";
 import { ErrorNotice } from "../error-notice.js";
 import type { UnreadCounts } from "./campaign-accordion.js";
@@ -48,10 +46,11 @@ export interface CampaignListProps extends CampaignHandlers {
   /** The connected database, whose campaigns' open rows are remembered apart. */
   database?: string | undefined;
   selected: CampaignRow | undefined;
+  /** Conversation IDs that currently have a permanent (kept) tab open. */
+  keptChats?: ReadonlySet<string> | undefined;
   disabled: boolean;
   /** Shown when a non-empty search query matches no campaigns; defaults to nothing. */
   emptySearch?: import("react").ReactNode;
-  onCreate(): void;
 }
 
 const loaded = (database: string | undefined) => ({
@@ -89,9 +88,9 @@ export function CampaignList({
   unread,
   database,
   selected,
+  keptChats,
   disabled,
   emptySearch,
-  onCreate,
   ...handlers
 }: CampaignListProps) {
   const [accordion, change] = useAccordionState(database);
@@ -127,6 +126,7 @@ export function CampaignList({
         {...handlers}
         view={view}
         selected={shownId === id ? selected : undefined}
+        keptChats={keptChats}
         disabled={disabled}
         unread={unread}
         open={campaignOpen(accordion, id)}
@@ -140,16 +140,6 @@ export function CampaignList({
   };
   return (
     <section className="campaign-list" aria-label="Campaigns">
-      <Button
-        type="button"
-        variant="quiet"
-        className="small"
-        disabled={disabled}
-        onClick={onCreate}
-      >
-        <Add />
-        Create Campaign
-      </Button>
       {error && <ErrorNotice message={error} />}
       {live.map(card)}
     </section>

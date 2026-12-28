@@ -6,18 +6,16 @@
 
 $card-radius: 5px;
 
-// The campaign accordion's header row: gray (darker than row selection) in light mode, black in dark mode.
-$header-light: #c6c6c6;
-$header-light-hover: #b8b8b8;
-$header-dark: #000000;
-$header-dark-hover: #1a1a1a;
-// The spotlight on the dark header. The theme's dark band is past the ceiling for light text on
-// black, so this band is as light as that ceiling allows (14.9:1), which leaves it only a little
-// lighter than the label. The sweep shows through its edges instead: darker than the theme's,
-// so the band reads as dark, light, dark against the still label, and readable on both fills.
-// In light the theme's band serves as it is.
-$header-dark-spotlight: #d9d9d9;
-$header-dark-spotlight-edge: #969696;
+// The campaign accordion's header row: dark gray (Carbon Gray 80) with bold light gray text and
+// icons in both light and dark modes.
+$header-bg: #393939;
+$header-bg-hover: #343434;
+$header-text: #d9d9d9;
+$header-text-disabled: #8d8d8d;
+// The spotlight on the dark gray header: a bright neutral core framed by deep neutral edges,
+// staying under the halation ceiling (Lc <= 90) on both resting and hovered fills.
+$header-spotlight: #ededed;
+$header-spotlight-edge: #767676;
 
 // The columns every row of a campaign's accordion shares: its icon, then its label. A row that
 // works shows it on the label itself (the spotlight), so no column is kept for it.
@@ -74,11 +72,6 @@ $pulse: 1.6s;
     flex-direction: column;
     gap: space.$spacing-03;
     padding: space.$spacing-03 0 space.$spacing-05;
-
-    > .cds--btn {
-      align-self: flex-start;
-      margin-inline: space.$spacing-03;
-    }
   }
 
   .campaign-card {
@@ -195,18 +188,20 @@ $pulse: 1.6s;
     transform: rotate(180deg);
   }
 
-  // The campaign's own row: gray in light mode, black in dark mode, with the theme's text and
-  // icons. Its name carries the theme's spotlight in light and a dimmer band in dark (above).
+  // The campaign's own row: dark gray with bold light gray text and icons in both themes, with
+  // its own spotlight band and edges tuned for the dark gray fill.
   .carbon-app .campaign-card-header {
-    background: $header-light;
-    color: var(--cds-text-primary);
+    background: $header-bg;
+    color: $header-text;
+    --code60-spotlight-band: #{$header-spotlight};
+    --code60-spotlight-edge: #{$header-spotlight-edge};
 
     > :is(.campaign-row, .campaign-toggle) {
-      color: var(--cds-text-primary);
+      color: $header-text;
 
       &:is(:hover, :focus-visible, :active):not(:disabled) {
-        background: $header-light-hover;
-        color: var(--cds-text-primary);
+        background: $header-bg-hover;
+        color: $header-text;
       }
 
       &:focus-visible {
@@ -215,15 +210,15 @@ $pulse: 1.6s;
       }
 
       &:disabled {
-        color: var(--cds-text-disabled);
+        color: $header-text-disabled;
       }
     }
 
-    // The campaign's name matches its rows' font size (14px), cut off with an ellipsis as theirs
-    // are.
+    // The campaign's name matches its rows' font size (14px) in bold, cut off with an ellipsis as
+    // theirs are.
     > .campaign-row {
       @include type.type-style('body-compact-01');
-      font-weight: 400;
+      font-weight: 700;
       min-block-size: 2.5rem;
     }
 
@@ -238,18 +233,7 @@ $pulse: 1.6s;
     // background.
     > .campaign-row[aria-current='true'] {
       background: transparent;
-      box-shadow: inset 3px 0 0 var(--cds-text-primary);
-    }
-
-  }
-
-  .carbon-app[data-color-scheme='dark'] .campaign-card-header {
-    background: $header-dark;
-    --code60-spotlight-band: #{$header-dark-spotlight};
-    --code60-spotlight-edge: #{$header-dark-spotlight-edge};
-
-    > :is(.campaign-row, .campaign-toggle):is(:hover, :focus-visible, :active):not(:disabled) {
-      background: $header-dark-hover;
+      box-shadow: inset 3px 0 0 $header-text;
     }
   }
 
@@ -308,6 +292,10 @@ $pulse: 1.6s;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .campaign-agent .campaign-row[data-kept-tab] .campaign-row-name {
+    font-weight: 600;
   }
 
   .campaign-row-icon {
@@ -392,6 +380,17 @@ $pulse: 1.6s;
     padding: 0;
     margin: 0;
     list-style: none;
+  }
+
+  // Agent rows beneath a section indent their content by 0.75rem (12px), and subagents indent a
+  // further 0.5in while keeping the row's full-width hover and selection background.
+  .carbon-app .campaign-section .campaign-agent > .campaign-line > .campaign-row,
+  .carbon-app .campaign-agent[data-nested] > .campaign-line > .campaign-row {
+    padding-inline-start: calc(#{$row-inset} + 0.75rem);
+  }
+
+  .carbon-app .campaign-section .campaign-agent[data-nested] > .campaign-line > .campaign-row {
+    padding-inline-start: calc(#{$row-inset} + 0.75rem + 0.5in);
   }
 
   // A subagent sits under the agent that started it, one column in: Chat History's arrow takes

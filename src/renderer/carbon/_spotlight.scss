@@ -1,38 +1,35 @@
 // The spotlight: what a label shows while its element works, or while something folded away
-// inside it does. A band a third of the visible label wide crosses the text from its start to its
-// end every 1.6s, and the rest of the label keeps its own color. Only paint changes, so the text,
-// its font and its place stay as they are and no room is kept for it.
+// inside it does. Full-strength `currentColor` fills the label while a 50%-wide high-contrast
+// neutral edge-band-edge sweep loops continuously across it every 1.5s. Only paint changes, so
+// the text, its font and its place stay as they are and no room is kept for it.
 //
-// The label's own color fills the text (`currentColor`, so a hovered, selected or disabled label
-// keeps that state's color) and the band is drawn over it; both are clipped to the letters. The
+// `currentColor` fills the resting letters (so a hovered, selected or disabled label keeps that
+// state's color) and the repeating gradient sweeps over it; both are clipped to the letters. The
 // box is the label's visible part, so a label cut off with an ellipsis is swept only where it
-// shows. Every label that includes this has the same speed and width. 
+// shows. Every label shares the same speed, width and continuous loop.
 //
-// `--code60-spotlight-band` is the band's color: stronger than the text in light, lighter in dark.
-// On dark surfaces the ceiling for light text leaves the band only a little lighter than the
-// text (about 1.2:1), which is hard to see. So there the band has an edge on each side,
-// `--code60-spotlight-edge`, in the secondary text color: the lighter middle then stands out
-// against its own edges. Without that property the edges are clear and the band fades in.
+// `--code60-spotlight-band` is the band's bright/strong core and `--code60-spotlight-edge` frames
+// both sides so the sweep reads dramatically in both light and dark modes.
 @mixin spotlight {
   -webkit-text-fill-color: transparent;
   background-color: currentColor;
   background-image: linear-gradient(
     90deg,
-    transparent,
-    var(--code60-spotlight-edge, transparent) 8%,
-    var(--code60-spotlight-edge, transparent) 20%,
-    var(--code60-spotlight-band) 32%,
-    var(--code60-spotlight-band) 68%,
-    var(--code60-spotlight-edge, transparent) 80%,
-    var(--code60-spotlight-edge, transparent) 92%,
-    transparent
+    transparent 25%,
+    var(--code60-spotlight-edge, transparent) 29%,
+    var(--code60-spotlight-edge, transparent) 35%,
+    var(--code60-spotlight-band) 41%,
+    var(--code60-spotlight-band) 59%,
+    var(--code60-spotlight-edge, transparent) 65%,
+    var(--code60-spotlight-edge, transparent) 71%,
+    transparent 75%
   );
-  background-size: 33.34% 100%;
-  background-repeat: no-repeat;
+  background-size: 200% 100%;
+  background-repeat: repeat-x;
   background-origin: content-box;
   -webkit-background-clip: text;
   background-clip: text;
-  animation: label-spotlight 1.6s linear infinite;
+  animation: label-spotlight 1.5s linear infinite;
 }
 
 // Without motion, and where the system picks the colors, the label is steady: its own color, with
@@ -45,15 +42,15 @@
   text-underline-offset: 0.2em;
 }
 
-// A band a third of the label wide is fully before the label at -50% and fully past it at 150%,
-// so each sweep starts and ends out of sight; the last 0.24s is a rest.
+// With `background-size: 200% 100%` and `repeat-x`, sweeping from 200% to 0% translates the
+// repeating gradient right by one full tile width (200%), looping seamlessly with no pause.
 @mixin spotlight-keyframes {
   @keyframes label-spotlight {
-    from { background-position-x: -50%; }
-    85%, to { background-position-x: 150%; }
+    from { background-position-x: 200%; }
+    to { background-position-x: 0%; }
   }
   @keyframes label-spotlight-rtl {
-    from { background-position-x: 150%; }
-    85%, to { background-position-x: -50%; }
+    from { background-position-x: 0%; }
+    to { background-position-x: 200%; }
   }
 }

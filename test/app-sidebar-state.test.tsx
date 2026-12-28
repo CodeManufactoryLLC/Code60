@@ -612,12 +612,12 @@ describe("useOwnedForwarders", () => {
     first.assistants?.createIn("campaign", vi.fn());
     first.assistants?.run("Edit", { id: "a", revision: 1 } as never);
     first.onCreateCampaign?.();
-    first.onTabChoice?.("chat-1");
+    first.onTabChoice?.("keep", "chat-1");
     expect(latest.assistants.create).toHaveBeenCalledOnce();
     expect(latest.assistants.createIn).toHaveBeenCalledWith("campaign", expect.any(Function));
     expect(latest.assistants.run).toHaveBeenCalledWith("Edit", { id: "a", revision: 1 });
     expect(latest.onCreateCampaign).toHaveBeenCalledOnce();
-    expect(latest.onTabChoice).toHaveBeenCalledWith("chat-1");
+    expect(latest.onTabChoice).toHaveBeenCalledWith("keep", "chat-1");
   });
 
   it("changes when assistants turn pending, and leaves out what Chats does not offer", () => {
@@ -650,7 +650,7 @@ describe("useOwnedForwarders", () => {
     const published = owned();
     store.publish(published);
     expect(element.type(element.props)).toBe("campaigns");
-    expect(published.campaigns).toHaveBeenCalledWith("needle", unread);
+    expect(published.campaigns).toHaveBeenCalledWith("needle", unread, undefined);
     store.publish({ ...published, campaigns: undefined } as never);
     expect(element.type(element.props)).toBeNull();
   });

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useReducer, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef } from "react";
 import type { CustomAgentSummary, DesktopRun, OrchestrationChat } from "../bridge/index.js";
 import type { StripSelection, StripTab } from "./chat-tab-strip.js";
 import {
@@ -7,6 +7,7 @@ import {
   type MainTabs,
   pageTabChoice,
   pageTabTarget,
+  type TabIntent,
   tabAfterClose,
   updateMainTabs,
 } from "./chat-tabs.js";
@@ -160,6 +161,8 @@ export interface BlankTab {
 export interface MainTabArea {
   tabs: MainTabs;
   dispatch(action: MainTabAction): void;
+  /** Says what the next choice of a chat asks of its tab (plain preview, kept, or new kept). */
+  intend(how: TabIntent | undefined, id: string): void;
   blank: BlankTab;
   /** The chat or page tab on show (`ActionContext.displayed`). */
   displayed: string | undefined;
@@ -233,6 +236,7 @@ export function workAreaActions({
       leaveDocument();
       if (id !== displayed) void showTab(id);
     },
+    keepTab: (id: string) => dispatch({ type: "keep", id }),
     moveTab: (id: string, to: number) => dispatch({ type: "move", id, to }),
     /**
      * The tab on show closes only once the tab taking its place is on show. Closing the last
@@ -306,8 +310,8 @@ export function stripSelection(
 
 /**
  * The Main Tab Area's tabs. They follow the chat or page on show, however it was chosen: a chat
- * gets its tab once Chats shows it, a page once it is on show, and every tab stays open until
- * closed.
+ * gets its tab once Chats shows it, a page once it is on show. `intend` says what the next choice
+ * of a chat asks for; page entries report their clicks through `pageTabChoice`.
  */
 export function useMainTabs({
   shown,
@@ -340,18 +344,26 @@ export function useMainTabs({
         ? updateMainTabs(emptyMainTabs, { type: "show", id: page, kind: "page" })
         : emptyMainTabs,
   );
+  // What the next chat shown asks of its tab, and which chat it was asked for ("" for whichever
+  // shows next). A choice for another chat lapses, so it never carries over to a later one.
+  const intent = useRef<{ how: TabIntent; id: string } | undefined>(undefined);
+  const pageIntent = useRef<TabIntent | undefined>(undefined);
   // The tab last on show, which a tab opened beside it follows.
   const last = useRef<string | undefined>(undefined);
   const chatOnShow = chatDisplayed ? shown : undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: opens reruns the show of an open chat
   useLayoutEffect(() => {
     if (chatOnShow === undefined) return;
-    dispatch({ type: "show", id: chatOnShow, from: last.current });
+    const asked = intent.current;
+    const how = asked && (asked.id === "" || asked.id === chatOnShow) ? asked.how : undefined;
+    dispatch({ type: "show", id: chatOnShow, from: last.current, how });
+    intent.current = undefined;
     last.current = chatOnShow;
   }, [chatOnShow, opens]);
   useLayoutEffect(() => {
     if (page === undefined) return;
-    dispatch({ type: "show", id: page, kind: "page", from: last.current });
+    dispatch({ type: "show", id: page, kind: "page", from: last.current, how: pageIntent.current });
+    pageIntent.current = undefined;
     last.current = page;
   }, [page]);
   useLayoutEffect(() => {
@@ -364,19 +376,47 @@ export function useMainTabs({
       page,
     });
   }, [ready, known, shown, projects, page]);
-  // A middle-click on a page entry does not fire click by itself, so activate it here.
+  const current = useRef({ chatOnShow, page });
+  current.current = { chatOnShow, page };
+  // A click on a page entry says how its tab opens; a double-click keeps the one already on show.
   useEffect(() => {
     if (typeof document === "undefined") return;
     const listen = (event: Event) => {
-      if (!event.isTrusted || !pageTabChoice(event as MouseEvent)) return;
-      const entry = (event.composedPath() as Element[]).find(
-        (node) =>
-          typeof node.getAttribute === "function" && node.hasAttribute("data-page-tab-choice"),
-      );
-      (entry as HTMLElement | undefined)?.click();
+      if (!event.isTrusted) return;
+      const choice = pageTabChoice(event as MouseEvent);
+      if (!choice) return;
+      const { page: onShow, chatOnShow: activeChat } = current.current;
+      if (choice.how === "keep") {
+        const active = onShow ?? activeChat;
+        if (active !== undefined) dispatch({ type: "keep", id: active });
+        return;
+      }
+      pageIntent.current = choice.how;
+      // A middle click chooses nothing by itself, so it chooses the entry here.
+      if (choice.open) {
+        const entry = (event.composedPath() as Element[]).find(
+          (node) =>
+            typeof node.getAttribute === "function" && node.hasAttribute("data-page-tab-choice"),
+        );
+        (entry as HTMLElement | undefined)?.click();
+      }
     };
-    document.addEventListener("auxclick", listen, true);
-    return () => document.removeEventListener("auxclick", listen, true);
+    const types = ["click", "dblclick", "auxclick"] as const;
+    for (const type of types) document.addEventListener(type, listen, true);
+    return () => {
+      for (const type of types) document.removeEventListener(type, listen, true);
+    };
   }, []);
-  return { tabs, dispatch };
+  return {
+    tabs,
+    dispatch,
+    /** A choice in the history: plain, kept, or in a new tab. The shown chat is kept at once. */
+    intend: useCallback((how: TabIntent | undefined, id: string) => {
+      const active = current.current.chatOnShow;
+      if (how === "keep" && active !== undefined && (id === "" || id === active))
+        dispatch({ type: "keep", id: active });
+      else if (how && id === active) dispatch({ type: "keep", id });
+      else intent.current = how && { how, id };
+    }, []),
+  };
 }

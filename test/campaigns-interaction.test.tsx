@@ -585,7 +585,7 @@ const part = (parts: { header: unknown }, type: unknown) => {
 describe("campaigns on the Chats page", () => {
   it("creates one, then sends the request to its Work Owner once", async () => {
     const { show, calls, chatAction, navigation } = page([], { shownOwner: false });
-    call(cardList(await show()), "onCreate");
+    (await show()).create();
     await settle();
     const dialog = (await show()).dialog as Node;
     expect(dialog.props.initialProject).toBe("stored");
@@ -1575,7 +1575,6 @@ describe("a campaign's side chats", () => {
 
 describe("the accordions", () => {
   const handlers = () => ({
-    onCreate: vi.fn(),
     onOwner: vi.fn(),
     onAgent: vi.fn(),
     onAssistant: vi.fn(),
@@ -1661,8 +1660,6 @@ describe("the accordions", () => {
     call(await card("other"), "onOwner", "other");
     expect((await card("other")).props.open).toBe(false);
     expect(acts.onOwner).toHaveBeenCalledWith("other");
-    press(await show(), "Create Campaign");
-    expect(acts.onCreate).toHaveBeenCalledOnce();
     // An archived campaign is not listed (REQ-016).
     const listed = await show();
     expect(() => press(listed, "Past work")).toThrow("No button Past work");

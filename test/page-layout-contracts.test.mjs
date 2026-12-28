@@ -123,6 +123,25 @@ it("keeps every chat on one motionless surface with a fixed-height status row", 
     expect(sheet("tokens")).not.toContain(token);
 });
 
+it("doubles the margin above user message boxes and tightens the Sent by / Copy row below them", () => {
+  const chat = readFileSync(new URL("../src/renderer/carbon/chat.scss", import.meta.url), "utf8");
+  expect(chat).toMatch(
+    /\.chat-row \+ \.chat-row\[data-kind='prompt'\],\s*\.chat-row \+ \.chat-row\[data-kind='saved'\]:has\(\.event\.prompt\) \{\s*margin-block-start: var\(--chat-row-gap\);/,
+  );
+  expect(chat).toMatch(
+    /\.chat-row \.event\.prompt > \.sent-message \{[^}]*padding-block-start: 0;[^}]*border-block-start: 0;/,
+  );
+  expect(chat).toMatch(
+    /\.chat-row \.event\.prompt > \.message-copy \.cds--btn \{[^}]*min-block-size: 1\.5rem;[^}]*block-size: 1\.5rem;[^}]*padding-block: 0;/,
+  );
+  expect(chat).toContain(
+    "calc(max(24px, 1.5 * var(--text-size, 13px)) + 1px - #{space.$spacing-04})",
+  );
+  expect(rule("chat", ".event.prompt .message-copy")).toContain("margin-top: 1px");
+  expect(rule("chat", ".event.prompt > .sent-message:not([open])")).toContain("margin-top: 1px");
+  expect(rule("chat", ".event.prompt > .sent-message[open]")).toContain("margin-top: 2px");
+});
+
 it("keeps :has() off the elements that contain the whole application", () => {
   // A :has() on a root element makes the browser restyle everything under it whenever any
   // element is added anywhere in the page, which is every streamed chat update.

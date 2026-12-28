@@ -9,7 +9,7 @@ import {
 } from "../agent-activity.js";
 import { SUBAGENT_ARROW } from "../chat-history-model.js";
 import { ErrorNotice } from "../error-notice.js";
-import { handleIconUrl } from "../handle-icon.js";
+import { handleIconUrl, workOwnerIconUrl } from "../handle-icon.js";
 import {
   type ActivityNode,
   CAMPAIGN_MANAGER_WORKING_TEXT,
@@ -147,6 +147,7 @@ const agentIcon = (row: AgentRowModel) => {
 function AgentLine({
   row,
   selected,
+  keptChats,
   disabled,
   open,
   onToggle,
@@ -157,6 +158,7 @@ function AgentLine({
 }: {
   row: AgentRowModel;
   selected: CampaignRow | undefined;
+  keptChats?: ReadonlySet<string> | undefined;
   disabled: boolean;
   open: boolean;
   onToggle(open: boolean): void;
@@ -185,6 +187,8 @@ function AgentLine({
         <button
           type="button"
           className="campaign-row"
+          data-chat-tab-choice=""
+          data-kept-tab={row.chatId && keptChats?.has(row.chatId) ? "" : undefined}
           // The state word leads the tooltip, since a narrow sidebar hides it on the row.
           data-tooltip={
             [detail, inside, activityTooltip(unsaid, row.handle?.name)]
@@ -424,6 +428,8 @@ export interface CampaignCardProps extends CampaignHandlers {
   view: CampaignView;
   /** What of this campaign is shown now. */
   selected: CampaignRow | undefined;
+  /** Conversation IDs that currently have a permanent (kept) tab open. */
+  keptChats?: ReadonlySet<string> | undefined;
   disabled: boolean;
   /** Unread replies by conversation, for the mark after a row's name. */
   unread?: UnreadCounts | undefined;
@@ -445,6 +451,7 @@ export interface CampaignCardProps extends CampaignHandlers {
 export function CampaignCard({
   view,
   selected,
+  keptChats,
   disabled,
   unread,
   open,
@@ -542,6 +549,7 @@ export function CampaignCard({
       key={row.key}
       row={row}
       selected={selected}
+      keptChats={keptChats}
       disabled={disabled}
       open={rowOpen(row.key)}
       onToggle={(next) => onRow(row.key, next)}
@@ -557,6 +565,7 @@ export function CampaignCard({
         <button
           type="button"
           className="campaign-row campaign-card-title"
+          data-chat-tab-choice=""
           aria-label={`${summary.title}, ${OPEN_MANAGER}`}
           aria-description={states || undefined}
           aria-current={(!!manager.row && is(manager.row)) || undefined}
@@ -564,8 +573,9 @@ export function CampaignCard({
           disabled={disabled}
           onClick={() => onOwner(campaignId)}
         >
-          {/* No icon, but its column stays, so the name starts where the rows' names do. */}
-          <Icon />
+          <Icon>
+            {workOwnerIconUrl && <img src={workOwnerIconUrl} alt="" width={16} height={16} />}
+          </Icon>
           <Name label={summary.title} unread={manager.unread} shown={campaignShown} />
           {attention && (
             <span className="campaign-attention" aria-hidden="true">
@@ -590,6 +600,7 @@ export function CampaignCard({
                   key={child.key}
                   row={child}
                   selected={selected}
+                  keptChats={keptChats}
                   disabled={disabled}
                   open={rowOpen(child.key)}
                   onToggle={(next) => onRow(child.key, next)}

@@ -94,8 +94,12 @@ export function classifyHistoryTarget(options: {
 
 /** The parts of the Chats page that belong to campaigns. */
 export interface CampaignParts {
-  /** Every campaign as an accordion, for the Campaigns history's search text and unread counts. */
-  list(query: string, unread?: Readonly<Record<string, number>>): ReactNode;
+  /** Every campaign as an accordion, for the Campaigns history's search text, unread counts and kept tabs. */
+  list(
+    query: string,
+    unread?: Readonly<Record<string, number>>,
+    keptChats?: ReadonlySet<string>,
+  ): ReactNode;
   /** Opens the Create Campaign dialog. */
   create(): void;
   /** Which sidebar history section the currently shown chat belongs to, if resolved. */
@@ -590,13 +594,14 @@ export function useCampaignViews({
   return {
     create,
     activeTarget,
-    list: (query, unread) =>
+    list: (query, unread, keptChats) =>
       connected ? (
         <CampaignList
           views={views}
           error={error}
           query={query}
           unread={unread}
+          keptChats={keptChats}
           database={snapshot?.database ?? undefined}
           emptySearch={<p className="chat-history-empty">No matching campaigns.</p>}
           selected={
@@ -608,7 +613,6 @@ export function useCampaignViews({
                 : undefined)
           }
           disabled={navigation.pending || !!assistants?.pending}
-          onCreate={create}
           onOwner={(id) => {
             const target = find(id);
             if (target) attempt(() => show(target));

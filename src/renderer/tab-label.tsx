@@ -27,16 +27,24 @@ export function watchClippedLabel(label: Label, observe?: typeof ResizeObserver)
  * instead of ending in an ellipsis, which would take the room of several letters. While the tab's
  * chat works, the title carries the spotlight (`shown`); the fade lies over it.
  */
-export function TabLabel({ text, shown }: { text: string; shown?: ShownActivity }) {
+export function TabLabel({
+  text,
+  shown,
+  kept,
+}: {
+  text: string;
+  shown?: ShownActivity;
+  kept?: boolean | undefined;
+}) {
   const label = useRef<HTMLSpanElement>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new title is measured again
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new title or italic-to-bold change is measured again
   useLayoutEffect(() => {
     if (!label.current) return;
     return watchClippedLabel(
       label.current,
       typeof ResizeObserver === "function" ? ResizeObserver : undefined,
     );
-  }, [text]);
+  }, [text, kept]);
   return (
     <span className="chat-tab-label" ref={label} {...spotlightAttributes(shown)}>
       {text}

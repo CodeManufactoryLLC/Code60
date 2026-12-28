@@ -63,7 +63,7 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     const row = (name: string | RegExp) => section.getByRole("button", { name });
 
     // It asks only what to do and where.
-    await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    await page.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
     await shot(page, "1-create");
     await expect(dialog.getByRole("button", { name: "Create", exact: true })).toBeDisabled();
@@ -404,7 +404,7 @@ test("browser: Campaign Home cuts long names off, scrolls fixed-height cards and
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "shop");
     const section = await openCampaigns(page);
-    await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    await page.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
     await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
@@ -575,7 +575,7 @@ test("browser: an assistant in a campaign checks by itself and its finding becom
     await openProject(page, fixture.directory, "shop");
     const section = await openCampaigns(page);
     const row = (name: string | RegExp) => section.getByRole("button", { name });
-    await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    await page.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
     await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
@@ -674,7 +674,7 @@ test("browser: a side chat is made with +, worked in, renamed, listed on Home, a
     await openProject(page, fixture.directory, "shop");
     const section = await openCampaigns(page);
     const row = (name: string | RegExp) => section.getByRole("button", { name });
-    await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    await page.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
     await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
@@ -851,7 +851,7 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
     await openProject(page, fixture.directory, "shop");
     const section = await openCampaigns(page);
     const row = (name: string | RegExp) => section.getByRole("button", { name });
-    await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    await page.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
     await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
@@ -1017,7 +1017,7 @@ test("browser: Campaign Home opens as a Sidecar tab, by the person and by the ca
     await expect(sidecar).toBeHidden();
 
     const section = await openCampaigns(page);
-    await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    await page.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
     await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
@@ -1263,7 +1263,7 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await createDatabase(page, fixture.directory);
     await openProject(page, fixture.directory, "shop");
     const section = await openCampaigns(page);
-    await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    await page.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
     await expect(dialog.getByLabel("Agents may go without asking")).toHaveValue("merge");
     await dialog.getByLabel("Agents may go without asking").selectOption("pull_request");
@@ -1431,7 +1431,7 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await expect(record).toHaveCount(0);
 
     // A campaign with nothing in it yet says so in each part.
-    await section.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    await page.getByRole("button", { name: "Create Campaign", exact: true }).click();
     await dialog.getByLabel("What do you want to do?").fill("Plan the next release");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
     await expect(dialog).toHaveCount(0);

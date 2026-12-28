@@ -53,6 +53,18 @@
       color: var(--cds-text-primary);
     }
 
+    // Preview tabs show an italicized title; once kept (double-clicked), the title turns bold
+    // inside the tab's fixed inline-size so adjacent tabs and the close button never shift.
+    &[data-preview] .chat-tab-label {
+      font-style: italic;
+      font-weight: 400;
+    }
+
+    &:not([data-preview]) .chat-tab-label {
+      font-style: normal;
+      font-weight: 600;
+    }
+
     &[data-dragging] {
       opacity: 0.5;
     }
@@ -118,6 +130,16 @@
     text-transform: none;
   }
 
+  // While the close button is hidden, let the title expand into the trailing space on the right.
+  .carbon-app .chat-tab-strip .chat-tab:not(:hover, :focus-within, [data-selected]) .chat-tab-button {
+    padding-inline-end: space.$spacing-03;
+  }
+
+  // Once hovered, focused or selected, reserve the close button's width so the title stops before it.
+  .carbon-app .chat-tab-strip .chat-tab:is(:hover, :focus-within, [data-selected]) .chat-tab-button {
+    padding-inline-end: calc(1.5rem + #{space.$spacing-02});
+  }
+
   // A title that does not fit fades out at its end (`tab-label.tsx` marks it), which shows it is cut
   // off for the width of a few pixels, where an ellipsis would take several letters' room.
   .chat-tab-label {
@@ -134,11 +156,14 @@
     }
   }
 
+  // Positioned at the trailing edge so it takes no flex space while hidden, letting unhovered tab
+  // titles use the full width while keeping a real hit target for pointer and keyboard access.
   .carbon-app .chat-tab-strip .chat-tab-close {
-    flex: 0 0 auto;
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: space.$spacing-02;
     justify-content: center;
     inline-size: 1.5rem;
-    margin-inline-end: space.$spacing-02;
     opacity: 0;
 
     &:hover {
