@@ -1,10 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type {
-  CampaignSummary,
-  CustomAgentSummary,
-  OrchestrationChat,
-} from "../../bridge/index.js";
+import type { CampaignSummary, CustomAgentSummary, OrchestrationChat } from "../../bridge/index.js";
 import { generateAgentHandle } from "../../bridge/index.js";
 import { handleIconUrl } from "../handle-icon.js";
 import { INHERITED_ACTIVITY_TEXT } from "../inherited-activity.js";
