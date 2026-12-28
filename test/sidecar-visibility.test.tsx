@@ -62,6 +62,17 @@ describe("useSidecarVisibility", () => {
     expect(read().shownFor(B)).toBe(false);
   });
 
+  it("keeps one opened chat: a second Campaign Manager's first visit takes it over", () => {
+    const C = "owner:v";
+    read().change(false);
+    read().revealFor(B);
+    read().revealFor(C);
+    expect(read().shownFor(C)).toBe(true);
+    // Back in B, its first visit is over: it has the window's hidden Sidecar again (R5.4).
+    expect(read().shownFor(B)).toBe(false);
+    expect(read().shownFor(A)).toBe(false);
+  });
+
   it("marks the narrow layout's Sidecar as asked for only in the chat it was opened for", () => {
     read().change(false);
     read().revealFor(B);
