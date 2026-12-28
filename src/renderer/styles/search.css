@@ -171,6 +171,8 @@
   grid-template-rows: minmax(0, 1fr);
   place-items: center;
   block-size: calc(6 * 1.6em + 8px + 1.25rem);
+  /* A label wrapped past that height (very large text) is cut, never drawn over Sort by. */
+  overflow: hidden;
 }
 
 /* In a narrow sidebar the label wraps; the artwork shrinks so the wait never outgrows that height. */
@@ -184,7 +186,9 @@
 .search-overview-pending > .piston-loading > .piston-loader {
   flex: 0 1 96px;
   min-block-size: 0;
+  /* The width is never set here: it follows the shrunk height through the aspect ratio. */
   inline-size: auto;
+  max-inline-size: 96px;
   aspect-ratio: 1;
 }
 

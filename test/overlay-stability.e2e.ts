@@ -277,22 +277,41 @@ test("in the narrowest sidebar, Sort by and the results stay put when the overvi
     await record(page, () => {
       const top = (selector: string) =>
         document.querySelector(`#search-view ${selector}`)?.getBoundingClientRect().top ?? null;
+      const edges = (selector: string) => {
+        const rect = document.querySelector(`#search-view ${selector}`)?.getBoundingClientRect();
+        return rect
+          ? {
+              top: rect.top,
+              bottom: rect.bottom,
+              left: rect.left,
+              right: rect.right,
+              height: rect.height,
+            }
+          : null;
+      };
       return {
         width: document.querySelector("#search-view .search-overview")?.getBoundingClientRect()
           .width,
         pending: Boolean(document.querySelector("#search-view .search-overview-pending")),
         sort: top(".search-sort"),
         firstResult: top(".search-results > li .search-result-title"),
+        box: edges(".search-overview-pending"),
+        label: edges(".search-overview-pending .piston-loading > span"),
+        artwork: edges(".search-overview-pending .piston-loader"),
       };
     });
     await query.press("Enter");
     await expect(toggle).toBeVisible();
     await settle(page, () => true, 10);
+    type Edges = { top: number; bottom: number; left: number; right: number; height: number };
     type Frame = {
       width: number | undefined;
       pending: boolean;
       sort: number | null;
       firstResult: number | null;
+      box: Edges | null;
+      label: Edges | null;
+      artwork: Edges | null;
     };
     const all = await frames<Frame>(page);
     const last = all.at(-1);
@@ -307,6 +326,19 @@ test("in the narrowest sidebar, Sort by and the results stay put when the overvi
     for (const frame of placed) {
       expect(Math.abs((frame.sort ?? 0) - (last?.sort ?? 0))).toBeLessThan(0.5);
       expect(Math.abs((frame.firstResult ?? 0) - (last?.firstResult ?? 0))).toBeLessThan(0.5);
+    }
+    // While loading at 146px, the wrapped label fits inside the wait and the artwork stays visible.
+    const waiting = all.filter((frame) => frame.pending && frame.box && frame.label);
+    expect(waiting.length).toBeGreaterThan(0);
+    for (const { width, box, label, artwork } of waiting) {
+      expect(width).toBeCloseTo(146, 0);
+      if (!box || !label) continue;
+      expect(label.top).toBeGreaterThanOrEqual(box.top - 0.5);
+      expect(label.bottom).toBeLessThanOrEqual(box.bottom + 0.5);
+      expect(label.left).toBeGreaterThanOrEqual(box.left - 0.5);
+      expect(label.right).toBeLessThanOrEqual(box.right + 0.5);
+      expect(artwork?.height ?? 0).toBeGreaterThanOrEqual(24);
+      expect(artwork?.bottom ?? Infinity).toBeLessThanOrEqual(label.top + 0.5);
     }
   } finally {
     await fixture.close();
