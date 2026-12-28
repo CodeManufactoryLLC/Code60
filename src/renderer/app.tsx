@@ -129,6 +129,8 @@ export function App({
   const {
     opens: conversationOpens,
     openedChat,
+    openedFromStrip,
+    strip: stripOpens,
     countOpen,
     showChat,
   } = useConversationOpens(setShownChat);
@@ -836,6 +838,8 @@ export function App({
           navigationRuns={navigationRuns}
           conversationOpens={conversationOpens}
           openedChat={openedChat}
+          openedFromStrip={openedFromStrip}
+          stripOpens={stripOpens}
           setSettingsSection={setSettingsSection}
           splash={splash}
           busy={busy}

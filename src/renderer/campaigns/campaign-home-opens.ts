@@ -21,47 +21,14 @@ function managerHomeStep(tabs: FileTabs): "add" | "select" | "none" {
 }
 
 /**
- * Which opens came from the Main Tab Area's tabs: a switch back to a chat, not an open the person
- * asked for. A tab's open marks itself while it runs; the open it counts takes the mark
- * (`take`). One that fails, or shows nothing, drops its mark, so it never makes the person's next
- * open look like a switch back.
- */
-export class StripOpens {
-  private mark: object | undefined;
-
-  async run(open: () => Promise<boolean>): Promise<boolean> {
-    const mark = {};
-    this.mark = mark;
-    const drop = () => {
-      if (this.mark === mark) this.mark = undefined;
-    };
-    try {
-      const opened = await open();
-      if (!opened) drop();
-      return opened;
-    } catch (cause) {
-      drop();
-      throw cause;
-    }
-  }
-
-  /** Whether the open just counted came from a tab; asked once per open. */
-  take(): boolean {
-    const marked = this.mark !== undefined;
-    this.mark = undefined;
-    return marked;
-  }
-}
-
-/**
  * Campaign Home beside the Campaign Manager's chat (the Work Owner's) when the person opens that
  * chat: from its campaign's header, a Campaign Home link, search or Relay, anything that counts
  * an open of a conversation. A switch back through a Main Tab Area tab (`passive`) changes
  * nothing. The open waits for the chat it was counted for (`opened`) to show, which can be a
  * render or more later (a project loaded first, a new Work Owner chat), then for that chat's
- * Sidecar to hold a tab and its campaign to be known. It is dropped once another chat shows after
- * it, by a later open, or when the campaign is archived or the chat is not a Work Owner's. Every
- * other chat is left as it is.
+ * Sidecar to hold a tab and its campaign to be known. It is dropped as soon as a chat other than
+ * that one and the one on show as it was counted shows, by a later open, or when the campaign is
+ * archived or the chat is not a Work Owner's. Every other chat is left as it is.
  */
 export function useManagerCampaignHome(options: {
   /** Goes up at every open of a conversation, also of the one already shown. */
@@ -71,7 +38,7 @@ export function useManagerCampaignHome(options: {
   /** The chat on show, by the same key. */
   shown: string | undefined;
   /** The open just counted came from the Main Tab Area's tabs. */
-  passive(): boolean;
+  passive: boolean;
   /** The Sidecar key of the chat on show (`shownChatKey`). */
   chatKey: string | undefined;
   home: ManagerHome;
@@ -88,16 +55,23 @@ export function useManagerCampaignHome(options: {
   const live = useRef(options);
   live.current = options;
   const counted = useRef(opens);
-  // The open still to settle: the chat it is for, whether that chat has shown since, and whether
-  // its Sidecar had never had Campaign Home when it first showed with tabs (so a tab an agent's
-  // open adds meanwhile still counts as the first visit).
-  const pending = useRef<{ target: string | undefined; seen: boolean; first?: boolean }>(undefined);
+  // The open still to settle: the chat it is for, the chat on show as it was counted, whether its
+  // chat has shown since, and whether its Sidecar had never had Campaign Home when it first showed
+  // with tabs (so a tab an agent's open adds meanwhile still counts as the first visit).
+  const pending = useRef<{
+    target: string | undefined;
+    from: string | undefined;
+    seen: boolean;
+    first?: boolean;
+  }>(undefined);
   const [taken, took] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
     if (counted.current === opens) return;
     counted.current = opens;
     const now = live.current;
-    pending.current = now.passive() ? undefined : { target: now.opened, seen: false };
+    pending.current = now.passive
+      ? undefined
+      : { target: now.opened, from: now.shown, seen: false };
     took();
   }, [opens]);
   useEffect(() => {
@@ -109,7 +83,8 @@ export function useManagerCampaignHome(options: {
     };
     if (open.target === undefined) return drop();
     if (shown !== open.target) {
-      if (open.seen) drop();
+      // Another chat showed before (or after) the one it is for: it can never fire later.
+      if (open.seen || shown !== open.from) drop();
       return;
     }
     open.seen = true;
@@ -131,6 +106,8 @@ export function useManagerCampaignHome(options: {
 export function managerHomeOptions(context: {
   opens: number;
   opened: string | undefined;
+  /** That open came from the Main Tab Area's tabs. */
+  passive: boolean;
   workerId: string | undefined;
   chat: OrchestrationChat | undefined;
   chatKey: string | undefined;
@@ -138,16 +115,15 @@ export function managerHomeOptions(context: {
   onShow: boolean;
   tabs: FileTabs | undefined;
   host: { add(action: FileTabAction): void } | undefined;
-  strip: StripOpens;
   /** Opens or closes the Sidecar. */
   onReveal: ((open: boolean) => void) | undefined;
 }): Parameters<typeof useManagerCampaignHome>[0] {
-  const { sidecarHome, host, strip, onReveal } = context;
+  const { sidecarHome, host, onReveal } = context;
   return {
     opens: context.opens,
     opened: context.opened,
     shown: context.workerId || !context.chat ? undefined : windowChatKey(context.chat),
-    passive: () => strip.take(),
+    passive: context.passive,
     chatKey: context.chatKey,
     home:
       typeof sidecarHome === "object" ? (sidecarHome.archived ? "archived" : "live") : sidecarHome,

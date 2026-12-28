@@ -15,10 +15,9 @@ vi.mock("react", async (original) => {
 import {
   type ManagerHome,
   managerHomeOptions,
-  StripOpens,
   useManagerCampaignHome,
 } from "../src/renderer/campaigns/campaign-home-opens.js";
-import { useConversationOpens } from "../src/renderer/conversation-opens.js";
+import { StripOpens, useConversationOpens } from "../src/renderer/conversation-opens.js";
 import {
   emptyFileTabs,
   type FileTabAction,
@@ -56,7 +55,7 @@ describe("useManagerCampaignHome", () => {
           opens: state.opens,
           opened: state.opened,
           shown: state.shown,
-          passive: () => state.passive,
+          passive: state.passive,
           chatKey: key,
           home: state.home,
           onShow: state.onShow,
@@ -206,6 +205,22 @@ describe("useManagerCampaignHome", () => {
     expect(state.tabs["owner:v"]).toBeUndefined();
   });
 
+  it("drops an open as soon as another chat shows before the one it is for", () => {
+    const { state, actions, reveal, render } = page({ chat: "assistant-a" });
+    // Counted while the last chat is still on show; the chat it is for never comes.
+    state.opened = "owner-w";
+    state.opens++;
+    render();
+    // The person shows yet another chat, by a path that counts no open.
+    state.shown = "assistant-b";
+    render();
+    // The chat it was for shows later, again with no open of its own: nothing happens.
+    state.shown = "owner-w";
+    render();
+    expect(actions).toEqual([]);
+    expect(reveal).not.toHaveBeenCalled();
+  });
+
   it("decides when the opened chat shows, also a render after the open is counted", () => {
     const { state, actions, reveal, render } = page({ chat: "owner-v" });
     // An open that loads its project first: counted while the last chat is still on show.
@@ -243,69 +258,41 @@ describe("useManagerCampaignHome", () => {
 });
 
 describe("StripOpens", () => {
-  it("marks the open a Main Tab Area tab asks for, once", async () => {
+  it("marks the chat a Main Tab Area tab opens while its open runs, and clears it after", async () => {
     const strip = new StripOpens();
-    expect(strip.take()).toBe(false);
-    await expect(strip.run(async () => true)).resolves.toBe(true);
-    expect(strip.take()).toBe(true);
-    expect(strip.take()).toBe(false);
+    expect(strip.claims("owner-w")).toBe(false);
+    let done: (opened: boolean) => void = () => {};
+    const running = strip.run("owner-w", () => new Promise<boolean>((resolve) => (done = resolve)));
+    expect(strip.claims("owner-w")).toBe(true);
+    // Only its own chat: another chat's open, or one of no named chat, is the person's.
+    expect(strip.claims("assistant-a")).toBe(false);
+    expect(strip.claims(undefined)).toBe(false);
+    // It shows the chat without counting an open (a worker already on show): no mark stays.
+    done(true);
+    await expect(running).resolves.toBe(true);
+    expect(strip.claims("owner-w")).toBe(false);
   });
 
-  it("leaves no mark when the tab's open fails, so the next open counts as the person's", async () => {
+  it("clears the mark when the open fails or throws, and keeps a newer tab's mark", async () => {
     const strip = new StripOpens();
-    await expect(strip.run(async () => false)).resolves.toBe(false);
-    expect(strip.take()).toBe(false);
+    await expect(strip.run("owner-w", async () => false)).resolves.toBe(false);
+    expect(strip.claims("owner-w")).toBe(false);
     await expect(
-      strip.run(async () => {
+      strip.run("owner-w", async () => {
         throw new Error("gone");
       }),
     ).rejects.toThrow("gone");
-    expect(strip.take()).toBe(false);
-  });
-
-  it("keeps a newer tab's mark when an older tab's open fails after it", async () => {
-    const strip = new StripOpens();
-    let fail: (opened: boolean) => void = () => {};
-    const older = strip.run(() => new Promise<boolean>((resolve) => (fail = resolve)));
-    const newer = strip.run(async () => true);
-    await newer;
-    fail(false);
-    await older;
-    expect(strip.take()).toBe(true);
-  });
-
-  it("feeds the hook: a failed tab open, then the header, still shows Campaign Home", async () => {
-    const strip = new StripOpens();
-    const tabs: Record<string, FileTabs> = {};
-    const reveal = vi.fn();
-    let opens = 0;
-    let shown: string | undefined;
-    const render = () => {
-      for (let once = 0; once < 3; once++)
-        runtime.current?.render(() =>
-          useManagerCampaignHome({
-            opens,
-            opened: shown,
-            shown,
-            passive: () => strip.take(),
-            chatKey: shown && "owner:w",
-            home: "live",
-            onShow: true,
-            tabs: shown ? (tabs["owner:w"] ?? emptyFileTabs()) : undefined,
-            add: (action) => {
-              tabs["owner:w"] = updateFileTabs(tabs["owner:w"] ?? emptyFileTabs(), action);
-            },
-            reveal,
-          }),
-        );
-    };
-    render();
-    await strip.run(async () => false);
-    shown = "owner-w";
-    opens++;
-    render();
-    expect(tabs["owner:w"]?.entries.map((tab) => tab.kind)).toEqual(["campaign-home"]);
-    expect(reveal).toHaveBeenCalledOnce();
+    expect(strip.claims("owner-w")).toBe(false);
+    let older: (opened: boolean) => void = () => {};
+    const first = strip.run("owner-v", () => new Promise<boolean>((resolve) => (older = resolve)));
+    let newer: (opened: boolean) => void = () => {};
+    const second = strip.run("owner-w", () => new Promise<boolean>((resolve) => (newer = resolve)));
+    older(false);
+    await first;
+    expect(strip.claims("owner-w")).toBe(true);
+    newer(true);
+    await second;
+    expect(strip.claims("owner-w")).toBe(false);
   });
 });
 
@@ -313,10 +300,10 @@ describe("managerHomeOptions", () => {
   it("names the chat on show as the window does, and maps what is known of its campaign", () => {
     const add = vi.fn();
     const reveal = vi.fn();
-    const strip = new StripOpens();
     const base = {
       opens: 3,
       opened: "chat-1",
+      passive: false,
       workerId: undefined,
       chat: { kind: "project", conversationId: "c1", id: "chat-1" } as never,
       chatKey: "owner:w",
@@ -324,17 +311,22 @@ describe("managerHomeOptions", () => {
       onShow: true,
       tabs: emptyFileTabs(),
       host: { add },
-      strip,
       onReveal: reveal,
     };
     const options = managerHomeOptions(base);
-    expect(options).toMatchObject({ opens: 3, opened: "chat-1", chatKey: "owner:w", home: "live" });
+    expect(options).toMatchObject({
+      opens: 3,
+      opened: "chat-1",
+      passive: false,
+      chatKey: "owner:w",
+      home: "live",
+    });
     expect(options.shown).toEqual(expect.any(String));
     options.add({ type: "campaign-home" });
     expect(add).toHaveBeenCalledWith({ type: "campaign-home" });
     options.reveal();
     expect(reveal).toHaveBeenCalledWith(true);
-    expect(options.passive()).toBe(false);
+    expect(managerHomeOptions({ ...base, passive: true }).passive).toBe(true);
     expect(managerHomeOptions({ ...base, workerId: "r" }).shown).toBeUndefined();
     expect(managerHomeOptions({ ...base, chat: undefined }).shown).toBeUndefined();
     const archived = { campaign: "w", archived: true } as const;
@@ -348,20 +340,45 @@ describe("managerHomeOptions", () => {
 });
 
 describe("useConversationOpens", () => {
-  it("counts every open, with the chat a shown one is for", () => {
+  const counter = () => {
     const shownChats: (string | undefined)[] = [];
-    const show = (key: string | undefined) => shownChats.push(key);
     const read = () =>
-      runtime.current?.render(() => useConversationOpens(show)) as ReturnType<
-        typeof useConversationOpens
-      >;
+      runtime.current?.render(() =>
+        useConversationOpens((key) => shownChats.push(key)),
+      ) as ReturnType<typeof useConversationOpens>;
+    return { shownChats, read };
+  };
+
+  it("counts every open, with the chat a shown one is for", () => {
+    const { shownChats, read } = counter();
     const start = read();
-    expect(start).toMatchObject({ opens: 0, openedChat: undefined });
+    expect(start).toMatchObject({ opens: 0, openedChat: undefined, openedFromStrip: false });
     start.showChat("chat-1");
-    expect(read()).toMatchObject({ opens: 1, openedChat: "chat-1" });
+    expect(read()).toMatchObject({ opens: 1, openedChat: "chat-1", openedFromStrip: false });
     expect(shownChats).toEqual(["chat-1"]);
     // A worker's chat counts as an open of no named chat.
     read().countOpen();
-    expect(read()).toMatchObject({ opens: 2, openedChat: undefined });
+    expect(read()).toMatchObject({ opens: 2, openedChat: undefined, openedFromStrip: false });
+  });
+
+  it("takes a tab's mark only for the open its own navigation counts", async () => {
+    const { read } = counter();
+    const { strip } = read();
+    let done: (opened: boolean) => void = () => {};
+    const running = strip.run("owner-w", () => new Promise<boolean>((resolve) => (done = resolve)));
+    // A count from outside navigation while the tab's open runs is not the tab's.
+    read().countOpen();
+    expect(read()).toMatchObject({ openedChat: undefined, openedFromStrip: false });
+    // Nor is the open of another chat.
+    read().showChat("assistant-a");
+    expect(read()).toMatchObject({ openedChat: "assistant-a", openedFromStrip: false });
+    // The tab's own open is.
+    read().showChat("owner-w");
+    expect(read()).toMatchObject({ openedChat: "owner-w", openedFromStrip: true });
+    done(true);
+    await running;
+    // After it, the person's open of that chat is theirs.
+    read().showChat("owner-w");
+    expect(read()).toMatchObject({ openedChat: "owner-w", openedFromStrip: false });
   });
 });

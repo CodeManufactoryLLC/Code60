@@ -44,6 +44,10 @@ export interface AppPagesProps {
   conversationOpens: number;
   /** The chat the last counted open was for, by its event key; undefined for a worker's chat. */
   openedChat?: string | undefined;
+  /** A Main Tab Area tab asked for that open: a switch back to the chat. */
+  openedFromStrip?: boolean;
+  /** Marks the opens the Main Tab Area's tabs ask for, so the count above can tell them apart. */
+  stripOpens?: import("./conversation-opens.js").StripOpens;
   splash: boolean;
   busy: boolean;
   error: string;

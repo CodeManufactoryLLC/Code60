@@ -13,7 +13,6 @@ import type { AppPagesProps } from "./app-page-props.js";
 import { usePublishSidebarHistory } from "./app-sidebar.js";
 import {
   managerHomeOptions,
-  StripOpens,
   shownChatKey,
   useCampaignHomeOpens,
   useManagerCampaignHome,
@@ -36,6 +35,7 @@ import {
   conversations,
   conversationTitle,
   isSelectedConversation,
+  shownChatKey as windowChatKey,
   workerLabel,
 } from "./chats.js";
 import { useAssistantManager } from "./custom-agents.js";
@@ -99,6 +99,8 @@ type ChatWorkspaceProps = Pick<
   | "navigationRuns"
   | "conversationOpens"
   | "openedChat"
+  | "openedFromStrip"
+  | "stripOpens"
   | "sidecarOpen"
   | "mobileSidecarExplicit"
   | "onSidecarOpenChange"
@@ -125,6 +127,8 @@ export function ChatWorkspace({
   navigationRuns,
   conversationOpens,
   openedChat,
+  openedFromStrip = false,
+  stripOpens,
   sidecarOpen = true,
   mobileSidecarExplicit = false,
   onSidecarOpenChange,
@@ -446,8 +450,6 @@ export function ChatWorkspace({
     onSidecarAvailableChange?.(sidecarAvailable);
   }, [onSidecarAvailableChange, sidecarAvailable]);
   const sidecarShown = sidecarAvailable && sidecarOpen;
-  // Opens asked for by the Main Tab Area's tabs: switches back, which leave the Sidecar alone.
-  const [stripOpens] = useState(() => new StripOpens());
   // A campaign's agents open Campaign Home in their own chats' Sidecars (code60_open_campaign_home).
   const { sidecarHome } = campaigns;
   const chatKey = shownChatKey(snapshot?.chat, workerId);
@@ -456,8 +458,9 @@ export function ChatWorkspace({
   // Sidecar when an agent's waiting open adds the tab too.
   useManagerCampaignHome(
     managerHomeOptions({
-      ...{ opens: conversationOpens, opened: openedChat, workerId, chat: snapshot?.chat, chatKey },
-      ...{ sidecarHome, onShow: sidecarAvailable, tabs: host?.files, host, strip: stripOpens },
+      ...{ opens: conversationOpens, opened: openedChat, passive: openedFromStrip },
+      ...{ workerId, chat: snapshot?.chat, chatKey, sidecarHome, onShow: sidecarAvailable },
+      ...{ tabs: host?.files, host },
       onReveal: onSidecarOpenChange,
     }),
   );
@@ -498,7 +501,12 @@ export function ChatWorkspace({
     extra,
     dispatch: workArea.dispatch,
     // A chat chosen from the strip is a switch back, not an open the person asked for.
-    open: (id) => stripOpens.run(() => navigation.open({ kind: "conversation", id })),
+    open: (id) => {
+      const opening = () => navigation.open({ kind: "conversation", id });
+      if (!stripOpens) return opening();
+      const chat = allChats?.find((each) => conversationId(each) === id);
+      return stripOpens.run(chat && windowChatKey(chat), opening);
+    },
     showPage: workArea.showPage,
     showChats: workArea.showChats,
     clear: workArea.clear,
