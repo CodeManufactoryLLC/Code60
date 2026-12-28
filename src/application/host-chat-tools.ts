@@ -70,7 +70,7 @@ import type { Projects } from "./host-project-state.js";
 import type { HostReviews } from "./host-reviews.js";
 import { replaceHistory } from "./host-runs.js";
 import type { HostSnapshots } from "./host-snapshots.js";
-import { type ControlArgs, parseControlArgs, workerTranscript } from "./mcp-control.js";
+import { type ControlArgs, parseControlArgs, workerTranscriptPage } from "./mcp-control.js";
 import type { McpRuntimePorts } from "./mcp-runtime.js";
 import { type McpTableRow, readMcpTool } from "./mcp-tables.js";
 import { queuedDecisions } from "./option-card-actions.js";
@@ -851,21 +851,13 @@ export class HostChatTools {
         return this.ports.chatExclusive(session, async () => {
           this.ports.projects.current.state.conversations.ownedWorker(request.runId, session);
           const workspace = this.ports.requireWorkspace();
-          const entries = workerTranscript(await this.ports.mergedEvents(workspace, request.runId));
-          const limit = request.limit ?? 50;
-          const cursor = request.tail
-            ? Math.max(0, entries.length - limit)
-            : Math.min(request.cursor ?? 0, entries.length);
-          const page = entries.slice(cursor, cursor + limit);
-          if (cursor + limit >= entries.length)
+          const page = workerTranscriptPage(
+            await this.ports.mergedEvents(workspace, request.runId),
+            request,
+          );
+          if (page.nextCursor === null)
             this.ports.projects.current.state.conversations.heard(session, request.runId);
-          return {
-            worker: this.workerInfo(request.runId),
-            cursor,
-            total: entries.length,
-            nextCursor: cursor + page.length < entries.length ? cursor + page.length : null,
-            entries: page,
-          };
+          return { worker: this.workerInfo(request.runId), ...page };
         });
       }
       default:

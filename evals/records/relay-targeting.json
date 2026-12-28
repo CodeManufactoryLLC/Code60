@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "relay-targeting",
-  "recordedAt": "2026-12-28T01:32:54.287Z",
+  "recordedAt": "2026-12-28T20:04:11.917Z",
   "provider": "code60",
   "requestedModel": null,
   "models": [
@@ -10,7 +10,7 @@
   "trials": 3,
   "prompts": {
     "context.assistant-tools": "sha256:7936f7ed07d336e35154fda9e63a27e39bcd7685610f96ba04d541daff0c0f2b",
-    "contract.relay-addendum": "sha256:686a5ab83f0d0bfef8493bf505985f1b3de2663ce5601046d9d9a15951bc56a6",
+    "contract.relay-addendum": "sha256:406220eeac2ac5ede54a500689389de044bd92f41dcb24aa0c2423071eb3ca35",
     "context.relay-history": "sha256:39b49d6260a84f305fb6ef5e8682a10ee7ac6cc70125a0a53c2e7ff8195dbdf4",
     "context.incident-brief": "sha256:bbc7980c0346d200f93966a618d6e50fba9470df66ae4076b47c8c46230e0392",
     "context.page": "sha256:873028f8864d8baa09e1e4867770c21c9e57f338d1685f06199c682512c317e9",
@@ -128,11 +128,11 @@
   ],
   "usage": {
     "calls": 45,
-    "inputTokens": 342,
-    "outputTokens": 33656,
-    "totalTokens": 3964958,
+    "inputTokens": 350,
+    "outputTokens": 33018,
+    "totalTokens": 3687379,
     "cost": {
-      "USD": 0.07520507000000001
+      "USD": 0.08155564
     }
   }
 }

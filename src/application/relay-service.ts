@@ -137,7 +137,7 @@ import {
   formatWorkerUpdate,
   parseControlArgs,
   parseRelayDispatch,
-  workerTranscript,
+  workerTranscriptPage,
 } from "./mcp-control.js";
 import { type McpGateway, type McpGatewayPort, recordGatewayCall } from "./mcp-gateway.js";
 import type { MemoryService } from "./memory-service.js";
@@ -187,6 +187,7 @@ import { RelayReviews } from "./relay-reviews.js";
 import { readRelayState, writeRelayState } from "./relay-storage.js";
 import { type RelaySourceCursor, RelayStore } from "./relay-store.js";
 import { RelayWriter } from "./relay-writer.js";
+import { mergeRunEvents } from "./run-events.js";
 import { summarizeRun } from "./run-summary.js";
 import { SideChatTitle, type SideChatTitlePorts } from "./side-chat-title.js";
 import { WorkerEventWindows } from "./worker-event-windows.js";
@@ -3504,22 +3505,9 @@ export class RelayService {
     if (name === "code60_read_agent") {
       const request = parseControlArgs(name, args);
       const worker = this.execution.owned(owner, request.runId);
-      const entries = workerTranscript(
-        this.workerEvents
-          .read(worker.target.id)
-          .filter((entry) => entry.event.runId === worker.id)
-          .map((entry) => entry.event),
-      );
-      const limit = request.limit ?? 50;
-      const cursor = request.tail ? Math.max(0, entries.length - limit) : (request.cursor ?? 0);
-      return {
-        worker: this.workerInfo(worker),
-        windowRevision: this.detailVersion(worker.target.id),
-        incomplete: this.workerEvents.incomplete(worker.target.id),
-        entries: entries.slice(cursor, cursor + limit),
-        cursor,
-        nextCursor: cursor + limit < entries.length ? cursor + limit : null,
-      };
+      const { events, incomplete } = await this.workerHistory(worker);
+      const page = workerTranscriptPage(events, request);
+      return { worker: this.workerInfo(worker), incomplete, ...page };
     }
     if (
       name === "code60_send_agent" ||
@@ -3558,6 +3546,30 @@ export class RelayService {
       });
     }
     throw new Error("This tool is not available in Relay.");
+  }
+  /**
+   * Everything a worker did. The live window is bounded, and each streamed chunk of a reply is
+   * one of its events, so a long reply alone can push out its own beginning. Once the window has
+   * dropped something, the run's saved events are read instead. `incomplete` means those could
+   * not be read, and only the end of the history is here.
+   */
+  private async workerHistory(
+    worker: ExecutionWorker,
+  ): Promise<{ events: RunEvent[]; incomplete: boolean }> {
+    const live = () =>
+      this.workerEvents
+        .read(worker.target.id)
+        .filter((entry) => entry.event.runId === worker.id)
+        .map((entry) => entry.event);
+    if (!this.workerEvents.incomplete(worker.target.id))
+      return { events: live(), incomplete: false };
+    try {
+      const recorded = await worker.workspace.store.readEvents(worker.id);
+      // Read the window after the disk, so an event recorded meanwhile is not missed.
+      return { events: mergeRunEvents(recorded, live()), incomplete: false };
+    } catch {
+      return { events: live(), incomplete: true };
+    }
   }
   private async associateReview(worker: ExecutionWorker, turn: number): Promise<void> {
     try {

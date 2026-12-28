@@ -605,9 +605,11 @@ it("pushes compact worker reply counters without transcript or original-prompt b
       ),
   ).toBe(true);
   const owned = required(relay.execution.list()[0]);
-  const disk = vi
-    .spyOn(owned.workspace.store, "readEvents")
-    .mockRejectedValue(new Error("Lifetime read forbidden"));
+  // Counters and pushed views never read the saved history. Only a worker read does, and only
+  // once the live window has dropped events.
+  const disk = vi.spyOn(owned.workspace.store, "readEvents");
+  await tool("code60_read_agent", { runId: result.runId, limit: 2, tail: true });
+  expect(disk).not.toHaveBeenCalled();
   for (let i = 0; i < 600; i++) {
     worker.update({ type: "message", text: `Chunk ${i}` });
     worker.update({ type: "thought", text: `Thought ${i}` });
@@ -619,13 +621,61 @@ it("pushes compact worker reply counters without transcript or original-prompt b
     expect(JSON.stringify(read.entries)).toContain("Thought 599");
     return read;
   });
-  expect(page).toMatchObject({
-    incomplete: true,
-    windowRevision: expect.any(Number),
-    nextCursor: null,
-  });
+  expect(page).toMatchObject({ incomplete: false, nextCursor: null });
   expect(page.entries).toHaveLength(2);
+  disk.mockClear();
+  relay.workerSnapshot(true);
+  relay.workerSnapshot();
   expect(disk).not.toHaveBeenCalled();
+});
+
+it("reads a worker's long report whole, though its chunks overflow the live window", async () => {
+  agents.script = (_text, session) => (session.pid === 1000 ? "end_turn" : "hang");
+  await connect();
+  await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Start work" });
+  await relayIdle();
+  const { scope } = await tool("code60_get_context");
+  const { runId } = await tool("code60_dispatch_agent", {
+    requestId: "long-report",
+    scope,
+    cwd: join(root, "target"),
+    workspaceMode: "direct",
+    prompt: "List every site",
+  });
+  await vi.waitFor(() => expect(agents.sessions.at(-1)?.turnActive).toBe(true));
+  const worker = required(agents.sessions.at(-1));
+  // 1,000 chunks, 15,000 characters: twice the live window's events and one entry's text.
+  const chunks = Array.from({ length: 1_000 }, (_, i) => `site ${String(i).padStart(9, "0")}\n`);
+  for (const text of chunks) worker.update({ type: "message", text });
+
+  type Read = { index: number; type: string; text: string; nextOffset?: number };
+  const read = async (args: object) =>
+    (await tool("code60_read_agent", { runId, ...args })) as {
+      incomplete: boolean;
+      entries: Read[];
+    };
+  const report = async () => {
+    const page = await read({ tail: true, limit: 1 });
+    let entry = required(page.entries[0]);
+    let text = "";
+    while (entry.nextOffset !== undefined) {
+      text += entry.text.replace(/… \[truncated\]$/, "");
+      const rest = await read({ cursor: entry.index, offset: entry.nextOffset });
+      entry = required(rest.entries[0]);
+    }
+    return { incomplete: page.incomplete, text: text + entry.text };
+  };
+  await vi.waitFor(async () =>
+    expect(await report()).toEqual({ incomplete: false, text: chunks.join("") }),
+  );
+
+  // With the saved history unreadable, what is left is the end, and the read says so.
+  const owned = required(relay.execution.list()[0]);
+  vi.spyOn(owned.workspace.store, "readEvents").mockRejectedValue(new Error("damaged"));
+  const left = await report();
+  expect(left.incomplete).toBe(true);
+  expect(chunks.join("").endsWith(left.text)).toBe(true);
+  expect(left.text.length).toBeLessThan(chunks.join("").length);
 });
 
 it("starts one worker for a repeated dispatch, and refuses its requestId with other arguments", async () => {
@@ -1218,14 +1268,21 @@ it("retains earlier Relay turns while tiny fragments arrive within the character
     await relay.action({ type: "send", id, text });
     await vi.waitFor(() => expect(relay.snapshot().run?.status).toBe("idle"), { timeout: 5000 });
   }
-  const events = relay.snapshot().events;
-  expect(events.flatMap(({ event }) => (event.type === "prompt" ? [event.text] : []))).toEqual([
+  // Relay reads as idle before its last events' ledger appends settle, so wait for the text itself.
+  const events = () => relay.snapshot().events;
+  await vi.waitFor(
+    () =>
+      expect(
+        events()
+          .flatMap(({ event }) => (event.type === "message" ? [event.text] : []))
+          .join(""),
+      ).toBe("😀".repeat(1400)),
+    { timeout: UNIT_CONDITION_WAIT_MS },
+  );
+  expect(events().flatMap(({ event }) => (event.type === "prompt" ? [event.text] : []))).toEqual([
     "First request",
     "Second request",
   ]);
-  expect(
-    events.flatMap(({ event }) => (event.type === "message" ? [event.text] : [])).join(""),
-  ).toBe("😀".repeat(1400));
 });
 
 it("evicts only above one million serialized characters and resets the budget on reconnect", async () => {
@@ -1535,7 +1592,11 @@ it("posts an incident brief only while Relay is free, once, and holds it after S
       expect.stringContaining("Incident brief one"),
     ]),
   );
-  await relayIdle();
+  // Relay reads as idle a moment before a brief's mail settles. Mail still open when the person
+  // cancels or stops is held, which keeps the lane shut, so wait for the lane itself.
+  const ready = () =>
+    vi.waitFor(() => expect(relay.systemReady()).toBe(true), { timeout: UNIT_CONDITION_WAIT_MS });
+  await ready();
   expect(await tool("code60_incident_probe", { id: randomUUID() })).toMatchObject({
     outcome: "ok",
     name: "code60_incident_probe",
@@ -1547,8 +1608,7 @@ it("posts an incident brief only while Relay is free, once, and holds it after S
   expect(relay.systemBusy()).toBe(false);
   expect(await relay.systemBrief("Incident brief held")).toBe(false);
   await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Carry on" });
-  await relayIdle();
-  expect(relay.systemReady()).toBe(true);
+  await ready();
   expect(await relay.systemBrief("Incident brief three")).toBe(true);
   // The brief waits in the mailbox while Relay still reads as idle, so wait for its turn itself:
   // a brief left waiting would be caught by the Stop below and keep the lane busy after Restart.
@@ -1557,7 +1617,7 @@ it("posts an incident brief only while Relay is free, once, and holds it after S
       "Incident brief three",
     ),
   );
-  await relayIdle();
+  await ready();
   const prompts = agents.sessions.flatMap((session) => session.prompts).join("\n");
   expect(prompts).not.toContain("Incident brief held");
   expect(prompts).not.toContain("Incident brief two");
@@ -1566,8 +1626,7 @@ it("posts an incident brief only while Relay is free, once, and holds it after S
   expect(await relay.systemBrief("Incident brief stopped")).toBe(false);
   expect(relay.systemBusy()).toBe(false);
   await relay.action({ type: "restart", id: required(relay.snapshot().conversationId) });
-  await relayIdle();
-  expect(relay.systemReady()).toBe(true);
+  await ready();
 });
 it("keeps Relay's waiting mail across a restart and delivers it once, worker results without their task", async () => {
   // Left in the mailbox's file while Relay is down: a brief on an open case and the result of a
@@ -1684,15 +1743,20 @@ it("holds a reply for Relay's next free turn, through a running turn and a perso
   await relay.action({ type: "send", id, text: "Carry on" });
   await vi.waitFor(() => expect(state(during.id)).toBe("delivered"));
   await relayIdle();
-  const prompts = relay
-    .snapshot()
-    .events.flatMap(({ event }) => (event.type === "prompt" ? [event] : []));
-  expect(prompts.map((event) => event.text)).toEqual([
-    "Reply before connect",
-    "Long request",
-    "Carry on",
-    "Reply during a turn",
-  ]);
+  const prompted = () =>
+    relay.snapshot().events.flatMap(({ event }) => (event.type === "prompt" ? [event] : []));
+  // Relay reads as idle before its last events' ledger appends settle, so wait for the prompts.
+  await vi.waitFor(
+    () =>
+      expect(prompted().map((event) => event.text)).toEqual([
+        "Reply before connect",
+        "Long request",
+        "Carry on",
+        "Reply during a turn",
+      ]),
+    { timeout: UNIT_CONDITION_WAIT_MS },
+  );
+  const prompts = prompted();
   // Automatic activity from the stamped sender, never a person's message.
   expect(prompts.map((event) => event.origin)).toEqual([
     "automatic",
