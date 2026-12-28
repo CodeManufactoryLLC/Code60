@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { lstat, realpath, stat } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
+import { realpath, stat } from "node:fs/promises";
+import { relative, sep } from "node:path";
 import {
+  type HtmlPreview,
   type OpenWithApp,
   type OpenWithApps,
   type OpenWithChoice,
@@ -17,39 +18,8 @@ import {
   type HostPlatform,
   hostPlatform,
 } from "../platform/index.js";
-
-/** Thrown when an item named by the browser is not inside the tree's root any longer. */
-class MissingItem extends Error {}
-
-const missingCodes = new Set(["ENOENT", "ENOTDIR"]);
-
-/**
- * The item at `path` inside `root`, a root `realpath` already resolved. Every part is checked
- * without following links, so a link can never lead out of the root; the result is the item's
- * real path, inside the root. A missing item is a {@link MissingItem}.
- */
-async function treeItem(root: string, path: string): Promise<string> {
-  let target = root;
-  try {
-    for (const part of path.split("/")) {
-      target = join(target, part);
-      if ((await lstat(target)).isSymbolicLink()) throw new Error("Symbolic links are not opened.");
-    }
-    const resolved = await realpath(target);
-    if (!containedPath(root, resolved)) throw new Error("This item is outside the tree.");
-    return resolved;
-  } catch (error) {
-    if (missingCodes.has((error as NodeJS.ErrnoException).code ?? "")) throw new MissingItem();
-    throw error;
-  }
-}
-
-/** A tree's root as the system names it. A root that became a link is refused. */
-export async function treeRoot(root: string): Promise<string> {
-  if ((await lstat(root)).isSymbolicLink())
-    throw new Error("The folder has moved or become a symbolic link.");
-  return realpath(root);
-}
+import { HtmlPreviews } from "./html-previews.js";
+import { MissingItem, treeItem, treeRoot } from "./tree-item.js";
 
 /**
  * The programs every item can be opened in, in the first item's order. A default is given only
@@ -96,11 +66,20 @@ const unavailable = () => new Error("Open with is not available on this computer
 export class OpenWithService {
   /** Apps picked in Other… that wait for the person to confirm they may run. */
   private readonly picks = new Map<string, Pick>();
+  /** HTML files of a tree shown as pages; the gateway serves them. */
+  readonly previews: HtmlPreviews;
 
   constructor(
     private readonly host: () => HostPlatform = hostPlatform,
     private readonly now: () => number = Date.now,
-  ) {}
+  ) {
+    this.previews = new HtmlPreviews(host);
+  }
+
+  /** Lets the gateway serve an HTML file of the tree, with the files beside it, as a page. */
+  preview(root: string, path: string): Promise<HtmlPreview> {
+    return this.previews.open(root, path);
+  }
 
   /** The tree path of a picked app inside the root, which would run as a program; else null. */
   private async inside(base: string, app: string): Promise<string | null> {

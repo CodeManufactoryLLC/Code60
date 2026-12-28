@@ -9,13 +9,14 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import type {
-  ApplicationClient,
-  FileContext,
-  FileDirectory,
-  FileEntry,
-  FilePreview,
-  FileSnapshot,
+import {
+  type ApplicationClient,
+  type FileContext,
+  type FileDirectory,
+  type FileEntry,
+  type FilePreview,
+  type FileSnapshot,
+  isHtmlPath,
 } from "../bridge/index.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
@@ -26,6 +27,7 @@ import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
 import { FileBrowserState, useKeptPreview } from "./file-browser-state.js";
 import { sameFileContext } from "./file-navigation.js";
+import { HtmlFile, type HtmlView } from "./html-preview.js";
 import { Icon } from "./icons.js";
 import { Modal } from "./modal.js";
 import type { PreviewViewState } from "./monaco-preview.js";
@@ -167,6 +169,7 @@ export function FilesPage({
   hidden,
   onHidden,
   onOpenFile,
+  onPreviewFile,
   opener,
   title = "File Explorer",
   treeLabel = "Project files",
@@ -177,6 +180,8 @@ export function FilesPage({
   hidden: boolean;
   onHidden(value: boolean): void;
   onOpenFile(path: string): void;
+  /** Opens an HTML file as a page, whichever way its tab was last shown. */
+  onPreviewFile?: ((path: string) => void) | undefined;
   /** Open and Open with for the tree's rows; without it the rows have no menu. */
   opener?: TreeOpener | undefined;
   /** The heading, also naming the region and its settings: a campaign's Workspace reuses it. */
@@ -246,6 +251,7 @@ export function FilesPage({
           browser={browser}
           hidden={hidden}
           onOpenFile={onOpenFile}
+          onPreviewFile={onPreviewFile}
           opener={opener}
           label={treeLabel}
         />
@@ -337,16 +343,18 @@ function FileTree({
   browser,
   hidden,
   onOpenFile,
+  onPreviewFile,
   opener,
   label,
 }: {
   browser: FileBrowser;
   hidden: boolean;
   onOpenFile(path: string): void;
+  onPreviewFile: ((path: string) => void) | undefined;
   opener: TreeOpener | undefined;
   label: string;
 }) {
-  const open = useTreeOpenMenu(opener);
+  const open = useTreeOpenMenu(opener, onPreviewFile);
   const expanded = useMemo(() => new Set(browser.expanded), [browser.expanded]);
   const items = useMemo(
     () => fileTreeItems(browser.directories, expanded, hidden),
@@ -402,21 +410,19 @@ export function shownPreview(
 export function FileInspector({
   browser,
   viewState,
+  html,
 }: {
   browser: FileBrowser;
   viewState?: { current: PreviewViewState | null } | undefined;
+  /** Shows an HTML file as a page; without it, or for any other file, its text. */
+  html?: HtmlView | undefined;
 }) {
   const path = browser.preview;
   if (path === null) return null;
   const preview = shownPreview(browser);
-  return (
-    <aside className="file-inspector" aria-label="File preview">
-      <div className="file-inspector-context">
-        <span>
-          {browser.roots.find((root) => root.path === browser.root)?.label ?? browser.root}
-        </span>
-        <code>{path}</code>
-      </div>
+  const error = browser.error || preview?.error;
+  const text = (
+    <>
       {preview && (
         <details className="file-metadata">
           <summary>File information</summary>
@@ -428,8 +434,8 @@ export function FileInspector({
           </dl>
         </details>
       )}
-      {browser.error || preview?.error ? (
-        <ErrorNotice message={browser.error || preview?.error} />
+      {error ? (
+        <ErrorNotice message={error} />
       ) : preview?.text !== null && preview?.text !== undefined ? (
         <Suspense
           fallback={
@@ -449,6 +455,29 @@ export function FileInspector({
         <p className="files-status" role="status">
           Loading preview…
         </p>
+      )}
+    </>
+  );
+  return (
+    <aside className="file-inspector" aria-label="File preview">
+      <div className="file-inspector-context">
+        <span>
+          {browser.roots.find((root) => root.path === browser.root)?.label ?? browser.root}
+        </span>
+        <code>{path}</code>
+      </div>
+      {html && isHtmlPath(path) ? (
+        <HtmlFile
+          key={`${browser.root}:${path}`}
+          path={path}
+          view={html}
+          // A file the text viewer cannot read, such as one over its size limit, still shows.
+          version={preview?.modifiedAt ?? (preview || error ? "" : undefined)}
+        >
+          {text}
+        </HtmlFile>
+      ) : (
+        text
       )}
     </aside>
   );

@@ -689,3 +689,99 @@ test("browser: Explorer rows open in installed apps from a right-click menu", as
     await fixture.close();
   }
 });
+
+test("browser: an HTML file shows as a page beside the chat, apart from Code60", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const repo = join(fixture.directory, "site");
+    await mkdir(join(repo, "dist", "assets"), { recursive: true });
+    await mkdir(join(repo, "docs"));
+    const page1 = (title: string) =>
+      `<!doctype html><title>Site</title><link rel="stylesheet" href="./assets/site.css"><h1>${title}</h1><p id="script">no script</p><a href="../docs">Docs</a><script type="module" src="/assets/app.js"></script>`;
+    await writeFile(join(repo, "dist", "index.html"), page1("First build"));
+    await writeFile(join(repo, "dist", "assets", "site.css"), "h1 { color: rgb(1, 2, 3); }");
+    await writeFile(
+      join(repo, "dist", "assets", "app.js"),
+      'localStorage.setItem("seen", "yes"); document.querySelector("#script").textContent = "script ran";',
+    );
+    await writeFile(join(repo, "docs", "index.html"), "<h1>The docs</h1>");
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    commitFixture(repo);
+    const { page } = await fixture.open();
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openProject(page, fixture.directory, "site");
+    await newProjectSession(page, "site");
+    await page
+      .locator(
+        'cds-aichat-history-panel-menu[data-history-group="site"] cds-aichat-history-panel-item',
+      )
+      .first()
+      .click();
+    await showExplorer(page);
+    const tree = page.getByRole("region", { name: "File Explorer", exact: true }).getByRole("tree");
+    const label = (name: string) =>
+      tree.getByRole("treeitem", { name, exact: true }).locator(".cds--tree-node__label").first();
+    await label("dist").dblclick();
+    await label("index.html").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Preview", exact: true }).click();
+
+    const inspector = page.getByRole("complementary", { name: "File preview" });
+    const frame = inspector.frameLocator("iframe");
+    await expect(frame.getByRole("heading", { name: "First build" })).toBeVisible();
+    await expect(frame.getByRole("heading")).toHaveCSS("color", "rgb(1, 2, 3)");
+    await expect(frame.locator("#script")).toHaveText("script ran");
+    const bounds = await inspector.locator("iframe").boundingBox();
+    expect(bounds?.height).toBeGreaterThan(300);
+    await page.screenshot({ path: test.info().outputPath("html-preview.png") });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "dark");
+    await page.screenshot({ path: test.info().outputPath("html-preview-dark.png") });
+
+    // Its origin is not Code60's: it can neither read the backend nor reach into the window.
+    const shown = page
+      .frames()
+      .find((each) => /^http:\/\/[0-9a-f]{32}\.localhost/.test(each.url()));
+    if (!shown) throw new Error("No preview frame");
+    const app = new URL(page.url()).origin;
+    expect(
+      await shown.evaluate(async (origin) => {
+        const reach = async (action: () => unknown) => {
+          try {
+            await action();
+            return "reached";
+          } catch {
+            return "refused";
+          }
+        };
+        return [
+          await reach(() => window.parent.document.title),
+          await reach(() => fetch(`${origin}/api/session`, { method: "POST", body: "{}" })),
+        ];
+      }, app),
+    ).toEqual(["refused", "refused"]);
+    const outside = await page.request.get(`${new URL(shown.url()).origin}/.git/config`);
+    expect(outside.status()).toBe(404);
+
+    // The page loads again when the file changes, and its source stays one switch away.
+    await writeFile(join(repo, "dist", "index.html"), page1("Second build"));
+    await expect(frame.getByRole("heading", { name: "Second build" })).toBeVisible();
+    await frame.getByRole("link", { name: "Docs" }).click();
+    await expect(frame.getByRole("heading", { name: "The docs" })).toBeVisible();
+    await inspector.getByRole("button", { name: "Reload preview" }).click();
+    await expect(frame.getByRole("heading", { name: "Second build" })).toBeVisible();
+    await expect(inspector.getByRole("link", { name: "Open in browser" })).toHaveAttribute(
+      "href",
+      /^http:\/\/[0-9a-f]{32}\.localhost:\d+\/dist\/index\.html$/,
+    );
+    await inspector.getByRole("tab", { name: "Source", exact: true }).click();
+    await expect(inspector.locator(".monaco-editor")).toBeVisible();
+    await expect(inspector.locator("iframe")).toHaveCount(0);
+    await inspector.getByRole("tab", { name: "Preview", exact: true }).click();
+    await expect(frame.getByRole("heading", { name: "Second build" })).toBeVisible();
+  } finally {
+    await fixture.close();
+  }
+});

@@ -97,7 +97,11 @@ import { parseMailboxRead } from "./mailbox.js";
 import { parseMemoryAction, parseMemoryBrowse, parseMemoryDetail } from "./memory.js";
 import { parseMissionControlQuery } from "./mission-control.js";
 import { parseModelDefaultAction } from "./model-defaults.js";
-import { parseOpenWithAppsRequest, parseOpenWithRequest } from "./open-with.js";
+import {
+  parseHtmlPreviewRequest,
+  parseOpenWithAppsRequest,
+  parseOpenWithRequest,
+} from "./open-with.js";
 import { type PluginCall, parsePluginCall } from "./plugins/index.js";
 import { parseProjectAction } from "./projects.js";
 import { parseReviewAction, parseReviewFileRead, parseReviewRead } from "./reviews.js";
@@ -284,6 +288,7 @@ export const OPERATIONS = {
   "open-with-apps": op(parseOpenWithAppsRequest).returns<Bridge.OpenWithApps>(),
   // A retried request gets the first answer back and never opens the items a second time.
   "open-with": op(parseOpenWithRequest).returns<Bridge.OpenWithOutcome>(),
+  "html-preview": op(parseHtmlPreviewRequest).returns<Bridge.HtmlPreview>(),
   poll: op((value) => parsePollRequest(value)).returns<void>(),
   "poll-settings": op((value) => parsePollSettings(value)).returns<void>(),
   "poll-paused": op((value) => parseBoolean(value)).returns<void>(),

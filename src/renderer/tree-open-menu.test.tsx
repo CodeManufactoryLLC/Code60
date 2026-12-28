@@ -48,10 +48,10 @@ beforeEach(() => {
   hooks.slots = [];
 });
 
-function useRender(opener: TreeOpener | undefined) {
+function useRender(opener: TreeOpener | undefined, onPreview?: (path: string) => void) {
   hooks.index = 0;
   hooks.effects = [];
-  const result = useTreeOpenMenu(opener);
+  const result = useTreeOpenMenu(opener, onPreview);
   for (const effect of hooks.effects) effect();
   return result;
 }
@@ -144,6 +144,21 @@ describe("useTreeOpenMenu", () => {
     menuItems(view.menu).items[0]?.run();
     await vi.waitFor(() => expect(tree.open).toHaveBeenCalledWith(["a", "b"], { kind: "default" }));
     expect(useRender(tree).selection?.ids).toEqual(["a", "b"]);
+  });
+
+  it("offers Preview for one HTML file, where the page can show it", () => {
+    const tree = opener({ openWith: false, preview: vi.fn() });
+    const onPreview = vi.fn();
+    const labels = (path: string, from = tree) => {
+      useRender(from, onPreview).onContextMenu?.(path, { x: 0, y: 0 });
+      return menuItems(useRender(from, onPreview).menu).items.map((item) => item.label);
+    };
+    expect(labels("a.txt")).toEqual(["Open"]);
+    expect(labels("a.html", opener({ openWith: false }))).toEqual(["Open"]);
+    expect(labels("site/a.html")).toEqual(["Open", "Preview"]);
+    menuItems(useRender(tree, onPreview).menu).items[1]?.run();
+    expect(onPreview).toHaveBeenCalledWith("site/a.html");
+    expect(noMenu(useRender(tree, onPreview).menu)).toBe(true);
   });
 
   it("ignores an answer that comes after the menu closed, and opens on double-click", async () => {

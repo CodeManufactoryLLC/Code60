@@ -245,3 +245,20 @@ it("is unavailable outside the container entrypoint and for hostile hosts", asyn
   expect((await http(f.gatewayPort, host, "/")).status).toBe(403);
   expect(app.seen).toHaveLength(0);
 });
+
+it("dispatches HTML preview origins apart from Code60, in and outside a container", async () => {
+  for (const container of [true, false]) {
+    const f = await fixture(container, async () => []);
+    const host = `${"0".repeat(32)}.localhost:${f.gatewayPort}`;
+    const ended = await http(f.gatewayPort, host, "/api/connection");
+    expect(ended).toMatchObject({
+      status: 404,
+      body: "This preview has ended. Open the file again.",
+    });
+    expect(ended.headers["content-security-policy"]).toBe(`frame-ancestors 'self' ${f.origin}`);
+    const s = await f.session();
+    const request = { projectId: crypto.randomUUID(), databaseEpoch: 0, root: "/r" };
+    for (const path of ["../a.html", "a.txt", "a.html"])
+      expect((await s.operation("html-preview", { ...request, path })).status).toBe(400);
+  }
+});

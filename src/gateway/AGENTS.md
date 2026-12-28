@@ -29,6 +29,12 @@ exact Host before any Code60 route, never serve them from the application origin
 LAN ingress, never forward Code60 headers upstream, require a matching Origin on
 WebSocket upgrades, and never offer sockets owned by the gateway process.
 
+HTML file previews (`html-preview.ts`) serve one file tree read-only on `<id>.localhost`, an
+unguessable origin of its own that `HtmlPreviews` in application issues and resolves. Dispatch it
+by exact Host before any Code60 route, never on LAN ingress, and never add credentials, writes or
+HTTP redirects (the desktop shell sends redirects to the system browser). The page may frame only
+`*.localhost` (`frame-src` in `src/renderer/index.html`).
+
 ## MCP connector guided management (phase 3)
 
 Apps → MCP Servers manages dedicated mcp.json files through five narrow human

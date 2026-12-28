@@ -456,6 +456,7 @@ export function createBrowserClient(
     setFileContext: (context) => call("files", context),
     openWithApps: (request) => call("open-with-apps", request),
     openWith: (request) => call("open-with", request),
+    htmlPreview: (request) => call("html-preview", request),
     poll: (keys, identity) =>
       call("poll", {
         keys,
