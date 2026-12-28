@@ -1302,16 +1302,27 @@ describe("the Work Owner's activity spinner", () => {
     expect(row).toContain('data-tooltip="Working"');
   });
 
-  it("on Home, is a focusable icon whose tooltip names the activity", () => {
-    const row = homeRow(view("idle", "running", "finished"));
-    expect(row).toContain('data-activity="monitoring"');
-    expect(row).toContain('role="img"');
-    expect(row).toContain('aria-label="Monitoring 1 agent"');
-    expect(row).toContain('data-tooltip="Monitoring 1 agent"');
-    expect(row).toContain('tabindex="0"');
+  it("on Home, shows its own turn on its name and says what it waits on in words on its button", () => {
+    // Home lists every agent, so one that only waits on others shows no spotlight: theirs do.
+    const waiting = homeRow(view("idle", "running", "finished"));
+    expect(waiting).not.toContain("agent-working-slot");
+    expect(waiting).not.toContain("data-spotlight");
+    expect(waiting).toContain('aria-description="Monitoring 1 agent"');
+    expect(waiting).toContain('data-tooltip="Monitoring 1 agent"');
+    // The words are on the row's button, which the keyboard already reaches: no stop of its own.
+    expect(waiting).not.toContain("tabindex");
+    expect(waiting).not.toContain('role="img"');
     const idle = homeRow(view("idle", "finished", "finished"));
-    expect(idle).not.toContain("data-working");
-    expect(idle).not.toContain("tabindex");
+    expect(idle).not.toContain("data-spotlight");
+    expect(idle).not.toContain("aria-description");
+    expect(idle).toContain('<span class="campaign-home-name">Work Owner</span>');
+    // Its own turn: the spotlight on its name; the detail beside it already says Working.
+    const working = homeRow(view("running", "running", "finished"));
+    expect(working).toContain(
+      '<span class="campaign-home-name" data-spotlight="own">Work Owner</span>',
+    );
+    expect(working).toContain(">Working<");
+    expect(working).not.toContain("aria-description");
   });
 
   it("shows on an assistant that waits on the agents it dispatched", () => {

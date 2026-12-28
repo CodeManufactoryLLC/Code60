@@ -1092,10 +1092,6 @@ $pulse: 1.6s;
     }
   }
 
-  .campaign-home-row > .agent-working-slot {
-    margin-inline-end: calc(space.$spacing-02 - space.$spacing-04);
-  }
-
   .campaign-home-row > .campaign-row-icon {
     margin-inline-end: calc(space.$spacing-03 - space.$spacing-04);
   }
@@ -1112,6 +1108,14 @@ $pulse: 1.6s;
     text-align: start;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  // A row's name is cut off in its own box inside the button, so the spotlight on a working
+  // agent's name crosses only the part that shows.
+  .campaign-home-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .campaign-home-detail {
