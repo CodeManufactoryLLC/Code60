@@ -781,18 +781,15 @@
  * Chat content never animates (UX-2.1.5): the conversation card, every chat surface, a campaign's
  * brief and the chat history change at once. Upstream Carbon gives buttons, tags, accordions,
  * tree toggles and option cards short transitions (and accordions an @starting-style entry);
- * !important in this earlier layer overrides them. Loading and working spinners run on
- * animations, which stay; they are left out here too so nothing they draw is held still.
- * The history's Carbon web components get the same rule inside their shadow roots
- * (carbon/history-shadow-styles.ts).
+ * !important in this earlier layer overrides them. The one thing that moves is the spotlight
+ * on a working label (carbon/_spotlight.scss), which runs on an animation and has no transition,
+ * so nothing is left out here. The history's Carbon web components get the same rule inside
+ * their shadow roots (carbon/history-shadow-styles.ts).
  */
 :is(.chat-conversations, .chat-surface, .campaign-brief, .chat-history-rail),
-:is(.chat-conversations, .chat-surface, .campaign-brief, .chat-history-rail)
-  :not(.wheel-spinner, [data-working], [data-working] *),
-:is(.chat-conversations, .chat-surface, .campaign-brief, .chat-history-rail)
-  :not(.wheel-spinner, [data-working], [data-working] *)::before,
-:is(.chat-conversations, .chat-surface, .campaign-brief, .chat-history-rail)
-  :not(.wheel-spinner, [data-working], [data-working] *)::after {
+:is(.chat-conversations, .chat-surface, .campaign-brief, .chat-history-rail) *,
+:is(.chat-conversations, .chat-surface, .campaign-brief, .chat-history-rail) *::before,
+:is(.chat-conversations, .chat-surface, .campaign-brief, .chat-history-rail) *::after {
   transition: none !important;
 }
 

@@ -4,12 +4,12 @@ import {
   activityLabel,
   activityTooltip,
   agentActivity,
-  alignSpinners,
+  alignSpotlights,
   monitoredAgents,
   SPOTLIGHT_ANIMATION,
   spotlightAttributes,
   spotlightHostAttributes,
-  watchSpinners,
+  watchSpotlights,
 } from "./agent-activity.js";
 
 const run = (id: string, status: string, relay?: string) =>
@@ -73,7 +73,7 @@ describe("agent activity", () => {
     const late = animation(4_321);
     const inShadow = animation(6_000);
     let asked = "";
-    alignSpinners({
+    alignSpotlights({
       getAnimations: () => [late] as unknown as Animation[],
       querySelectorAll: ((selector: string) => {
         asked = selector;
@@ -101,7 +101,7 @@ describe("agent activity", () => {
     const shadowHost = {
       shadowRoot: { getAnimations: () => [shadowAnim] as unknown as Animation[] },
     };
-    alignSpinners({
+    alignSpotlights({
       getAnimations: () => [late, delayed, aligned, paused, other, plain] as unknown as Animation[],
       querySelectorAll: () => [shadowHost] as unknown as NodeListOf<Element>,
     });
@@ -121,7 +121,7 @@ describe("agent activity", () => {
       startTime: 4_200,
       effect: { getTiming: () => ({ delay: 0 }) },
     };
-    const stop = watchSpinners({
+    const stop = watchSpotlights({
       addEventListener: target.addEventListener.bind(target),
       removeEventListener: target.removeEventListener.bind(target),
       getAnimations: () => [anim] as unknown as Animation[],
@@ -182,7 +182,7 @@ describe("agent activity", () => {
       pending.delete(id);
     };
     try {
-      const stop = watchSpinners({
+      const stop = watchSpotlights({
         addEventListener: target.addEventListener.bind(target),
         removeEventListener: target.removeEventListener.bind(target),
         getAnimations: () => [anim] as unknown as Animation[],

@@ -391,8 +391,24 @@ it("caps every page but the full-width ones at the standard content width", () =
     expect(app).toContain(part);
 });
 
-it("keeps live working spinners and pulse bars animating inside the left sidebar", () => {
+it("lets only the spotlight on a working label and pulse bars animate inside the left sidebar", () => {
   const nav = sheet("navigation");
-  expect(nav).not.toMatch(/\.app-sidebar \*::before[^{]*\{[^}]*animation:\s*none\s*!important/);
-  expect(nav).toContain(".app-sidebar :not(.agent-working-slot[data-working])::before");
+  // The spotlight is drawn on the label itself, so nothing else is let through: no other element
+  // and no pseudo-element animates, and nothing at all has a transition.
+  expect(nav).toContain(
+    [
+      ".app-sidebar,",
+      ".app-sidebar :not([data-spotlight], [data-pulse]),",
+      ".app-sidebar *::before,",
+      ".app-sidebar *::after {",
+      "animation: none !important;",
+      "}",
+    ].join(" "),
+  );
+  expect(nav).toContain(".app-sidebar *::after { transition: none !important; }");
+  expect(nav).not.toContain("agent-working-slot");
+  // Chat content has no transitions either; the spotlight there is an animation.
+  const chat = sheet("chat");
+  expect(chat).not.toContain("wheel-spinner");
+  expect(chat).not.toContain("[data-working]");
 });

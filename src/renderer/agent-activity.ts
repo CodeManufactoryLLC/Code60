@@ -91,7 +91,7 @@ function alignAnimations(animations: readonly Animation[]): void {
     if (!("animationName" in animation) || !IN_STEP.has(String(animation.animationName))) {
       continue;
     }
-    // Setting a start time would set a spinner paused in a hidden view turning again.
+    // Setting a start time would set a spotlight paused in a hidden view moving again.
     if (animation.playState === "paused") continue;
     const start = 0 - Number(animation.effect?.getTiming().delay ?? 0);
     if (animation.startTime !== start) animation.startTime = start;
@@ -103,7 +103,7 @@ function alignAnimations(animations: readonly Animation[]): void {
  * `[data-spotlight-host]` elements) to the page timeline's zero, so every spotlight sweeps at the
  * same moment regardless of when each agent started or its card or tab became visible.
  */
-export function alignSpinners(root: WorkingAnimationRoot): void {
+export function alignSpotlights(root: WorkingAnimationRoot): void {
   alignAnimations(root.getAnimations());
   if (typeof root.querySelectorAll === "function") {
     for (const host of root.querySelectorAll(SHADOW_HOSTS)) {
@@ -120,7 +120,7 @@ export function alignSpinners(root: WorkingAnimationRoot): void {
  * marked or unmarked (a label in a shadow root starts an animation whose `animationstart` event
  * does not cross the shadow boundary). Returns a cleanup function.
  */
-export function watchSpinners(
+export function watchSpotlights(
   page: WorkingAnimationRoot &
     Pick<Document, "addEventListener" | "removeEventListener"> & {
       documentElement?: Element | null;
@@ -129,17 +129,17 @@ export function watchSpinners(
   let frame: number | undefined;
   const scheduleAlign = () => {
     if (frame !== undefined || typeof requestAnimationFrame !== "function") {
-      if (typeof requestAnimationFrame !== "function") alignSpinners(page);
+      if (typeof requestAnimationFrame !== "function") alignSpotlights(page);
       return;
     }
     frame = requestAnimationFrame(() => {
       frame = undefined;
-      alignSpinners(page);
+      alignSpotlights(page);
     });
   };
   const onStart = (event: Event) => {
     if (IN_STEP.has((event as AnimationEvent).animationName)) {
-      alignSpinners(page);
+      alignSpotlights(page);
     }
   };
   page.addEventListener("animationstart", onStart, { capture: true });
@@ -153,7 +153,7 @@ export function watchSpinners(
       attributeFilter: ["data-spotlight", "data-spotlight-host"],
     });
   }
-  alignSpinners(page);
+  alignSpotlights(page);
   return () => {
     page.removeEventListener("animationstart", onStart, { capture: true });
     observer?.disconnect();
