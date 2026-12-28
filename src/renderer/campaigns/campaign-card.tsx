@@ -488,6 +488,7 @@ export function CampaignCard({
   const pulls = pullsOpen ? model.pulls : [];
   const tasks = tasksOpen ? model.tasks : [];
   const unreadable = tasksOpen ? summary.unreadable : [];
+<<<<<<< HEAD
   // What each label shows of the work nested under it (inherited-activity.ts). A folded section
   // hides its rows except the ones it still lists; a closed campaign hides everything.
   const split = <Item,>(
@@ -524,6 +525,40 @@ export function CampaignCard({
   // The campaign has no turn of its own: closed, its title shows whatever works inside it.
   const campaignShown = shownActivity({ own: false, open, hidden: model.active });
   const inside = campaignShown === "inherited" ? INHERITED_ACTIVITY_TEXT : undefined;
+||||||| 68303f3b1
+=======
+  // What each label shows of the work nested under it (inherited-activity.ts). A folded section
+  // hides its rows except the ones it still lists; a closed campaign hides everything.
+  const split = <Item,>(
+    all: readonly Item[],
+    listed: readonly Item[],
+    node: (item: Item) => ActivityNode,
+  ) => ({
+    children: all.filter((item) => !listed.includes(item)).map(node),
+    kept: all.filter((item) => listed.includes(item)).map(node),
+  });
+  const pullWorks = (pull: CampaignPull) => pullWorking(pull, taskFiles, atWork);
+  const sections = {
+    assistants: {
+      own: false,
+      open: assistantsOpen,
+      ...split(model.assistants, assistants, (row) => agentNode(row, false)),
+    },
+    pulls: {
+      own: false,
+      open: pullsOpen,
+      ...split(model.pulls, pulls, (pull) => leaf(pullWorks(pull))),
+    },
+    tasks: {
+      own: false,
+      open: tasksOpen,
+      ...split(model.tasks, tasks, (task) => leaf(taskAgentWorking(task, atWork))),
+    },
+  } satisfies Record<AccordionSection, ActivityNode>;
+  // The campaign has no turn of its own: closed, its title shows whatever works inside it.
+  const campaignShown = shownActivity({ own: false, open, hidden: model.active });
+  const inside = campaignShown === "inherited" ? INHERITED_ACTIVITY_TEXT : undefined;
+>>>>>>> d03602ae245f5abf718a4a2c1c5791a273989268
   const agentLine = (row: AgentRowModel, onRowOpen: () => void, folded = false) => (
     <AgentLine
       key={row.key}

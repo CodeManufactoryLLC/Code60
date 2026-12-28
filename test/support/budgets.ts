@@ -49,3 +49,5 @@ export const FILE_TREE_LARGE_FOLDER_BUDGET_MS = 5_000;
  * (about 8 s of lookups in `reconciledOperationRequest`) and reports the outcome as unknown.
  */
 export const CHAT_RECONCILE_BUDGET_MS = 20_000;
+/** The HTML preview reloading after its file changes on disk: it waits for the next files poll (every 5 s), so allow two poll intervals plus margin. */
+export const FILE_POLL_WAIT_MS = 15_000;

@@ -104,6 +104,10 @@ The person decided these on cards on 2026-12-27, after verification showed where
 
 REQ-4, the closed dropdown must show the number of selected types also when that number is zero. Fixed in f520a018 and verified in try 2.
 
+### Decided 2026-12-27 (F-002, review points)
+
+8. **A failed page read after a Result type or Sort by change** puts both back to the selection the shown rows belong to and keeps the error, so the dropdown, Sort by, the count line and More results always describe the same rows. Only the latest change's failure does this.
+
 ### Not checked by anyone
 
 REQ-15's actual screen reader speech. The accessibility tree (name, open state, each entry's name, count and checked state, and the name at zero) was checked and is right.

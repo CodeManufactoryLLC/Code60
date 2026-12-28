@@ -173,33 +173,39 @@ test("Ask takes focus in the Relay view in its first painted frame without scrol
   }
 });
 
+/** Opens Search on a project whose one file makes a long overview, with "cedar" typed in. */
+async function searchWithLongOverview(fixture: Awaited<ReturnType<typeof browserApp>>) {
+  const project = "cedar";
+  const path = join(fixture.directory, project);
+  await mkdir(path);
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: path });
+  // The fake overview quotes the file's match, so a long match gives an overview long enough
+  // to start clamped behind Show more.
+  const sentence = "The cedar release checklist covers every signed build and its notes.";
+  await writeFile(join(path, "README.md"), `# Cedar\n\n${Array(16).fill(sentence).join(" ")}\n`);
+  execFileSync("git", ["add", "README.md"], { cwd: path });
+  commitFixture(path);
+  const { page } = await fixture.open();
+  await onboard(page);
+  await createDatabase(page, fixture.directory);
+  await openChat(page);
+  await openProject(page, fixture.directory, project);
+  await page.locator("#activity-bar").getByRole("button", { name: "Search", exact: true }).click();
+  const panel = page.locator("#search-view");
+  const query = panel.getByRole("searchbox", { name: "Query", exact: true });
+  await query.fill("cedar");
+  const toggle = panel
+    .locator(".search-overview")
+    .getByRole("button", { name: "Show more", exact: true });
+  return { page, query, toggle };
+}
+
 test("search counts, results and a long overview arrive without moving or fading", async ({
   browser,
 }) => {
   const fixture = await browserApp(browser);
   try {
-    const project = "cedar";
-    const path = join(fixture.directory, project);
-    await mkdir(path);
-    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: path });
-    // The fake overview quotes the file's match, so a long match gives an overview long enough
-    // to start clamped behind Show more.
-    const sentence = "The cedar release checklist covers every signed build and its notes.";
-    await writeFile(join(path, "README.md"), `# Cedar\n\n${Array(16).fill(sentence).join(" ")}\n`);
-    execFileSync("git", ["add", "README.md"], { cwd: path });
-    commitFixture(path);
-    const { page } = await fixture.open();
-    await onboard(page);
-    await createDatabase(page, fixture.directory);
-    await openChat(page);
-    await openProject(page, fixture.directory, project);
-    await page
-      .locator("#activity-bar")
-      .getByRole("button", { name: "Search", exact: true })
-      .click();
-    const panel = page.locator("#search-view");
-    const query = panel.getByRole("searchbox", { name: "Query", exact: true });
-    await query.fill("cedar");
+    const { page, query, toggle } = await searchWithLongOverview(fixture);
     await record(page, () => {
       const box = (element: Element | null | undefined) => {
         const rect = element?.getBoundingClientRect();
@@ -225,9 +231,6 @@ test("search counts, results and a long overview arrive without moving or fading
       };
     });
     await query.press("Enter");
-    const toggle = panel
-      .locator(".search-overview")
-      .getByRole("button", { name: "Show more", exact: true });
     await expect(toggle).toBeVisible();
     await settle(page, () => true, 10);
     type Frame = {
@@ -256,6 +259,86 @@ test("search counts, results and a long overview arrive without moving or fading
     for (const frame of all.filter((frame) => frame.firstResult)) {
       expect(frame.firstResult).toBe(last?.firstResult);
       expect(frame.overview).toBe(last?.overview);
+    }
+  } finally {
+    await fixture.close();
+  }
+});
+
+// At the narrowest sidebar the wait's label wraps to three lines; the wait must still keep the
+// clamped overview's height, so Sort by and the results stay put when the overview arrives.
+test("in the narrowest sidebar, Sort by and the results stay put when the overview arrives", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page, query, toggle } = await searchWithLongOverview(fixture);
+    await page.getByRole("separator", { name: "Resize sidebar", exact: true }).press("Home");
+    await record(page, () => {
+      const top = (selector: string) =>
+        document.querySelector(`#search-view ${selector}`)?.getBoundingClientRect().top ?? null;
+      const edges = (selector: string) => {
+        const rect = document.querySelector(`#search-view ${selector}`)?.getBoundingClientRect();
+        return rect
+          ? {
+              top: rect.top,
+              bottom: rect.bottom,
+              left: rect.left,
+              right: rect.right,
+              height: rect.height,
+            }
+          : null;
+      };
+      return {
+        width: document.querySelector("#search-view .search-overview")?.getBoundingClientRect()
+          .width,
+        pending: Boolean(document.querySelector("#search-view .search-overview-pending")),
+        sort: top(".search-sort"),
+        firstResult: top(".search-results > li .search-result-title"),
+        box: edges(".search-overview-pending"),
+        label: edges(".search-overview-pending .piston-loading > span"),
+        artwork: edges(".search-overview-pending .piston-loader"),
+      };
+    });
+    await query.press("Enter");
+    await expect(toggle).toBeVisible();
+    await settle(page, () => true, 10);
+    type Edges = { top: number; bottom: number; left: number; right: number; height: number };
+    type Frame = {
+      width: number | undefined;
+      pending: boolean;
+      sort: number | null;
+      firstResult: number | null;
+      box: Edges | null;
+      label: Edges | null;
+      artwork: Edges | null;
+    };
+    const all = await frames<Frame>(page);
+    const last = all.at(-1);
+    expect(last?.pending).toBe(false);
+    // The overview spans the narrowest sidebar's 146px of content.
+    expect(last?.width).toBeCloseTo(146, 0);
+    expect(last?.sort).not.toBeNull();
+    expect(last?.firstResult).not.toBeNull();
+    // The results were shown while the overview was still being written.
+    const placed = all.filter((frame) => frame.sort !== null);
+    expect(placed.some((frame) => frame.pending)).toBe(true);
+    for (const frame of placed) {
+      expect(Math.abs((frame.sort ?? 0) - (last?.sort ?? 0))).toBeLessThan(0.5);
+      expect(Math.abs((frame.firstResult ?? 0) - (last?.firstResult ?? 0))).toBeLessThan(0.5);
+    }
+    // While loading at 146px, the wrapped label fits inside the wait and the artwork stays visible.
+    const waiting = all.filter((frame) => frame.pending && frame.box && frame.label);
+    expect(waiting.length).toBeGreaterThan(0);
+    for (const { width, box, label, artwork } of waiting) {
+      expect(width).toBeCloseTo(146, 0);
+      if (!box || !label) continue;
+      expect(label.top).toBeGreaterThanOrEqual(box.top - 0.5);
+      expect(label.bottom).toBeLessThanOrEqual(box.bottom + 0.5);
+      expect(label.left).toBeGreaterThanOrEqual(box.left - 0.5);
+      expect(label.right).toBeLessThanOrEqual(box.right + 0.5);
+      expect(artwork?.height ?? 0).toBeGreaterThanOrEqual(24);
+      expect(artwork?.bottom ?? Infinity).toBeLessThanOrEqual(label.top + 0.5);
     }
   } finally {
     await fixture.close();
