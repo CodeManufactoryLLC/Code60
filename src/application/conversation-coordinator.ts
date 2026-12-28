@@ -13,7 +13,6 @@ import {
   type TaskContext,
   WORKER_REFUSAL_MEMORY_MS,
   type WorkerRefusalReason,
-  type WorkerSlotHolder,
   workerSlotStatus,
 } from "../bridge/index.js";
 import type { PromptSender } from "../core/index.js";
@@ -45,6 +44,7 @@ import type { MailPost, MailRecord } from "./mailbox-store.js";
 import type { WorkerUpdate } from "./mcp-control.js";
 import type { McpGateway } from "./mcp-gateway.js";
 import { type ImageDelivery, restoreQueue, savedQueue } from "./message-queue.js";
+import type { GatheredSlotHolder } from "./worker-slots.js";
 import {
   systemTimerClock,
   type TimerClock,
@@ -858,9 +858,10 @@ export class ConversationCoordinator {
 
   /**
    * The chat's slot use exactly as `assertCapacity` counts it (live workers plus reservations),
-   * each worker it holds, and its last refusal in the past ten minutes. Read-only. `handle`
-   * names a worker by its run ID; reservations are dispatches not yet registered, so they are
-   * listed as preparing without a name, provider or start time.
+   * each worker it holds, and its last refusal in the past ten minutes. It changes no slot; it
+   * only drops the chat's refusal entry once that has expired. `handle` names a worker by its run
+   * ID; reservations are dispatches not yet registered, so they are listed as preparing without
+   * a name, provider or start time.
    */
   slots(
     session: ChatSession,
@@ -868,13 +869,14 @@ export class ConversationCoordinator {
     now = Date.now(),
   ): {
     used: number;
-    holders: WorkerSlotHolder[];
+    holders: GatheredSlotHolder[];
     lastRefusal: { at: number; reason: WorkerRefusalReason } | null;
   } {
-    const holders: WorkerSlotHolder[] = [];
+    const holders: GatheredSlotHolder[] = [];
     for (let index = 0; index < session.reservations; index++)
       holders.push({
-        name: null,
+        handle: null,
+        label: null,
         provider: null,
         status: "preparing",
         holdsSlot: true,
@@ -886,7 +888,8 @@ export class ConversationCoordinator {
       const status = this.deps.view(id)?.status;
       if (!status || (!ACTIVE_STATUSES.has(status) && status !== "paused")) continue;
       holders.push({
-        name: handle(id) ?? (worker.label?.trim() || null),
+        handle: handle(id) ?? null,
+        label: worker.label?.trim() || null,
         provider: worker.provider,
         status: workerSlotStatus(status),
         holdsSlot: status !== "paused",

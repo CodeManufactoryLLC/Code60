@@ -52,11 +52,18 @@ describe("ConversationCoordinator.slots (#923 R1, R3, R5)", () => {
     // The count at which the chat's own check refuses is the same figure.
     expect(() => chats.assertCapacity(session, slots.used)).toThrow("slots are in use");
     expect(() => chats.assertCapacity(session, slots.used + 1)).not.toThrow();
-    expect(slots.holders.map(({ name, status, holdsSlot }) => [name, status, holdsSlot])).toEqual([
-      [null, "preparing", true],
-      ["builder", "running", true],
-      ["amber-otter", "running", true],
-      [null, "idle", true],
+    expect(
+      slots.holders.map(({ handle, label, status, holdsSlot }) => [
+        handle,
+        label,
+        status,
+        holdsSlot,
+      ]),
+    ).toEqual([
+      [null, null, "preparing", true],
+      [null, "builder", "running", true],
+      ["amber-otter", null, "running", true],
+      [null, null, "idle", true],
     ]);
     expect(slots.holders.slice(1).every((holder) => holder.heldSince !== null)).toBe(true);
     expect(slots.holders.slice(1).every((holder) => holder.provider === "claude")).toBe(true);
@@ -123,7 +130,7 @@ describe("batchSlots (#923 R2, R4)", () => {
       ["queued", false, "batch_slots_full"],
     ]);
     expect(slots.holders[0]).toMatchObject({
-      name: "teal-heron",
+      handle: "teal-heron",
       heldSince: "2026-12-28T09:00:00.000Z",
     });
     expect(slots.holders[3]?.heldSince).toBeNull();
@@ -147,7 +154,8 @@ const owner = (patch: Partial<GatheredSlotOwner>): GatheredSlotOwner => ({
   limit: 4,
   holders: [
     {
-      name: "amber-otter",
+      handle: "amber-otter",
+      label: null,
       provider: "claude",
       status: "running",
       holdsSlot: true,
@@ -243,6 +251,48 @@ describe("workerSlotsFor (#923 R2, R6)", () => {
       null,
     ]);
   });
+
+  it("names a hidden owner's workers by handle only, never by the label it gave them", () => {
+    const label = "rotate-billing-secrets-for-acme";
+    const holder = (handle: string | null) => ({
+      handle,
+      label,
+      provider: "claude",
+      status: "running" as const,
+      holdsSlot: true,
+      heldSince: null,
+      waiting: null,
+    });
+    const labelled = [
+      owner({ holders: [holder(null)] }),
+      owner({
+        project: { id: "p2", name: "secret-project" },
+        name: "Other chat",
+        holders: [holder("amber-otter"), holder(null)],
+      }),
+      owner({
+        kind: "assistant",
+        name: "Researcher",
+        project: null,
+        conversationId: "asst",
+        holders: [holder(null)],
+      }),
+    ];
+    const totals = { liveWorkers: 4, lowDisk: false };
+    const hidden = workerSlotsFor(chatCaller, labelled, new Set(["p1"]), totals, 0);
+    // The caller's own project still shows the label; hidden owners show handles or nothing.
+    expect(hidden.owners.map((entry) => entry.holders.map((item) => item.name))).toEqual([
+      [label],
+      ["amber-otter", null],
+      [null],
+    ]);
+    const others = JSON.stringify(hidden.owners.slice(1));
+    expect(others).not.toContain(label);
+    expect(others).not.toContain("secret-project");
+    // Relay sees the labels.
+    const all = workerSlotsFor(relay, labelled, new Set(), totals, 0);
+    expect(all.owners[1]?.holders.map((item) => item.name)).toEqual(["amber-otter", label]);
+  });
 });
 
 describe("HostSnapshots.workerSlots (#923 R1, R2, R6)", () => {
@@ -262,7 +312,8 @@ describe("HostSnapshots.workerSlots (#923 R1, R2, R6)", () => {
         used: 1,
         holders: [
           {
-            name: `${name}-worker`,
+            handle: `${name}-worker`,
+            label: null,
             provider,
             status: "idle" as const,
             holdsSlot: true,

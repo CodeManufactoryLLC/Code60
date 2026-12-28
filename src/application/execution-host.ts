@@ -5,7 +5,6 @@ import type {
   AgentHandle,
   OwnerAddress,
   WorkerRefusalReason,
-  WorkerSlotHolder,
   WorkerWaitReason,
 } from "../bridge/index.js";
 import { firstWaitReason, WORKER_REFUSAL_MEMORY_MS, workerSlotStatus } from "../bridge/index.js";
@@ -22,6 +21,7 @@ import type {
 } from "../core/index.js";
 import { ACTIVE_STATUSES, type Actor, type MessageTrace, prepareRuns } from "../core/index.js";
 import { ExecutionBaselines } from "./execution-baselines.js";
+import type { GatheredSlotHolder } from "./worker-slots.js";
 
 type WorkspaceMode = "direct" | "worktree";
 export interface ExecutionTarget {
@@ -63,14 +63,15 @@ interface PreparationProgress {
   since: number;
   provider: string;
   label?: string | undefined;
-  phase: "target" | "baseline" | "checkpoint" | "launching";
+  /** `folder_wait` only while it waits for a folder stop in progress. */
+  phase: "target" | "folder_wait" | "baseline" | "checkpoint" | "launching";
   /** The canonical folder, once resolved. */
   cwd?: string;
 }
 /** An owner's slot use as its own check counts it, with each holder (see `ExecutionHost.slots`). */
 export interface ExecutionSlots {
   used: number;
-  holders: WorkerSlotHolder[];
+  holders: GatheredSlotHolder[];
   lastRefusal: { at: number; reason: WorkerRefusalReason } | null;
 }
 export interface TargetDispatch {
@@ -206,22 +207,24 @@ export class ExecutionHost {
 
   /**
    * The owner's slot use exactly as `dispatch` counts it (`liveCount`), each worker and
-   * preparation it holds, and its last refusal in the past ten minutes. Read-only.
+   * preparation it holds, and its last refusal in the past ten minutes. It changes no slot; it
+   * only drops the owner's refusal entry once that has expired.
    */
   slots(owner: ExecutionOwner, now = Date.now()): ExecutionSlots {
     const key = ownerKey(owner);
-    const holders: WorkerSlotHolder[] = [];
+    const holders: GatheredSlotHolder[] = [];
     for (const entry of this.preparations.values()) {
       if (ownerKey(entry.owner) !== key) continue;
       const { progress } = entry;
       const applies: WorkerWaitReason[] = [];
-      if (this.folderPauses.size > 0) applies.push("folder_stop_in_progress");
+      if (progress.phase === "folder_wait") applies.push("folder_stop_in_progress");
       if (progress.cwd !== undefined && this.paused.has(taskTarget(entry.owner, progress.cwd)))
         applies.push("task_paused");
       if (progress.phase === "baseline") applies.push("preparing_baseline");
       if (progress.phase === "checkpoint") applies.push("checkpointing");
       holders.push({
-        name: progress.label?.trim() || null,
+        handle: null,
+        label: progress.label?.trim() || null,
         provider: progress.provider,
         status: "preparing",
         holdsSlot: true,
@@ -235,7 +238,8 @@ export class ExecutionHost {
       const holdsSlot = worker.orchestrator.runs().some((run) => ACTIVE_STATUSES.has(run.status));
       if (!holdsSlot && status !== "paused") continue;
       holders.push({
-        name: worker.record.handle?.name ?? (worker.label?.trim() || null),
+        handle: worker.record.handle?.name ?? null,
+        label: worker.label?.trim() || null,
         provider: worker.provider,
         status: workerSlotStatus(status),
         holdsSlot,
@@ -389,6 +393,17 @@ export class ExecutionHost {
   ): Promise<ExecutionWorker> {
     const target = await targetPromise;
     progress.cwd = target.cwd;
+    /** Waits for folder stops in progress, marked as such for the worker slots view. */
+    const folderStops = async () => {
+      if (!this.folderPauses.size) return;
+      const phase = progress.phase;
+      progress.phase = "folder_wait";
+      try {
+        await Promise.allSettled([...this.folderPauses]);
+      } finally {
+        progress.phase = phase;
+      }
+    };
     const authorize = () => {
       signal.throwIfAborted();
       this.hooks.authorize(owner);
@@ -399,7 +414,7 @@ export class ExecutionHost {
         );
       this.hooks.authorizeTarget?.(owner, request, target);
     };
-    await Promise.allSettled([...this.folderPauses]);
+    await folderStops();
     authorize();
     if (request.workspaceMode === "worktree") progress.phase = "baseline";
     const base =
@@ -492,7 +507,7 @@ export class ExecutionHost {
     const orchestrator = prepared.orchestrator;
     this.orphans.set(orchestrator, target);
     try {
-      await Promise.allSettled([...this.folderPauses]);
+      await folderStops();
       authorize();
       await this.revalidate(request.cwd, target);
       authorize();

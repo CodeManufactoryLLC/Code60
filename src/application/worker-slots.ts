@@ -11,6 +11,15 @@ import {
 import { ACTIVE_STATUSES, type RunView } from "../core/index.js";
 import type { KnowledgeCaller } from "./knowledge.js";
 
+/**
+ * A slot holder as gathered, with its handle and its owner's label for it kept apart: the label
+ * is free text, so it is shown only where the owner may be named (`workerSlotsFor`).
+ */
+export type GatheredSlotHolder = Omit<WorkerSlotHolder, "name"> & {
+  handle: string | null;
+  label: string | null;
+};
+
 /** One owner as gathered from scheduler state, before it is shaped for a caller. */
 export interface GatheredSlotOwner {
   kind: WorkerSlotOwner["kind"];
@@ -22,7 +31,7 @@ export interface GatheredSlotOwner {
   conversationId: string | null;
   used: number;
   limit: number;
-  holders: WorkerSlotHolder[];
+  holders: GatheredSlotHolder[];
   lastRefusal: { at: number; reason: WorkerRefusalReason } | null;
 }
 
@@ -36,19 +45,20 @@ export function batchSlots(
   limit: number,
   startedAt: number | undefined,
   handle: (id: string) => string | undefined,
-): { used: number; holders: WorkerSlotHolder[] } {
+): { used: number; holders: GatheredSlotHolder[] } {
   const live = runs.filter((run) => ACTIVE_STATUSES.has(run.status) || run.status === "paused");
   const used = live.filter((run) => run.status !== "queued").length;
   const heldSince = startedAt === undefined ? null : new Date(startedAt).toISOString();
   return {
     used,
-    holders: live.map((run): WorkerSlotHolder => {
+    holders: live.map((run): GatheredSlotHolder => {
       const queued = run.status === "queued";
       const applies: WorkerWaitReason[] = [];
       if (queued && used >= limit) applies.push("batch_slots_full");
       if (run.status === "paused") applies.push("paused_by_user");
       return {
-        name: handle(run.id) ?? null,
+        handle: handle(run.id) ?? null,
+        label: null,
         provider: run.agent,
         status: queued ? "queued" : workerSlotStatus(run.status),
         holdsSlot: !queued,
@@ -62,7 +72,8 @@ export function batchSlots(
 /**
  * The worker slots view for one caller. Relay sees every owner by name. Any other caller sees
  * every owner's counts and holders, but names only for owners in projects it can already see
- * (`visibleProjects`) and for itself; other Relay-side owners show without a name.
+ * (`visibleProjects`) and for itself; other Relay-side owners show without a name. A hidden
+ * owner's holders show their handle only, never the label it gave them.
  */
 export function workerSlotsFor(
   caller: KnowledgeCaller,
@@ -91,7 +102,10 @@ export function workerSlotsFor(
           project: owner.project && shown ? owner.project.name : null,
           used: owner.used,
           limit: owner.limit,
-          holders: owner.holders,
+          holders: owner.holders.map(({ handle, label, ...holder }) => ({
+            ...holder,
+            name: shown ? (handle ?? label) : handle,
+          })),
           lastRefusal: owner.lastRefusal
             ? { at: new Date(owner.lastRefusal.at).toISOString(), reason: owner.lastRefusal.reason }
             : null,

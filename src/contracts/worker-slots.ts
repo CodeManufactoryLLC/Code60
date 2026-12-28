@@ -33,8 +33,8 @@ export type WorkerWaitReason = (typeof WORKER_WAIT_REASONS)[number];
 /** Why Heartbeat holds scheduled jobs back. */
 export type ScheduledJobWaitReason = "low_disk";
 
-/** Why an owner's last dispatch was refused. */
-export const WORKER_REFUSAL_REASONS = ["owner_slots_full", "host_stopping", "low_disk"] as const;
+/** Why an owner's last dispatch was refused. Low disk holds scheduled jobs, never a dispatch. */
+export const WORKER_REFUSAL_REASONS = ["owner_slots_full", "host_stopping"] as const;
 export type WorkerRefusalReason = (typeof WORKER_REFUSAL_REASONS)[number];
 
 /** How long an owner's last refused dispatch stays in the view. */
@@ -56,7 +56,10 @@ export function workerSlotStatus(status: string): WorkerSlotStatus {
 }
 
 export interface WorkerSlotHolder {
-  /** The worker's handle name, or the role label its owner gave it; null before it has either. */
+  /**
+   * The worker's handle name, or the role label its owner gave it; null before it has either.
+   * For an owner the caller cannot name, only the handle: a label is free text about the work.
+   */
   name: string | null;
   provider: string | null;
   status: WorkerSlotStatus;

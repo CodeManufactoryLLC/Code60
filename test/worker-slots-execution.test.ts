@@ -97,10 +97,17 @@ describe("ExecutionHost.slots (#923)", () => {
     expect(slots.used).toBe(3);
     expect(slots.used).toBe(host.liveCount(owner));
     // The reservation is a holder too, listed as preparing.
-    expect(slots.holders.map(({ name, status, holdsSlot }) => [name, status, holdsSlot])).toEqual([
-      ["fixer", "preparing", true],
-      [workers[0]?.record.handle?.name ?? "one", "idle", true],
-      [workers[1]?.record.handle?.name ?? "two", "idle", true],
+    expect(
+      slots.holders.map(({ handle, label, status, holdsSlot }) => [
+        handle,
+        label,
+        status,
+        holdsSlot,
+      ]),
+    ).toEqual([
+      [null, "fixer", "preparing", true],
+      [workers[0]?.record.handle?.name ?? null, "one", "idle", true],
+      [workers[1]?.record.handle?.name ?? null, "two", "idle", true],
     ]);
     expect(slots.holders.every((holder) => holder.provider === "claude")).toBe(true);
     expect(slots.holders.every((holder) => holder.heldSince !== null)).toBe(true);
@@ -160,7 +167,24 @@ describe("ExecutionHost.slots (#923)", () => {
     await pending.catch(() => {});
   });
 
-  it("shows folder_stop_in_progress first while a folder stop runs (R4, first wins)", async () => {
+  it("shows folder_stop_in_progress only while the dispatch waits on a folder stop (R4)", async () => {
+    const folder = deferred();
+    held.suffix = "/gated";
+    held.gate = folder.promise;
+    const stopping = host.stopFolder(join(root, "gated"));
+    // Accepted while the stop runs: it waits for the stop before anything else.
+    const gate = deferred();
+    checkpoint = gate.promise;
+    const pending = host.dispatch(owner, request(join(root, "a"), "one"), DEFAULT_CONFIG);
+    await vi.waitFor(() => expect(reasons()).toEqual(["folder_stop_in_progress"]));
+    folder.release();
+    await stopping;
+    await vi.waitFor(() => expect(reasons()).toEqual(["checkpointing"]));
+    gate.release();
+    await pending;
+  });
+
+  it("keeps checkpointing for a dispatch past its folder wait while another stop runs (R4)", async () => {
     const gate = deferred();
     checkpoint = gate.promise;
     const pending = host.dispatch(owner, request(join(root, "a"), "one"), DEFAULT_CONFIG);
@@ -168,12 +192,11 @@ describe("ExecutionHost.slots (#923)", () => {
     const folder = deferred();
     held.suffix = "/gated";
     held.gate = folder.promise;
-    // Both apply: the dispatch is checkpointing and another folder's stop is in progress.
+    // An unrelated folder's stop is in progress, but this dispatch is not waiting on it.
     const stopping = host.stopFolder(join(root, "gated"));
-    expect(reasons()).toEqual(["folder_stop_in_progress"]);
+    expect(reasons()).toEqual(["checkpointing"]);
     folder.release();
     await stopping;
-    expect(reasons()).toEqual(["checkpointing"]);
     gate.release();
     await pending;
   });
