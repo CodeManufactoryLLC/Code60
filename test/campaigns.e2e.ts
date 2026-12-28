@@ -499,10 +499,15 @@ test("browser: Campaign Home cuts long names off, scrolls fixed-height cards and
       Promise.all(
         ["Agents", "Tasks", "Rules", "Pull Requests", "Stats"].map((name) => titleTop(name)),
       );
-    // Two columns where the Sidecar is wide enough for them, else one.
+    // The Sidecar at its widest leaves the chat its smallest share, room for both columns.
+    await page.getByRole("separator", { name: "Resize chat and sidecar", exact: true }).focus();
+    await page.keyboard.press("Home");
+    await expect
+      .poll(async () => Math.round((await sidecar.boundingBox())?.width ?? 0))
+      .toBeGreaterThan(700);
     const [agentsTop, tasksTop, rulesTop, pullsTop, statsTop] = await tops();
-    if (rulesTop === agentsTop) expect(pullsTop).toBe(tasksTop);
-    else expect(rulesTop).toBeGreaterThan(tasksTop ?? 0);
+    expect(rulesTop).toBe(agentsTop);
+    expect(pullsTop).toBe(tasksTop);
     expect(statsTop).toBeGreaterThan(pullsTop ?? 0);
     // Narrow, the columns stack in reading order.
     const viewport = page.viewportSize();
@@ -1062,6 +1067,23 @@ test("browser: Campaign Home opens as a Sidecar tab, by the person and by the ca
     await header.click();
     await expect(tabs()).toHaveText(["Campaign Home", "Explorer", "Workspace"]);
     await expect(tabs().first()).toHaveAttribute("aria-selected", "true");
+    // A switch back through a Main Tab Area tab leaves the Sidecar as the person left it.
+    const chatTabs = page
+      .getByRole("tablist", { name: "Open tabs", exact: true })
+      .filter({ visible: true })
+      .getByRole("tab");
+    const ownerAt = await chatTabs.evaluateAll((all) =>
+      all.findIndex((tab) => tab.getAttribute("aria-selected") === "true"),
+    );
+    const otherAt = ownerAt === 0 ? 1 : 0;
+    await tabs().nth(1).click();
+    await chatTabs.nth(otherAt).click();
+    await expect(chatTabs.nth(otherAt)).toHaveAttribute("aria-selected", "true");
+    await chatTabs.nth(ownerAt).click();
+    await expect(chatTabs.nth(ownerAt)).toHaveAttribute("aria-selected", "true");
+    await expect(composer()).toBeVisible();
+    await expect(tabs()).toHaveText(["Campaign Home", "Explorer", "Workspace"]);
+    await expect(tabs().nth(1)).toHaveAttribute("aria-selected", "true");
 
     // 5.4: closing it removes it as any Sidecar tab, and opening the chat again does not bring
     // it back; closing the rest closes the Sidecar.
