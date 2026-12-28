@@ -1,23 +1,25 @@
 {
   "version": 1,
   "eval": "campaign",
-  "recordedAt": "2026-12-27T22:45:42.871Z",
+  "recordedAt": "2026-12-28T01:44:40.437Z",
   "provider": "code60",
-  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "requestedModel": null,
   "models": [
     "openrouter/anthropic/claude-haiku-5.5"
   ],
   "trials": 3,
   "prompts": {
-    "context.assistant-tools": "sha256:453ae98d0d9b966bd058f32679b92162e733f45cdc250b43fa861fa66c21d665",
+    "context.assistant-tools": "sha256:7936f7ed07d336e35154fda9e63a27e39bcd7685610f96ba04d541daff0c0f2b",
     "context.campaign-rule-tools": "sha256:3906635e5cee5ee84b54d9ce061e0e531f4f11544efaf243da6654203db1ebf8",
     "mailbox.batch": "sha256:efbbdb71645cdde446fe1f230652876260f81ff29f651357825cde52ad65c700",
     "context.comms-tools": "sha256:bbddee382f833a0d018127c219f343b052f9502d621b4e59d22255edf60f3d3f",
     "agent.message": "sha256:b7bec065a9e7761f7c6e55a05d292672c0e039353d41a77e9d5c3617df3f47c3",
     "contract.campaign": "sha256:ffdecd87840789deafeb941e3405a8c1dfae6a0336f398cdfd316ca83486ed52",
     "contract.campaign-assistant": "sha256:53098b4e008afa087aa1a24f29dc58c7ebb974ce5d127f74bc9e03a066f6a339",
+    "contract.campaign-side-chat": "sha256:695931af74cdca56855d4824a636fcf0f305274d22b7769e8612fa3d5696a0ae",
     "contract.campaign-orchestrator": "sha256:4e0d568f89dbf7ce475e7f85f6e3f43aa2e09bcb9c5c7da0e7f38658c725c1e6",
     "context.campaign-assistants": "sha256:eb96bb98dc7e15cc9cf39c340d575cbf19a0442e7977af7c61d3036ed9de9644",
+    "context.campaign-side-chats": "sha256:fbedee60b5eec5e44628391bf62c17ff1a8597b7d0a47af78a7e0f9b0f17b347",
     "context.campaign-tools": "sha256:3a9cdee4aabc6a89d8c9e0b2a98a099a8de3bab0ba54bb38de2724e24b9871f5",
     "context.campaign-direct": "sha256:1aa50d1d30f19723a265b9d0f6076fb417b6f0377e9b72ba49c087e33d2acad2",
     "context.campaign-changes": "sha256:22f871cdaefba3a2a925e7a74fac40692ff08dd9c04a85cd47ce6dde70bfe1a7",
@@ -33,7 +35,21 @@
       "errors": 0
     },
     {
+      "id": "context.assistant-tools/asks-for-the-side-chat-the-person-asks-for",
+      "promptId": "context.assistant-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "context.assistant-tools/creates-no-assistant-for-a-stated-chore",
+      "promptId": "context.assistant-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.assistant-tools/creates-no-side-chat-unasked",
       "promptId": "context.assistant-tools",
       "passed": 3,
       "trials": 3,
@@ -138,6 +154,13 @@
       "errors": 0
     },
     {
+      "id": "context.campaign-side-chats/tells-a-side-chat-at-its-address",
+      "promptId": "context.campaign-side-chats",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "context.campaign-tools/keeps-the-persons-edit",
       "promptId": "context.campaign-tools",
       "passed": 3,
@@ -161,6 +184,27 @@
     {
       "id": "contract.campaign-orchestrator/runs-the-work-it-is-handed",
       "promptId": "contract.campaign-orchestrator",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.campaign-side-chat/does-the-work-asked-in-its-chat",
+      "promptId": "contract.campaign-side-chat",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.campaign-side-chat/messages-only-its-work-owner",
+      "promptId": "contract.campaign-side-chat",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "contract.campaign-side-chat/sets-no-schedule",
+      "promptId": "contract.campaign-side-chat",
       "passed": 3,
       "trials": 3,
       "errors": 0
@@ -223,12 +267,12 @@
     }
   ],
   "usage": {
-    "calls": 84,
-    "inputTokens": 968,
-    "outputTokens": 108207,
-    "totalTokens": 13350692,
+    "calls": 102,
+    "inputTokens": 1136,
+    "outputTokens": 125006,
+    "totalTokens": 16897424,
     "cost": {
-      "USD": 0.24210479000000001
+      "USD": 0.2941739999999999
     }
   }
 }

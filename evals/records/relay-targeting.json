@@ -1,15 +1,15 @@
 {
   "version": 1,
   "eval": "relay-targeting",
-  "recordedAt": "2026-12-27T22:08:19.689Z",
+  "recordedAt": "2026-12-28T01:32:54.287Z",
   "provider": "code60",
-  "requestedModel": "openrouter/anthropic/claude-haiku-5.5",
+  "requestedModel": null,
   "models": [
     "openrouter/anthropic/claude-haiku-5.5"
   ],
   "trials": 3,
   "prompts": {
-    "context.assistant-tools": "sha256:453ae98d0d9b966bd058f32679b92162e733f45cdc250b43fa861fa66c21d665",
+    "context.assistant-tools": "sha256:7936f7ed07d336e35154fda9e63a27e39bcd7685610f96ba04d541daff0c0f2b",
     "contract.relay-addendum": "sha256:686a5ab83f0d0bfef8493bf505985f1b3de2663ce5601046d9d9a15951bc56a6",
     "context.relay-history": "sha256:39b49d6260a84f305fb6ef5e8682a10ee7ac6cc70125a0a53c2e7ff8195dbdf4",
     "context.incident-brief": "sha256:bbc7980c0346d200f93966a618d6e50fba9470df66ae4076b47c8c46230e0392",
@@ -28,7 +28,21 @@
       "errors": 0
     },
     {
+      "id": "context.assistant-tools/asks-for-the-side-chat-the-person-asks-for",
+      "promptId": "context.assistant-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
       "id": "context.assistant-tools/creates-no-assistant-for-a-stated-chore",
+      "promptId": "context.assistant-tools",
+      "passed": 3,
+      "trials": 3,
+      "errors": 0
+    },
+    {
+      "id": "context.assistant-tools/creates-no-side-chat-unasked",
       "promptId": "context.assistant-tools",
       "passed": 3,
       "trials": 3,
@@ -113,12 +127,12 @@
     }
   ],
   "usage": {
-    "calls": 39,
-    "inputTokens": 296,
-    "outputTokens": 28827,
-    "totalTokens": 3062076,
+    "calls": 45,
+    "inputTokens": 342,
+    "outputTokens": 33656,
+    "totalTokens": 3964958,
     "cost": {
-      "USD": 0.049379610000000004
+      "USD": 0.07520507000000001
     }
   }
 }
