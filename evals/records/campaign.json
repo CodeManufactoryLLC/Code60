@@ -1,7 +1,7 @@
 {
   "version": 1,
   "eval": "campaign",
-  "recordedAt": "2026-12-28T01:44:40.437Z",
+  "recordedAt": "2026-12-28T02:45:16.904Z",
   "provider": "code60",
   "requestedModel": null,
   "models": [
@@ -19,7 +19,7 @@
     "contract.campaign-side-chat": "sha256:695931af74cdca56855d4824a636fcf0f305274d22b7769e8612fa3d5696a0ae",
     "contract.campaign-orchestrator": "sha256:4e0d568f89dbf7ce475e7f85f6e3f43aa2e09bcb9c5c7da0e7f38658c725c1e6",
     "context.campaign-assistants": "sha256:eb96bb98dc7e15cc9cf39c340d575cbf19a0442e7977af7c61d3036ed9de9644",
-    "context.campaign-side-chats": "sha256:fbedee60b5eec5e44628391bf62c17ff1a8597b7d0a47af78a7e0f9b0f17b347",
+    "context.campaign-side-chats": "sha256:eea35e33d5f0f9ad0420030d214793beb451de5400629a7f7a80fc01d362defd",
     "context.campaign-tools": "sha256:3a9cdee4aabc6a89d8c9e0b2a98a099a8de3bab0ba54bb38de2724e24b9871f5",
     "context.campaign-direct": "sha256:1aa50d1d30f19723a265b9d0f6076fb417b6f0377e9b72ba49c087e33d2acad2",
     "context.campaign-changes": "sha256:22f871cdaefba3a2a925e7a74fac40692ff08dd9c04a85cd47ce6dde70bfe1a7",
@@ -268,11 +268,11 @@
   ],
   "usage": {
     "calls": 102,
-    "inputTokens": 1136,
-    "outputTokens": 125006,
-    "totalTokens": 16897424,
+    "inputTokens": 1088,
+    "outputTokens": 126994,
+    "totalTokens": 16065547,
     "cost": {
-      "USD": 0.2941739999999999
+      "USD": 0.28617889999999996
     }
   }
 }
