@@ -349,15 +349,18 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     });
     await expect(tree.getByRole("button", { name: /^Write the export/ })).toHaveCount(0);
     // Its subagent has nothing left to do, so it drops off too; Home still opens it, and while it
-    // is shown the sidebar lists it under the Campaign Manager.
+    // is shown expanding the Campaign Manager lists it as active.
     const writer = tree.getByRole("button", { name: /^Export writer/ });
     await expect(writer).toHaveCount(0);
-    await expect(tree.getByRole("button", { name: "Expand Campaign Manager" })).toHaveCount(0);
+    const expandOwner = tree.getByRole("button", { name: "Expand Campaign Manager" });
+    await expect(expandOwner).toHaveCount(0);
     await tree.getByText("Orders export", { exact: true }).first().click();
     await again
       .getByRole("region", { name: "Orders export home", exact: true })
       .getByRole("button", { name: "Export writer", exact: true })
       .click();
+    await expect(writer).toHaveCount(0);
+    await expandOwner.click();
     await expect(writer).toHaveAttribute("aria-current", "true");
     await shot(again, "7b-archived-agent");
     // With every task finished and nothing waiting, the campaign stays in place (no Quiet group)
