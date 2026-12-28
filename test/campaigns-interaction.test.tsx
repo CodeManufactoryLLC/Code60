@@ -1274,6 +1274,10 @@ describe("coming back to a campaign", () => {
         />,
       );
     expect(show("writing")).toContain("Writing a brief");
+    // Its words carry the spotlight; no wheel stands beside them.
+    expect(show("writing")).toContain('<span data-spotlight="own">Writing a brief</span>');
+    expect(show("writing")).not.toContain("wheel-spinner");
+    expect(show("waiting")).not.toContain("data-spotlight");
     expect(show("waiting")).toContain("starts when the Work Owner finishes");
     expect(show("waiting")).not.toContain("Writing a brief");
     expect(show(null)).toBe("");

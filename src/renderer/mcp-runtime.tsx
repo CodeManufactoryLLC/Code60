@@ -12,8 +12,8 @@ import { randomId } from "./browser-platform.js";
 import { Button } from "./carbon/button.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
+import { LoadingLine } from "./loading-line.js";
 import { Modal } from "./modal.js";
-import { LoadingLine } from "./wheel-spinner.js";
 
 export interface McpRuntimeActions {
   toggleEnabled(serverId: string, enabled: boolean): void;

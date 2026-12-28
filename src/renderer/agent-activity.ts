@@ -75,16 +75,10 @@ export function spotlightHostAttributes(shown: ShownActivity): {
   return shown ? { "data-spotlight-host": shown } : {};
 }
 
-/** The CSS animation name shared by every working and monitoring spinner. */
-export const SPIN_ANIMATION = "wheel-spin";
 /** The CSS animation name of every spotlight. */
 export const SPOTLIGHT_ANIMATION = "label-spotlight";
 /** Animations kept in step across the page, so every spotlight sweeps at the same moment. */
-const IN_STEP: ReadonlySet<string> = new Set([
-  SPIN_ANIMATION,
-  SPOTLIGHT_ANIMATION,
-  `${SPOTLIGHT_ANIMATION}-rtl`,
-]);
+const IN_STEP: ReadonlySet<string> = new Set([SPOTLIGHT_ANIMATION, `${SPOTLIGHT_ANIMATION}-rtl`]);
 /** Elements whose shadow root may hold such an animation. */
 const SHADOW_HOSTS = "[data-spotlight-host]";
 

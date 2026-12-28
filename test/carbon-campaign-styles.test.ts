@@ -342,22 +342,11 @@ it("marks a campaign that waits on the person with a yellow pill that becomes a 
   expect(forced.blocks).toMatch(/\.campaign-attention\s*\{\s*border: 1px solid CanvasText/);
 });
 
-it("shows one turning, flashing wheel everywhere something is under way, still for reduced motion", () => {
-  for (const place of [".wheel-spinner"]) {
-    const start = app.indexOf(`${place} {`);
-    expect(start, place).toBeGreaterThan(-1);
-    const body = app.slice(start, app.indexOf("}", start));
-    expect(body, place).toMatch(/mask: url\("?\.\.\/wheel-spinner\.svg"?\)/);
-    expect(body, place).toContain("animation: wheel-spin 6s linear infinite");
-    expect(body, place).toContain("inline-size: 1rem");
+it("ships no small spinner: neither the wheel nor Carbon's own", () => {
+  for (const sheet of [app, css, chat, tabs]) {
+    expect(sheet).not.toContain("wheel-spin");
+    expect(sheet).not.toContain("cds--loading");
   }
-  const spin = app.slice(app.indexOf("@keyframes wheel-spin"));
-  expect(spin).toMatch(/^[^{]*\{[^@]*opacity: 0\.15;[^@]*transform: rotate\(1turn\)/);
-  expect(
-    app.match(/prefers-reduced-motion: reduce\)[^}]*animation: none/g)?.length,
-  ).toBeGreaterThan(2);
-  // Carbon's own spinner is no longer shipped.
-  expect(app).not.toContain("cds--loading");
 });
 
 it("draws one spotlight for every working label: a band a third wide that sweeps in 1.6s", () => {

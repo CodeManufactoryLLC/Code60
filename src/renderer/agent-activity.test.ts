@@ -6,7 +6,6 @@ import {
   agentActivity,
   alignSpinners,
   monitoredAgents,
-  SPIN_ANIMATION,
   SPOTLIGHT_ANIMATION,
   spotlightAttributes,
   spotlightHostAttributes,
@@ -86,19 +85,19 @@ describe("agent activity", () => {
     expect(asked).toContain("[data-spotlight-host]");
   });
 
-  it("synchronizes every active spinner animation to the page timeline's zero", () => {
+  it("synchronizes every running spotlight to the page timeline's zero", () => {
     const makeAnimation = (name: string | undefined, startTime: number, delay = 0) => ({
       ...(name ? { animationName: name } : {}),
       startTime,
       effect: { getTiming: () => ({ delay }) },
     });
-    const late = makeAnimation(SPIN_ANIMATION, 12_345, 0);
-    const delayed = makeAnimation(SPIN_ANIMATION, 9_999, -400);
-    const aligned = makeAnimation(SPIN_ANIMATION, 0, 0);
-    const paused = { ...makeAnimation(SPIN_ANIMATION, 8_000, 0), playState: "paused" };
+    const late = makeAnimation(SPOTLIGHT_ANIMATION, 12_345, 0);
+    const delayed = makeAnimation(SPOTLIGHT_ANIMATION, 9_999, -400);
+    const aligned = makeAnimation(SPOTLIGHT_ANIMATION, 0, 0);
+    const paused = { ...makeAnimation(SPOTLIGHT_ANIMATION, 8_000, 0), playState: "paused" };
     const other = makeAnimation("other-animation", 5_000, 0);
     const plain = makeAnimation(undefined, 7_000, 0);
-    const shadowAnim = makeAnimation(SPIN_ANIMATION, 6_543, 0);
+    const shadowAnim = makeAnimation(SPOTLIGHT_ANIMATION, 6_543, 0);
     const shadowHost = {
       shadowRoot: { getAnimations: () => [shadowAnim] as unknown as Animation[] },
     };
@@ -115,10 +114,10 @@ describe("agent activity", () => {
     expect(plain.startTime).toBe(7_000);
   });
 
-  it("re-aligns spinners on animationstart and cleans up the listener", () => {
+  it("re-aligns spotlights on animationstart and cleans up the listener", () => {
     const target = new EventTarget();
     const anim = {
-      animationName: SPIN_ANIMATION,
+      animationName: SPOTLIGHT_ANIMATION,
       startTime: 4_200,
       effect: { getTiming: () => ({ delay: 0 }) },
     };
@@ -133,7 +132,7 @@ describe("agent activity", () => {
     target.dispatchEvent(otherEvent);
     expect(anim.startTime).toBe(8_500);
     const matchEvent = Object.assign(new Event("animationstart"), {
-      animationName: SPIN_ANIMATION,
+      animationName: SPOTLIGHT_ANIMATION,
     });
     target.dispatchEvent(matchEvent);
     expect(anim.startTime).toBe(0);
@@ -146,7 +145,7 @@ describe("agent activity", () => {
   it("observes labels being marked, coalesces alignment frames, and disconnects on cleanup", () => {
     const target = new EventTarget();
     const anim = {
-      animationName: SPIN_ANIMATION,
+      animationName: SPOTLIGHT_ANIMATION,
       startTime: 1_000,
       effect: { getTiming: () => ({ delay: 0 }) },
     };

@@ -1,6 +1,5 @@
 @use 'sass:meta';
 @use './accent';
-@use './wheel-spinner' as *;
 @use './spotlight' as *;
 @use '@carbon/react/scss/config' with (
   $css--body: false,
@@ -40,7 +39,6 @@ $activity-bar-width: 3rem;
     --code60-oxblood-deep: #2e0202;
     --code60-oxblood-mid: #7a2e2e;
     --code60-oxblood-tint: #f3e9e7;
-    --wheel-spinner-color: var(--code60-oxblood);
     --code60-spotlight-band: #000000;
     --code60-gray-10: #f4f4f4;
     --code60-gray-30: #c6c6c6;
@@ -685,13 +683,6 @@ $activity-bar-width: 3rem;
       // Same per-provider contrast treatment as `.agent-logo-*` in settings.css.
       &[data-agent='droid'] { --icon-base-filter: invert(1); }
     }
-    // One animation for the turn and the four flashes in it, so wheels kept in step also flash together.
-    @keyframes wheel-spin {
-      0%, 25%, 50%, 75%, 100% { opacity: 1; }
-      12.5%, 37.5%, 62.5%, 87.5% { opacity: 0.15; }
-      to { transform: rotate(1turn); }
-    }
-    &[data-color-scheme='dark'] { --wheel-spinner-color: #d0d0d0; }
     // The spotlight on a working label (`_spotlight.scss`). `data-spotlight` is on the label
     // itself; a label drawn inside a shadow root has `data-spotlight-host` on its host, which
     // must not take the rule itself: the fill would pass down to everything in the row.
@@ -941,13 +932,6 @@ $activity-bar-width: 3rem;
       border: 1px solid var(--cds-border-subtle-01);
       border-radius: 3px;
     }
-    .wheel-spinner {
-      display: block;
-      flex: none;
-      @include wheel-spinner;
-    }
-    [data-animate="false"] .wheel-spinner,
-    [inert] .wheel-spinner { animation-play-state: paused; }
     .loading-line {
       @include type.type-style('label-02');
       display: flex;

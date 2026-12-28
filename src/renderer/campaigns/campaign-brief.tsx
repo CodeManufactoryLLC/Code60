@@ -1,7 +1,7 @@
 import { Accordion, AccordionItem } from "@carbon/react";
 import type { CampaignSummary } from "../../bridge/index.js";
+import { spotlightAttributes } from "../agent-activity.js";
 import { ChatMarkdown } from "../chat-markdown.js";
-import { WheelSpinner } from "../wheel-spinner.js";
 
 const briefDate = (at: string) =>
   new Date(at).toLocaleString(undefined, {
@@ -28,10 +28,11 @@ export function CampaignBrief({
     <section className="campaign-brief" aria-label="Brief">
       {briefing && (
         <p className="campaign-brief-writing" role="status">
-          {briefing === "writing" && <WheelSpinner />}
-          {briefing === "writing"
-            ? "Writing a brief"
-            : "The brief starts when the Work Owner finishes its current turn"}
+          {briefing === "writing" ? (
+            <span {...spotlightAttributes("own")}>Writing a brief</span>
+          ) : (
+            "The brief starts when the Work Owner finishes its current turn"
+          )}
         </p>
       )}
       {brief && (
