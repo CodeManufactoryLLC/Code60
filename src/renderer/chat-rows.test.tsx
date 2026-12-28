@@ -6,7 +6,7 @@ import type { LiveStatus, TurnTiming } from "./chat-presentation.js";
 import { activityIcon, ChatStatusRow } from "./chat-status-row.js";
 import { ChatSteps, stepsLabel } from "./chat-steps.js";
 import type { TimelineItem } from "./chat-timeline.js";
-import { ChatTranscript } from "./chat-transcript.js";
+import { ChatTranscript, groupTranscriptTurns } from "./chat-transcript.js";
 import { type Block, transcript as transcriptBlocks } from "./transcript.js";
 
 const finished: TurnTiming = {
@@ -337,6 +337,18 @@ describe("transcript", () => {
     expect(html).toContain("<p>Feedback on Task</p>");
     expect(html).not.toContain("$review this");
     expect(html).toContain(">Next</pre>");
+  });
+
+  it("groups each user prompt and its following rows into a sticky turn and clamps user messages to 3 lines", () => {
+    const turns = groupTranscriptTurns(items);
+    expect(turns.map((turn) => [turn.key, turn.hasPrompt, turn.items.length])).toEqual([
+      ["t1:p", true, 7],
+      ["pending", true, 5],
+    ]);
+    const html = render();
+    expect(html.match(/class="chat-turn"/g)).toHaveLength(2);
+    expect(html.match(/data-sticky-prompt=""/g)).toHaveLength(2);
+    expect(html).toContain('class="transcript-content user-prompt-text" data-clamped="true"');
   });
 });
 

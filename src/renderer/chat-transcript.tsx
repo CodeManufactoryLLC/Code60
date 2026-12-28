@@ -21,6 +21,38 @@ import type { Block } from "./transcript.js";
 
 type PromptItem = Extract<TimelineItem, { kind: "prompt" }>;
 
+/** Whether a timeline item is a user message that heads a sticky turn. */
+function isUserPromptItem(item: TimelineItem): boolean {
+  return item.kind === "prompt" || (item.kind === "saved" && item.message.role === "human");
+}
+
+export interface TranscriptTurn {
+  key: string;
+  hasPrompt: boolean;
+  items: { item: TimelineItem; position: number }[];
+}
+
+/**
+ * Groups flat timeline items into turns headed by each user message so CSS `position: sticky`
+ * pins the active turn's prompt to the top of the scroll viewport and swaps it cleanly when
+ * scrolling past previous or next prompts.
+ */
+export function groupTranscriptTurns(items: readonly TimelineItem[]): TranscriptTurn[] {
+  const turns: TranscriptTurn[] = [];
+  for (let position = 0; position < items.length; position++) {
+    const item = items[position];
+    if (!item) continue;
+    if (isUserPromptItem(item)) {
+      turns.push({ key: item.id, hasPrompt: true, items: [{ item, position }] });
+    } else {
+      const current = turns.at(-1);
+      if (current) current.items.push({ item, position });
+      else turns.push({ key: `lead:${item.id}`, hasPrompt: false, items: [{ item, position }] });
+    }
+  }
+  return turns;
+}
+
 /** Names an inline notice for assistive technology. */
 function noteLabel(block: Block): string {
   if (block.type === "notice") return "Agent notice";
@@ -425,21 +457,33 @@ export function ChatTranscript({
             )}
             {!items.some((item) => conversation.has(item.kind)) && empty}
             {shown &&
-              items.map((item, position) => {
-                const content = row(item);
-                return content ? (
-                  <div
-                    className="chat-row"
-                    key={item.id}
-                    ref={settler?.row}
-                    data-kind={item.kind}
-                    data-row={item.id}
-                    data-pending={(item.kind === "prompt" && item.pending) || undefined}
-                    data-finished={finishedRow(item, position >= newest) || undefined}
-                  >
-                    {content}
+              groupTranscriptTurns(items).map((turn) => {
+                const rows = turn.items.map(({ item, position }) => {
+                  const content = row(item);
+                  if (!content) return null;
+                  const stickyPrompt = turn.hasPrompt && isUserPromptItem(item);
+                  return (
+                    <div
+                      className="chat-row"
+                      key={item.id}
+                      ref={settler?.row}
+                      data-kind={item.kind}
+                      data-row={item.id}
+                      data-sticky-prompt={stickyPrompt ? "" : undefined}
+                      data-pending={(item.kind === "prompt" && item.pending) || undefined}
+                      data-finished={finishedRow(item, position >= newest) || undefined}
+                    >
+                      {content}
+                    </div>
+                  );
+                });
+                const visibleRows = rows.filter(Boolean);
+                if (visibleRows.length === 0) return null;
+                return (
+                  <div className="chat-turn" key={turn.key}>
+                    {visibleRows}
                   </div>
-                ) : null;
+                );
               })}
           </div>
         </div>
