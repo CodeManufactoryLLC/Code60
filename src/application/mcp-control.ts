@@ -99,6 +99,7 @@ const controlSchemas = {
     cursor: z.number().int().min(0).max(1_000_000).optional(),
     limit: z.number().int().min(1).max(MCP_CONTROL_LIMITS.readLimit).optional(),
     tail: z.boolean().optional(),
+    offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
   }),
   code60_send_agent: z.strictObject({
     scope,
@@ -195,11 +196,24 @@ export type WorkerEntry = { index: number; at: string; type: RunEvent["type"] } 
   string | number | boolean
 >;
 
-const clip = (text: string) =>
-  text.length > MCP_TEXT_LIMIT ? `${text.slice(0, MCP_TEXT_LIMIT)}… [truncated]` : text;
+/** The part of `text` one read returns from `offset`, and where the next part starts, if any. */
+function textPart(text: string, offset = 0): { text: string; nextOffset?: number } {
+  let end = offset + MCP_TEXT_LIMIT;
+  if (end >= text.length) return { text: text.slice(offset) };
+  // An emoji or other surrogate pair is never split between two parts.
+  if (/[\uD800-\uDBFF]/.test(text.charAt(end - 1))) end -= 1;
+  return { text: `${text.slice(offset, end)}… [truncated]`, nextOffset: end };
+}
 
-/** Transcript entries for a worker: streamed chunks combined, tool calls at their latest state. */
-export function workerTranscript(events: readonly RunEvent[]): WorkerEntry[] {
+/**
+ * Transcript entries for a worker: streamed chunks combined, tool calls at their latest state.
+ * Long values are clipped. An entry whose own `text` was clipped says in `nextOffset` where the
+ * rest starts, and `from` names the entry to continue and the character to continue it at.
+ */
+export function workerTranscript(
+  events: readonly RunEvent[],
+  from?: { index: number; offset: number },
+): WorkerEntry[] {
   type Raw = Record<string, string | number | boolean | undefined>;
   const raw: Raw[] = [];
   const tools = new Map<string, Raw>();
@@ -258,8 +272,39 @@ export function workerTranscript(events: readonly RunEvent[]): WorkerEntry[] {
   }
   return raw.map((entry, index) => {
     const result: Record<string, string | number | boolean> = { index };
-    for (const [key, value] of Object.entries(entry))
-      if (value !== undefined) result[key] = typeof value === "string" ? clip(value) : value;
+    for (const [key, value] of Object.entries(entry)) {
+      if (value === undefined) continue;
+      if (typeof value !== "string") {
+        result[key] = value;
+        continue;
+      }
+      const part = textPart(value, key === "text" && from?.index === index ? from.offset : 0);
+      result[key] = part.text;
+      if (key === "text" && part.nextOffset !== undefined) result.nextOffset = part.nextOffset;
+    }
     return result as WorkerEntry;
   });
+}
+
+/** The page of a worker's transcript that one `code60_read_agent` call asks for. */
+export function workerTranscriptPage(
+  events: readonly RunEvent[],
+  request: Pick<ControlArgs<"code60_read_agent">, "cursor" | "limit" | "tail" | "offset">,
+): { cursor: number; total: number; nextCursor: number | null; entries: WorkerEntry[] } {
+  const { offset } = request;
+  if (offset !== undefined && (request.cursor === undefined || request.tail))
+    throw new Error("Pass offset with the cursor of the entry to continue, and without tail.");
+  const entries = workerTranscript(
+    events,
+    offset === undefined ? undefined : { index: request.cursor ?? 0, offset },
+  );
+  const total = entries.length;
+  // Continuing one entry's text returns that entry alone.
+  const limit = offset === undefined ? (request.limit ?? 50) : 1;
+  const cursor = request.tail ? Math.max(0, total - limit) : Math.min(request.cursor ?? 0, total);
+  const page = entries.slice(cursor, cursor + limit);
+  if (offset !== undefined && !page[0]?.text)
+    throw new Error("That entry has no text at this offset. Use the nextOffset it was read with.");
+  const next = cursor + page.length;
+  return { cursor, total, nextCursor: next < total ? next : null, entries: page };
 }

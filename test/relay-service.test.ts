@@ -605,9 +605,11 @@ it("pushes compact worker reply counters without transcript or original-prompt b
       ),
   ).toBe(true);
   const owned = required(relay.execution.list()[0]);
-  const disk = vi
-    .spyOn(owned.workspace.store, "readEvents")
-    .mockRejectedValue(new Error("Lifetime read forbidden"));
+  // Counters and pushed views never read the saved history. Only a worker read does, and only
+  // once the live window has dropped events.
+  const disk = vi.spyOn(owned.workspace.store, "readEvents");
+  await tool("code60_read_agent", { runId: result.runId, limit: 2, tail: true });
+  expect(disk).not.toHaveBeenCalled();
   for (let i = 0; i < 600; i++) {
     worker.update({ type: "message", text: `Chunk ${i}` });
     worker.update({ type: "thought", text: `Thought ${i}` });
@@ -619,13 +621,61 @@ it("pushes compact worker reply counters without transcript or original-prompt b
     expect(JSON.stringify(read.entries)).toContain("Thought 599");
     return read;
   });
-  expect(page).toMatchObject({
-    incomplete: true,
-    windowRevision: expect.any(Number),
-    nextCursor: null,
-  });
+  expect(page).toMatchObject({ incomplete: false, nextCursor: null });
   expect(page.entries).toHaveLength(2);
+  disk.mockClear();
+  relay.workerSnapshot(true);
+  relay.workerSnapshot();
   expect(disk).not.toHaveBeenCalled();
+});
+
+it("reads a worker's long report whole, though its chunks overflow the live window", async () => {
+  agents.script = (_text, session) => (session.pid === 1000 ? "end_turn" : "hang");
+  await connect();
+  await relay.action({ type: "send", id: required(relay.snapshot().run).id, text: "Start work" });
+  await relayIdle();
+  const { scope } = await tool("code60_get_context");
+  const { runId } = await tool("code60_dispatch_agent", {
+    requestId: "long-report",
+    scope,
+    cwd: join(root, "target"),
+    workspaceMode: "direct",
+    prompt: "List every site",
+  });
+  await vi.waitFor(() => expect(agents.sessions.at(-1)?.turnActive).toBe(true));
+  const worker = required(agents.sessions.at(-1));
+  // 1,000 chunks, 15,000 characters: twice the live window's events and one entry's text.
+  const chunks = Array.from({ length: 1_000 }, (_, i) => `site ${String(i).padStart(9, "0")}\n`);
+  for (const text of chunks) worker.update({ type: "message", text });
+
+  type Read = { index: number; type: string; text: string; nextOffset?: number };
+  const read = async (args: object) =>
+    (await tool("code60_read_agent", { runId, ...args })) as {
+      incomplete: boolean;
+      entries: Read[];
+    };
+  const report = async () => {
+    const page = await read({ tail: true, limit: 1 });
+    let entry = required(page.entries[0]);
+    let text = "";
+    while (entry.nextOffset !== undefined) {
+      text += entry.text.replace(/… \[truncated\]$/, "");
+      const rest = await read({ cursor: entry.index, offset: entry.nextOffset });
+      entry = required(rest.entries[0]);
+    }
+    return { incomplete: page.incomplete, text: text + entry.text };
+  };
+  await vi.waitFor(async () =>
+    expect(await report()).toEqual({ incomplete: false, text: chunks.join("") }),
+  );
+
+  // With the saved history unreadable, what is left is the end, and the read says so.
+  const owned = required(relay.execution.list()[0]);
+  vi.spyOn(owned.workspace.store, "readEvents").mockRejectedValue(new Error("damaged"));
+  const left = await report();
+  expect(left.incomplete).toBe(true);
+  expect(chunks.join("").endsWith(left.text)).toBe(true);
+  expect(left.text.length).toBeLessThan(chunks.join("").length);
 });
 
 it("starts one worker for a repeated dispatch, and refuses its requestId with other arguments", async () => {

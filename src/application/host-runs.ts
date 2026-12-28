@@ -70,6 +70,7 @@ import type { ModelDefaults } from "./model-defaults.js";
 import type { ProjectDatabase } from "./projects.js";
 import { effectivePrompts } from "./prompt-templates.js";
 import { type ProviderFallbackSource, providerFallback } from "./provider-fallback.js";
+import { mergeRunEvents } from "./run-events.js";
 import type { ScopedPoller } from "./scoped-poller.js";
 import type { ApplicationTerminals } from "./terminals.js";
 import { type WorkerMailHooks, WorkerMessages } from "./worker-messages.js";
@@ -325,19 +326,10 @@ export class HostRuns {
     const disk = await workspace.store.readEvents(runId);
     // Read after the disk read: releasing ended runs replaces the live list meanwhile.
     const live = given ?? this.ports.projects.current.state.events;
-    const counts = new Map<string, number>();
-    for (const event of disk) {
-      const key = JSON.stringify(event);
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    for (const entry of live) {
-      if (entry.event.runId !== runId) continue;
-      const key = JSON.stringify(entry.event);
-      const count = counts.get(key) ?? 0;
-      if (count > 0) counts.set(key, count - 1);
-      else disk.push(entry.event);
-    }
-    return disk;
+    return mergeRunEvents(
+      disk,
+      live.filter((entry) => entry.event.runId === runId).map((entry) => entry.event),
+    );
   }
 
   publishEvent(event: RunEvent, delivery?: Delivery): void {
