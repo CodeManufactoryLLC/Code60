@@ -35,7 +35,7 @@ const entrySchema = customAgentSchema
   );
 type Entry = z.infer<typeof entrySchema>;
 /** Assistants and side chats together, archived ones included. */
-const MAX_AGENTS = 64;
+export const MAX_AGENTS = 64;
 const FULL = `Code60 holds ${MAX_AGENTS} assistants and side chats, archived ones included. Delete one in Settings, Archive.`;
 /**
  * Format 3 adds an assistant's campaign; it is written only once one has it. Format 4 adds when an
