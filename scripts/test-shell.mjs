@@ -65,11 +65,13 @@ try {
   );
 
   // An HTML preview's own origin loads in a frame. No preview is open here, so it says so.
-  await page.evaluate((port) => {
+  const preview = new URL("/index.html", origin);
+  preview.hostname = `${"0".repeat(32)}.localhost`;
+  await page.evaluate((address) => {
     const frame = document.createElement("iframe");
-    frame.src = `http://${"0".repeat(32)}.localhost:${port}/index.html`;
+    frame.src = address;
     document.body.append(frame);
-  }, new URL(origin).port);
+  }, preview.href);
   const framed = await until(
     "the preview frame",
     () => page.frames().find((frame) => frame.url().includes(".localhost:")),
