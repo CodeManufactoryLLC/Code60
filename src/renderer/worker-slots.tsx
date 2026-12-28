@@ -1,5 +1,4 @@
 import {
-  DefinitionTooltip,
   StructuredListBody,
   StructuredListCell,
   StructuredListHead,
@@ -123,7 +122,10 @@ export function WorkerSlotsSection({
   now: number;
 }) {
   if (!snapshot) return null;
-  const view = workerSlotsView(snapshot, now);
+  // The local clock ticks slowly, so a fresh read is never measured against an older time.
+  const at = Date.parse(snapshot.at);
+  const clock = Number.isFinite(at) ? Math.max(now, at) : now;
+  const view = workerSlotsView(snapshot, clock);
   return (
     <section className="worker-slots" aria-labelledby="worker-slots-title">
       <div className="worker-slots-heading">
@@ -149,14 +151,7 @@ export function WorkerSlotsSection({
               <StructuredListCell head>Owner</StructuredListCell>
               <StructuredListCell head>Kind</StructuredListCell>
               <StructuredListCell head>Project</StructuredListCell>
-              <StructuredListCell head>
-                <DefinitionTooltip
-                  openOnHover
-                  definition="Used of this owner's own limit. Nothing limits workers machine-wide."
-                >
-                  Slots
-                </DefinitionTooltip>
-              </StructuredListCell>
+              <StructuredListCell head>Slots</StructuredListCell>
               <StructuredListCell head>Worker</StructuredListCell>
               <StructuredListCell head>Provider</StructuredListCell>
               <StructuredListCell head>Status</StructuredListCell>
@@ -212,7 +207,7 @@ export function WorkerSlotsSection({
                       </span>
                     )}
                   </StructuredListCell>
-                  <StructuredListCell>{holder ? heldFor(holder, now) : ""}</StructuredListCell>
+                  <StructuredListCell>{holder ? heldFor(holder, clock) : ""}</StructuredListCell>
                 </StructuredListRow>
               ));
             })}

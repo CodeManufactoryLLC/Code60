@@ -141,7 +141,6 @@ describe("Worker slots section (#923 R7)", () => {
     const html = text(renderToStaticMarkup(<WorkerSlotsSection snapshot={snapshot()} now={NOW} />));
     expect(html).toContain("Total live workers: 4");
     expect(html).not.toMatch(/4 \/ 4 total|limit: 4|of 4 total/i);
-    expect(html).toContain("Nothing limits workers machine-wide.");
   });
 
   it("shows each holder's name, provider, status and how long it has held its slot", () => {
@@ -195,6 +194,14 @@ describe("Worker slots section (#923 R7)", () => {
     expect(renderToStaticMarkup(<LiveWorkerSlots read={undefined} revision={1} visible />)).toBe(
       "",
     );
+  });
+
+  it("measures ages from the snapshot's own time when the local clock lags behind it", () => {
+    const html = text(
+      renderToStaticMarkup(<WorkerSlotsSection snapshot={snapshot()} now={NOW - 90_000} />),
+    );
+    expect(html).toContain("Refused 3 min ago: all its slots were in use");
+    expect(html).toContain("Reviewer claude Idle 12 min");
   });
 
   it("formats spans in minutes and hours", () => {

@@ -35,6 +35,16 @@
     margin-block: space.$spacing-03 0;
   }
 
+  // One rule line between owners; an owner's workers sit together under it.
+  .worker-slots-list .cds--structured-list-tbody .cds--structured-list-row:not(.worker-slots-owner) {
+    border-block-start-color: transparent;
+  }
+
+  // Kind, project, provider and held-for are short values that read best on one line.
+  .worker-slots-list .cds--structured-list-row > :is(:nth-child(2), :nth-child(3), :nth-child(6), :nth-child(8)) {
+    white-space: nowrap;
+  }
+
   .worker-slots-stack {
     display: flex;
     flex-direction: column;
