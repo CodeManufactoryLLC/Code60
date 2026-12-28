@@ -7,6 +7,7 @@ import { filePreferences } from "../src/application/preferences.js";
 import { openProjectDatabase } from "../src/application/projects.js";
 import type { Snapshot } from "../src/bridge/index.js";
 import type { CoreDeps } from "../src/core/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses } from "./fakes.js";
 
 const directories: string[] = [];
@@ -33,6 +34,7 @@ it("keeps only the newest project warnings each time it publishes a change", asy
     { XDG_CONFIG_HOME: join(dir, "config"), XDG_STATE_HOME: join(dir, "state") },
     { confirm: async () => true },
     {
+      mcpGateway: createMcpGateway,
       preferences: filePreferences(join(dir, "state", "desktop.json")),
       openDatabase: vi.fn(openProjectDatabase),
       detectAgent: vi.fn(async () => {}),
@@ -77,6 +79,7 @@ it("flushes queued snapshot updates immediately on human chat and assistant acti
     { XDG_CONFIG_HOME: join(dir, "config"), XDG_STATE_HOME: join(dir, "state") },
     { confirm: async () => true },
     {
+      mcpGateway: createMcpGateway,
       preferences: filePreferences(join(dir, "state", "desktop.json")),
       openDatabase: vi.fn(openProjectDatabase),
       detectAgent: vi.fn(async () => {}),

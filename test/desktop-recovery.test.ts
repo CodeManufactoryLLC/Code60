@@ -9,6 +9,7 @@ import type { DesktopPreferences } from "../src/application/preferences.js";
 import type { ProjectDatabase } from "../src/application/projects.js";
 import type { PromptTemplates } from "../src/bridge/index.js";
 import { type CoreDeps, DEFAULT_CONFIG, openWorkspace, type RunRecord } from "../src/core/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses, flush } from "./fakes.js";
 import { verifiedAgents } from "./fixtures/verified-agents.js";
 import { projectView } from "./support/host-view.js";
@@ -107,7 +108,7 @@ async function setup(
     deps,
     env,
     { confirm: async () => true },
-    { openDatabase: () => database, preferences },
+    { mcpGateway: createMcpGateway, openDatabase: () => database, preferences },
   );
   // biome-ignore lint/complexity/useLiteralKeys: Seed isolated post-setup lifecycle fixtures without exposing a production bypass.
   controller["agentSetup"].restore(verifiedAgents(DEFAULT_CONFIG));

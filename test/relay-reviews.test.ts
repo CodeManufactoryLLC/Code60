@@ -16,6 +16,7 @@ import * as relayStorage from "../src/application/relay-storage.js";
 import { ReviewStore } from "../src/application/reviews.js";
 import type { RelayReviewRequest, RelayReviewResponse } from "../src/bridge/index.js";
 import { type CoreDeps, DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { FakeAgents, FakeProcesses } from "./fakes.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 import { PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
@@ -302,6 +303,7 @@ it.each(["failed", "cancelled"] as const)(
     service = new RelayService(deps, { XDG_STATE_HOME: join(root, "relay-state") }, () => {}, {
       confirm,
     });
+    service.attachMcpGateway(createMcpGateway);
     attachRelayMailbox(service, { XDG_STATE_HOME: join(root, "relay-state") });
     await service.sync("claude", DEFAULT_CONFIG);
     await vi.waitFor(() => expect(service?.snapshot().run?.status).toBe("idle"));
@@ -408,6 +410,7 @@ it("captures an exploratory worker without integrating it or holding back a norm
   service = new RelayService(deps, { XDG_STATE_HOME: join(root, "relay-state") }, () => {}, {
     confirm,
   });
+  service.attachMcpGateway(createMcpGateway);
   attachRelayMailbox(service, { XDG_STATE_HOME: join(root, "relay-state") });
   await service.sync("claude", DEFAULT_CONFIG);
   await vi.waitFor(() => expect(service?.snapshot().run?.status).toBe("idle"));
@@ -512,6 +515,7 @@ it("routes real Relay dispatch, review capture and between-turn feedback to the 
   service = new RelayService(deps, { XDG_STATE_HOME: join(root, "relay-state") }, () => {}, {
     confirm,
   });
+  service.attachMcpGateway(createMcpGateway);
   attachRelayMailbox(service, { XDG_STATE_HOME: join(root, "relay-state") });
   await service.sync("claude", DEFAULT_CONFIG);
   await vi.waitFor(() => expect(service?.snapshot().run?.status).toBe("idle"));
@@ -609,6 +613,7 @@ it("saves checkout pins for sequential human requests in two target owners", asy
   service = new RelayService(deps, { XDG_STATE_HOME: join(root, "relay-state") }, () => {}, {
     confirm,
   });
+  service.attachMcpGateway(createMcpGateway);
   attachRelayMailbox(service, { XDG_STATE_HOME: join(root, "relay-state") });
   await service.sync("claude", DEFAULT_CONFIG);
   await vi.waitFor(() => expect(service?.snapshot().run?.status).toBe("idle"));
@@ -821,6 +826,7 @@ it("preserves review turn ownership when retrying dispatch after a human follow-
   service = new RelayService(deps, { XDG_STATE_HOME: join(root, "relay-state") }, () => {}, {
     confirm,
   });
+  service.attachMcpGateway(createMcpGateway);
   attachRelayMailbox(service, { XDG_STATE_HOME: join(root, "relay-state") });
   await service.sync("claude", DEFAULT_CONFIG);
   await vi.waitFor(() => expect(service?.snapshot().run?.status).toBe("idle"));

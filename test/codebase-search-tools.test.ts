@@ -32,6 +32,7 @@ import {
 } from "../src/contracts/index.js";
 import { defaultDeps } from "../src/core/index.js";
 import { createMcpBroker } from "../src/gateway/mcp-broker.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import type { RagEmbedder } from "../src/search/index.js";
 
 /** A turn long enough that only the test ends it. */
@@ -431,6 +432,7 @@ describe("vector codebase search tool exposure across all five surfaces", () => 
         { ...process.env, XDG_STATE_HOME: await makeTempDir("code60-host-state-") },
         { confirm: async () => true },
         {
+          mcpGateway: createMcpGateway,
           openDatabase: openProjectDatabase,
           preferences: filePreferences(join(dbDir, "desktop.json")),
           mcpRuntime: {

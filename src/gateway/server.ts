@@ -117,6 +117,7 @@ import { createLanPublisher } from "./lan-publisher.js";
 import { readLastPort, saveLastPort } from "./last-port.js";
 import { GatewayLifecycle } from "./lifecycle.js";
 import { createMcpBroker } from "./mcp-broker.js";
+import { createMcpGateway } from "./mcp-gateway.js";
 import { openOAuthCallback } from "./oauth-callback.js";
 import { OperationReceipts } from "./operation-receipts.js";
 import { applicationOperations, bindOperations } from "./operations.js";
@@ -456,6 +457,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     env,
     interactions,
     {
+      mcpGateway: createMcpGateway,
       mcpAuthentication: { credentials, callback: openOAuthCallback },
       providerCredentials: credentials,
       openRouterEnvironmentKey,

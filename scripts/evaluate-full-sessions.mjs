@@ -8,6 +8,7 @@ import { ApplicationHost } from "../dist/application/controller.js";
 import { openProjectDatabase } from "../dist/application/projects.js";
 import { commandIdentity } from "../dist/application/provider-catalog.js";
 import { loadConfig } from "../dist/core/index.js";
+import { createMcpGateway } from "../dist/gateway/mcp-gateway.js";
 import { estimateTurnUsage } from "../dist/usage/usage-estimator.js";
 import { caseRows, liveDeps, liveOptions, settleRun } from "./eval-live.mjs";
 import {
@@ -160,6 +161,7 @@ async function run(task, trial) {
     env,
     { confirm: async () => true },
     {
+      mcpGateway: createMcpGateway,
       openDatabase: openProjectDatabase,
       preferences: {
         agentSetup: async () => verified,

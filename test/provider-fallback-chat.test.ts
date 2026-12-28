@@ -8,6 +8,7 @@ import { openProjectDatabase, sqliteAvailable } from "../src/application/project
 import { RelayService } from "../src/application/relay-service.js";
 import { loadedProjects } from "../src/bridge/index.js";
 import { type CoreDeps, DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { FakeClock, FakeGit, FakeProcesses } from "./fakes.js";
 import { projectChat } from "./support/host-view.js";
 import { ProviderAgents, signInError } from "./support/provider-agents.js";
@@ -54,7 +55,12 @@ async function fixture(agents: ProviderAgents) {
       },
       env,
       { confirm: async () => true },
-      { preferences, openDatabase: openProjectDatabase, detectAgent: async () => {} },
+      {
+        mcpGateway: createMcpGateway,
+        preferences,
+        openDatabase: openProjectDatabase,
+        detectAgent: async () => {},
+      },
     );
     controllers.push(controller);
     return controller;
@@ -150,6 +156,7 @@ describe("Relay whose provider cannot connect", () => {
     };
     const open = () => {
       const relay = new RelayService(deps, env, vi.fn(), { confirm: async () => true });
+      relay.attachMcpGateway(createMcpGateway);
       relays.push(relay);
       attachRelayMailbox(relay, env);
       relay.attachProviderOrder(order);

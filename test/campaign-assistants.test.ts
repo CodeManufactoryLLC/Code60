@@ -20,6 +20,7 @@ import {
   type CustomAgent,
 } from "../src/bridge/index.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { FakeAgents, FakeGit, FakeProcesses } from "./fakes.js";
 import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
 import { attachMemoryScheduler } from "./support/memory-scheduler.js";
@@ -87,6 +88,7 @@ beforeEach(async () => {
     ...([undefined, undefined, undefined, undefined, undefined, undefined] as const),
     hub,
   );
+  host.attachMcpGateway(createMcpGateway);
   offered = [];
   homeTabs = new CampaignHomeTabs({
     state: (id) => {

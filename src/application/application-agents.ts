@@ -31,6 +31,7 @@ import { postCampaign } from "./mail/post.js";
 import { relayMail } from "./mail/relay-mail.js";
 import type { MailRecord } from "./mailbox-store.js";
 import type { McpConnectorRole } from "./mcp-configuration.js";
+import type { McpGatewayPort } from "./mcp-gateway.js";
 import type { ModelDefaults } from "./model-defaults.js";
 import type { CampaignAssistants } from "./plugins/index.js";
 import type { ProviderFallbackSource } from "./provider-fallback.js";
@@ -90,6 +91,7 @@ export class ApplicationAgents {
   private knowledge: Parameters<RelayService["attachKnowledge"]>[0] | undefined;
   private incidents: Parameters<RelayService["attachIncidents"]>[0] | undefined;
   private providerOrder: ProviderFallbackSource | undefined;
+  private mcpGateway: McpGatewayPort | undefined;
   private projectTools: Parameters<RelayService["attachProjectTools"]>[0] | undefined;
   private mailHooks: AgentMailHooks | undefined;
   private campaigns: AssistantCampaignPorts | undefined;
@@ -335,6 +337,7 @@ export class ApplicationAgents {
     if (this.knowledge) runtime.attachKnowledge(this.knowledge);
     if (this.incidents) runtime.attachIncidents(this.incidents);
     if (this.providerOrder) runtime.attachProviderOrder(this.providerOrder);
+    if (this.mcpGateway) runtime.attachMcpGateway(this.mcpGateway);
     if (this.projectTools) runtime.attachProjectTools(this.projectTools);
     runtime.attachAssistantTools(
       this.assistantTools({
@@ -624,6 +627,11 @@ export class ApplicationAgents {
   attachProviderOrder(source: ProviderFallbackSource): void {
     this.providerOrder = source;
     for (const agent of this.all()) agent.attachProviderOrder(source);
+  }
+  /** Opens the private MCP gateway of Relay and every assistant. */
+  attachMcpGateway(port: McpGatewayPort): void {
+    this.mcpGateway = port;
+    for (const agent of this.all()) agent.attachMcpGateway(port);
   }
   /** The Supervisor's incident tools, for Relay and every Custom Assistant. */
   attachIncidents(incidents: Parameters<RelayService["attachIncidents"]>[0]) {

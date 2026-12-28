@@ -14,6 +14,7 @@ import {
   defaultDeps,
   HANDOFF_PROMPT_LIMIT,
 } from "../src/core/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import {
   FakeAgents,
   FakeClock,
@@ -67,7 +68,12 @@ async function setupProjectFixture(script?: TurnScript) {
       },
       env,
       { confirm: async () => true },
-      { preferences, openDatabase: openProjectDatabase, detectAgent: async () => {} },
+      {
+        mcpGateway: createMcpGateway,
+        preferences,
+        openDatabase: openProjectDatabase,
+        detectAgent: async () => {},
+      },
     );
     controllers.push(controller);
     return controller;
@@ -356,6 +362,7 @@ describe("Relay mid-chat provider switching with live workers and persistence", 
     const relay = new RelayService(deps, { XDG_STATE_HOME: join(dir, "state") }, vi.fn(), {
       confirm: async () => true,
     });
+    relay.attachMcpGateway(createMcpGateway);
     relays.push(relay);
     attachRelayMailbox(relay, { XDG_STATE_HOME: join(dir, "state") });
     await relay.sync("claude", config);
@@ -416,6 +423,7 @@ describe("Relay mid-chat provider switching with live workers and persistence", 
       },
     };
     const relay = new RelayService(deps, env, vi.fn(), { confirm: async () => true });
+    relay.attachMcpGateway(createMcpGateway);
     relays.push(relay);
     const mailbox = attachRelayMailbox(relay, env);
 
@@ -484,6 +492,7 @@ describe("Relay mid-chat provider switching with live workers and persistence", 
     await relay.shutdown(true);
     mailbox.close();
     const reopened = new RelayService(deps, env, vi.fn(), { confirm: async () => true });
+    reopened.attachMcpGateway(createMcpGateway);
     relays.push(reopened);
     attachRelayMailbox(reopened, env);
     await reopened.sync("claude", config);

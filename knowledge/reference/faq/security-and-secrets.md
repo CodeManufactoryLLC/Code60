@@ -8,7 +8,7 @@ summary: Frequently asked questions on Code60's browser, API, process, MCP, and 
 updated: 2026-12-19
 code_refs:
   - src/gateway/server.ts
-  - src/application/mcp-gateway.ts
+  - src/gateway/mcp-gateway.ts
   - src/platform/credential-store.ts
 related:
   - KB-REF-011

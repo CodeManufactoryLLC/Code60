@@ -6,6 +6,7 @@ import { ApplicationAgents } from "../src/application/application-agents.js";
 import type { CustomAgent } from "../src/bridge/index.js";
 import { renderGlobalRules } from "../src/contracts/index.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { FakeAgents, FakeGit, FakeProcesses } from "./fakes.js";
 import { attachRelayMailbox } from "./support/relay-mailbox.js";
 
@@ -36,6 +37,7 @@ function create() {
     { confirm },
     undefined,
   );
+  result.attachMcpGateway(createMcpGateway);
   hosts.push(result);
   attachRelayMailbox(result, { XDG_STATE_HOME: root });
   return result;

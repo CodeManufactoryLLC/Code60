@@ -11,6 +11,7 @@ import type { CoreDeps } from "../src/core/index.js";
 import { createOrchestrator, type OrchestratorOptions } from "../src/core/orchestrator.js";
 import { createRecordStore, privateRecordFs, type RecordStore } from "../src/core/records.js";
 import type { RunEvent, RunRecord } from "../src/core/types.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { runningAdapter } from "../src/platform/host.js";
 import { flushPrivateWrites, PRIVATE_FILE_MODE, writePrivateFile } from "../src/platform/index.js";
 import {
@@ -330,6 +331,7 @@ describe("the flush at a clean quit (#1162)", () => {
       { XDG_CONFIG_HOME: join(dir, "config"), XDG_STATE_HOME: join(dir, "state") },
       { confirm: async () => true },
       {
+        mcpGateway: createMcpGateway,
         preferences: filePreferences(join(dir, "state", "desktop.json")),
         openDatabase: openProjectDatabase,
       },

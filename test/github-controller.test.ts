@@ -8,6 +8,7 @@ import { filePreferences } from "../src/application/preferences.js";
 import { openProjectDatabase } from "../src/application/projects.js";
 import { loadedProjects } from "../src/bridge/index.js";
 import type { CoreDeps } from "../src/core/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { FakeAgents, FakeClock, FakeGit, FakeProcesses } from "./fakes.js";
 import {
   fakeGithub,
@@ -55,6 +56,7 @@ async function fixture(
     { XDG_CONFIG_HOME: join(dir, "config"), XDG_STATE_HOME: join(dir, "state") },
     { confirm: async () => true },
     {
+      mcpGateway: createMcpGateway,
       preferences: filePreferences(join(dir, "state", "desktop.json")),
       openDatabase: vi.fn(openProjectDatabase),
       detectAgent: vi.fn(async () => {}),
@@ -262,6 +264,7 @@ async function projectsFixture() {
     { XDG_CONFIG_HOME: join(dir, "config"), XDG_STATE_HOME: join(dir, "state") },
     { confirm: async () => true },
     {
+      mcpGateway: createMcpGateway,
       preferences: filePreferences(join(dir, "state", "desktop.json")),
       openDatabase: vi.fn(openProjectDatabase),
       detectAgent: vi.fn(async () => {}),

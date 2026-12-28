@@ -26,6 +26,7 @@ import { type PromptSender, promptSender } from "../src/contracts/index.js";
 import { DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { Run } from "../src/core/run.js";
 import { formatRelayBrief } from "../src/debugger/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { FakeAgents, FakeGit, FakeProcesses, type FakeSession } from "./fakes.js";
 import { verifiedAgents } from "./fixtures/verified-agents.js";
 import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
@@ -165,6 +166,7 @@ describe("project chats and Work Owners through the mailbox (application host, f
       },
       { confirm: async () => true },
       {
+        mcpGateway: createMcpGateway,
         preferences: filePreferences(join(directory, "state", "desktop.json")),
         openDatabase: vi.fn(openProjectDatabase),
         detectAgent: vi.fn(async () => {}),
@@ -500,6 +502,7 @@ describe("Relay through the mailbox (fake provider)", () => {
       vi.fn(),
       { confirm: async () => false },
     );
+    service.attachMcpGateway(createMcpGateway);
     services.push(service);
     const mailbox = attachRelayMailbox(service, env());
     service.attachIncidents({ call: async () => ({ outcome: "ok" }) });

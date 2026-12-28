@@ -18,6 +18,7 @@ if (mode === "worker") {
   const { DEFAULT_CONFIG, defaultDeps } = await import("../dist/core/index.js");
   const { RelayStore } = await import("../dist/application/relay-store.js");
   const { RelayService } = await import("../dist/application/relay-service.js");
+  const { createMcpGateway } = await import("../dist/gateway/mcp-gateway.js");
   const read = RelayStore.prototype.history;
   let historyBytesRead = 0;
   let sourceMaxBytesRead = 0;
@@ -53,6 +54,7 @@ if (mode === "worker") {
     { ...process.env, XDG_STATE_HOME: directory },
     () => notify?.(),
   );
+  relay.attachMcpGateway(createMcpGateway);
   const until = (predicate) =>
     new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error("Relay fixture timed out")), 10_000);

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { RelayService } from "../src/application/relay-service.js";
 import { DEFAULT_CONFIG, defaultDeps, TaskLoop } from "../src/core/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { FakeAgents, FakeProcesses } from "./fakes.js";
 import { attachRelayMailbox } from "./support/relay-mailbox.js";
 
@@ -33,6 +34,7 @@ beforeEach(async () => {
     processes: new FakeProcesses(),
   };
   relay = new RelayService(deps, { XDG_STATE_HOME: join(root, "state") }, vi.fn(), { confirm });
+  relay.attachMcpGateway(createMcpGateway);
   attachRelayMailbox(relay, { XDG_STATE_HOME: join(root, "state") });
 });
 afterEach(async () => {

@@ -8,6 +8,7 @@ import { filePreferences } from "../src/application/preferences.js";
 import { openProjectDatabase } from "../src/application/projects.js";
 import type { OrchestrationChat, OrchestrationChatAction } from "../src/bridge/index.js";
 import { defaultDeps, loadConfig } from "../src/core/index.js";
+import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { code60Paths } from "../src/platform/index.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 import { verifiedAgents } from "./fixtures/verified-agents.js";
@@ -41,7 +42,12 @@ async function setup() {
     deps,
     env,
     { confirm: async () => true },
-    { preferences, openDatabase: openProjectDatabase, detectAgent: async () => {} },
+    {
+      mcpGateway: createMcpGateway,
+      preferences,
+      openDatabase: openProjectDatabase,
+      detectAgent: async () => {},
+    },
   );
   onTestFinished(async () => {
     await host.shutdown(true);
