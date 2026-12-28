@@ -3247,11 +3247,26 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
       projectMenu.locator("cds-aichat-history-panel-item[data-spotlight-host]"),
     ).toHaveCount(1);
     await expect(projectMenu).not.toHaveAttribute("data-spotlight-host", /./);
-    expect(
-      await projectMenu
-        .locator("cds-aichat-history-panel-item[data-spotlight-host]")
-        .evaluate(spotlightSpare, "name"),
-    ).toBeLessThanOrEqual(1);
+    const workingHistoryRow = projectMenu.locator(
+      "cds-aichat-history-panel-item[data-spotlight-host]",
+    );
+    expect(await workingHistoryRow.evaluate(spotlightSpare, "name")).toBeLessThanOrEqual(1);
+    // The chat's row is followed by its id: its first reply retitles it, so its name changes.
+    const workingChatId = await workingHistoryRow.getAttribute("data-conversation-id");
+    expect(workingChatId).toBeTruthy();
+    const gutter = (item: Element) => {
+      const name = item.shadowRoot?.querySelector('[part="name"]');
+      if (!name?.isConnected) return null;
+      return {
+        beforeLeft: Number.parseFloat(getComputedStyle(name, "::before").left),
+        paddingLeft: Number.parseFloat(getComputedStyle(name).paddingLeft),
+      };
+    };
+    const workingRowGutter = await workingHistoryRow.evaluate(gutter);
+    expect(workingRowGutter).toEqual({
+      beforeLeft: workingMetrics.beforeLeft,
+      paddingLeft: workingMetrics.paddingLeft,
+    });
     await spotlightShots("history-and-tabs-open");
     // The person collapses the group: its title takes the spotlight and its toggle says why.
     const expando = projectMenu.locator('button[part="expando"]');
@@ -3281,18 +3296,21 @@ test("browser: top-level Chats button opens Relay with Carbon Chat History at th
     await expect(workingRow).toHaveCount(0);
     await expect(shownTab.locator(".chat-tab-label")).not.toHaveAttribute("data-spotlight", /./);
     await expect(shownTab.getByRole("tab")).not.toHaveAttribute("aria-description", /./);
-    const idleMetrics = await searchResult.evaluate((item) => {
-      const name = item.shadowRoot?.querySelector('[part="name"]');
-      if (!name) return null;
-      return {
-        beforeLeft: Number.parseFloat(getComputedStyle(name, "::before").left),
-        paddingLeft: Number.parseFloat(getComputedStyle(name).paddingLeft),
-      };
-    });
-    expect(idleMetrics).toEqual({
-      beforeLeft: workingMetrics.beforeLeft,
-      paddingLeft: workingMetrics.paddingLeft,
-    });
+    // At rest, the same chat's row keeps the same gutter. Its first reply retitles it, so a
+    // search for "Chat 1" would drop it; the search is cleared and the row found by its id. The
+    // row may be redrawn as the title lands, so the read waits for a drawn name.
+    await searchInput.fill("");
+    const idleHistoryRow = projectMenu.locator(
+      `cds-aichat-history-panel-item[data-conversation-id="${workingChatId}"]`,
+    );
+    await expect(idleHistoryRow).toHaveCount(1);
+    await expect(idleHistoryRow).not.toHaveAttribute("data-spotlight-host", /./);
+    await expect
+      .poll(() => idleHistoryRow.evaluate(gutter))
+      .toEqual({
+        beforeLeft: workingMetrics.beforeLeft,
+        paddingLeft: workingMetrics.paddingLeft,
+      });
     // Messages carry no repeated speaker heading: the user's bubble sits at the trailing
     // edge and the reply starts at the leading edge of the same reading column.
     await expect(chatMain.locator(".chat-row").first()).toHaveAttribute("data-kind", "prompt");
