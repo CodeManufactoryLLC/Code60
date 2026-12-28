@@ -142,6 +142,18 @@ export function managerHomeOptions(context: {
 }
 
 /**
+ * How an agent's open (`code60_open_campaign_home`) opens a closed Sidecar: for the agent's own
+ * chat alone, by its Sidecar key, as the first visit of the Campaign Manager's chat does, so every
+ * other chat keeps the Sidecar as the person left it (R5.5). `useCampaignHomeOpens` asks only
+ * while that chat is on show; an open for a chat not on show adds its tab when the person next
+ * shows it, and opens nothing.
+ */
+export const agentHomeReveal =
+  (chatKey: string | undefined, onReveal: ((key: string) => void) | undefined) => () => {
+    if (chatKey) onReveal?.(chatKey);
+  };
+
+/**
  * The chat an agent's open is for, as one key: a campaign has one Work Owner, and an assistant or
  * a subagent is known by its own id whichever chat is on show.
  */
@@ -184,7 +196,7 @@ export class CampaignHomeOpens {
       });
   }
 
-  /** Code60 said the request stands: its chat gets the tab. `reveal` opens a closed Sidecar. */
+  /** Code60 said the request stands: its chat gets the tab. `reveal` opens its closed Sidecar. */
   taken(key: string, reveal: boolean): void {
     this.waiting.set(key, reveal || this.waiting.get(key) === true);
   }
@@ -215,8 +227,8 @@ export class CampaignHomeOpens {
  * Takes agents' opens of the Campaign Home tab. Each request is claimed from Code60 first; only
  * one that still stands changes a tab. The tab is added to and selected in the Sidecar of the
  * agent's own chat alone: now when that chat is the one on show, else when it next is. A closed
- * Sidecar is opened only when the chat was on show as the request was taken. Nothing is focused
- * and no chat, page or window is opened.
+ * Sidecar is opened, for that chat alone (`agentHomeReveal`), only when the chat was on show as
+ * the request was taken. Nothing is focused and no chat, page or window is opened.
  *
  * It also closes the Campaign Home tab of a chat that stops belonging to a campaign (`stray`),
  * leaving that chat's other tabs, and drops any open still waiting for it.
@@ -232,7 +244,7 @@ export function useCampaignHomeOpens(options: {
   tabs: FileTabs | undefined;
   /** Changes the selected chat's Sidecar tabs without opening the Sidecar. */
   add(action: FileTabAction): void;
-  /** Opens the Sidecar. */
+  /** Opens the Sidecar for the selected chat alone. */
   reveal(): void;
   /** The selected chat is known to belong to no campaign. */
   stray: boolean;

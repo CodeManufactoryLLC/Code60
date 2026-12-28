@@ -13,6 +13,7 @@ vi.mock("react", async (original) => {
 });
 
 import {
+  agentHomeReveal,
   type ManagerHome,
   managerHomeOptions,
   useManagerCampaignHome,
@@ -416,5 +417,17 @@ describe("useConversationOpens", () => {
     // After it, the person's open of that chat is theirs.
     read().showChat("owner-w");
     expect(read()).toMatchObject({ openedChat: "owner-w", openedFromStrip: false });
+  });
+});
+
+describe("agentHomeReveal", () => {
+  it("opens the Sidecar of the agent's chat alone, by its key, never the window's", () => {
+    const onReveal = vi.fn();
+    agentHomeReveal("owner:w", onReveal)();
+    expect(onReveal).toHaveBeenCalledExactlyOnceWith("owner:w");
+    // A chat no key names gets nothing opened.
+    agentHomeReveal(undefined, onReveal)();
+    agentHomeReveal("assistant:a", undefined)();
+    expect(onReveal).toHaveBeenCalledOnce();
   });
 });

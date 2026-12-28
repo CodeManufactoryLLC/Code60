@@ -1183,6 +1183,19 @@ test("browser: Campaign Home opens as a Sidecar tab, by the person and by the ca
       chat().getByText("The Campaign Home tab was already open beside this chat."),
     ).toBeVisible();
     await expect(tabs()).toHaveText(["Campaign Home"]);
+
+    // 5.5: the agent opened the Sidecar for its own chat alone. The project chat's stays hidden,
+    // and still holds its Explorer tab when the person shows it.
+    await chatTabs.nth(otherAt).click();
+    await expect(chatTabs.nth(otherAt)).toHaveAttribute("aria-selected", "true");
+    await expect(sidecar).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await chatTabs.nth(ownerAt).click();
+    await expect(sidecar).toBeVisible();
+    await expect(tabs()).toHaveText(["Campaign Home"]);
+    await chatTabs.nth(otherAt).click();
+    await toggle.click();
+    await expect(tabs()).toHaveText(["Explorer"]);
   } finally {
     await fixture.close();
   }

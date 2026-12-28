@@ -12,6 +12,7 @@ import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { usePublishSidebarHistory } from "./app-sidebar.js";
 import {
+  agentHomeReveal,
   managerHomeOptions,
   shownChatKey,
   useCampaignHomeOpens,
@@ -474,7 +475,7 @@ export function ChatWorkspace({
     onShow: sidecarAvailable,
     tabs: host?.files,
     add: (action) => host?.add(action),
-    reveal: () => onSidecarOpenChange?.(true),
+    reveal: agentHomeReveal(chatKey, onRevealSidecar),
     stray: sidecarHome === "none",
     close: (id) => host?.act({ type: "close", id }),
   });
