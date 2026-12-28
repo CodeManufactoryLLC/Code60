@@ -48,7 +48,7 @@ describe("prompt catalog and canonical IDs", () => {
     expect("context.image-tools").toMatch(PROMPT_ID_PATTERN);
 
     const unique = new Set<string>(INTERNAL_PROMPT_IDS);
-    expect(unique.size).toBe(69);
+    expect(unique.size).toBe(71);
 
     for (const id of INTERNAL_PROMPT_IDS) {
       expect(id).toMatch(PROMPT_ID_PATTERN);
