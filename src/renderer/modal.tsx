@@ -33,6 +33,23 @@ export function ModalActions({ children }: { children: ReactNode }) {
   return target ? createPortal(children, target) : null;
 }
 
+/** Focuses the step's own target, else the first field or primary action the dialog holds. */
+function focusInitialTarget(container: HTMLDialogElement, initialFocus: string | undefined) {
+  const field =
+    "input:not([type=hidden], :disabled), textarea:not(:disabled), select:not(:disabled)";
+  const target =
+    (initialFocus && container.querySelector<HTMLElement>(initialFocus)) ||
+    container.querySelector<HTMLElement>(
+      ".cds--modal-footer:has(.cds--btn--danger) .cds--btn--secondary:not(:disabled)",
+    ) ||
+    container.querySelector<HTMLElement>(field) ||
+    container.querySelector<HTMLElement>(
+      ".cds--modal-footer .cds--btn--primary:not(:disabled), [data-modal-primary-focus]:not(:disabled)",
+    ) ||
+    container.querySelector<HTMLElement>(".cds--modal-close");
+  target?.focus();
+}
+
 /** Backend-owned decisions keep their existing callbacks and busy refusal. */
 export function Modal({
   title,
@@ -95,22 +112,15 @@ export function Modal({
       return () => cancelAnimationFrame(frame);
     }
   }, [busy]);
+  // A later step's target takes focus before that step paints. On mount the dialog is not open
+  // yet, so the first focus waits for the effect below.
+  useLayoutEffect(() => {
+    const container = header.current?.closest("dialog");
+    if (container?.matches(":modal")) focusInitialTarget(container, initialFocus);
+  }, [initialFocus]);
   useEffect(() => {
     const container = header.current?.closest("dialog");
-    if (!container) return;
-    const field =
-      "input:not([type=hidden], :disabled), textarea:not(:disabled), select:not(:disabled)";
-    const target =
-      (initialFocus && container.querySelector<HTMLElement>(initialFocus)) ||
-      container.querySelector<HTMLElement>(
-        ".cds--modal-footer:has(.cds--btn--danger) .cds--btn--secondary:not(:disabled)",
-      ) ||
-      container.querySelector<HTMLElement>(field) ||
-      container.querySelector<HTMLElement>(
-        ".cds--modal-footer .cds--btn--primary:not(:disabled), [data-modal-primary-focus]:not(:disabled)",
-      ) ||
-      container.querySelector<HTMLElement>(".cds--modal-close");
-    target?.focus();
+    if (container) focusInitialTarget(container, initialFocus);
   }, [initialFocus]);
   const dismissed = useRef(false);
   const previous = useRef({
