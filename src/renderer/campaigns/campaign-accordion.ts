@@ -44,6 +44,7 @@ export interface AgentRowModel {
 
 /** What a campaign's accordion lists, in order, under its header. */
 export interface AccordionModel {
+  /** The Work Owner, which the header stands for; it has no row, and its subagents come first. */
   manager: AgentRowModel;
   assistants: AgentRowModel[];
   /** Its open side chats, by title, each with the subagents it started. */

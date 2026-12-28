@@ -230,7 +230,15 @@ $pulse: 1.6s;
       min-block-size: 2.5rem;
     }
 
-    // Home is shown: a bar at the leading edge, so the row keeps its header background.
+    // The chevron is the only control that folds the campaign, so its target fills the header's
+    // height and is at least as wide; the glyph keeps the rows' right edge.
+    > .campaign-toggle {
+      align-self: stretch;
+      min-inline-size: 2.5rem;
+    }
+
+    // The Work Owner's chat is shown: a bar at the leading edge, so the row keeps its header
+    // background.
     > .campaign-row[aria-current='true'] {
       background: transparent;
       box-shadow: inset 3px 0 0 var(--cds-text-primary);

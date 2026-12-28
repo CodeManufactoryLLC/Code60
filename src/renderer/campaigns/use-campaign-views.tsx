@@ -643,9 +643,6 @@ export function useCampaignViews({
           }
           disabled={navigation.pending || !!assistants?.pending}
           onCreate={create}
-          onOpen={(id) => {
-            setHome({ id, over, opens: conversationOpens });
-          }}
           onOwner={(id) => {
             const target = find(id);
             if (target) attempt(() => show(target));

@@ -24,6 +24,9 @@ export type ShownActivity = "own" | "inherited" | undefined;
 /** What a closed container says, to a pointer and to assistive technology, for inherited activity. */
 export const INHERITED_ACTIVITY_TEXT = "An agent inside is working";
 
+/** What a campaign's header says while its Campaign Manager's own turn runs. */
+export const CAMPAIGN_MANAGER_WORKING_TEXT = "Campaign Manager working";
+
 /** Whether the element, or anything nested in it at any depth, is working. */
 export function worksInside(node: ActivityNode): boolean {
   return (

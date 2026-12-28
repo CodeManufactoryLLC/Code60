@@ -1,6 +1,7 @@
 import { Add } from "@carbon/icons-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "../carbon/button.js";
+import { conversationId } from "../chats.js";
 import { ErrorNotice } from "../error-notice.js";
 import type { UnreadCounts } from "./campaign-accordion.js";
 import {
@@ -25,9 +26,10 @@ import {
 
 /** What choosing something in a campaign's accordion does. */
 export interface CampaignHandlers {
-  /** Shows the campaign's Home. */
-  onOpen(campaignId: string): void;
-  /** Opens the Work Owner's chat, started first when the campaign has none yet. */
+  /**
+   * Opens the Work Owner's chat (the campaign's header), started first when the campaign has none
+   * yet. It never opens or closes the accordion.
+   */
   onOwner(campaignId: string): void;
   onAgent(runId: string): void;
   onAssistant(assistantId: string): void;
@@ -102,13 +104,15 @@ export function CampaignList({
   }, [listed, change]);
   const shown = useMemo(() => matchingViews(views ?? [], query), [views, query]);
   const shownId = selected && "campaignId" in selected ? selected.campaignId : undefined;
-  const unfold = useCallback(
-    (id: string) => change((now) => setCampaignOpen(now, id, true)),
-    [change],
-  );
+  // What is shown from inside a campaign opens it, except the Work Owner's chat: its header
+  // stands for it and stays as the person left it.
+  const shownOwner = shownId && views?.find(({ summary }) => summary.id === shownId)?.owner;
+  const managerShown =
+    selected?.kind === "agent" && !!shownOwner && conversationId(shownOwner) === selected.runId;
+  const unfolding = managerShown ? undefined : shownId;
   useEffect(() => {
-    if (shownId) unfold(shownId);
-  }, [shownId, unfold]);
+    if (unfolding) change((now) => setCampaignOpen(now, unfolding, true));
+  }, [unfolding, change]);
 
   const searching = query.trim() !== "";
   if (searching && !shown.length) return emptySearch ?? null;
@@ -131,10 +135,6 @@ export function CampaignList({
         onRow={(key, open) => change((now) => setRowOpen(now, id, key, open))}
         sectionOpen={(section) => sectionOpen(accordion, id, section)}
         onSection={(section, open) => change((now) => setSectionOpen(now, id, section, open))}
-        onOpen={() => {
-          unfold(id);
-          handlers.onOpen(id);
-        }}
       />
     );
   };
