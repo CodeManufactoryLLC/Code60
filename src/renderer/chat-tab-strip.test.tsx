@@ -82,23 +82,31 @@ it("lists the open New tab last among the tabs, selected when it fills the work 
   expect(value.onCloseBlank).toHaveBeenCalledOnce();
 });
 
-it("reserves a leading working slot before the icon and name on every chat tab", () => {
+it("shows a working chat's spotlight on its tab's title, on the tab on show too, with no slot", () => {
   const html = renderToStaticMarkup(
     <ChatTabStrip
       {...props({
         tabs: [
           { id: "a", kind: "chat", label: "Plan", working: true },
           { id: "b", kind: "chat", label: "Build", working: false },
+          { id: "c", kind: "chat", label: "Ship", working: true },
         ],
+        selected: { kind: "tab", id: "a" },
       })}
     />,
   );
+  expect(html).not.toContain("agent-working-slot");
+  // The tab on show keeps it while its chat works, and says so in words.
   expect(html).toMatch(
-    /data-chat-tab="a"[^>]*><span class="agent-working-slot" data-working="" aria-hidden="true"><\/span><svg[^>]*>.*<span class="chat-tab-label">Plan<\/span>/,
+    /aria-selected="true"[^>]*data-chat-tab="a"[^>]*aria-description="Working"[^>]*><svg[^>]*>.*?<span class="chat-tab-label" data-spotlight="own">Plan<\/span>/,
   );
   expect(html).toMatch(
-    /data-chat-tab="b"[^>]*><span class="agent-working-slot" aria-hidden="true"><\/span><svg[^>]*>.*<span class="chat-tab-label">Build<\/span>/,
+    /aria-selected="false"[^>]*data-chat-tab="c"[^>]*aria-description="Working"[^>]*><svg[^>]*>.*?<span class="chat-tab-label" data-spotlight="own">Ship<\/span>/,
   );
+  // An idle chat's title is as it always is.
+  const idle =
+    /data-chat-tab="b"([^>]*)><svg[^>]*>.*?<span class="chat-tab-label">Build<\/span>/.exec(html);
+  expect(idle?.[1]).not.toContain("aria-description");
 });
 
 it("replaces the generic chat icon with the origami figure or Work Owner flag when iconUrl is provided", () => {
@@ -119,13 +127,13 @@ it("replaces the generic chat icon with the origami figure or Work Owner flag wh
     />,
   );
   expect(html).toMatch(
-    /data-chat-tab="a"[^>]*><span class="agent-working-slot" aria-hidden="true"><\/span><img class="chat-tab-icon" src="\/icons\/location\.svg" alt="" width="16" height="16" draggable="false"\/><span class="chat-tab-label">Work Owner<\/span>/,
+    /data-chat-tab="a"[^>]*><img class="chat-tab-icon" src="\/icons\/location\.svg" alt="" width="16" height="16" draggable="false"\/><span class="chat-tab-label">Work Owner<\/span>/,
   );
   expect(html).toMatch(
-    /data-chat-tab="b"[^>]*><span class="agent-working-slot" aria-hidden="true"><\/span><img class="chat-tab-icon" src="\/icons\/fox-blue\.svg" alt="" width="16" height="16" draggable="false"\/><span class="chat-tab-label">Subagent<\/span>/,
+    /data-chat-tab="b"[^>]*><img class="chat-tab-icon" src="\/icons\/fox-blue\.svg" alt="" width="16" height="16" draggable="false"\/><span class="chat-tab-label">Subagent<\/span>/,
   );
   expect(html).toMatch(
-    /data-chat-tab="c"[^>]*><span class="agent-working-slot" aria-hidden="true"><\/span><svg[^>]*>.*<span class="chat-tab-label">Relay<\/span>/,
+    /data-chat-tab="c"[^>]*><svg[^>]*>.*<span class="chat-tab-label">Relay<\/span>/,
   );
 });
 
@@ -170,7 +178,7 @@ it("lists page tabs among the chats, with their page icon, and no tab at all", (
   );
   expect(html).toContain('title="Appearance"');
   expect(html.indexOf("Plan")).toBeLessThan(html.indexOf("Appearance"));
-  expect(html).not.toMatch(/data-page-tab="page:settings:appearance"[^>]*>.*agent-working-slot/);
+  expect(html).not.toContain("data-spotlight");
   expect(html).toContain('aria-label="Close Appearance"');
   find(value, (p) => p["data-page-tab"] === "page:settings:appearance").onClick?.();
   find(value, (p) => p["aria-label"] === "Close Appearance").onClick?.();

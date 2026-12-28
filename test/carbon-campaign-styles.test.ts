@@ -155,12 +155,8 @@ it("runs a tab's title up to its close button and fades out a title that is cut 
   const button = rule(".carbon-app .chat-tab-strip .chat-tab-button", tabs);
   expect(button).toContain("justify-content: flex-start");
   expect(button).toContain("padding-inline: 15px 0");
-  expect(
-    rule(
-      ".carbon-app .chat-tab-strip .chat-tab-button > .agent-working-slot:not([data-working])",
-      tabs,
-    ),
-  ).toContain("display: none");
+  // No slot for activity: a working chat's title carries the spotlight itself.
+  expect(tabs).not.toContain("agent-working-slot");
   const label = rule(".chat-tab-label", tabs);
   expect(label).toContain("text-overflow: clip");
   expect(label).not.toContain("ellipsis");

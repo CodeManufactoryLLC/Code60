@@ -116,10 +116,6 @@
     // Left-align tab content with 15px leading padding and run the title right up to the close button.
     padding-inline: 15px 0;
     text-transform: none;
-
-    > .agent-working-slot:not([data-working]) {
-      display: none;
-    }
   }
 
   // A title that does not fit fades out at its end (`tab-label.tsx` marks it), which shows it is cut
