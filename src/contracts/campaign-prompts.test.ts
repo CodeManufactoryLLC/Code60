@@ -10,6 +10,8 @@ import {
   CAMPAIGN_OWNER_TEMPLATE,
   CAMPAIGN_PROMPT_SEEDS,
   CAMPAIGN_REQUEST_LEAD,
+  CAMPAIGN_SIDE_CHAT_TEMPLATE,
+  CAMPAIGN_SIDE_CHATS_TEMPLATE,
   campaignPromptText,
   renderCampaignAssistant,
   renderCampaignAssistants,
@@ -17,6 +19,8 @@ import {
   renderCampaignEvent,
   renderCampaignFile,
   renderCampaignOwner,
+  renderCampaignSideChat,
+  renderCampaignSideChats,
   renderChatRules,
 } from "./campaign-prompts.js";
 import { CHANGE_REVIEW_INSTRUCTIONS } from "./review-prompts.js";
@@ -133,4 +137,53 @@ it("tells the Work Owner its assistants change through code60_change_assistant, 
   expect(text).toContain(rule);
   expect(text).toContain('[{"name":"Docs","address":"assistant:docs"}]');
   expect(renderCampaignAssistants([])).toBe("");
+});
+
+it("sends a side chat its own rules: its work is its own, with no standing job or schedule", () => {
+  const text = renderCampaignSideChat({ title: "Refunds", owner: "campaign:1", project: "/p" });
+  expect(text).toBe(
+    CAMPAIGN_SIDE_CHAT_TEMPLATE.replace("{{title}}", '"Refunds"')
+      .replaceAll("{{owner}}", "campaign:1")
+      .replaceAll("{{project}}", "/p"),
+  );
+  expect(text.startsWith("--- Campaign side chat ---\n")).toBe(true);
+  expect(text).not.toMatch(/\{\{\w+\}\}/);
+  // The campaign's title, its Work Owner's address and its project folder (5.2).
+  expect(text).toContain('a side chat in the campaign "Refunds"');
+  expect(text).toContain("campaign:1");
+  expect(text).toContain("/p");
+  expect(text).toContain("Work the person asks for in this chat is your own work");
+  expect(text).toContain("You have no standing job, no special instructions and no schedule.");
+  expect(text).toContain("You cannot set a schedule.");
+  expect(text).toContain("it is the only one you can message");
+  expect(text).toContain("Only the person approves.");
+  // Nothing is attached after the rules, and nothing of an assistant's is said.
+  expect(text).not.toContain("Special instructions ---");
+  expect(text).not.toContain("check-in");
+  expect(text).not.toContain("inbox/");
+});
+
+it("tells a Work Owner its open side chats by title and address, after its assistants", () => {
+  const chats = [{ title: "Flaky checkout test", address: "side:1" }];
+  const text = renderCampaignSideChats(chats);
+  expect(text).toBe(
+    `\n\n${CAMPAIGN_SIDE_CHATS_TEMPLATE.replace("{{sideChats}}", '[{"title":"Flaky checkout test","address":"side:1"}]')}`,
+  );
+  expect(text).toContain("--- Your campaign's side chats ---");
+  expect(text).toContain("Only the person renames, archives or deletes one.");
+  // While it has none, nothing is said.
+  expect(renderCampaignSideChats([])).toBe("");
+  expect(renderCampaignSideChats(undefined)).toBe("");
+  const rules = renderChatRules({
+    campaign: { id: "1" },
+    assistants: [{ name: "Docs", address: "assistant:docs" }],
+    sideChats: chats,
+  });
+  expect(rules.indexOf("--- Your campaign's side chats ---")).toBeGreaterThan(
+    rules.indexOf("--- Your campaign's assistants ---"),
+  );
+  expect(renderChatRules({ campaign: { id: "1" }, sideChats: chats })).toContain('"side:1"');
+  expect(renderChatRules({ campaign: { id: "1" } })).not.toContain("side chats");
+  // A chat that leads no campaign is told of none.
+  expect(renderChatRules({ sideChats: chats })).toBe("");
 });

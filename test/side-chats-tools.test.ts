@@ -70,3 +70,32 @@ it("is refused the Work Owner's question card and the assistant tools", async ()
     reason: "Only Relay and a campaign's Work Owner manage assistants.",
   });
 });
+
+it("leads each turn with the side chat rules, the campaign's rules and no special instructions", async () => {
+  await h.plugins.invoke("campaigns", "saveRule", {
+    ...h.identity,
+    id: h.campaign,
+    action: "create",
+    text: "Combine pending work onto one branch and one PR.",
+  });
+  const chat = h.chatOf(id)?.run?.id ?? "";
+  for (const text of ["What is this campaign for?", "And who leads it?"]) {
+    const turns = session().prompts.length;
+    await h.host.action({ type: "send", id: chat, text });
+    await vi.waitFor(() => expect(session().prompts.length).toBeGreaterThan(turns), wait);
+    await vi.waitFor(() => expect(h.chatOf(id)?.run?.status).toBe("idle"), wait);
+    const prompt = session().prompts.at(-1) ?? "";
+    expect(prompt).toContain(
+      '--- Campaign side chat ---\nYou are a side chat in the campaign "Refunds"',
+    );
+    expect(prompt).toContain(`campaign:${h.campaign}`);
+    expect(prompt).toContain("Work the person asks for in this chat is your own work");
+    expect(prompt).toContain("You have no standing job, no special instructions and no schedule.");
+    // The campaign's rules lead it as they lead an assistant's turn.
+    expect(prompt).toContain("--- Campaign rules (set by the person for this campaign) ---\n");
+    expect(prompt).toContain("1. Combine pending work onto one branch and one PR.");
+    expect(prompt).not.toContain("--- Campaign assistant ---");
+    expect(prompt).not.toContain("Special instructions");
+    expect(prompt).not.toContain("You are Relay");
+  }
+});

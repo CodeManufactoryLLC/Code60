@@ -310,7 +310,7 @@ const CONTRACTS = {
   relay: "contract.relay-addendum",
   assistant: "contract.custom-assistant",
   "campaign-assistant": "contract.campaign-assistant",
-  "side-chat": "contract.campaign-assistant",
+  "side-chat": "contract.campaign-side-chat",
 } as const;
 
 const operatingContract = assembleOperatingContract(DEFAULT_PROMPT_TEMPLATES["contract.operating"]);

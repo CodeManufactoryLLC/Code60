@@ -211,9 +211,9 @@ export class ApplicationAgents {
 
   /** The campaign an assistant belongs to, for Code60's own calls about it. */
   private campaignOf(id: string): AssistantCampaign | undefined {
-    const campaign = this.store?.list().find((agent) => agent.id === id)?.campaign;
-    return campaign && this.campaigns
-      ? new AssistantCampaign(this.campaigns, campaign, id)
+    const agent = this.store?.list().find((each) => each.id === id);
+    return agent?.campaign && this.campaigns
+      ? new AssistantCampaign(this.campaigns, agent.campaign, id, agent.kind === "side")
       : undefined;
   }
 

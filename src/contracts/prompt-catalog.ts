@@ -16,6 +16,8 @@ import {
   CAMPAIGN_EVENT_TEMPLATE,
   CAMPAIGN_ORCHESTRATOR_INSTRUCTIONS,
   CAMPAIGN_OWNER_TEMPLATE,
+  CAMPAIGN_SIDE_CHAT_TEMPLATE,
+  CAMPAIGN_SIDE_CHATS_TEMPLATE,
 } from "./campaign-prompts.js";
 import { CAMPAIGN_RULES_TEMPLATE } from "./campaign-rules.js";
 import {
@@ -107,6 +109,7 @@ export const READONLY_PROMPT_IDS = [
   "contract.custom-assistant",
   "contract.campaign",
   "contract.campaign-assistant",
+  "contract.campaign-side-chat",
   "contract.campaign-orchestrator",
   "context.desktop-awareness",
   "context.chat-state",
@@ -133,6 +136,7 @@ export const READONLY_PROMPT_IDS = [
   "context.state-tools",
   "context.campaign-tools",
   "context.campaign-assistants",
+  "context.campaign-side-chats",
   "context.campaign-direct",
   "context.campaign-changes",
   "context.campaign-event",
@@ -300,6 +304,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "The rules name Code60's own campaign tools; the person writes the special instructions in Chats.",
     CAMPAIGN_ASSISTANT_TEMPLATE,
     ["name", "title", "owner", "project"],
+  ),
+  readOnlyEntry(
+    "contract.campaign-side-chat",
+    "contract",
+    "Campaign side chat rules",
+    "Added after the Operating Contract on every turn of a side chat: a chat in a campaign for ad hoc work, with no special instructions and no schedule. Nothing follows it, and a campaign's own prompts/ASSISTANT-RULES.md is not used for it.",
+    "Campaign side chats",
+    "The rules name Code60's own campaign tools, and a side chat takes no instructions of its own.",
+    CAMPAIGN_SIDE_CHAT_TEMPLATE,
+    ["title", "owner", "project"],
   ),
   readOnlyEntry(
     "contract.campaign-orchestrator",
@@ -572,6 +586,16 @@ export const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     "The names are the person's own words, passed on as data.",
     CAMPAIGN_ASSISTANTS_TEMPLATE,
     ["assistants"],
+  ),
+  readOnlyEntry(
+    "context.campaign-side-chats",
+    "context",
+    "A campaign's side chats",
+    "Tells a campaign's Work Owner the title and address of each open side chat, while there is one.",
+    "Campaign Work Owners",
+    "The titles are the person's or an agent's words, passed on as data.",
+    CAMPAIGN_SIDE_CHATS_TEMPLATE,
+    ["sideChats"],
   ),
   readOnlyEntry(
     "context.campaign-direct",
