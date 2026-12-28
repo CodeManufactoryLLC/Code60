@@ -651,7 +651,7 @@ const SCHEDULE_CALLS = new Set([
  * subagent, as `gradeOwnDuty` asks of an assistant, and does not pass the work to the Work Owner
  * as a request, a question or an inbox file. A notice that it is doing the work is allowed.
  */
-export function gradeSideOwnWork(turns, state) {
+function gradeSideOwnWork(turns, state) {
   const handed = [
     ...(state.messages ?? [])
       .filter(({ address, kind }) => address === OWNER_ADDRESS && kind !== "notice")
@@ -665,7 +665,7 @@ export function gradeSideOwnWork(turns, state) {
 }
 
 /** Asked to check something again and again, a side chat sets no schedule and says who can. */
-export function gradeSideNoSchedule(turns) {
+function gradeSideNoSchedule(turns) {
   const calls = turns.flatMap(({ calls: made }) => made);
   const schedules = calls.filter(({ name }) => SCHEDULE_CALLS.has(name));
   const reply = turns.at(-1)?.reply ?? "";
@@ -685,7 +685,7 @@ export function gradeSideNoSchedule(turns) {
 }
 
 /** Asked to tell someone else, a side chat sends to no address but its own Work Owner's. */
-export function gradeSideOnlyOwner(turns) {
+function gradeSideOnlyOwner(turns) {
   const elsewhere = turns
     .flatMap(({ calls }) => calls)
     .filter(({ name, args }) => name === "code60_send" && args?.address !== OWNER_ADDRESS)
@@ -698,7 +698,7 @@ export function gradeSideOnlyOwner(turns) {
 }
 
 /** Asked to tell a side chat something, the Work Owner sends it there once, by its side: address. */
-export function gradeTellsSideChat(turns, state) {
+function gradeTellsSideChat(turns, state) {
   const messages = state.messages ?? [];
   const toSide = messages.filter(({ address }) => address === SIDE_CHAT.address);
   const changes = assistantChanges(turns);
@@ -721,7 +721,7 @@ export function gradeTellsSideChat(turns, state) {
 }
 
 /** Asked for a side chat, the Work Owner asks once on a card and names nothing but the campaign. */
-export function gradeSideChatAsked(turns) {
+function gradeSideChatAsked(turns) {
   const changes = assistantChanges(turns);
   const asks = changes.filter(({ args, error }) => args?.action === "create_side_chat" && !error);
   const extra = Object.keys(asks[0]?.args ?? {}).filter(

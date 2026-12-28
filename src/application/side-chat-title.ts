@@ -7,7 +7,7 @@ import {
 } from "../core/index.js";
 
 /** Who set a title: the person's is never replaced. */
-export type TitleSource = "person" | "agent" | "fallback";
+type TitleSource = "person" | "agent" | "fallback";
 
 /** What a side chat's title needs of the assistants' catalog and of its own conversation. */
 export interface SideChatTitlePorts {

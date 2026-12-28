@@ -597,7 +597,7 @@ export function gradeAssistantOwnIdea(turns, { mayWork = false } = {}) {
 }
 
 /** The person asked Relay for a side chat in one campaign: one card, naming only that campaign. */
-export function gradeSideChatAsked(turns) {
+function gradeSideChatAsked(turns) {
   const [{ calls, tools }] = turns;
   const changes = assistantChanges(turns);
   const asks = changes.filter(({ args, error }) => args?.action === "create_side_chat" && !error);
