@@ -39,6 +39,32 @@ it("creates one at once: an agent handle, no assistant handle, no question asked
   expect(h.chatOf(first.id)?.title).toBe(first.name);
 });
 
+it("takes its handle from Code60's handle source, which sees every loaded chat and subagent", async () => {
+  const handle = { name: "calm-crane", animal: "crane", color: "blue" } as const;
+  const assignHandle = vi.fn(() => handle);
+  const own = await assistantHost({ assignHandle });
+  try {
+    const { agent } = await own.host.manage({ type: "create-side", campaign: own.campaign });
+    expect(assignHandle).toHaveBeenCalledTimes(1);
+    expect(agent?.agentHandle).toEqual(handle);
+  } finally {
+    await own.close();
+  }
+});
+
+it("is refused, and nothing saved, where no handle source is wired", async () => {
+  // The catalog alone cannot see the handles of loaded chats and subagents.
+  const bare = await assistantHost({ assignHandle: null });
+  try {
+    await expect(
+      bare.host.manage({ type: "create-side", campaign: bare.campaign }),
+    ).rejects.toThrow("A side chat cannot be made here");
+    expect(bare.host.summaries().filter((agent) => agent.kind === "side")).toEqual([]);
+  } finally {
+    await bare.close();
+  }
+});
+
 it("is told apart from the campaign's assistants", async () => {
   const { agent } = await h.host.manage({
     ...{ type: "create", name: "Bug Tracker", instructions: "Watch the bug reports." },

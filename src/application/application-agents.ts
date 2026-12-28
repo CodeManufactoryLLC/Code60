@@ -7,7 +7,6 @@ import {
   type CustomAgentRequest,
   type CustomAgentResponse,
   type DetailScope,
-  generateAgentHandle,
   type MailAddress,
   type OwnerAddress,
   parseCustomAgentRequest,
@@ -916,10 +915,15 @@ export class ApplicationAgents {
     };
   }
 
-  /** A handle for a new side chat that no loaded chat, subagent or other side chat holds. */
+  /**
+   * A handle for a new side chat that no loaded chat, subagent or other side chat holds. Only
+   * Code60's handle source sees all of those, so without it no side chat is made: the catalog
+   * alone could hand out a handle a loaded chat or subagent already holds.
+   */
   private sideHandle(): AgentHandle {
-    const held = this.summaries().flatMap(({ agentHandle }) => (agentHandle ? [agentHandle] : []));
-    return this.assignHandle?.() ?? generateAgentHandle(held);
+    if (!this.assignHandle)
+      throw new Error("A side chat cannot be made here: Code60 has no handle source for it.");
+    return this.assignHandle();
   }
 
   /** Sets the provider a closed assistant opens on; null is back to the primary one. */
