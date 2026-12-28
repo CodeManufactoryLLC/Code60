@@ -23,12 +23,14 @@ import type { ActiveCampaign, AgentMessageRecord, AgentMessageStore } from "./pl
 
 /**
  * The conversation that calls a messaging tool, as Code60 knows it from its own state: the
- * built-in Relay, a Custom Assistant with the campaign it belongs to, or a project chat with the campaign it leads when it is a
- * Work Owner. Never built from a tool's arguments or from message text.
+ * built-in Relay, a Custom Assistant with the campaign it belongs to, a side chat of a campaign,
+ * or a project chat with the campaign it leads when it is a Work Owner. Never built from a
+ * tool's arguments or from message text.
  */
 export type AgentCaller =
   | { type: "relay" }
   | { type: "assistant"; id: string; campaignId?: string | undefined }
+  | { type: "side"; id: string; campaignId: string }
   | { type: "chat"; campaignId?: string | undefined };
 
 /** The caller's address. A conversation without one can send nothing and is sent nothing. */
@@ -37,6 +39,7 @@ function addressOf(caller: AgentCaller): AgentAddress | undefined {
   if (caller.type === "chat" && caller.campaignId)
     return { type: "campaign", id: caller.campaignId };
   if (caller.type === "assistant" && caller.campaignId) return { type: "assistant", id: caller.id };
+  if (caller.type === "side") return { type: "side", id: caller.id };
   return undefined;
 }
 
@@ -79,6 +82,12 @@ export interface AgentMessagesPorts {
   changed?(): void;
 }
 
+const noSideChat = (id: string, verb: "sent" | "delivered") =>
+  `No open side chat of your campaign has the id ${id}, so nothing was ${verb}. It may be archived or deleted.`;
+
+/** The mailbox of an assistant or a side chat, which runs as an assistant's conversation does. */
+const agentMailbox = (id: string): OwnerAddress => `assistant:${id}`;
+
 const NOT_YOURS =
   "No message with that id was sent to this conversation, so nothing was delivered. Reply only to a message you were sent, with the id it arrived with.";
 
@@ -114,11 +123,13 @@ export class AgentMessages {
       !from ||
       formatAddress(from) === formatAddress(to) ||
       !routeAllows(from.type, to.type, args.kind) ||
-      // An assistant reports to the Work Owner of its own campaign, never to another's.
-      (caller.type === "assistant" && to.type === "campaign" && to.id !== caller.campaignId)
+      // An assistant or a side chat reaches the Work Owner of its own campaign, never another's.
+      ((caller.type === "assistant" || caller.type === "side") &&
+        to.type === "campaign" &&
+        to.id !== caller.campaignId)
     )
       throw new Error(
-        `The route is not open: ${from ? formatAddress(from) : "this conversation"} may not send a ${args.kind} to ${formatAddress(to)}. Nothing was sent. Relay and Work Owners can message one another, and a Work Owner and its own assistants.`,
+        `The route is not open: ${from ? formatAddress(from) : "this conversation"} may not send a ${args.kind} to ${formatAddress(to)}. Nothing was sent. Relay and Work Owners can message one another, and a Work Owner and its own assistants and side chats.`,
       );
     const store = this.ports.store();
     const sender = formatAddress(from);
@@ -149,6 +160,12 @@ export class AgentMessages {
         throw new Error(
           `No assistant of your campaign has the id ${to.id}, so nothing was sent. It may be archived.`,
         );
+      folder = campaign.project;
+    }
+    if (to.type === "side") {
+      const campaign = this.campaignWith(to.id, true);
+      if (!campaign || from.type !== "campaign" || campaign.id !== from.id)
+        throw new Error(noSideChat(to.id, "sent"));
       folder = campaign.project;
     }
     const record = store.insert({
@@ -190,6 +207,9 @@ export class AgentMessages {
     const from = savedAddress(message.from);
     const to = savedAddress(message.to);
     if (!from || !to || !replyAllowed(replier, { from, to })) throw new Error(NOT_YOURS);
+    // A side chat that was archived or deleted since it asked takes no answer.
+    if (from.type === "side" && !this.campaignWith(from.id, true))
+      throw new Error(noSideChat(from.id, "delivered"));
     const answered = () =>
       new Error(
         "That message is already answered: a message takes one reply, and nothing more was delivered. Send a new message if there is more to say.",
@@ -302,9 +322,14 @@ export class AgentMessages {
     let rows: MailRecord[];
     try {
       const address: MailAddress | undefined =
-        to.type !== "campaign"
-          ? (formatAddress(to) as MailAddress)
-          : this.ports.workOwner({ project: this.projectOf(record, to.id), id: to.id }, (at) => at);
+        to.type === "relay"
+          ? "relay"
+          : to.type !== "campaign"
+            ? agentMailbox(to.id)
+            : this.ports.workOwner(
+                { project: this.projectOf(record, to.id), id: to.id },
+                (at) => at,
+              );
       rows = address ? this.ports.mail.list(address) : [];
     } catch {
       return undefined;
@@ -319,11 +344,16 @@ export class AgentMessages {
     );
   }
 
-  /** The open campaign an assistant belongs to; undefined once either is archived. */
-  private campaignWith(assistantId: string): ActiveCampaign | undefined {
+  /**
+   * The open campaign an assistant belongs to, or with `side` a side chat; undefined once either
+   * is archived, and for an id of the other kind.
+   */
+  private campaignWith(agentId: string, side = false): ActiveCampaign | undefined {
     return this.ports
       .campaigns()
-      .find(({ assistants }) => assistants.some(({ id }) => id === assistantId));
+      .find(({ assistants }) =>
+        assistants.some((agent) => agent.id === agentId && !!agent.side === side),
+      );
   }
 
   /** A reply is recorded under its message's project, so a Work Owner's own is looked up. */
@@ -360,9 +390,10 @@ export class AgentMessages {
         post("relay", this.ports.mail);
         return free ? "now" : "queued";
       }
-      if (to.type === "assistant") {
-        // Its mailbox opens an assistant that is closed.
-        if (this.campaignWith(to.id)) post(`assistant:${to.id}`, this.ports.mail);
+      if (to.type === "assistant" || to.type === "side") {
+        // Its mailbox opens an assistant or a side chat that is closed.
+        if (this.campaignWith(to.id, to.type === "side"))
+          post(agentMailbox(to.id), this.ports.mail);
         return "queued";
       }
       const campaign = this.ports.campaigns().find(({ id }) => id === to.id);

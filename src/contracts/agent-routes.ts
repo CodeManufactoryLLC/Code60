@@ -16,24 +16,32 @@ export const isMessageKind = (value: unknown): value is MessageKind =>
 
 /**
  * The address of one conversation: `relay` for the built-in Relay, `campaign:<id>` for the Work
- * Owner of that campaign, and `assistant:<id>` for an assistant in a campaign. Parsed, never
- * free text.
+ * Owner of that campaign, `assistant:<id>` for an assistant in a campaign and `side:<id>` for a
+ * side chat in one. Parsed, never free text.
  */
 export type AgentAddress =
-  { type: "relay" } | { type: "campaign"; id: string } | { type: "assistant"; id: string };
+  | { type: "relay" }
+  | { type: "campaign"; id: string }
+  | { type: "assistant"; id: string }
+  | { type: "side"; id: string };
 export type AddressType = AgentAddress["type"];
 
 export const ADDRESS_TYPES = [
   "relay",
   "campaign",
   "assistant",
+  "side",
 ] as const satisfies readonly AddressType[];
 
 /** The address forms, as an error or a tool description names them. */
-export const ADDRESS_FORMS = "relay, campaign:<id> or assistant:<id>";
+export const ADDRESS_FORMS = "relay, campaign:<id>, assistant:<id> or side:<id>";
+
+/** What the id after each prefix is the id of, as an error names it. */
+const ID_OWNERS = { campaign: "campaign", assistant: "assistant", side: "side chat" } as const;
+type IdPrefix = keyof typeof ID_OWNERS;
 
 const ID_ADDRESS =
-  /^(campaign|assistant):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+  /^(campaign|assistant|side):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
 /** Parses an address. Throws an error that names the bad form. */
 export function parseAddress(value: string): AgentAddress {
@@ -41,11 +49,11 @@ export function parseAddress(value: string): AgentAddress {
   const text = value.trim();
   if (text === "relay") return { type: "relay" };
   const [, type, id] = ID_ADDRESS.exec(text) ?? [];
-  if (id) return { type: type === "assistant" ? "assistant" : "campaign", id: id.toLowerCase() };
-  const prefix = ["campaign", "assistant"].find((kind) => text.startsWith(`${kind}:`));
+  if (id) return { type: type?.toLowerCase() as IdPrefix, id: id.toLowerCase() };
+  const prefix = (Object.keys(ID_OWNERS) as IdPrefix[]).find((kind) => text.startsWith(`${kind}:`));
   if (prefix)
     throw new Error(
-      `Unknown address ${JSON.stringify(text.slice(0, 80))}: ${prefix}: is followed by the ${prefix}'s id (a UUID)`,
+      `Unknown address ${JSON.stringify(text.slice(0, 80))}: ${prefix}: is followed by the ${ID_OWNERS[prefix]}'s id (a UUID)`,
     );
   throw new Error(`Unknown address ${JSON.stringify(text.slice(0, 80))}: use ${ADDRESS_FORMS}`);
 }
@@ -68,6 +76,9 @@ export interface AgentRoute {
  * assistant is in, the host checks. A conversation with no address (a project chat that is not a
  * Work Owner, a Custom Assistant outside campaigns) can send nothing.
  *
+ * A side chat in a campaign and its own Work Owner message one another too, and a side chat
+ * reaches no one else.
+ *
  * Reply is not a row: any conversation may reply to a message it was sent, addressed to that
  * message's sender (`replyAllowed`).
  */
@@ -77,6 +88,8 @@ export const AGENT_ROUTES: readonly AgentRoute[] = [
   { from: "campaign", to: "campaign", kinds: MESSAGE_KINDS },
   { from: "assistant", to: "campaign", kinds: MESSAGE_KINDS },
   { from: "campaign", to: "assistant", kinds: MESSAGE_KINDS },
+  { from: "side", to: "campaign", kinds: MESSAGE_KINDS },
+  { from: "campaign", to: "side", kinds: MESSAGE_KINDS },
 ];
 
 /** Whether the route table lets `from` send a message of `kind` to `to`. */

@@ -72,15 +72,20 @@ export const campaignTaskOwnerSchema = z
 export type CampaignTaskOwner = z.infer<typeof campaignTaskOwnerSchema>;
 export type CampaignTaskOwnerRef = Pick<CampaignTaskOwner, "kind" | "id">;
 
-/** How an agent names an owner in code60_tasks: `work_owner`, `assistant:<id>`, `worker:<run>`. */
+/**
+ * How an agent names an owner in code60_tasks: `work_owner`, `assistant:<id>`, `side:<id>` or
+ * `worker:<run>`. A side chat is named by its message address and kept as the owner an assistant
+ * is, so saved tasks need no new kind.
+ */
 export const taskOwnerAddressSchema = z
   .string()
   .regex(
-    /^(?:work_owner|(?:assistant|worker):[a-z0-9][a-z0-9-]{0,63})$/,
-    "name work_owner, assistant:<id> or worker:<run id>",
+    /^(?:work_owner|(?:assistant|side|worker):[a-z0-9][a-z0-9-]{0,63})$/,
+    "name work_owner, assistant:<id>, side:<id> or worker:<run id>",
   );
 export function parseTaskOwnerAddress(address: string): CampaignTaskOwnerRef {
-  const [kind, id] = address.split(":") as [CampaignTaskOwnerKind, string | undefined];
+  const [named, id] = address.split(":") as [CampaignTaskOwnerKind | "side", string | undefined];
+  const kind = named === "side" ? "assistant" : named;
   return id === undefined ? { kind } : { kind, id };
 }
 export const sameTaskOwner = (

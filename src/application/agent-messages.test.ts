@@ -42,6 +42,13 @@ const PROJECT = "/project";
 const STREAM = "01900000-0000-4000-8000-0000000000a1";
 const ASSISTANT = "7a1c3e5b-2d4f-4a6b-8c9d-0e1f2a3b4c5d";
 const OTHER = "01900000-0000-4000-8000-0000000000a2";
+const SIDE = "5b2d4f6a-1c3e-4b5d-9e8f-7a6b5c4d3e2f";
+const SIDE_CHAT: AgentCaller = { type: "side", id: SIDE, campaignId: STREAM };
+const toSide = (text: string, id = SIDE): CommsToolArgs<"code60_send"> => ({
+  address: { type: "side", id },
+  kind: "request",
+  text,
+});
 const MISSING = "01900000-0000-4000-8000-0000000000ff";
 const RELAY: AgentCaller = { type: "relay" };
 const OWNER: AgentCaller = { type: "chat", campaignId: STREAM };
@@ -238,6 +245,8 @@ function harness(saved: { store?: AgentMessageStore; mailFile?: string } = {}) {
     coordinator.scheduleUpdates();
   };
   const active = new Set([STREAM, OTHER]);
+  /** Whether the campaign's side chat is open; false once it is archived or deleted. */
+  const sideOpen = { value: true };
   const campaigns = vi.fn(() =>
     [...active].map((id) => ({
       id,
@@ -246,7 +255,13 @@ function harness(saved: { store?: AgentMessageStore; mailFile?: string } = {}) {
       title: id === STREAM ? "Checkout" : "Search",
       working: runs.get(chat)?.run.status === "running" && id === STREAM,
       pulls: id === STREAM ? PULLS : [],
-      assistants: id === STREAM ? [{ id: ASSISTANT, name: "Bug Tracker" }] : [],
+      assistants:
+        id === STREAM
+          ? [
+              { id: ASSISTANT, name: "Bug Tracker" },
+              ...(sideOpen.value ? [{ id: SIDE, name: "humble-fox", side: true as const }] : []),
+            ]
+          : [],
     })),
   );
   const open = vi.fn(async (_projectId: string) => {
@@ -291,6 +306,7 @@ function harness(saved: { store?: AgentMessageStore; mailFile?: string } = {}) {
     close,
     relay,
     active,
+    sideOpen,
     campaigns,
     open,
     project,
@@ -407,6 +423,83 @@ describe.skipIf(!sqliteAvailable())("AgentMessages.send", () => {
     expect(h.store.undelivered()).toEqual([]);
     await h.messages.send(OWNER, PROJECT, toTracker);
     expect(rows(h, `assistant:${ASSISTANT}`)).toHaveLength(1);
+  });
+
+  it("carries a side chat's message to its own Work Owner, and the answer back", async () => {
+    const h = harness();
+    await h.messages.send(SIDE_CHAT, PROJECT, send(STREAM, "question", "Is task 12 yours?"));
+    const [asked] = h.store.openFor(`side:${SIDE}`);
+    expect(asked).toMatchObject({ from: `side:${SIDE}`, to: `campaign:${STREAM}` });
+    expect(dataOf(rows(h, OWNER_MAIL)[0]?.text ?? "")).toMatchObject({ from: `side:${SIDE}` });
+    await h.messages.reply(OWNER, { messageId: asked?.id ?? "", text: "Yes, leave it." });
+    // Its mailbox is the one its conversation has, as an assistant's is.
+    expect(rows(h, `assistant:${SIDE}`)).toHaveLength(1);
+  });
+
+  it("carries a Work Owner's message to an open side chat of its own campaign", async () => {
+    const h = harness();
+    const result = await h.messages.send(OWNER, PROJECT, toSide("Your fix touches task 12."));
+    expect(result).toMatchObject({ address: `side:${SIDE}`, delivered: "queued" });
+    const [row] = rows(h, `assistant:${SIDE}`);
+    expect(dataOf(row?.text ?? "")).toMatchObject({ from: `campaign:${STREAM}`, kind: "request" });
+    const id = h.store.openFor(`side:${SIDE}`)[0]?.id ?? "";
+    // The side chat answers a message it was sent.
+    await h.messages.reply(SIDE_CHAT, { messageId: id, text: "Noted." });
+    expect(h.store.get(id)?.answeredBy).toBeDefined();
+  });
+
+  it("lets a side chat message no one but its own campaign's Work Owner", async () => {
+    const h = harness();
+    const closed: CommsToolArgs<"code60_send">[] = [
+      send(OTHER, "request", "Another campaign."),
+      { address: { type: "relay" }, kind: "notice", text: "Relay." },
+      { address: { type: "assistant", id: ASSISTANT }, kind: "question", text: "An assistant." },
+      toSide("Another side chat.", OTHER),
+      toSide("Itself."),
+    ];
+    for (const args of closed)
+      await expect(h.messages.send(SIDE_CHAT, PROJECT, args)).rejects.toThrow(
+        "The route is not open",
+      );
+    await expect(h.messages.send(RELAY, PROJECT, toSide("From Relay."))).rejects.toThrow(
+      "The route is not open",
+    );
+    await expect(
+      h.messages.send(
+        { type: "assistant", id: ASSISTANT, campaignId: STREAM },
+        PROJECT,
+        toSide("From an assistant."),
+      ),
+    ).rejects.toThrow("The route is not open");
+    expect(h.store.undelivered()).toEqual([]);
+  });
+
+  it("refuses a message to a side chat that is archived, deleted or another campaign's", async () => {
+    const h = harness();
+    const none = `No open side chat of your campaign has the id ${SIDE}, so nothing was sent. It may be archived or deleted.`;
+    await expect(
+      h.messages.send({ type: "chat", campaignId: OTHER }, PROJECT, toSide("Look.")),
+    ).rejects.toThrow(none);
+    // An assistant's id is no side chat, and a side chat's id is no assistant.
+    await expect(h.messages.send(OWNER, PROJECT, toSide("Look.", ASSISTANT))).rejects.toThrow(
+      "No open side chat of your campaign",
+    );
+    await expect(
+      h.messages.send(OWNER, PROJECT, {
+        ...toSide("Look."),
+        address: { type: "assistant", id: SIDE },
+      }),
+    ).rejects.toThrow("No assistant of your campaign");
+    // It asked a question, and was archived before the answer.
+    await h.messages.send(SIDE_CHAT, PROJECT, send(STREAM, "question", "Is task 12 yours?"));
+    const id = h.store.openFor(`side:${SIDE}`)[0]?.id ?? "";
+    h.sideOpen.value = false;
+    await expect(h.messages.send(OWNER, PROJECT, toSide("Look."))).rejects.toThrow(none);
+    await expect(h.messages.reply(OWNER, { messageId: id, text: "Yes." })).rejects.toThrow(
+      `No open side chat of your campaign has the id ${SIDE}, so nothing was delivered. It may be archived or deleted.`,
+    );
+    expect(h.store.get(id)?.answeredBy).toBeUndefined();
+    expect(rows(h, `assistant:${SIDE}`)).toEqual([]);
   });
 
   it("refuses a send the route table does not allow before anything else", async () => {

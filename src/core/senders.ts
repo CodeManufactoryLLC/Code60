@@ -149,11 +149,14 @@ export function mailSender(): PromptSender {
   };
 }
 
-/** The actor an address names: the built-in Relay, or a campaign's Work Owner or assistant. */
+/**
+ * The actor an address names: the built-in Relay, or a campaign's Work Owner, assistant or side
+ * chat. A side chat runs as an assistant's conversation does, so it is that kind of actor.
+ */
 const addressActor = (address: AgentAddress): Actor =>
   address.type === "relay"
     ? agentActor("relay")
-    : agentActor(address.type === "assistant" ? "assistant" : "chat", formatAddress(address));
+    : agentActor(address.type === "campaign" ? "chat" : "assistant", formatAddress(address));
 
 /**
  * A message or a reply another agent sent through Code60 (`code60_send`, `code60_reply`). `from`
