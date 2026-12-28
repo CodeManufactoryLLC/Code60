@@ -30,6 +30,7 @@ import {
   type CampaignView,
   campaignTab,
   campaignViews,
+  hasMember,
   noCampaignTabs,
   provisionalTitle,
   rowKey,
@@ -197,9 +198,9 @@ export function useCampaignViews({
     : undefined;
   // The campaign of the conversation on show, whatever Home stands over it.
   const chatView = views?.find(
-    ({ agents, assistants }) =>
-      (!shownAssistant && agents.some((agent) => agent.id === shownId)) ||
-      assistants.some(({ agent }) => agent.id === shownAssistant),
+    (each) =>
+      (!shownAssistant && each.agents.some((agent) => agent.id === shownId)) ||
+      (!!shownAssistant && hasMember(each, shownAssistant)),
   );
   const view = homeView ?? chatView;
   // Each campaign's open tabs, kept while the window is.

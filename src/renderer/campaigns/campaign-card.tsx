@@ -479,9 +479,11 @@ export function CampaignCard({
     (!!row.row && is(row.row)) ||
     shownChildren(row, false, selected).length > 0;
   const assistantsOpen = sectionOpen("assistants");
+  const sidesOpen = sectionOpen("sides");
   const pullsOpen = sectionOpen("pulls");
   const tasksOpen = sectionOpen("tasks");
   const assistants = assistantsOpen ? model.assistants : model.assistants.filter(keeps);
+  const sideChats = sidesOpen ? model.sideChats : model.sideChats.filter(keeps);
   const pulls = pullsOpen ? model.pulls : model.pulls.filter((pull) => is(pullRow(pull)));
   const tasks = tasksOpen ? model.tasks : model.tasks.filter((task) => is(taskRow(task)));
   const unreadable = tasksOpen ? summary.unreadable : [];
@@ -501,6 +503,11 @@ export function CampaignCard({
       own: false,
       open: assistantsOpen,
       ...split(model.assistants, assistants, (row) => agentNode(row, false, selected)),
+    },
+    sides: {
+      own: false,
+      open: sidesOpen,
+      ...split(model.sideChats, sideChats, (row) => agentNode(row, false, selected)),
     },
     pulls: {
       own: false,

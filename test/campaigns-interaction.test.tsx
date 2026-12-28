@@ -919,6 +919,7 @@ describe("Campaign Home", () => {
             owner: undefined,
             agents: [],
             assistants: [],
+            sideChats: [],
             waiting: 0,
             held: false,
           },
@@ -1565,6 +1566,7 @@ describe("the accordions", () => {
       { agent: { id: "bugs", name: "Bug Tracker", archived: false }, state: "idle" as const },
       { agent: { id: "old", name: "Old watcher", archived: true }, state: "idle" as const },
     ].map((entry) => ({ ...entry, agent: { ...entry.agent, revision: 1, campaign: "w" } })),
+    sideChats: [],
     waiting: 0,
     held: false,
   });

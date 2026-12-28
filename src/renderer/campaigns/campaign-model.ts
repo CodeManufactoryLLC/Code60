@@ -61,7 +61,10 @@ export interface CampaignView {
   summary: CampaignSummary;
   owner: OrchestrationChat | undefined;
   agents: AgentView[];
+  /** Its assistants, archived ones included; never a side chat. */
   assistants: AssistantView[];
+  /** Its open side chats: chats the person keeps in the campaign for ad hoc work. */
+  sideChats: AssistantView[];
   /** Questions and approvals that wait on the person. */
   waiting: number;
   /** Today's agent time is used up. */
@@ -182,11 +185,14 @@ export function campaignViews(
       (sum, chat) => sum + (chat.optionCards?.length ?? 0) + (chat.assistantCards?.length ?? 0),
       0,
     );
+    const kept = assistants.map(({ pending: _, ...assistant }) => assistant);
     return {
       summary,
       owner,
       agents,
-      assistants: assistants.map(({ pending: _, ...assistant }) => assistant),
+      assistants: kept.filter(({ agent }) => agent.kind !== "side"),
+      // An archived side chat is listed only in Settings, Archive.
+      sideChats: kept.filter(({ agent }) => agent.kind === "side" && !agent.archived),
       waiting:
         summary.questions.length +
         summary.confirmations.length +
@@ -312,15 +318,22 @@ export function splitTasks(summary: Pick<CampaignSummary, "tasks">) {
   };
 }
 
-/** Campaigns whose name, a task's title or an assistant's name holds the search text. */
+/** A view's assistants and, where it has them, its side chats. */
+type Members = Pick<CampaignView, "assistants"> & Partial<Pick<CampaignView, "sideChats">>;
+
+/** Whether a Custom Assistant record is one of the campaign's assistants or open side chats. */
+export const hasMember = ({ assistants, sideChats = [] }: Members, id: string): boolean =>
+  [...assistants, ...sideChats].some(({ agent }) => agent.id === id);
+
+/** Campaigns whose name, a task's title or an assistant's or side chat's name holds the search text. */
 export function matchingViews(views: readonly CampaignView[], query: string) {
   const text = query.trim().toLowerCase();
   if (!text) return [...views];
-  return views.filter(({ summary, assistants }) =>
+  return views.filter(({ summary, assistants, sideChats }) =>
     [
       summary.title,
       ...summary.tasks.map(({ task }) => task.title),
-      ...assistants.map(({ agent }) => agent.name),
+      ...[...assistants, ...sideChats].map(({ agent }) => agent.name),
     ].some((entry) => entry.toLowerCase().includes(text)),
   );
 }
@@ -338,7 +351,7 @@ export function provisionalTitle(request: string): string {
  * is the Work Owner or an assistant of. Workers, project chats and Relay browse none.
  */
 export function workspaceCampaign(
-  views: readonly Pick<CampaignView, "summary" | "assistants">[],
+  views: readonly (Pick<CampaignView, "summary"> & Members)[],
   chat: Pick<OrchestrationChat, "kind" | "campaign" | "customAgentId"> | undefined,
   workerId: string | undefined,
 ): CampaignSummary | undefined {
@@ -346,8 +359,7 @@ export function workspaceCampaign(
   if (chat.kind === "relay") {
     const { customAgentId } = chat;
     return customAgentId
-      ? views.find(({ assistants }) => assistants.some(({ agent }) => agent.id === customAgentId))
-          ?.summary
+      ? views.find((view) => hasMember(view, customAgentId))?.summary
       : undefined;
   }
   const id = chat.campaign?.id;
@@ -361,7 +373,7 @@ export function workspaceCampaign(
  * when no chat knows it, the campaign whose task names it. A chat of no campaign that knows it
  * means none, whatever task names it.
  */
-export function workerCampaign<View extends Pick<CampaignView, "summary" | "assistants">>(
+export function workerCampaign<View extends Pick<CampaignView, "summary"> & Members>(
   views: readonly View[],
   chats: readonly Pick<
     OrchestrationChat,
@@ -375,9 +387,9 @@ export function workerCampaign<View extends Pick<CampaignView, "summary" | "assi
     chats.find(({ retiredWorkers }) => retiredWorkers?.includes(workerId));
   if (chat)
     return views.find(
-      ({ summary, assistants }) =>
-        chat.campaign?.id === summary.id ||
-        assistants.some(({ agent }) => agent.id === chat.customAgentId),
+      (view) =>
+        chat.campaign?.id === view.summary.id ||
+        (!!chat.customAgentId && hasMember(view, chat.customAgentId)),
     );
   return views.find(({ summary }) =>
     summary.tasks.some(({ task }) => task.agents?.some((agent) => agent.id === workerId)),
@@ -453,12 +465,17 @@ export const waitingProposals = (summary: Pick<CampaignSummary, "archived" | "ru
   summary.archived ? [] : summary.ruleProposals;
 
 /** Agents and assistants of a campaign that wait on the person, for Home's links to them. */
-export function homeWaiting({ agents, assistants }: Pick<CampaignView, "agents" | "assistants">) {
+export function homeWaiting({
+  agents,
+  assistants,
+  sideChats = [],
+}: Pick<CampaignView, "agents"> & Members) {
   return [
     ...agents
       .filter(({ state }) => state === "waiting")
       .map(({ id, label }) => ({ kind: "agent" as const, id, label })),
-    ...assistants
+    // A side chat opens as an assistant's chat does.
+    ...[...assistants, ...sideChats]
       .filter(({ agent, state }) => state === "waiting" && !agent.archived)
       .map(({ agent }) => ({ kind: "assistant" as const, id: agent.id, label: agent.name })),
   ];

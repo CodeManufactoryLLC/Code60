@@ -591,7 +591,7 @@ describe("a campaign's card", () => {
       ).exec(html)?.[0] ?? "";
     // Every section starts open and names the rows it draws.
     const open = draw([]);
-    expect([...new Set(sections)].sort()).toEqual(["assistants", "pulls", "tasks"]);
+    expect([...new Set(sections)].sort()).toEqual(["assistants", "pulls", "sides", "tasks"]);
     for (const label of ["Assistants", "Pull Requests", "Tasks"]) {
       const button = toggle(open, label);
       expect(button).toContain('aria-expanded="true"');
@@ -671,6 +671,7 @@ describe("a campaign's card", () => {
         assistant("ask", "Asking", "waiting"),
         assistant("calm", "Calm", "idle"),
       ],
+      sideChats: [],
       waiting: 2,
       held: false,
     } as unknown as CampaignView;
