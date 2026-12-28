@@ -43,6 +43,8 @@ export function sidecarChoiceAction(
       return { type: "changes" };
     case "recall":
       return { type: "recall" };
+    case "subagents":
+      return { type: "subagents" };
     case "terminal":
       return {
         type: "terminal",

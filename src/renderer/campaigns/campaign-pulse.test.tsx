@@ -168,7 +168,7 @@ describe("one pulse for bars that start late", () => {
 });
 
 describe("pulsing bars in a campaign's accordion", () => {
-  it("marks the bars of working tasks, fades idle or blocked tasks with progress, and keeps what they say", () => {
+  it("does not pulse task bars, fades idle or blocked tasks with progress, and keeps what they say", () => {
     const shown = view(
       {
         tasks: [
@@ -184,12 +184,11 @@ describe("pulsing bars in a campaign's accordion", () => {
     );
     const tab = card(shown, { kind: "task", campaignId: "Orders", taskId: "finished" });
     const writing = boxOf(tab, 'aria-label="writing');
-    expect(writing).toContain('data-pulse="fill"');
+    expect(writing).not.toContain("data-pulse");
     expect(writing).not.toContain("data-paused");
-    expect(writing).toMatch(/--campaign-pulse-delay:-\d+ms/);
+    expect(writing).not.toContain("--campaign-pulse-delay");
     expect(writing).toContain('aria-label="writing, 1 of 2 steps done, next: Write"');
-    // Nothing is filled yet, so the track pulses in its place.
-    expect(boxOf(tab, 'aria-label="waiting')).toContain('data-pulse="track"');
+    expect(boxOf(tab, 'aria-label="waiting')).not.toContain("data-pulse");
     expect(boxOf(tab, 'aria-label="waiting')).not.toContain("data-paused");
     expect(boxOf(tab, 'aria-label="idle')).toContain('data-paused=""');
     expect(boxOf(tab, 'aria-label="idle')).not.toContain("data-pulse");
@@ -216,8 +215,8 @@ describe("pulsing bars in a campaign's accordion", () => {
   });
 });
 
-describe("pulsing bars on Campaign Home", () => {
-  it("marks the bar of a working task, fades idle or blocked tasks with progress, and keeps its progress values", () => {
+describe("task bars on Campaign Home", () => {
+  it("does not pulse working task bars, fades idle or blocked tasks with progress, and keeps progress values", () => {
     const html = home(
       view({
         tasks: [
@@ -229,7 +228,9 @@ describe("pulsing bars on Campaign Home", () => {
       }),
     );
     const writing = boxOf(html, 'title="Write rows"');
-    expect(writing).toMatch(/^<li class="campaign-home-task" data-pulse="fill" style="--campaign/);
+    expect(writing).toMatch(/^<li class="campaign-home-task">/);
+    expect(writing).not.toContain("data-pulse");
+    expect(writing).not.toContain("--campaign-pulse-delay");
     expect(writing).toMatch(/role="progressbar"[^>]*aria-valuenow="1"/);
     expect(writing).toContain('aria-valuemax="2"');
     const paused = boxOf(html, 'title="Paused rows"');

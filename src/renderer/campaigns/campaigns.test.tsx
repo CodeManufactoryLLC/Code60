@@ -796,9 +796,11 @@ describe("a campaign's card", () => {
     expect(spot(read, "#3 Checking")).toBe(' data-spotlight="own"');
     expect(spot(read, "#4 Settled")).toBe("");
     expect(spot(read, "going")).toBe(' data-spotlight="own"');
-    // In progress with no agent at work: its name stays still, though its bar still pulses.
+    // In progress with no agent at work: its name stays still and its task bar does not pulse.
     expect(spot(read, "left")).toBe("");
-    expect(read.split("<button").find((each) => each.includes(">left<"))).toContain("data-pulse");
+    expect(read.split("<button").find((each) => each.includes(">left<"))).not.toContain(
+      "data-pulse",
+    );
     expect(spot(read, "resting")).toBe("");
     // The agent on "going" is listed as the Work Owner's subagent, so the open header stays still.
     expect(read).toContain('aria-label="Subagents of Campaign Manager"');

@@ -95,3 +95,22 @@ it("cuts a Home row's name off in the name's own box, so the spotlight crosses o
   // No slot is kept for activity anywhere in a campaign.
   expect(css).not.toContain("agent-working-slot");
 });
+
+it("sizes the Campaign Home single-agent chat modal as a flex column so the transcript scrolls inside it", () => {
+  const { css } = compile(
+    fileURLToPath(new URL("../src/renderer/carbon/campaigns.scss", import.meta.url)),
+    {
+      loadPaths: [fileURLToPath(new URL("../node_modules", import.meta.url))],
+      logger: { warn: () => {}, debug: () => {} },
+    },
+  );
+  expect(rule(css, ".campaign-agent-chat-modal")).toContain("block-size: min(82dvh, 52rem)");
+  const content = rule(css, ".campaign-agent-chat-modal .cds--modal-content");
+  expect(content).toContain("display: flex");
+  expect(content).toContain("flex-direction: column");
+  expect(content).toContain("overflow: hidden");
+  const body = rule(css, ".campaign-agent-chat-modal-body");
+  expect(body).toContain("display: flex");
+  expect(body).toContain("flex-direction: column");
+  expect(body).toContain("min-block-size: 0");
+});

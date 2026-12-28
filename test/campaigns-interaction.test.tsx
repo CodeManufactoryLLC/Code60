@@ -19,6 +19,7 @@ vi.mock("react", async (original) => {
   return { ...actual, ...runtime.current.hooks };
 });
 
+import type { CampaignHomeAgentTarget } from "../src/renderer/campaigns/campaign-agent-chat-modal.js";
 import {
   AssistantHeader,
   GoalFields,
@@ -465,6 +466,8 @@ function page(
     chats?: object[];
     /** The client's Custom Assistant requests. */
     customAgent?: ApplicationClient["customAgent"];
+    /** Routes Campaign Home agent clicks to the single-agent chat modal. */
+    onHomeAgent?: (target: CampaignHomeAgentTarget) => void;
   } = {},
 ) {
   const owner = {
@@ -551,6 +554,7 @@ function page(
         conversationOpens: app.opens,
         shown: true,
         assistants: options.assistants,
+        onHomeAgent: options.onHomeAgent,
         notify,
       }),
     );
@@ -971,6 +975,29 @@ describe("Campaign Home in the Sidecar", () => {
     call(tab.node, "onOwner");
     await settle();
     expect(navigation.open).toHaveBeenLastCalledWith({ kind: "conversation", id: "owner" });
+  });
+
+  it("routes Campaign Home agent clicks to the single-agent chat modal while sidebar rows still navigate", async () => {
+    const onHomeAgent = vi.fn();
+    const { show, navigation } = page([summary()], {
+      customAgents: [agent],
+      runs: [worker],
+      onHomeAgent,
+    });
+    const parts = await show();
+    const tab = tabOf(parts);
+    call(tab.node, "onOwner");
+    call(tab.node, "onAgent", "sub");
+    call(tab.node, "onAssistant", "bugs");
+    expect(onHomeAgent.mock.calls).toEqual([
+      [{ kind: "owner", campaignId: "w" }],
+      [{ kind: "agent", campaignId: "w", runId: "sub", label: "codex / sub" }],
+      [{ kind: "assistant", campaignId: "w", assistantId: "bugs", label: "Bug Tracker" }],
+    ]);
+    expect(navigation.open).not.toHaveBeenCalled();
+    // Sidebar clicks still navigate the main workspace.
+    call(cardList(parts), "onAgent", "sub");
+    expect(navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "sub" });
   });
 
   it("answers a waiting question as Home does", async () => {

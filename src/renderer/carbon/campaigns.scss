@@ -36,7 +36,7 @@ $label-start: calc(#{$row-inset} + #{$icon} + #{$column-gap});
   }
 }
 
-// A bar whose task or pull request is being worked on pulses. Its element runs one animation of
+// A bar whose pull request is being worked on pulses. Its element runs one animation of
 // --campaign-pulse, and the filled part (or the track, while nothing is filled) mixes its color
 // all the way to white and back, so a step that fills later joins the same pulse. Every bar's
 // delay is set from the page's clock when it starts (pulseDelay in campaign-model.ts, with the
@@ -1105,24 +1105,6 @@ $pulse: 1.6s;
     &[data-paused] .cds--progress-bar__bar {
       opacity: 0.5;
     }
-
-    @include pulse;
-
-    &[data-pulse='fill'] .cds--progress-bar__bar {
-      background-color: color-mix(
-        in srgb,
-        var(--cds-support-success) calc(var(--campaign-pulse) * 100%),
-        var(--code60-white, #ffffff)
-      );
-    }
-
-    &[data-pulse='track'] .cds--progress-bar__track {
-      background-color: color-mix(
-        in srgb,
-        var(--cds-layer-accent-01) calc(var(--campaign-pulse) * 100%),
-        var(--code60-white, #ffffff)
-      );
-    }
   }
 
   .campaign-home-task-head {
@@ -1249,5 +1231,101 @@ $pulse: 1.6s;
       border: 1px solid CanvasText;
       box-shadow: none;
     }
+  }
+
+  .code60-modal .cds--modal-container.campaign-agent-chat-modal,
+  .campaign-agent-chat-modal {
+    // Tall dialog sized for a full interactive single-agent chat (transcript + composer).
+    display: flex;
+    flex-direction: column;
+    block-size: min(82dvh, 52rem);
+
+    .cds--dialog-container {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      block-size: 100%;
+      min-block-size: 0;
+    }
+
+    .cds--modal-header {
+      display: flex;
+      align-items: center;
+      gap: space.$spacing-04;
+      flex: 0 0 auto;
+      margin-block-end: 0;
+      padding-block-end: space.$spacing-04;
+      padding-inline-end: 3.5rem;
+      border-block-end: 1px solid var(--cds-border-subtle-01);
+    }
+
+    .cds--modal-header__heading {
+      flex: 1 1 auto;
+      min-inline-size: 0;
+    }
+
+    .campaign-agent-chat-modal-open-full {
+      flex: none;
+    }
+
+    .cds--modal-container-body {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      min-block-size: 0;
+      overflow: hidden;
+    }
+
+    .cds--modal-content {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      block-size: 100%;
+      min-block-size: 0;
+      padding: 0;
+      margin: 0;
+      border-block-end: 0;
+      overflow: hidden;
+      mask-image: none;
+      -webkit-mask-image: none;
+
+      > *:last-child {
+        margin-block-end: 0;
+      }
+    }
+
+    .cds--modal-content--overflow-indicator {
+      display: none;
+    }
+  }
+
+  .campaign-agent-chat-modal-title {
+    display: inline-flex;
+    align-items: center;
+    gap: space.$spacing-03;
+    min-inline-size: 0;
+  }
+
+  .campaign-agent-chat-modal-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    block-size: 100%;
+    min-block-size: 0;
+    overflow: hidden;
+    background: var(--chat-bg);
+
+    > .orchestration-chat-page {
+      flex: 1 1 auto;
+      min-block-size: 0;
+      min-inline-size: 0;
+    }
+  }
+
+  .campaign-agent-chat-modal-status {
+    @include type.type-style('body-compact-01');
+    padding: space.$spacing-05;
+    margin: 0;
+    color: var(--cds-text-secondary);
   }
 }

@@ -12,6 +12,10 @@ import { loadedProjects } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { usePublishSidebarHistory } from "./app-sidebar.js";
 import {
+  CampaignAgentChatModal,
+  type CampaignHomeAgentTarget,
+} from "./campaigns/campaign-agent-chat-modal.js";
+import {
   agentHomeReveal,
   managerHomeOptions,
   shownChatKey,
@@ -61,6 +65,7 @@ import { connectedProviders } from "./relay-view-model.js";
 import { RetainedProjectPanels } from "./retained-project-panels.js";
 import type { ReviewPreview } from "./review-actions.js";
 import { projectChatIdentity } from "./session-panel.js";
+import { SidecarSubagents, subagentsForChat } from "./sidecar-subagents.js";
 import { shownPage } from "./tabs.js";
 import { selectedTerminalSource, type TerminalSource } from "./terminal-source.js";
 import { projectTreeOpener } from "./tree-open-model.js";
@@ -145,6 +150,7 @@ export function ChatWorkspace({
     (text) => notify(text, "error"),
     snapshot?.agentSetup,
   );
+  const [homeAgentModal, setHomeAgentModal] = useState<CampaignHomeAgentTarget | undefined>();
   const campaigns = useCampaignViews({
     api,
     snapshot,
@@ -154,6 +160,7 @@ export function ChatWorkspace({
     conversationOpens,
     shown: tabs.active === "chat" && !tabs.empty && !splash,
     assistants,
+    onHomeAgent: setHomeAgentModal,
     notify,
   });
   const fileRoot = fileBrowser.root;
@@ -178,6 +185,15 @@ export function ChatWorkspace({
   );
   const chatOnShow = tabs.active === "chat" && !tabs.empty;
   const conversationActive = chatOnShow && !selectionPending;
+  const databaseEpoch = snapshot?.databaseEpoch;
+  useEffect(() => {
+    if (!chatOnShow) setHomeAgentModal(undefined);
+  }, [chatOnShow]);
+  useEffect(() => {
+    void project.scope.database;
+    void databaseEpoch;
+    setHomeAgentModal(undefined);
+  }, [project.scope.database, databaseEpoch]);
   const [revisionPreview, setRevisionPreview] = useState<{ id: number; preview: ReviewPreview }>();
   const {
     scope,
@@ -481,6 +497,16 @@ export function ChatWorkspace({
     close: (id) => host?.act({ type: "close", id }),
   });
   const campaignHome = typeof sidecarHome === "object" ? sidecarHome.node : undefined;
+  const activeSidecarChat = !workerId
+    ? (snapshot?.chats.find((chat) => isSelectedConversation(chat, snapshot.chat)) ??
+      snapshot?.chat)
+    : undefined;
+  const subagentsNode = (
+    <SidecarSubagents
+      items={subagentsForChat(activeSidecarChat, navigationRuns, snapshot?.chats ?? [])}
+      onOpen={(runId, label) => setHomeAgentModal({ kind: "agent", runId, label })}
+    />
+  );
   // A campaign's Work Owner and assistants also browse its workspace, beside the project.
   const workspaceSource = filesAvailable ? campaigns.workspace : undefined;
   const workspaceTab = activeSidecarTab(currentFileTabs);
@@ -569,6 +595,35 @@ export function ChatWorkspace({
       )}
       {assistantEditor}
       {campaigns.dialog}
+      {homeAgentModal && (
+        <CampaignAgentChatModal
+          target={homeAgentModal}
+          api={api}
+          state={state}
+          runs={navigationRuns}
+          database={database}
+          providers={providers}
+          selectionPending={selectionPending}
+          onEnsureOwner={campaigns.ensureOwner}
+          onOpenFullChat={() => {
+            if (homeAgentModal.kind === "owner") {
+              campaigns.openOwner(homeAgentModal.campaignId);
+            } else if (homeAgentModal.kind === "agent") {
+              void navigation.open({ kind: "conversation", id: homeAgentModal.runId });
+            } else {
+              void navigation.open({ kind: "custom-agent", id: homeAgentModal.assistantId });
+            }
+          }}
+          onReview={openReview}
+          onRevisionPreview={(preview) => {
+            setRevisionPreview((current) => ({ id: (current?.id ?? 0) + 1, preview }));
+            onSidecarOpenChange?.(true);
+          }}
+          onFileAction={fileAction}
+          onCopied={() => notify("Copied.")}
+          onClose={() => setHomeAgentModal(undefined)}
+        />
+      )}
       <div
         ref={splitRef}
         className="chat-split-layout"
@@ -860,6 +915,7 @@ export function ChatWorkspace({
                 }
                 campaignHome={campaignHome}
                 campaignHomeStatus={campaigns.sidecarHomeStatus}
+                subagents={subagentsNode}
                 open={sidecarShown && filesAvailable}
                 active={!splash && conversationActive && projectFiles}
                 onOpenProject={openProjectSelector}
@@ -882,6 +938,7 @@ export function ChatWorkspace({
               open={sidecarShown && panel === relayPanel && !filesAvailable}
               campaignHome={panel === relayPanel ? campaignHome : undefined}
               campaignHomeStatus={panel === relayPanel ? campaigns.sidecarHomeStatus : undefined}
+              subagents={panel === relayPanel ? subagentsNode : undefined}
               revisionPreview={panel.id ? undefined : revisionPreview}
             />
           ))}

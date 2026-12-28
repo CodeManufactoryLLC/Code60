@@ -6,7 +6,7 @@ import { reviewScopeKey } from "./review-session.js";
 
 /** Primary chat-associated tab types offered on the Sidecar's New Tab page and `+` dropdown. */
 export type SidecarChoiceKind =
-  "campaign-home" | "explorer" | "workspace" | "terminal" | "changes" | "recall";
+  "campaign-home" | "explorer" | "workspace" | "terminal" | "changes" | "recall" | "subagents";
 
 export const sidecarChoices: readonly {
   kind: SidecarChoiceKind;
@@ -17,6 +17,7 @@ export const sidecarChoices: readonly {
   { kind: "terminal", label: "Terminal", icon: "terminal" },
   { kind: "changes", label: "Changes", icon: "file--diff" },
   { kind: "recall", label: "Memory Recall", icon: "book" },
+  { kind: "subagents", label: "Subagents", icon: "ai-agent" },
 ];
 
 const campaignHomeChoice = { kind: "campaign-home", label: "Campaign Home", icon: "home" } as const;
@@ -53,6 +54,7 @@ export type FileTab =
   | { id: number; kind: "workspace-file"; path: string }
   | { id: number; kind: "changes" }
   | { id: number; kind: "recall" }
+  | { id: number; kind: "subagents" }
   | {
       id: number;
       kind: "terminal";
@@ -98,8 +100,8 @@ export type FileTabAction =
   | { type: "browse" | "workspace"; pair?: true }
   /** Opens or focuses a campaign workspace file's tab. */
   | { type: "workspace-file"; path: string }
-  /** Opens or focuses the single Changes or Memory Recall tab. */
-  | { type: "changes" | "recall" }
+  /** Opens or focuses the single Changes, Memory Recall, or Subagents tab. */
+  | { type: "changes" | "recall" | "subagents" }
   /** Opens or focuses the chat's single Campaign Home tab. */
   | { type: "campaign-home" }
   /** Opens a new Terminal tab and focuses it. */
@@ -124,6 +126,7 @@ function sameTab(tab: FileTab, action: FileTabAction): boolean {
     return tab.kind === "workspace-file" && tab.path === action.path;
   if (action.type === "changes") return tab.kind === "changes";
   if (action.type === "recall") return tab.kind === "recall";
+  if (action.type === "subagents") return tab.kind === "subagents";
   if (action.type === "campaign-home") return tab.kind === "campaign-home";
   if (action.type === "application")
     return (
@@ -175,6 +178,8 @@ function newTab(
       return { id, kind: "changes" };
     case "recall":
       return { id, kind: "recall" };
+    case "subagents":
+      return { id, kind: "subagents" };
     case "campaign-home":
       return { id, kind: "campaign-home" };
     case "terminal":
@@ -307,6 +312,8 @@ export function fileTabLabel(tab: FileTab, entries: readonly FileTab[]): string 
       return "Changes";
     case "recall":
       return "Memory Recall";
+    case "subagents":
+      return "Subagents";
     case "campaign-home":
       return "Campaign Home";
     case "terminal":
@@ -359,6 +366,8 @@ export function fileTabViews(entries: readonly FileTab[]): {
         return { id: tab.id, label, title: "Changes", icon: "file--diff" };
       case "recall":
         return { id: tab.id, label, title: "Memory Recall", icon: "book" };
+      case "subagents":
+        return { id: tab.id, label, title: "Subagents", icon: "ai-agent" };
       case "campaign-home":
         return { id: tab.id, label, title: "Campaign Home", icon: "home" };
       case "terminal":
@@ -400,6 +409,8 @@ export function sidecarPanelLabel(tabs: FileTabs): {
       return { name: "Changes", emptyLabel: "Changes" };
     case "recall":
       return { name: "Memory Recall", emptyLabel: "Memory Recall" };
+    case "subagents":
+      return { name: "Subagents", emptyLabel: "Subagents" };
     case "campaign-home":
       return { name: "Campaign Home", emptyLabel: "Campaign Home" };
     case "terminal": {

@@ -25,7 +25,6 @@ import {
   waitingProposals,
   workingRuns,
 } from "./campaign-model.js";
-import { usePulse } from "./campaign-pulse.js";
 
 const STATE = { waiting: "Needs you", working: "Working", idle: undefined } as const;
 
@@ -120,17 +119,16 @@ function TaskRow({
   onOpen,
 }: {
   task: CampaignTaskFile;
-  /** It is being worked on, so its bar pulses. */
+  /** It is being worked on (used to distinguish paused progress). */
   working: boolean;
   onOpen(): void;
 }) {
   const { value, max, text } = taskBar(task);
-  const pulse = usePulse(working, value === 0);
   const paused = taskPaused(task, working, value > 0);
   const owner = taskOwnerText(task);
   const percent = `${Math.round((value / max) * 100)}%`;
   return (
-    <li className="campaign-home-task" data-paused={paused ? "" : undefined} {...pulse}>
+    <li className="campaign-home-task" data-paused={paused ? "" : undefined}>
       <div className="campaign-home-task-head">
         <Button className="small" title={task.title} onClick={onOpen}>
           {task.title}

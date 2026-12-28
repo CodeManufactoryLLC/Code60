@@ -1,6 +1,6 @@
 // The spotlight: what a label shows while its element works, or while something folded away
 // inside it does. Full-strength `currentColor` fills the label while a 50%-wide high-contrast
-// neutral edge-band-edge sweep loops continuously across it every 1.5s. Only paint changes, so
+// neutral edge-band-edge sweep loops continuously across it every 3s. Only paint changes, so
 // the text, its font and its place stay as they are and no room is kept for it.
 //
 // `currentColor` fills the resting letters (so a hovered, selected or disabled label keeps that
@@ -29,7 +29,7 @@
   background-origin: content-box;
   -webkit-background-clip: text;
   background-clip: text;
-  animation: label-spotlight 1.5s linear infinite;
+  animation: label-spotlight 3s linear infinite;
 }
 
 // Without motion, and where the system picks the colors, the label is steady: its own color, with

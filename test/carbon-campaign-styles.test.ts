@@ -335,15 +335,14 @@ const media = (query: string) =>
     .map(([, , body]) => body ?? "")
     .join("\n");
 
-it("pulses working bars 25% faster to white and fades idle or blocked progress to 50% opacity", () => {
+it("pulses working PR bars 25% faster to white, omits pulsing on task home bars, and fades idle or blocked progress to 50% opacity", () => {
   expect(css).toMatch(/@property --campaign-pulse \{[^}]*syntax: "<number>";[^}]*inherits: true;/);
   expect(css).toMatch(/@keyframes campaign-pulse \{\s*50% \{\s*--campaign-pulse: 0;/);
-  for (const bar of [".campaign-bar[data-pulse]", ".campaign-home-task[data-pulse]"]) {
-    // Its length matches PULSE_MS (1.6s = 25% faster than 2s), and its delay is the one pulseDelay sets.
-    expect(rule(bar, forced.rest)).toContain(
-      "animation: campaign-pulse 1.6s ease-in-out var(--campaign-pulse-delay, 0ms) infinite",
-    );
-  }
+  // Its length matches PULSE_MS (1.6s = 25% faster than 2s), and its delay is the one pulseDelay sets.
+  expect(rule(".campaign-bar[data-pulse]", forced.rest)).toContain(
+    "animation: campaign-pulse 1.6s ease-in-out var(--campaign-pulse-delay, 0ms) infinite",
+  );
+  expect(css).not.toContain(".campaign-home-task[data-pulse");
   for (const paused of [
     // The rule's selector list splits at the comma inside :is().
     ".campaign-bar[data-paused] :is(.campaign-bar-fill",
@@ -356,8 +355,6 @@ it("pulses working bars 25% faster to white and fades idle or blocked progress t
     // The rule's selector list splits at the comma inside :is().
     ".campaign-bar[data-pulse=fill] :is(.campaign-bar-fill",
     ".campaign-bar[data-pulse=track]",
-    ".campaign-home-task[data-pulse=fill] .cds--progress-bar__bar",
-    ".campaign-home-task[data-pulse=track] .cds--progress-bar__track",
   ]) {
     expect(rule(part, forced.rest)).toContain("calc(var(--campaign-pulse) * 100%)");
     expect(rule(part, forced.rest)).toContain("var(--code60-white, #ffffff)");
@@ -368,7 +365,6 @@ it("stills pulsing bars for reduced motion and in high contrast", () => {
   for (const query of ["(prefers-reduced-motion: reduce)", "(forced-colors: active)"]) {
     const still = media(query);
     expect(rule(".campaign-bar[data-pulse]", still)).toContain("animation: none");
-    expect(rule(".campaign-home-task[data-pulse]", still)).toContain("animation: none");
   }
 });
 
@@ -393,7 +389,7 @@ it("ships no small spinner: neither the wheel nor Carbon's own", () => {
   }
 });
 
-it("draws one spotlight for every working label: a continuous 1.5s 50%-wide neutral loop", () => {
+it("draws one spotlight for every working label: a continuous 3s 50%-wide neutral loop", () => {
   const label = rule(".carbon-app [data-spotlight]", app);
   expect(label).toContain("-webkit-text-fill-color: transparent");
   expect(label).toContain("background-color: currentColor");
@@ -401,20 +397,20 @@ it("draws one spotlight for every working label: a continuous 1.5s 50%-wide neut
   expect(label).toContain("background-size: 200% 100%");
   expect(label).toContain("background-repeat: repeat-x");
   expect(label).toContain("var(--code60-spotlight-band)");
-  expect(label).toContain("animation: label-spotlight 1.5s linear infinite");
+  expect(label).toContain("animation: label-spotlight 3s linear infinite");
   // It changes paint only: nothing that could move or resize a label.
   expect(label).not.toMatch(/font|padding|margin|inline-size|block-size|display|position:/);
   // A label inside a shadow root gets the same rule on its part.
   const part = rule("[data-spotlight-host]::part(name)", app);
-  expect(part).toContain("animation: label-spotlight 1.5s linear infinite");
+  expect(part).toContain("animation: label-spotlight 3s linear infinite");
   expect(part).toContain("background-size: 200% 100%");
   // So does a chat group's title, drawn in the group menu's shadow root.
   expect(rule("[data-spotlight-host]::part(title)", app)).toContain(
-    "animation: label-spotlight 1.5s linear infinite",
+    "animation: label-spotlight 3s linear infinite",
   );
   // One speed and one width for all of them.
   expect(new Set(app.match(/animation: label-spotlight[^;]*/g))).toEqual(
-    new Set(["animation: label-spotlight 1.5s linear infinite"]),
+    new Set(["animation: label-spotlight 3s linear infinite"]),
   );
   // Sweeping from 200% to 0% shifts a 200%-wide repeating tile right by one full tile, looping seamlessly.
   const sweep = app.slice(app.indexOf("@keyframes label-spotlight {"));

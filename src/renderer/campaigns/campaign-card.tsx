@@ -305,7 +305,7 @@ function TaskLine({
   onOpen,
 }: {
   task: CampaignTaskFile;
-  /** It is being worked on, so its bar pulses. */
+  /** It is being worked on (used to distinguish paused progress). */
   working: boolean;
   /** An agent is at work on it now, so its name shows the spotlight. */
   running: boolean;
@@ -313,7 +313,6 @@ function TaskLine({
   onOpen(): void;
 }) {
   const { boxes, count, share, next, spoken } = stepMarks(task);
-  const pulse = usePulse(working, share === 0);
   const paused = taskPaused(task, working, share > 0);
   const detail = task.status === "blocked" ? "Blocked" : undefined;
   const owner = taskOwnerText(task);
@@ -335,7 +334,7 @@ function TaskLine({
         {/* Focus shows the words of the next step; hover names each segment. */}
         {next && <span className="campaign-step-next">{next}</span>}
         {count && (
-          <span className="campaign-bar" data-paused={paused ? "" : undefined} {...pulse}>
+          <span className="campaign-bar" data-paused={paused ? "" : undefined}>
             {boxes.length ? (
               boxes.map((step, index) => (
                 <span

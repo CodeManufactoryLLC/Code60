@@ -153,11 +153,10 @@ export function buildChatHistorySections({
     };
   };
 
-  // 1. Built-in Relay and its workers
+  // 1. Built-in Relay (subagents are shown in the Chat Sidecar Subagents tab, not in Chat History)
   const relay = chats.find((chat) => chat.kind === "relay" && !chat.customAgentId);
   if (relay) {
-    const relayRuns = runs.filter((run) => run.relay?.conversationId === relay.conversationId);
-    const entries = conversations([relay], relayRuns, selectedId);
+    const entries = conversations([relay], [], selectedId);
     if (entries.length > 0) {
       sections.push({
         id: "history-relay",
@@ -203,19 +202,14 @@ export function buildChatHistorySections({
       const chat = chats.find((entry) => entry.customAgentId === agent.id);
       const id = chat && conversationId(chat);
       if (chat && id) {
-        const agentRuns = runs.filter((run) => run.relay?.conversationId === chat.conversationId);
-        const entries = conversations([chat], agentRuns, selectedId);
+        const entries = conversations([chat], [], selectedId);
         for (const entry of entries) {
           const item = toItem(entry, "custom-agent", "Custom Assistants");
-          items.push(
-            item.kind === "worker"
-              ? item
-              : {
-                  ...item,
-                  assistant: ref(agent),
-                  ...(agent.handle ? { handle: agent.handle } : {}),
-                },
-          );
+          items.push({
+            ...item,
+            assistant: ref(agent),
+            ...(agent.handle ? { handle: agent.handle } : {}),
+          });
         }
       } else {
         items.push(agentRow(agent, "Custom Assistants"));
@@ -230,11 +224,13 @@ export function buildChatHistorySections({
   }
   // Archived assistants are listed only in Settings, Archive (REQ-016).
 
-  // 3. Project chats and workers grouped by open project
+  // 3. Project chats grouped by open project (subagents live in the Chat Sidecar Subagents tab)
   if (loadedProjects) {
     for (const project of loadedProjects) {
       const title = pathLabel(project.path);
-      const entries = projectConversations(project, chats, runs, selectedId);
+      const entries = projectConversations(project, chats, runs, selectedId).filter(
+        (entry) => entry.role !== "worker",
+      );
       const items: ChatHistoryItem[] = entries.map((entry) =>
         toItem(entry, "project-chat", title, project),
       );

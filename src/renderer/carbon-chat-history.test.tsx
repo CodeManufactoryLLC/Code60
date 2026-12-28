@@ -120,7 +120,7 @@ const runs = [
 ] as unknown as DesktopRun[];
 
 describe("chat history model", () => {
-  it("groups Relay, Custom Assistants, Project chats, and workers in order", () => {
+  it("groups Relay, Custom Assistants, and Project chats in order without subagent workers", () => {
     const sections = buildChatHistorySections({
       chats,
       runs,
@@ -142,7 +142,6 @@ describe("chat history model", () => {
 
     expect(sections[0]?.items.map((item) => [item.id, item.label, item.kind])).toEqual([
       ["relay-1", "Relay (2 unread)", "relay"],
-      ["relay-worker", "↳ Triage", "worker"],
     ]);
 
     expect(sections[1]?.items.map((item) => [item.id, item.label, item.target])).toEqual([
@@ -159,7 +158,6 @@ describe("chat history model", () => {
       })),
     ).toEqual([
       { id: "chat-1", label: "API refactor (1 waiting)", selected: true, canManage: true },
-      { id: "worker-1", label: "↳ Backend worker", selected: false, canManage: false },
     ]);
 
     expect(sections[3]?.items).toEqual([
@@ -189,11 +187,9 @@ describe("chat history model", () => {
     ).toEqual([
       // Relay has no run snapshot yet, so it has no provider mark.
       ["relay-1", undefined],
-      ["relay-worker", "claude"],
       ["custom-agent:agent-2", undefined],
       ["custom-run-1", "claude"],
       ["chat-1", "claude"],
-      ["worker-1", "codex"],
       ["new-session:proj-b", undefined],
     ]);
   });
@@ -217,14 +213,12 @@ describe("chat history model", () => {
         }).flatMap((section) => section.items.map((item) => [item.id, item.working])),
       );
 
-    // Idle chats are not working; live workers report from their run record.
+    // Idle chats are not working; subagent workers are omitted from Chat History.
     expect(working("idle")).toEqual({
       "relay-1": false,
-      "relay-worker": true,
       "custom-agent:agent-2": false,
       "custom-run-1": false,
       "chat-1": false,
-      "worker-1": true,
       "new-session:proj-b": false,
     });
     expect(working("running")["chat-1"]).toBe(true);
@@ -234,7 +228,7 @@ describe("chat history model", () => {
     expect(working("finished")["chat-1"]).toBe(false);
   });
 
-  it("filters across Relay, Custom Assistants, project chats, project names, and workers", () => {
+  it("filters across Relay, Custom Assistants, project chats, and project names without workers", () => {
     const sections = buildChatHistorySections({
       chats,
       runs,
@@ -247,16 +241,11 @@ describe("chat history model", () => {
     });
 
     expect(filterChatHistoryItems(sections, "   ")).toEqual([]);
-    expect(filterChatHistoryItems(sections, "alpha").map((item) => item.id)).toEqual([
-      "chat-1",
-      "worker-1",
-    ]);
+    expect(filterChatHistoryItems(sections, "alpha").map((item) => item.id)).toEqual(["chat-1"]);
     expect(filterChatHistoryItems(sections, "planner").map((item) => item.id)).toEqual([
       "custom-agent:agent-2",
     ]);
-    expect(filterChatHistoryItems(sections, "triage").map((item) => item.id)).toEqual([
-      "relay-worker",
-    ]);
+    expect(filterChatHistoryItems(sections, "triage")).toEqual([]);
     // Placeholder "New Session" rows are excluded from search matches.
     expect(filterChatHistoryItems(sections, "beta")).toEqual([]);
   });
@@ -390,12 +379,7 @@ describe("Carbon chat history", () => {
     expect(items.get("chat-1")?.["data-agent"]).toBe("claude");
     expect(items.get("chat-1")?.style).toHaveProperty("--chat-history-agent-logo");
     for (const worker of ["relay-worker", "worker-1"]) {
-      expect(items.get(worker)).toBeDefined();
-      expect(items.get(worker)).not.toHaveProperty("data-agent");
-      expect(items.get(worker)).not.toHaveProperty("style");
-      // A working worker shows it on its name, with no mark before it.
-      expect(items.get(worker)?.["data-spotlight-host"]).toBe("own");
-      expect(items.get(worker)).not.toHaveProperty("data-working");
+      expect(items.get(worker)).toBeUndefined();
     }
   });
 
@@ -411,10 +395,7 @@ describe("Carbon chat history", () => {
     expect(items.get("chat-1")?.["data-agent"]).toBe("claude");
     expect(items.get("relay-1")?.["data-agent"]).toBe("claude");
     for (const worker of ["relay-worker", "worker-1"]) {
-      expect(items.get(worker)).toBeDefined();
-      expect(items.get(worker)).not.toHaveProperty("data-agent");
-      expect(items.get(worker)).not.toHaveProperty("style");
-      expect(items.get(worker)?.["data-spotlight-host"]).toBe("own");
+      expect(items.get(worker)).toBeUndefined();
     }
   });
 
@@ -496,16 +477,9 @@ describe("Carbon chat history", () => {
     expect(items.get("chat-1")?.style).toHaveProperty("--chat-history-agent-logo");
     expect(String(items.get("chat-1")?.name)).not.toContain("humble-dragonfly");
 
-    // Project worker and Relay worker render handle icon and hover tooltip; both are at work.
-    expect(items.get("worker-1")?.["data-handle-icon"]).toBe("");
-    expect(items.get("worker-1")?.["data-tooltip"]).toBe("Working · calm-fox");
-    expect(items.get("worker-1")?.style).toHaveProperty("--chat-history-agent-logo");
-    expect(String(items.get("worker-1")?.name)).not.toContain("calm-fox");
-
-    expect(items.get("relay-worker")?.["data-handle-icon"]).toBe("");
-    expect(items.get("relay-worker")?.["data-tooltip"]).toBe("Working · wise-swan");
-    expect(items.get("relay-worker")?.style).toHaveProperty("--chat-history-agent-logo");
-    expect(String(items.get("relay-worker")?.name)).not.toContain("wise-swan");
+    // Subagent workers are no longer listed in Chat History.
+    expect(items.get("worker-1")).toBeUndefined();
+    expect(items.get("relay-worker")).toBeUndefined();
   });
 });
 
@@ -665,13 +639,12 @@ describe("chat history activity", () => {
   };
 
   it("leaves a chat that only waits on its workers still, and says what it waits on in words", () => {
-    // Its workers are listed under it, and their own names show their work.
     const all = rows("idle", { "worker-1": "running" });
     const chat = all.get("chat-1");
     expect(chat).not.toHaveProperty("data-spotlight-host");
     expect(chat).not.toHaveProperty("data-working");
     expect(chat?.["data-tooltip"]).toBe("Monitoring 1 agent");
-    expect(all.get("worker-1")?.["data-spotlight-host"]).toBe("own");
+    expect(all.get("worker-1")).toBeUndefined();
     const relay = rows("idle", { "relay-worker": "queued" }).get("relay-1");
     expect(relay).not.toHaveProperty("data-spotlight-host");
     expect(relay?.["data-tooltip"]).toBe("Monitoring 1 agent");

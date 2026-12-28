@@ -48,6 +48,7 @@ export function FilePanel({
   workspace,
   campaignHome,
   campaignHomeStatus,
+  subagents,
 }: {
   tabs: FileTabs;
   onAction(action: FileTabAction): void;
@@ -80,6 +81,8 @@ export function FilePanel({
   campaignHome?: ReactNode;
   /** Shown in an open Campaign Home tab while its campaign is not known: loading, or why not. */
   campaignHomeStatus?: ReactNode;
+  /** What the Subagents tab shows: the active agent's dispatched subagents. */
+  subagents?: ReactNode;
 }) {
   const shown = open;
   useKnowledgePanel(api, knowledgeOwner, {
@@ -211,6 +214,10 @@ export function FilePanel({
             />
           ) : selected.kind === "campaign-home" ? (
             <div className="chat-sidecar-campaign-home">{campaignHome ?? campaignHomeStatus}</div>
+          ) : selected.kind === "subagents" ? (
+            <div className="chat-sidecar-subagents">
+              {subagents ?? <p className="file-panel-empty">No subagents yet.</p>}
+            </div>
           ) : disabled && selected.kind !== "terminal" && selected.kind !== "recall" ? (
             <p className="file-panel-empty">Connect a database to use files.</p>
           ) : selected.kind === "terminal" ? null : selected.kind === "recall" ? (
