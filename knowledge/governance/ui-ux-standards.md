@@ -64,7 +64,7 @@ This policy governs Code60's browser interface. [SECURITY.md](../../SECURITY.md)
 - `UX-2.1.2` A transcript MUST use one scroll container in chronological order; each turn MUST read as the prompt, at most one collapsed summary of the agent's steps, then the reply.
 - `UX-2.1.3` While a turn is live or a chat action is pending, exactly one live status row MUST be shown, as the last transcript row.
 - `UX-2.1.4` Pending approvals, then session notices, MUST follow the history and precede the live status row.
-- `UX-2.1.5` Chat content MUST NOT animate: rows, status, disclosures, and conversation switches MUST change without transitions; only a loading spinner MAY move.
+- `UX-2.1.5` Chat content MUST NOT animate: rows, status, disclosures, and conversation switches MUST change without transitions; only the working indicator MAY move.
 - `UX-2.1.6` A transcript MUST follow new content, without easing, only while the reader is at the bottom, and MUST offer "Jump to latest" otherwise.
 - `UX-2.1.7` Every chat surface MUST share row styles: a full-width 3px-rounded user bubble with left-aligned, vertically centered text; an agent icon byline (with any step summary, unframed step rows, and hover-revealed age and Copy) above a 2px rule (oxblood in light, light gray in dark) and flush-left assistant text; and one notice style.
 - `UX-2.1.8` A sent prompt MUST appear at once and be replaced in place by its record; a rejected prompt MUST be removed, keeping the draft.

@@ -1149,9 +1149,10 @@ Chats history rail and its search results show the per-conversation provider mar
 before the label of orchestrator rows only (project chats, Relay and Custom
 Assistants; `agentLogoPartProps`, painted on the item's `name` part). Worker rows
 show no provider mark and keep an empty, aligned gutter, as do rows without a run
-yet. While a row's run is queued or taking a turn (not while it waits on an
-approval), a loading ring spins in that gutter, around the mark when there is one,
-so a running worker still shows it; reduced motion stops the spin. No new
+yet. While a row's run is queued or taking its own turn (not while it waits on an
+approval or only on its workers), a spotlight band sweeps across the row's name, so
+a running worker still shows it; no gutter is kept for it, and reduced motion shows
+a steady dotted underline instead. No new
 capability, availability rule, preference or bridge/persistence behavior is added;
 this presentation-only change needs no capability catalog regeneration.
 
