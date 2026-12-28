@@ -400,6 +400,16 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Each item must be inside the tree's root (the chat's project folder or worktree, or the campaign's folder), checked without following links, and an app must be one the system lists for every item or one the person picked in the system's chooser. Opening an item that runs as a program (an application, installer or script, judged by the backend from its type and, on macOS and Linux, its execute bits) in its default app, or in itself, first asks in a dialog naming it, with Cancel as the default; nothing opens until Run. So does an app picked in Other… that lies inside the tree's root, and Run then opens the picked app without showing the chooser again. Each failure, a moved or deleted item or an app that could not open it, has its own error toast.",
   ),
   feature(
+    "html-preview",
+    "HTML preview",
+    "Show an HTML file from a project chat's File Explorer or a campaign's Workspace as a page in its Chat Sidecar tab, with its styles, scripts and images. Preview / Source switches to its text.",
+    "Chat → Chat Sidecar → File Explorer or Workspace → select an .html or .htm file → Enter, or right-click → Preview",
+    "runtime",
+    "human-only",
+    "Only on the computer Code60 runs on: over LAN, and in Relay and Custom Assistant chats, the tab shows source. The page loads again when its own file changes; Reload fetches changed styles or scripts. A link to another site does not load in the tab; Open in browser shows the page in the system browser. A preview's address works until the backend stops or 64 newer ones replace it.",
+    "The page runs in a frame on an origin of its own (<id>.localhost), read-only and without Code60's credentials. It can read files of its tree except links and names that start with a dot, and its scripts can reach the internet.",
+  ),
+  feature(
     "commands",
     "Commands",
     `Use bundled or saved reusable prompts with a leading $name. Bundled commands: ${BUILTIN_COMMANDS.map((command) => `$${command.name}: ${command.description}`).join(" ")}`,
@@ -1079,6 +1089,15 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "Generated capability spec for a campaign's side chats, ad hoc chats with the campaign's context and tools and no standing job or schedule, made by the person or on an agent's card.",
     tags: ["capabilities", "campaigns", "side-chats", "reference"],
     capabilities: ["campaign-side-chats"],
+  },
+  {
+    id: "html-preview",
+    kbId: "KB-REF-027",
+    title: "Capabilities: HTML Preview",
+    summary:
+      "Generated capability spec for showing an HTML file from the File Explorer or a campaign's Workspace as a page in the Chat Sidecar.",
+    tags: ["capabilities", "files", "html", "preview", "reference"],
+    capabilities: ["html-preview"],
   },
 ];
 

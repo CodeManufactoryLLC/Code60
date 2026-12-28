@@ -244,7 +244,7 @@ describe("a campaign's accordion rows", () => {
     expect(accordionModel(only(helper)).active).toBe(true);
   });
 
-  it("keeps a closed row's subagent that waits on the person or is shown", () => {
+  it("keeps a closed row's subagent only when it waits on the person", () => {
     const child = (id: string, state: "idle" | "waiting") => ({
       key: `agent:${id}`,
       kind: "subagent" as const,
@@ -259,8 +259,6 @@ describe("a campaign's accordion rows", () => {
     const row = { children: [child("a", "idle"), child("b", "waiting"), child("c", "idle")] };
     expect(shownChildren(row, true).map(({ id }) => id)).toEqual(["a", "b", "c"]);
     expect(shownChildren(row, false).map(({ id }) => id)).toEqual(["b"]);
-    const selected = { kind: "agent", campaignId: "w", runId: "c" } as const;
-    expect(shownChildren(row, false, selected).map(({ id }) => id)).toEqual(["b", "c"]);
   });
 });
 

@@ -12,6 +12,7 @@ import {
   sidecarPanelLabel,
 } from "./file-tabs.js";
 import { type FileBrowser, FileInspector, FilesPage } from "./files.js";
+import type { HtmlView } from "./html-preview.js";
 import { useKnowledgePanel } from "./knowledge-report.js";
 import { MemoryRecall, type RecallSource } from "./memory-recall.js";
 import type { PreviewViewState } from "./monaco-preview.js";
@@ -97,6 +98,25 @@ export function FilePanel({
   }, []);
   const [hiddenFiles, setHiddenFiles] = useState(false);
   const [hiddenWorkspace, setHiddenWorkspace] = useState(false);
+  // HTML files last shown as source, by tab kind and path; the others show as pages.
+  const [sources, setSources] = useState<ReadonlySet<string>>(new Set());
+  const showSource = (key: string, source: boolean) =>
+    setSources((shown) => {
+      const next = new Set(shown);
+      if (source) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  const htmlView = (
+    kind: "file" | "workspace-file",
+    path: string,
+    from: TreeOpener | undefined,
+  ): HtmlView | undefined =>
+    from?.preview && {
+      source: sources.has(`${kind}:${path}`),
+      onSource: (source) => showSource(`${kind}:${path}`, source),
+      open: from.preview,
+    };
   const views = useRef(new Map<number, { current: PreviewViewState | null }>());
   // File tabs share one editor: switching tabs swaps its model instead of building an editor.
   const [previewEditor] = useState(() => new PreviewEditorHost());
@@ -236,12 +256,18 @@ export function FilePanel({
                   workspace.browser.selectFile(path);
                   act({ type: "workspace-file", path });
                 }}
+                onPreviewFile={(path) => {
+                  showSource(`workspace-file:${path}`, false);
+                  workspace.browser.selectFile(path);
+                  act({ type: "workspace-file", path });
+                }}
                 opener={workspace.opener}
               />
             ) : active && shown ? (
               <FileInspector
                 browser={workspace.browser}
                 viewState={views.current.get(selected.id)}
+                html={htmlView("workspace-file", selected.path, workspace.opener)}
               />
             ) : null
           ) : selected.kind === "explorer" ? (
@@ -252,6 +278,11 @@ export function FilePanel({
               hidden={hiddenFiles}
               onHidden={setHiddenFiles}
               onOpenFile={(path) => {
+                browser.selectFile(path);
+                act({ type: "file", path });
+              }}
+              onPreviewFile={(path) => {
+                showSource(`file:${path}`, false);
                 browser.selectFile(path);
                 act({ type: "file", path });
               }}
@@ -294,7 +325,11 @@ export function FilePanel({
               viewState={views.current.get(selected.id)}
             />
           ) : active && shown ? (
-            <FileInspector browser={browser} viewState={views.current.get(selected.id)} />
+            <FileInspector
+              browser={browser}
+              viewState={views.current.get(selected.id)}
+              html={htmlView("file", selected.path, opener)}
+            />
           ) : null}
         </PreviewEditorContext>
       )}

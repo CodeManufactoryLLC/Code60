@@ -20,6 +20,7 @@ import {
   type CampaignFile,
   type CampaignFileEntry,
   type CampaignFilesRequest,
+  type CampaignHtmlPreviewRequest,
   type CampaignLimits,
   type CampaignOpenWithAppsRequest,
   type CampaignOpenWithRequest,
@@ -41,6 +42,7 @@ import {
   decisionAnswerSummary,
   formatAddress,
   type GithubWrite,
+  type HtmlPreview,
   isFinishedTask,
   type LimitCampaign,
   type OpenWithApps,
@@ -851,6 +853,11 @@ export class HostCampaigns {
   openWithItems(request: CampaignOpenWithRequest): Promise<OpenWithOutcome> {
     const root = this.root(this.read(request));
     return this.opener().open(root, request.paths, request.choice, request.confirmed === true);
+  }
+
+  /** Serves an HTML file of the campaign's workspace, and the files beside it, as a page. */
+  htmlPreview(request: CampaignHtmlPreviewRequest): Promise<HtmlPreview> {
+    return this.opener().preview(this.root(this.read(request)), request.path);
   }
 
   readFile(request: ReadCampaignFile): CampaignFile {

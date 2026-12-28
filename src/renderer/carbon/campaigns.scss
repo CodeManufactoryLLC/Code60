@@ -6,12 +6,18 @@
 
 $card-radius: 5px;
 
-// The deep navy of a campaign's Home banner, which its accordion's header shares.
+// The deep navy of a campaign's Home banner.
 $banner: #0f2447;
 $on-banner: #ffffff;
-// The spotlight's band on the banner: its label is already white, so the band goes toward the
-// blue instead, and stays readable on the hovered header too.
-$banner-spotlight: #c3c8d1;
+// The campaign accordion's header row: gray (darker than row selection) in light mode, black in dark mode.
+$header-light: #c6c6c6;
+$header-light-hover: #b8b8b8;
+$header-dark: #000000;
+$header-dark-hover: #1a1a1a;
+// The spotlight's band on the dark header. The theme's dark band is past the ceiling for light
+// text on black, so this one is a little dimmer; it stays lighter than the label, and the band's
+// edges (the secondary text color) still frame it. In light the theme's band serves as it is.
+$header-dark-spotlight: #d8d8d8;
 
 // The columns every row of a campaign's accordion shares: its icon, then its label. A row that
 // works shows it on the label itself (the spotlight), so no column is kept for it.
@@ -189,45 +195,53 @@ $pulse: 1.6s;
     transform: rotate(180deg);
   }
 
-  // The campaign's own row: the blue of its Home banner, with light text and icons.
+  // The campaign's own row: gray in light mode, black in dark mode, with the theme's text and
+  // icons. Its name carries the theme's spotlight in light and a dimmer band in dark (above).
   .carbon-app .campaign-card-header {
-    background: $banner;
-    color: $on-banner;
+    background: $header-light;
+    color: var(--cds-text-primary);
 
     > :is(.campaign-row, .campaign-toggle) {
-      color: $on-banner;
+      color: var(--cds-text-primary);
 
       &:is(:hover, :focus-visible, :active):not(:disabled) {
-        background: color-mix(in srgb, $banner 82%, $on-banner);
-        color: $on-banner;
+        background: $header-light-hover;
+        color: var(--cds-text-primary);
       }
 
       &:focus-visible {
-        outline: 2px solid $on-banner;
+        outline: 2px solid var(--cds-focus);
         outline-offset: -2px;
       }
 
       &:disabled {
-        color: color-mix(in srgb, $on-banner 60%, $banner);
+        color: var(--cds-text-disabled);
       }
     }
 
-    // The campaign's name is one type step above its rows' (16px over 14px), cut off with an
-    // ellipsis as theirs are.
+    // The campaign's name matches its rows' font size (14px), cut off with an ellipsis as theirs
+    // are.
     > .campaign-row {
-      @include type.type-style('heading-compact-02');
+      @include type.type-style('body-compact-01');
       font-weight: 400;
       min-block-size: 2.5rem;
     }
 
-    // Home is shown: a light bar at the leading edge, so the row keeps the banner's own blue.
+    // Home is shown: a bar at the leading edge, so the row keeps its header background.
     > .campaign-row[aria-current='true'] {
       background: transparent;
-      box-shadow: inset 3px 0 0 $on-banner;
+      box-shadow: inset 3px 0 0 var(--cds-text-primary);
     }
 
-    --code60-spotlight-band: #{$banner-spotlight};
-    --code60-spotlight-edge: transparent;
+  }
+
+  .carbon-app[data-color-scheme='dark'] .campaign-card-header {
+    background: $header-dark;
+    --code60-spotlight-band: #{$header-dark-spotlight};
+
+    > :is(.campaign-row, .campaign-toggle):is(:hover, :focus-visible, :active):not(:disabled) {
+      background: $header-dark-hover;
+    }
   }
 
   // A card's or a group's content slides open and closed. While it moves it is clipped; open, it is
@@ -520,7 +534,7 @@ $pulse: 1.6s;
   }
 
   .campaign-section-label {
-    @include type.type-style('label-01');
+    @include type.type-style('body-compact-01');
     min-inline-size: 0;
     overflow: hidden;
     font-weight: 600;

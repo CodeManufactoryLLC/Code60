@@ -167,19 +167,24 @@ it("runs a tab's title up to its close button and fades out a title that is cut 
   expect(rule(".chat-tab-label[data-clipped]:dir(rtl)", tabs)).toContain("to left");
 });
 
-it("gives a campaign's header row the blue of its Home banner, with light text", () => {
-  const banner = /background: (#[0-9a-f]{6})/.exec(rule(".campaign-home-banner-band"))?.[1];
-  expect(banner).toBe("#0f2447");
+it("gives a campaign's header row a gray background in light mode and black in dark mode", () => {
   const header = rule(".carbon-app .campaign-card-header", forced.rest);
-  expect(header).toContain(`background: ${banner}`);
-  expect(header).toContain("color: #ffffff");
-  // Home shown keeps the banner's blue and marks the leading edge instead.
+  expect(header).toContain("background: #c6c6c6");
+  expect(header).toContain("color: var(--cds-text-primary)");
+  const darkHeader = rule(".carbon-app[data-color-scheme=dark] .campaign-card-header", forced.rest);
+  expect(darkHeader).toContain("background: #000000");
+  // Its name uses the same font size as its rows (14px / body-compact-01).
+  const headerRow = rule(".carbon-app .campaign-card-header > .campaign-row", forced.rest);
+  expect(headerRow).toContain("font-size: var(--cds-body-compact-01-font-size, 0.875rem)");
+  expect(headerRow).not.toContain("heading-compact-02");
+  // Home shown keeps the header background and marks the leading edge instead.
   const current = rule(".carbon-app .campaign-card-header > .campaign-row[aria-current=true]");
   expect(current).toContain("background: transparent");
-  expect(current).toContain("box-shadow: inset 3px 0 0 #ffffff");
-  // Its label is already white, so the spotlight's band goes toward the blue, with clear edges.
-  expect(header).toContain("--code60-spotlight-band: #c3c8d1");
-  expect(header).toContain("--code60-spotlight-edge: transparent");
+  expect(current).toContain("box-shadow: inset 3px 0 0 var(--cds-text-primary)");
+  // Its name takes the theme's spotlight in light; in dark its own band, a little dimmer than the
+  // theme's, keeps under the ceiling for light text on black (theme-palette.test.mjs).
+  expect(header).not.toContain("--code60-spotlight-band");
+  expect(darkHeader).toContain("--code60-spotlight-band: #d8d8d8");
   expect(css).not.toContain(".campaign-card-header .agent-working-slot");
   // The old tab strip is gone.
   expect(css).not.toContain("campaign-card-tabs");
@@ -249,8 +254,9 @@ it("puts every row's icon and label in shared columns, with none kept for activi
     "padding: 0 calc(0.75rem + var(--overlay-scrollbar-size, 0px)) 0 0.5rem",
   );
   expect(rule(".campaign-row-detail")).toContain("margin-inline-start: auto");
-  // Section labels are small uppercase labels; the button around them is what is clicked.
+  // Section labels are uppercase labels at the rows' font size; the button around them is what is clicked.
   const label = rule(".campaign-section-label");
+  expect(label).toContain("font-size: var(--cds-body-compact-01-font-size, 0.875rem)");
   expect(label).toContain("text-transform: uppercase");
   expect(label).not.toContain("cursor");
   expect(fold).toContain("cursor: pointer");

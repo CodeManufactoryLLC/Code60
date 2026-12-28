@@ -25,6 +25,7 @@ export { GithubError } from "./github-port.js";
 export { HealthCheckService } from "./health-check.js";
 export { HeartbeatService } from "./heartbeat.js";
 export type { HostGithub } from "./host-github.js";
+export { HtmlPreviews } from "./html-previews.js";
 export {
   collectRunIncidents,
   collectSchedulerIncidents,

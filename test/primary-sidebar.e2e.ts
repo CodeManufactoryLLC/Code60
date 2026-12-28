@@ -717,8 +717,9 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     const manager = row(/^Campaign Manager/);
     await expect(manager).toHaveAttribute("aria-current", "true");
 
-    // The header shows the name and the chevron, on the banner's blue. It has no icon, only the
-    // empty icon column; the Campaign Manager keeps its Flag. No row keeps a slot for activity.
+    // The header shows the name and the chevron, gray in light mode and black in dark mode. It has
+    // no icon, only the empty icon column; the Campaign Manager keeps its Flag. No row keeps a slot
+    // for activity.
     const header = card.locator(".campaign-card-header");
     await expect(card.locator(".agent-working-slot")).toHaveCount(0);
     await expect(header.locator(".campaign-row-icon")).toBeEmpty();
@@ -730,8 +731,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await page.mouse.move(0, 0);
     const background = (target: typeof banner) =>
       target.evaluate((node) => getComputedStyle(node).backgroundColor);
-    expect(await background(header)).toBe(await background(banner));
-    expect(await background(header)).toBe("rgb(15, 36, 71)");
+    expect(await background(header)).toBe("rgb(198, 198, 198)");
 
     // Under it, in order: the Campaign Manager, then fixed labels for each part.
     const labels = card.locator(".campaign-section-label");
@@ -809,6 +809,13 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(fold("Assistants")).toHaveAttribute("aria-expanded", "true");
     const tracker = assistants.getByRole("button", { name: /^Bug Tracker/ });
     await expect(tracker).toHaveAttribute("aria-current", "true");
+    // Folding Assistants hides the active assistant row too, and reopening brings it back.
+    await fold("Assistants").click();
+    await expect(fold("Assistants")).toHaveAttribute("aria-expanded", "false");
+    await expect(tracker).toHaveCount(0);
+    await fold("Assistants").click();
+    await expect(fold("Assistants")).toHaveAttribute("aria-expanded", "true");
+    await expect(tracker).toBeVisible();
     await expect(page.getByText("I checked the bug reports.", { exact: true })).toBeVisible({
       timeout: PROCESS_CONDITION_WAIT_MS,
     });
@@ -1018,8 +1025,9 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(nameOf(tracker)).toHaveAttribute("data-spotlight", "own");
     const heading = card.locator(".campaign-section-label", { hasText: "Assistants" });
     await expect(heading).not.toHaveAttribute("data-spotlight", /./);
-    // The row on show stays listed in a folded section, so another row is shown first.
-    await manager.click();
+    // Folded, the section hides even the row on show (the working assistant), and its heading
+    // takes that row's work.
+    await expect(tracker).toHaveAttribute("aria-current", "true");
     await fold("Assistants").click();
     await expect(tracker).toHaveCount(0);
     await expect(heading).toHaveAttribute("data-spotlight", "inherited");
@@ -1077,6 +1085,9 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme });
         await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+        expect(await background(header)).toBe(
+          colorScheme === "dark" ? "rgb(0, 0, 0)" : "rgb(198, 198, 198)",
+        );
         const name = `campaign-accordion-${width}-${colorScheme}`;
         const path = info.outputPath(`${name}.png`);
         await page.screenshot({ path });
@@ -1091,8 +1102,8 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       .toBeLessThan(200);
     await page.mouse.move(0, 0);
     await shots("narrowest");
-    // The campaign's name is a size above its rows', and at the narrowest width it is still cut
-    // off with an ellipsis before the chevron.
+    // The campaign's name uses the same font size as its rows, and at the narrowest width it is
+    // still cut off with an ellipsis before the chevron.
     const sizes = await card.evaluate((node) => {
       const size = (selector: string) => {
         const found = node.querySelector(selector);
@@ -1103,6 +1114,9 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       const style = getComputedStyle(name);
       return {
         header: size(".campaign-card-header .campaign-row-name"),
+        sections: [...node.querySelectorAll(".campaign-section-label")].map((each) =>
+          Number.parseFloat(getComputedStyle(each).fontSize),
+        ),
         rows: [...node.querySelectorAll(".campaign-card-body .campaign-row-name")].map((each) =>
           Number.parseFloat(getComputedStyle(each).fontSize),
         ),
@@ -1111,7 +1125,8 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
           !!chevron && name.getBoundingClientRect().right <= chevron.getBoundingClientRect().left,
       };
     });
-    expect(sizes.header).toBe(16);
+    expect(sizes.header).toBe(14);
+    expect(new Set(sizes.sections)).toEqual(new Set([14]));
     expect(new Set(sizes.rows)).toEqual(new Set([14]));
     expect(sizes.cut).toBe("ellipsis nowrap hidden");
     expect(sizes.before).toBe(true);

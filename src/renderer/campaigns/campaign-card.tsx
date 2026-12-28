@@ -118,11 +118,11 @@ const leaf = (own: boolean): ActivityNode => ({ own });
 
 /**
  * An agent's row as the inherited rule sees it. Its subagents are hidden while it is closed,
- * except one that waits on the person or is shown now. Agents it waits on count as work folded
+ * except one that waits on the person. Agents it waits on count as work folded
  * away inside it; a row that lists no subagents has nothing to open, so it counts as closed.
  */
-function agentNode(row: AgentRowModel, open: boolean, selected?: CampaignRow): ActivityNode {
-  const kept = shownChildren(row, false, selected);
+function agentNode(row: AgentRowModel, open: boolean): ActivityNode {
+  const kept = shownChildren(row, false);
   const child = (each: AgentRowModel) => leaf(each.state === "working");
   return {
     own: row.state === "working",
@@ -169,10 +169,10 @@ function AgentLine({
   // The detail already says Working; the tooltip names only what the row does not show.
   const unsaid = activityLabel(activity) === detail ? agentActivity(false, 0) : activity;
   const chosen = !!selected && !!row.row && rowKey(selected) === rowKey(row.row);
-  const children = shownChildren(row, open && !folded, selected);
+  const children = shownChildren(row, open && !folded);
   const shown = nested
     ? shownActivity(leaf(row.state === "working"))
-    : shownActivity(agentNode(row, open && !folded, selected));
+    : shownActivity(agentNode(row, open && !folded));
   // In words: what it waits on, or failing that, that something under it is at work.
   const inside =
     shown === "inherited" && activity.kind !== "monitoring" ? INHERITED_ACTIVITY_TEXT : undefined;
@@ -369,7 +369,7 @@ function Section({
   shown?: ShownActivity;
   onToggle(open: boolean): void;
   add?: { label: string; disabled?: boolean; onAdd(): void } | undefined;
-  /** What it lists now: all of it while open, and while closed only the row shown, if any. */
+  /** What it lists now: all of it while open, and while closed only rows waiting on the person. */
   children: ReactNode;
 }) {
   const labelId = useId();
@@ -470,24 +470,23 @@ export function CampaignCard({
   const model = accordionModel(view, unread, selected);
   const atWork = workingRuns(agents);
   const taskFiles = summary.tasks.map(({ task }) => task);
-  // A folded section still lists the row shown now, so what is on show is never hidden, and the
-  // agent rows that wait on the person, as a closed agent row still lists its waiting subagents.
+  // A folded section hides its rows (including the currently shown row), keeping only agent rows
+  // that wait on the person, as a closed agent row still lists its waiting subagents.
   const pullRow = (pull: CampaignPull) =>
     ({ kind: "pull", campaignId, number: pull.number }) as const;
   const taskRow = (task: CampaignTaskFile) =>
     ({ kind: "task", campaignId, taskId: task.id }) as const;
   const keeps = (row: AgentRowModel) =>
-    row.state === "waiting" ||
-    (!!row.row && is(row.row)) ||
-    shownChildren(row, false, selected).length > 0;
+    row.state === "waiting" || shownChildren(row, false).length > 0;
   const assistantsOpen = sectionOpen("assistants");
   const sidesOpen = sectionOpen("sides");
   const pullsOpen = sectionOpen("pulls");
   const tasksOpen = sectionOpen("tasks");
   const assistants = assistantsOpen ? model.assistants : model.assistants.filter(keeps);
+  // As Assistants: folded, it lists only the side chats that wait on the person.
   const sideChats = sidesOpen ? model.sideChats : model.sideChats.filter(keeps);
-  const pulls = pullsOpen ? model.pulls : model.pulls.filter((pull) => is(pullRow(pull)));
-  const tasks = tasksOpen ? model.tasks : model.tasks.filter((task) => is(taskRow(task)));
+  const pulls = pullsOpen ? model.pulls : [];
+  const tasks = tasksOpen ? model.tasks : [];
   const unreadable = tasksOpen ? summary.unreadable : [];
   // What each label shows of the work nested under it (inherited-activity.ts). A folded section
   // hides its rows except the ones it still lists; a closed campaign hides everything.
@@ -504,12 +503,12 @@ export function CampaignCard({
     assistants: {
       own: false,
       open: assistantsOpen,
-      ...split(model.assistants, assistants, (row) => agentNode(row, false, selected)),
+      ...split(model.assistants, assistants, (row) => agentNode(row, false)),
     },
     sides: {
       own: false,
       open: sidesOpen,
-      ...split(model.sideChats, sideChats, (row) => agentNode(row, false, selected)),
+      ...split(model.sideChats, sideChats, (row) => agentNode(row, false)),
     },
     pulls: {
       own: false,

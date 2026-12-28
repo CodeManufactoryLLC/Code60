@@ -349,15 +349,18 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     });
     await expect(tree.getByRole("button", { name: /^Write the export/ })).toHaveCount(0);
     // Its subagent has nothing left to do, so it drops off too; Home still opens it, and while it
-    // is shown the sidebar lists it under the Campaign Manager.
+    // is shown expanding the Campaign Manager lists it as active.
     const writer = tree.getByRole("button", { name: /^Export writer/ });
     await expect(writer).toHaveCount(0);
-    await expect(tree.getByRole("button", { name: "Expand Campaign Manager" })).toHaveCount(0);
+    const expandOwner = tree.getByRole("button", { name: "Expand Campaign Manager" });
+    await expect(expandOwner).toHaveCount(0);
     await tree.getByText("Orders export", { exact: true }).first().click();
     await again
       .getByRole("region", { name: "Orders export home", exact: true })
       .getByRole("button", { name: "Export writer", exact: true })
       .click();
+    await expect(writer).toHaveCount(0);
+    await expandOwner.click();
     await expect(writer).toHaveAttribute("aria-current", "true");
     await shot(again, "7b-archived-agent");
     // With every task finished and nothing waiting, the campaign stays in place (no Quiet group)
@@ -853,6 +856,7 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
       .trim()
       .replace(/\/campaign\.md$/, "");
     await writeFile(join(workspace, ".draft.md"), "Not yet\n");
+    await writeFile(join(workspace, "report.html"), "<h1>Orders this week</h1>");
 
     const sidecar = page.locator("#chat-sidecar");
     const explorer = page.getByRole("region", { name: "File Explorer", exact: true });
@@ -922,6 +926,13 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
     const preview = sidecar.getByRole("complementary", { name: "File preview" });
     await expect(preview.getByText("campaign.md", { exact: true })).toBeVisible();
     await expect(preview.locator(".monaco-editor")).toBeVisible();
+    // An HTML file of the workspace shows as a page.
+    await workspaceTab.click();
+    await tree.getByRole("treeitem", { name: "report.html", exact: true }).press("Enter");
+    await expect(
+      preview.frameLocator("iframe").getByRole("heading", { name: "Orders this week" }),
+    ).toBeVisible();
+    await shot("owner-workspace-html");
 
     // An assistant added to the campaign does the same.
     await row("New Assistant").click();

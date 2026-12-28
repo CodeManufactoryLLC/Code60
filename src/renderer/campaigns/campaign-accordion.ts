@@ -148,17 +148,13 @@ export function accordionModel(
 }
 
 /**
- * The subagents a row lists: all of them while it is open, and while it is closed only one that
- * waits on the person or is shown now, so neither is ever hidden.
+ * The subagents a row lists: all of them while it is open, and while it is closed only ones that
+ * wait on the person.
  */
 export function shownChildren(
   row: Pick<AgentRowModel, "children">,
   open: boolean,
-  selected?: CampaignRow,
 ): AgentRowModel[] {
   if (open) return row.children;
-  const chosen = selected && rowKey(selected);
-  return row.children.filter(
-    (child) => child.state === "waiting" || (!!child.row && rowKey(child.row) === chosen),
-  );
+  return row.children.filter((child) => child.state === "waiting");
 }

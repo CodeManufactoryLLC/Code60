@@ -292,15 +292,6 @@ const campaigns = readFileSync(
   new URL("../src/renderer/carbon/campaigns.scss", import.meta.url),
   "utf8",
 );
-/** `mix` of `a` in `b`, as `color-mix(in srgb, a mix%, b)` paints it. */
-const mixed = (a, b, mix) =>
-  `#${channels(a)
-    .map((channel, index) =>
-      Math.round(channel * mix + channels(b)[index] * (1 - mix))
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("")}`;
 
 describe("spotlight band", () => {
   const bands = {
@@ -347,15 +338,30 @@ describe("spotlight band", () => {
     expect(contrast(bands.dark, secondary)).toBeGreaterThanOrEqual(1.8);
   });
 
-  it("stays readable on a campaign's blue header, at rest and hovered", () => {
-    const banner = declared(campaigns, "$banner:", "\\$banner");
-    const label = declared(campaigns, "$on-banner:", "\\$on-banner");
-    const band = declared(campaigns, "$banner-spotlight:", "\\$banner-spotlight");
-    // The header's label is already white, so its band goes toward the fill instead.
-    for (const fill of [banner, mixed(banner, label, 0.82)]) {
-      expect(contrast(band, fill), `band on ${fill}`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(label, fill), `label on ${fill}`).toBeGreaterThan(contrast(band, fill));
+  it("shows on a campaign's header, gray in light and black in dark, at rest and hovered", () => {
+    const fill = (name) => declared(campaigns, `$${name}:`, `\\$${name}`);
+    // Light: the header's label is the theme's text, so the theme's band serves as it is.
+    for (const surface of [fill("header-light"), fill("header-light-hover")]) {
+      expect(contrast(painted.light.text, surface), `text on ${surface}`).toBeGreaterThanOrEqual(
+        4.5,
+      );
+      expect(contrast(bands.light, surface), `band on ${surface}`).toBeGreaterThan(
+        contrast(painted.light.text, surface),
+      );
     }
-    expect(contrast(label, band)).toBeGreaterThanOrEqual(1.5);
+    // Dark: the theme's band is past the ceiling on black, so the header has its own, still
+    // lighter than the label and framed by the theme's edges in the secondary text color.
+    const band = fill("header-dark-spotlight");
+    expect(contrast(bands.dark, fill("header-dark"))).toBeGreaterThan(15);
+    const { text, secondary } = painted.dark;
+    for (const surface of [fill("header-dark"), fill("header-dark-hover")]) {
+      expect(contrast(text, surface), `text on ${surface}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(band, surface), `band on ${surface}`).toBeGreaterThan(
+        contrast(text, surface),
+      );
+      expect(contrast(band, surface), `band on ${surface}`).toBeLessThanOrEqual(15);
+      expect(lightnessContrast(band, surface), `band on ${surface} (Lc)`).toBeLessThanOrEqual(90);
+    }
+    expect(contrast(band, secondary)).toBeGreaterThanOrEqual(1.6);
   });
 });

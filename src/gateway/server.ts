@@ -110,6 +110,7 @@ import { UsageStore } from "../usage/index.js";
 import { campaignChecks } from "./campaign-checks.js";
 import { campaignDelivery } from "./campaign-delivery.js";
 import { changeReviewer as createChangeReviewer } from "./change-review.js";
+import { htmlPreviewId, serveHtmlPreview } from "./html-preview.js";
 import { Interactions } from "./interactions.js";
 import { LanDevices } from "./lan-devices.js";
 import { createLanPublisher } from "./lan-publisher.js";
@@ -996,6 +997,22 @@ export async function startGateway(options: GatewayOptions = {}) {
           response.writeHead(remote ? 403 : 503, { "Content-Type": "application/json" });
           response.end(JSON.stringify({ error: "Preview is unavailable." }));
         } else preview.handle(request, response);
+        return;
+      }
+      const htmlPreview = htmlPreviewId(request.headers.host);
+      if (htmlPreview !== undefined) {
+        // An HTML file of a file tree, on an origin of its own; never through the LAN ingress.
+        if (remote || lifecycle.closing) {
+          response.writeHead(remote ? 403 : 503, { "Content-Type": "application/json" });
+          response.end(JSON.stringify({ error: "Preview is unavailable." }));
+        } else
+          serveHtmlPreview(
+            application.openWith.previews,
+            htmlPreview,
+            expectedOrigin(),
+            request,
+            response,
+          );
         return;
       }
       const origin = expectedOrigin();

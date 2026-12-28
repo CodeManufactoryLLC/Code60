@@ -433,6 +433,7 @@ describe("workspace files and agreement", () => {
     const openWith = {
       apps: vi.fn().mockResolvedValue({ apps: [], defaultApp: null, other: true }),
       open: vi.fn().mockResolvedValue(outcome),
+      preview: vi.fn().mockResolvedValue({ id: "ab".repeat(16) }),
     };
     const { plugins, id, root } = await started("Refunds", { openWith });
     const call = (method: string, input: object) =>
@@ -450,6 +451,12 @@ describe("workspace files and agreement", () => {
     expect(openWith.open).toHaveBeenLastCalledWith(root, ["campaign.md"], choice, true);
     for (const paths of [[], ["../escape.md"], ["/etc/passwd"]])
       await expect(call("openWith", { paths, choice })).rejects.toThrow();
+    expect(await call("htmlPreview", { path: "report/index.html" })).toEqual({
+      id: "ab".repeat(16),
+    });
+    expect(openWith.preview).toHaveBeenCalledWith(root, "report/index.html");
+    for (const path of ["campaign.md", "../escape.html"])
+      await expect(call("htmlPreview", { path })).rejects.toThrow();
     const bare = await started("Plain");
     await expect(
       bare.plugins.invoke("campaigns", "openWithApps", {
