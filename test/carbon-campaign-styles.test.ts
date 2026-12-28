@@ -389,14 +389,16 @@ it("ships no small spinner: neither the wheel nor Carbon's own", () => {
   }
 });
 
-it("draws one spotlight for every working label: a continuous 3s 50%-wide neutral loop", () => {
+it("draws one spotlight for every working label: a continuous 3s single-stripe neutral loop", () => {
   const label = rule(".carbon-app [data-spotlight]", app);
   expect(label).toContain("-webkit-text-fill-color: transparent");
   expect(label).toContain("background-color: currentColor");
   expect(label).toContain("background-clip: text");
   expect(label).toContain("background-size: 200% 100%");
   expect(label).toContain("background-repeat: repeat-x");
-  expect(label).toContain("var(--code60-spotlight-band)");
+  expect(label).toContain("var(--code60-spotlight-edge, var(--code60-spotlight-band))");
+  // Single stripe: exactly two stops for the stripe (start and end of its plateau), not two separate bands.
+  expect(label.match(/--code60-spotlight-edge/g)).toHaveLength(2);
   expect(label).toContain("animation: label-spotlight 3s linear infinite");
   // It changes paint only: nothing that could move or resize a label.
   expect(label).not.toMatch(/font|padding|margin|inline-size|block-size|display|position:/);
