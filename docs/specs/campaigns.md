@@ -153,6 +153,8 @@ Campaigns
 
 **REQ-8.5 Elsewhere.** Custom Assistants outside campaigns shall keep working as they do today.
 
+**REQ-8.6 Side chats.** Code60 shall let a person have side chats in a campaign: chats for ad hoc work with an assistant's context and tools, but no special instructions, schedule or standing job. A side chat shall message only its own Work Owner and shall never become an assistant. Relay and a Work Owner may ask for one only when the person asks, and the person confirms it. The full requirements are kept with the campaign's specifications as `campaign-side-chats`.
+
 ### Limits
 
 **REQ-9.1 How far.** Code60 shall let the person choose, for each campaign, how far its agents may go by themselves: report only, up to a pull request, or merge. The default shall be merge (changed by the person on 2026-12-22; it was up to a pull request).

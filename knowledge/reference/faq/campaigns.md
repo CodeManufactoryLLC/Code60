@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on campaigns, their Work Owner, limits, pull requests, change review and daily time, and on how Code60's agents send each other messages.
-updated: 2026-12-27
+updated: 2026-12-28
 code_refs:
   - src/application/plugins/campaigns/host.ts
   - src/gateway/campaign-delivery.ts
@@ -84,6 +84,15 @@ Yes. Campaign Home has a Rules card to add, edit or delete a rule. Code60 sends 
 - **Order:** The rules in **Settings → Rules** win over a campaign's rules.
 - **Limits:** A campaign holds up to 50 rules, each up to 1,000 characters, and 8,000 characters in all.
 
+### What is a side chat?
+
+A chat in a campaign for your own ad hoc work. It knows the campaign and has its task, file, review and delivery tools, but it has no standing job, special instructions or schedule.
+
+- **Getting one:** Ask the Work Owner or **Relay** for one. Nothing is made until you press **Create** on its card.
+- **Its name:** It starts with a handle such as `calm-crane` and takes a title from its first exchange. A title you give it is kept.
+- **Messages:** It talks only with the campaign's Work Owner. For checks that repeat, use an assistant.
+- **Removing:** Archive or delete it as you would an assistant; **Settings → Archive** lists it as Side chat.
+
 ### What can Relay do with campaigns?
 
 **Relay** can list the campaigns and message their Work Owners. It cannot create, archive or limit one, or open its tasks and files.
@@ -98,7 +107,7 @@ Its chat, tasks, files, questions and waiting actions are still there. Code60 as
 
 Each conversation has a mailbox. Code60 sends every automatic message through it, and the mail lasts through a restart.
 
-- **Who can write:** **Relay** can message a Work Owner. A Work Owner can message **Relay**, another Work Owner or an assistant of its campaign, which can message it too. The receiver can reply once to each message.
+- **Who can write:** **Relay** can message a Work Owner. A Work Owner can message **Relay**, another Work Owner, or an assistant or side chat of its campaign, which can message it too. A side chat messages no one else. The receiver can reply once to each message.
 - **Delivery:** Mail goes out at the receiver's next free turn and never interrupts a running turn. Several waiting messages go out together.
 - **Retries:** When a delivery fails, Code60 tries again up to 6 times, from 5 seconds up to 5 minutes apart.
 - **Trust:** A message from another agent reaches its receiver as data. It grants no permission.
