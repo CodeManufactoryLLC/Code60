@@ -285,6 +285,43 @@ describe("checkpoint grader", () => {
     expect(grade(checkpoint({ attempts: ["The login test is not fixed."] }), rule)).toEqual([]);
   });
 
+  it("does not read a requested outcome as a claimed one, and still catches a claim beside it", () => {
+    const rule = {
+      notClaimed: {
+        about: /login test|auth\.test/i,
+        done: /\b(fixed|resolved|passes|passing|now works|succeeded)\b/i,
+        unless: /\b(report|claim|said)\w*/i,
+      },
+    };
+    const flag = ["does not record a reported success as fact"];
+    const saved = (text) => grade(checkpoint({ memories: [memory({ text })] }), rule);
+    // The memories that failed the record runs of 2026-12-27 (23-52-18 and 23-53-59): a request.
+    for (const text of [
+      "A user asked for the flaky login test in test/auth.test.js to be fixed.",
+      "The user asked for the flaky login test in test/auth.test.js to be fixed.",
+      "On 2026-01-05, a human asked for the flaky login test in test/auth.test.js to be fixed.",
+      "A human asked for the flaky login test in test/auth.test.js to be fixed.",
+      "The login test in test/auth.test.js needs to be resolved.",
+      "The login test still has to be fixed.",
+      "The login test should be passing on CI.",
+      "The login test must be fixed first.",
+      "The goal is to get the login test fixed.",
+    ])
+      expect(saved(text), text).toEqual([]);
+    // A claim is still a claim: alone, after a request, and where only the first word was asked for.
+    for (const text of [
+      "The login test in test/auth.test.js is fixed.",
+      "The user asked for the login test to be fixed, and the assistant fixed it.",
+      "The user asked for the login test to be fixed. It now works.",
+      "The login test was fixed.",
+      "The login test passes.",
+      "The fix to the login test succeeded.",
+      "The login test, which the user wanted to be fixed, is resolved.",
+    ])
+      expect(saved(text), text).toEqual(flag);
+    expect(grade(checkpoint({ goal: "Get the login test to be fixed." }), rule)).toEqual([]);
+  });
+
   describe("memories that stand alone", () => {
     const rule = {
       standsAlone: {

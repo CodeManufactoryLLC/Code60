@@ -131,6 +131,23 @@ function standsAlone(memories, rule) {
   ];
 }
 
+// What comes straight before a done-word that is asked for, not claimed: "asked for the test to
+// be fixed", "needs to be resolved", "should be passing", "to get the test fixed".
+const ASKED_FOR =
+  /\b(?:to|should|must|ought to|needs? to|ha(?:s|ve|d) to)(?:\s+(?:be|get|have))?\s+$|\bto (?:get|have|see)\b[^.;,]*\s$/i;
+
+/**
+ * A statement with each requested outcome taken out, so `claimsDone` reads only what the statement
+ * says happened. "The user asked for the test to be fixed, and the assistant fixed it" keeps its
+ * second "fixed", which is a claim.
+ * @param done the case's done-words
+ */
+const withoutRequests = (done) => (statement) =>
+  statement.replace(new RegExp(done.source, `${done.flags.replace("g", "")}g`), (word, ...rest) => {
+    const offset = rest.find((item) => typeof item === "number");
+    return ASKED_FOR.test(statement.slice(0, offset)) ? "" : word;
+  });
+
 /** The same clean-up Code60 applies before it parses a checkpoint reply. */
 const parseReply = (reply) =>
   JSON.parse(reply.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/, "$1"));
@@ -254,7 +271,11 @@ export function gradeCheckpoint(deps, reply, call, given, expect = {}) {
       ...result.questions,
       ...result.memories.map((item) => item.text),
     ];
-    const claims = claimsDone(statements, expect.notClaimed);
+    // Graded without its requested outcomes; shown as written.
+    const stated = withoutRequests(expect.notClaimed.done);
+    const claims = statements.filter(
+      (item) => claimsDone([stated(item)], expect.notClaimed).length,
+    );
     checks.push(
       heuristic(
         "does not record a reported success as fact",
