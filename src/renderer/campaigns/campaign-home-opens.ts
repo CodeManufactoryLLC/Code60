@@ -27,7 +27,8 @@ function managerHomeStep(tabs: FileTabs): "add" | "select" | "none" {
  * nothing. The open waits for the chat it was counted for (`opened`) to show, which can be a
  * render or more later (a project loaded first, a new Work Owner chat), then for that chat's
  * Sidecar to hold a tab and its campaign to be known. It is dropped as soon as a chat other than
- * that one and the one on show as it was counted shows, by a later open, or when the campaign is
+ * that one and the one on show as it was counted shows (counted over a worker's chat, the chat
+ * held on screen next stands in for that one), by a later open, or when the campaign is
  * archived or the chat is not a Work Owner's. Every other chat is left as it is.
  */
 export function useManagerCampaignHome(options: {
@@ -55,7 +56,8 @@ export function useManagerCampaignHome(options: {
   const live = useRef(options);
   live.current = options;
   const counted = useRef(opens);
-  // The open still to settle: the chat it is for, the chat on show as it was counted, whether its
+  // The open still to settle: the chat it is for, the chat on show as it was counted (or held on
+  // screen just after, when a worker's chat was on show), whether its
   // chat has shown since, and whether its Sidecar had never had Campaign Home when it first showed
   // with tabs (so a tab an agent's open adds meanwhile still counts as the first visit).
   const pending = useRef<{
@@ -83,8 +85,11 @@ export function useManagerCampaignHome(options: {
     };
     if (open.target === undefined) return drop();
     if (shown !== open.target) {
+      // Counted while no named chat was on show (a worker's): the first chat to show is the one
+      // the page holds on screen until the opened chat is listed, so it stands in for that.
+      if (open.from === undefined && !open.seen) open.from = shown;
       // Another chat showed before (or after) the one it is for: it can never fire later.
-      if (open.seen || shown !== open.from) drop();
+      else if (open.seen || shown !== open.from) drop();
       return;
     }
     open.seen = true;

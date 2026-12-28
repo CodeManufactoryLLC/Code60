@@ -221,6 +221,39 @@ describe("useManagerCampaignHome", () => {
     expect(reveal).not.toHaveBeenCalled();
   });
 
+  it("keeps an open counted while a worker's chat is on show, through the chat held on screen", () => {
+    // A worker's chat is on show: no named chat.
+    const { state, actions, reveal, render } = page();
+    state.opened = "owner-w";
+    state.opens++;
+    render();
+    // Its Work Owner chat is new and not listed yet, so the page holds the chat it showed last.
+    state.shown = "assistant-a";
+    render();
+    render();
+    expect(actions).toEqual([]);
+    // A render or more later the new chat is listed and shows: its first visit.
+    state.shown = "owner-w";
+    render();
+    expect(kinds(state.tabs["owner:w"])).toEqual(["campaign-home"]);
+    expect(reveal).toHaveBeenCalledOnce();
+  });
+
+  it("drops an open counted over a worker's chat once a different chat shows after the held one", () => {
+    const { state, actions, reveal, render } = page();
+    state.opened = "owner-w";
+    state.opens++;
+    render();
+    state.shown = "assistant-a";
+    render();
+    state.shown = "assistant-b";
+    render();
+    state.shown = "owner-w";
+    render();
+    expect(actions).toEqual([]);
+    expect(reveal).not.toHaveBeenCalled();
+  });
+
   it("decides when the opened chat shows, also a render after the open is counted", () => {
     const { state, actions, reveal, render } = page({ chat: "owner-v" });
     // An open that loads its project first: counted while the last chat is still on show.
