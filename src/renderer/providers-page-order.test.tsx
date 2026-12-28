@@ -42,14 +42,14 @@ const providers = ["claude", "codex", "droid"].map((id) => ({
   logo: id,
   guidance: "",
 }));
-function page(blockedReason: string | null = null) {
+function page(blockedReason: string | null = null, primaryBlockedReason: string | null = null) {
   const snapshot = {
     agentSetup: {
       complete: true,
       primary: "claude",
       enabled: ["claude", "codex", "droid"],
       session: null,
-      management: { blockedReason },
+      management: { blockedReason, primaryBlockedReason },
       providers,
     },
   } as unknown as Snapshot;
@@ -189,4 +189,26 @@ it("computes keyboard targets and announcements as pure rules", () => {
   expect(orderKeyTarget("ArrowDown", false, 0, 3)).toBeUndefined();
   expect(orderKeyTarget("ArrowLeft", true, 1, 3)).toBeUndefined();
   expect(moveAnnouncement("Claude", 1, 2)).toBe("Claude moved to position 2 of 2.");
+});
+
+it("allows non-primary reordering while primaryBlockedReason is set and blocks moves touching position 1", () => {
+  const { act, render } = page(
+    null,
+    "Finish or stop active agent work before changing the primary provider",
+  );
+  const tree = render();
+  // Moves touching position 1 are disabled.
+  expect(byLabel(tree, "Move Claude down").disabled).toBe(true);
+  expect(byLabel(tree, "Move Codex up").disabled).toBe(true);
+  expect(byLabel(tree, "Reorder Claude, position 1 of 3").disabled).toBe(true);
+  // Moves among non-primary positions stay enabled.
+  expect(byLabel(tree, "Move Codex down").disabled).toBe(false);
+  expect(byLabel(tree, "Move Droid up").disabled).toBe(false);
+  expect(byLabel(tree, "Reorder Codex, position 2 of 3").disabled).toBe(false);
+  expect(byLabel(tree, "Reorder Droid, position 3 of 3").disabled).toBe(false);
+  press(byLabel(tree, "Move Codex up"));
+  press(byLabel(tree, "Move Claude down"));
+  expect(act).not.toHaveBeenCalled();
+  press(byLabel(tree, "Move Codex down"));
+  expect(act).toHaveBeenCalledExactlyOnceWith({ type: "move", provider: "codex", index: 2 });
 });

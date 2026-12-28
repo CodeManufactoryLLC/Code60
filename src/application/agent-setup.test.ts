@@ -293,9 +293,19 @@ it("rejects stale membership, changed commands, current primary, active work and
   await expect(setup.manage({ type: "set-primary", provider: "kiro" })).rejects.toThrow("verify");
   await expect(setup.manage({ type: "disconnect", provider: "unknown" })).rejects.toThrow("verify");
   deps.canChangePrimary = () => false;
-  await expect(setup.manage({ type: "disconnect", provider: "codex" })).rejects.toThrow(
+  await expect(setup.manage({ type: "set-primary", provider: "codex" })).rejects.toThrow(
     "active agent work",
   );
+  // Non-primary moves and disconnects stay allowed while busy unless that provider is in use.
+  await setup.manage({ type: "move", provider: "droid", index: 1 });
+  expect(setup.enabled).toEqual(["claude", "droid", "codex"]);
+  await setup.manage({ type: "move", provider: "codex", index: 1 });
+  expect(setup.enabled).toEqual(["claude", "codex", "droid"]);
+  deps.canDisconnectProvider = (provider) => provider !== "codex";
+  await expect(setup.manage({ type: "disconnect", provider: "codex" })).rejects.toThrow(
+    "using this provider",
+  );
+  deps.canDisconnectProvider = () => true;
   deps.canChangePrimary = () => true;
   setup.begin({ mode: "add" });
   await expect(setup.manage({ type: "set-primary", provider: "codex" })).rejects.toThrow(

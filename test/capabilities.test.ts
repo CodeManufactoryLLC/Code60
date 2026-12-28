@@ -338,7 +338,7 @@ describe("browser capability catalog", () => {
       prerequisite: "none",
     });
     expect(providers?.limitations).toContain("position 1 is the primary");
-    expect(providers?.limitations).toContain("stopped interactive agent work");
+    expect(providers?.limitations).toContain("Primary changes need no active turns or setup");
     expect(providers?.limitations).toContain(
       "explicit installation of pinned @openai/codex@0.171.0",
     );

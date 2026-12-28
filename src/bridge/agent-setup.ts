@@ -132,7 +132,13 @@ export interface AgentSetupSession {
   scanning?: true;
 }
 export interface AgentSetupSnapshot {
-  management?: { blockedReason: string | null };
+  management?: {
+    blockedReason: string | null;
+    /** Set when busy turns block changing the primary provider without blocking non-primary actions. */
+    primaryBlockedReason?: string | null;
+    /** Connected providers currently pinned by a busy Relay/Custom Assistant. */
+    busyProviders?: string[];
+  };
   complete: boolean;
   primary: string | null;
   enabled: string[];

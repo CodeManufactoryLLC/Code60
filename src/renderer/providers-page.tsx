@@ -13,7 +13,11 @@ import { Icon } from "./icons.js";
 import { OpenRouterKeyRow } from "./openrouter-key.js";
 import { ControlDescription } from "./overlays.js";
 import { PageTitle } from "./page-title.js";
-import { type ProviderManagement, providerActionReasons } from "./provider-management.js";
+import {
+  type ProviderManagement,
+  providerActionReasons,
+  providerMoveReason,
+} from "./provider-management.js";
 import { ProviderMenu } from "./provider-menu.js";
 import { moveAnnouncement, orderKeyTarget, PROVIDER_DRAG_TYPE } from "./provider-order.js";
 
@@ -53,7 +57,7 @@ export function ProvidersPage({
   const move = (provider: string, name: string, to: number, control: FocusAfterMove["control"]) => {
     const count = setup?.enabled.length ?? 0;
     if (!setup || to < 0 || to >= count || setup.enabled[to] === provider) return;
-    if (providerActionReasons(setup, provider, management.pending).move) return;
+    if (providerMoveReason(setup, provider, to, management.pending)) return;
     focusAfterMove.current = { provider, control };
     setAnnouncement(moveAnnouncement(name, to, count));
     void management.act({ type: "move", provider, index: to });
@@ -94,7 +98,17 @@ export function ProvidersPage({
             const providerId = id as ModelDefaultAction["provider"];
             const defaults = snapshot?.modelDefaults?.providers[providerId];
             const count = setup.enabled.length;
-            const blocked = Boolean(providerActionReasons(setup, id, management.pending).move);
+            const moveUpReason =
+              index === 0 ? null : providerMoveReason(setup, id, index - 1, management.pending);
+            const moveDownReason =
+              index === count - 1
+                ? null
+                : providerMoveReason(setup, id, index + 1, management.pending);
+            const handleBlocked = Boolean(
+              index === 0 || count <= 2
+                ? providerMoveReason(setup, id, index === 0 ? 1 : 0, management.pending)
+                : providerActionReasons(setup, id, management.pending).move,
+            );
             const onKeyDown = (event: KeyboardEvent<HTMLLIElement>) => {
               const to = orderKeyTarget(event.key, event.altKey, index, count);
               if (to === undefined) return;
@@ -124,7 +138,11 @@ export function ProvidersPage({
                 data-dragging={dragging === id ? "true" : undefined}
                 onKeyDown={onKeyDown}
                 onDragOver={(event) => {
-                  if (event.dataTransfer.types.includes(PROVIDER_DRAG_TYPE)) event.preventDefault();
+                  if (
+                    event.dataTransfer.types.includes(PROVIDER_DRAG_TYPE) &&
+                    (index > 0 || !setup.management?.primaryBlockedReason)
+                  )
+                    event.preventDefault();
                 }}
                 onDrop={onDrop}
               >
@@ -138,8 +156,8 @@ export function ProvidersPage({
                     aria-label={`Reorder ${provider.name}, position ${index + 1} of ${count}`}
                     aria-describedby="provider-order-hint"
                     data-tooltip="Drag to reorder"
-                    disabled={blocked}
-                    draggable={!blocked}
+                    disabled={handleBlocked}
+                    draggable={!handleBlocked}
                     onDragStart={(event) => {
                       event.dataTransfer.setData(PROVIDER_DRAG_TYPE, id);
                       event.dataTransfer.effectAllowed = "move";
@@ -161,8 +179,8 @@ export function ProvidersPage({
                     className="icon-button"
                     data-order="up"
                     aria-label={`Move ${provider.name} up`}
-                    data-tooltip="Move up"
-                    disabled={blocked || index === 0}
+                    data-tooltip={moveUpReason ?? "Move up"}
+                    disabled={index === 0 || Boolean(moveUpReason)}
                     onClick={() => move(id, provider.name, index - 1, "up")}
                   >
                     <Icon name="arrow--up" />
@@ -171,8 +189,8 @@ export function ProvidersPage({
                     className="icon-button"
                     data-order="down"
                     aria-label={`Move ${provider.name} down`}
-                    data-tooltip="Move down"
-                    disabled={blocked || index === count - 1}
+                    data-tooltip={moveDownReason ?? "Move down"}
+                    disabled={index === count - 1 || Boolean(moveDownReason)}
                     onClick={() => move(id, provider.name, index + 1, "down")}
                   >
                     <Icon name="arrow--down" />

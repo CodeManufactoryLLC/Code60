@@ -38,7 +38,7 @@ export interface HostProvidersPorts {
   resetChatIdentity(): void;
   syncOrchestrationChat(): Promise<void>;
   /** Reserves the Relay runtime for a provider change; returns its release. */
-  beginProviderChange(): (() => void) | undefined;
+  beginProviderChange(requiresIdle?: boolean): (() => void) | undefined;
   cancelSearchSummary(): Promise<void>;
   /** Publishes a new snapshot. */
   changed(): void;
@@ -107,6 +107,20 @@ export class HostProviders {
 
   private connectionTest: { abort: AbortController; done: Promise<void> } | undefined;
 
+  private changesPrimary(request: ProviderAction): boolean {
+    const previous = this.ports.agentSetup.record;
+    const enabled = this.ports.agentSetup.enabled;
+    if (!previous) return true;
+    if (request.type === "move") {
+      const from = enabled.indexOf(request.provider);
+      if (from === -1) return false;
+      const to = "index" in request ? request.index : from + request.delta;
+      return from !== to && (from === 0 || to === 0);
+    }
+    if (request.type === "set-primary") return request.provider !== previous.primary;
+    return request.provider === previous.primary && enabled.length === 1;
+  }
+
   providerAction(value: ProviderAction): Promise<void> {
     const request = parseProviderAction(value);
     if (this.providerMutation)
@@ -115,7 +129,7 @@ export class HostProviders {
     this.ports.changed();
     return this.ports
       .exclusive(async () => {
-        const release = this.ports.beginProviderChange();
+        const release = this.ports.beginProviderChange(this.changesPrimary(request));
         try {
           await this.ports.reloadConfig();
           await this.cancelOrchestrationTest();

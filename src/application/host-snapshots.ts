@@ -66,7 +66,8 @@ export interface HostSnapshotsPorts {
   /** True while a provider change is being applied. */
   providerMutation(): boolean;
   orchestration(): OrchestrationProvider;
-  hasActiveWork(): boolean;
+  hasBusyWork(): boolean;
+  busyProviders(): string[];
   /** True while the current project has a live batch. */
   active(): boolean;
   liveView(id: string): RunView | undefined;
@@ -582,9 +583,11 @@ export class HostSnapshots {
             ? "Wait for the provider change to finish"
             : this.ports.agentSetup.snapshot().session
               ? "Finish or cancel provider setup first"
-              : this.ports.hasActiveWork()
-                ? "Finish or stop active agent work before changing providers"
-                : null,
+              : null,
+          primaryBlockedReason: this.ports.hasBusyWork()
+            ? "Finish or stop active agent work before changing the primary provider"
+            : null,
+          busyProviders: this.ports.busyProviders(),
         },
       },
       modelDefaults: this.ports.modelDefaults.snapshot(),

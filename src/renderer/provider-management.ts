@@ -10,6 +10,26 @@ import type {
 } from "../bridge/index.js";
 import { errorMessage } from "./error-message.js";
 
+export function providerMoveReason(
+  setup: AgentSetupSnapshot | undefined,
+  provider: string,
+  target: number,
+  pending = false,
+): string | null {
+  const blocked = pending
+    ? "Wait for the provider change to finish"
+    : !setup?.management
+      ? "Provider management is unavailable"
+      : setup.management.blockedReason;
+  const from = setup?.enabled.indexOf(provider) ?? -1;
+  const membership = from === -1 ? "Connect and verify this provider first" : null;
+  const changesPrimary = from !== -1 && target !== from && (from === 0 || target === 0);
+  const primaryBlocked = changesPrimary
+    ? (blocked ?? setup?.management?.primaryBlockedReason ?? null)
+    : blocked;
+  return primaryBlocked ?? membership;
+}
+
 export function providerActionReasons(
   setup: AgentSetupSnapshot | undefined,
   provider: string,
@@ -20,6 +40,10 @@ export function providerActionReasons(
     : !setup?.management
       ? "Provider management is unavailable"
       : setup.management.blockedReason;
+  const primaryBlocked = blocked ?? setup?.management?.primaryBlockedReason ?? null;
+  const disconnectBusy = setup?.management?.busyProviders?.includes(provider)
+    ? "Finish or stop active agent work using this provider before disconnecting it"
+    : null;
   const membership = setup?.enabled.includes(provider)
     ? null
     : "Connect and verify this provider first";
@@ -34,14 +58,16 @@ export function providerActionReasons(
       membership ??
       (signsIn ? null : "Sign in with this provider's own command, then start a new chat"),
     disconnect:
-      provider === setup?.primary && !sole
-        ? "Set another provider as primary first"
-        : (blocked ?? membership),
+      provider === setup?.primary
+        ? sole
+          ? (primaryBlocked ?? membership)
+          : "Set another provider as primary first"
+        : (blocked ?? disconnectBusy ?? membership),
     primary:
       provider === setup?.primary
         ? "This is already the primary provider"
-        : (blocked ?? membership),
-    /** Moving within the order; moving into position 1 makes the provider the primary. */
+        : (primaryBlocked ?? membership),
+    /** Moving within the order; moving into or out of position 1 also checks primaryBlockedReason. */
     move: blocked ?? membership,
   };
 }
@@ -96,11 +122,17 @@ export function useProviderManagement(api: ApplicationClient, snapshot: Snapshot
     closeSetup: () => setRequest(null),
     act: (request: ProviderAction) => {
       const reasons = providerActionReasons(setup, request.provider, inFlight.current);
+      const from = setup?.enabled.indexOf(request.provider) ?? -1;
       const reason =
         request.type === "disconnect"
           ? reasons.disconnect
           : request.type === "move"
-            ? reasons.move
+            ? providerMoveReason(
+                setup,
+                request.provider,
+                "index" in request ? request.index : from + request.delta,
+                inFlight.current,
+              )
             : reasons.primary;
       if (reason) return;
       return run(() => api.providerAction(request));
