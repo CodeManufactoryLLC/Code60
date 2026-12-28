@@ -231,7 +231,6 @@ export function summaryParts(
 }
 
 export const scopeLabels = {
-  all: "All",
   conversations: "Conversations",
   memories: "Memories",
   files: "Files",

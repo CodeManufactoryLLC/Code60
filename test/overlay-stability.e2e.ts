@@ -206,7 +206,11 @@ test("search counts, results and a long overview arrive without moving or fading
         return rect ? [rect.x, rect.y, rect.width, rect.height].map(Math.round).join(" ") : null;
       };
       return {
-        tabs: [...document.querySelectorAll("#search-view .search-scope")].map(box).join(", "),
+        // The Result type dropdown: its column, its trigger and its count of selected types.
+        types: [".search-types", ".search-types .cds--list-box__field", ".search-types .cds--tag"]
+          .map((selector) => box(document.querySelector(`#search-view ${selector}`)))
+          .join(", "),
+        sort: box(document.querySelector("#search-view .search-sort")),
         overview: box(document.querySelector("#search-view .search-overview")),
         pending: Boolean(document.querySelector("#search-view .search-overview-pending")),
         firstResult: box(document.querySelector("#search-view .search-results > li")),
@@ -227,7 +231,8 @@ test("search counts, results and a long overview arrive without moving or fading
     await expect(toggle).toBeVisible();
     await settle(page, () => true, 10);
     type Frame = {
-      tabs: string;
+      types: string;
+      sort: string | null;
       overview: string | null;
       pending: boolean;
       firstResult: string | null;
@@ -237,8 +242,13 @@ test("search counts, results and a long overview arrive without moving or fading
     const last = all.at(-1);
     expect(last?.pending).toBe(false);
     expect(all.some((frame) => frame.pending)).toBe(true);
-    // The count tabs hold their width from before the search to after it.
-    expect(new Set(all.map((frame) => frame.tabs))).toEqual(new Set([last?.tabs]));
+    // The Result type dropdown holds its box from before the search to after it: counts and
+    // results arriving neither resize it nor move it.
+    expect(last?.types).toMatch(/^\d+ \d+ \d+ \d+, \d+ \d+ \d+ \d+, \d+ \d+ \d+ \d+$/);
+    expect(new Set(all.map((frame) => frame.types))).toEqual(new Set([last?.types]));
+    // The Sort by control appears with the results, in its final place.
+    expect(last?.sort).not.toBeNull();
+    for (const frame of all.filter((frame) => frame.sort)) expect(frame.sort).toBe(last?.sort);
     // Nothing in Search fades in.
     expect(all.filter((frame) => frame.fading)).toEqual([]);
     // From its first frame, the first result sits where it ends, and the overview's box while it
