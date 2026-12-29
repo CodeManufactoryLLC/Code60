@@ -139,18 +139,56 @@ export function validateMemoryGeneration(
   }
   return result;
 }
-/**
- * Fits a checkpoint into `budget` estimated tokens by dropping its last citations, keeping at
- * least one: the prompt does not state the budget, and a long conversation's checkpoint carries
- * many citations. Throws when the checkpoint does not fit even then.
- */
+/** Fit only the continuity summary. Durable memories have their own, independent evidence. */
 export function fitCheckpoint(result: MemoryGeneration, budget: number): MemoryGeneration {
-  const size = (citations: Citation[]) =>
-    estimateMemoryTokens(JSON.stringify({ ...result, citations, memories: [] }));
-  let citations = result.citations;
-  while (citations.length > 1 && size(citations) > budget) citations = citations.slice(0, -1);
-  if (size(citations) > budget) throw new Error("Generated checkpoint exceeds the context budget");
-  return citations === result.citations ? result : { ...result, citations };
+  const fits = (value: MemoryGeneration) => estimateMemoryTokens(checkpointText(value)) <= budget;
+  if (fits(result)) return result;
+
+  // Keep the full narrative if dropping trailing citations is enough.
+  const fitted = { ...result, citations: [...result.citations] };
+  while (fitted.citations.length > 1) {
+    fitted.citations.pop();
+    if (fits(fitted)) return fitted;
+  }
+
+  // A long history can overflow even with one citation. Reserve the smallest intact
+  // piece of validated evidence, then rebuild the summary in priority order.
+  if (result.citations.length > 1) {
+    const cost = (citation: Citation) => estimateMemoryTokens(JSON.stringify(citation));
+    fitted.citations = [result.citations.reduce((a, b) => (cost(a) <= cost(b) ? a : b))];
+  }
+  const fields = ["constraints", "questions", "decisions", "attempts"] as const;
+  for (const field of fields) fitted[field] = [];
+
+  if (!fits(fitted)) {
+    // Cap both strings by code point, measuring the serialized result including escapes.
+    const goal = Array.from(result.goal);
+    const next = Array.from(result.next);
+    const clip = (text: string[], limit: number) =>
+      text.length <= limit ? text.join("") : `${text.slice(0, limit).join("")}…`;
+    let low = 0;
+    let high = Math.max(goal.length, next.length);
+    let best: MemoryGeneration | undefined;
+    while (low <= high) {
+      const limit = Math.floor((low + high) / 2);
+      const candidate = { ...fitted, goal: clip(goal, limit), next: clip(next, limit) };
+      if (fits(candidate)) {
+        best = candidate;
+        low = limit + 1;
+      } else high = limit - 1;
+    }
+    if (!best) throw new Error("Generated checkpoint exceeds the context budget");
+    return best;
+  }
+
+  // Keep whole statements, favoring recent history without reversing its order.
+  for (const field of fields) {
+    for (const item of result[field].toReversed()) {
+      fitted[field].unshift(item);
+      if (!fits(fitted)) fitted[field].shift();
+    }
+  }
+  return fitted;
 }
 export function memoryGenerationPrompt(
   sources: readonly MemorySource[],

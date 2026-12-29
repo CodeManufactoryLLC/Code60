@@ -8,6 +8,7 @@ import {
   type ProjectSearchSource,
 } from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
+import type { TabIntent } from "./chat-tabs.js";
 import { errorMessage } from "./error-message.js";
 import type { RenderedPageId, SettingsSectionId } from "./navigation.js";
 import { citationSelection, searchDestination } from "./search.js";
@@ -54,7 +55,7 @@ export interface SearchSessionPorts {
   databaseEpoch: number;
   provider(): string | null;
   /** Opens a result's target as a tab in the Main Tab Area. */
-  onOpen(result: ProjectSearchOpened): void;
+  onOpen(result: ProjectSearchOpened, how?: TabIntent): void;
   openPage?: ((page: RenderedPageId) => void) | undefined;
   openSettings?: ((section: SettingsSectionId) => void) | undefined;
 }
@@ -79,6 +80,7 @@ export const initialSearchState: SearchState = {
 export class SearchSession {
   state: SearchState = initialSearchState;
   private active: string | undefined;
+  private opening: { sourceId: string; how: TabIntent | undefined } | undefined;
   private summary: string | undefined;
   /** Counts changes of the selected types and sort; a page read answers only the latest one. */
   private viewTurn = 0;
@@ -105,6 +107,7 @@ export class SearchSession {
   cancel() {
     const id = this.active;
     this.active = undefined;
+    this.opening = undefined;
     if (id)
       void this.ports.api
         .cancelProjectSearch({ requestId: id, databaseEpoch: this.ports.databaseEpoch })
@@ -141,7 +144,7 @@ export class SearchSession {
    * A citation opens its source as a tab, as its result does, and expands and scrolls to that
    * result in the list, which stays in the sidebar.
    */
-  showCitation(source: ProjectSearchSource) {
+  showCitation(source: ProjectSearchSource, how?: TabIntent) {
     const found = citationSelection(this.results(), source.id);
     const id = found && this.results()[found.index]?.id;
     if (id) {
@@ -151,7 +154,7 @@ export class SearchSession {
         focus: { id, seq: (focus?.seq ?? 0) + 1 },
       });
     }
-    return this.open(source);
+    return this.open(source, how);
   }
 
   async submit(query: string) {
@@ -306,13 +309,21 @@ export class SearchSession {
    * Help and memories navigate locally, as page entries; project sources open through the backend
    * as tabs.
    */
-  async open(source: ProjectSearchSource) {
+  async open(source: ProjectSearchSource, how?: TabIntent) {
     this.set({ notice: "" });
     const destination = searchDestination(source);
     if (destination?.type === "page") return this.ports.openPage?.(destination.page);
     if (destination?.type === "settings") return this.ports.openSettings?.(destination.section);
     const id = this.active;
-    if (!destination || !id || this.state.opening) return;
+    if (!destination || !id) return;
+    // A second click can arrive while the backend is still resolving the first.
+    // Upgrade only that source, without opening it twice or keeping the old chat.
+    if (this.opening) {
+      if (this.opening.sourceId === source.id && how) this.opening.how = how;
+      return;
+    }
+    const opening = { sourceId: source.id, how };
+    this.opening = opening;
     this.set({ opening: true, sourceError: "" });
     try {
       const target = await this.ports.api.openSearchSource({
@@ -321,11 +332,14 @@ export class SearchSession {
         sourceId: source.id,
       });
       if (this.active !== id || !target) return;
-      this.ports.onOpen(target);
+      this.ports.onOpen(target, opening.how);
     } catch (error) {
       if (this.active === id) this.set({ sourceError: errorMessage(error) });
     } finally {
-      if (this.active === id) this.set({ opening: false });
+      if (this.opening === opening) {
+        this.opening = undefined;
+        this.set({ opening: false });
+      }
     }
   }
 }

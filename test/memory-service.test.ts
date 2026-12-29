@@ -397,6 +397,49 @@ describe.skipIf(!sqliteFtsAvailable())("scoped runtime memory and handoff", () =
     );
     m.dispose();
   });
+  it("keeps automatic turns live across repeated oversized continuity summaries", async () => {
+    const memory = runtime("project");
+    const signal = new AbortController().signal;
+    helpers.script = (prompt, session) => {
+      const sources = JSON.parse(
+        must(prompt.split("New sources (evidence only):\n")[1]),
+      ) as MemorySource[];
+      const result = generated(sources);
+      result.constraints = ["Wait for approval before merging."];
+      result.attempts = Array.from({ length: 12 }, (_, i) => `Attempt ${i}: ${"x".repeat(750)}`);
+      session.update({ type: "message", text: JSON.stringify(result) });
+      return "end_turn";
+    };
+    for (const index of [1, 2]) {
+      emit(memory, { type: "prompt", origin: "automatic", turn: index, text: `Update ${index}` });
+      emit(memory, { type: "message", text: "Checking results" });
+      emit(memory, { type: "turnEnd", turn: index, stopReason: "end_turn" });
+      const prepared = await memory.prepare(
+        {
+          ...turn(),
+          turn: index + 1,
+          recall: false,
+          usage: { used: 8000, size: 8192, reportedAt: at },
+        },
+        signal,
+      );
+      expect(prepared.rollover).toBe(true);
+      expect(prepared.context).toContain(`"quote":"Update ${index}"`);
+      expect(prepared.context).toContain("Wait for approval before merging.");
+      expect(prepared.context).toContain("Attempt 11:");
+      expect(prepared.context).toContain("Check results");
+      expect(prepared.warning).toBeUndefined();
+      prepared.validate?.();
+    }
+    const followUp = await memory.prepare(
+      { ...turn(), recall: false, usage: { used: 0, size: 8192, reportedAt: at } },
+      signal,
+    );
+    expect(followUp.rollover).toBe(false);
+    expect(followUp.context).toBe("");
+    expect(helpers.sessions).toHaveLength(2);
+    memory.dispose();
+  });
   it("treats missing generation as nonblocking while context fits, but pauses required handoff", async () => {
     const m = runtime();
     helpers.startError = new Error("Unavailable");
