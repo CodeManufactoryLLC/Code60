@@ -950,6 +950,16 @@ describe("ACP usage limits", () => {
     data: { message, codexErrorInfo: "usageLimitExceeded" },
   });
 
+  it("recognizes Claude's structured rate limit after a successful session start", async () => {
+    const error = await refused("claude", {
+      code: -32603,
+      message: "You've hit your weekly limit",
+      data: { errorKind: "rate_limit" },
+    });
+    expect(error.usageLimited).toBe(true);
+    expect(error.message).toBe(`Claude has hit a usage limit. ${noReset}`);
+  });
+
   it("tells Kiro's used-up allowance from a sign-in failure with the same code", async () => {
     const error = await refused("kiro", {
       code: -32000,
