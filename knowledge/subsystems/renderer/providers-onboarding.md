@@ -83,8 +83,9 @@ external logins. Setting the primary, reordering providers and disconnecting are
 human-only bridge actions. The backend blocks all three during provider setup or an overlapping
 provider write.
 
-Any active agent work blocks changing the primary, including moves into or out of first place
-and disconnecting the sole provider. Active work blocks disconnecting a non-primary provider
+Changing the primary by menu or reordering sets the default for new work. Running turns and
+project chats keep their sessions. Disconnecting the only provider requires idle agents.
+Active work blocks disconnecting a non-primary provider
 only when that work uses that provider. Replace the primary before disconnecting it unless it
 is the only connected provider. Disconnecting the last provider clears setup and returns to
 first-run setup without touching credentials. Publish backend blocking reasons and keep the

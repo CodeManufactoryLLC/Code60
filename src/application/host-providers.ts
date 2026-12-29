@@ -36,7 +36,7 @@ export interface HostProvidersPorts {
   setOrchestration(value: OrchestrationProvider): void;
   /** Forces live project chats to be replaced on the next sync. */
   resetChatIdentity(): void;
-  syncOrchestrationChat(): Promise<void>;
+  syncOrchestrationChat(primaryChanged?: boolean): Promise<void>;
   /** Reserves the Relay runtime for a provider change; returns its release. */
   beginProviderChange(requiresIdle?: boolean): (() => void) | undefined;
   cancelSearchSummary(): Promise<void>;
@@ -107,20 +107,6 @@ export class HostProviders {
 
   private connectionTest: { abort: AbortController; done: Promise<void> } | undefined;
 
-  private changesPrimary(request: ProviderAction): boolean {
-    const previous = this.ports.agentSetup.record;
-    const enabled = this.ports.agentSetup.enabled;
-    if (!previous) return true;
-    if (request.type === "move") {
-      const from = enabled.indexOf(request.provider);
-      if (from === -1) return false;
-      const to = "index" in request ? request.index : from + request.delta;
-      return from !== to && (from === 0 || to === 0);
-    }
-    if (request.type === "set-primary") return request.provider !== previous.primary;
-    return request.provider === previous.primary && enabled.length === 1;
-  }
-
   providerAction(value: ProviderAction): Promise<void> {
     const request = parseProviderAction(value);
     if (this.providerMutation)
@@ -129,7 +115,10 @@ export class HostProviders {
     this.ports.changed();
     return this.ports
       .exclusive(async () => {
-        const release = this.ports.beginProviderChange(this.changesPrimary(request));
+        // Choosing a verified default leaves running turns on their existing providers.
+        const disconnectLast =
+          request.type === "disconnect" && this.ports.agentSetup.enabled.length === 1;
+        const release = this.ports.beginProviderChange(disconnectLast);
         try {
           await this.ports.reloadConfig();
           await this.cancelOrchestrationTest();
@@ -139,7 +128,7 @@ export class HostProviders {
           // record means the only provider was disconnected, so there is no primary left.
           if (record === null || record.primary !== primary) {
             await this.ports.cancelSearchSummary();
-            this.ports.resetChatIdentity();
+            if (!record) this.ports.resetChatIdentity();
             this.ports.setOrchestration({
               ...this.ports.orchestration(),
               provider: record?.primary ?? null,
@@ -147,7 +136,7 @@ export class HostProviders {
               error: null,
             });
           }
-          await this.ports.syncOrchestrationChat();
+          await this.ports.syncOrchestrationChat(record !== null && record.primary !== primary);
         } finally {
           release?.();
         }
