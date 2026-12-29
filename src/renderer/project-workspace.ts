@@ -11,6 +11,7 @@ import { useFiles } from "./files.js";
 import type { ChatNavigation } from "./history-navigation.js";
 import { isNavigationHome } from "./navigation-tree.js";
 import { useProjectScope } from "./project-scope.js";
+import { shownReviewSnapshots } from "./review-snapshots.js";
 import { sessionPanelId } from "./session-panel.js";
 import type { ShownSnapshot } from "./shown-view.js";
 import { sidecarShownFor } from "./sidecar-visibility.js";
@@ -423,7 +424,7 @@ export function useProjectWorkspace({
       chatId && owner?.projectId && (!owner.archived || Boolean(owner.run?.pending?.length));
     const navigation = switchChat ? onChatNavigation?.({ type: "show", id: chatId }) : undefined;
     selectWorker(undefined);
-    const revision = review?.revisions.at(-1);
+    const revision = review && shownReviewSnapshots(review.revisions).at(-1);
     const destinationChat = switchChat ? owner : snapshot?.chat;
     const destination = scope.panel(
       sessionPanelId(undefined, destinationChat?.run?.id, destinationChat?.directory),
@@ -434,7 +435,7 @@ export function useProjectWorkspace({
             type: "revision",
             reviewId: id,
             revisionId: revision.id,
-            title: `Revision ${review.revisions.length}: ${review.title}`,
+            title: `${revision.label} · ${review.title}`,
           }
         : { type: "changes" },
     );

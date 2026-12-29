@@ -8,6 +8,36 @@ import { ErrorNotice } from "./error-notice.js";
 import { type ReviewScope, reviewRequest } from "./review-actions.js";
 import { ReviewPanel } from "./review-panel.js";
 import { reviewSession } from "./review-session.js";
+import { shownReviewSnapshots } from "./review-snapshots.js";
+
+type Snapshots = ReturnType<typeof shownReviewSnapshots>;
+
+export function SnapshotPicker({
+  snapshots,
+  value,
+  select,
+}: {
+  snapshots: Snapshots;
+  value: string;
+  select: (id: string) => void;
+}) {
+  if (!snapshots.length) return <p role="status">No changes yet.</p>;
+  return (
+    <div>
+      <CarbonSelect
+        labelText="Snapshot"
+        value={value}
+        onChange={(event) => select(event.target.value)}
+      >
+        {snapshots.map(({ id, label }) => (
+          <option key={id} value={id}>
+            {label}
+          </option>
+        ))}
+      </CarbonSelect>
+    </div>
+  );
+}
 
 /** Changes is read-only history. Only interrupted legacy writes expose recovery. */
 export function ReviewFlow(props: {
@@ -19,7 +49,7 @@ export function ReviewFlow(props: {
   return <SavedChanges key={JSON.stringify(props.scope)} {...props} />;
 }
 function SavedChanges({ api, scope, active, hint }: Parameters<typeof ReviewFlow>[0]) {
-  const [loaded, setLoaded] = useState<{ review: Review; task: TaskView }>();
+  const [loaded, setLoaded] = useState<{ review: Review; task: TaskView; snapshots: Snapshots }>();
   const [revisionId, select] = useState("");
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
@@ -34,8 +64,17 @@ function SavedChanges({ api, scope, active, hint }: Parameters<typeof ReviewFlow
       const review = await reviewRequest(api, scope, { type: "read", requestId });
       const task = await reviewRequest(api, scope, { type: "task", action: { type: "status" } });
       if (current && review.type === "review" && task.type === "task") {
-        setLoaded({ review: review.review, task: task.task });
-        select((value) => value || review.review.revisions.at(-1)?.id || "");
+        const snapshots = shownReviewSnapshots(
+          review.review.revisions.map(({ id, files, errors }) => ({
+            id,
+            fileCount: files.length,
+            incomplete: errors.length > 0,
+          })),
+        );
+        setLoaded({ review: review.review, task: task.task, snapshots });
+        select((value) =>
+          snapshots.some(({ id }) => id === value) ? value : (snapshots.at(-1)?.id ?? ""),
+        );
         setError("");
       }
     })().catch((cause: unknown) => {
@@ -57,19 +96,7 @@ function SavedChanges({ api, scope, active, hint }: Parameters<typeof ReviewFlow
       {!loaded && !error && <p role="status">Loading changes…</p>}
       {loaded && (
         <>
-          <div>
-            <CarbonSelect
-              labelText={<>Snapshot</>}
-              value={revisionId}
-              onChange={(event) => select(event.target.value)}
-            >
-              {loaded.review.revisions.map((revision, index) => (
-                <option key={revision.id} value={revision.id}>
-                  Snapshot {index + 1}
-                </option>
-              ))}
-            </CarbonSelect>
-          </div>
+          <SnapshotPicker snapshots={loaded.snapshots} value={revisionId} select={select} />
           {loaded.task.operation &&
             ["applying", "undoing", "recovery"].includes(loaded.task.operation.status) && (
               <div role="alert">

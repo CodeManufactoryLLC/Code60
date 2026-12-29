@@ -112,12 +112,14 @@ function ReviewProbe({
   api,
   capture,
   archived = false,
+  revisions = [{ id: "revision" }],
   onShowChat,
   onSidecarOpenChange,
   sidecar,
 }: {
   api: ApplicationClient;
   archived?: boolean;
+  revisions?: { id: string; fileCount?: number }[];
   /** The window's Sidecar choice, and the one chat Code60 opened it for. */
   sidecar?: { open: boolean; revealedFor: string | undefined };
   onShowChat?(key: string | undefined): void;
@@ -135,9 +137,7 @@ function ReviewProbe({
             { kind: "project", projectId: "project", run: { id: "chat-b" } },
           ],
           chat: { ...snapshot.chat, run: { id: "chat-b" } },
-          reviews: [
-            { id: "review", chatId: "chat-a", title: "Task", revisions: [{ id: "revision" }] },
-          ],
+          reviews: [{ id: "review", chatId: "chat-a", title: "Task", revisions }],
         },
         events: {},
         projectGeneration: 1,
@@ -248,6 +248,37 @@ it("opens a review in its owning chat without changing the selected worker's tab
     id: "chat-a",
   });
   await vi.waitFor(() => expect(onShowChat).toHaveBeenCalledExactlyOnceWith("project:chat-a"));
+});
+
+it.each([
+  { revisions: [{ id: "hidden", fileCount: 0 }], tab: { kind: "changes" } },
+  {
+    revisions: [
+      { id: "first", fileCount: 0 },
+      { id: "change", fileCount: 1 },
+      { id: "revert", fileCount: 0 },
+      { id: "last", fileCount: 0 },
+    ],
+    tab: {
+      kind: "revision",
+      revisionId: "revert",
+      title: "Snapshot 2 · Changes reverted · Latest · Task",
+    },
+  },
+])("opens the newest visible review or Changes for $revisions", ({ revisions, tab }) => {
+  let workspace: ReturnType<typeof useProjectWorkspace> | undefined;
+  renderToStaticMarkup(
+    <ReviewProbe
+      api={api}
+      archived
+      revisions={revisions}
+      capture={(value) => {
+        workspace = value;
+      }}
+    />,
+  );
+  workspace?.openReview("review");
+  expect(scope.panel(sessionPanelId(undefined, "chat-b")).snapshot().entries).toMatchObject([tab]);
 });
 
 it("opens archived-owner evidence in the reachable selected panel without selecting or unarchiving its owner", () => {

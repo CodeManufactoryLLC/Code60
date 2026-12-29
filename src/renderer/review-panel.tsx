@@ -131,6 +131,9 @@ export function ReviewPanel({
   return (
     <section className="review-panel" aria-label="Revision diff">
       {!revision && <p role="status">Revision unavailable.</p>}
+      {revision && !files.length && !revision.errors.length && (
+        <p role="status">No file changes.</p>
+      )}
       {review.error && <ErrorNotice message={review.error} />}
       {revision?.errors.map((entry) => (
         <ErrorNotice

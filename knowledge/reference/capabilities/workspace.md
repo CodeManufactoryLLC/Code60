@@ -101,7 +101,7 @@ Schema version: 1
 - Prerequisite: runtime
 - Agent access: existing-tools
 - Confirmation: Existing permissions apply.
-- Limits: At most eight removable references per message. Corrections use normal chat. Historical evidence does not restore worker ownership; partial changes do not imply success.
+- Limits: At most eight removable references per message. Corrections use normal chat. Snapshot numbers skip leading and repeated empty captures. A return to an empty snapshot is marked Changes reverted. Historical evidence does not restore worker ownership; partial changes do not imply success.
 - Pages: none
 - Settings sections: none
 - Tools: `code60_read_review`, `code60_address_feedback`

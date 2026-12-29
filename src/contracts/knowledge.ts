@@ -350,7 +350,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Chat → files changed → read-only diff → select code → Add to chat; Changes → older snapshots",
     "runtime",
     "existing-tools",
-    "At most eight removable references per message. Corrections use normal chat. Historical evidence does not restore worker ownership; partial changes do not imply success.",
+    "At most eight removable references per message. Corrections use normal chat. Snapshot numbers skip leading and repeated empty captures. A return to an empty snapshot is marked Changes reverted. Historical evidence does not restore worker ownership; partial changes do not imply success.",
   ),
   feature(
     "chat-attachments",

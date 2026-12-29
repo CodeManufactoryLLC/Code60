@@ -221,3 +221,21 @@ it("attaches a selection only to the file on screen, and to none while the next 
   expect(shownDiffFile(files, { fileKey: file.key }, false)).toBe(file);
   expect(shownDiffFile(files, undefined, false)).toBeUndefined();
 });
+
+it("keeps an explicitly opened empty revision pinned when a newer one has files", () => {
+  const html = render({
+    revisions: [
+      { ...revision, files: [] },
+      { ...revision, id: "later" },
+    ],
+  });
+  expect(html).toContain('<p role="status">No file changes.</p>');
+  expect(html).not.toContain("same.ts");
+  expect(
+    render({
+      revisions: [
+        { ...revision, files: [], errors: [{ runId: "worker", message: "Missing checkout" }] },
+      ],
+    }),
+  ).not.toContain("No file changes.");
+});
