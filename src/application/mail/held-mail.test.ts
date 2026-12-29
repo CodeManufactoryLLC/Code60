@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -20,7 +20,7 @@ vi.mock("../../platform/index.js", async (importOriginal) => {
 
 let root: string;
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "code60-held-mail-"));
+  root = await mkdtemp(join(await realpath(tmpdir()), "code60-held-mail-"));
   replace.refuseAside = false;
 });
 afterEach(async () => {
