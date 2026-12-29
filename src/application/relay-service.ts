@@ -289,6 +289,8 @@ interface RelayBatch {
   turn: RelayTurn | undefined;
   /** Waiting for its lane, being sent, or carried by a running turn. */
   phase: "waiting" | "sending" | "running";
+  /** Only this run turn can acknowledge the batch. Earlier events may still be in transit. */
+  turnNumber?: number;
   /** The turn's end, when it came before the send returned. */
   outcome?: Awaited<MailTurn["ended"]> | undefined;
   accept(accepted: boolean, held?: boolean): void;
@@ -1090,6 +1092,7 @@ export class RelayService {
     if (batch?.phase !== "waiting" || !chat || view?.id !== run.id) return false;
     // An earlier lane started this turn: the mail goes at the next one.
     if (view.status !== "idle" || view.stopping || view.modeChanging) return false;
+    batch.turnNumber = view.turns + 1;
     batch.phase = "sending";
     let sent = false;
     try {
@@ -3136,7 +3139,7 @@ export class RelayService {
             this.changed();
           });
       }
-      if (event.type === "turnEnd")
+      if (event.type === "turnEnd" && event.turn === this.batch?.turnNumber)
         this.batchOver(event.stopReason === "cancelled" ? "interrupted" : "ended");
       else if (event.type === "status" && !ACTIVE_STATUSES.has(event.status))
         this.refuseBatch(MAIL_NOT_CONNECTED);
