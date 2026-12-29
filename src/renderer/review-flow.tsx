@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
-import type { ApplicationClient, Review, TaskView } from "../bridge/index.js";
+import {
+  type ApplicationClient,
+  presentRevisions,
+  type Review,
+  revisionLabel,
+  type ShownRevision,
+  type TaskView,
+} from "../bridge/index.js";
 import { randomId } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
@@ -8,6 +15,35 @@ import { ErrorNotice } from "./error-notice.js";
 import { type ReviewScope, reviewRequest } from "./review-actions.js";
 import { ReviewPanel } from "./review-panel.js";
 import { reviewSession } from "./review-session.js";
+
+/** Lists only shown snapshots, numbered as shown; a review with none shows that instead. */
+export function SnapshotSelect({
+  shown,
+  value,
+  onSelect,
+}: {
+  shown: readonly ShownRevision[];
+  value: string;
+  onSelect(revisionId: string): void;
+}) {
+  return shown.length ? (
+    <div>
+      <CarbonSelect
+        labelText={<>Snapshot</>}
+        value={value}
+        onChange={(event) => onSelect(event.target.value)}
+      >
+        {shown.map((revision) => (
+          <option key={revision.id} value={revision.id}>
+            {revisionLabel("Snapshot", revision)}
+          </option>
+        ))}
+      </CarbonSelect>
+    </div>
+  ) : (
+    <p className="file-panel-empty">No changes yet.</p>
+  );
+}
 
 /** Changes is read-only history. Only interrupted legacy writes expose recovery. */
 export function ReviewFlow(props: {
@@ -35,7 +71,7 @@ function SavedChanges({ api, scope, active, hint }: Parameters<typeof ReviewFlow
       const task = await reviewRequest(api, scope, { type: "task", action: { type: "status" } });
       if (current && review.type === "review" && task.type === "task") {
         setLoaded({ review: review.review, task: task.task });
-        select((value) => value || review.review.revisions.at(-1)?.id || "");
+        select((value) => value || presentRevisions(review.review.revisions).at(-1)?.id || "");
         setError("");
       }
     })().catch((cause: unknown) => {
@@ -46,6 +82,7 @@ function SavedChanges({ api, scope, active, hint }: Parameters<typeof ReviewFlow
       void reviewRequest(api, scope, { type: "cancel", requestId }).catch(() => {});
     };
   }, [api, owner, active, hint, attempt]);
+  const shown = loaded ? presentRevisions(loaded.review.revisions) : [];
   return (
     <section className="relay-review" aria-label="Saved changes">
       {error && (
@@ -57,19 +94,7 @@ function SavedChanges({ api, scope, active, hint }: Parameters<typeof ReviewFlow
       {!loaded && !error && <p role="status">Loading changes…</p>}
       {loaded && (
         <>
-          <div>
-            <CarbonSelect
-              labelText={<>Snapshot</>}
-              value={revisionId}
-              onChange={(event) => select(event.target.value)}
-            >
-              {loaded.review.revisions.map((revision, index) => (
-                <option key={revision.id} value={revision.id}>
-                  Snapshot {index + 1}
-                </option>
-              ))}
-            </CarbonSelect>
-          </div>
+          <SnapshotSelect shown={shown} value={revisionId} onSelect={select} />
           {loaded.task.operation &&
             ["applying", "undoing", "recovery"].includes(loaded.task.operation.status) && (
               <div role="alert">
@@ -99,7 +124,7 @@ function SavedChanges({ api, scope, active, hint }: Parameters<typeof ReviewFlow
                 </AppButton>
               </div>
             )}
-          {revisionId && (
+          {revisionId && shown.length > 0 && (
             <ReviewPanel
               api={api}
               review={loaded.review}

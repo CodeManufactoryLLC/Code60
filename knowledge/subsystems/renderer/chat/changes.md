@@ -40,8 +40,13 @@ review tabs show saved content, never silently opening project files.
 
 Show only the file list and read-only inline diff. Omit selectors, titles, counts, diff toolbar,
 review, worker and compare controls, capture, apply, undo and feedback actions. Include reviewed
-files among all captured files. Leave empty revisions blank. Preserve pinned revisions and
-distinct same-path versions.
+files among all captured files. An empty pinned revision says "No file changes." and never
+opens another. Preserve pinned revisions and distinct same-path versions.
+
+`presentRevisions` decides which revisions lists show: hide empty ones (no files, no capture
+errors) unless the one before had content, then label it "Changes reverted". Number shown ones
+from 1 and mark the newest Latest, in one visible and spoken label. Open a review at its newest
+shown revision. Relay snapshots list only shown ones, or "No changes yet.".
 
 ## Guided Git setup
 

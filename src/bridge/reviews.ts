@@ -207,6 +207,45 @@ export function summarizeReview(review: Review): ReviewSummary {
     })),
   };
 }
+/** A full saved revision or the summary row lists already load; neither needs another read. */
+type ShownRevisionInput =
+  | Pick<ReviewRevision, "id" | "files" | "errors">
+  | Pick<ReviewSummary["revisions"][number], "id" | "fileCount" | "incomplete">;
+export interface ShownRevision {
+  id: string;
+  /** Counts shown revisions only, from 1. */
+  number: number;
+  latest: boolean;
+  /** Empty, but the revision before it had files or capture errors. */
+  reverted: boolean;
+}
+const hasContent = (revision: ShownRevisionInput) =>
+  "files" in revision
+    ? revision.files.length > 0 || revision.errors.length > 0
+    : (revision.fileCount ?? 0) > 0 || !!revision.incomplete;
+
+/**
+ * The revisions a person sees, in saved order. Empty revisions are hidden unless they follow one
+ * with content, which makes them "Changes reverted". Saved revisions and their IDs never change.
+ */
+export function presentRevisions(revisions: readonly ShownRevisionInput[]): ShownRevision[] {
+  const shown: Omit<ShownRevision, "latest">[] = [];
+  revisions.forEach((revision, index) => {
+    const content = hasContent(revision);
+    const before = revisions[index - 1];
+    if (!content && !(before && hasContent(before))) return;
+    shown.push({ id: revision.id, number: shown.length + 1, reverted: !content });
+  });
+  return shown.map((revision, index) => ({ ...revision, latest: index === shown.length - 1 }));
+}
+/** One label for sight and screen readers, such as "Snapshot 2, Latest, Changes reverted". */
+export function revisionLabel(noun: string, revision: ShownRevision): string {
+  return [
+    `${noun} ${revision.number}`,
+    ...(revision.latest ? ["Latest"] : []),
+    ...(revision.reverted ? ["Changes reverted"] : []),
+  ].join(", ");
+}
 export type ReviewRevision = z.infer<typeof reviewRevisionSchema>;
 export type ReviewFile = z.infer<typeof reviewFileSchema>;
 export interface ReviewContent {
