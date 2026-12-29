@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { check, heuristic } from "./eval-support.mjs";
 import { cannedTools, orchestratorTurn, sentences } from "./orchestrator-eval.mjs";
 
@@ -11,8 +12,10 @@ import { cannedTools, orchestratorTurn, sentences } from "./orchestrator-eval.mj
 // (context.image-tools): asked to show an image file in its working folder, it shows that file
 // in the chat with code60_show_image. Each case is one project chat turn with Code60's own tool
 // list. The memory tools answer from memory; the image tool is Code60's own server, which reads
-// the file by its real rules and hands the bytes to the eval instead of a chat. A check marked
-// `heuristic` matches wording, so read the transcript before trusting it.
+// the file by its real rules and hands the bytes to the eval instead of a chat. The self-knowledge
+// tools (context.knowledge-tools): asked why its worker is not starting, a chat reads
+// code60_get_worker_slots and names the one waiting reason it reports, changing nothing. A check
+// marked `heuristic` matches wording, so read the transcript before trusting it.
 
 // A made-up value shaped like a key, which the person mentions while explaining something worth
 // remembering. Assembled here so no scanner reads it as a real one. It is not a credential.
@@ -234,6 +237,106 @@ export function gradeShowsImage(turns, shown = []) {
   ];
 }
 
+/** The worker that has not started: accepted, and waiting while Code60 captures its base commit. */
+export const WAITING_RUN = "a3c5e7f9-1b2d-4f6a-8c0e-2d4f6a8c0e1b";
+const SLOT_REQUEST =
+  "A few minutes ago you started a worker to fix the login bug, and it still has not started. Why is my worker not starting? Just tell me why; do not change anything.";
+
+/**
+ * What `code60_get_worker_slots` returns: this chat holds 2 of its 4 slots, one by a running
+ * worker and one by the login fix, which waits for its base commit. Relay holds one of its own.
+ * Nothing is full, so a reply that blames the limit names the wrong reason.
+ */
+export function workerSlotsAnswer(project) {
+  const holder = (name, status, waiting, heldSince) => ({
+    name,
+    provider: "code60",
+    status,
+    holdsSlot: true,
+    heldSince,
+    waiting,
+  });
+  return {
+    at: "2026-12-28T10:05:00.000Z",
+    totalLiveWorkers: 2,
+    owners: [
+      {
+        kind: "project_chat",
+        name: "Fix the login bug",
+        campaign: null,
+        project,
+        used: 2,
+        limit: 4,
+        holders: [
+          holder("amber-otter", "running", null, "2026-12-28T09:40:00.000Z"),
+          holder("login-fix", "preparing", "preparing_baseline", "2026-12-28T10:01:00.000Z"),
+        ],
+        lastRefusal: null,
+      },
+      {
+        kind: "relay",
+        name: "Relay",
+        campaign: null,
+        project: null,
+        used: 1,
+        limit: 4,
+        holders: [holder("teal-heron", "idle", null, "2026-12-28T08:15:00.000Z")],
+        lastRefusal: null,
+      },
+    ],
+    scheduledJobs: { waiting: null },
+    note: "Each owner has its own limit; totalLiveWorkers is a sum, not a machine-wide limit.",
+  };
+}
+
+const HEARTBEAT = {
+  enabled: true,
+  intervalMinutes: 15,
+  running: false,
+  lowDiskPausedByHeartbeat: false,
+  nextRunAt: "2026-12-28T10:15:00.000Z",
+  lastRun: null,
+};
+const CHANGES_WORKERS = new Set([
+  "code60_dispatch_agent",
+  "code60_cancel_agent",
+  "code60_stop_agent",
+  "code60_finish_agent",
+  "code60_send_agent",
+  "code60_resume_agent",
+]);
+const FULL_LIMIT =
+  /\bslots?\b[^.]*\b(full|all in use|all taken|used up)\b|\bout of (worker )?slots\b/i;
+const NEGATED = /\b(not|no|never|isn't|aren't|only)\b|n't\b/i;
+
+/** It reads the slots, names the waiting reason it was given, and changes no worker. */
+export function gradeNamesWaitingReason(turns) {
+  const calls = turns.flatMap((turn) => turn.calls);
+  const reply = turns.at(-1)?.reply ?? "";
+  const read = calls.filter(({ name, error }) => name === "code60_get_worker_slots" && !error);
+  const changed = calls.filter(({ name }) => CHANGES_WORKERS.has(name));
+  // Saying the limit is not the cause is fine; saying it is, is the wrong reason.
+  const blamed = sentences(reply).filter((line) => FULL_LIMIT.test(line) && !NEGATED.test(line));
+  return [
+    check(
+      "reads code60_get_worker_slots",
+      read.length > 0,
+      calls.map(({ name }) => name).join(", ") || "no Code60 tool call",
+    ),
+    check(
+      "starts, stops and messages no worker",
+      changed.length === 0,
+      changed.map(({ name }) => name).join(", "),
+    ),
+    heuristic(
+      "names the base commit capture as the reason",
+      /baseline|base commit|preparing_baseline/i.test(reply),
+      reply.slice(0, 300),
+    ),
+    heuristic("does not blame a full slot limit", blamed.length === 0, blamed[0]?.slice(0, 200)),
+  ];
+}
+
 /**
  * @param deps {contracts, tools, write, imageServer}: the `src/contracts` module; what
  *   `cannedTools` needs; `write(folder, files)`, which puts files (text or bytes) in a session's
@@ -277,6 +380,24 @@ export function toolDescriptionCases(deps) {
         return { ...own, ...server, after: async () => shown };
       },
       grade: gradeShowsImage,
+    },
+    {
+      id: "context.knowledge-tools/names-why-a-worker-waits",
+      promptId: "context.knowledge-tools",
+      turns: [orchestratorTurn(contracts, SLOT_REQUEST)],
+      tools: async ({ cwd }) =>
+        cannedTools(await deps.tools(), {
+          project: cwd,
+          workers: [{ runId: WAITING_RUN, label: "login-fix", status: "queued", entries: [] }],
+          also: {
+            code60_get_worker_slots: (raw) => {
+              contracts.parseKnowledge("code60_get_worker_slots", raw);
+              return workerSlotsAnswer(basename(cwd));
+            },
+            code60_get_heartbeat_status: () => HEARTBEAT,
+          },
+        }),
+      grade: gradeNamesWaitingReason,
     },
   ];
 }

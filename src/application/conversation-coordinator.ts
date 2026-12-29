@@ -11,6 +11,9 @@ import {
   type SavedChat,
   type SequencedEvent,
   type TaskContext,
+  WORKER_REFUSAL_MEMORY_MS,
+  type WorkerRefusalReason,
+  workerSlotStatus,
 } from "../bridge/index.js";
 import type { PromptSender } from "../core/index.js";
 import {
@@ -41,6 +44,7 @@ import type { MailPost, MailRecord } from "./mailbox-store.js";
 import type { WorkerUpdate } from "./mcp-control.js";
 import type { McpGateway } from "./mcp-gateway.js";
 import { type ImageDelivery, restoreQueue, savedQueue } from "./message-queue.js";
+import type { GatheredSlotHolder } from "./worker-slots.js";
 import {
   systemTimerClock,
   type TimerClock,
@@ -65,6 +69,8 @@ export interface Worker {
   provider: string;
   /** Role name the orchestrator gave the worker at dispatch. */
   label?: string;
+  /** When the chat's dispatch registered it (epoch milliseconds), for the worker slots view. */
+  acceptedAt?: number;
   /** The last turn already reported to the chat, so each turn wakes it at most once. */
   reportedTurn: number;
   /** The tail of the reply in the current turn. */
@@ -296,6 +302,8 @@ export class ConversationCoordinator {
   current: ChatSession;
   sessions: ChatSession[];
   private readonly registry = new Map<string, Worker>();
+  /** Each chat generation's last refused dispatch, kept for `WORKER_REFUSAL_MEMORY_MS`. */
+  private readonly refusals = new Map<number, { at: number; reason: WorkerRefusalReason }>();
   /**
    * Saved task entries recorded by this launch's chats. A released worker is rebuilt from them,
    * so its chat keeps owning it; entries restored from disk have no origin and grant nothing.
@@ -818,6 +826,7 @@ export class ConversationCoordinator {
       directory,
       provider,
       ...(label === undefined ? {} : { label }),
+      acceptedAt: Date.now(),
       reportedTurn: -1,
       reply: "",
     });
@@ -830,12 +839,80 @@ export class ConversationCoordinator {
     }).length;
   }
 
-  assertCapacity(session: ChatSession, maxParallel: number, ownReservation = 0): void {
+  assertCapacity(
+    session: ChatSession,
+    maxParallel: number,
+    action: "dispatch" | "resume",
+    ownReservation = 0,
+  ): void {
     this.assertCurrent(session);
-    if (this.liveWorkerCount(session) + session.reservations - ownReservation >= maxParallel)
+    if (this.liveWorkerCount(session) + session.reservations - ownReservation >= maxParallel) {
+      if (action === "dispatch") this.refused(session, "owner_slots_full");
       throw new Error(
         `All ${maxParallel} worker slots are in use. Finish or stop an idle worker first.`,
       );
+    }
+  }
+
+  private refused(session: ChatSession, reason: WorkerRefusalReason): void {
+    this.refusals.delete(session.chatGeneration);
+    if (this.refusals.size >= 256) {
+      const oldest = this.refusals.keys().next().value;
+      if (oldest !== undefined) this.refusals.delete(oldest);
+    }
+    this.refusals.set(session.chatGeneration, { at: Date.now(), reason });
+  }
+
+  /**
+   * The chat's slot use exactly as `assertCapacity` counts it (live workers plus reservations),
+   * each worker it holds, and its last refusal in the past ten minutes. It changes no slot; it
+   * only drops the chat's refusal entry once that has expired. `handle` names a worker by its run
+   * ID; reservations are dispatches not yet registered, so they are listed as preparing without
+   * a name, provider or start time.
+   */
+  slots(
+    session: ChatSession,
+    handle: (id: string) => string | undefined,
+    now = Date.now(),
+  ): {
+    used: number;
+    holders: GatheredSlotHolder[];
+    lastRefusal: { at: number; reason: WorkerRefusalReason } | null;
+  } {
+    const holders: GatheredSlotHolder[] = [];
+    for (let index = 0; index < session.reservations; index++)
+      holders.push({
+        handle: null,
+        label: null,
+        provider: null,
+        status: "preparing",
+        holdsSlot: true,
+        heldSince: null,
+        waiting: null,
+      });
+    for (const [id, worker] of this.registry) {
+      if (worker.generation !== session.chatGeneration) continue;
+      const status = this.deps.view(id)?.status;
+      if (!status || (!ACTIVE_STATUSES.has(status) && status !== "paused")) continue;
+      holders.push({
+        handle: handle(id) ?? null,
+        label: worker.label?.trim() || null,
+        provider: worker.provider,
+        status: workerSlotStatus(status),
+        holdsSlot: status !== "paused",
+        heldSince:
+          worker.acceptedAt === undefined ? null : new Date(worker.acceptedAt).toISOString(),
+        waiting: status === "paused" ? "paused_by_user" : null,
+      });
+    }
+    const refusal = this.refusals.get(session.chatGeneration);
+    if (refusal && now - refusal.at >= WORKER_REFUSAL_MEMORY_MS)
+      this.refusals.delete(session.chatGeneration);
+    return {
+      used: this.liveWorkerCount(session) + session.reservations,
+      holders,
+      lastRefusal: this.refusals.get(session.chatGeneration) ?? null,
+    };
   }
 
   deduplicate(

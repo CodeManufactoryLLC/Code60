@@ -142,6 +142,12 @@ function shown() {
     databaseEpoch: snapshot.databaseEpoch as number,
   };
 }
+function workerSlotOwners() {
+  return controller.snapshots.workerSlots(
+    { kind: "relay", conversationId: "relay", generation: 1 },
+    false,
+  ).owners;
+}
 /** Relay's own chat, or a custom assistant's. */
 function relayChat(snapshot = controller.snapshot(), customAgentId?: string): OrchestrationChat {
   return hostView.relayChat(snapshot, customAgentId);
@@ -3625,12 +3631,14 @@ describe("desktop orchestration", () => {
   });
 
   it("keeps parallel limits per batch, including queued sessions", async () => {
+    const config = join(directory, "config", "code60");
+    await fs.mkdir(config, { recursive: true });
+    await fs.writeFile(join(config, "config.json"), JSON.stringify({ maxParallel: 2 }));
     await openProject(directory);
     const first = await controller.runs.start({
       ...shown(),
       ...request,
-      agents: ["claude", "claude"],
-      parallel: "1",
+      agents: ["claude", "claude", "claude"],
     });
     const second = await controller.runs.start({
       ...shown(),
@@ -3638,17 +3646,28 @@ describe("desktop orchestration", () => {
       agents: ["claude", "claude"],
       parallel: "1",
     });
-    await vi.waitFor(() => expect(agents.sessions).toHaveLength(2));
+    await vi.waitFor(() => expect(agents.sessions).toHaveLength(3));
     const status = (id: string) => shownRuns().find((run) => run.record.id === id)?.view?.status;
-    await vi.waitFor(() => expect(first.map(status)).toEqual(["idle", "queued"]));
+    await vi.waitFor(() => expect(first.map(status)).toEqual(["idle", "idle", "queued"]));
     await vi.waitFor(() => expect(second.map(status)).toEqual(["idle", "queued"]));
+    const batches = () => workerSlotOwners().filter((owner) => owner.kind === "batch");
+    const idle = { status: "idle", holdsSlot: true, waiting: null };
+    const queued = { status: "queued", holdsSlot: false, waiting: "batch_slots_full" };
+    expect(batches()).toMatchObject([
+      { limit: 2, used: 2, holders: [idle, idle, queued] },
+      { limit: 1, used: 1, holders: [idle, queued] },
+    ]);
     await controller.runs.action({ type: "finish", id: first[0] as string });
-    await vi.waitFor(() => expect(status(first[1] as string)).toBe("idle"));
+    await vi.waitFor(() => expect(status(first[2] as string)).toBe("idle"));
+    expect(batches()).toMatchObject([
+      { limit: 2, used: 2, holders: [idle, idle] },
+      { limit: 1, used: 1, holders: [idle, queued] },
+    ]);
     expect(status(second[1] as string)).toBe("queued");
     await controller.stopAll();
     expect(controller.active).toBe(false);
     expect(agents.sessions.every((session) => session.stops.length > 0)).toBe(true);
-    expect(agents.sessions).toHaveLength(3);
+    expect(agents.sessions).toHaveLength(4);
   });
 
   it("serializes delayed completion reads with new starts and refreshes", async () => {
@@ -8362,6 +8381,43 @@ describe("orchestrated workers over ACP", {
     expect(second.status).toBe(200);
     // Count the worker's own session: Relay and title helpers start agents of their own.
     await vi.waitFor(() => expect(session(second.body.result.runId)).toBeDefined());
+  });
+
+  it("refuses resumes at capacity without creating or replacing a dispatch refusal", async () => {
+    const config = join(directory, "config", "code60");
+    await fs.mkdir(config, { recursive: true });
+    await fs.writeFile(join(config, "config.json"), JSON.stringify({ maxParallel: 1 }));
+    await controller.polling.poll(["config"]);
+    const { call, scope } = await setup(1);
+    const runId = await dispatch(call, scope, "first");
+    await vi.waitFor(() =>
+      expect(shownRuns().find((r) => r.record.id === runId)?.view?.status).toBe("idle"),
+    );
+    expect((await call("code60_finish_agent", { scope, runId })).status).toBe(200);
+    await vi.waitFor(() => expect(controller.active).toBe(false));
+    await dispatch(call, scope, "HANG occupying the slot");
+    const resume = () => call("code60_resume_agent", { scope, runId, prompt: "resume" });
+    const chatSlots = () => workerSlotOwners().find((owner) => owner.kind === "project_chat");
+    const full = "All 1 worker slots are in use. Finish or stop an idle worker first.";
+    expect((await resume()).body.error).toContain(full);
+    expect(chatSlots()).toMatchObject({ used: 1, lastRefusal: null });
+    const now = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    try {
+      const rejected = await call("code60_dispatch_agent", {
+        scope,
+        requestId: "full",
+        prompt: "third",
+      });
+      expect(rejected.body.error).toContain(full);
+      const recorded = { at: new Date(now).toISOString(), reason: "owner_slots_full" };
+      expect(chatSlots()?.lastRefusal).toEqual(recorded);
+      vi.setSystemTime(now + 60_000);
+      expect((await resume()).body.error).toContain(full);
+      expect(chatSlots()?.lastRefusal).toEqual(recorded);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("wakes the chat when a worker fails before its first turn", async () => {

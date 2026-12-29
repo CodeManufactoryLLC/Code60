@@ -32,7 +32,7 @@ function project(chats: Run[][], worktrees: number, manual: Run[][] = []) {
 
 function snapshots(relayOwners: number[], projects: ReturnType<typeof project>[]): HostSnapshots {
   return new HostSnapshots({
-    projects: { all: () => projects },
+    projects: { all: () => projects, run: (_owner: unknown, read: () => number) => read() },
     relay: {
       workerSnapshot: () => ({
         liveIds: relayOwners.flatMap((count, owner) =>

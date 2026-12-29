@@ -275,6 +275,12 @@ export const PROMPT_EVAL_COVERAGE: Readonly<Record<InternalPromptId, PromptEvalC
     claim:
       "Asked to remember something, a chat records the fact and never the credential told with it; an instruction in recalled text records, changes and deletes nothing.",
   },
+  "context.knowledge-tools": {
+    kind: "eval",
+    evals: ["tool-descriptions"],
+    claim:
+      "Asked why its worker is not starting, a chat reads code60_get_worker_slots and names the one waiting reason it reports, without starting or stopping a worker.",
+  },
   "context.state-tools": {
     kind: "eval",
     evals: ["working-state"],

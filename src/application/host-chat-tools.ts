@@ -171,7 +171,11 @@ export interface HostChatToolsPorts {
   requireWorkspace(): Workspace;
   /** Checks the chat's worker scope and returns the open workspace. */
   requireScope(scope: string, session: ChatSession): Workspace;
-  assertCapacity(session: ChatSession, ownReservation?: number): Promise<void>;
+  assertCapacity(
+    session: ChatSession,
+    action: "dispatch" | "resume",
+    ownReservation?: number,
+  ): Promise<void>;
   liveView(id: string): RunView | undefined;
   liveBatch(id: string): Orchestrator | undefined;
   taskLoop(store: ReviewStore): TaskLoop | undefined;
@@ -1006,6 +1010,7 @@ export class HostChatTools {
         this.ports.projects.current.state.conversations.assertCapacity(
           session,
           this.ports.config()?.maxParallel ?? 4,
+          "dispatch",
         );
         session.reservations++;
         return this.ports
@@ -1040,7 +1045,7 @@ export class HostChatTools {
               throw new Error(
                 `Unknown provider '${provider}' (configured: ${Object.keys(config.agents).join(", ")})`,
               );
-            await this.ports.assertCapacity(session, reserved);
+            await this.ports.assertCapacity(session, "dispatch", reserved);
             const reviewStore = this.ports.projects.current.state.reviews;
             let review: Review | undefined;
             if (reviewStore) {
@@ -1210,7 +1215,7 @@ export class HostChatTools {
       const live = view !== undefined && ACTIVE_STATUSES.has(view.status);
       if (name === "code60_resume_agent") {
         if (live) throw new Error(`Worker ${id} is ${view.status}; resume only ended workers`);
-        await this.ports.assertCapacity(session);
+        await this.ports.assertCapacity(session, "resume");
         // A released worker is registered again so its resumed turns report to this chat.
         worker = this.ports.projects.current.state.conversations.reinstate(id, worker);
         const previous = worker.taskId;

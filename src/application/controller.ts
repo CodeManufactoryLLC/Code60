@@ -959,8 +959,7 @@ export class ApplicationHost {
       database: () => this.database,
       requireWorkspace: () => this.requireWorkspace(),
       requireScope: (scope, session) => this.chats.requireScope(scope, session),
-      assertCapacity: (session, ownReservation) =>
-        this.chats.assertCapacity(session, ownReservation),
+      assertCapacity: (...args) => this.chats.assertCapacity(...args),
       liveView: (id) => this.runs.liveView(id),
       liveBatch: (id) => this.runs.liveBatch(id),
       agentMessages: () => this.chats.agentMessages,
