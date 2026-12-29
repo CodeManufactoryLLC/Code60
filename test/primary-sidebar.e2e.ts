@@ -648,8 +648,38 @@ test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no
 });
 
 /**
+ * Each section heading that has a +: where its fold button's own box ends, where the + starts and
+ * ends, where its chevron starts, and where its label ends. With `label`, the label first reads
+ * that text, so a long one shows where it is cut off; it gets its own text back afterwards.
+ */
+const sectionHeadings = (page: Page, label?: string) =>
+  page.locator("#navigation-sidebar .campaign-card").evaluate((card, long) => {
+    return [...card.querySelectorAll(".campaign-section-heading")]
+      .filter((heading) => heading.querySelector(".campaign-section-add"))
+      .map((heading) => {
+        const box = (selector: string) =>
+          (heading.querySelector(selector) as HTMLElement).getBoundingClientRect();
+        const name = heading.querySelector(".campaign-section-label") as HTMLElement;
+        const text = name.textContent;
+        if (long) name.textContent = long;
+        const measured = {
+          label: text,
+          toggleRight: box(".campaign-section-toggle").right,
+          addLeft: box(".campaign-section-add").left,
+          addRight: box(".campaign-section-add").right,
+          chevronLeft: box(".campaign-section-toggle > svg").left,
+          labelRight: name.getBoundingClientRect().right,
+          labelCut: name.scrollWidth > name.clientWidth,
+        };
+        name.textContent = text;
+        return measured;
+      });
+  }, label);
+
+/**
  * Where each column of a campaign's accordion starts and ends in its rows: every icon and label,
- * every section label, and the right edge of every count, chevron and +.
+ * every section label, the right edge of every count and chevron (the header's and the sections'
+ * alike), and the right edge of every section's +, just left of its chevron.
  */
 const accordionColumns = (page: Page) =>
   page.locator("#navigation-sidebar .campaign-card").evaluate((card) => {
@@ -674,8 +704,10 @@ const accordionColumns = (page: Page) =>
       ends: [
         ...right(".campaign-row-detail"),
         ...right(".campaign-toggle > svg"),
-        ...right(".campaign-section-add > svg"),
+        ...right(".campaign-section-toggle > svg"),
       ],
+      adds: right(".campaign-section-add > svg"),
+      sectionChevrons: left(".campaign-section-toggle > svg"),
     };
   });
 
@@ -781,7 +813,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     ];
     expect([...tops].sort((a, b) => a - b)).toEqual(tops);
     // Each label folds its section, as a VS Code Explorer section does: one button in the heading,
-    // with a chevron and the label, and a thin line above it. Every section starts open, and its
+    // with the label and a chevron at its right edge, and a thin line above it. Every section starts open, and its
     // chevron names only what is drawn.
     const fold = (name: string) =>
       section
@@ -815,6 +847,11 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(writeTask).toHaveCount(0);
     await page.keyboard.press("Enter");
     await expect(writeTask).toBeVisible();
+    // Its chevron, at the right edge past the +, folds it too; the + never does.
+    await fold("Tasks").locator("svg").click();
+    await expect(fold("Tasks")).toHaveAttribute("aria-expanded", "false");
+    await fold("Tasks").locator("svg").click();
+    await expect(fold("Tasks")).toHaveAttribute("aria-expanded", "true");
     // The header's chevron and each of the four sections.
     await expect(card.locator("[aria-expanded]")).toHaveCount(5);
     // The Orchestrator leads the assistants, with Carbon's icon; the tasks show their steps.
@@ -1116,6 +1153,19 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       const columns = await accordionColumns(page);
       for (const [name, xs] of Object.entries(columns))
         expect(new Set(xs).size, `${width} ${name}: ${xs.join(", ")}`).toBe(1);
+      // Each section's + ends just left of its own chevron, which sits under the header's, with a
+      // gap between them, and the fold button's own box (its fill and focus line) ends before the +.
+      expect(columns.sectionChevrons.length).toBe(4);
+      const headings = await sectionHeadings(page);
+      expect(headings.length).toBe(3);
+      for (const each of headings) {
+        expect(each.toggleRight, `${width} ${each.label}`).toBeLessThanOrEqual(each.addLeft);
+        expect(each.addRight, `${width} ${each.label}`).toBeLessThan(each.chevronLeft - 1);
+      }
+      // At the narrowest width a long label is cut off before its +.
+      if (width === "narrowest")
+        for (const each of await sectionHeadings(page, "A section label far too long to fit"))
+          expect(each.labelCut && each.labelRight <= each.addLeft, `${each.label}`).toBe(true);
       expect(columns.sections[0]).toBe(columns.labels[0]);
       expect(columns.icons.length).toBeGreaterThanOrEqual(4);
       expect(columns.agentIcons.length).toBeGreaterThanOrEqual(2);
