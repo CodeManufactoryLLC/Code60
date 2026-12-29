@@ -488,21 +488,24 @@ $pulse: 1.6s;
   }
 
   // Each part sits under a header that folds it, as a section of VS Code's Explorer does: a thin
-  // line above it, then a chevron in the icon column and the uppercase label in the label column.
+  // line above it, the uppercase label in the label column and the chevron at the right edge, where
+  // the campaign header's chevron is. The fold button spans the whole heading; a section's + is
+  // drawn over it, just left of the chevron, so the two stay separate buttons.
   // No margin above the line so the row above fills cleanly right down to the divider.
   .campaign-section {
     border-block-start: 1px solid var(--cds-border-subtle-01);
   }
 
   .campaign-section-heading {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: stretch;
     min-block-size: 2rem;
   }
 
   .campaign-section-title {
     display: flex;
-    flex: 1 1 auto;
+    grid-area: 1 / 1 / 2 / 3;
     min-inline-size: 0;
     margin: 0;
   }
@@ -514,7 +517,7 @@ $pulse: 1.6s;
     justify-content: flex-start;
     gap: $column-gap;
     min-inline-size: 0;
-    padding: 0 0 0 $row-inset;
+    padding: 0 $row-inset-end 0 $label-start;
     border: 0;
     border-radius: 0;
     margin: 0;
@@ -528,17 +531,32 @@ $pulse: 1.6s;
       flex: none;
       inline-size: $icon;
       block-size: $icon;
+      margin-inline-start: auto;
       fill: currentColor;
     }
 
     &[aria-expanded='true'] > svg {
-      transform: rotate(90deg);
+      transform: rotate(180deg);
     }
 
     &:is(:hover, :focus-visible) {
       background: var(--cds-layer-hover-01);
       color: var(--cds-text-primary);
     }
+  }
+
+  // The + sits over the fold button's right end and stops one gap short of the chevron, so its
+  // glyph never covers the chevron and its own target never covers the chevron either.
+  .carbon-app .campaign-section-heading > .campaign-section-add {
+    z-index: 1;
+    grid-area: 1 / 2 / 2 / 3;
+    padding-inline-end: $column-gap;
+    margin-inline-end: calc(#{$row-inset} + var(--overlay-scrollbar-size, 0px) + #{$icon});
+  }
+
+  // Its label stops before the + too, so a long one is cut off rather than drawn under it.
+  .campaign-section-heading:has(> .campaign-section-add) .campaign-section-label {
+    margin-inline-end: calc(#{space.$spacing-03} + #{$icon});
   }
 
   .campaign-section-label {

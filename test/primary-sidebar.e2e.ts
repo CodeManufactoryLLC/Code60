@@ -649,7 +649,8 @@ test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no
 
 /**
  * Where each column of a campaign's accordion starts and ends in its rows: every icon and label,
- * every section label, and the right edge of every count, chevron and +.
+ * every section label, the right edge of every count and chevron (the header's and the sections'
+ * alike), and the right edge of every section's +, just left of its chevron.
  */
 const accordionColumns = (page: Page) =>
   page.locator("#navigation-sidebar .campaign-card").evaluate((card) => {
@@ -674,8 +675,10 @@ const accordionColumns = (page: Page) =>
       ends: [
         ...right(".campaign-row-detail"),
         ...right(".campaign-toggle > svg"),
-        ...right(".campaign-section-add > svg"),
+        ...right(".campaign-section-toggle > svg"),
       ],
+      adds: right(".campaign-section-add > svg"),
+      sectionChevrons: left(".campaign-section-toggle > svg"),
     };
   });
 
@@ -781,7 +784,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     ];
     expect([...tops].sort((a, b) => a - b)).toEqual(tops);
     // Each label folds its section, as a VS Code Explorer section does: one button in the heading,
-    // with a chevron and the label, and a thin line above it. Every section starts open, and its
+    // with the label and a chevron at its right edge, and a thin line above it. Every section starts open, and its
     // chevron names only what is drawn.
     const fold = (name: string) =>
       section
@@ -815,6 +818,11 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(writeTask).toHaveCount(0);
     await page.keyboard.press("Enter");
     await expect(writeTask).toBeVisible();
+    // Its chevron, at the right edge past the +, folds it too; the + never does.
+    await fold("Tasks").locator("svg").click();
+    await expect(fold("Tasks")).toHaveAttribute("aria-expanded", "false");
+    await fold("Tasks").locator("svg").click();
+    await expect(fold("Tasks")).toHaveAttribute("aria-expanded", "true");
     // The header's chevron and each of the four sections.
     await expect(card.locator("[aria-expanded]")).toHaveCount(5);
     // The Orchestrator leads the assistants, with Carbon's icon; the tasks show their steps.
@@ -1116,6 +1124,9 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       const columns = await accordionColumns(page);
       for (const [name, xs] of Object.entries(columns))
         expect(new Set(xs).size, `${width} ${name}: ${xs.join(", ")}`).toBe(1);
+      // Each section's + ends just left of its chevron, which sits under the header's.
+      expect(columns.sectionChevrons.length).toBe(4);
+      expect(columns.adds[0]).toBeLessThan(columns.sectionChevrons[0] ?? 0);
       expect(columns.sections[0]).toBe(columns.labels[0]);
       expect(columns.icons.length).toBeGreaterThanOrEqual(4);
       expect(columns.agentIcons.length).toBeGreaterThanOrEqual(2);

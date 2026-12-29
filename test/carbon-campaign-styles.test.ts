@@ -277,19 +277,32 @@ it("puts every row's icon and label in shared columns, with none kept for activi
   expect(row).toContain(
     "padding: 0.25rem calc(0.75rem + var(--overlay-scrollbar-size, 0px)) 0.25rem 0.75rem",
   );
-  // A section's fold button puts its chevron in the icon column, so its label (after the 1rem
-  // chevron and one gap) starts in the label column.
+  // A section's label starts in the label column, and its chevron sits at the right edge, where
+  // the campaign header's chevron is, turning the same way.
   const fold = rule(".campaign-section-toggle");
-  expect(fold).toContain("padding: 0 0 0 0.75rem");
+  expect(fold).toContain(
+    "padding: 0 calc(0.75rem + var(--overlay-scrollbar-size, 0px)) 0 calc(0.75rem + 1rem + 0.5rem)",
+  );
   expect(fold).toContain("gap: 0.5rem");
   expect(fold).toContain("justify-content: flex-start");
-  expect(rule(".campaign-section-toggle > svg")).toContain("inline-size: 1rem");
+  const foldChevron = rule(".campaign-section-toggle > svg");
+  expect(foldChevron).toContain("inline-size: 1rem");
+  expect(foldChevron).toContain("margin-inline-start: auto");
+  expect(rule(".campaign-section-toggle[aria-expanded=true] > svg")).toContain(
+    "transform: rotate(180deg)",
+  );
+  expect(rule(".campaign-toggle[aria-expanded=true] > svg")).toContain("transform: rotate(180deg)");
   expect(rule(".campaign-card .campaign-bar")).toContain(
     "margin-inline-start: calc(1rem + 0.5rem)",
   );
-  // The chevrons and the +s end where the counts do.
+  // The chevrons end where the counts do; a section's + stops one gap short of its chevron.
   expect(rule(".campaign-section-add)")).toContain(
     "padding: 0 calc(0.75rem + var(--overlay-scrollbar-size, 0px)) 0 0.5rem",
+  );
+  const add = rule(".campaign-section-heading > .campaign-section-add");
+  expect(add).toContain("padding-inline-end: 0.5rem");
+  expect(add).toContain(
+    "margin-inline-end: calc(0.75rem + var(--overlay-scrollbar-size, 0px) + 1rem)",
   );
   expect(rule(".campaign-row-detail")).toContain("margin-inline-start: auto");
   // Section labels are uppercase labels at the rows' font size; the button around them is what is clicked.
