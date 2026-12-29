@@ -4,7 +4,11 @@ import type { ApplicationClient, Snapshot } from "../bridge/index.js";
 import type { ProviderManagement } from "./provider-management.js";
 import { moveAnnouncement, orderKeyTarget, PROVIDER_DRAG_TYPE } from "./provider-order.js";
 
-const hooks = vi.hoisted(() => ({ slots: [] as unknown[], index: 0 }));
+const hooks = vi.hoisted(() => ({
+  slots: [] as unknown[],
+  index: 0,
+  effects: [] as (() => void)[],
+}));
 // Supporting tests for the row handlers: the page is called as a function and its handler props
 // are invoked from the returned tree. The browser journey covers real focus and dragging.
 vi.mock("react", async (original) => {
@@ -26,7 +30,7 @@ vi.mock("react", async (original) => {
       hooks.slots[index] ??= { current: initial };
       return hooks.slots[index];
     },
-    useEffect: () => {},
+    useEffect: (effect: () => void) => hooks.effects.push(effect),
   };
 });
 vi.mock("./openrouter-key.js", () => ({ OpenRouterKeyRow: () => null }));
@@ -70,6 +74,7 @@ function page(blockedReason: string | null = null, primaryBlockedReason: string 
   const api = {} as ApplicationClient;
   const render = () => {
     hooks.index = 0;
+    hooks.effects = [];
     return ProvidersPage({ api, snapshot, management }) as ReactElement;
   };
   return { snapshot, management, api, act, render };
@@ -107,6 +112,41 @@ it("moves with the buttons, announces the new position and asks to keep focus on
   press(byLabel(render(), "Move Claude up"));
   press(byLabel(render(), "Move Droid down"));
   expect(act).toHaveBeenCalledTimes(2);
+});
+
+it("waits for the saved position and enabled controls before returning focus once", () => {
+  const { render, management, snapshot } = page();
+  const tree = render();
+  const list = byLabel(tree, "Connected providers").ref as { current: unknown };
+  const focus = vi.fn();
+  const control = { disabled: true, focus };
+  const row = {
+    querySelector: (selector: string) => (selector === '[data-order="up"]' ? control : null),
+  };
+  list.current = {
+    querySelector: (selector: string) => (selector === '[data-provider="droid"]' ? row : null),
+  };
+  const flush = () => {
+    render();
+    for (const effect of hooks.effects) effect();
+  };
+  vi.stubGlobal("CSS", { escape: (value: string) => value });
+  try {
+    press(byLabel(tree, "Move Droid up"));
+    flush();
+    expect(focus).not.toHaveBeenCalled();
+    Object.assign(management, { pending: true });
+    Object.assign(snapshot.agentSetup ?? {}, { enabled: ["claude", "droid", "codex"] });
+    flush();
+    expect(focus).not.toHaveBeenCalled();
+    Object.assign(management, { pending: false });
+    control.disabled = false;
+    flush();
+    flush();
+    expect(focus).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("moves the focused row with Alt+ArrowUp and Alt+ArrowDown and ignores other keys", () => {

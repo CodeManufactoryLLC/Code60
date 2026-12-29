@@ -3692,6 +3692,7 @@ test("browser: chat images reach Relay and project agents once, survive refusal 
     );
     await composer.press("Enter");
     await expect(chat).toContainText("Ready for the queue");
+    await expect(chat.getByRole("button", { name: "Attach files", exact: true })).toBeEnabled();
     await picker.setInputFiles(file);
     await expect(preview).toBeVisible();
     await chat.getByRole("button", { name: "Queue", exact: true }).click();
@@ -3898,6 +3899,7 @@ test("browser: a lost reply to a queue edit still returns the queued screenshot 
     );
     await composer.press("Enter");
     await expect(chat).toContainText("Ready for the queue");
+    await expect(chat.getByRole("button", { name: "Attach files", exact: true })).toBeEnabled();
     await chat
       .locator('input[type="file"]')
       .setInputFiles({ name: "screen.png", mimeType: "image/png", buffer: png });

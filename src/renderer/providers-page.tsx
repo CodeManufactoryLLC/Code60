@@ -22,7 +22,7 @@ import { ProviderMenu } from "./provider-menu.js";
 import { moveAnnouncement, orderKeyTarget, PROVIDER_DRAG_TYPE } from "./provider-order.js";
 
 /** Which control of which row keeps focus once a move has re-rendered the list. */
-type FocusAfterMove = { provider: string; control: "handle" | "up" | "down" };
+type FocusAfterMove = { position: number; provider: string; control: "handle" | "up" | "down" };
 
 export function ProvidersPage({
   api,
@@ -40,11 +40,12 @@ export function ProvidersPage({
   const focusAfterMove = useRef<FocusAfterMove | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [dragging, setDragging] = useState<string | null>(null);
-  const order = setup?.enabled.join(" ") ?? "";
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Focus is restored when the saved order changes.
+  // The saved order can arrive before the request finishes. A disabled button cannot take
+  // focus, so wait for both the requested position and the controls to be available.
   useEffect(() => {
     const target = focusAfterMove.current;
-    if (!target) return;
+    if (!target || management.pending) return;
+    if (!management.error && setup?.enabled[target.position] !== target.provider) return;
     focusAfterMove.current = null;
     const row = list.current?.querySelector(`[data-provider="${CSS.escape(target.provider)}"]`);
     const control = row?.querySelector<HTMLButtonElement>(`[data-order="${target.control}"]`);
@@ -53,12 +54,12 @@ export function ProvidersPage({
       ? control
       : row?.querySelector<HTMLElement>('[data-order="handle"]')
     )?.focus();
-  }, [order]);
+  }, [setup?.enabled, management.pending, management.error]);
   const move = (provider: string, name: string, to: number, control: FocusAfterMove["control"]) => {
     const count = setup?.enabled.length ?? 0;
     if (!setup || to < 0 || to >= count || setup.enabled[to] === provider) return;
     if (providerMoveReason(setup, provider, to, management.pending)) return;
-    focusAfterMove.current = { provider, control };
+    focusAfterMove.current = { provider, position: to, control };
     setAnnouncement(moveAnnouncement(name, to, count));
     void management.act({ type: "move", provider, index: to });
   };

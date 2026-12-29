@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { randomUUID } from "node:crypto";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 // Runs the scriptable fake agent over stdio. Set FAKE_AGENT_AUTH=1 to require authentication.
 import { Readable, Writable } from "node:stream";
@@ -13,12 +13,18 @@ if (pidFileIndex >= 0) writeFileSync(process.argv[pidFileIndex + 1], String(proc
 // Windows reuses PIDs of exited providers quickly, so each entry also has its own instance ID.
 const instance = randomUUID();
 const processLogIndex = process.argv.indexOf("--process-log");
-if (processLogIndex >= 0)
+if (processLogIndex >= 0) {
+  // Shutdown may interrupt a probe. Keep partial writes outside the process log.
+  const log = process.argv[processLogIndex + 1];
+  const record = `${process.pid}-${instance}.json`;
+  const pendingRecord = join(log, "..", record);
   writeFileSync(
-    join(process.argv[processLogIndex + 1], `${process.pid}-${instance}.json`),
+    pendingRecord,
     JSON.stringify({ pid: process.pid, parent: process.ppid, cwd: process.cwd() }),
     { flag: "wx" },
   );
+  renameSync(pendingRecord, join(log, record));
+}
 if (process.env.FAKE_AGENT_STDERR) process.stderr.write(process.env.FAKE_AGENT_STDERR);
 const promptLogIndex = process.argv.indexOf("--prompt-log");
 const workflowGatesIndex = process.argv.indexOf("--workflow-gates");
