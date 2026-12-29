@@ -518,7 +518,9 @@ describe("conversation coordination", () => {
   it("keeps worker authority in the owning generation and project", () => {
     const h = harness();
     expect(h.coordinator.ownedWorker("worker", h.session).provider).toBe("claude");
-    expect(() => h.coordinator.assertCapacity(h.session, 1)).toThrow("slots are in use");
+    expect(() => h.coordinator.assertCapacity(h.session, 1, "dispatch")).toThrow(
+      "slots are in use",
+    );
     const other = h.coordinator.create();
     expect(() => h.coordinator.ownedWorker("worker", other)).toThrow("No worker");
     const oldScope = h.session.workerScope;

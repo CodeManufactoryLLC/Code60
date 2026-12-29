@@ -265,6 +265,7 @@ export class Run {
   private readonly scriptCalls = new ScriptCalls();
   private readonly lifecycleOperation = randomUUID();
   private turnOperation = this.lifecycleOperation;
+  private admittedAt?: string;
   private turnStarted = 0;
   private persistenceReported = false;
   private flushReported = false;
@@ -514,6 +515,7 @@ export class Run {
         ? { sessionApprovals: this.gate.sessionRules().map((rule) => ({ ...rule })) }
         : {}),
       stopping: this.ending && !this.isFinal(),
+      ...(this.admittedAt ? { admittedAt: this.admittedAt } : {}),
       ...(this.turnActive ? { turnStartedAt: new Date(this.turnStarted).toISOString() } : {}),
       ...(this.turnActive && this.cancelCause !== undefined ? { cancelling: true } : {}),
     };
@@ -528,6 +530,7 @@ export class Run {
   /** Never rejects: every failure becomes the run's final status. */
   async start(): Promise<void> {
     try {
+      this.admittedAt = this.deps.clock.now().toISOString();
       await this.startAndRun();
     } catch (error) {
       await this.end({ status: "failed", reason: message(error) });

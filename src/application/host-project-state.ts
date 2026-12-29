@@ -18,6 +18,13 @@ import type { ReviewStore } from "./reviews.js";
 /** Subscriptions of one live batch of project runs. */
 export interface HostBatch {
   active: boolean;
+  /** When the batch was activated (epoch milliseconds), for the worker slots view. */
+  startedAt?: number;
+  /**
+   * A batch the person started directly: its own limit on active runs (`parallel`, or
+   * `maxParallel` without it). Absent for a chat's workers, which count against the chat.
+   */
+  limit?: number;
   disposers: (() => void)[];
 }
 

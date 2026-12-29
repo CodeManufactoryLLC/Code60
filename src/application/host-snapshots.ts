@@ -14,6 +14,7 @@ import type {
   ProjectView,
   PromptTemplates,
   Snapshot,
+  WorkerSlotsSnapshot,
 } from "../bridge/index.js";
 import {
   chatMailAddresses,
@@ -40,6 +41,7 @@ import type { ChatSession } from "./conversation-coordinator.js";
 import type { DetailSubscriptions } from "./detail-subscriptions.js";
 import type { ProjectOwner, Projects } from "./host-project-state.js";
 import { INFERENCE_VERSIONS } from "./inference-versions.js";
+import type { KnowledgeCaller } from "./knowledge.js";
 import type { ModelDefaults } from "./model-defaults.js";
 import { optionCardView } from "./option-card-actions.js";
 import { type ProjectDatabase, SCHEMA } from "./projects.js";
@@ -47,6 +49,7 @@ import { promptStates } from "./prompt-templates.js";
 import type { RelayFiles } from "./relay-files.js";
 import { summarizeRun } from "./run-summary.js";
 import type { ScopedPoller } from "./scoped-poller.js";
+import { batchSlots, type GatheredSlotOwner, workerSlotsFor } from "./worker-slots.js";
 
 /** What the snapshot read model reads from the application host that owns it. */
 export interface HostSnapshotsPorts {
@@ -194,11 +197,100 @@ export class HostSnapshots {
       for (const session of owner.state.conversations.sessions)
         busiestOwnerWorkers = Math.max(
           busiestOwnerWorkers,
-          owner.state.conversations.liveWorkerCount(session),
+          this.ports.projects.run(owner, () => owner.state.conversations.liveWorkerCount(session)),
         );
       worktrees += owner.state.worktrees?.worktrees.length ?? 0;
     }
     return { liveWorkers, busiestOwnerWorkers, worktrees };
+  }
+
+  /**
+   * How Code60 throttles workers right now (issue #923), for `code60_get_worker_slots`: each
+   * owner's slot use read from the same state its admission check reads (`ExecutionHost.slots`,
+   * `ConversationCoordinator.slots`, a direct batch's run statuses), never counted another way.
+   * `lowDisk` is Heartbeat's low-disk pause of scheduled jobs.
+   */
+  workerSlots(caller: KnowledgeCaller, lowDisk: boolean, now = Date.now()): WorkerSlotsSnapshot {
+    // HostKnowledge validates the conversation. Resolve its project and database epoch here.
+    // Loaded projects contribute to totals, but assistants have no project binding.
+    const visible = new Set<string>();
+    if (caller.kind === "project") visible.add(this.ports.projects.resolve(caller).id);
+    const owners: GatheredSlotOwner[] = this.ports.relay.workerSlots().map((entry) => ({
+      kind: entry.kind,
+      name: entry.name,
+      campaign: entry.campaign,
+      project: null,
+      conversationId: entry.conversationId,
+      used: entry.slots.used,
+      limit: entry.limit,
+      holders: entry.slots.holders,
+      lastRefusal: entry.slots.lastRefusal,
+    }));
+    const limit = this.ports.config()?.maxParallel;
+    for (const owner of this.ports.projects.all()) {
+      const state = owner.state;
+      const workspace = state.workspace;
+      // A failed initial config read can leave a workspace open. Neither a project chat
+      // nor a batch can launch before the host publishes its first valid config.
+      if (!workspace || limit === undefined) continue;
+      const project = { id: owner.id, name: basename(workspace.dir) };
+      const handles = new Map(
+        state.history.map((run) => [run.record.id, run.record.handle?.name] as const),
+      );
+      const handle = (id: string) => handles.get(id) ?? undefined;
+      for (const session of state.conversations.sessions) {
+        // The coordinator reads live views from its own project's batches, even for Relay.
+        const slots = this.ports.projects.run(owner, () =>
+          state.conversations.slots(session, handle, now),
+        );
+        owners.push({
+          kind: "project_chat",
+          name: session.title ?? "Chat",
+          campaign: null,
+          project,
+          conversationId: null,
+          used: slots.used,
+          limit,
+          holders: slots.holders,
+          lastRefusal: slots.lastRefusal,
+        });
+      }
+      // Recovery can leave an older batch for the same run in history. As in
+      // projectSnapshot, only the latest view of each run in this project counts.
+      const batches = Array.from(state.batches, ([batch, entry]) => ({
+        views: batch.runs(),
+        entry,
+      }));
+      const latest = new Map<string, number>();
+      for (const [index, { views }] of batches.entries())
+        for (const run of views) latest.set(run.id, index);
+      for (const [index, { views, entry }] of batches.entries()) {
+        const runs = views.filter(
+          (run) =>
+            latest.get(run.id) === index && !state.conversations.workerOwner(run.id, workspace.dir),
+        );
+        if (!runs.length) continue;
+        const slots = batchSlots(runs, entry.limit ?? limit, entry.startedAt, handle);
+        owners.push({
+          kind: "batch",
+          name: "Batch",
+          campaign: null,
+          project,
+          conversationId: null,
+          used: slots.used,
+          limit: entry.limit ?? limit,
+          holders: slots.holders,
+          lastRefusal: null,
+        });
+      }
+    }
+    // Chat workers already have an owner above and are excluded from direct batches.
+    // A reservation uses capacity before launch. Only direct batches hold slots on pause.
+    let liveWorkers = 0;
+    for (const { holders } of owners)
+      for (const holder of holders)
+        if (holder.holdsSlot && holder.status !== "preparing") liveWorkers++;
+    return workerSlotsFor(caller, owners, visible, { liveWorkers, lowDisk }, now);
   }
 
   /** Currently executing (`status === "running"`) Relay, Custom Assistant, project chat, and worker agents. */

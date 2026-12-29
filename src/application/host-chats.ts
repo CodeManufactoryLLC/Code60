@@ -1477,13 +1477,14 @@ export class HostChats {
     return this.ports.requireWorkspace();
   }
 
-  async assertCapacity(session: ChatSession, ownReservation = 0): Promise<void> {
+  async assertCapacity(
+    session: ChatSession,
+    action: "dispatch" | "resume",
+    ownReservation = 0,
+  ): Promise<void> {
     const config = this.ports.config ?? (await this.ports.readConfig());
-    this.ports.projects.current.state.conversations.assertCapacity(
-      session,
-      config.maxParallel,
-      ownReservation,
-    );
+    const chats = this.ports.projects.current.state.conversations;
+    chats.assertCapacity(session, config.maxParallel, action, ownReservation);
   }
 
   /** Runs one worker tool for the current chat. Every change is serialized and scope-checked. */

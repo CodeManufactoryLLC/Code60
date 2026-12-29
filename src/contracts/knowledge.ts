@@ -106,6 +106,7 @@ export const knowledgeSchemas = {
     offset: sequence.default(0),
   }),
   code60_get_heartbeat_status: z.strictObject({}),
+  code60_get_worker_slots: z.strictObject({}),
 };
 export type KnowledgeTool = keyof typeof knowledgeSchemas;
 export const isKnowledgeTool = (name: string): name is KnowledgeTool =>
@@ -186,6 +187,12 @@ export const MCP_KNOWLEDGE_TOOL_DEFINITIONS = [
     name: "code60_get_heartbeat_status",
     description:
       "Read redacted, host-identifier-free Core Heartbeat status: schedule enablement, last sweep initiation/termination/duration, aggregate counts, and fixed finding codes. Exposes no file paths, hostnames, IPs, raw logs, or destructive controls.",
+    properties: {},
+  },
+  {
+    name: "code60_get_worker_slots",
+    description:
+      "Read why a worker is not starting and who holds worker slots. The limit is per owner (Relay, each assistant, each project chat, each direct batch), not machine-wide: each owner shows slots used of its limit, every worker holding one (name, provider, status, held since) and its last refused dispatch in the past 10 minutes. A worker that is not running has one waiting reason: batch_slots_full, folder_stop_in_progress, task_paused, preparing_baseline, checkpointing or paused_by_user; scheduled jobs held for low disk show low_disk. Read-only; no paths or prompts.",
     properties: {},
   },
 ].map((tool) => ({
@@ -331,7 +338,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Chat, existing worker tools, and Settings → Data Viewer → Sessions",
     "capacity",
     "existing-tools",
-    "Sessions lists every loaded project's workers and Relay's, with a project filter; New agent session asks for its project. Project workers require Git isolation with an initial commit; project chats set up Git with code60_setup_git. Idle workers use capacity. Project chats, Relay and Custom Assistants may dispatch a worktree worker with exploratory: its changes go to its own review and are never integrated automatically, and it never holds back other workers. Exploratory is refused in direct mode, and a project chat cannot mix exploratory and merged workers in one review. A worker silent for 10 minutes mid-turn, or with a permission request unanswered for 5, is reported once per turn to its owner. Results and reports go through the owner's mailbox, at its next free turn.",
+    "Sessions lists every loaded project's workers and Relay's, with a project filter; New agent session asks for its project. Project workers require Git isolation with an initial commit; project chats set up Git with code60_setup_git. Idle workers keep their owner's slot. Project chats, Relay and Custom Assistants may dispatch a worktree worker with exploratory. It gets its own review, never integrates automatically and never holds back other workers. Exploratory is refused in direct mode, and a project chat cannot mix exploratory and merged workers in one review. A worker silent for 10 minutes mid-turn, or with a permission request unanswered for 5, is reported once per turn to its owner. Results and reports go to the owner's mailbox at its next free turn.",
   ),
   feature(
     "browser",
@@ -674,6 +681,16 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Manual Run heartbeat, Dry run, Cancel, and Policy changes are human-only in Settings → Maintenance or local code60 heartbeat CLI.",
   ),
   feature(
+    "worker-slots",
+    "Worker slots",
+    "Each owner's worker slots, holders and wait reasons.",
+    "code60_get_worker_slots",
+    "none",
+    "read",
+    "Per owner, no machine-wide pool. Idle workers hold slots. Only direct batches keep slots on pause. Excess chat dispatches are refused, not queued. Latest owner_slots_full or host_stopping per owner for up to 10 minutes. One reason per waiting worker. No paths or prompts.",
+    "None; read-only.",
+  ),
+  feature(
     "usage",
     "Usage",
     "Monitor estimated token burn rates by provider, model and surface, inspect heavy chats, audit individual turns, and export JSON, CSV or Markdown reports.",
@@ -854,6 +871,7 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_read_customization: "knowledge",
   code60_read_view: "knowledge",
   code60_get_heartbeat_status: "heartbeat",
+  code60_get_worker_slots: "worker-slots",
   code60_github_pull_requests: "github",
   code60_github_issues: "github",
   code60_github_checks: "github",
@@ -1033,7 +1051,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-007",
     title: "Capabilities: Runtime Lifecycle and Monitoring",
     summary:
-      "Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Usage, Alerts and Core Heartbeat. The Debugger is in KB-REF-004.",
+      "Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Usage, Alerts, Heartbeat and Worker slots. The Debugger is in KB-REF-004.",
     tags: ["capabilities", "runtime", "operations", "alerts", "heartbeat", "reference"],
     capabilities: [
       "browser-runtime",
@@ -1043,6 +1061,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "usage",
       "alerts",
       "heartbeat",
+      "worker-slots",
     ],
   },
   {

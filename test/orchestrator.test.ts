@@ -326,15 +326,27 @@ describe("a headless run", () => {
 
 describe("the scheduler", () => {
   it("starts runs up to the limit, and idle runs keep their slot", async () => {
-    const { orch, agents, status } = await setup({ mode: "interactive", count: 3, maxParallel: 2 });
+    const { orch, agents, status, clock } = await setup({
+      mode: "interactive",
+      count: 3,
+      maxParallel: 2,
+    });
     orch.start();
     await flush();
     expect([status("r1"), status("r2"), status("r3")]).toEqual(["idle", "idle", "queued"]);
     expect(agents.specs).toHaveLength(2);
+    const firstAdmission = clock.now().toISOString();
+    expect(orch.runs()[2]?.admittedAt).toBeUndefined();
+    await clock.advance(MIN);
     orch.finish("r1");
     await flush(10);
     expect(status("r1")).toBe("finished");
     expect(status("r3")).toBe("idle");
+    expect(orch.runs().map((run) => run.admittedAt)).toEqual([
+      firstAdmission,
+      firstAdmission,
+      clock.now().toISOString(),
+    ]);
     orch.finish("r2");
     orch.finish("r3");
     await orch.done;

@@ -642,6 +642,9 @@ export async function startGateway(options: GatewayOptions = {}) {
     },
   });
   application.knowledgeModel.knowledge.setHeartbeatStatus(() => heartbeat.redactedStatus());
+  application.knowledgeModel.knowledge.setWorkerSlots((caller) =>
+    application.snapshots.workerSlots(caller, heartbeat.redactedStatus().lowDiskPausedByHeartbeat),
+  );
   const debuggerService = new DebuggerService({
     env,
     runHealthCheck: (scope) => healthCheck.handle({ action: "run", scope }),

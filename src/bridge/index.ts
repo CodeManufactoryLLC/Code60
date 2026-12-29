@@ -62,6 +62,7 @@ export {
   type DefaultBinding,
   defaultableSelections,
   emptyUserKeymap,
+  firstWaitReason,
   formatChord,
   formatKeys,
   formatOwner,
@@ -126,7 +127,15 @@ export {
   systemActor,
   type UserKeymap,
   validateMcpConnectorText,
+  WORKER_REFUSAL_MEMORY_MS,
+  WORKER_SLOTS_NOTE,
+  type WorkerRefusalReason,
+  type WorkerSlotHolder,
+  type WorkerSlotOwner,
+  type WorkerSlotsSnapshot,
+  type WorkerWaitReason,
   withCommandKeys,
+  workerSlotStatus,
 } from "../contracts/index.js";
 export * from "./alerts.js";
 export * from "./archive.js";
