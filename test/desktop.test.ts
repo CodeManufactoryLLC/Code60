@@ -8420,6 +8420,24 @@ describe("orchestrated workers over ACP", {
     }
   });
 
+  it("counts a newly registered worker once while saving the dispatch", async () => {
+    const { call, scope } = await setup();
+    const save = controller.chats.saveChat.bind(controller.chats);
+    const counts: number[] = [];
+    const spy = vi.spyOn(controller.chats, "saveChat").mockImplementation((session) => {
+      const owner = workerSlotOwners().find((item) => item.kind === "project_chat");
+      if (owner?.holders.some((holder) => holder.status === "running")) counts.push(owner.used);
+      return save(session);
+    });
+    try {
+      await dispatch(call, scope, "HANG count once");
+      expect(counts.length).toBeGreaterThan(0);
+      expect(new Set(counts)).toEqual(new Set([1]));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("wakes the chat when a worker fails before its first turn", async () => {
     const { call, scope } = await setup();
     agents.startError = new Error("Worker authentication required");

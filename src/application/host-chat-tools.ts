@@ -1002,7 +1002,7 @@ export class HostChatTools {
       () => {
         // A worker slot is reserved before the chat's queue, so concurrent dispatches cannot
         // overshoot capacity while they wait their turn.
-        const reserved = 1;
+        let reserved = 1;
         this.ports.requireScope(request.scope, session);
         this.requireTime(session);
         if (request.campaignTask !== undefined)
@@ -1111,6 +1111,10 @@ export class HostChatTools {
                 ...(request.turnTimeout === undefined ? {} : { turnTimeout: request.turnTimeout }),
               },
               (started, target) => {
+                // Registration transfers the reservation to the live worker. Saving the
+                // chat and review below can take time while other dispatches check capacity.
+                session.reservations -= reserved;
+                reserved = 0;
                 for (const id of started) {
                   this.ports.projects.current.state.conversations.register(
                     id,

@@ -63,7 +63,7 @@ export function batchSlots(
         provider: run.agent,
         status: queued ? "queued" : workerSlotStatus(run.status),
         holdsSlot: !queued,
-        heldSince: queued ? null : heldSince,
+        heldSince: queued ? null : (run.admittedAt ?? heldSince),
         waiting: firstWaitReason(applies),
       };
     }),

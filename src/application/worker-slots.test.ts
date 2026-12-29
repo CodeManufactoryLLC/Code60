@@ -113,7 +113,7 @@ describe("batchSlots (#923 R2, R4)", () => {
   it("counts started runs and gives queued ones batch_slots_full once the batch is full", () => {
     const runs = [
       view("r1", "running"),
-      view("r2", "idle"),
+      { ...view("r2", "idle"), admittedAt: "2026-12-28T09:05:00.000Z" },
       view("r3", "paused"),
       view("q1", "queued"),
       view("done", "finished"),
@@ -134,6 +134,7 @@ describe("batchSlots (#923 R2, R4)", () => {
       handle: "teal-heron",
       heldSince: "2026-12-28T09:00:00.000Z",
     });
+    expect(slots.holders[1]?.heldSince).toBe("2026-12-28T09:05:00.000Z");
     expect(slots.holders[3]?.heldSince).toBeNull();
   });
 
