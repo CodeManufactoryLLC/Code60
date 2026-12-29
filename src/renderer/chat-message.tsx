@@ -1,4 +1,5 @@
-import { isValidElement, memo, type ReactNode } from "react";
+import { ChevronDown, ChevronUp } from "@carbon/icons-react";
+import { isValidElement, memo, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { ApplicationClient } from "../bridge/index.js";
 import { BubbleContent } from "./carbon/transcript-content.js";
 import { ChatAgentAvatar, type ChatAgentIcon, sameChatAgentIcon } from "./chat-agent-icon.js";
@@ -58,6 +59,60 @@ export function sameMessage(before: ChatMessageProps, after: ChatMessageProps): 
 }
 
 export const ChatMessage = memo(ChatMessageRow, sameMessage);
+
+/**
+ * Limits user messages to 3 lines when collapsed, revealing an expand/collapse chevron whenever
+ * the rendered content exceeds 3 lines (both in-stream and when pinned to the top).
+ */
+function PromptBubble({ text, content }: { text: string; content: ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const bodyRef = useRef<HTMLPreElement>(null);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when text changes.
+  useLayoutEffect(() => {
+    const node = bodyRef.current;
+    if (!node || expanded) return;
+    const measure = () => {
+      setOverflows(node.scrollHeight > node.clientHeight + 1);
+    };
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [text, expanded]);
+
+  const showToggle = overflows || expanded;
+  return (
+    <>
+      <BubbleContent
+        ref={bodyRef}
+        className="user-prompt-text"
+        data-clamped={!expanded || undefined}
+        data-has-toggle={showToggle ? "" : undefined}
+      >
+        {content}
+      </BubbleContent>
+      {showToggle && (
+        <button
+          type="button"
+          className="user-prompt-toggle"
+          aria-expanded={expanded}
+          aria-label={expanded ? "Collapse message" : "Expand message"}
+          data-tooltip={expanded ? "Collapse" : "Expand"}
+          onClick={() => setExpanded((current) => !current)}
+        >
+          {expanded ? (
+            <ChevronUp size={16} aria-hidden="true" />
+          ) : (
+            <ChevronDown size={16} aria-hidden="true" />
+          )}
+        </button>
+      )}
+    </>
+  );
+}
 
 function ChatMessageRow({
   block,
@@ -125,7 +180,7 @@ function ChatMessageRow({
           <ChatMarkdown text={block.text} openLink={openLink} />
         </BubbleContent>
       ) : (
-        <BubbleContent>{prompt ?? block.text}</BubbleContent>
+        <PromptBubble text={block.text} content={prompt ?? block.text} />
       )}
       {!reply && block.message && <SentMessage message={block.message} />}
       {!byline && copyControls}

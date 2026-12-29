@@ -289,7 +289,7 @@ describe("browser capability catalog", () => {
   it("locates a chat's views in the Chat Sidecar", () => {
     expect(APPLICATION_CAPABILITIES.find((c) => c.id === "files")).toMatchObject({
       access:
-        "Chat → Chat Sidecar → New Tab or + menu → File Explorer, Terminal, Changes or Memory Recall (toggle via upper-right header panel icon)",
+        "Chat → Chat Sidecar → New Tab or + menu → File Explorer, Terminal, Changes, Memory Recall or Subagents (toggle via upper-right header panel icon)",
       purpose: expect.stringContaining("Chat Sidecar"),
       limitations: expect.stringContaining("Alt+Left/Right reorders"),
       prerequisite: "runtime",

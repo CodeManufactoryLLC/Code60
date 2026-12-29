@@ -1,9 +1,9 @@
-import { Launch, Renew } from "@carbon/icons-react";
-import { ContentSwitcher, Switch } from "@carbon/react";
-import { type ReactNode, useEffect, useState } from "react";
+import { Renew } from "@carbon/icons-react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button as AppButton } from "./carbon/button.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
+import { watchClippedLabel } from "./tab-label.js";
 
 type PageAddress = Pick<Location, "protocol" | "hostname" | "port">;
 
@@ -33,8 +33,6 @@ export interface HtmlView {
   open(path: string): Promise<string>;
 }
 
-const VIEWS = ["Preview", "Source"] as const;
-
 /**
  * An HTML file shown as a page, or as source in `children`. The page runs in a frame on an
  * origin of its own and loads again when the file changes. It cannot move Code60's window.
@@ -51,9 +49,18 @@ export function HtmlFile({
   version: string | undefined;
   children: ReactNode;
 }) {
-  const { source, open, onSource } = view;
+  const { source, open } = view;
   const [page, setPage] = useState<{ url?: string; error?: string }>({});
   const [reloads, setReloads] = useState(0);
+  const pathRef = useRef<HTMLElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure clip fade when path changes.
+  useLayoutEffect(() => {
+    if (!pathRef.current) return;
+    return watchClippedLabel(
+      pathRef.current,
+      typeof ResizeObserver === "function" ? ResizeObserver : undefined,
+    );
+  }, [path]);
   // Reload asks for the address again too: a restarted backend has forgotten the old one.
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above.
   useEffect(() => {
@@ -74,41 +81,19 @@ export function HtmlFile({
   return (
     <>
       <div className="html-preview-toolbar">
-        <div className="html-preview-views">
-          <ContentSwitcher
-            size="sm"
-            selectedIndex={source ? 1 : 0}
-            onChange={({ name }) => onSource(name === "Source")}
-            aria-label="Show file as"
-          >
-            {VIEWS.map((name) => (
-              <Switch key={name} name={name} text={name} />
-            ))}
-          </ContentSwitcher>
-        </div>
+        <code className="html-preview-path" ref={pathRef} title={path}>
+          {path}
+        </code>
         {!source && (
-          <>
-            <AppButton
-              type="button"
-              className="icon-button"
-              aria-label="Reload preview"
-              data-tooltip="Reload"
-              onClick={() => setReloads((count) => count + 1)}
-            >
-              <Renew />
-            </AppButton>
-            {page.url && (
-              <a
-                className="html-preview-open"
-                href={page.url}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Open in browser
-                <Launch aria-hidden="true" />
-              </a>
-            )}
-          </>
+          <AppButton
+            type="button"
+            className="icon-button html-preview-reload"
+            aria-label="Reload preview"
+            data-tooltip="Reload"
+            onClick={() => setReloads((count) => count + 1)}
+          >
+            <Renew />
+          </AppButton>
         )}
       </div>
       {source ? (

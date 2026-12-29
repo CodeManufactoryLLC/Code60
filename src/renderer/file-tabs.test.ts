@@ -26,6 +26,7 @@ describe("Chat Sidecar tabs", () => {
       ["terminal", "Terminal"],
       ["changes", "Changes"],
       ["recall", "Memory Recall"],
+      ["subagents", "Subagents"],
     ]);
 
     let state = updateFileTabs(empty, { type: "browse" });
@@ -48,16 +49,32 @@ describe("Chat Sidecar tabs", () => {
       emptyLabel: "Memory Recall",
     });
 
+    state = updateFileTabs(state, { type: "subagents" });
+    expect(state.entries.map((tab) => tab.kind)).toEqual([
+      "explorer",
+      "changes",
+      "recall",
+      "subagents",
+    ]);
+    expect(state.active).toBe(4);
+    expect(sidecarPanelLabel(state)).toEqual({
+      name: "Subagents",
+      emptyLabel: "Subagents",
+    });
+
     // Re-selecting an already-open at-most-one view focuses it with no side effects.
     state = updateFileTabs(state, { type: "browse" });
-    expect(state.entries).toHaveLength(3);
+    expect(state.entries).toHaveLength(4);
     expect(state.active).toBe(1);
     state = updateFileTabs(state, { type: "changes" });
-    expect(state.entries).toHaveLength(3);
+    expect(state.entries).toHaveLength(4);
     expect(state.active).toBe(2);
     state = updateFileTabs(state, { type: "recall" });
-    expect(state.entries).toHaveLength(3);
+    expect(state.entries).toHaveLength(4);
     expect(state.active).toBe(3);
+    state = updateFileTabs(state, { type: "subagents" });
+    expect(state.entries).toHaveLength(4);
+    expect(state.active).toBe(4);
   });
 
   it("supports multiple concurrent Terminal tabs with stable ordinal labels", () => {
@@ -320,6 +337,7 @@ describe("Chat Sidecar Workspace tab", () => {
       ["terminal", "Terminal", "terminal"],
       ["changes", "Changes", "file--diff"],
       ["recall", "Memory Recall", "book"],
+      ["subagents", "Subagents", "ai-agent"],
     ]);
   });
 

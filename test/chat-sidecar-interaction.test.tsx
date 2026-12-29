@@ -224,13 +224,14 @@ describe("Chat Sidecar interactive behaviors", () => {
     const buttons = elements(newTabTree).filter((el) =>
       String(el.props.className ?? "").includes("chat-sidecar-choice"),
     );
-    expect(buttons).toHaveLength(4);
+    expect(buttons).toHaveLength(5);
     for (const button of buttons) (button.props.onClick as () => void)();
     expect(onPick.mock.calls.map(([kind]) => kind)).toEqual([
       "explorer",
       "terminal",
       "changes",
       "recall",
+      "subagents",
     ]);
 
     // Exercise FilePanel's SidecarNewTabPage onPick and FilesPage onOpenFile callbacks.
@@ -633,6 +634,7 @@ describe("Chat Sidecar Campaign Home tab", () => {
       "Terminal",
       "Changes",
       "Memory Recall",
+      "Subagents",
     ]);
     (newTab.props.onPick as (choice: "campaign-home") => void)("campaign-home");
     expect(onAction).toHaveBeenCalledWith({ type: "campaign-home" });

@@ -3,7 +3,12 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { loadedProjects } from "../src/bridge/index.js";
-import { openNavigation, openProjectsView, openSystem } from "./fixtures/browser-actions.js";
+import {
+  openChat,
+  openNavigation,
+  openProjectsView,
+  openSystem,
+} from "./fixtures/browser-actions.js";
 import { browserApp, createDatabase, onboard, openProject } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 import { NAVIGATION_JOURNEY_BUDGET_MS, NAVIGATION_SETTLE_BUDGET_MS } from "./support/budgets.js";
@@ -422,13 +427,6 @@ test("browser: sidebar navigation stays within its performance baseline", async 
 
     const reports: StepReport[] = [];
     for (const destination of journey) {
-      // Search is a Primary Sidebar view, which stays shown after its steps. Chat History comes
-      // back before the next step, outside the timed span, so the steps after Search start from
-      // the sidebar they always had and a history step finds its conversation there.
-      if (destination.step === "usage") {
-        await page.locator("#activity-chats").click();
-        await expect(page.locator('#navigation-sidebar [aria-label="Chat history"]')).toBeVisible();
-      }
       // A page Settings lists opens from its list, reached outside the timed span. That list is
       // the Settings view of the Primary Sidebar now (it was the Settings page), so the hub step
       // starts from the page before it, with the list beside it.
@@ -450,7 +448,7 @@ test("browser: sidebar navigation stays within its performance baseline", async 
           .getByRole("tab", { name: previous.tab, exact: true });
         // Kept, the page's tab stays open beside the chat that Chats shows.
         await pageTab.dblclick();
-        await page.locator("#activity-chats").click();
+        await openChat(page);
         await expect(history).toBeVisible();
         await pageTab.click();
         await expect(page.locator(`#${previous.panel}`)).toBeVisible();

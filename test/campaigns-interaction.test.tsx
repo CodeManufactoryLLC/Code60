@@ -19,6 +19,7 @@ vi.mock("react", async (original) => {
   return { ...actual, ...runtime.current.hooks };
 });
 
+import type { CampaignHomeAgentTarget } from "../src/renderer/campaigns/campaign-agent-chat-modal.js";
 import {
   AssistantHeader,
   GoalFields,
@@ -465,6 +466,8 @@ function page(
     chats?: object[];
     /** The client's Custom Assistant requests. */
     customAgent?: ApplicationClient["customAgent"];
+    /** Routes Campaign Home agent clicks to the single-agent chat modal. */
+    onHomeAgent?: (target: CampaignHomeAgentTarget) => void;
   } = {},
 ) {
   const owner = {
@@ -551,6 +554,7 @@ function page(
         conversationOpens: app.opens,
         shown: true,
         assistants: options.assistants,
+        onHomeAgent: options.onHomeAgent,
         notify,
       }),
     );
@@ -971,6 +975,29 @@ describe("Campaign Home in the Sidecar", () => {
     call(tab.node, "onOwner");
     await settle();
     expect(navigation.open).toHaveBeenLastCalledWith({ kind: "conversation", id: "owner" });
+  });
+
+  it("routes Campaign Home agent clicks to the single-agent chat modal while sidebar rows still navigate", async () => {
+    const onHomeAgent = vi.fn();
+    const { show, navigation } = page([summary()], {
+      customAgents: [agent],
+      runs: [worker],
+      onHomeAgent,
+    });
+    const parts = await show();
+    const tab = tabOf(parts);
+    call(tab.node, "onOwner");
+    call(tab.node, "onAgent", "sub");
+    call(tab.node, "onAssistant", "bugs");
+    expect(onHomeAgent.mock.calls).toEqual([
+      [{ kind: "owner", campaignId: "w" }],
+      [{ kind: "agent", campaignId: "w", runId: "sub", label: "codex / sub" }],
+      [{ kind: "assistant", campaignId: "w", assistantId: "bugs", label: "Bug Tracker" }],
+    ]);
+    expect(navigation.open).not.toHaveBeenCalled();
+    // Sidebar clicks still navigate the main workspace.
+    call(cardList(parts), "onAgent", "sub");
+    expect(navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "sub" });
   });
 
   it("answers a waiting question as Home does", async () => {
@@ -1882,7 +1909,7 @@ describe("the accordions", () => {
     expect(acts.onOwner).toHaveBeenCalledOnce();
   });
 
-  it("gives the Work Owner's subagents a working open state, as any agent row has", () => {
+  it("omits the Work Owner's subagents from the sidebar card", () => {
     const acts = handlers();
     const onRow = vi.fn();
     const output = harness().render(() =>
@@ -1902,13 +1929,11 @@ describe("the accordions", () => {
         typeof each.type === "function" &&
         each.type.name === "AgentLine" &&
         (each.props.row as { key: string }).key === "agent:writer",
-    ) as Node;
-    expect(writer.props.open).toBe(true);
-    call(writer, "onToggle", false);
-    expect(onRow).toHaveBeenCalledWith("agent:writer", false);
+    );
+    expect(writer).toBeUndefined();
   });
 
-  it("sends each row, chevron and + to its place", () => {
+  it("sends each row, chevron and + to its place without listing subagents", () => {
     const acts = handlers();
     const card = { onToggle: vi.fn(), onRow: vi.fn(), onSection: vi.fn() };
     const pull = { repository: "acme/shop", number: 7, title: "Change", state: "open" };
@@ -1926,9 +1951,10 @@ describe("the accordions", () => {
     press(output, "Orders, Open Campaign Manager");
     press(output, "Collapse Orders");
     press(output, "Bug Tracker");
-    press(output, "Collapse Bug Tracker");
-    press(output, "Writer");
-    press(output, "Checker");
+    // Subagents are omitted from the sidebar card (they live in Campaign Home and Sidecar Subagents).
+    expect(() => press(output, "Collapse Bug Tracker")).toThrow("No button Collapse Bug Tracker");
+    expect(() => press(output, "Writer")).toThrow("No button Writer");
+    expect(() => press(output, "Checker")).toThrow("No button Checker");
     // Each section's header folds it; its + adds and folds nothing.
     press(output, "Assistants");
     press(output, "Pull Requests");
@@ -1955,9 +1981,9 @@ describe("the accordions", () => {
     );
     call(change as Node, "onClick");
     expect(card.onToggle.mock.calls).toEqual([[false]]);
-    expect(card.onRow.mock.calls).toEqual([["assistant:bugs", false]]);
+    expect(card.onRow).not.toHaveBeenCalled();
     expect(acts.onOwner).toHaveBeenCalledWith("w");
-    expect(acts.onAgent.mock.calls).toEqual([["writer"], ["checker"]]);
+    expect(acts.onAgent).not.toHaveBeenCalled();
     expect(acts.onAssistant.mock.calls).toEqual([["bugs"]]);
     expect(acts.onNewAssistant).toHaveBeenCalledWith("w");
     expect(acts.onItem.mock.calls).toEqual([

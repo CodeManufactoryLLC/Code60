@@ -268,20 +268,36 @@ button.file-open-link {
 .html-preview-toolbar {
   display: flex;
   flex-shrink: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 8px 12px;
-  padding: 0 16px 12px;
+  gap: 8px;
+  block-size: 2rem;
+  min-block-size: 2rem;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--cds-border-subtle-01);
 }
 
-.html-preview-views {
-  inline-size: 11rem;
+.html-preview-path {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  line-height: 1.25;
 }
 
-.html-preview-open {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.html-preview-path[data-clipped] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
+}
+
+.html-preview-path[data-clipped]:dir(rtl) {
+  mask-image: linear-gradient(to left, #000 calc(100% - 1.5rem), transparent);
+}
+
+.html-preview-reload {
+  flex: none;
+  block-size: 1.5rem;
+  inline-size: 1.5rem;
 }
 
 /* A page that sets no background shows the browser's own, never the app's surface. */

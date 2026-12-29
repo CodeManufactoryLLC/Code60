@@ -11,7 +11,7 @@ import {
 import { emptyFileTabs, sidecarChoicesFor, updateFileTabs } from "./file-tabs.js";
 
 describe("ChatSidecarStrip and SidecarNewTabPage", () => {
-  it("renders an empty strip without tabs or + trigger when no tabs are open, and lists the 4 New Tab choices", () => {
+  it("renders an empty strip without tabs or + trigger when no tabs are open, and lists the 5 New Tab choices", () => {
     const strip = renderToStaticMarkup(
       <ChatSidecarStrip tabs={emptyFileTabs()} onAction={vi.fn()} onChooseNew={vi.fn()} />,
     );
@@ -21,7 +21,7 @@ describe("ChatSidecarStrip and SidecarNewTabPage", () => {
 
     const newTab = renderToStaticMarkup(<SidecarNewTabPage onPick={vi.fn()} />);
     expect(newTab).toContain(">New Tab<");
-    for (const label of ["File Explorer", "Terminal", "Changes", "Memory Recall"]) {
+    for (const label of ["File Explorer", "Terminal", "Changes", "Memory Recall", "Subagents"]) {
       expect(newTab).toContain(`>${label}<`);
     }
   });
@@ -59,6 +59,7 @@ describe("ChatSidecarStrip and SidecarNewTabPage", () => {
     expect(sidecarChoiceAction("explorer", undefined)).toEqual({ type: "browse" });
     expect(sidecarChoiceAction("changes", undefined)).toEqual({ type: "changes" });
     expect(sidecarChoiceAction("recall", undefined)).toEqual({ type: "recall" });
+    expect(sidecarChoiceAction("subagents", undefined)).toEqual({ type: "subagents" });
     expect(sidecarChoiceAction("terminal", { target: { kind: "relay" }, label: "Relay" })).toEqual({
       type: "terminal",
       target: { kind: "relay" },

@@ -262,11 +262,9 @@ test("browser: Settings, Archive lists, filters, restores and deletes archived i
     await restored.getByRole("button", { name: "Open", exact: true }).click();
     await expect(page.locator("#panel-chat")).toBeVisible();
     await expect(archive).toBeHidden();
-    // The Primary Sidebar still shows Search, which stays until another view is chosen.
-    await page.locator("#activity-chats").click();
     await expect(
-      history.locator('cds-aichat-history-panel-item[name="Fix login"]').first(),
-    ).toHaveAttribute("selected", /.*/);
+      page.getByRole("heading", { level: 1, name: "Fix login", exact: true }),
+    ).toBeVisible();
     // The campaign restored with its Work Owner is back in Campaigns History.
     await openCampaigns(page);
     await expect(campaigns.getByRole("button", { name: /^Orders export/ }).first()).toBeVisible();

@@ -75,8 +75,86 @@
   // Off-screen finished rows skip style, layout and paint, so a long chat streams as cheaply
   // as a short one. Rows in or near the view stay uncontained, so hovering, focusing or
   // revealing Copy, menus and search outlines never shifts their paint origin or clips them.
-  .chat-row[data-finished][data-settled][data-offscreen]:not(:has(.search-match)) {
+  // Sticky prompt headers stay uncontained so they remain painted while pinned at the top.
+  .chat-row[data-finished][data-settled][data-offscreen]:not([data-sticky-prompt]):not(:has(.search-match)) {
     content-visibility: auto;
+  }
+
+  .chat-turn {
+    display: flex;
+    flex-direction: column;
+    gap: var(--chat-row-gap);
+    min-inline-size: 0;
+  }
+
+  .chat-turn + .chat-turn {
+    margin-block-start: var(--chat-row-gap);
+  }
+
+  // Pin each turn's user prompt to the top of the scroll viewport while reading below it;
+  // scrolling past the next or previous turn naturally swaps the pinned prompt.
+  .chat-row[data-sticky-prompt] {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--chat-bg);
+    padding-block: space.$spacing-02;
+    margin-block: calc(-1 * #{space.$spacing-02});
+  }
+
+  .chat-row .event.prompt {
+    position: relative;
+  }
+
+  .user-prompt-text[data-clamped] {
+    position: relative;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+
+    // Mask any 4th-line descenders/bleed inside the bubble's 12px bottom padding.
+    &::after {
+      content: '';
+      position: absolute;
+      inset-block-end: 0;
+      inset-inline: 0;
+      block-size: 12px;
+      background: var(--cds-chat-bubble-user, var(--cds-layer-accent-01));
+      pointer-events: none;
+    }
+  }
+
+  .user-prompt-text[data-has-toggle] {
+    padding-inline-end: 2.25rem;
+  }
+
+  .user-prompt-toggle {
+    position: absolute;
+    inset-block-start: 0.45rem;
+    inset-inline-end: 0.45rem;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 1.5rem;
+    block-size: 1.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--cds-icon-secondary);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--cds-layer-hover-01);
+      color: var(--cds-icon-primary);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: -2px;
+    }
   }
 
   .chat-row:empty {

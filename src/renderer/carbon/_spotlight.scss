@@ -1,35 +1,31 @@
 // The spotlight: what a label shows while its element works, or while something folded away
-// inside it does. Full-strength `currentColor` fills the label while a 50%-wide high-contrast
-// neutral edge-band-edge sweep loops continuously across it every 1.5s. Only paint changes, so
-// the text, its font and its place stay as they are and no room is kept for it.
+// inside it does. Full-strength `currentColor` fills the label while a single neutral stripe
+// sweeps continuously across it every 3s. Only paint changes, so the text, its font and its place
+// stay as they are and no room is kept for it.
 //
 // `currentColor` fills the resting letters (so a hovered, selected or disabled label keeps that
 // state's color) and the repeating gradient sweeps over it; both are clipped to the letters. The
 // box is the label's visible part, so a label cut off with an ellipsis is swept only where it
 // shows. Every label shares the same speed, width and continuous loop.
 //
-// `--code60-spotlight-band` is the band's bright/strong core and `--code60-spotlight-edge` frames
-// both sides so the sweep reads dramatically in both light and dark modes.
+// `--code60-spotlight-edge` provides the single contrasting stripe color in both light and dark
+// modes, falling back to `--code60-spotlight-band` when unset.
 @mixin spotlight {
   -webkit-text-fill-color: transparent;
   background-color: currentColor;
   background-image: linear-gradient(
     90deg,
-    transparent 25%,
-    var(--code60-spotlight-edge, transparent) 29%,
-    var(--code60-spotlight-edge, transparent) 35%,
-    var(--code60-spotlight-band) 41%,
-    var(--code60-spotlight-band) 59%,
-    var(--code60-spotlight-edge, transparent) 65%,
-    var(--code60-spotlight-edge, transparent) 71%,
-    transparent 75%
+    transparent 34%,
+    var(--code60-spotlight-edge, var(--code60-spotlight-band)) 44%,
+    var(--code60-spotlight-edge, var(--code60-spotlight-band)) 56%,
+    transparent 66%
   );
   background-size: 200% 100%;
   background-repeat: repeat-x;
   background-origin: content-box;
   -webkit-background-clip: text;
   background-clip: text;
-  animation: label-spotlight 1.5s linear infinite;
+  animation: label-spotlight 3s linear infinite;
 }
 
 // Without motion, and where the system picks the colors, the label is steady: its own color, with

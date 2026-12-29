@@ -112,6 +112,9 @@ export function useRelayView(relay: RelayViewState, inputs: RelayViewInputs) {
     snapshot ? connectedProviders(snapshot.agentSetup) : noProviders,
     sameJson,
   );
+  const shownPage = useRef<AskPage | undefined>(page);
+  if (active) shownPage.current = page;
+  const activePage = active ? page : shownPage.current;
   const props = useMemo<RelayViewProps>(
     () => ({
       api,
@@ -120,7 +123,7 @@ export function useRelayView(relay: RelayViewState, inputs: RelayViewInputs) {
       runs,
       reviews,
       providers,
-      page,
+      page: activePage,
       active,
       focusRequest: relay.focusRequest,
       focusHandled,
@@ -131,7 +134,7 @@ export function useRelayView(relay: RelayViewState, inputs: RelayViewInputs) {
       },
       onCopied: () => latest.current.notify("Copied."),
     }),
-    [api, chat, events, runs, reviews, providers, page, active, relay.focusRequest],
+    [api, chat, events, runs, reviews, providers, activePage, active, relay.focusRequest],
   );
   const show = () => {
     latest.current.sidebar.selectView("relay");

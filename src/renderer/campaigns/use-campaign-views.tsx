@@ -17,6 +17,7 @@ import { ErrorNotice } from "../error-notice.js";
 import type { NavigationActions } from "../navigation-actions.js";
 import type { ShownSnapshot } from "../shown-view.js";
 import { campaignTreeOpener } from "../tree-open-model.js";
+import type { CampaignHomeAgentTarget } from "./campaign-agent-chat-modal.js";
 import { AssistantHeader, SideChatHeader } from "./campaign-assistant.js";
 import { CampaignBrief } from "./campaign-brief.js";
 import { ConfirmationCard } from "./campaign-confirmations.js";
@@ -57,6 +58,8 @@ interface Context {
   shown: boolean;
   /** Adds, edits, archives and restores assistants. */
   assistants: AssistantManager | undefined;
+  /** Opens a single-agent chat modal when an agent is clicked from Campaign Home. */
+  onHomeAgent?: ((target: CampaignHomeAgentTarget) => void) | undefined;
   notify(text: string, tone?: "error"): void;
 }
 
@@ -102,6 +105,10 @@ export interface CampaignParts {
   ): ReactNode;
   /** Opens the Create Campaign dialog. */
   create(): void;
+  /** Ensures a campaign's Work Owner chat exists without navigating the main workspace. */
+  ensureOwner(campaignId: string): Promise<void>;
+  /** Opens a campaign's Work Owner chat in the main workspace. */
+  openOwner(campaignId: string): void;
   /** Which sidebar history section the currently shown chat belongs to, if resolved. */
   activeTarget: ActiveHistoryTarget | undefined;
   header: ReactNode;
@@ -153,6 +160,7 @@ export function useCampaignViews({
   conversationOpens,
   shown,
   assistants,
+  onHomeAgent,
   notify,
 }: Context): CampaignParts {
   const api = campaignsApi(client);
@@ -535,9 +543,33 @@ export function useCampaignViews({
           }}
         />
       }
-      onOwner={() => attempt(() => show(view.summary))}
-      onAgent={openAgent}
-      onAssistant={(id) => void navigation.open({ kind: "custom-agent", id })}
+      onOwner={() =>
+        onHomeAgent
+          ? onHomeAgent({ kind: "owner", campaignId: view.summary.id })
+          : attempt(() => show(view.summary))
+      }
+      onAgent={(runId) =>
+        onHomeAgent
+          ? onHomeAgent({
+              kind: "agent",
+              campaignId: view.summary.id,
+              runId,
+              label: view.agents.find((agent) => agent.id === runId)?.label,
+            })
+          : openAgent(runId)
+      }
+      onAssistant={(id) =>
+        onHomeAgent
+          ? onHomeAgent({
+              kind: "assistant",
+              campaignId: view.summary.id,
+              assistantId: id,
+              label:
+                view.assistants.find(({ agent }) => agent.id === id)?.agent.name ??
+                view.sideChats.find(({ agent }) => agent.id === id)?.agent.name,
+            })
+          : void navigation.open({ kind: "custom-agent", id })
+      }
       onItem={open}
     />
   );
@@ -593,6 +625,15 @@ export function useCampaignViews({
   });
   return {
     create,
+    ensureOwner: async (campaignId: string) => {
+      const target = find(campaignId);
+      if (!target) throw new Error("This campaign is no longer available.");
+      await ensureOwner(target);
+    },
+    openOwner: (campaignId: string) => {
+      const target = find(campaignId);
+      if (target) attempt(() => show(target));
+    },
     activeTarget,
     list: (query, unread, keptChats) =>
       connected ? (

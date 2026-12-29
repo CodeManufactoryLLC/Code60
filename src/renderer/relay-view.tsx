@@ -1,6 +1,6 @@
 import { Maximize } from "@carbon/icons-react";
 import { Button } from "@carbon/react";
-import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
+import { createContext, memo, useContext, useLayoutEffect, useRef, useState } from "react";
 import type {
   ApplicationClient,
   DesktopRun,
@@ -77,10 +77,10 @@ export const focusOnRequest = (
     : undefined;
 
 /** The Primary Sidebar's Relay view, as the app hands it over; nothing outside the app. */
-export function SidebarRelay() {
+export const SidebarRelay = memo(function SidebarRelay() {
   const props = useContext(RelayViewContext);
   return props ? <RelayView {...props} /> : null;
-}
+});
 
 /**
  * Relay's chat in the Primary Sidebar: a header with Open in Chats, then the conversation filling

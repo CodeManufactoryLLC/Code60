@@ -54,6 +54,7 @@ function focusInitialTarget(container: HTMLDialogElement, initialFocus: string |
 export function Modal({
   title,
   titleContent,
+  headerActions,
   busy,
   wide = false,
   size = wide ? "lg" : "md",
@@ -72,6 +73,7 @@ export function Modal({
 }: {
   title: string;
   titleContent?: ReactNode;
+  headerActions?: ReactNode;
   busy: boolean;
   wide?: boolean;
   size?: "sm" | "md" | "lg";
@@ -94,7 +96,7 @@ export function Modal({
   const lastFocused = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     // ModalHeader does not expose a disabled prop for its owned close control.
-    const close = header.current?.querySelector("button");
+    const close = header.current?.querySelector<HTMLButtonElement>(".cds--modal-close, button");
     if (close) close.disabled = busy;
     // Opening a host chooser disables its launcher before the server returns the nested dialog.
     if (!busy && lastFocused.current) {
@@ -182,7 +184,9 @@ export function Modal({
           ref={header}
           title={titleContent ?? title}
           iconDescription={closeLabel ?? `Close ${title}`}
-        />
+        >
+          {headerActions}
+        </ModalHeader>
         <ModalBody hasScrollingContent {...sectionFocusProps}>
           {editorFooter ? (
             <FooterTarget.Provider value={footerTarget}>{children}</FooterTarget.Provider>

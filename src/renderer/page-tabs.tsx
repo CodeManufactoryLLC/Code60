@@ -2,7 +2,6 @@ import { Misuse } from "@carbon/icons-react";
 import { Button, Header, HeaderName, SkipToContent } from "@carbon/react";
 import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import type { ApplicationClient, HeaderMetrics } from "../bridge/index.js";
-import code60Logo from "./agent-logos/code60.svg";
 import { AlertBellButton, AlertPopover, type HeaderAlertsProps } from "./alert-bell.js";
 import type { Theme } from "./appearance.js";
 import { Button as AppButton } from "./carbon/button.js";
@@ -319,7 +318,6 @@ export function PageTabBar({
   readMetrics,
   alerts,
   commands,
-  ask,
   workspace,
   theme,
   onThemeChange,
@@ -511,37 +509,6 @@ export function PageTabBar({
       <nav id="activity-bar" className="product-activity-bar" aria-label="Activity bar">
         <div className="product-activity-bar-top">
           <Button
-            size="md"
-            kind="ghost"
-            className="activity-bar-button activity-bar-relay"
-            data-activity-item="relay"
-            aria-current={
-              activeView === "relay" && (sidebar?.shown ?? !sidebar?.hidden) ? "page" : undefined
-            }
-            onClick={showRelay(ask, onSelect)}
-            aria-keyshortcuts={ask ? shortcutAria(keymap, "ask.toggle") : undefined}
-            title={ask ? shortcutTitle(keymap, "Relay", "ask.toggle") : "Relay"}
-            aria-label={ask ? "Ask" : "Relay"}
-          >
-            <img src={code60Logo} alt="" aria-hidden="true" className="activity-bar-logo" />
-          </Button>
-          <Button
-            id="activity-chats"
-            size="md"
-            kind="ghost"
-            className="activity-bar-button"
-            data-activity-item="chats"
-            aria-current={tabs.active === "chat" && activeView === "chats" ? "page" : undefined}
-            onClick={() => {
-              if (onSidebarViewSelect) onSidebarViewSelect("chats");
-              else onSelect("chat");
-            }}
-            title="Chats"
-            aria-label="Chats"
-          >
-            <Icon name="chat" className="activity-bar-icon" />
-          </Button>
-          <Button
             id="activity-campaigns"
             size="md"
             kind="ghost"
@@ -690,7 +657,10 @@ function HistoryControls({
         : [forward.current, canGoForward, back.current, canGoBack];
     const focused = document.activeElement;
     if (enabled || (focused !== button && focused !== document.body && focused !== null)) return;
-    (siblingEnabled ? sibling : document.getElementById("activity-chats"))?.focus();
+    (siblingEnabled
+      ? sibling
+      : (document.getElementById("activity-campaigns") ?? document.getElementById("tab-settings"))
+    )?.focus();
   }, [canGoBack, canGoForward]);
   const press = (direction: HistoryDirection, go: () => void) => () => {
     pressed.current = direction;

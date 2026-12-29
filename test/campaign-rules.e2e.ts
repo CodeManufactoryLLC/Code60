@@ -61,6 +61,10 @@ test("browser: campaign rules are written on Home and changed by an agent only t
     const openOwner = async () => {
       await openHome();
       await home.getByRole("button", { name: "Work Owner", exact: true }).click();
+      const modal = page.getByRole("dialog", { name: "Work Owner", exact: true });
+      await expect(modal).toBeVisible();
+      await modal.getByRole("button", { name: "Open in full Chat", exact: true }).click();
+      await expect(modal).toHaveCount(0);
       await expect(chat().getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
     };
     const say = async (text: string) => {
