@@ -43,7 +43,7 @@ import {
   turnTask,
   waitingRows,
 } from "./mail/upgrade.js";
-import type { ReviewStore } from "./reviews.js";
+import { matchesCurrentCapture, type ReviewStore, reviewSources } from "./reviews.js";
 import type { ScopedPoller } from "./scoped-poller.js";
 
 /** What project reviews and tasks read from the application host that owns them. */
@@ -67,7 +67,9 @@ export function reviewNeedsWorker(
           (review.submissions.some(
             (batch) => batch.state === "pending" || batch.state === "delivering",
           ) ||
-            !review.revisions.at(-1)?.outcomes?.some((outcome) => outcome.runId === runId)),
+            !(review.latestCapture ?? review.revisions.at(-1))?.outcomes?.some(
+              (outcome) => outcome.runId === runId,
+            )),
       ) ?? false
   );
 }
@@ -147,15 +149,9 @@ export class HostReviews {
       const operation = pending ?? proposal ?? (await loop.latest(review.id));
       const undo = await loop.lastApplied(review.id);
       const current = store.get(request.reviewId);
-      const sources = current.revisions.at(-1)?.sources;
       return {
         available: true,
-        canPrepare:
-          !current.error &&
-          !!sources?.length &&
-          current.workers.every((worker) =>
-            sources.some((source) => source.runId === worker.runId),
-          ),
+        canPrepare: !!reviewSources(current),
         source: state.baseline ? "Current saved files" : "Selected Git revision",
         ...(undo ? { undoId: undo.id } : {}),
         ...(operation
@@ -247,29 +243,20 @@ export class HostReviews {
       if (request.type === "prepare") {
         if (review.revisions.at(-1)?.id !== request.revisionId)
           throw new Error("Review the latest changes before applying");
-        const sources = review.revisions.at(-1)?.sources;
-        if (
-          !sources?.length ||
-          review.error ||
-          !review.workers.every((worker) =>
-            sources?.some((source) => source.runId === worker.runId),
-          )
-        )
-          throw new Error("Refresh the incomplete review before applying");
+        const sources = reviewSources(review);
+        if (!sources) throw new Error("Refresh the incomplete review before applying");
         return view(await loop.prepare(review.id, request.revisionId, sources, abort.signal));
       }
       const proposal = await loop.proposal(review.id, request.operationId);
       if (request.type === "revise") {
-        if (
-          proposal.status !== "prepared" ||
-          !proposal.conflicts.length ||
-          review.revisions.at(-1)?.id !== proposal.revisionId
-        )
-          throw new Error("Refresh the conflict preview before asking for a revision");
+        const refresh = "Refresh the conflict preview before asking for a revision";
+        if (proposal.status !== "prepared" || !proposal.conflicts.length) throw new Error(refresh);
         const session = this.ports.projects.current.state.conversations.sessions.find(
           (session) => session.chat?.runs()[0]?.id === review.chatId && !session.revoked,
         );
         if (!session) throw new Error("Reconnect this review to a current conversation first");
+        // Restarting the owning chat can also invalidate its capture. Reconnect first.
+        if (!matchesCurrentCapture(review, proposal)) throw new Error(refresh);
         for (const source of proposal.sources)
           this.ports.projects.current.state.conversations.ownedWorker(source.runId, session);
         const conflicts = proposal.conflicts.map(
@@ -297,13 +284,7 @@ export class HostReviews {
         return view(proposal);
       }
       if (request.type === "apply" && proposal.status !== "applied") {
-        if (
-          review.error ||
-          review.revisions.at(-1)?.id !== proposal.revisionId ||
-          !review.workers.every((worker) =>
-            proposal.sources.some((source) => source.runId === worker.runId),
-          )
-        )
+        if (!matchesCurrentCapture(review, proposal))
           throw new Error("New changes are available. Refresh the application preview.");
         for (const source of proposal.sources) {
           const target = await prepareDiff(
@@ -519,7 +500,7 @@ export class HostReviews {
         await store.capture(
           request.reviewId,
           results,
-          sources.length ? sources : undefined,
+          sources,
           targets.flatMap(({ runId, status }) => (status ? [{ runId, status }] : [])),
         );
         const review = store.get(request.reviewId);
@@ -535,7 +516,9 @@ export class HostReviews {
           session.writableReviews.has(review.id) &&
           !session.rewinding &&
           loop &&
-          revision?.sources?.length === review.workers.length &&
+          revision &&
+          sources.length > 0 &&
+          sources.length === review.workers.length &&
           targets.every((target) => target.settled) &&
           review.workers.every(
             (worker) =>
@@ -548,6 +531,8 @@ export class HostReviews {
             this.ports.projects.current.state.conversations.assertCurrent(session);
             if (this.ports.projects.current.state.reviews !== store)
               throw new Error("The working target changed");
+            if (!matchesCurrentCapture(store.get(review.id), { revisionId: revision.id, sources }))
+              throw new Error("The captured worker changes are out of date.");
             for (const target of targets) {
               const view = this.ports.liveView(target.runId);
               const turn =
@@ -566,7 +551,6 @@ export class HostReviews {
             }
           };
           valid();
-          const revisionSources = revision.sources;
           let prepared: TaskProposal | undefined;
           try {
             await session.checkpoints.integrate(
@@ -575,7 +559,7 @@ export class HostReviews {
                 prepared = await loop.prepare(
                   review.id,
                   revision.id,
-                  revisionSources,
+                  sources,
                   signal,
                   availableBytes,
                   reserve,

@@ -24,7 +24,7 @@ import { DiffReads } from "./diff-reads.js";
 import type { ExecutionHost, ExecutionTarget } from "./execution-host.js";
 import type { RelayReviewIndexCursor } from "./relay-review-index.js";
 import type { RelayReviewStore } from "./relay-review-store.js";
-import type { ReviewStore } from "./reviews.js";
+import { matchesCurrentCapture, type ReviewStore, reviewSources } from "./reviews.js";
 
 type Address = { conversationId: string; generation: number; targetId: string; reviewId: string };
 type Valid = () => void;
@@ -531,18 +531,21 @@ export class RelayReviews {
         sources,
         targets.map(({ runId, status }) => ({ runId, status })),
       );
+      const captured = store.get(review.id);
+      const revision = captured.revisions.at(-1);
       if (
+        revision &&
         this.hooks.integrate &&
-        !origin(review).exploratory &&
-        this.live(review) &&
-        sources.length === review.workers.length &&
+        !origin(captured).exploratory &&
+        this.live(captured) &&
+        sources.length > 0 &&
+        sources.length === captured.workers.length &&
         targets.every((target) => target.status === "finished")
       ) {
-        const revision = store.get(review.id).revisions.at(-1);
-        const loop = await this.store.loop(review);
-        if (revision && loop) {
+        const loop = await this.store.loop(captured);
+        if (loop) {
           await this.hooks.integrate(
-            review,
+            captured,
             loop,
             (availableBytes, reserve) =>
               loop.prepare(review.id, revision.id, sources, signal, availableBytes, reserve),
@@ -704,14 +707,7 @@ export class RelayReviews {
         valid();
         const task: TaskView = {
           available: true,
-          canPrepare:
-            !review.error &&
-            !!review.revisions.at(-1)?.sources?.length &&
-            review.workers.every(
-              (worker) =>
-                !!worker.checkout &&
-                review.revisions.at(-1)?.sources?.some((source) => source.runId === worker.runId),
-            ),
+          canPrepare: !!reviewSources(review),
           source: origin(review).baseline ? "Current saved files" : "Selected Git revision",
           ...(undo ? { undoId: undo.id } : {}),
           ...(proposal
@@ -765,17 +761,11 @@ export class RelayReviews {
       await this.target(review, lease, valid);
       if (action.type === "prepare") {
         const revision = review.revisions.at(-1);
-        if (
-          review.error ||
-          revision?.id !== action.revisionId ||
-          !revision.sources?.length ||
-          !review.workers.every((worker) =>
-            revision.sources?.some((source) => source.runId === worker.runId),
-          )
-        )
+        const sources = reviewSources(review);
+        if (revision?.id !== action.revisionId || !sources)
           throw new Error("Refresh the incomplete or changed review before applying");
         await this.sources(review, valid, signal);
-        return view(await loop.prepare(review.id, revision.id, revision.sources, signal));
+        return view(await loop.prepare(review.id, revision.id, sources, signal));
       }
       if (!("operationId" in action)) throw new Error("Unknown task operation");
       const proposal = await loop.proposal(review.id, action.operationId);
@@ -784,7 +774,7 @@ export class RelayReviews {
           !this.live(review) ||
           proposal.status !== "prepared" ||
           !proposal.conflicts.length ||
-          review.revisions.at(-1)?.id !== proposal.revisionId
+          !matchesCurrentCapture(review, proposal)
         )
           throw new Error(
             "Refresh conflicts for the live originating task before requesting a revision",
@@ -826,13 +816,7 @@ export class RelayReviews {
       await this.target(review, lease, valid);
       if (action.type === "apply" && proposal.status !== "applied") {
         const current = this.checked(await this.load(request, valid), request);
-        if (
-          current.error ||
-          current.revisions.at(-1)?.id !== proposal.revisionId ||
-          !current.workers.every((worker) =>
-            proposal.sources.some((source) => source.runId === worker.runId),
-          )
-        )
+        if (!matchesCurrentCapture(current, proposal))
           throw new Error("Refresh the changed review and application preview");
         for (const target of await this.sources(current, valid, signal)) {
           const captured = await git.snapshot(target.worktree, undefined, signal);

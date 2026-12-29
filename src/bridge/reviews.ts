@@ -32,10 +32,7 @@ const reviewFileSchema = z.strictObject({
   lineCountsUnavailable: z.literal(true).optional(),
   limitation: z.string().max(200).optional(),
 });
-const reviewRevisionSchema = z.strictObject({
-  id: uuid,
-  at: z.string(),
-  files: z.array(reviewFileSchema).max(2_000),
+const captureSchema = z.strictObject({
   sources: z
     .array(
       z.strictObject({
@@ -44,18 +41,16 @@ const reviewRevisionSchema = z.strictObject({
         commit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
       }),
     )
-    .max(100)
-    .optional(),
+    .max(100),
+  outcomes: z.array(z.strictObject({ runId: run, status: runStatusSchema })).max(100),
+});
+const reviewRevisionSchema = z.strictObject({
+  id: uuid,
+  at: z.string(),
+  files: z.array(reviewFileSchema).max(2_000),
+  sources: captureSchema.shape.sources.optional(),
   errors: z.array(z.strictObject({ runId: run, message: z.string().max(2_000) })).max(100),
-  outcomes: z
-    .array(
-      z.strictObject({
-        runId: run,
-        status: runStatusSchema,
-      }),
-    )
-    .max(100)
-    .optional(),
+  outcomes: captureSchema.shape.outcomes.optional(),
 });
 const reviewCommentSchema = z.strictObject({
   id: uuid,
@@ -91,7 +86,9 @@ const relayProvenanceSchema = z.strictObject({
     .regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)
     .optional(),
 });
-export const reviewSchema = z.strictObject({
+export const REVIEW_FORMAT = 2;
+export const reviewIdSchema = uuid;
+const legacyReviewSchema = z.strictObject({
   version: z.number().int().min(0).default(0),
   format: z.literal(1),
   id: uuid,
@@ -129,7 +126,20 @@ export const reviewSchema = z.strictObject({
   /** Written by earlier builds that merged workers into a separate chat working tree. Ignored. */
   integration: z.strictObject({ id: uuid, path: z.string().min(1).max(32_768) }).optional(),
 });
-export type Review = z.infer<typeof reviewSchema> & ProjectRequestIdentity;
+const currentReviewSchema = legacyReviewSchema.extend({
+  format: z.literal(REVIEW_FORMAT),
+  revisions: z.array(reviewRevisionSchema),
+  latestCapture: captureSchema.optional(),
+});
+export const reviewSchema = z.discriminatedUnion("format", [
+  legacyReviewSchema,
+  currentReviewSchema,
+]);
+export type Review = ProjectRequestIdentity &
+  (
+    | (z.infer<typeof legacyReviewSchema> & { latestCapture?: never })
+    | z.infer<typeof currentReviewSchema>
+  );
 export type ReviewSummary = Pick<
   Review,
   | "id"

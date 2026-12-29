@@ -2,15 +2,18 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
+  REVIEW_FORMAT,
   type Review,
   type ReviewAction,
   type ReviewContent,
   type ReviewFile,
   type ReviewRevision,
+  reviewIdSchema,
   reviewSchema,
 } from "../bridge/index.js";
-import type { ReviewSnapshotFile, TaskSource } from "../core/index.js";
+import type { ReviewSnapshotFile, TaskProposal, TaskSource } from "../core/index.js";
 import {
   atomicReplace,
   hostPlatform,
@@ -56,6 +59,51 @@ async function save(path: string, value: unknown): Promise<void> {
   }
 }
 
+function parseReview(raw: unknown): Review {
+  if (
+    raw &&
+    typeof raw === "object" &&
+    "format" in raw &&
+    typeof raw.format === "number" &&
+    raw.format > REVIEW_FORMAT
+  )
+    throw new Error(
+      `Review format ${raw.format} was written by a newer version of Code60. Update Code60 to read it (supported through format ${REVIEW_FORMAT}).`,
+    );
+  return reviewSchema.parse(raw, { jitless: true });
+}
+
+/** A capture with no usable sources supersedes any earlier commits, even on the same revision. */
+export function reviewSources(review: Review): TaskSource[] | undefined {
+  const revision = review.revisions.at(-1);
+  const sources = (review.latestCapture ?? revision)?.sources;
+  if (
+    !revision ||
+    review.error ||
+    !sources?.length ||
+    sources.length !== review.workers.length ||
+    !review.workers.every((worker) =>
+      sources.some(
+        (source) =>
+          source.runId === worker.runId && (!review.relay || source.base === worker.checkout?.base),
+      ),
+    )
+  )
+    return undefined;
+  return sources;
+}
+
+/** A revision ID alone no longer identifies the worker commits a proposal would apply. */
+export function matchesCurrentCapture(
+  review: Review,
+  proposal: Pick<TaskProposal, "revisionId" | "sources">,
+): boolean {
+  return (
+    review.revisions.at(-1)?.id === proposal.revisionId &&
+    isDeepStrictEqual(reviewSources(review), proposal.sources)
+  );
+}
+
 /** Human review evidence. Neither project nor Relay provenance restores worker authority. */
 export class ReviewStore {
   private records = new Map<string, Review>();
@@ -82,8 +130,7 @@ export class ReviewStore {
       keepWaiting?: boolean;
     } = {},
   ): Promise<ReviewStore> {
-    if (options.recordId !== undefined)
-      reviewSchema.shape.id.parse(options.recordId, { jitless: true });
+    if (options.recordId !== undefined) reviewIdSchema.parse(options.recordId, { jitless: true });
     const store = new ReviewStore(
       join(root, digest(project)),
       project,
@@ -109,7 +156,7 @@ export class ReviewStore {
           continue;
         throw cause;
       }
-      const review = reviewSchema.parse(raw, { jitless: true });
+      const review = parseReview(raw);
       if (review.project !== project || entry !== `${review.id}.json`)
         throw new Error("Invalid saved review identity");
       // Never replay a possibly delivered prompt after a crash or app restart.
@@ -142,13 +189,28 @@ export class ReviewStore {
   }
   mutate(id: string, edit: (review: Review) => void | Promise<void>): Promise<Review> {
     return this.serialized(async () => {
-      const review = structuredClone(this.get(id));
+      const previous = this.get(id);
+      const review: Review = { ...structuredClone(previous), format: REVIEW_FORMAT };
       await edit(review);
       review.version++;
-      reviewSchema.parse(review, { jitless: true });
-      await save(join(this.root, `${id}.json`), review);
-      this.records.set(id, review);
-      return review;
+      const validated = parseReview(review);
+      const path = join(this.root, `${id}.json`);
+      if (previous.format === 1) {
+        // Back up the saved record before upgrading, including any interrupted delivery states.
+        const raw = await this.readRecord(path);
+        const saved = parseReview(raw);
+        if (
+          saved.format !== 1 ||
+          saved.id !== id ||
+          saved.project !== this.project ||
+          saved.version !== previous.version
+        )
+          throw new Error("Review changed before upgrade. Reopen the review.");
+        await save(join(this.root, `${id}.v1`), raw);
+      }
+      await save(path, validated);
+      this.records.set(id, validated);
+      return validated;
     });
   }
   create(
@@ -169,7 +231,7 @@ export class ReviewStore {
       if (existing) throw new Error("This review already exists");
       const review: Review = {
         version: 0,
-        format: 1,
+        format: REVIEW_FORMAT,
         id,
         project: this.project,
         title: title.trim().slice(0, 160) || "Worker changes",
@@ -241,16 +303,13 @@ export class ReviewStore {
       }));
     await this.mutate(id, async (review) => {
       const previous = review.revisions.at(-1);
+      review.latestCapture = { sources: sources ?? [], outcomes: outcomes ?? [] };
+      delete review.error;
       if (
-        previous &&
-        JSON.stringify([previous.files, previous.errors, previous.sources, previous.outcomes]) ===
-          JSON.stringify([files, errors, sources, outcomes])
-      ) {
-        delete review.error;
+        isDeepStrictEqual(previous?.files ?? [], files) &&
+        isDeepStrictEqual(previous?.errors ?? [], errors)
+      )
         return;
-      }
-      if (review.revisions.length >= 100)
-        throw new Error("This review has reached its 100 revision limit");
       const revision: ReviewRevision = {
         id: randomUUID(),
         at: new Date().toISOString(),
@@ -262,7 +321,6 @@ export class ReviewStore {
       // Keep revision paths no longer than review metadata paths.
       await save(join(this.root, `${revision.id}.rev`), contents);
       review.revisions.push(revision);
-      delete review.error;
     });
   }
   async content(id: string, revisionId: string, fileKey: string): Promise<ReviewContent> {

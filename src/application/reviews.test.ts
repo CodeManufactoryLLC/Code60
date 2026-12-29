@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { summarizeReview } from "../bridge/index.js";
 import type { ReviewSnapshotFile } from "../core/index.js";
 import { privateDirectory } from "../platform/index.js";
 import { savedChatReferences } from "./chat-reference.js";
 import { readRelayState } from "./relay-storage.js";
-import { ReviewStore } from "./reviews.js";
+import { ReviewStore, reviewSources } from "./reviews.js";
 
 let root: string;
 let store: ReviewStore;
@@ -62,21 +63,94 @@ it("attaches the exact saved side and lines, never later contents or arbitrary f
     savedChatReferences([{ ...reference, fileKey: "../outside" }], () => store),
   ).rejects.toThrow();
 });
-it("retains captured worker outcomes across later turns and restart, without duplicating identical captures", async () => {
-  const review = await store.create("chat", 1, "Worker outcomes");
-  await store.addWorker(review.id, "worker", "Worker");
-  const results = [{ runId: "worker", files: [file("partial result\n")] }];
-  const outcomes = [{ runId: "worker", status: "failed" as const }];
-  await store.capture(review.id, results, undefined, outcomes);
-  await store.capture(review.id, results, undefined, outcomes);
-  expect(store.get(review.id).revisions).toHaveLength(1);
-  await store.capture(review.id, results, undefined, [{ runId: "worker", status: "cancelled" }]);
+it("records empty captures without a revision, then records changes to errors alone", async () => {
+  const { id } = await store.create("chat", 1, "Empty worker");
+  const runId = "worker";
+  await store.addWorker(id, runId, "Worker");
+  const sources = [{ runId, base: "a".repeat(40), commit: "b".repeat(40) }];
+  const outcomes = [{ runId, status: "finished" as const }];
+  await store.fail(id, "Previous failure");
+  await store.capture(id, [{ runId, files: [] }], sources, outcomes);
   store = await ReviewStore.open(root, "/project");
-  expect(store.get(review.id).revisions.map((revision) => revision.outcomes)).toEqual([
-    outcomes,
-    [{ runId: "worker", status: "cancelled" }],
+  expect(store.get(id)).toMatchObject({ revisions: [], latestCapture: { sources, outcomes } });
+  expect(store.get(id).error).toBeUndefined();
+  expect(reviewSources(store.get(id))).toBeUndefined();
+  expect(await readdir(store.root)).toEqual([`${id}.json`]);
+
+  await store.fail(id, "Another failure");
+  await store.capture(id, [{ runId, error: "Unavailable" }], [], outcomes);
+  expect(store.get(id).error).toBeUndefined();
+  expect(store.get(id).latestCapture).toEqual({ sources: [], outcomes });
+  await store.capture(id, [{ runId, error: "Unavailable" }]);
+  await store.capture(id, [{ runId, error: "Missing" }]);
+  await store.capture(id, []);
+  expect(store.get(id).revisions.map(({ errors }) => errors)).toEqual([
+    [{ runId, message: "Unavailable" }],
+    [{ runId, message: "Missing" }],
+    [],
   ]);
 });
+
+it("refreshes sources and outcomes independently without rewriting saved evidence", async () => {
+  const { id } = await store.create("chat", 1, "Worker outcomes");
+  const runId = "worker";
+  await store.addWorker(id, runId, "Worker");
+  const results = [{ runId, files: [file("partial result\n")] }];
+  const sources = [{ runId, base: "a".repeat(40), commit: "b".repeat(40) }];
+  const outcomes = [{ runId, status: "failed" as const }];
+  await store.capture(id, results, sources, outcomes);
+  const original = structuredClone(store.get(id).revisions);
+  const revision = original[0];
+  if (!revision) throw new Error("Missing revision");
+  const path = join(store.root, `${revision.id}.rev`);
+  const bytes = await readFile(path);
+  const before = await stat(path, { bigint: true });
+  expect(store.get(id).latestCapture).toEqual({ sources, outcomes });
+  store = await ReviewStore.open(root, "/project");
+  await store.fail(id, "Refresh failed");
+  const fresh = [{ runId, base: "a".repeat(40), commit: "c".repeat(40) }];
+  await store.capture(id, results, fresh, outcomes);
+  expect(store.get(id).error).toBeUndefined();
+  expect(reviewSources(store.get(id))).toEqual(fresh);
+  const finished = [{ runId, status: "finished" as const }];
+  await store.capture(id, results, fresh, finished);
+  store = await ReviewStore.open(root, "/project");
+  expect(store.get(id).latestCapture).toEqual({ sources: fresh, outcomes: finished });
+  expect(store.get(id).revisions).toEqual(original);
+  await store.capture(id, results);
+  expect(reviewSources(store.get(id))).toBeUndefined();
+  expect((await readdir(store.root)).filter((name) => name.endsWith(".rev"))).toEqual([
+    `${revision.id}.rev`,
+  ]);
+  await store.capture(id, [{ runId, files: [file("changed\n")] }]);
+  expect(store.get(id).revisions).toHaveLength(2);
+  expect(store.get(id).revisions[0]).toEqual(revision);
+  expect(await readFile(path)).toEqual(bytes);
+  expect(await stat(path, { bigint: true })).toMatchObject({
+    ino: before.ino,
+    mtimeNs: before.mtimeNs,
+  });
+});
+it("builds summaries without reading private capture or revision details", async () => {
+  const { review } = await fixture();
+  const saved = structuredClone(store.get(review.id));
+  const revision = saved.revisions[0];
+  if (!revision) throw new Error("Missing revision");
+  const detail = {
+    get() {
+      throw new Error("Read a detail outside the summary");
+    },
+  };
+  Object.defineProperty(saved, "latestCapture", detail);
+  Object.defineProperty(revision, "sources", detail);
+  for (const file of revision.files) Object.defineProperty(file, "fingerprint", detail);
+  const summary = summarizeReview(saved);
+  expect(summary.revisions).toEqual([
+    { id: revision.id, at: revision.at, fileCount: 1, incomplete: false },
+  ]);
+  expect(summary).not.toHaveProperty("latestCapture");
+});
+
 it("loads one Relay review and its immutable contents without scanning sibling records", async () => {
   const conversationId = randomUUID();
   const recordId = randomUUID();
@@ -244,6 +318,19 @@ it("validates anchors, preserves drafts, deduplicates submissions, and requires 
     if (batch) batch.state = "failed";
   });
   await expect(store.action({ ...comment, text: "edit failed batch" })).rejects.toThrow("Withdraw");
+  await store.capture(
+    review.id,
+    [
+      { runId: "worker-a", files: [file("first\n")] },
+      { runId: "worker-b", files: [file("second\n")] },
+    ],
+    [],
+    [{ runId: "worker-a", status: "finished" }],
+  );
+  expect(store.get(review.id).revisions).toEqual([revision]);
+  await store.capture(review.id, [{ runId: "worker-a", files: [file("replacement\n")] }]);
+  store = await ReviewStore.open(root, "/project");
+  expect(store.get(review.id).submissions[0]?.revisionId).toBe(revision.id);
   expect(await store.feedback(review.id, submit.id)).toContain('"first"');
   expect(await store.feedback(review.id, submit.id)).toContain("Worker worker-a; same.ts");
   await store.action({ type: "withdraw", ...identity, id: submit.id });
@@ -318,7 +405,7 @@ it("captures full worker provenance separately from display text and queues only
   await store.capture(review.id, results, sources);
   const revision = store.get(review.id).revisions.at(-1);
   if (!revision) throw new Error("Missing captured revision");
-  expect(revision.id).not.toBe(legacy.id);
+  expect(revision).toEqual(legacy);
   await store.capture(review.id, results, sources);
   const draftId = randomUUID();
   await store.action({
@@ -330,7 +417,7 @@ it("captures full worker provenance separately from display text and queues only
   });
   await store.requestRevision(review.id, revision.id, "Please preserve the project edit");
   const saved = store.get(review.id);
-  expect(saved.revisions).toHaveLength(2);
+  expect(saved.revisions).toEqual([legacy]);
   expect(saved.comments.find(({ id }) => id === draftId)?.state).toBe("draft");
   const submission = saved.submissions[0];
   if (!submission) throw new Error("Missing revision request");
@@ -339,8 +426,6 @@ it("captures full worker provenance separately from display text and queues only
   expect(feedback).not.toContain("Keep this draft");
 
   store = await ReviewStore.open(root, "/project");
-  expect(store.get(review.id).revisions.map(({ sources }) => sources)).toEqual([
-    undefined,
-    sources,
-  ]);
+  expect(store.get(review.id).revisions).toEqual([legacy]);
+  expect(reviewSources(store.get(review.id))).toEqual(sources);
 });
