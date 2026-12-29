@@ -63,6 +63,7 @@ import { UpdatesSection } from "./updates.js";
 import { UsagePage } from "./usage-page.js";
 import { VectorSearchPage } from "./vector-search-page.js";
 import { WebServerPage } from "./web-server.js";
+import { LiveWorkerSlots } from "./worker-slots.js";
 import { WorktreesPage, worktreesView } from "./worktrees.js";
 
 const noChats: readonly never[] = [];
@@ -639,6 +640,12 @@ export function AppPages(props: AppPagesProps) {
         ))}
         {database ? (
           <main className="sessions" aria-label="Sessions" data-heading-lines={lines.heading}>
+            <LiveWorkerSlots
+              key={"worker-slots-" + databaseKey}
+              read={api.workerSlots}
+              revision={snapshot?.revision}
+              visible={tabs.active === "sessions"}
+            />
             <SessionsTable
               key={databaseKey}
               pageActionBar={

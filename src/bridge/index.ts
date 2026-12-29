@@ -865,6 +865,8 @@ export interface ApplicationClient {
   usageClear?(): Promise<{ cleared: boolean; deleted: number }>;
   onUsageChanged?(listener: () => void): () => void;
   headerMetrics?(): Promise<import("./mission-control.js").HeaderMetrics | null>;
+  /** How each owner's workers use its own slots, as the Sessions page shows them (#923). */
+  workerSlots?(): Promise<import("../contracts/index.js").WorkerSlotsSnapshot>;
   missionControlSnapshot?(
     query?: import("./mission-control.js").MissionControlQuery,
   ): Promise<import("./mission-control.js").MissionControlSnapshot>;

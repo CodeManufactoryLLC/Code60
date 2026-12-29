@@ -7,7 +7,12 @@ import { ConversationCoordinator } from "./conversation-coordinator.js";
 import { HostSnapshots, type HostSnapshotsPorts } from "./host-snapshots.js";
 import type { KnowledgeCaller } from "./knowledge.js";
 import { ProjectHost } from "./project-host.js";
-import { batchSlots, type GatheredSlotOwner, workerSlotsFor } from "./worker-slots.js";
+import {
+  batchSlots,
+  type GatheredSlotOwner,
+  workerSlotsFor,
+  workerSlotsForPerson,
+} from "./worker-slots.js";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -295,6 +300,13 @@ describe("workerSlotsFor (#923 R2, R6)", () => {
     const all = workerSlotsFor(relay, labelled, new Set(), totals, 0);
     expect(all.owners[1]?.holders.map((item) => item.name)).toEqual(["amber-otter", label]);
   });
+
+  it("shows the person all owners and details without changing agent permissions", () => {
+    const totals = { liveWorkers: 7, lowDisk: false };
+    const person = workerSlotsForPerson(owners, totals, 0);
+    expect(person).toEqual(workerSlotsFor(relay, owners, new Set(), totals, 0));
+    expect(person.owners.map((entry) => entry.name)).toContain("Other chat");
+  });
 });
 
 describe("HostSnapshots.workerSlots (#923 R1, R2, R6)", () => {
@@ -513,6 +525,7 @@ describe("HostSnapshots.workerSlots (#923 R1, R2, R6)", () => {
     ]);
     // Health counts all batch records. Only the two idle workers, chat worker and b1 are live.
     expect(snapshots.workload().liveWorkers).toBe(6);
+    expect(snapshots.workerSlotsForPerson(false, Date.parse(slots.at))).toEqual(slots);
     expect(slots.totalLiveWorkers).toBe(4);
     expect(slots.note).toContain("On pause, only direct batch workers keep theirs");
     expect(slots.owners[2]?.holders[0]).toMatchObject({ provider: "codex", status: "running" });
@@ -524,6 +537,7 @@ describe("HostSnapshots.workerSlots (#923 R1, R2, R6)", () => {
     views.set("chat-worker", view("chat-worker", "paused", "codex"));
     batchRuns[0] = view("b1", "paused");
     const paused = snapshots.workerSlots(relay, false);
+    expect(snapshots.workerSlotsForPerson(false, Date.parse(paused.at))).toEqual(paused);
     expect(paused.totalLiveWorkers).toBe(3);
     expect(paused.owners.slice(2)).toMatchObject([
       {
