@@ -728,22 +728,48 @@ describe.skipIf(!sqliteAvailable())("mailbox", () => {
     chat.auto = "ended";
     receivers.set(CHAT, chat);
     const { mailbox } = start();
-    const total = MAILBOX_LIMITS.keepFinished + 5;
+    const { batch, keepFinished } = MAILBOX_LIMITS;
     const ids: string[] = [];
-    for (let sent = 0; sent < total; sent += MAILBOX_LIMITS.batch) {
-      for (let one = sent; one < Math.min(total, sent + MAILBOX_LIMITS.batch); one++)
-        ids.push(mailbox.post(post({ kind: "notice", text: `n${one}` })).id);
+    const deliver = async (count: number) => {
+      for (let i = 0; i < count; i++)
+        ids.push(mailbox.post(post({ kind: "notice", text: `n${ids.length}` })).id);
       await mailbox.settled();
       time += SECOND;
+    };
+
+    // Deliver the batch split by pruning, then seed only the intervening history.
+    await deliver(batch);
+    const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+    const raw = new DatabaseSync(path);
+    try {
+      const insert = raw.prepare(
+        "INSERT INTO mail (id, to_addr, from_addr, kind, trust, text, accepted_at, state, finished_at) " +
+          "VALUES (?, ?, ?, 'notice', 'act', ?, ?, 'delivered', ?)",
+      );
+      raw.exec("BEGIN");
+      while (ids.length < keepFinished - batch) {
+        const id = randomUUID();
+        const at = new Date(time).toISOString();
+        insert.run(id, CHAT, WORKFLOW, `n${ids.length}`, at, at);
+        ids.push(id);
+        if (ids.length % batch === 0) time += SECOND;
+      }
+      raw.exec("COMMIT");
+    } finally {
+      raw.close();
     }
+    await deliver(batch);
+    await deliver(5);
+    expect(mailbox.list(CHAT, ["delivered"]).map((row) => row.id)).toEqual(ids);
     chat.busy = true;
     const waiting = mailbox.post(post({ text: "still waiting" }));
-    await advance(DAY);
+    await advance(2 * MAILBOX_PRUNE_EVERY_MS);
 
     const kept = mailbox.list(CHAT, ["delivered"]);
     expect(kept).toHaveLength(MAILBOX_LIMITS.keepFinished);
     expect(kept[0]?.id).toBe(ids[5]);
-    expect(mailbox.get(ids[4] ?? "")).toBeUndefined();
+    expect(kept.map((row) => row.id)).toEqual(ids.slice(5));
+    for (const id of ids.slice(0, 5)) expect(mailbox.get(id)).toBeUndefined();
     expect(mailbox.get(waiting.id)).toMatchObject({ state: "waiting" });
   });
 
