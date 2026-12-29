@@ -3,6 +3,8 @@ import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AcpError } from "../src/agents/acp-client.js";
+import { AgentStartError } from "../src/agents/index.js";
 import {
   MEMORY_FAILURE_THRESHOLD,
   MEMORY_MAINTENANCE_MS,
@@ -45,6 +47,7 @@ let dir: string;
 let store: MemoryStore;
 let service: MemoryService;
 let helpers: FakeAgents;
+let alternatives: string[];
 let deps: CoreDeps;
 const at = "2026-11-13T12:00:00.000Z";
 function generated(sources: MemorySource[]): MemoryGeneration {
@@ -90,10 +93,19 @@ beforeEach(async () => {
     processes: new FakeProcesses(),
     ownerPid: 42,
   };
-  service = new MemoryService(join(dir, "store"), "/unused", deps, () => ({
-    name: "fixture",
-    command: ["fixture"],
-  }));
+  alternatives = [];
+  service = new MemoryService(
+    join(dir, "store"),
+    "/unused",
+    deps,
+    () => ({
+      name: "fixture",
+      command: ["fixture"],
+    }),
+    true,
+    undefined,
+    () => alternatives.map((name) => ({ name, command: [name] })),
+  );
   Object.assign(service.limits, {
     capacity: 2048,
     recallTokens: 4000,
@@ -197,6 +209,50 @@ function exchange(memory: RunMemory, text = "Redis cache uses local storage.") {
   emit(memory, { type: "turnEnd", turn: 1, stopReason: "end_turn", outcome: "finished" });
 }
 describe.skipIf(!sqliteFtsAvailable())("scoped runtime memory and handoff", () => {
+  it("continues a short send across rollover after the primary refuses a checkpoint", async () => {
+    alternatives = ["fixture", "codex", "other"];
+    const respond = helpers.script;
+    helpers.script = (text, session) =>
+      session.spec?.name === "fixture"
+        ? new AcpError("Usage limit", false, undefined, true)
+        : respond(text, session);
+    service.settings.enabled = false;
+    const memory = runtime();
+    exchange(memory);
+    const prepared = await memory.prepare(
+      { ...turn("test"), usage: { used: 1800, size: 2048, reportedAt: at } },
+      new AbortController().signal,
+    );
+    expect(prepared.rollover).toBe(true);
+    expect(prepared.context).toContain("Continue the task");
+    expect(helpers.specs.map((spec) => spec.name)).toEqual(["fixture", "codex"]);
+    expect(helpers.sessions[1]?.prompts).toEqual(helpers.sessions[0]?.prompts);
+    expect(helpers.sessions.map((s) => s.stops)).toEqual([[1000], [1000]]);
+    expect(store.browse({}).records).toEqual([]);
+    memory.dispose();
+  });
+  it("visits each eligible provider once and stops on exhaustion", async () => {
+    alternatives = ["fixture", "second", "second", "third"];
+    helpers.startError = new AgentStartError("Cannot start", "");
+    await expect(service.summarize([], "", new AbortController().signal)).rejects.toThrow(
+      "Cannot start",
+    );
+    expect(helpers.specs.map((spec) => spec.name)).toEqual(["fixture", "second", "third"]);
+  });
+  it("does not retry uncertain failures, invalid output, or a cancelled checkpoint", async () => {
+    alternatives = ["codex"];
+    const abort = new AbortController();
+    helpers.script = () => new AcpError("ACP request failed", false, "rate_limit");
+    await expect(service.summarize([], "", abort.signal)).rejects.toThrow("ACP request failed");
+    helpers.script = () => "end_turn";
+    await expect(service.summarize([], "", abort.signal)).rejects.toThrow("invalid JSON");
+    helpers.script = () => {
+      abort.abort();
+      return new AcpError("Usage limit", false, undefined, true);
+    };
+    await expect(service.summarize([], "", abort.signal)).rejects.toThrow();
+    expect(helpers.specs.map((spec) => spec.name)).toEqual(["fixture", "fixture", "fixture"]);
+  });
   it("invalidates prepared recalled context only for the rewound conversation", async () => {
     const key = "rewound-conversation";
     const memory = must(service.attach(deps, "relay", null, key).memory)(
@@ -615,6 +671,17 @@ describe.skipIf(!sqliteFtsAvailable())("scoped runtime memory and handoff", () =
       await m.prepare(turn(), new AbortController().signal);
       return { m, cid: must(store.snapshot().conversations[0]).id };
     }
+    it("attributes a saved checkpoint to the provider that generated it", async () => {
+      const { m, cid } = await conversation();
+      alternatives = ["codex"];
+      const respond = helpers.script;
+      helpers.script = (text, session) =>
+        session.spec?.name === "fixture" ? new AcpError("Sign in", true) : respond(text, session);
+      await service.generate(cid);
+      expect(must(store.browse({}).records[0]).provider).toBe("codex");
+      expect((await service.snapshot()).provider).toBe("fixture");
+      m.dispose();
+    });
     async function failOnce(cid: string, reason: string) {
       helpers.startError = new Error(reason);
       await expect(service.generate(cid)).rejects.toThrow();

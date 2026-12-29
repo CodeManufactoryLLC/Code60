@@ -24,7 +24,9 @@ import {
   type CoreDeps,
   fitCheckpoint,
   generateAgentMemory,
+  MEMORY_GENERATION_TIMEOUT_MS,
   memoryGenerationPrompt,
+  memoryProviderFailure,
   validateMemoryGeneration,
 } from "../core/index.js";
 import { hostPlatform } from "../platform/index.js";
@@ -185,6 +187,7 @@ export class MemoryService {
     private readonly provider: () => Provider | null,
     private readonly active = true,
     private readonly helpers = new HelperDirectory(),
+    private readonly alternatives: () => readonly Provider[] = () => [],
   ) {}
   subscribe(listener: () => void) {
     this.listeners.add(listener);
@@ -637,22 +640,42 @@ export class MemoryService {
     this.changed();
     return done;
   }
+  /** All attempts share the checkpoint budget. Refresh membership before each new start. */
+  private async runHelper(first: Provider, prompt: string, signal: AbortSignal) {
+    const budget = AbortSignal.any([signal, AbortSignal.timeout(MEMORY_GENERATION_TIMEOUT_MS)]);
+    const tried = new Set<string>();
+    let provider = first;
+    for (;;) {
+      budget.throwIfAborted();
+      const cwd = await this.helpers.use();
+      budget.throwIfAborted();
+      tried.add(provider.name);
+      try {
+        const value = await generateAgentMemory(
+          this.deps.agents,
+          { ...provider, cwd },
+          prompt,
+          budget,
+        );
+        return { value, provider: provider.name };
+      } catch (error) {
+        if (budget.aborted || !memoryProviderFailure(error)) throw error;
+        const next = this.alternatives().find((entry) => !tried.has(entry.name));
+        if (!next) throw error;
+        provider = next;
+      }
+    }
+  }
   private async extract(
     sources: MemorySource[],
     previous: string,
     signal: AbortSignal,
     learning: boolean,
-  ): Promise<MemoryGeneration> {
-    const provider = this.provider();
-    if (!provider) throw new Error("Select a verified orchestration provider to prepare context");
-    const cwd = await this.helpers.use();
-    const value = await stage("provider", () =>
-      generateAgentMemory(
-        this.deps.agents,
-        { name: provider.name, command: provider.command, cwd },
-        memoryGenerationPrompt(sources, previous, learning),
-        signal,
-      ),
+  ) {
+    const primary = this.provider();
+    if (!primary) throw new Error("Select a verified orchestration provider to prepare context");
+    const { value, provider } = await stage("provider", () =>
+      this.runHelper(primary, memoryGenerationPrompt(sources, previous, learning), signal),
     );
     const result = await stage("validation", () =>
       fitCheckpoint(
@@ -661,14 +684,20 @@ export class MemoryService {
       ),
     );
     if (!learning) result.memories = [];
-    return result;
+    return { result, provider };
   }
   summarize(sources: MemorySource[], previous: string, signal: AbortSignal) {
     const id = `continuity:${randomUUID()}`;
     const cancel = () => this.cancelConversation(id);
-    const done = this.enqueue(id, (ownSignal) =>
-      this.extract(sources, previous, AbortSignal.any([signal, ownSignal]), false),
-    );
+    const done = this.enqueue(id, async (ownSignal) => {
+      const { result } = await this.extract(
+        sources,
+        previous,
+        AbortSignal.any([signal, ownSignal]),
+        false,
+      );
+      return result;
+    });
     signal.addEventListener("abort", cancel, { once: true });
     if (signal.aborted) cancel();
     return done.finally(() => signal.removeEventListener("abort", cancel));
@@ -682,26 +711,12 @@ export class MemoryService {
       const revision = this.revision;
       const range = await stage("sidecar", () => this.call<Range>("range", cid));
       if (!range.sources.length || !this.learning) return;
-      const provider = this.provider();
-      if (!provider) {
-        const missing = new Error("Select a verified orchestration provider to generate memory");
-        failureCategories.set(missing, "provider");
-        throw missing;
-      }
-      const result = await this.extract(range.sources, range.previous, signal, true);
+      const { result, provider } = await this.extract(range.sources, range.previous, signal, true);
       signal.throwIfAborted();
       if (!this.learning || revision !== this.revision)
         throw new Error("Memory generation was superseded");
       await stage("sidecar", () =>
-        this.call(
-          "publish",
-          cid,
-          range.cursor,
-          range.boundary,
-          result,
-          provider.name,
-          range.previous,
-        ),
+        this.call("publish", cid, range.cursor, range.boundary, result, provider, range.previous),
       );
       this.warning = null;
       this.learningFailure = null;

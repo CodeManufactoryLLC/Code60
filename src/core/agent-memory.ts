@@ -1,11 +1,11 @@
-import type { AgentSpec, Agents } from "../agents/index.js";
+import { type AgentSpec, type Agents, providerRefusal } from "../agents/index.js";
 import type { MemoryGeneration, MemorySource, SessionState } from "../contracts/index.js";
 import {
   memoryGenerationSchema,
   parseValue,
   renderMemoryGenerationPrompt,
 } from "../contracts/index.js";
-import { oneShot } from "./kernel/index.js";
+import { oneShot, startFailure } from "./kernel/index.js";
 import type { RunEvent, RunRecord } from "./types.js";
 
 export interface MemoryTurn {
@@ -202,6 +202,13 @@ export function checkpointText(result: MemoryGeneration): string {
   return JSON.stringify(checkpoint);
 }
 
+export const MEMORY_GENERATION_TIMEOUT_MS = 120_000;
+
+/** Only a helper that failed to start or explicitly refused work can be replaced. */
+export function memoryProviderFailure(error: unknown) {
+  return startFailure(error) ?? providerRefusal(error);
+}
+
 export async function generateAgentMemory(
   agents: Agents,
   spec: AgentSpec,
@@ -209,7 +216,10 @@ export async function generateAgentMemory(
   signal: AbortSignal,
 ): Promise<unknown> {
   const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(new Error("Memory generation timed out")), 120000);
+  const timer = setTimeout(
+    () => timeout.abort(new Error("Memory generation timed out")),
+    MEMORY_GENERATION_TIMEOUT_MS,
+  );
   const combined = AbortSignal.any([signal, timeout.signal]);
   try {
     const { stopReason, text } = await oneShot(agents, spec, prompt, combined, {

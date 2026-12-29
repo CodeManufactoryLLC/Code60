@@ -24,6 +24,13 @@ export function providerErrorDetail(error: unknown): string | undefined {
   return error instanceof AcpError || error instanceof AgentStartError ? error.detail : undefined;
 }
 
+/** Only explicit refusals, never a transport failure or a match against a prompt. */
+export function providerRefusal(error: unknown): "quota" | "sign-in" | undefined {
+  if (!(error instanceof AcpError)) return undefined;
+  if (error.usageLimited) return "quota";
+  return error.authRequired ? "sign-in" : undefined;
+}
+
 /** How long to wait for buffered agent output after the process exits. */
 const DRAIN_MS = 1_000;
 /** Longest wait for an agent to answer ACP `session/close` before its process is stopped. */

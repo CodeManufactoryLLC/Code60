@@ -604,24 +604,21 @@ export class ApplicationHost {
       deps.git,
       ...(storage.codebaseWorker ? [{ worker: storage.codebaseWorker }] : []),
     );
+    const memoryProviders = () => {
+      if (!this.agentSetup.complete) return [];
+      return this.providerOrder().flatMap((name) => {
+        const command = this.config?.agents[name]?.command;
+        return command ? [{ name, command }] : [];
+      });
+    };
     this.memory = new MemoryService(
       code60Paths(env).memory,
       modelRoot,
       deps,
-      () => {
-        const name = this.orchestration.provider;
-        if (!name || !this.agentSetup.complete || !this.agentSetup.enabled.includes(name))
-          return null;
-        try {
-          this.requireEnabled(name);
-        } catch {
-          return null;
-        }
-        const command = this.config?.agents[name]?.command;
-        return command ? { name, command } : null;
-      },
+      () => memoryProviders().find(({ name }) => name === this.orchestration.provider) ?? null,
       storage.memory === true,
       this.helpers,
+      memoryProviders,
     );
     if (storage.memory === true)
       void this.memory.loadSettings().catch(() => {
