@@ -39,6 +39,9 @@ it("keeps worker transcript MCP attribution scalar and respects corrected calls"
     type: "toolCall" as const,
     toolCallId: "t1",
     title: "Docs",
+    diffs: [{ path: "file", newText: "private diff" }],
+    locations: [{ path: "file" }],
+    output: { text: "private output" },
     kind: "fetch" as const,
     status: "pending",
   };
