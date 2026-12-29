@@ -2,7 +2,7 @@
 
 This page lists the protocols, coding-agent providers, platforms and tools Code60 works with, and how strongly each claim is backed. It describes Code60 `1.0.0-alpha.28`.
 
-Last verified: 2026-12-25.
+Last verified: 2026-12-29.
 
 ## Support tiers
 
@@ -43,7 +43,7 @@ All providers connect over ACP. "Pinned" means Code60 installs or launches that 
 | Code60 Agent (built in, the default) | Ships with Code60 | `code60-agent` | 1 | On | Needs an OpenRouter API key. |
 | Claude Code | `2.1.331` with adapter `@agentclientprotocol/claude-agent-acp@0.110.1` | ACP adapter | 2 | Not yet verified | |
 | Codex | `@openai/codex@0.171.0` with adapter `@agentclientprotocol/codex-acp@2.12.0` | ACP adapter | 2 | Not yet verified | Adapter 2.12.0 is the newest release built for Codex 0.171.x. |
-| GitHub Copilot CLI | `1.0.114` | `copilot --acp --stdio` | 2 | Not yet verified | |
+| GitHub Copilot CLI | `1.0.129` | `copilot --acp --stdio` | 2 | Not yet verified | [Campaign Manager tool discovery](test/copilot-mcp.test.mjs) checks the first model request with the pinned CLI. |
 | Factory Droid | `1.18.0` | `droid exec --output-format acp` | 2 | Not yet verified | |
 | OpenCode | `1.19.6` | `opencode acp` | 2 | Its own | |
 | Antigravity | `1.6.4` | `agy acp` | 2 | Not yet verified | |
@@ -52,6 +52,8 @@ All providers connect over ACP. "Pinned" means Code60 installs or launches that 
 | Enterprise or self-hosted provider endpoints | Not pinned | Manual setup | 3 | Off | |
 
 **Why the catalog providers are Tier 2:** CI can't sign in to real provider accounts. The setup, install and sign-in flows are covered end to end against fake provider tools ([`provider-login.e2e.ts`](test/provider-login.e2e.ts), [`all-provider-login.e2e.ts`](test/all-provider-login.e2e.ts), [`provider-runtime.test.ts`](test/provider-runtime.test.ts)), but the real harnesses are checked by hand.
+
+**Copilot release check.** Set `CODE60_COPILOT_ARCHIVE` to the downloaded npm tarball for your platform and run `npm test -- test/copilot-mcp.test.mjs`. The test verifies the archive, starts Copilot offline and checks the tools it sends to a local model endpoint. Without the archive, only the pin and archive URLs are checked. Copilot 1.0.114 could open a chat while rejecting Code60's stdio MCP server.
 
 **Code Mode column:** whether a provider's chats and workers receive Code60's script server in place of their connectors ([MCP.md](MCP.md#code-mode)). **On** needs a passing run of `npm run test:code-mode:live -- --provider <id>` against the pinned release; the run uses that provider's account and is billed, so CI does not make it. **Not yet verified** and **Off** mean the provider keeps direct servers. **Its own** means the harness already puts every server behind a Code Mode of its own, so Code60 adds none. The values are `CODE_MODE_SUPPORT` in [`compatibility.ts`](src/contracts/compatibility.ts).
 
