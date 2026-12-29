@@ -791,8 +791,10 @@ export class ConversationCoordinator {
   releaseEnded(): void {
     for (const [id, worker] of this.registry) {
       if (this.resuming.has(id)) continue;
-      const status = this.deps.view(id)?.status;
-      if (status && ACTIVE_STATUSES.has(status)) continue;
+      const view = this.deps.view(id);
+      // Polling can see a terminal view while the final status is still being persisted.
+      // Keep the registration so trackWorker can post that turn's result to the chat.
+      if (view && (ACTIVE_STATUSES.has(view.status) || view.turns > worker.reportedTurn)) continue;
       const session = this.sessions.find((item) => item.chatGeneration === worker.generation);
       if (!session || this.openWorkerMail(session, id).length > 0) continue;
       if (this.deps.openReview?.(session, id)) continue;

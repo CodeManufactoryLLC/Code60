@@ -255,6 +255,27 @@ describe("conversation coordination", () => {
     expect(posts(h.mail, h.session)).toEqual([]);
     h.coordinator.stop();
   });
+  it("keeps a failed worker until its terminal event reaches the chat", () => {
+    const h = ended();
+    // The view advances before the event log append lets subscribers see the failure.
+    h.view.status = "failed";
+    h.coordinator.releaseEnded();
+    h.coordinator.trackWorker({
+      type: "status",
+      runId: "worker",
+      at: "2026-01-01",
+      status: "failed",
+      reason: "Verifier unavailable",
+    });
+    expect(posts(h.mail, h.session)).toMatchObject([
+      { key: "worker:worker:1:failed", text: expect.stringContaining("Verifier unavailable") },
+    ]);
+    h.deliverAll(h.session);
+    h.coordinator.releaseEnded();
+    expect(h.coordinator.workers.has("worker")).toBe(false);
+    h.coordinator.stop();
+  });
+
   it("releases an ended worker once nothing refers to it, and rebuilds it from the saved task", async () => {
     vi.useFakeTimers();
     const h = ended();
