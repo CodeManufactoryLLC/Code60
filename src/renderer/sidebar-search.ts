@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { ProjectSearchOpened } from "../bridge/index.js";
 import type { SidebarSearch } from "./app-sidebar.js";
+import type { TabIntent } from "./chat-tabs.js";
 import type { SettingsSectionId, SidebarPageView } from "./navigation.js";
 import type { FocusRequest } from "./search-page.js";
 import type { SearchApi } from "./search-session.js";
@@ -74,6 +75,7 @@ export function useSidebarSearch(inputs: {
   /** Puts the cursor in the Search field when Search is asked for. */
   focus: FocusRequest;
   onProjects(): void;
+  intend(target: ProjectSearchOpened, how: TabIntent | undefined): void;
   /** Shows a Settings section, which help results open. */
   setSettingsSection(section: SettingsSectionId): void;
   setTabs: Dispatch<SetStateAction<PageTabs>>;
@@ -81,7 +83,9 @@ export function useSidebarSearch(inputs: {
   const [target, setTarget] = useState<ProjectSearchOpened | null>(null);
   const latest = useRef({ ...inputs, target });
   latest.current = { ...inputs, target };
-  const onOpen = useCallback((next: ProjectSearchOpened) => {
+  const onOpen = useCallback((next: ProjectSearchOpened, how?: TabIntent) => {
+    if (next.databaseEpoch !== latest.current.databaseEpoch) return;
+    latest.current.intend(next, how);
     setTarget(next);
   }, []);
   const onProjects = useCallback(() => latest.current.onProjects(), []);

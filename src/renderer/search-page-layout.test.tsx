@@ -218,10 +218,14 @@ it("opens a result or a citation as a tab", () => {
   );
   const title = tree.find((node) => node.props.className === "search-link");
   call(title, "onClick", event());
-  expect(spy.open).toHaveBeenCalledWith(source);
+  expect(spy.open).toHaveBeenCalledWith(source, undefined);
   const citation = tree.find((node) => node.props.className === "search-citation");
   call(citation, "onClick", event());
-  expect(spy.showCitation).toHaveBeenCalledWith(source);
+  expect(spy.showCitation).toHaveBeenCalledWith(source, undefined);
+  call(title, "onClick", event({ detail: 2 }));
+  expect(spy.open).toHaveBeenLastCalledWith(source, "keep");
+  call(citation, "onClick", event({ detail: 2 }));
+  expect(spy.showCitation).toHaveBeenLastCalledWith(source, "keep");
 });
 
 it("hands its session's opens to the app, and sorts the submitted search", async () => {
@@ -258,7 +262,7 @@ it("hands its session's opens to the app, and sorts the submitted search", async
   const live = results?.props.session as import("./search-session.js").SearchSession;
   await live.submit("cedar");
   await live.open(source);
-  expect(onOpen).toHaveBeenCalledWith(target);
+  expect(onOpen).toHaveBeenCalledWith(target, undefined);
   const sort = elements(results?.props.tools).find((node) => node.props.labelText === "Sort by");
   call(sort, "onChange", { target: { value: "newest" } });
   await vi.waitFor(() =>
