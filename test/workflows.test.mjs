@@ -72,9 +72,11 @@ describe("branch protection policy", () => {
     });
     // Every PR must emit the required check, including documentation-only PRs.
     expect(ci.on.pull_request).toBeNull();
-    // The queue already tested the tree main receives, so main reruns only for a lockfile change
-    // (which also saves the npm cache other runs restore from main) and once a night for drift.
-    expect(ci.on.push).toEqual({ branches: ["main"], paths: ["package-lock.json"] });
+    // Main seeds the shared download cache when either key input changes.
+    expect(ci.on.push).toEqual({
+      branches: ["main"],
+      paths: ["package.json", "package-lock.json"],
+    });
     expect(ci.on.schedule).toHaveLength(1);
     // A merge queue builds a temporary merge-group commit and needs the same aggregate check there.
     expect(ci.on).toHaveProperty("merge_group", null);
@@ -308,13 +310,26 @@ describe("Docker-only validation", () => {
     expect(ci.jobs.browser.strategy).toEqual({ "fail-fast": false, matrix: { shard: shards } });
     const journeys = ci.jobs.browser.steps.find(
       (step) =>
+        step.run ===
         // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-        step.run === "npm run test:browser -- --fully-parallel --shard=${{ matrix.shard }}/9",
+        "npx --no-install playwright test --fully-parallel --shard=${{ matrix.shard }}/9",
     );
     const weights = journeys.env.PWTEST_SHARD_WEIGHTS.split(":").map(Number);
     expect(weights).toHaveLength(shards.length);
     expect(weights.every((weight) => Number.isInteger(weight) && weight > 0)).toBe(true);
     expect(packageJson.scripts["test:browser"]).toBe("npm run build && playwright test");
+    const steps = ci.jobs.browser.steps;
+    const preparation = steps[steps.indexOf(journeys) - 1];
+    expect(steps[steps.indexOf(preparation) - 1].run).toBe("ONNXRUNTIME_NODE_INSTALL=skip npm ci");
+    expect(preparation.shell).toBe("bash");
+    expect(preparation.run.trim().split("\n").slice(-6)).toEqual([
+      "(npm run prepare:models && npm run build) &",
+      "build=$!",
+      "result=0",
+      "npx --no-install playwright install --with-deps --only-shell chromium || result=$?",
+      'wait "$build" || result=$?',
+      'exit "$result"',
+    ]);
     // Every shard keeps its own results, under names the weekly flake report still collects.
     const artifacts = ci.jobs.browser.steps
       .filter((step) => step.uses?.startsWith("actions/upload-artifact@"))
@@ -336,14 +351,14 @@ describe("Docker-only validation", () => {
   });
 
   it("shares the npm cache only between jobs that install packages", () => {
+    expect(ci.env.npm_config_prefer_offline).toBe("true");
     const setup = (job) =>
       job.steps.find((step) => step.uses?.startsWith("actions/setup-node@")).with;
     for (const job of ["check", "coverage", "browser", "payload", "platform", "burn-in"]) {
       expect(setup(ci.jobs[job]).cache).toBe("npm");
-      expect(setup(ci.jobs[job])["cache-dependency-path"].trim().split("\n")).toEqual([
-        "package.json",
-        "package-lock.json",
-      ]);
+      expect(setup(ci.jobs[job])["cache-dependency-path"].trim().split("\n")).toEqual(
+        ci.on.push.paths,
+      );
     }
     expect(setup(ci.jobs.quarantine).cache).toBeUndefined();
     expect(setup(ci.jobs.quarantine)["package-manager-cache"]).toBe(false);

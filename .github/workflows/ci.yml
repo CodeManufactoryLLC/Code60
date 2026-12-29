@@ -1,12 +1,12 @@
 name: CI
 on:
   # Every change reaches main through the merge queue, which has already run this workflow on the
-  # exact tree main receives. A push to main runs it again only when the lockfile changes: that run
-  # saves the npm cache that pull request and queue runs restore from main. The nightly run on main
+  # exact tree main receives. Refresh the shared cache on main when either npm cache input changes.
+  # Pull request and queue runs save their caches on temporary refs. The nightly run on main
   # catches drift that no change introduced, such as a new runner image or registry outage.
   push:
     branches: [main]
-    paths: [package-lock.json]
+    paths: [package.json, package-lock.json]
   schedule:
     - cron: "11 3 * * *"
   pull_request: null
@@ -28,6 +28,8 @@ env:
   npm_config_fetch_retries: "5"
   npm_config_fetch_retry_mintimeout: "15000"
   npm_config_fetch_retry_maxtimeout: "120000"
+  # Reuse cached packages first. npm ci still checks the lockfile and fetches missing data.
+  npm_config_prefer_offline: "true"
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -184,9 +186,24 @@ jobs:
             package-lock.json
           package-manager-cache: false
       - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
-      - run: npx --no-install playwright install --with-deps --only-shell chromium
-      - run: npm run prepare:models
-      - run: npm run test:browser -- --fully-parallel --shard=${{ matrix.shard }}/9
+      - name: Install Chromium while building the application
+        shell: bash
+        run: |
+          # Match setup-linux-desktop on disposable x64 runners. The regional mirror can
+          # stall for minutes. Keep signed package lists and skip only their translations.
+          if [[ "$(dpkg --print-architecture)" == amd64 && -f /etc/apt/apt-mirrors.txt ]]; then
+            echo 'https://archive.ubuntu.com/ubuntu' | sudo tee /etc/apt/apt-mirrors.txt > /dev/null
+          fi
+          echo 'Acquire::Languages "none";' | sudo tee /etc/apt/apt.conf.d/99code60 > /dev/null
+
+          # Same build as test:browser. Join both processes and propagate either failure.
+          (npm run prepare:models && npm run build) &
+          build=$!
+          result=0
+          npx --no-install playwright install --with-deps --only-shell chromium || result=$?
+          wait "$build" || result=$?
+          exit "$result"
+      - run: npx --no-install playwright test --fully-parallel --shard=${{ matrix.shard }}/9
         env:
           PWTEST_SHARD_WEIGHTS: "19:15:16:7:10:18:22:19:16"
       - name: Summarize flaky and failed tests

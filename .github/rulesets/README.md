@@ -52,8 +52,9 @@ own lines (`CODE60_COVERAGE_BASE` in `ci.yml`). Against `main` it would charge
 every entry for the entries ahead of it.
 
 The queue has already tested the exact tree that lands on `main`, so a push to
-`main` runs `ci.yml` again only when `package-lock.json` changes. That run also
-saves the npm cache that PR and queue runs restore from `main`. A nightly run
+`main` runs `ci.yml` again only when `package.json` or `package-lock.json` changes.
+Those files determine the npm cache key. The run saves the cache on `main` so
+PR and queue runs can restore it across temporary branches. A nightly run
 validates `main` in full, for drift no change introduced.
 
 ## Urgent fixes
