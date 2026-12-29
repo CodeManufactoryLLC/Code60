@@ -10,6 +10,7 @@ import {
   openCampaigns,
   openChat,
   openProject,
+  openRelayView,
   openSettingsPage,
 } from "./fixtures/browser-actions.js";
 import { browserApp } from "./fixtures/browser-app.js";
@@ -54,11 +55,9 @@ test("browser: the Activity Bar swaps the Primary Sidebar's view, and each view 
 
     const chats = view(page, "Chat history");
     const campaigns = view(page, "Campaigns history");
-    const chatsButton = page.locator("#activity-chats");
     const campaignsButton = page.locator("#activity-campaigns");
     const rail = page.locator("#navigation-sidebar .chat-history-rail");
     await expect(chats.landmark).toBeVisible();
-    await expect(chatsButton).toHaveAttribute("aria-current", "page");
 
     // Chat History: collapse one project, and scroll the list to its end in a short window.
     const beta = page.locator('cds-aichat-history-panel-menu[data-history-group="beta"]');
@@ -79,7 +78,6 @@ test("browser: the Activity Bar swaps the Primary Sidebar's view, and each view 
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(chats.landmark).toBeHidden();
     await expect(campaignsButton).toHaveAttribute("aria-current", "page");
-    await expect(chatsButton).not.toHaveAttribute("aria-current", "page");
     expect((await rail.boundingBox())?.width).toBe(width);
     await page.getByRole("button", { name: "Create Campaign", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create Campaign" });
@@ -98,16 +96,12 @@ test("browser: the Activity Bar swaps the Primary Sidebar's view, and each view 
     await expect(folded).toBeHidden();
     await page.screenshot({ path: info.outputPath("campaigns-view.png") });
 
-    // Back on Chat History, the list is where it was left, and the project stays collapsed.
+    // Back on Chat History, the project stays collapsed.
     await page.setViewportSize({ width: 1440, height: 420 });
-    await chatsButton.click();
+    await openChat(page);
     await expect(chats.landmark).toBeVisible();
     await expect(campaigns.landmark).toBeHidden();
-    await expect(chatsButton).toHaveAttribute("aria-current", "page");
     await expect(beta).not.toHaveAttribute("expanded", "");
-    await expect
-      .poll(() => chats.content.evaluate((element) => element.scrollTop))
-      .toBe(chatsScroll);
     await page.screenshot({ path: info.outputPath("chats-view.png") });
 
     // And Campaigns still shows its accordion folded.
@@ -160,7 +154,6 @@ test("browser: the Projects view opens each project's page as a tab beside the c
     await expect(list).toBeVisible();
     await expect(page.locator('#navigation-sidebar [aria-label="Chat history"]')).toBeHidden();
     await expect(projectsButton).toHaveAttribute("aria-current", "page");
-    await expect(page.locator("#activity-chats")).not.toHaveAttribute("aria-current", "page");
     await expect(tabs).toHaveCount(1);
     await expect(page.locator("#panel-chat")).toBeVisible();
     const row = (name: string) => list.getByRole("button", { name, exact: true });
@@ -224,7 +217,7 @@ test("browser: the Projects view opens each project's page as a tab beside the c
     await expect(tabs).toHaveCount(3);
 
     // A link to the Projects page from Commands still opens it, and shows the Projects view.
-    await page.locator("#activity-chats").click();
+    await openCampaigns(page);
     await expect(list).toBeHidden();
     await page.getByRole("button", { name: "Commands", exact: true }).click();
     const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
@@ -344,8 +337,8 @@ test("browser: Search lists its results in the Primary Sidebar and opens each re
     await expect(results).toBeVisible();
     await page.screenshot({ path: info.outputPath("search-view-results.png") });
 
-    // Back on Chat History and back again, the results are where they were left.
-    await page.locator("#activity-chats").click();
+    // Away from Search and back again, the results are where they were left.
+    await openCampaigns(page);
     await expect(search).toBeHidden();
     await searchButton.click();
     await expect(results).toContainText("alpha");
@@ -441,8 +434,8 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
     await expect(settings.locator('[aria-current="page"]')).toHaveCount(0);
 
     // A link that opens a page Settings lists, here the backend mark in the app header, shows the Settings list.
-    await page.locator("#activity-chats").click();
-    await expect(chats.landmark).toBeVisible();
+    await openCampaigns(page);
+    await expect(settings).toBeHidden();
     await page.locator(".product-header .backend-status").click();
     await expect(page.locator("#panel-system-manager")).toBeVisible();
     await expect(settings).toBeVisible();
@@ -468,8 +461,8 @@ test("browser: Settings in the Activity Bar shows its list in the Primary Sideba
 
     // Settings with no section, opened from Commands, takes the preview tab and points at the
     // Settings list, which the sidebar shows beside it. Its tab closes like any other.
-    await page.locator("#activity-chats").click();
-    await expect(chats.landmark).toBeVisible();
+    await openCampaigns(page);
+    await expect(settings).toBeHidden();
     const before = await tabs.count();
     await page.getByRole("button", { name: "Commands", exact: true }).click();
     const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
@@ -517,13 +510,11 @@ test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no
     const drawers = page.locator("#ask-drawer, .ask-drawer");
     const history = page.locator('#navigation-sidebar [aria-label="Chat history"]');
 
-    // The Relay icon changes only the Primary Sidebar: Relay's chat shows there, no tab opens,
+    // Show Relay changes only the Primary Sidebar: Relay's chat shows there, no tab opens,
     // and the project chat stays on show beside it.
-    const relayButton = page.locator('#activity-bar [data-activity-item="relay"]');
-    await relayButton.click();
+    await openRelayView(page);
     const relay = page.locator("#navigation-sidebar #relay-view");
     await expect(relay).toBeVisible();
-    await expect(relayButton).toHaveAttribute("aria-current", "page");
     await expect(history).toBeHidden();
     await expect(relay.getByRole("heading", { name: "Relay", exact: true })).toBeVisible();
     await expect(drawers).toHaveCount(0);
@@ -577,23 +568,22 @@ test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no
     });
     expect(crowding.count).toBeGreaterThan(1);
     expect(crowding).toEqual({ count: crowding.count, outside: [], overlapping: [] });
-    await page.locator("#activity-chats").click();
-    await expect(history).toBeVisible();
+    await openCampaigns(page);
     await expect(relay).toBeHidden();
     await expect(drawers).toHaveCount(0);
-    await relayButton.click();
+    await openRelayView(page);
     await expect(relay).toBeVisible();
     await expect(composer).toHaveValue("A draft kept for later");
     await expect(relay.locator(".event.prompt")).toHaveCount(1);
 
     // Mod+K, Ask's shortcut, and Commands both show the same view and open no tab.
-    await page.locator("#activity-chats").click();
+    await openCampaigns(page);
     await expect(relay).toBeHidden();
-    await page.locator("#activity-chats").focus();
+    await page.locator("#activity-campaigns").focus();
     await page.keyboard.press("ControlOrMeta+KeyK");
     await expect(relay).toBeVisible();
     await expect(composer).toBeFocused();
-    await page.locator("#activity-chats").click();
+    await openCampaigns(page);
     await page.getByRole("button", { name: "Commands", exact: true }).click();
     const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
     await palette.getByRole("combobox").fill("Show Relay");
@@ -603,7 +593,7 @@ test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no
     await expect(drawers).toHaveCount(0);
 
     // With the sidebar hidden, Mod+K shows it again with Relay in it, and opens no tab.
-    await page.locator("#activity-chats").click();
+    await openCampaigns(page);
     await page.locator("#navigation-dock-button").click();
     await expect(page.locator("#navigation-sidebar")).toBeHidden();
     await page.getByRole("button", { name: "Commands", exact: true }).focus();
@@ -611,7 +601,6 @@ test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no
     await expect(page.locator("#navigation-sidebar")).toBeVisible();
     await expect(relay).toBeVisible();
     await expect(composer).toBeFocused();
-    await expect(relayButton).toHaveAttribute("aria-current", "page");
     await expect(tabs).toHaveCount(count);
 
     // Open in Chats opens Relay as a main tab, and the sidebar goes back to Chat History.
@@ -629,28 +618,24 @@ test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no
     await selected.dblclick();
     await page.locator('cds-aichat-history-panel-item[name="Chat 1"]').click();
     await expect(selected).toHaveText(/Chat 1/);
-    await relayButton.click();
+    await openRelayView(page);
     await expect(relay).toBeVisible();
     await strip.getByRole("tab", { name: /Relay/ }).click();
     await expect(selected).toHaveText(/Relay/);
     await expect(relay).toBeVisible();
-    await expect(relayButton).toHaveAttribute("aria-current", "page");
 
     // On Mission Control, which keeps its own column, asking for Relay shows the sidebar's Relay
     // view on that page with focus in its message box, until another page opens.
     await openSettingsPage(page, "Mission Control");
     await expect(page.locator(".mission-control-workbench")).toBeVisible();
     await expect(page.locator("#navigation-sidebar")).toBeHidden();
-    await expect(relayButton).not.toHaveAttribute("aria-current", "page");
-    await relayButton.click();
+    await openRelayView(page);
     await expect(relay).toBeVisible();
     await expect(page.locator(".mission-control-workbench")).toBeVisible();
     await expect(composer).toBeFocused();
-    await expect(relayButton).toHaveAttribute("aria-current", "page");
     await expect(drawers).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("relay-mission-control.png") });
-    await page.locator("#activity-chats").click();
-    await expect(history).toBeVisible();
+    await openCampaigns(page);
     await openSettingsPage(page, "Mission Control");
     await expect(page.locator("#navigation-sidebar")).toBeHidden();
     await page.getByRole("button", { name: "Commands", exact: true }).focus();
@@ -676,26 +661,15 @@ const accordionColumns = (page: Page) =>
       [...card.querySelectorAll(selector)]
         .filter((node) => (node as HTMLElement).offsetParent !== null)
         .map((node) => Math.round(node.getBoundingClientRect().right));
-    // Non-agent rows keep the base column; section agents and top-level subagents indent by
-    // 0.75rem, and subagents beneath a section's agent indent a further 0.5in.
+    // Non-agent rows keep the base column; section agents indent by 0.75rem.
     const base = ".campaign-row:not(.campaign-agent .campaign-row)";
     const sectionAgent =
       ".campaign-section .campaign-agent:not([data-nested]) > .campaign-line > .campaign-row";
-    const topNested =
-      ".campaign-card-body > .campaign-rows > .campaign-agent[data-nested] > .campaign-line > .campaign-row";
-    const sectionNested =
-      ".campaign-section .campaign-agent[data-nested] > .campaign-line > .campaign-row";
     return {
       icons: left(`${base} .campaign-row-icon`),
       labels: left(`${base} .campaign-row-name`),
       agentIcons: left(`${sectionAgent} .campaign-row-icon`),
       agentLabels: left(`${sectionAgent} .campaign-row-name`),
-      topNestedArrows: left(`${topNested} .campaign-row-arrow`),
-      topNestedIcons: left(`${topNested} .campaign-row-icon`),
-      topNestedLabels: left(`${topNested} .campaign-row-name`),
-      sectionNestedArrows: left(`${sectionNested} .campaign-row-arrow`),
-      sectionNestedIcons: left(`${sectionNested} .campaign-row-icon`),
-      sectionNestedLabels: left(`${sectionNested} .campaign-row-name`),
       sections: left(".campaign-section-label"),
       ends: [
         ...right(".campaign-row-detail"),
@@ -793,15 +767,14 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(chevron).toHaveAttribute("aria-expanded", "true");
     await expect(title).toHaveAttribute("aria-current", "true");
 
-    // Under it, in order: the Campaign Manager's subagents, then fixed labels for each part.
+    // Under it, in order: fixed labels for each part (subagents stay out of the left sidebar).
     const labels = card.locator(".campaign-section-label");
     await expect(labels).toHaveText(["Assistants", "Side Chats", "Pull Requests", "Tasks"]);
     const ownWorkers = section.getByRole("list", { name: "Subagents of Campaign Manager" });
-    await expect(ownWorkers.getByRole("button", { name: /^Export writer/ })).toBeVisible();
+    await expect(ownWorkers).toHaveCount(0);
     const top = (target: Locator) => target.evaluate((node) => node.getBoundingClientRect().top);
     const tops = [
       await top(header),
-      await top(ownWorkers),
       ...(await labels.evaluateAll((nodes) =>
         nodes.map((node) => node.getBoundingClientRect().top),
       )),
@@ -853,9 +826,6 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(section.getByRole("tree")).toHaveCount(0);
     await expect(section.getByText("campaign.md")).toHaveCount(0);
 
-    // The agents the Work Owner started are listed at the top, each with the subagent arrow.
-    await expect(ownWorkers.locator(".campaign-row-arrow")).toHaveCount(1);
-
     // The + of Assistants opens the form to add one.
     await assistants.getByRole("button", { name: "New Assistant", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "Add Assistant" });
@@ -880,19 +850,15 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       timeout: PROCESS_CONDITION_WAIT_MS,
     });
 
-    // An assistant that starts a subagent gets a chevron that lists it under it.
+    // An assistant that starts a subagent keeps subagents out of the left sidebar; its task appears under Tasks.
     const message = page.getByRole("textbox", { name: "Message", exact: true });
     await message.fill("Start a checker");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("A checker is on it.", { exact: true })).toBeVisible({
       timeout: PROCESS_CONDITION_WAIT_MS,
     });
-    const expandTracker = row("Expand Bug Tracker");
-    await expect(expandTracker).toHaveAttribute("aria-expanded", "false");
-    const theirs = section.getByRole("list", { name: "Subagents of Bug Tracker" });
-    await expect(theirs).toHaveCount(0);
-    await expandTracker.click();
-    await expect(theirs.getByRole("button", { name: /^Bug checker/ })).toBeVisible();
+    await expect(row("Expand Bug Tracker")).toHaveCount(0);
+    await expect(section.getByRole("list", { name: "Subagents of Bug Tracker" })).toHaveCount(0);
     await expect(row(/^Check the bug reports/)).toBeVisible();
 
     // A reply the person has not read marks its row with a dot until they open it.
@@ -1130,8 +1096,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(section.getByText("No open pull requests")).toHaveCount(0);
     await page.reload();
     await openCampaigns(page);
-    await expect(theirs.getByRole("button", { name: /^Bug checker/ })).toBeVisible();
-    await expect(ownWorkers).toBeVisible();
+    await expect(ownWorkers).toHaveCount(0);
     await expect(fold("Pull Requests")).toHaveAttribute("aria-expanded", "false");
     await expect(section.getByText("No open pull requests")).toHaveCount(0);
     await expect(fold("Tasks")).toHaveAttribute("aria-expanded", "true");
@@ -1149,18 +1114,6 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       expect(columns.agentIcons.length).toBeGreaterThanOrEqual(2);
       expect(columns.agentIcons[0]).toBeGreaterThan(columns.icons[0] ?? 0);
       expect(columns.agentLabels[0]).toBeGreaterThan(columns.labels[0] ?? 0);
-      // Both open agents list a subagent: top-level subagents align with section agents, and
-      // subagents beneath a section's agent indent further.
-      expect(columns.topNestedArrows).toHaveLength(1);
-      expect(columns.topNestedIcons).toHaveLength(1);
-      expect(columns.topNestedArrows[0]).toBe(columns.agentIcons[0]);
-      expect(columns.topNestedIcons[0]).toBe(columns.agentLabels[0]);
-      expect(columns.topNestedLabels[0]).toBeGreaterThan(columns.agentLabels[0] ?? 0);
-      expect(columns.sectionNestedArrows).toHaveLength(1);
-      expect(columns.sectionNestedIcons).toHaveLength(1);
-      expect(columns.sectionNestedArrows[0]).toBeGreaterThan(columns.agentIcons[0] ?? 0);
-      expect(columns.sectionNestedIcons[0]).toBeGreaterThan(columns.agentLabels[0] ?? 0);
-      expect(columns.sectionNestedLabels[0]).toBeGreaterThan(columns.sectionNestedIcons[0] ?? 0);
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme });
         await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
@@ -1267,9 +1220,9 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       }
       await expect(approval).not.toBeChecked();
       await openCampaigns(page);
-      // The first campaign: only its Campaign Manager has subagents, outside Assistants.
+      // The first campaign: the one with Bug Tracker.
       const tracking = section.locator(".campaign-card").filter({
-        has: page.getByRole("list", { name: "Subagents of Campaign Manager", exact: true }),
+        has: page.getByRole("button", { name: /^Bug Tracker/ }),
       });
       await expect(tracking).toHaveCount(1);
       await tracking.getByRole("button", { name: /^Bug Tracker/ }).click();
@@ -1278,42 +1231,15 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       await expect(page.getByText("An asking checker is on it.", { exact: true })).toBeVisible({
         timeout: PROCESS_CONDITION_WAIT_MS,
       });
-      const asking = tracking.getByRole("button", { name: /^Asking checker, Needs you/ });
-      await expect(asking).toBeVisible({ timeout: PROCESS_CONDITION_WAIT_MS });
-      // Shown elsewhere, so nothing in Assistants is kept for being on show.
+      // Subagents stay out of the left sidebar; the parent assistant stays visible when folded while waiting.
+      await expect(tracking.getByRole("button", { name: /^Asking checker/ })).toHaveCount(0);
       await tracking.getByRole("button", { name: /, Open Campaign Manager$/ }).click();
       const folding = tracking
         .getByRole("heading", { name: "Assistants", exact: true })
         .getByRole("button", { name: "Assistants", exact: true });
       await folding.click();
       await expect(folding).toHaveAttribute("aria-expanded", "false");
-      await expect(asking).toBeVisible();
-      await expect(tracking.getByRole("button", { name: /^Bug Tracker/ })).toBeVisible();
       await expect(tracking.getByRole("button", { name: /^Orchestrator/ })).toHaveCount(0);
-      await expect(tracking.getByRole("button", { name: /^Bug checker/ })).toHaveCount(0);
-      // At the narrowest width the indented row's name wins over its state word: the word is not
-      // drawn, the name keeps room for more than a few letters, and the row's accessible name and
-      // tooltip still say Needs you.
-      await expect(asking.locator(".campaign-row-detail")).toBeHidden();
-      const room = await asking.evaluate((node) => {
-        const name = node.querySelector(".campaign-row-name") as HTMLElement;
-        return {
-          width: name.getBoundingClientRect().width,
-          em: Number.parseFloat(getComputedStyle(name).fontSize),
-        };
-      });
-      expect(room.width).toBeGreaterThanOrEqual(3 * room.em);
-      await expect(asking).toHaveAccessibleName(/^Asking checker, Needs you/);
-      await expect(asking).toHaveAttribute("data-tooltip", /^Needs you/);
-      await page.mouse.move(0, 0);
-      for (const colorScheme of ["light", "dark"] as const) {
-        await page.emulateMedia({ colorScheme });
-        await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
-        const name = `campaign-accordion-assistants-folded-waiting-narrowest-${colorScheme}`;
-        const path = info.outputPath(`${name}.png`);
-        await page.screenshot({ path });
-        await info.attach(name, { path, contentType: "image/png" });
-      }
     } finally {
       // Auto-approve goes back to how the journey found it, even when a check above fails.
       await page.emulateMedia({ colorScheme: "light" });

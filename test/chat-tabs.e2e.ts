@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
   filesRow,
+  openRelayView,
   openSettingsPage,
   openSystemPage,
   showExplorer,
@@ -727,11 +728,14 @@ test("browser: pages open as tabs beside chats, and closing every tab shows the 
     await strip.getByRole("button", { name: "Close Appearance", exact: true }).click();
     await expect(tabs).toHaveCount(1);
     await expect(chatTab).toHaveAttribute("aria-selected", "true");
-    // Back to the chat history in the sidebar, which the Settings list replaced.
-    await page.locator("#activity-chats").click();
-    const closeChat = strip.locator(".chat-tab-close");
-    await expect(closeChat).toHaveCount(1);
-    await closeChat.click();
+    await openRelayView(page);
+    await page
+      .locator("#navigation-sidebar")
+      .getByRole("button", { name: "Open in Chats", exact: true })
+      .click();
+    while ((await strip.locator(".chat-tab-close").count()) > 0) {
+      await strip.locator(".chat-tab-close").first().click();
+    }
     await expect(tabs).toHaveCount(0);
     const blank = page.getByRole("region", { name: "No tab open", exact: true });
     await expect(blank).toBeVisible();

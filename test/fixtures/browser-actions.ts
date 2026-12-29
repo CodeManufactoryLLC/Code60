@@ -92,17 +92,27 @@ export async function openMcpServers(page: Page) {
   await openSettingsPage(page, "MCP Servers");
 }
 
+/** Shows Relay in the Primary Sidebar via the Commands palette. */
+export async function openRelayView(page: Page) {
+  await runCommand(page, "Show Relay", /^Show Relay/);
+  const sidebar = page.locator("#navigation-sidebar");
+  await expect(sidebar.getByRole("button", { name: "Open in Chats", exact: true })).toBeVisible();
+  return sidebar;
+}
+
 /**
  * Opens Chats on Relay, switching the sidebar to the normal Chat History first if needed.
  */
 export async function openChat(page: Page) {
   await openNavigation(page);
-  const chatsButton = page.locator("#activity-chats");
-  if (
-    (await chatsButton.count()) > 0 &&
-    !(await page.locator('#navigation-sidebar [aria-label="Chat history"]').isVisible())
-  ) {
-    await chatsButton.click();
+  if (!(await page.locator('#navigation-sidebar [aria-label="Chat history"]').isVisible())) {
+    const openInChats = page
+      .locator("#navigation-sidebar")
+      .getByRole("button", { name: "Open in Chats", exact: true });
+    if (!(await openInChats.isVisible())) {
+      await openRelayView(page);
+    }
+    await openInChats.click();
   }
   await expect(page.locator("cds-aichat-history-shell")).toBeVisible();
   const relay = page.locator('cds-aichat-history-panel-item[name="Relay"]');
@@ -279,10 +289,10 @@ export async function showChat(page: Page) {
   if ((await tab.count()) > 0) await tab.click();
 }
 
-/** Opens or focuses a Chat Sidecar tab (`Changes`, `Files`, `Memory Recall`, `Terminal`) or returns to `Chat`. */
+/** Opens or focuses a Chat Sidecar tab (`Changes`, `Files`, `Memory Recall`, `Subagents`, `Terminal`) or returns to `Chat`. */
 export async function showView(
   page: Page,
-  name: "Chat" | "Changes" | "Files" | "Memory Recall" | "Terminal",
+  name: "Chat" | "Changes" | "Files" | "Memory Recall" | "Subagents" | "Terminal",
 ) {
   if (name === "Chat") {
     await showChat(page);
@@ -329,4 +339,17 @@ export async function showView(
 /** Shows the active chat's File Explorer tab in the Chat Sidecar. */
 export async function showExplorer(page: Page) {
   await showView(page, "Files");
+}
+
+/** Opens a subagent from the active chat's Sidecar Subagents tab, then switches to full Chat. */
+export async function openSubagentFromSidecar(page: Page, label: string) {
+  await showView(page, "Subagents");
+  const sidecar = page.locator("#chat-sidecar");
+  const item = sidecar.getByRole("button", { name: new RegExp(label) }).first();
+  await expect(item).toBeVisible();
+  await item.click();
+  const modal = page.getByRole("dialog", { name: new RegExp(label) });
+  await expect(modal).toBeVisible();
+  await modal.getByRole("button", { name: "Open in full Chat", exact: true }).click();
+  await expect(modal).toHaveCount(0);
 }

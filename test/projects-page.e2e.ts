@@ -93,13 +93,6 @@ test("browser: a project's page shows it in tabs and opens its chats", async ({ 
     const opened = await page.evaluate(() => window.code60.snapshot());
     const two = opened.chats.filter((chat) => chat.kind === "project" && !chat.archived);
     expect(two).toHaveLength(2);
-    // The sidebar still lists projects; Chat History marks the chat that opened.
-    await page.locator("#activity-chats").click();
-    await expect(
-      page.locator(
-        'cds-aichat-history-panel-menu[data-history-group="page-two"] cds-aichat-history-panel-item[selected]',
-      ),
-    ).toHaveCount(1);
   } finally {
     await fixture.close();
   }

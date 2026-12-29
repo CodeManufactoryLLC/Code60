@@ -12,8 +12,10 @@ import {
   openHome,
   openNavigation,
   openNewChatModal,
+  openRelayView,
   openSettings,
   openSettingsPage,
+  openSubagentFromSidecar,
   openSystem,
   openSystemPage,
   pickerLabel,
@@ -111,12 +113,12 @@ test("browser: Relay manages its timers in a dialog and keeps the draft", async 
     await expect(dialog).toHaveCount(0);
     await expect(timers).toBeFocused();
     // Relay's view in the Primary Sidebar shows the same timers in its header.
-    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await openRelayView(page);
     const relayView = page.locator("#navigation-sidebar #relay-view");
     await relayView.getByRole("button", { name: "Timers (2)" }).click();
     await expect(rows).toHaveCount(2);
     await dialog.getByRole("button", { name: "Close Timers" }).click();
-    await page.locator("#activity-chats").click();
+    await relayView.getByRole("button", { name: "Open in Chats", exact: true }).click();
     await expect(relayView).toHaveCount(0);
     await timers.click();
     await page.setViewportSize({ width: 390, height: 700 });
@@ -1855,8 +1857,9 @@ test("browser: chats and workers of different projects open without moving the b
     await expect(chat.getByText(/^Dispatched /)).toBeVisible();
     await select("beta");
     await files("beta", "alpha");
-    // Open alpha's worker while beta's chat is shown: the window shows alpha's chat and worker.
-    await page.locator('cds-aichat-history-panel-item[name*="Alpha worker"]').click();
+    // Open alpha's worker from alpha's Sidecar Subagents tab.
+    await select("alpha");
+    await openSubagentFromSidecar(page, "Alpha worker");
     const worker = page.locator(".worker-chat-page:visible");
     await expect(worker.getByRole("article", { name: "Assistant" }).last()).toContainText(
       "Alpha worker reporting.",
@@ -2603,7 +2606,7 @@ test("browser: the worker prompt line owns its permission decision and follow-up
     const parentInput = relay.getByRole("textbox", { name: "Message" });
     await parentInput.fill(request);
     await parentInput.press("Enter");
-    await page.locator('cds-aichat-history-panel-item[name*="Permission worker"]').click();
+    await openSubagentFromSidecar(page, "Permission worker");
     const worker = page.locator(".worker-chat-page:visible");
     const allow = worker.getByRole("button", { name: "Allow once", exact: true });
     await expect(allow).toBeVisible();
@@ -2954,13 +2957,10 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
         chatActions.push(body);
     };
     page.on("request", recordChatAction);
-    const askButton = page.getByRole("button", { name: "Ask", exact: true });
-    await expect(askButton).not.toHaveAttribute("aria-current", "page");
     await commandsButton.focus();
     await page.keyboard.press("ControlOrMeta+KeyK");
     const ask = page.locator("#navigation-sidebar #relay-view");
     await expect(ask).toBeVisible();
-    await expect(askButton).toHaveAttribute("aria-current", "page");
     await expect(ask.locator(".relay-view-heading")).toHaveText("Relay");
     await expect(ask.getByRole("heading", { name: "Relay", exact: true })).toHaveCount(1);
     await expect(page.getByRole("complementary", { name: "Ask", exact: true })).toHaveCount(0);
@@ -2977,7 +2977,6 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
     );
     await page.keyboard.press("Escape");
     await expect(ask).toBeVisible();
-    await expect(askButton).toHaveAttribute("aria-current", "page");
     expect(
       await page.evaluate(() => ({
         inside: Boolean(document.getElementById("relay-view")?.contains(document.activeElement)),
@@ -2999,9 +2998,8 @@ test("browser: redesigned Carbon Commands menu supports search, recovery, keyboa
     expect(sheet.transcriptOverflow).toBe("auto");
     expect(sheet.viewRight).toBeLessThanOrEqual(sheet.gridLeft + 1);
     // Another view replaces it; Escape is left to the page.
-    await page.locator("#activity-chats").click();
+    await ask.getByRole("button", { name: "Open in Chats", exact: true }).click();
     await expect(ask).toBeHidden();
-    await expect(askButton).not.toHaveAttribute("aria-current", "page");
     page.off("request", recordChatAction);
     expect(chatActions).toEqual([]);
 
@@ -3834,7 +3832,7 @@ test("browser: a screenshot pasted in Ask and still decoding never joins a messa
     await start(page, fixture.directory);
     const png = await samplePng();
     await holdImageDecoding(page);
-    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await openRelayView(page);
     const ask = page.locator("#navigation-sidebar #relay-view");
     const askComposer = ask.getByRole("textbox", { name: "Message", exact: true });
     await askComposer.fill("Caption for the screenshot");
@@ -3851,7 +3849,7 @@ test("browser: a screenshot pasted in Ask and still decoding never joins a messa
         );
       }, png.toString("base64")),
     ).toBe(false);
-    await page.locator("#activity-chats").click();
+    await ask.getByRole("button", { name: "Open in Chats", exact: true }).click();
     await expect(ask).toBeHidden();
     const chat = page.locator(".orchestration-chat-page:visible");
     const composer = chat.getByRole("textbox", { name: "Message", exact: true });
@@ -4053,7 +4051,7 @@ test("browser: agents show images inline in project and worker chats, enlarged b
       })}`,
     );
     await relayInput.press("Enter");
-    await page.locator('cds-aichat-history-panel-item[name*="Checkout worker"]').click();
+    await openSubagentFromSidecar(page, "Checkout worker");
     const worker = page.locator(".worker-chat-page:visible");
     await expect(worker.locator(".chat-shown-image figcaption")).toHaveText(
       "Checkout with the new green Continue button",

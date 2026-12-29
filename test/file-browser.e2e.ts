@@ -774,15 +774,9 @@ test("browser: an HTML file shows as a page beside the chat, apart from Code60",
     await expect(frame.getByRole("heading", { name: "The docs" })).toBeVisible();
     await inspector.getByRole("button", { name: "Reload preview" }).click();
     await expect(frame.getByRole("heading", { name: "Second build" })).toBeVisible();
-    await expect(inspector.getByRole("link", { name: "Open in browser" })).toHaveAttribute(
-      "href",
-      /^http:\/\/[0-9a-f]{32}\.localhost:\d+\/dist\/index\.html$/,
-    );
-    await inspector.getByRole("tab", { name: "Source", exact: true }).click();
-    await expect(inspector.locator(".monaco-editor")).toBeVisible();
-    await expect(inspector.locator("iframe")).toHaveCount(0);
-    await inspector.getByRole("tab", { name: "Preview", exact: true }).click();
-    await expect(frame.getByRole("heading", { name: "Second build" })).toBeVisible();
+    await expect(inspector.getByText("dist/index.html", { exact: true })).toBeVisible();
+    await expect(inspector.getByRole("link", { name: "Open in browser" })).toHaveCount(0);
+    await expect(inspector.getByRole("tab", { name: "Source", exact: true })).toHaveCount(0);
   } finally {
     await fixture.close();
   }
