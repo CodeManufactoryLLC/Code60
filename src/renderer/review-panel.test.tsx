@@ -131,10 +131,12 @@ it("reads the pinned revision and file even when legacy compare and hide state e
   });
 });
 
-it("leaves empty revisions blank and never substitutes a different revision", () => {
-  const html = render({ revisions: [{ ...revision, files: [] }] });
+it("says an empty revision has no file changes and never substitutes a different revision", () => {
+  const later = { ...revision, id: crypto.randomUUID() };
+  const html = render({ revisions: [{ ...revision, files: [] }, later] });
   expect(html).not.toContain("<select");
-  expect(html).not.toContain("No changes");
+  expect(html).toContain('<p role="status">No file changes.</p>');
+  expect(html).not.toContain("Revision unavailable.");
   expect(html).not.toContain('aria-label="Changed files"');
   const missing = render({ revisions: [{ ...revision, id: "latest" }] });
   expect(missing).toContain("Revision unavailable.");
@@ -175,6 +177,7 @@ it("reports saved capture failures without mutation or capture retry controls", 
   expect(html).toContain("Worktree missing");
   expect(html).not.toContain("<button");
   expect(html).not.toContain("No changes");
+  expect(html).not.toContain("No file changes.");
 });
 
 it("shows file read errors and binary limitations without offering mutation actions", () => {
