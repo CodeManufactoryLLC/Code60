@@ -457,7 +457,7 @@ describe("browser capability catalog", () => {
       label: "Commands",
       prerequisite: "database",
       purpose: expect.stringContaining("$name"),
-      access: expect.stringContaining("/ or $ command picker"),
+      access: expect.stringContaining("composer $ command picker"),
       limitations: expect.stringContaining("/name is plain text"),
     });
     for (const command of BUILTIN_COMMANDS)

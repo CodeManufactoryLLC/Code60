@@ -65,23 +65,24 @@ describe("composer keys while a turn runs", () => {
 });
 
 describe("composer commands", () => {
-  it("offers commands only while the caret is in a leading slash or dollar token", () => {
+  it("offers commands only while the caret is in a leading dollar token", () => {
     // Built-in commands follow the project's own.
     expect(
-      matchingCommands(commands, "/", 1)
+      matchingCommands(commands, "$", 1)
         .slice(0, 2)
         .map((entry) => entry.name),
     ).toEqual(["review", "ship"]);
     expect(matchingCommands(commands, "$revi", 5).map((entry) => entry.name)).toEqual(["review"]);
-    expect(matchingCommands(commands, "/SHIP", 5).map((entry) => entry.name)).toEqual(["ship"]);
+    expect(matchingCommands(commands, "$SHIP", 5).map((entry) => entry.name)).toEqual(["ship"]);
     expect(matchingCommands(commands, "$review now", 9)).toEqual([]);
     expect(matchingCommands(commands, "$re", 0)).toEqual([]);
     expect(matchingCommands(commands, "say /review", 11)).toEqual([]);
-    expect(matchingCommands(commands, "/no-such-command", 16)).toEqual([]);
+    expect(matchingCommands(commands, "/", 1)).toEqual([]);
+    expect(matchingCommands(commands, "/SHIP", 5)).toEqual([]);
   });
 
   it("inserts the canonical token and keeps the arguments", () => {
-    expect(insertCommand("/re the diff", "review")).toEqual({
+    expect(insertCommand("$re the diff", "review")).toEqual({
       text: "$review the diff",
       caret: 8,
     });
