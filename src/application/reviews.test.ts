@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -103,8 +103,17 @@ it("refreshes sources and outcomes independently without rewriting saved evidenc
   const revision = original[0];
   if (!revision) throw new Error("Missing revision");
   const path = join(store.root, `${revision.id}.rev`);
-  const bytes = await readFile(path);
-  const before = await stat(path, { bigint: true });
+  const readRevision = async () => {
+    const handle = await open(path, "r");
+    try {
+      const bytes = await handle.readFile();
+      const { ino, mtimeNs } = await handle.stat({ bigint: true });
+      return { bytes, ino, mtimeNs };
+    } finally {
+      await handle.close();
+    }
+  };
+  const before = await readRevision();
   expect(store.get(id).latestCapture).toEqual({ sources, outcomes });
   store = await ReviewStore.open(root, "/project");
   await store.fail(id, "Refresh failed");
@@ -125,11 +134,7 @@ it("refreshes sources and outcomes independently without rewriting saved evidenc
   await store.capture(id, [{ runId, files: [file("changed\n")] }]);
   expect(store.get(id).revisions).toHaveLength(2);
   expect(store.get(id).revisions[0]).toEqual(revision);
-  expect(await readFile(path)).toEqual(bytes);
-  expect(await stat(path, { bigint: true })).toMatchObject({
-    ino: before.ino,
-    mtimeNs: before.mtimeNs,
-  });
+  expect(await readRevision()).toEqual(before);
 });
 it("builds summaries without reading private capture or revision details", async () => {
   const { review } = await fixture();
