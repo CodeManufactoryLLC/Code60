@@ -13,6 +13,7 @@ import { FakeAgents, FakeClock, FakeGit, FakeProcesses } from "./fakes.js";
 const directories: string[] = [];
 const controllers: ApplicationHost[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   await Promise.all(controllers.splice(0).map((controller) => controller.shutdown(true)));
   await Promise.all(
     directories.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })),
@@ -90,6 +91,9 @@ it("flushes queued snapshot updates immediately on human chat and assistant acti
   // Drain any queued restore publish before observing human actions.
   // biome-ignore lint/complexity/useLiteralKeys: Observe flush behavior without a production accessor.
   controller["flushChanges"]();
+  // Restore can finish loading assistant changes after the drain and queue another snapshot.
+  // Freeze its timer so only the actions can flush while their file I/O is pending.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
   const published: Snapshot[] = [];
   controller.subscribe((snapshot) => published.push(snapshot));
