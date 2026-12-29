@@ -698,7 +698,17 @@ export class ApplicationAgents {
       this.error = "Custom assistant storage is unavailable. Existing data was preserved.";
     }
     if (this.closing || epoch !== this.epoch) return;
-    await this.each((agent) => agent.sync(provider, config));
+    await this.each((agent) => {
+      // Reconnecting would cancel a pending send, a live turn or one of its workers.
+      const current = agent.currentProvider;
+      const keep =
+        current &&
+        provider &&
+        config &&
+        Object.hasOwn(config.agents, current) &&
+        (this.pendingSends > 0 || agent.hasBusyWork);
+      return agent.sync(keep ? current : provider, config);
+    });
   }
   private async each(work: (agent: RelayService) => Promise<unknown>) {
     const results = await Promise.allSettled(this.all().map(work));

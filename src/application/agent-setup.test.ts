@@ -293,9 +293,9 @@ it("rejects stale membership, changed commands, current primary, active work and
   await expect(setup.manage({ type: "set-primary", provider: "kiro" })).rejects.toThrow("verify");
   await expect(setup.manage({ type: "disconnect", provider: "unknown" })).rejects.toThrow("verify");
   deps.canChangePrimary = () => false;
-  await expect(setup.manage({ type: "set-primary", provider: "codex" })).rejects.toThrow(
-    "active agent work",
-  );
+  await setup.manage({ type: "set-primary", provider: "codex" });
+  expect(setup.enabled).toEqual(["codex", "claude", "droid"]);
+  await setup.manage({ type: "set-primary", provider: "claude" });
   // Non-primary moves and disconnects stay allowed while busy unless that provider is in use.
   await setup.manage({ type: "move", provider: "droid", index: 1 });
   expect(setup.enabled).toEqual(["claude", "droid", "codex"]);
@@ -586,11 +586,10 @@ it("reorders by index or delta, and a move into or out of position 1 changes the
   await expect(setup.manage({ type: "move", provider: "claude", index: 3 })).rejects.toThrow(
     "cannot move further",
   );
-  deps.canChangePrimary = () => false;
-  await expect(setup.manage({ type: "move", provider: "codex", index: 0 })).rejects.toThrow(
-    "active agent work",
-  );
   expect(setup.record).toEqual(saved);
+  deps.canChangePrimary = () => false;
+  await setup.manage({ type: "move", provider: "codex", index: 0 });
+  expect(setup.enabled).toEqual(["codex", "claude", "droid"]);
 });
 
 it("counts moves among verified providers and leaves an unverified one in its place", () => {

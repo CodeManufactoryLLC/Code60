@@ -909,7 +909,8 @@ export class ApplicationHost {
       resetChatIdentity: () => {
         this.projectHost.scopeOrApplication.state.chatKey = "";
       },
-      syncOrchestrationChat: () => this.chats.syncOrchestrationChat(),
+      syncOrchestrationChat: (primaryChanged) =>
+        this.chats.syncOrchestrationChat(false, primaryChanged),
       beginProviderChange: (requiresIdle) => this.relay.beginProviderChange(requiresIdle),
       cancelSearchSummary: () => this.search.cancelSearchSummary(),
       changed: () => this.changed(),

@@ -190,8 +190,6 @@ export class AgentSetup {
     if (action.type === "move") {
       const record = moveProvider(previous, this.enabled, action);
       if (record === previous) return previous;
-      if (record.primary !== previous.primary && !this.deps.canChangePrimary())
-        throw new Error("Finish or stop active agent work before changing the primary provider");
       return this.save(record);
     }
     // The only connected provider is always the primary; disconnecting it leaves no provider
@@ -206,7 +204,7 @@ export class AgentSetup {
           ? "Set another provider as primary first"
           : "This is already the primary provider",
       );
-    if ((action.type === "set-primary" || sole) && !this.deps.canChangePrimary())
+    if (sole && !this.deps.canChangePrimary())
       throw new Error("Finish or stop active agent work before changing the primary provider");
     if (
       action.type === "disconnect" &&
