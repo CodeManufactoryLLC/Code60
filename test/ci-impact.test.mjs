@@ -66,9 +66,17 @@ it.each([
 
 it("leaves Linux only for the platform suite, and only when a change can affect the OS seam", () => {
   for (const suite of full) expect(suite).not.toMatch(/mac|package|install|setup|update|shell/);
-  expect(selectedJobs(full)).toEqual(["check", "burn-in", "browser", "payload", "docker"]);
+  expect(selectedJobs(full)).toEqual([
+    "check",
+    "coverage",
+    "burn-in",
+    "browser",
+    "payload",
+    "docker",
+  ]);
   expect(selectedJobs(everything)).toEqual([
     "check",
+    "coverage",
     "burn-in",
     "browser",
     "payload",
@@ -82,7 +90,13 @@ it("leaves Linux only for the platform suite, and only when a change can affect 
 it("burns in changed tests on the pull request, not again in the merge queue", () => {
   for (const eventName of ["pull_request", "push", "schedule", "workflow_dispatch", undefined])
     expect(selectedJobs(full, eventName)).toContain("burn-in");
-  expect(selectedJobs(full, "merge_group")).toEqual(["check", "browser", "payload", "docker"]);
+  expect(selectedJobs(full, "merge_group")).toEqual([
+    "check",
+    "coverage",
+    "browser",
+    "payload",
+    "docker",
+  ]);
   expect(selectedJobs(classify(["README.md"]), "merge_group")).toEqual(["check"]);
   // The gate holds the queue to the same selection: a skipped burn-in passes, a run one does not.
   const needs = Object.fromEntries(
@@ -93,6 +107,10 @@ it("burns in changed tests on the pull request, not again in the merge queue", (
   );
   needs.impact = { result: "success" };
   expect(() => checkGate(full, needs, "merge_group")).not.toThrow();
+  for (const result of ["failure", "cancelled", "skipped", undefined])
+    expect(() => checkGate(full, { ...needs, coverage: { result } }, "merge_group")).toThrow(
+      /coverage expected success/,
+    );
   expect(() => checkGate(full, needs, "pull_request")).toThrow(/burn-in expected success/);
   expect(() =>
     checkGate(full, { ...needs, "burn-in": { result: "success" } }, "merge_group"),
@@ -106,10 +124,16 @@ it("unions different owners and defaults missing or empty changes to full", () =
   ]);
   expect(classify(["README.md", "src/renderer/A.tsx", "src/management/cli.ts"])).toEqual(full);
   expect(selectedJobs(classify(["README.md"]))).toEqual(["check"]);
-  expect(selectedJobs(classify(["src/renderer/A.tsx"]))).toEqual(["check", "burn-in", "browser"]);
+  expect(selectedJobs(classify(["src/renderer/A.tsx"]))).toEqual([
+    "check",
+    "coverage",
+    "burn-in",
+    "browser",
+  ]);
   // The image is built from the payload, so both jobs are selected together.
   expect(selectedJobs(classify(["src/gateway/container.ts"]))).toEqual([
     "check",
+    "coverage",
     "burn-in",
     "browser",
     "payload",
@@ -124,6 +148,7 @@ it("unions different owners and defaults missing or empty changes to full", () =
   ]);
   expect(selectedJobs(classify(["src/platform/private-state.ts"]))).toEqual([
     "check",
+    "coverage",
     "burn-in",
     "browser",
     "payload",

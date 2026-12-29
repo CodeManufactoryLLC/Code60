@@ -19,6 +19,7 @@ const { version } = JSON.parse(
   version: string;
 };
 
+const unitShard = process.env.CODE60_UNIT_SHARD;
 const windows = process.platform === "win32";
 const WINDOWS_TEST_BUDGET_MS = 60_000;
 
@@ -41,6 +42,14 @@ export default defineConfig({
     reporters: process.env.CI
       ? [
           "default",
+          ...(unitShard
+            ? [
+                ["blob", { outputFile: `test-results/blobs/unit-${unitShard}.json` }] satisfies [
+                  "blob",
+                  { outputFile: string },
+                ],
+              ]
+            : []),
           ["junit", { outputFile: "test-results/reports/vitest.xml" }],
           [
             "./scripts/flaky-reporter.mjs",

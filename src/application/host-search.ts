@@ -225,9 +225,11 @@ export class HostSearch {
       const owner = this.ports.projects.find(source.project.path);
       if (!owner) throw new Error("The project could not be opened");
       // The window shows the result itself; nothing here moves a selection in the backend.
-      const session = owner.state.conversations.sessions.find(
-        (entry) => entry.run?.id === source.runId,
-      );
+      // Files have no run id. Matching an unstarted session's absent run would mark the file
+      // as a conversation and make the window wait for a chat that can never be shown.
+      const session = source.runId
+        ? owner.state.conversations.sessions.find((entry) => entry.run?.id === source.runId)
+        : undefined;
       // A result read before its chat was archived never opens it: Settings, Archive restores it.
       if (session?.archived)
         throw new Error(
