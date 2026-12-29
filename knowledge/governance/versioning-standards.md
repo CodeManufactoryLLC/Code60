@@ -5,7 +5,7 @@ domain: governance
 kind: normative
 status: active
 summary: Rules for versioning the release, wire protocols, stored data, caches, content ids and footprint so breaking changes, mismatches and upgrades are identified consistently.
-updated: 2026-12-12
+updated: 2026-12-28
 rule_prefix: VER
 code_refs:
   - src/contracts/versions.ts
@@ -86,6 +86,8 @@ The ends of such a protocol differ only when a page or process outlives an upgra
 - `VER-3.3.1` A protocol version a third party publishes MUST be negotiated where the protocol allows it and checked at connection time where it does not, with a message that says which side to update.
 
 ## 4. Stored data
+
+**Breaking downgrade.** Older Code60 builds cannot load reviews saved in format 2.
 
 ### 4.1 Format stamps
 

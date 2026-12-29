@@ -17,6 +17,7 @@ import { ReviewStore } from "../src/application/reviews.js";
 import type { RelayReviewRequest, RelayReviewResponse } from "../src/bridge/index.js";
 import { type CoreDeps, DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
+import { code60Paths } from "../src/platform/index.js";
 import { FakeAgents, FakeProcesses } from "./fakes.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 import { PROCESS_CONDITION_WAIT_MS } from "./support/budgets.js";
@@ -367,6 +368,18 @@ it.each(["failed", "cancelled"] as const)(
     expect(session.cancels).toBe(status === "cancelled" ? 1 : 0);
     expect(confirm).not.toHaveBeenCalled();
     if (status === "cancelled") {
+      const id = String(accepted.reviewId);
+      // Read the real application journal to verify which commits reached the target.
+      const store = await RelayReviewStore.open(
+        join(code60Paths({ XDG_STATE_HOME: join(root, "relay-state") }).relay, "reviews"),
+        required(service.snapshot().conversationId),
+        deps,
+      );
+      const original = (await store.read(id)).get(id);
+      const revision = required(original.revisions.at(-1));
+      const previous = required(revision.sources?.[0]?.commit);
+      // Advance just the fixture checkout's parent. The next snapshot has the same file diff.
+      execFileSync("git", ["update-ref", "HEAD", previous], { cwd: worktree });
       await service.workerAction({ type: "reply", id: worker.id, text: "Complete the next turn" });
       await vi.waitFor(() =>
         expect(worker.orchestrator.runs()[0]).toMatchObject({
@@ -377,29 +390,41 @@ it.each(["failed", "cancelled"] as const)(
       );
       await vi.waitFor(
         async () => {
-          const result = await service?.reviewRequest({
-            type: "timeline",
-            conversationId: required(service.snapshot().conversationId),
-            generation: required(service.snapshot().generation),
-          });
-          expect(result).toMatchObject({
-            type: "timeline",
-            entries: [
-              {
-                summary: {
-                  revisions: [
-                    { outcomes: [{ runId: worker.id, status: "cancelled" }] },
-                    { outcomes: [{ runId: worker.id, status: "finished" }] },
-                  ],
-                },
-              },
-            ],
-          });
+          expect(await readFile(join(root, "a", "file.txt"), "utf8")).toBe(
+            "Partial retained result\n",
+          );
         },
         { timeout: 20_000 },
       );
       await settleCaptures();
-      expect(await readFile(join(root, "a", "file.txt"), "utf8")).toBe("Partial retained result\n");
+      const finished = (await store.read(id)).get(id);
+      expect(finished.error).toBeUndefined();
+      expect(finished.revisions).toEqual([revision]);
+      expect(
+        await service.reviewRequest({
+          type: "timeline",
+          conversationId: required(service.snapshot().conversationId),
+          generation: required(service.snapshot().generation),
+        }),
+      ).toMatchObject({
+        entries: [
+          {
+            summary: {
+              revisions: [
+                { id: revision.id, outcomes: [{ runId: worker.id, status: "cancelled" }] },
+              ],
+            },
+          },
+        ],
+      });
+      expect(finished.latestCapture?.outcomes).toEqual([{ runId: worker.id, status: "finished" }]);
+      const fresh = required(finished.latestCapture?.sources[0]?.commit);
+      expect(fresh).not.toBe(previous);
+      const loop = required(await store.loop(finished));
+      expect(await loop.lastApplied(id)).toMatchObject({
+        revisionId: revision.id,
+        sources: [{ runId: worker.id, commit: fresh }],
+      });
       expect(service.execution.list()).toEqual([worker]);
     }
   },
@@ -465,7 +490,7 @@ it("captures an exploratory worker without integrating it or holding back a norm
           requestId: randomUUID(),
         });
         if (result?.type !== "review") throw new Error("Missing review");
-        expect(result.review.revisions.at(-1)?.outcomes).toEqual([
+        expect(result.review.latestCapture?.outcomes).toEqual([
           expect.objectContaining({ runId, status: "finished" }),
         ]);
         return result.review;
@@ -796,6 +821,78 @@ async function task(
   if (result.type !== "task") throw new Error("Missing task response");
   return result.task;
 }
+it("requires a revision even when an empty Relay capture has sources", async () => {
+  const source = await ready();
+  const review = await capture(source, "Before\n");
+  expect(review.revisions).toEqual([]);
+  expect(review.latestCapture?.sources).toHaveLength(1);
+  expect((await task(source, { type: "status" })).canPrepare).toBe(false);
+  await expect(task(source, { type: "prepare", revisionId: randomUUID() })).rejects.toThrow(
+    "Refresh",
+  );
+});
+
+it("uses legacy Relay sources only until a capture replaces them", async () => {
+  const source = await ready();
+  const review = await capture(source);
+  const revision = required(review.revisions.at(-1));
+  const store = await reviews.read(source.id);
+  const path = join(store.root, `${source.id}.json`);
+  const { latestCapture: _capture, ...legacy } = review;
+  await writeFile(path, JSON.stringify({ ...legacy, format: 1 }));
+  expect((await task(source, { type: "status" })).canPrepare).toBe(true);
+  const prepared = await task(source, { type: "prepare", revisionId: revision.id });
+  const operationId = required(prepared.operation?.id);
+  const file = required(revision.files[0]);
+  const { original, modified } = await store.content(source.id, revision.id, file.key);
+  const snapshot = {
+    path: file.path,
+    oldPath: file.oldPath,
+    status: file.status,
+    fingerprint: file.fingerprint,
+    original,
+    modified,
+  };
+  await reviews.write(source.id, (current) =>
+    current.capture(source.id, [{ runId: file.runId, files: [snapshot] }], []),
+  );
+  expect((await reviews.read(source.id)).get(source.id).revisions).toEqual([revision]);
+  expect((await task(source, { type: "status" })).canPrepare).toBe(false);
+  await expect(task(source, { type: "prepare", revisionId: revision.id })).rejects.toThrow(
+    "Refresh",
+  );
+  await expect(task(source, { type: "apply", operationId })).rejects.toThrow("Refresh");
+  expect(await readFile(join(root, "a", "file.txt"), "utf8")).toBe("Before\n");
+});
+
+it("prepares and applies the fresh Relay snapshot after skipping a revision and refuses the stale proposal", async () => {
+  const source = await ready();
+  const first = await capture(source);
+  const revision = required(first.revisions.at(-1));
+  const revisionId = revision.id;
+  const stale = required((await task(source, { type: "prepare", revisionId })).operation?.id);
+  const previous = required(revision.sources?.[0]?.commit);
+  execFileSync("git", ["update-ref", "HEAD", previous], { cwd: source.accepted.record.worktree });
+  const next = await capture(source);
+  expect(next.revisions).toEqual([revision]);
+  const fresh = required(next.latestCapture?.sources[0]?.commit);
+  expect(fresh).not.toBe(previous);
+  await expect(task(source, { type: "apply", operationId: stale })).rejects.toThrow(
+    "Refresh the changed review",
+  );
+  expect(await readFile(join(root, "a", "file.txt"), "utf8")).toBe("Before\n");
+  expect((await task(source, { type: "status" })).canPrepare).toBe(true);
+  const prepared = await task(source, { type: "prepare", revisionId });
+  const operationId = required(prepared.operation?.id);
+  const loop = required(await reviews.loop(next));
+  expect(await loop.proposal(source.id, operationId)).toMatchObject({
+    revisionId,
+    sources: [{ runId: source.accepted.id, commit: fresh }],
+  });
+  expect((await task(source, { type: "apply", operationId })).operation?.status).toBe("applied");
+  expect(await readFile(join(root, "a", "file.txt"), "utf8")).toBe("Worker changes\n");
+});
+
 it("applies repository-relative additions and modifications from a subdirectory target and undoes them", async () => {
   const repo = join(root, "a");
   await mkdir(join(repo, "src"));

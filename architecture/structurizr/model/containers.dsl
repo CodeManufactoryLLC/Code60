@@ -68,9 +68,9 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
     }
 
     # Persistent Data Stores
-    projectDb = container "Project DB & Sidecar" "Projects, prompts, commands, tasks, chats, approved outcomes and ordinary capability files with Intent attachment metadata." "SQLite / JSON / Markdown" "Database"
+    projectDb = container "Project DB & Sidecar" "Projects, prompts, commands, tasks, chats, format 2 project reviews, approved outcomes and ordinary capability files with Intent attachment metadata." "SQLite / JSON / Markdown" "Database"
     memoryDb = container "Memory DB" "Episodic memories, FTS5, and vectors." "SQLite FTS5" "Database"
-    opsStores = container "Operational Stores" "Usage, schedules, mailboxes, Relay state." "SQLite / JSON" "Database"
+    opsStores = container "Operational Stores" "Usage, schedules, mailboxes, Relay state and format 2 Relay reviews." "SQLite / JSON" "Database"
     recordsAndLogs = container "Run Records & Logs" "Run transcripts and 7d diagnostic logs." "Private JSONL" "Database"
     configAndMcpState = container "Config & MCP State" "config.json, mcp.json, journals, installs." "Guarded JSON" "Database"
     embeddingModel = container "Embedding Model" "Bundled offline INT8 code embeddings." "ONNX (local)" "Database"

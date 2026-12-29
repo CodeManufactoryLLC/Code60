@@ -222,6 +222,19 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
       "Newer plugin data is refused; older data is migrated by the plugin's ordered scripts. The tables of the removed specs, tasks and Factory plugins stay in the database, unread. Those of workstreams, the unreleased name of campaigns, are renamed together with their folders.",
   },
   {
+    id: "review-store",
+    label: "Project chat and Relay review metadata",
+    kind: "store",
+    scheme: "format",
+    public: false,
+    sources: [
+      source("src/bridge/reviews.ts", "REVIEW_FORMAT"),
+      source("src/application/reviews.ts", "format: REVIEW_FORMAT"),
+    ],
+    mismatch:
+      "Format 1 is read unchanged and upgraded on the next save. Older builds cannot read format 2. Newer formats are refused without rewriting the review.",
+  },
+  {
     id: "run-records",
     label: "Run records (.code60/runs run.json and events.jsonl)",
     kind: "store",

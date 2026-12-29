@@ -2406,7 +2406,7 @@ describe("retained project runtimes", {
     const a = await project("a");
     const store = shownState().reviews as ReviewStore;
     const review = await store.create(null, 0, "A");
-    await store.capture(review.id, []);
+    await store.capture(review.id, [{ runId: "worker", error: "Missing checkout" }]);
     const revisionId = store.get(review.id).revisions[0]?.id as string;
     const identity = {
       project: a.path,
@@ -7220,6 +7220,20 @@ describe("orchestrated workers over ACP", {
       expect(await chatOf(await open(await started(), shownId))).toBe(shownId);
     });
 
+    async function waitForSiblingCapture(worker: string, sibling: string) {
+      // The fake session has no active prompt both before the turn and while the
+      // host is still publishing its result. Wait for the host's idle event and
+      // the capture it schedules before starting another capture or ending the busy turn.
+      await vi.waitFor(
+        () => {
+          expect(session(worker)?.turnActive).toBe(true);
+          expect(shownRuns().find((run) => run.record.id === sibling)?.view?.status).toBe("idle");
+          expect(shownState().reviewCaptures.size).toBe(0);
+        },
+        { timeout: UNIT_CONDITION_WAIT_MS },
+      );
+    }
+
     it("keeps a busy worker and its settled sibling read-only until every captured turn settles", async () => {
       const { identity, call, scope, worker } = await taskFixture(
         Buffer.from("after\n"),
@@ -7227,7 +7241,7 @@ describe("orchestrated workers over ACP", {
       );
       expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
       const sibling = await dispatch(call, scope, "settled sibling", "sibling");
-      await vi.waitFor(() => expect(session(sibling)?.turnActive).toBe(false));
+      await waitForSiblingCapture(worker, sibling);
       await controller.reviewing.captureReview({ ...identity, requestId: randomUUID() });
       expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
       session(worker)?.endTurn("end_turn");
@@ -7235,10 +7249,52 @@ describe("orchestrated workers over ACP", {
       await vi.waitFor(
         async () =>
           expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("after\n"),
-        { timeout: 10_000 },
+        { timeout: UNIT_CONDITION_WAIT_MS },
       );
       // Nothing waits in a separate working tree for an Apply step.
       expect(git.worktrees.filter((spec) => spec.branch.startsWith("code60/chat-"))).toEqual([]);
+    });
+
+    it("integrates fresh sources on the same revision when an unchanged worker and an empty sibling finish", async () => {
+      const { identity, revisionId, call, scope, worker, tasks } = await taskFixture(
+        Buffer.from("after\n"),
+        "automatic",
+      );
+      const first = shownRuns().find((run) => run.record.id === worker)?.record.worktree;
+      const adapter: Git = git;
+      const snapshot = adapter.reviewSnapshot;
+      if (!first || !snapshot) throw new Error("Missing first worker checkout");
+      const fresh = "c".repeat(40);
+      const base = "a".repeat(40);
+      tasks.snapshot.mockImplementation(async (path) => (path === first ? fresh : base));
+      adapter.reviewSnapshot = async (path, ...args) =>
+        path === first ? snapshot(path, ...args) : { files: [], truncated: false };
+      const sibling = await dispatch(call, scope, "empty sibling", "empty-sibling");
+      await waitForSiblingCapture(worker, sibling);
+      expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("before\n");
+      session(worker)?.endTurn("end_turn");
+      await vi.waitFor(
+        async () => {
+          expect(await shownState().tasks?.lastApplied(identity.reviewId)).toMatchObject({
+            revisionId,
+            sources: [
+              { runId: worker, commit: fresh },
+              { runId: sibling, commit: base },
+            ],
+          });
+        },
+        { timeout: UNIT_CONDITION_WAIT_MS },
+      );
+      const review = await controller.reviewing.readReview({
+        ...identity,
+        requestId: randomUUID(),
+      });
+      expect(review.error).toBeUndefined();
+      expect(review.revisions).toMatchObject([
+        { id: revisionId, sources: [{ runId: worker, commit: "b".repeat(40) }] },
+      ]);
+      expect(review.latestCapture?.sources).toHaveLength(2);
+      expect(await fs.readFile(join(identity.project, "task.txt"), "utf8")).toBe("after\n");
     });
 
     it("hands a merge conflict back to the orchestrator and writes nothing", async () => {
