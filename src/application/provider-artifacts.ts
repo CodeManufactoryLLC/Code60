@@ -25,29 +25,29 @@ export function providerUnavailableReason(id: string, target: string): string | 
 }
 export const PROVIDER_RELEASES: Record<string, ManagedProviderRelease> = {
   copilot: {
-    version: "1.0.114",
+    version: "1.0.129",
     binary: "package/copilot",
     archives: {
       "linux-x64": {
-        url: "https://registry.npmjs.org/@github/copilot-linux-x64/-/copilot-linux-x64-1.0.114.tgz",
+        url: "https://registry.npmjs.org/@github/copilot-linux-x64/-/copilot-linux-x64-1.0.129.tgz",
         integrity:
-          "sha512-gHnINm9ffFqz+G19cQUqRe3lsTAQO3Tbdj7r7Bx1ktZvC5X6iXd/nfo1DRTj9magb52aGRiuwB3yvD1lkW68xQ==",
+          "sha512-1LcDFLzfkcIRhGK4nyaPLaASjb28THwld+Q1ZLLihVL1ok1AjRk0y7BRzvVvaefQnd1nDTAybAuq/6/XGqw8Rw==",
       },
       "darwin-arm64": {
-        url: "https://registry.npmjs.org/@github/copilot-darwin-arm64/-/copilot-darwin-arm64-1.0.114.tgz",
+        url: "https://registry.npmjs.org/@github/copilot-darwin-arm64/-/copilot-darwin-arm64-1.0.129.tgz",
         integrity:
-          "sha512-Mw47DTwMNDG0bb4t1rVu7S+ekdThIGGitpG28/wGpACZ0lFhYnpNEoSJ7hHBM3oix4b/w6+ZcmxE9J9MngsR9Q==",
+          "sha512-fH9f3y6NFDHJboy/Gy0BmlrV19vC2Aq83HwHBmDhbHUDKgZURWu2NBu4t7SXpJgYyX/TJK/2swJOo3MdmN8SSg==",
       },
       "win32-x64": {
-        url: "https://registry.npmjs.org/@github/copilot-win32-x64/-/copilot-win32-x64-1.0.114.tgz",
+        url: "https://registry.npmjs.org/@github/copilot-win32-x64/-/copilot-win32-x64-1.0.129.tgz",
         integrity:
-          "sha512-yAVpmoYDd9wy9C+zTpx+J1378J3a/aTKXm5jRvHhe8OVsYSt3fG7BiRfHT5T4NwLBkJnrlJaLNe0LOsVPdqwRA==",
+          "sha512-j+84j4psMS030DJeciojt59YB3XfERP17F9yfBHocqYgEZoamKf8acMeLFVUe3+G3Dzixd+YJ7iFpS+LzcL96w==",
         binary: "package/copilot.exe",
       },
       "win32-arm64": {
-        url: "https://registry.npmjs.org/@github/copilot-win32-arm64/-/copilot-win32-arm64-1.0.114.tgz",
+        url: "https://registry.npmjs.org/@github/copilot-win32-arm64/-/copilot-win32-arm64-1.0.129.tgz",
         integrity:
-          "sha512-xPFBZYeGUDcaP0Ve48vhIk9dZLWmmpdztY6fgc3+vNAJ7njdFZkUvejjAmNUCFLRhC06PPMAKbPCJY0/7Xq+2Q==",
+          "sha512-WbrTj0/RDx7Ii7RXS/qMQI50Huqg0sYGAtaCsAUnMks3sF5EByHcfoE66nUHnCaTGWRmIXov5vb6ubI804aLcQ==",
         binary: "package/copilot.exe",
       },
     },
