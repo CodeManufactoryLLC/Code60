@@ -302,6 +302,32 @@ describe("visual stability hooks", () => {
     expect(ids()).toEqual(["page:projects:p-1"]);
   });
 
+  it.each(["alpha", undefined])(
+    "keeps the incoming search tab (%s), never the previous preview",
+    (id) => {
+      const input = {
+        shown: "beta",
+        chatDisplayed: true,
+        page: undefined,
+        opens: 0,
+        known: "alpha\nbeta",
+        ready: true,
+      };
+      const render = () => harness().render(() => useMainTabs(input));
+      render().intend("keep", id);
+      expect(render().tabs.entries).toMatchObject([{ id: "beta", kept: false }]);
+      input.shown = "alpha";
+      render();
+      expect(render().tabs.entries).toMatchObject([{ id: "alpha", kept: true }]);
+      input.shown = "beta";
+      render();
+      expect(render().tabs.entries).toMatchObject([
+        { id: "alpha", kept: true },
+        { id: "beta", kept: false },
+      ]);
+    },
+  );
+
   it("follows the chat or page on show with one strip of tabs, and reopens a closed chat", () => {
     const listeners = new Map<string, (event: Event) => void>();
     vi.stubGlobal("document", {

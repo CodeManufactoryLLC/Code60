@@ -12,6 +12,7 @@ import {
 import { Button as AppButton } from "./carbon/button.js";
 import { Select as CarbonSelect } from "./carbon/fields.js";
 import { MultiSelect, type MultiSelectOption } from "./carbon/multi-select.js";
+import type { TabIntent } from "./chat-tabs.js";
 import { formatDateTime } from "./date-format.js";
 import { ErrorNotice } from "./error-notice.js";
 import { Icon } from "./icons.js";
@@ -65,7 +66,7 @@ const COLLAPSED_MATCHES = 2;
 /** Overviews longer than this start clamped behind Show more. */
 const OVERVIEW_CLAMP = 480;
 
-type LinkEvent = Pick<MouseEvent, "button" | "preventDefault">;
+type LinkEvent = Pick<MouseEvent, "button" | "preventDefault" | "ctrlKey" | "metaKey" | "detail">;
 
 /**
  * The handlers of a link that opens a result, or a citation's source, as a tab. A destination page
@@ -74,10 +75,9 @@ type LinkEvent = Pick<MouseEvent, "button" | "preventDefault">;
  */
 export function resultLink(
   page: boolean,
-  open: () => void,
+  open: (how?: TabIntent) => void,
 ): {
   "data-page-tab-choice"?: "";
-  "data-chat-tab-choice"?: "";
   onClick(event: LinkEvent): void;
   onAuxClick?: (event: LinkEvent) => void;
 } {
@@ -90,15 +90,14 @@ export function resultLink(
       },
     };
   return {
-    "data-chat-tab-choice": "",
     onClick: (event) => {
       event.preventDefault();
-      open();
+      open(event.ctrlKey || event.metaKey ? "new" : event.detail === 2 ? "keep" : undefined);
     },
     onAuxClick: (event) => {
       if (event.button !== 1) return;
       event.preventDefault();
-      open();
+      open("new");
     },
   };
 }
@@ -111,7 +110,7 @@ function opensPage(source: Pick<ProjectSearchSource, "ref">) {
 
 /** The handlers that open `source` as a tab (`resultLink`). */
 function sourceLink(source: ProjectSearchSource, session: Pick<SearchSession, "open">) {
-  return resultLink(opensPage(source), () => void session.open(source));
+  return resultLink(opensPage(source), (how) => void session.open(source, how));
 }
 
 function resultTitle(result: ProjectSearchResult) {
@@ -335,7 +334,10 @@ export function SearchResultsView({
                     key={part.start}
                     aria-label={`Source ${(part.source ?? 0) + 1}: ${source.title}${source.project ? ` (${source.project.name})` : ""}`}
                     title={source.project?.name ?? source.label}
-                    {...resultLink(opensPage(source), () => void session.showCitation(source))}
+                    {...resultLink(
+                      opensPage(source),
+                      (how) => void session.showCitation(source, how),
+                    )}
                   >
                     {part.text}
                   </Link>
@@ -471,7 +473,7 @@ export interface SearchViewProps {
   hasProjects: boolean;
   onProjects(): void;
   /** Opens a result's target as a tab. */
-  onOpen(result: ProjectSearchOpened): void;
+  onOpen(result: ProjectSearchOpened, how?: TabIntent): void;
   onOpenSettings?(section: SettingsSectionId): void;
   /** Each time Search is asked for, the cursor goes to its field. */
   focus?: FocusRequest | undefined;
@@ -507,7 +509,7 @@ export function SearchView({
           api,
           databaseEpoch,
           provider: () => providerRef.current,
-          onOpen: (target) => ports.current.onOpen(target),
+          onOpen: (target, how) => ports.current.onOpen(target, how),
           openPage: (page) => ports.current.openPage?.(page),
           openSettings: (section) => ports.current.onOpenSettings?.(section),
         },

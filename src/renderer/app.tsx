@@ -33,7 +33,7 @@ import { AppSidebar, SidebarHistoryContext, showOnChats, useAppSidebar } from ".
 import { AskStore, AskStoreContext, useAskState } from "./ask-store.js";
 import { shownChatKey as sidecarChatKey } from "./campaigns/campaign-home-opens.js";
 import { displayedPageTab, pageTabTarget } from "./chat-tabs.js";
-import { builtinRelayId, conversationId } from "./chats.js";
+import { builtinRelayId, conversationId, projectChat } from "./chats.js";
 import { definitionMap } from "./command-registry.js";
 import { useConversationOpens } from "./conversation-opens.js";
 import { bindDatabaseWrites } from "./database-api.js";
@@ -522,6 +522,14 @@ export function App({
     databaseKey: JSON.stringify([database, state?.databaseGeneration ?? 0]),
     hasProjects: recentProjects(snapshot ?? {}).length > 0,
     focus: sidebar.searchFocus,
+    intend: ({ source, projectId }, how) => {
+      const chats = snapshot?.chats ?? [];
+      const chat =
+        source.kind === "project"
+          ? chats.find((entry) => entry.projectId === projectId && !entry.archived)
+          : projectChat(chats, projectId, source.runId);
+      mainTabs.intend(how, source.runId ?? (chat && conversationId(chat)));
+    },
     onProjects: openProjectSelector,
     setSettingsSection,
     setTabs,

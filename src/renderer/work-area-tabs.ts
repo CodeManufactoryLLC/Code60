@@ -418,13 +418,13 @@ export function useMainTabs({
   return {
     tabs,
     dispatch,
-    /** A choice in the history: plain, kept, or in a new tab. The shown chat is kept at once. */
-    intend: useCallback((how: TabIntent | undefined, id: string) => {
+    /** An unresolved search destination (undefined) belongs to the next chat, never the old one. */
+    intend: useCallback((how: TabIntent | undefined, id: string | undefined) => {
       const active = current.current.chatOnShow;
       if (how === "keep" && active !== undefined && (id === "" || id === active))
         dispatch({ type: "keep", id: active });
-      else if (how && id === active) dispatch({ type: "keep", id });
-      else intent.current = how && { how, id };
+      else if (how && id !== undefined && id === active) dispatch({ type: "keep", id });
+      else intent.current = how && { how, id: id ?? "" };
     }, []),
   };
 }
