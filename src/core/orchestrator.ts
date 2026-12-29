@@ -149,6 +149,8 @@ export interface Orchestrator {
    * Every asynchronous method below resolves only after the events it caused were delivered.
    */
   onEvent(listener: (event: RunEvent, delivery: EventDelivery) => void): () => void;
+  /** Resolves once subscribers have received all events already emitted by this run. */
+  eventsDelivered(runId: string): Promise<void>;
   /** Any change to what `runs()` returns, including every event. */
   onChange(listener: () => void): () => void;
   /** Problems that do not change a run's outcome, such as a failed record write. */
@@ -385,6 +387,7 @@ export async function createOrchestrator(
       return delivered(run, run.finished);
     },
     onEvent: (listener) => events.add(listener),
+    eventsDelivered: (runId) => find(runId).delivered(),
     onChange: (listener) => changes.add(listener),
     onWarning: (listener) => warnings.add(listener),
     reply(runId, text, origin, deliveredText, images) {

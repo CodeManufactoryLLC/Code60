@@ -33,7 +33,7 @@ import { emptySessionState, mcpToolsForRole, renderIncidentBrief } from "../src/
 import { agentMessageSender, DEFAULT_CONFIG, defaultDeps } from "../src/core/index.js";
 import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
 import { privateDirectory } from "../src/platform/index.js";
-import { FakeAgents, FakeGit, FakeProcesses, flush } from "./fakes.js";
+import { FakeAgents, FakeClock, FakeGit, FakeProcesses, flush } from "./fakes.js";
 import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
 import { attachMemoryScheduler } from "./support/memory-scheduler.js";
 import { attachRelayMailbox } from "./support/relay-mailbox.js";
@@ -86,8 +86,8 @@ function create(
   notify: () => void = vi.fn(),
   confirm: (title: string, detail: string) => Promise<boolean> = async () => false,
   memory?: MemoryService,
+  deps = defaultDeps(),
 ) {
-  const deps = defaultDeps();
   const git = new FakeGit();
   git.repoInfo = async () => {
     throw new Error("not Git");
@@ -276,6 +276,88 @@ it("rewinds a zero-edit request, retires its provider, and sends only surviving 
   await vi.waitFor(() => expect(agents.sessions[2]?.prompts).toHaveLength(1));
   expect(agents.sessions[2]?.prompts[0]).toContain("Surviving prefix");
   expect(agents.sessions[2]?.prompts[0]).not.toContain("Discarded request marker");
+});
+it("keeps a delayed first prompt through Undo of the next Send and restart", async () => {
+  const deps = defaultDeps();
+  deps.clock = new FakeClock(); // The append grace cannot expire while the prompt is held.
+  let entered!: () => void;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const append = deps.fs.appendFile;
+  deps.fs.appendFile = async (path, data, options) => {
+    if (
+      path.endsWith("events.jsonl") &&
+      data
+        .trim()
+        .split("\n")
+        .some((line) => {
+          const event = JSON.parse(line);
+          return event.type === "prompt" && event.turn === 1;
+        })
+    ) {
+      entered();
+      await gate;
+    }
+    return append(path, data, options);
+  };
+  relay = create(undefined, vi.fn(), async () => true, undefined, deps);
+  await connect();
+  const id = required(relay.snapshot().run).id;
+  try {
+    await relay.action({ type: "send", id, text: "Surviving prefix" });
+    await held;
+    await relayIdle();
+    const prior = internals(relay).turns;
+    const second = relay.action({ type: "send", id, text: "Discarded request marker" });
+    // Send registered its continuation first. It has entered the turn queue, but the
+    // real append still needs I/O, so an unfenced checkpoint samples the empty journal.
+    await prior;
+    expect(relay.snapshot().events.some(({ event }) => event.type === "prompt")).toBe(false);
+    release();
+    await second;
+  } finally {
+    release();
+  }
+  await relayIdle();
+  const checkpoint = required(internals(relay).checkpoints.latest);
+  expect(checkpoint.turn).toBe(2);
+  const undo = {
+    type: "undo-request" as const,
+    id,
+    checkpointId: checkpoint.id,
+    replacesDraft: false,
+  };
+  expect(await relay.action(undo)).toMatchObject({
+    type: "rewound",
+    text: "Discarded request marker",
+  });
+  const followUp = async (session: number, text: string) => {
+    await relayIdle();
+    await relay.action({ type: "send", id: required(relay.snapshot().run).id, text });
+    const prompts = required(agents.sessions[session]).prompts;
+    expect(prompts).toHaveLength(1);
+    const prompt = required(prompts[0]);
+    expect(prompt).toContain(text);
+    expect(prompt).not.toContain("Discarded request marker");
+    return prompt.includes("Surviving prefix");
+  };
+  const immediate = await followUp(1, "A fresh follow-up");
+  await relay.shutdown();
+  relay = create();
+  await connect();
+  const restarted = await followUp(2, "After restart");
+  const raw = await internals(relay).store.history();
+  expect(raw.messages[0]?.text).toBe("Surviving prefix");
+  expect({ before: checkpoint.before, immediate, restarted }).toEqual({
+    before: required(raw.messages[0]?.sourceEnd),
+    immediate: true,
+    restarted: true,
+  });
 });
 it("keeps the reply summary of surviving turns after Undo reconnects Relay", async () => {
   agents.script = (_text, session) => {
@@ -2381,6 +2463,9 @@ it("sends an already-queued Relay worker reply now, ahead of the rest of its que
   await vi.waitFor(() => expect(worker()).not.toHaveProperty("queued"));
 });
 type RelayInternals = {
+  turns: Promise<unknown>;
+  checkpoints: ChatCheckpoints;
+  store: RelayStore;
   tasks: Map<string, unknown>;
   knownTasks: Set<string>;
   releasedTasks: number;
