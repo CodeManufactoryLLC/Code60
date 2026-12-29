@@ -22,6 +22,17 @@ runs:
         docker info
     - shell: bash
       run: npm run devcontainer -- up
+    # Seed the container's private cache with just the integrity-checked package data.
+    # The container still performs its own clean install, including native dependencies.
+    - name: Reuse downloaded npm packages
+      shell: bash
+      run: |
+        cache="$(npm config get cache)/_cacache"
+        if [[ -d "$cache" ]]; then
+          mkdir -p .devcontainer/local/npm
+          cp -R "$cache" .devcontainer/local/npm/
+          npm run devcontainer -- exec cp -R .devcontainer/local/npm/_cacache /home/node/.npm/
+        fi
     - shell: bash
       run: npm run devcontainer -- exec npm ci
     - shell: bash
@@ -46,6 +57,8 @@ runs:
     - uses: actions/upload-artifact@v7.0.2
       with:
         name: code60-linux-payload
+        # The payload tarball is already gzip-compressed.
+        compression-level: 0
         path: release/payloads/
         retention-days: ${{ inputs.retention-days }}
         if-no-files-found: error

@@ -83,6 +83,7 @@ describe("branch protection policy", () => {
     expect(ci.jobs.passed.needs).toEqual([
       "impact",
       "check",
+      "coverage",
       "burn-in",
       "browser",
       "payload",
@@ -143,6 +144,7 @@ describe("Docker-only validation", () => {
     expect(Object.keys(ci.jobs)).toEqual([
       "impact",
       "check",
+      "coverage",
       "burn-in",
       "browser",
       "payload",
@@ -295,20 +297,23 @@ describe("Docker-only validation", () => {
   );
 
   it("uses Node 24, runs the real browser journeys and gates on the aggregate check", () => {
-    for (const name of ["check", "browser", "payload", "docker", "tla"])
+    for (const name of ["check", "coverage", "browser", "payload", "docker", "tla"])
       expect(
         ci.jobs[name].steps.some(
           (step) =>
             step.uses?.startsWith("actions/setup-node") && step.with["node-version"] === "24",
         ),
       ).toBe(true);
-    // The journeys are sharded so they no longer set the length of every run; npm appends the
-    // shard to the script's last command, which is playwright test.
-    expect(ci.jobs.browser.strategy).toEqual({ "fail-fast": false, matrix: { shard: [1, 2, 3] } });
-    expect(
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-      position(ci.jobs.browser, "npm run test:browser -- --shard=${{ matrix.shard }}/3"),
-    ).toBeGreaterThanOrEqual(0);
+    const shards = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    expect(ci.jobs.browser.strategy).toEqual({ "fail-fast": false, matrix: { shard: shards } });
+    const journeys = ci.jobs.browser.steps.find(
+      (step) =>
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+        step.run === "npm run test:browser -- --fully-parallel --shard=${{ matrix.shard }}/9",
+    );
+    const weights = journeys.env.PWTEST_SHARD_WEIGHTS.split(":").map(Number);
+    expect(weights).toHaveLength(shards.length);
+    expect(weights.every((weight) => Number.isInteger(weight) && weight > 0)).toBe(true);
     expect(packageJson.scripts["test:browser"]).toBe("npm run build && playwright test");
     // Every shard keeps its own results, under names the weekly flake report still collects.
     const artifacts = ci.jobs.browser.steps
@@ -326,8 +331,68 @@ describe("Docker-only validation", () => {
     const passedStep = ci.jobs.passed.steps.at(-1);
     expect(passedStep.env.CI_NEEDS).toContain("toJSON(needs)");
     expect(passedStep.run).toBe("node scripts/ci-impact.mjs gate");
-    for (const job of ["check", "browser", "payload", "docker", "tla"])
+    for (const job of ["check", "coverage", "browser", "payload", "docker", "tla"])
       expect(ci.jobs[job].if).toBe(`contains(fromJSON(needs.impact.outputs.jobs), '${job}')`);
+  });
+
+  it("shares the npm cache only between jobs that install packages", () => {
+    const setup = (job) =>
+      job.steps.find((step) => step.uses?.startsWith("actions/setup-node@")).with;
+    for (const job of ["check", "coverage", "browser", "payload", "platform", "burn-in"]) {
+      expect(setup(ci.jobs[job]).cache).toBe("npm");
+      expect(setup(ci.jobs[job])["cache-dependency-path"].trim().split("\n")).toEqual([
+        "package.json",
+        "package-lock.json",
+      ]);
+    }
+    expect(setup(ci.jobs.quarantine).cache).toBeUndefined();
+    expect(setup(ci.jobs.quarantine)["package-manager-cache"]).toBe(false);
+  });
+
+  it("runs the entire check chain and gates the merged coverage of every unit shard", () => {
+    const { check, coverage } = ci.jobs;
+    expect(check.strategy["fail-fast"]).toBe(false);
+    expect(check.strategy.matrix.shard).toContain("&& '[1,2,3,4,5]' || '[1]'");
+    expect(packageJson.scripts.check).toBe(
+      `${packageJson.scripts["check:precommit"]} && npm run test:coverage`,
+    );
+    expect(check.steps.find((step) => step.run === "npm run check:precommit").if).toContain(
+      "matrix.shard == 1",
+    );
+    const unit = check.steps.find((step) => step.run?.includes("vitest run"));
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+    expect(unit.env.CODE60_UNIT_SHARD).toBe("${{ matrix.shard }}");
+    expect(unit.run.trim()).toBe(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+      "npm run pretest:coverage\nnpx --no-install vitest run --coverage --shard=${{ matrix.shard }}/5",
+    );
+    expect(
+      check.steps.find((step) => step.with?.path === "test-results/blobs/").with[
+        "if-no-files-found"
+      ],
+    ).toBe("error");
+    expect(coverage.needs).toEqual(["impact", "check"]);
+    expect(coverage.steps[0].with["fetch-depth"]).toBe(0);
+    expect(
+      coverage.steps.find((step) => step.uses?.startsWith("actions/download-artifact@")).with,
+    ).toMatchObject({
+      pattern: "unit-blob-*",
+      "merge-multiple": true,
+      path: "test-results/blobs/",
+    });
+    expect(
+      coverage.steps
+        .find((step) => step.run?.includes("--mergeReports"))
+        .run.trim()
+        .split("\n"),
+    ).toEqual([
+      'for i in 1 2 3 4 5; do test -s "test-results/blobs/unit-$i.json"; done',
+      "npx --no-install vitest --mergeReports=test-results/blobs --coverage",
+      "npm run check:coverage:new",
+    ]);
+    expect(packageJson.scripts["test:coverage"]).toBe(
+      `vitest run --coverage && ${packageJson.scripts["check:coverage:new"]}`,
+    );
   });
 
   it("requires exact main-based release preflight and unconditional validation", () => {

@@ -2,7 +2,7 @@
 // Synthetic external harnesses for isolated tests. Never uses provider accounts or networks.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { chmod, copyFile, mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { basename, dirname, join } from "node:path";
@@ -14,10 +14,15 @@ const log = process.env.CODE60_QA_PROCESS_LOG;
 if (!home || !repo || !log) process.exit(90);
 const args = process.argv.slice(2);
 const provider = /\/providers\/([^/]+)\//.exec(process.argv[1])?.[1] ?? basename(process.argv[1]);
+// Shutdown can interrupt a probe at startup. Publish complete process evidence atomically.
+const record = `${process.pid}-${randomUUID()}.json`;
+const pendingRecord = join(log, "..", record);
 writeFileSync(
-  join(log, `${process.pid}-${randomUUID()}.json`),
+  pendingRecord,
   JSON.stringify({ pid: process.pid, kind: provider, cwd: process.cwd() }),
+  { flag: "wx" },
 );
+renameSync(pendingRecord, join(log, record));
 const versions = {
   claude: "2.1.331",
   antigravity: "1.6.4",

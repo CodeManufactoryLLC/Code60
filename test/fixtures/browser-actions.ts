@@ -211,19 +211,23 @@ export async function createDatabase(page: Page, directory: string) {
   await chooser.getByLabel("Database filename", { exact: true }).fill("projects.sqlite");
   await chooser.getByRole("button", { name: "Create database", exact: true }).click();
   await expect(chooser).toHaveCount(0);
+  // The picker closes before the switch completes. The switch closes any open project dialog.
+  await expect
+    .poll(async () => (await page.evaluate(() => window.code60.snapshot())).database)
+    .toBe(join(directory, "projects.sqlite"));
 }
 export async function openProject(page: Page, directory: string, name: string) {
   if (!(await page.locator('#navigation-sidebar [aria-label="Chat history"]').isVisible())) {
     await openChat(page);
   }
-  const snapshot = await page.evaluate(() => window.code60.snapshot());
+  // The renderer may still be applying the database change. Follow the dialog it opened.
+  const selector = page.getByRole("dialog", { name: "Projects", exact: true });
+  const newChat = page.getByRole("dialog", { name: "New chat", exact: true });
   await page.locator("cds-aichat-history-toolbar cds-icon-button").click();
-  if (loadedProjects(snapshot).length > 0) {
-    const newChat = page.getByRole("dialog", { name: "New chat", exact: true });
-    await expect(newChat).toBeVisible();
+  await expect(selector.or(newChat).first()).toBeVisible();
+  if (await newChat.isVisible()) {
     await newChat.getByRole("button", { name: "Select Project", exact: true }).click();
   }
-  const selector = page.getByRole("dialog", { name: "Projects", exact: true });
   await selector.getByRole("button", { name: "New Project", exact: true }).click();
   const chooser = page.getByRole("dialog", { name: "Choose folder", exact: true });
   await expect(chooser).toBeVisible();
@@ -264,7 +268,21 @@ export async function newProjectSession(page: Page, name: string) {
   const newChat = await openNewChatModal(page);
   const row = newChat.locator(".chat-history-project-row").filter({ hasText: name }).first();
   await expect(row).toBeVisible();
+  const tabs = page.getByRole("tablist", { name: "Open tabs", exact: true });
+  const previous = await tabs
+    .locator("[data-chat-tab]")
+    .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-chat-tab")));
   await row.getByRole("button", { name: "New Session", exact: true }).click();
+  await expect(newChat).toHaveCount(0);
+  // The previous session's sidecar can still accept clicks until the new tab takes over.
+  await expect
+    .poll(async () => {
+      const selected = await tabs
+        .locator('[aria-selected="true"][data-chat-tab]')
+        .getAttribute("data-chat-tab");
+      return !!selected && !previous.includes(selected);
+    })
+    .toBe(true);
 }
 
 /** The Chat Sidecar's row of open tabs: Explorer, associated files, Terminals, Changes, Recall. */

@@ -914,6 +914,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     // While the Campaign Manager's own turn runs, the header's name carries the spotlight, open
     // or closed, and says so in words.
     await title.click();
+    await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toBeVisible();
     await message.fill("Work until I stop you");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     const stop = page.getByRole("button", { name: "Stop", exact: true });
@@ -991,6 +992,9 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
 
     // Something else at work: open, only its row shows it; closed, the header does, in words too.
     await tracker.click();
+    await expect(
+      page.getByRole("heading", { name: "Bug Tracker", level: 2, exact: true }),
+    ).toBeVisible();
     await message.fill("Work until I stop you");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(stop).toBeVisible();
@@ -1056,6 +1060,9 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
 
     // A folded section shows the work of an assistant it hides, on its heading, and says so.
     await tracker.click();
+    await expect(
+      page.getByRole("heading", { name: "Bug Tracker", level: 2, exact: true }),
+    ).toBeVisible();
     await message.fill("Work until I stop you");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(stop).toBeVisible();

@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 const suites = ["check", "browser", "docker"];
 const everything = [...suites, "platform"];
 // The TLA+ lock model is rechecked only when the lock, its specification or its runner changes.
-const jobs = ["check", "burn-in", "browser", "payload", "docker", "platform", "tla"];
+const jobs = ["check", "coverage", "burn-in", "browser", "payload", "docker", "platform", "tla"];
 const order = ["instructions", ...suites, "platform", "tla"];
 
 function forPath(path) {
@@ -81,6 +81,7 @@ export function classify(paths) {
 export function selectedJobs(plan, eventName) {
   return jobs.filter((job) => {
     if (job === "check") return plan.includes("instructions") || plan.includes("check");
+    if (job === "coverage") return plan.includes("check");
     // Burn-in of changed unit tests; a fast no-op when no test file changed. A queue entry burned
     // in the same test files on its pull request, whose CI passed it before the queue took it, so
     // the queue skips it: there it was often the slowest job, and a flake there ejects the entry

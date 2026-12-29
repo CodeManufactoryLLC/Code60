@@ -27,6 +27,8 @@ test("browser: campaign rules are written on Home and changed by an agent only t
   const fixture = await browserApp(browser, ["--session-info", "--campaign"]);
   const shot = async (name: string, target: Locator) => {
     const path = info.outputPath(`${name}.png`);
+    // The live proposal is replaced with its persisted card when the turn finishes.
+    await expect(target.page().getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
     await target.screenshot({ path });
     await info.attach(name, { path, contentType: "image/png" });
   };

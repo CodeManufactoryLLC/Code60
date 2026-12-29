@@ -46,23 +46,89 @@ jobs:
   check:
     needs: impact
     if: contains(fromJSON(needs.impact.outputs.jobs), 'check')
-    name: Linux / Node 24
+    name: Linux / Node 24 (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Instructions-only plans need just one runner.
+        shard: ${{ fromJSON(contains(fromJSON(needs.impact.outputs.plan), 'check') && '[1,2,3,4,5]' || '[1]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    steps:
+      # Some tests exercise the real repository and merge base.
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        # Start a fresh cache shared only by jobs that install packages.
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            package.json
+            package-lock.json
+          package-manager-cache: false
+      - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
+      - uses: ./.github/actions/private-node
+      - if: contains(fromJSON(needs.impact.outputs.plan), 'instructions')
+        run: npm run check:instructions
+      - if: matrix.shard == 1 && contains(fromJSON(needs.impact.outputs.plan), 'check')
+        run: npm run check:precommit
+      - if: contains(fromJSON(needs.impact.outputs.plan), 'check')
+        env:
+          CODE60_UNIT_SHARD: ${{ matrix.shard }}
+        run: |
+          npm run pretest:coverage
+          npx --no-install vitest run --coverage --shard=${{ matrix.shard }}/5
+      - uses: actions/upload-artifact@v7.0.2
+        if: contains(fromJSON(needs.impact.outputs.plan), 'check')
+        with:
+          name: unit-blob-${{ matrix.shard }}
+          path: test-results/blobs/
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
+      - name: Summarize flaky and failed tests
+        if: always() && contains(fromJSON(needs.impact.outputs.plan), 'check')
+        run: node scripts/flake-ledger.mjs summarize
+      - uses: actions/upload-artifact@v7.0.2
+        if: always() && contains(fromJSON(needs.impact.outputs.plan), 'check')
+        with:
+          name: reports-linux-node-24-${{ matrix.shard }}
+          overwrite: true
+          path: test-results/reports/
+          retention-days: 7
+          if-no-files-found: warn
+  coverage:
+    needs: [impact, check]
+    if: contains(fromJSON(needs.impact.outputs.jobs), 'coverage')
+    name: Combined unit coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       # Full history: the new-code coverage gate diffs against the merge base.
       - uses: actions/checkout@v7
         with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@v7
-        with: { node-version: "24", cache: npm, package-manager-cache: false }
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            package.json
+            package-lock.json
+          package-manager-cache: false
       - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
-      - uses: ./.github/actions/private-node
-      - if: contains(fromJSON(needs.impact.outputs.plan), 'instructions')
-        run: npm run check:instructions
-      - if: contains(fromJSON(needs.impact.outputs.plan), 'check')
-        run: npm run check
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: unit-blob-*
+          merge-multiple: true
+          path: test-results/blobs/
+      - name: Require every shard and apply the new-code gate to combined coverage
+        run: |
+          for i in 1 2 3 4 5; do test -s "test-results/blobs/unit-$i.json"; done
+          npx --no-install vitest --mergeReports=test-results/blobs --coverage
+          npm run check:coverage:new
       - uses: actions/upload-artifact@v7.0.2
-        if: always() && contains(fromJSON(needs.impact.outputs.plan), 'check')
+        if: always()
         with:
           {
             name: coverage-linux-node-24,
@@ -70,16 +136,6 @@ jobs:
             retention-days: 7,
             if-no-files-found: warn,
           }
-      - name: Summarize flaky and failed tests
-        if: always() && contains(fromJSON(needs.impact.outputs.plan), 'check')
-        run: node scripts/flake-ledger.mjs summarize
-      - uses: actions/upload-artifact@v7.0.2
-        if: always() && contains(fromJSON(needs.impact.outputs.plan), 'check')
-        with:
-          name: reports-linux-node-24
-          path: test-results/reports/
-          retention-days: 7
-          if-no-files-found: warn
   burn-in:
     needs: impact
     if: contains(fromJSON(needs.impact.outputs.jobs), 'burn-in')
@@ -91,7 +147,13 @@ jobs:
       - uses: actions/checkout@v7
         with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@v7
-        with: { node-version: "24", cache: npm, package-manager-cache: false }
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            package.json
+            package-lock.json
+          package-manager-cache: false
       - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
       - uses: ./.github/actions/private-node
       - name: Run every new or changed unit test file 20 times, shuffled, without retries
@@ -101,24 +163,32 @@ jobs:
   browser:
     needs: impact
     if: contains(fromJSON(needs.impact.outputs.jobs), 'browser')
-    name: Linux browser journeys (${{ matrix.shard }} of 3)
+    name: Linux browser journeys (${{ matrix.shard }} of 9)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # The journeys run one worker at a time, so they are the longest job in both pull request and
-    # queue runs. Three shards bring them in line with the unit checks; Playwright splits by file.
+    # Split large files by test, still one worker per runner. Relative test counts from
+    # late December Linux timings target about two minutes per shard (campaigns are slower).
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - uses: actions/setup-node@v7
-        with: { node-version: "24", cache: npm, package-manager-cache: false }
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            package.json
+            package-lock.json
+          package-manager-cache: false
       - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
-      - run: npx --no-install playwright install --with-deps chromium
+      - run: npx --no-install playwright install --with-deps --only-shell chromium
       - run: npm run prepare:models
-      - run: npm run test:browser -- --shard=${{ matrix.shard }}/3
+      - run: npm run test:browser -- --fully-parallel --shard=${{ matrix.shard }}/9
+        env:
+          PWTEST_SHARD_WEIGHTS: "19:15:16:7:10:18:22:19:16"
       - name: Summarize flaky and failed tests
         if: always()
         run: node scripts/flake-ledger.mjs summarize
@@ -154,7 +224,13 @@ jobs:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v7
-        with: { node-version: "24", cache: npm, package-manager-cache: false }
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            package.json
+            package-lock.json
+          package-manager-cache: false
       - uses: ./.github/actions/linux-payload
         with: { evidence-name: payload-acceptance-evidence, retention-days: 7 }
   docker:
@@ -193,7 +269,13 @@ jobs:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - uses: actions/setup-node@v7
-        with: { node-version: "24", cache: npm, package-manager-cache: false }
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            package.json
+            package-lock.json
+          package-manager-cache: false
       - run: ONNXRUNTIME_NODE_INSTALL=skip npm ci
       - run: npm run test:platform
   tla:
@@ -221,7 +303,8 @@ jobs:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - uses: actions/setup-node@v7
-        with: { node-version: "24", cache: npm, package-manager-cache: false }
+        # With an empty quarantine this job finishes first and would save an empty npm cache.
+        with: { node-version: "24", package-manager-cache: false }
       # hashFiles() is not allowed in a job-level condition, so decide per step instead.
       - name: Check for quarantined tests
         id: quarantined
@@ -246,7 +329,7 @@ jobs:
           if-no-files-found: ignore
   passed:
     name: CI passed
-    needs: [impact, check, burn-in, browser, payload, docker, platform, tla]
+    needs: [impact, check, coverage, burn-in, browser, payload, docker, platform, tla]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

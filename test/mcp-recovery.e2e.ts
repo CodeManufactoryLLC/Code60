@@ -82,6 +82,13 @@ for (const direction of ["complete", "roll back", "conflict"] as const) {
       const { page: recovered } = await fixture.open();
       await expect(recovered.getByRole("banner", { name: "Code60" })).toBeVisible();
       await app(recovered);
+      // Loading the saved target replaces the initial Actions menu.
+      await expect(
+        recovered
+          .locator("#panel-mcp-servers")
+          .getByRole("alert")
+          .filter({ hasText: "Recovery required" }),
+      ).toBeVisible();
       expect(await fs.readFile(userFile)).toEqual(pendingBytes[0]);
       expect(await fs.readFile(projectFile)).toEqual(pendingBytes[1]);
       await mcpAction(recovered, "Edit JSON");
