@@ -10,7 +10,7 @@ import { relayMailReceiver, type SystemTurns } from "../src/application/mailbox-
 import { type MailAddress, systemActor } from "../src/bridge/index.js";
 import { DEFAULT_CONFIG, defaultDeps, type PromptSender } from "../src/core/index.js";
 import { createMcpGateway } from "../src/gateway/mcp-gateway.js";
-import { FakeAgents, FakeGit, FakeProcesses } from "./fakes.js";
+import { FakeAgents, FakeClock, FakeGit, FakeProcesses } from "./fakes.js";
 import { UNIT_CONDITION_WAIT_MS } from "./support/budgets.js";
 import { attachRelayMailbox } from "./support/relay-mailbox.js";
 
@@ -61,14 +61,14 @@ async function tool(name: string, args: unknown = {}) {
 }
 
 /** Relay and the assistants of one backend process, over the state under `root`. */
-async function startHost(before?: () => void): Promise<void> {
+async function startHost(before?: () => void, deps = defaultDeps()): Promise<void> {
   agents = new FakeAgents((text) => (text.includes(HANG) ? "hang" : "end_turn"));
   const git = new FakeGit();
   git.repoInfo = async () => {
     throw new Error("not Git");
   };
   host = new ApplicationAgents(
-    { ...defaultDeps(), agents, git, processes: new FakeProcesses() },
+    { ...deps, agents, git, processes: new FakeProcesses() },
     { XDG_STATE_HOME: join(root, "state") },
     vi.fn(),
     { confirm: async () => true },
@@ -111,6 +111,63 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await host.shutdown(true);
   await rm(root, { recursive: true, force: true });
+});
+
+it("does not acknowledge mail when an earlier turn ends late", async () => {
+  await host.shutdown(true);
+  const deps = defaultDeps();
+  deps.clock = new FakeClock();
+  let entered!: () => void;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const append = deps.fs.appendFile;
+  deps.fs.appendFile = async (path, data, options) => {
+    if (
+      path.endsWith("events.jsonl") &&
+      data
+        .trim()
+        .split("\n")
+        .some((line) => {
+          const event = JSON.parse(line);
+          return event.type === "turnEnd" && event.turn === 1;
+        })
+    ) {
+      entered();
+      await gate;
+    }
+    return append(path, data, options);
+  };
+  await startHost(undefined, deps);
+  try {
+    await send("Earlier request");
+    await held;
+    await relayIdle();
+    const receiver = await open();
+    const delivery = receiver.deliver(`${MAIL} ${HANG}`);
+    await vi.waitFor(() => expect(relaySession().prompts).toHaveLength(2), wait);
+    release();
+    const turn = await delivery;
+    expect(turn.accepted).toBe(true);
+    const ended = vi.fn();
+    void turn.ended.then(ended);
+    await Promise.resolve();
+    expect(ended).not.toHaveBeenCalled();
+    expect(receiver.free()).toBe(false);
+    relaySession().endTurn("end_turn");
+    expect(await turn.ended).toBe("ended");
+    await relayIdle();
+    expect((await open()).free()).toBe(true);
+    const followUp = await (await open()).deliver(MAIL);
+    expect(followUp.accepted).toBe(true);
+    expect(await followUp.ended).toBe("ended");
+  } finally {
+    release();
+  }
 });
 
 it("delivers Relay's mail between turns, as automatic activity", async () => {
