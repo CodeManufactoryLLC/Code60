@@ -5,10 +5,11 @@ domain: architecture
 kind: subsystem
 status: active
 summary: Executable runtime processes, sidecars, helpers, and persistent data stores in Structurizr view code60-containers.
-updated: 2026-12-22
+updated: 2026-12-28
 code_refs:
   - architecture/structurizr/model/containers.dsl
   - src/application/plugins/campaigns/files.ts
+  - src/application/reviews.ts
   - src/gateway/main.ts
   - src/management/cli.ts
 related:
@@ -50,3 +51,5 @@ Structurizr view: `code60-containers` ([containers.dsl](../../../architecture/st
 | **Run Records & Logs** | `<gitCommonDir>/code60/runs/<id>/` (or `$XDG_STATE_HOME/code60/dirs/<key>/runs/`) & `$XDG_STATE_HOME/code60/logs/` | Private `0700`/`0600` `run.json` + `events.jsonl` (unexpired) and typed diagnostic JSONL (7d / 20 MiB cap). |
 | **Config, MCP & Install State** | `$XDG_CONFIG_HOME/code60/{config.json,mcp.json}`, `<project>/.code60/mcp.json`, `$XDG_STATE_HOME/code60/{gateway,mcp-*}/`, `$XDG_DATA_HOME/code60/{activations,providers}/` | Guarded atomic JSON, transactional journals/backups, service metadata, and versioned activations. |
 | **Offline Embedding Model** | `models/jinaai/jina-embeddings-v2-base-code` | Bundled read-only INT8 ONNX model (`allowRemoteModels = false`). |
+
+Project chat reviews live in the project sidecar and Relay reviews in private application storage. Both read format 1 and write format 2. The review JSON keeps the latest capture's worker commits and outcomes separately from immutable revisions. New revisions store file contents in separate `.rev` files. See [Versioning Standards](../../governance/versioning-standards.md#4-stored-data) for downgrade compatibility.

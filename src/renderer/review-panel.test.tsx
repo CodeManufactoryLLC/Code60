@@ -22,7 +22,10 @@ const revision = {
   files: [file],
   errors: [],
 };
-function render(overrides: Partial<Review> = {}, stored: Record<string, string> = {}) {
+function render(
+  overrides: Partial<Extract<Review, { format: 1 }>> = {},
+  stored: Record<string, string> = {},
+) {
   vi.stubGlobal("sessionStorage", { getItem: (key: string) => stored[key] ?? null });
   const review: Review = {
     format: 1,
