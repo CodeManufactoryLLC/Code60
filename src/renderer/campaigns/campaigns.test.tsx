@@ -133,23 +133,20 @@ describe("the campaign list", () => {
     expect(views[1]?.agents).toEqual([]);
     const [one, two] = views;
     if (!one || !two) throw new Error("no view");
-    // The header opens the Work Owner's chat, so it has no row of its own; the agents it started
-    // are listed at the top of the body, each with the subagent arrow.
+    // The header opens the Work Owner's chat, and subagents are omitted from the sidebar card.
     const agents = cardTab(one, "agents");
     expect(agents).not.toContain(">Campaign Manager<");
-    expect(names(agents)).toHaveLength(1);
-    expect(agents).toContain('aria-label="Subagents of Campaign Manager"');
-    expect(agents).toContain("campaign-row-arrow");
+    expect(names(agents)).toEqual([]);
+    expect(agents).not.toContain('aria-label="Subagents of Campaign Manager"');
+    expect(agents).not.toContain("campaign-row-arrow");
     expect(agents).not.toContain("Expand Campaign Manager");
-    const selected = { kind: "agent", campaignId: "one", runId: "run-1" } as const;
-    expect(cardTab(one, "agents", { selected })).toContain('aria-current="true"');
     // A campaign without a chat yet lists nothing above its sections.
     const none = cardTab(two, "agents");
     expect(names(none)).toEqual([]);
     expect(none).not.toContain("Subagents of Campaign Manager");
   });
 
-  it("displays origami handle icons on the Work Owner's subagents", () => {
+  it("omits the Work Owner's subagents from the sidebar card while preserving their handle metadata in campaignViews", () => {
     const owner = {
       id: "chat-1",
       state: "idle",
@@ -176,28 +173,11 @@ describe("the campaign list", () => {
     const views = campaignViews([summary("one")], [owner], [activeRun, archivedRun]);
     const [view] = views;
     if (!view) throw new Error("no view");
-    // The archived one is chosen, which opens its group.
-    const selected = { kind: "agent", campaignId: "one", runId: "run-done" } as const;
-    const html = cardTab(view, "agents", { subagents: true, selected });
-    const row = (name: string) =>
-      html.split("<button").find((each) => each.includes(`>${name}<`)) ?? "";
-
-    // The shown one, whose work is over, and the one at work both carry their origami icon and
-    // hover tooltip.
-    expect(row("Test runner")).toContain('data-tooltip="Working · humble-dragonfly"');
-    expect(row("Test runner")).toMatch(/class="campaign-row-icon" aria-hidden="true"><img/);
-    expect(row("Docs writer")).toContain('data-tooltip="calm-fox"');
-    expect(row("Docs writer")).toMatch(/class="campaign-row-icon" aria-hidden="true"><img/);
-    expect(html).not.toContain(">humble-dragonfly<");
-    // A subagent's row starts with Chat History's arrow, before its icon; its parent's has none.
+    expect(view.agents.find((a) => a.id === "run-active")?.handle?.name).toBe("humble-dragonfly");
+    expect(view.agents.find((a) => a.id === "run-done")?.handle?.name).toBe("calm-fox");
+    const html = cardTab(view, "agents", { subagents: true });
+    expect(names(html)).toEqual([]);
     expect(SUBAGENT_ARROW).toBe("↳");
-    for (const name of ["Test runner", "Docs writer"])
-      expect(row(name)).toMatch(
-        /^[^>]*><span class="campaign-row-arrow" aria-hidden="true">↳<\/span><span class="campaign-row-icon"/,
-      );
-    // Unshown, the one whose work is over drops off.
-    expect(names(cardTab(view, "agents", { subagents: true }))).toEqual(["Test runner"]);
-    // The Work Owner has no row: no Flag is drawn anywhere on the card.
     expect(html).not.toContain(">Campaign Manager<");
     expect(workOwnerIconUrl).toBeTruthy();
   });
@@ -340,7 +320,7 @@ describe("a campaign's card", () => {
       ]);
       const tab = cardTab(view as CampaignView, "agents", { subagents: true });
       const over = view?.agents[1]?.archived === true;
-      expect(names(tab)).toHaveLength(over ? 0 : 1);
+      expect(names(tab)).toEqual([]);
       return over;
     };
     expect(archived("failed", ["open"], {}, "2026-12-23T00:00:00.000Z")).toBe(true);
@@ -513,8 +493,8 @@ describe("a campaign's card", () => {
     const controls = (html: string, name: string) =>
       new RegExp(`<button[^>]*aria-label="${name}"[^>]*>`).exec(html)?.[0] ?? "";
     const open = draw(true);
-    // The Work Owner's subagents are a list of their own, with no chevron to fold them.
-    expect(open).toContain('<ul class="campaign-rows" aria-label="Subagents of Campaign Manager">');
+    // Subagents are omitted from the sidebar card.
+    expect(open).not.toContain('aria-label="Subagents of Campaign Manager"');
     expect(open).not.toContain("Expand Campaign Manager");
     // The header's chevron names the body, which is always drawn while the campaign is open.
     const body = /aria-controls="([^"]+)"/.exec(controls(open, "Collapse one"))?.[1];
@@ -658,20 +638,17 @@ describe("a campaign's card", () => {
         subagents: rowsOpen,
         sectionOpen: (section) => !(folded && section === "assistants"),
       });
-    expect(names(draw(false, false))).toEqual(["Bug Tracker", "Asker", "Asking", "Calm"]);
-    // The state word, which a narrow sidebar hides, is in each row's name and tooltip too.
-    for (const label of ["Asker", "Asking"]) {
-      const button =
-        draw(false, false)
-          .split("<button")
-          .find((each) => each.includes(`>${label}<`)) ?? "";
-      expect(button).toContain(`aria-label="${label}, Needs you"`);
-      expect(button).toMatch(/data-tooltip="Needs you( · [^"]+)?"/);
-    }
-    // Folded, it lists only what waits on the person: an assistant that does, and a subagent
-    // that does under the assistant that started it, whether that row is open or closed.
+    expect(names(draw(false, false))).toEqual(["Bug Tracker", "Asking", "Calm"]);
+    // The state word, which a narrow sidebar hides, is in the waiting assistant's name and tooltip too.
+    const button =
+      draw(false, false)
+        .split("<button")
+        .find((each) => each.includes(">Asking<")) ?? "";
+    expect(button).toContain('aria-label="Asking, Needs you"');
+    expect(button).toMatch(/data-tooltip="Needs you( · [^"]+)?"/);
+    // Folded, it keeps assistants that wait or have waiting subagents, without listing subagents.
     for (const rowsOpen of [false, true])
-      expect(names(draw(rowsOpen, true))).toEqual(["Bug Tracker", "Asker", "Asking"]);
+      expect(names(draw(rowsOpen, true))).toEqual(["Bug Tracker", "Asking"]);
     expect(draw(false, true)).toContain('aria-expanded="false"');
   });
 
@@ -802,8 +779,8 @@ describe("a campaign's card", () => {
       "data-pulse",
     );
     expect(spot(read, "resting")).toBe("");
-    // The agent on "going" is listed as the Work Owner's subagent, so the open header stays still.
-    expect(read).toContain('aria-label="Subagents of Campaign Manager"');
+    // Subagents are omitted from the sidebar card.
+    expect(read).not.toContain('aria-label="Subagents of Campaign Manager"');
   });
 
   it("omits the duplicate Create Campaign button from the list and hides on a search without a match", () => {
@@ -1180,10 +1157,9 @@ describe("inherited activity in a campaign's accordion", () => {
     expect(done).not.toContain("An agent inside is working");
   });
 
-  it("lists the Work Owner's subagents at the top, each showing its own work", () => {
+  it("omits the Work Owner's subagents from the open sidebar card", () => {
     const open = card(made("running"));
-    expect(name(open, "Writer")).toBe(' data-spotlight="own"');
-    expect(open.indexOf(">Writer<")).toBeLessThan(open.indexOf(">Assistants<"));
+    expect(name(open, "Writer")).toBe("none");
     expect(name(open, "one")).toBe("");
   });
 

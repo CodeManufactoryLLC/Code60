@@ -7,7 +7,6 @@ import {
   agentActivity,
   spotlightAttributes,
 } from "../agent-activity.js";
-import { SUBAGENT_ARROW } from "../chat-history-model.js";
 import { ErrorNotice } from "../error-notice.js";
 import { handleIconUrl, workOwnerIconUrl } from "../handle-icon.js";
 import {
@@ -53,13 +52,6 @@ const named = (...parts: (string | false | undefined)[]) => parts.filter(Boolean
 const Icon = ({ children }: { children?: ReactNode }) => (
   <span className="campaign-row-icon" aria-hidden="true">
     {children}
-  </span>
-);
-
-/** Before a subagent's icon: the arrow Chat History shows before a subagent's name. */
-const Arrow = () => (
-  <span className="campaign-row-arrow" aria-hidden="true">
-    {SUBAGENT_ARROW}
   </span>
 );
 
@@ -143,46 +135,32 @@ const agentIcon = (row: AgentRowModel) => {
   return url ? <img src={url} alt="" width={16} height={16} /> : null;
 };
 
-/** An assistant, a side chat or a subagent, with the subagents it started under it. */
+/** An assistant or a side chat row (its subagents live in Campaign Home and the Sidecar Subagents tab). */
 function AgentLine({
   row,
   selected,
   keptChats,
   disabled,
-  open,
-  onToggle,
   onOpen,
-  onChild,
-  nested = false,
-  folded = false,
 }: {
   row: AgentRowModel;
   selected: CampaignRow | undefined;
   keptChats?: ReadonlySet<string> | undefined;
   disabled: boolean;
-  open: boolean;
-  onToggle(open: boolean): void;
   onOpen(): void;
-  onChild(runId: string): void;
-  nested?: boolean;
-  /** Its section is folded: it lists only the subagents a closed row lists, open or not. */
-  folded?: boolean;
 }) {
-  const listId = useId();
   const activity = agentActivity(row.state === "working", row.monitoring);
   const detail = STATE[row.state];
   // The detail already says Working; the tooltip names only what the row does not show.
   const unsaid = activityLabel(activity) === detail ? agentActivity(false, 0) : activity;
   const chosen = !!selected && !!row.row && rowKey(selected) === rowKey(row.row);
-  const children = shownChildren(row, open && !folded);
-  const shown = nested
-    ? shownActivity(leaf(row.state === "working"))
-    : shownActivity(agentNode(row, open && !folded));
+  // Subagents are not expanded in the sidebar, so inherited working activity shows on the parent row.
+  const shown = shownActivity(agentNode(row, false));
   // In words: what it waits on, or failing that, that something under it is at work.
   const inside =
     shown === "inherited" && activity.kind !== "monitoring" ? INHERITED_ACTIVITY_TEXT : undefined;
   return (
-    <li className="campaign-agent" data-kind={row.kind} data-nested={nested || undefined}>
+    <li className="campaign-agent" data-kind={row.kind}>
       <div className="campaign-line">
         <button
           type="button"
@@ -206,37 +184,11 @@ function AgentLine({
           disabled={disabled && row.kind !== "subagent"}
           onClick={onOpen}
         >
-          {nested && <Arrow />}
           <Icon>{agentIcon(row)}</Icon>
           <Name label={row.label} unread={row.unread} shown={shown} />
           {detail && <span className="campaign-row-detail">{detail}</span>}
         </button>
-        {row.children.length > 0 && (
-          <Toggle
-            open={open}
-            label={row.label}
-            controls={children.length > 0 ? listId : undefined}
-            onToggle={onToggle}
-          />
-        )}
       </div>
-      {children.length > 0 && (
-        <ul className="campaign-rows" id={listId} aria-label={`Subagents of ${row.label}`}>
-          {children.map((child) => (
-            <AgentLine
-              key={child.key}
-              row={child}
-              selected={selected}
-              disabled={disabled}
-              open={false}
-              onToggle={() => {}}
-              onOpen={() => child.id && onChild(child.id)}
-              onChild={onChild}
-              nested
-            />
-          ))}
-        </ul>
-      )}
     </li>
   );
 }
@@ -543,18 +495,14 @@ export function CampaignCard({
         ? INHERITED_ACTIVITY_TEXT
         : undefined;
   const states = named(detail, activity, manager.unread && "Unread");
-  const agentLine = (row: AgentRowModel, onRowOpen: () => void, folded = false) => (
+  const agentLine = (row: AgentRowModel, onRowOpen: () => void) => (
     <AgentLine
       key={row.key}
       row={row}
       selected={selected}
       keptChats={keptChats}
       disabled={disabled}
-      open={rowOpen(row.key)}
-      onToggle={(next) => onRow(row.key, next)}
       onOpen={onRowOpen}
-      onChild={onAgent}
-      folded={folded}
     />
   );
 
@@ -592,24 +540,6 @@ export function CampaignCard({
       <Reveal open={open}>
         <div className="campaign-card-body" id={bodyId}>
           {summary.problem && <ErrorNotice message={summary.problem} />}
-          {manager.children.length > 0 && (
-            <ul className="campaign-rows" aria-label="Subagents of Campaign Manager">
-              {manager.children.map((child) => (
-                <AgentLine
-                  key={child.key}
-                  row={child}
-                  selected={selected}
-                  keptChats={keptChats}
-                  disabled={disabled}
-                  open={rowOpen(child.key)}
-                  onToggle={(next) => onRow(child.key, next)}
-                  onOpen={() => child.id && onAgent(child.id)}
-                  onChild={onAgent}
-                  nested
-                />
-              ))}
-            </ul>
-          )}
           <Section
             label="Assistants"
             open={assistantsOpen}
@@ -619,9 +549,7 @@ export function CampaignCard({
           >
             {assistants.length > 0 && (
               <ul className="campaign-rows">
-                {assistants.map((row) =>
-                  agentLine(row, () => row.id && onAssistant(row.id), !assistantsOpen),
-                )}
+                {assistants.map((row) => agentLine(row, () => row.id && onAssistant(row.id)))}
               </ul>
             )}
           </Section>
@@ -635,9 +563,7 @@ export function CampaignCard({
           >
             {sideChats.length > 0 && (
               <ul className="campaign-rows">
-                {sideChats.map((row) =>
-                  agentLine(row, () => row.id && onAssistant(row.id), !sidesOpen),
-                )}
+                {sideChats.map((row) => agentLine(row, () => row.id && onAssistant(row.id)))}
               </ul>
             )}
           </Section>

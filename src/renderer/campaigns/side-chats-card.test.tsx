@@ -153,7 +153,7 @@ describe("the Side Chats section of a campaign's card", () => {
     expect(folded).toMatch(/data-spotlight="inherited"[^>]*>Side Chats</);
   });
 
-  it("lists a side chat's subagents under it once its row is opened", () => {
+  it("does not list a side chat's subagents in the sidebar, keeping inherited activity on the side chat row", () => {
     const view = only(
       campaignViews(
         [summary],
@@ -163,7 +163,8 @@ describe("the Side Chats section of a campaign's card", () => {
       ),
     );
     const html = section(card(view, { rowOpen: (key) => key === "side:a" }), "Side Chats");
-    expect(html).toContain('aria-label="Subagents of Login fix"');
+    expect(html).not.toContain('aria-label="Subagents of Login fix"');
+    expect(html).toMatch(/data-spotlight="inherited"[^>]*>Login fix</);
   });
 });
 
