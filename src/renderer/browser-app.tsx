@@ -1,3 +1,4 @@
+import { Power } from "@carbon/icons-react";
 import { InlineNotification } from "@carbon/react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import {
@@ -472,7 +473,7 @@ export function BrowserApp() {
                   </AppButton>
                 )}
                 <AppButton
-                  className="small ghost"
+                  className="small ghost destructive"
                   type="button"
                   onClick={() =>
                     void operationRequest(session, "backend-stop").catch((cause) =>
@@ -480,6 +481,7 @@ export function BrowserApp() {
                     )
                   }
                 >
+                  <Power aria-hidden="true" />
                   Stop Code60 Backend
                 </AppButton>
                 {error && <ErrorNotice message={error} />}
