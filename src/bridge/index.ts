@@ -452,6 +452,7 @@ export {
   SEARCH_QUERY_LIMIT,
   SEARCH_SOURCE_LIMIT,
   type SearchSummarySource,
+  type SessionCommand,
   STANDARD_AGENT_COMMANDS,
   sameTaskOwner,
   searchEvidenceExcerpt,

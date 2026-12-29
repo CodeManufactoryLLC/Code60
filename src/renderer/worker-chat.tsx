@@ -341,6 +341,7 @@ export function WorkerChat({
         />
         <MailboxTag api={api} addresses={workerMailAddresses(id)} waiting={run.mailbox?.waiting} />
         <ChatComposer
+          agentCommands={run.view?.sessionState?.availableCommands}
           active={active}
           present={!hidden}
           label="Message"

@@ -27,11 +27,11 @@ Schema version: 1
 - ID: `commands`
 - Status: shipped
 - Purpose: Use bundled or saved reusable prompts with a leading $name. Bundled commands: $create-command: Create a reusable $ command from your instructions. $plan: Propose a plan for your request and wait for your agreement. $catch-me-up: Explain the broader context and anything I may have missed. $big-picture: Step back from the details and reassess the value and approach. $pushback: Challenge your conclusion and re-evaluate the evidence. $simplify: Explain the current topic in simple, plain language.
-- Access: Settings → Commands; project composer $ command picker
+- Access: Settings → Commands; project composer $ command picker; chat composer / agent suggestions
 - Prerequisite: database
 - Agent access: existing-tools
 - Confirmation: Existing permissions apply.
-- Limits: Type $ and choose a command to insert its $name token, then add arguments. A leading /name is plain text for the agent. Saved names override bundled names. Commands expand only in project orchestrator chats, not Relay or worker chats. Conversation commands do not grant new execution authority. Relay has no command creation tool; reading never executes.
+- Limits: Saved names override bundled names. $ commands expand only in project orchestrator chats, not Relay or worker chats. They do not grant new execution authority. Relay cannot create commands. Reading never executes. /name is plain text. All chats suggest live agent commands on /.
 - Pages: `commands`
 - Settings sections: none
 - Tools: `code60_create_command`

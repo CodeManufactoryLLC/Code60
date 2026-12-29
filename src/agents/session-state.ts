@@ -2,10 +2,35 @@ import { z } from "zod";
 import {
   emptySessionState,
   modeControlSchema,
+  type SessionCommand,
   type SessionState,
   sessionStateSchema,
   sessionValueSchema,
 } from "../contracts/index.js";
+
+const command = z.object({
+  name: z
+    .string()
+    .max(64)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9:_.-]*$/),
+  description: z.string().max(1024),
+  input: z.object({ hint: z.string().max(256) }).nullish(),
+});
+
+function commands(value: unknown): SessionCommand[] {
+  const result: SessionCommand[] = [];
+  const seen = new Set<string>();
+  if (!Array.isArray(value)) return result;
+  for (const entry of value) {
+    const parsed = command.safeParse(entry);
+    if (!parsed.success || seen.has(parsed.data.name)) continue;
+    const { name, description, input } = parsed.data;
+    seen.add(name);
+    result.push({ name, description, ...(input ? { hint: input.hint } : {}) });
+    if (result.length === 256) break;
+  }
+  return result;
+}
 
 const label = z.string().min(1).max(1024);
 const option = z.object({ value: sessionValueSchema, name: label });
@@ -83,6 +108,8 @@ export class SessionStateTracker {
   }
 
   update(update: { sessionUpdate: string; [key: string]: unknown }): void {
+    if (update.sessionUpdate === "available_commands_update")
+      this.state = { ...this.state, availableCommands: commands(update.availableCommands) };
     if (update.sessionUpdate === "config_option_update") this.config(update.configOptions);
     if (update.sessionUpdate === "usage_update") {
       const result = usage.safeParse(update);

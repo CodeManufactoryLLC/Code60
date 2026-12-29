@@ -33,6 +33,8 @@ import {
   renderGlobalRules,
   renderPrompt,
   renderResumeNotice,
+  type SessionCommand,
+  type SessionState,
   SHOWN_IMAGE_LIMITS,
   SYSTEM,
   shownImageCaption,
@@ -272,6 +274,7 @@ export class Run {
   private resolveFinished!: () => void;
   private session: AgentSession | undefined;
   private sessionExited = false;
+  private sessionCommands: SessionCommand[] | undefined;
   private modeChanging = false;
   private switching = false;
   private pendingHandoffSummary: string | undefined;
@@ -490,6 +493,14 @@ export class Run {
 
   view(): RunView {
     const r = this.record;
+    const availableCommands =
+      this.session &&
+      !this.sessionExited &&
+      !this.ending &&
+      !this.switching &&
+      ACTIVE_STATUSES.has(r.status)
+        ? this.sessionCommands
+        : undefined;
     return {
       id: r.id,
       agent: r.agent,
@@ -502,7 +513,13 @@ export class Run {
       ...(r.lastStopReason === undefined ? {} : { lastStopReason: r.lastStopReason }),
       ...(this.lastOutcome ? { lastOutcome: this.lastOutcome.status } : {}),
       ...(r.autoContinues === undefined ? {} : { autoContinues: r.autoContinues }),
-      ...(r.sessionState === undefined ? {} : { sessionState: r.sessionState }),
+      ...(r.sessionState === undefined
+        ? {}
+        : {
+            sessionState: availableCommands
+              ? { ...r.sessionState, availableCommands }
+              : r.sessionState,
+          }),
       modeChanging: this.modeChanging || this.switching || this.suspending,
       ...(r.pausing === undefined ? {} : { pausing: r.pausing }),
       pending: this.gate.pending().map(({ id, request, sessionRule }) => {
@@ -2301,8 +2318,17 @@ export class Run {
 
   private emit(body: RunEventBody | AgentUpdate): void {
     if (body.type === "sessionState") {
-      if (JSON.stringify(this.record.sessionState) === JSON.stringify(body.state)) return;
-      this.record.sessionState = body.state;
+      // Only the live view carries command suggestions. The typed event and run record
+      // share the durable state, so a stale provider cannot offer commands on reopen.
+      const { availableCommands, ...state }: SessionState = body.state;
+      const changed = JSON.stringify(this.sessionCommands) !== JSON.stringify(availableCommands);
+      this.sessionCommands = availableCommands;
+      if (JSON.stringify(this.record.sessionState) === JSON.stringify(state)) {
+        if (changed) this.deps.onChange();
+        return;
+      }
+      body = { ...body, state };
+      this.record.sessionState = state;
       void this.save();
     }
     // The sequence number is part of the event, so live and saved copies serialize identically.

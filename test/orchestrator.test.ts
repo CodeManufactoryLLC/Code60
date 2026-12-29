@@ -1670,6 +1670,38 @@ describe("harness session controls", () => {
     await expect(orch.setMode("r1", change)).rejects.toThrow(/idle/);
   });
 
+  it("publishes commands only in live views and drops them on handoff and exit", async () => {
+    const { orch, agents, store } = await setup({ mode: "interactive", prompt: "", count: 1 });
+    orch.start();
+    await flush();
+    const advertise = (name: string): SessionState => ({
+      model: null,
+      modes: null,
+      usage: null,
+      availableCommands: [{ name, description: "Live" }],
+    });
+    const first = agents.sessions[0];
+    first?.update({ type: "sessionState", state: advertise("first") });
+    first?.update({ type: "sessionState", state: advertise("second") });
+    const commands = () => orch.runs()[0]?.sessionState?.availableCommands;
+    expect(commands()).toEqual(advertise("second").availableCommands);
+    expect(store.records.get("r1")?.sessionState).not.toHaveProperty("availableCommands");
+    expect(store.events.filter((e) => e.type === "sessionState")).toEqual([
+      expect.objectContaining({ state: { model: null, modes: null, usage: null } }),
+    ]);
+    await orch.switchProvider("r1", {
+      provider: "fixture",
+      command: ["fixture"],
+      noteText: "Changed provider.",
+    });
+    first?.update({ type: "sessionState", state: advertise("late") });
+    expect(commands()).toBeUndefined();
+    agents.sessions.at(-1)?.update({ type: "sessionState", state: advertise("fresh") });
+    expect(commands()).toEqual(advertise("fresh").availableCommands);
+    await orch.shutdown();
+    expect(commands()).toBeUndefined();
+  });
+
   it("keeps a stopped queued run cancelled without creating a worktree when slots free up", async () => {
     const { orch, agents, git, store, status } = await setup({
       count: 3,

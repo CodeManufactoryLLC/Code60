@@ -32,6 +32,44 @@ const options = { cwd: "/work", agentName: "test" };
 afterEach(() => vi.useRealTimers());
 
 describe("ACP session information transport", () => {
+  it("publishes only matching early commands and replaces them on live updates", async () => {
+    const command = { name: "help", description: "Help", input: { hint: "topic" } };
+    const app = agent({ name: "test" })
+      .onRequest(methods.agent.initialize, () => ({ protocolVersion: PROTOCOL_VERSION }))
+      .onRequest(methods.agent.session.new, async ({ client }) => {
+        for (const sessionId of ["s1", "wrong"])
+          await client.notify(methods.client.session.update, {
+            sessionId,
+            update: {
+              sessionUpdate: "available_commands_update",
+              availableCommands: sessionId === "s1" ? [command] : [],
+            },
+          });
+        return { sessionId: "s1" };
+      })
+      .onRequest(methods.agent.session.prompt, async ({ client }) => {
+        await client.notify(methods.client.session.update, {
+          sessionId: "s1",
+          update: { sessionUpdate: "available_commands_update", availableCommands: [] },
+        });
+        return { stopReason: "end_turn" };
+      });
+    const session = await openSession(app, options);
+    try {
+      expect(session.sessionState.availableCommands).toEqual([
+        { name: "help", description: "Help", hint: "topic" },
+      ]);
+      const updates: AgentUpdate[] = [];
+      session.onUpdate((update) => updates.push(update));
+      await session.prompt("refresh");
+      expect(updates.filter((update) => update.type === "sessionState")).toMatchObject([
+        { state: { availableCommands: [] } },
+      ]);
+    } finally {
+      session.close();
+    }
+  });
+
   it("switches model from the setter response alone and replaces dependent reasoning options", async () => {
     const second = {
       ...model,

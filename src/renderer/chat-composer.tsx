@@ -1,5 +1,10 @@
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { availableCommands, type ChatDelivery, type Command } from "../bridge/index.js";
+import {
+  availableCommands,
+  type ChatDelivery,
+  type Command,
+  type SessionCommand,
+} from "../bridge/index.js";
 import { Button } from "./carbon/button.js";
 import { CommandPreview } from "./command-composer.js";
 import { savedCommandId } from "./command-registry.js";
@@ -21,6 +26,29 @@ export function matchingCommands(commands: readonly Command[], text: string, cur
 export function insertCommand(text: string, name: string) {
   const prefix = `$${name} `;
   return { text: prefix + text.replace(/^\$\S*\s?/, ""), caret: prefix.length };
+}
+
+function suggestions(
+  commands: readonly Command[],
+  agent: readonly SessionCommand[] | undefined,
+  text: string,
+  cursor: number,
+) {
+  const token = /^\/(\S*)/.exec(text);
+  if (!token) return matchingCommands(commands, text, cursor);
+  if (!agent || cursor < 1 || cursor > token[0].length) return [];
+  const query = (token[1] ?? "").toLowerCase();
+  return agent
+    .filter(
+      ({ name, description }) =>
+        name.toLowerCase().includes(query) || description.toLowerCase().includes(query),
+    )
+    .map(({ name, description }) => ({
+      id: "agent-" + name,
+      name,
+      title: description,
+      slash: true,
+    }));
 }
 
 export type ComposerKey =
@@ -98,6 +126,7 @@ export interface ChatComposerProps {
    */
   busy?: boolean;
   commands?: readonly Command[] | undefined;
+  agentCommands?: readonly SessionCommand[] | undefined;
   limit?: number;
   /** A new truthy value requests focus once. */
   focus?: number | boolean | undefined;
@@ -131,6 +160,7 @@ export function ChatComposer({
   stop,
   busy = false,
   commands,
+  agentCommands,
   limit = 1_000_000,
   focus,
   controls,
@@ -152,7 +182,9 @@ export function ChatComposer({
   const [selected, setSelected] = useState(0);
   const value = sending !== null && draft === sending ? "" : draft;
   const offered = commands && !disabled && !dismissed ? commands : [];
-  const matches = matchingCommands(offered, value, cursor);
+  const agent = !disabled && !dismissed ? agentCommands : undefined;
+  const matches = suggestions(offered, agent, value, cursor);
+  const hint = agentCommands?.find((command) => value === "/" + command.name + " ")?.hint;
   const open = focused && matches.length > 0;
   const index = Math.min(selected, Math.max(0, matches.length - 1));
   const listId = `${id}-commands`;
@@ -182,8 +214,12 @@ export function ChatComposer({
     if (root.current && canTakeAutoFocus(root.current)) input.current?.focus();
   }, [focus, active, disabled]);
 
-  const insert = (command: Command) => {
-    const next = insertCommand(value, command.name);
+  const insert = (command: Command | { name: string; slash: boolean }) => {
+    const prefix = "/" + command.name + " ";
+    const next =
+      "slash" in command
+        ? { text: prefix + value.replace(/^\/\S*\s?/, ""), caret: prefix.length }
+        : insertCommand(value, command.name);
     caret.current = next.caret;
     setCursor(next.caret);
     setDismissed(true);
@@ -246,12 +282,20 @@ export function ChatComposer({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => insert(command)}
               >
-                <span>${command.name}</span>
+                <span>
+                  {"slash" in command ? "/" : "$"}
+                  {command.name}
+                </span>
                 <span>{command.title}</span>
               </button>
             ))}
           </div>
         </div>
+      )}
+      {field && hint && (
+        <small id={id + "-hint"} className="agent-command-hint">
+          {hint}
+        </small>
       )}
       {field && (
         <textarea
@@ -260,12 +304,13 @@ export function ChatComposer({
           className="chat-composer-input"
           aria-label={label}
           // Stays a multiline textbox; the command list is announced as its suggestions.
-          aria-autocomplete={commands ? "list" : undefined}
+          aria-autocomplete={commands || agentCommands?.length ? "list" : undefined}
+          aria-describedby={hint ? id + "-hint" : undefined}
           aria-controls={open ? listId : undefined}
           aria-activedescendant={
             open && matches[index] ? `${listId}-${matches[index].id}` : undefined
           }
-          placeholder={commands ? "Message" : label}
+          placeholder={hint || (commands ? "Message" : label)}
           rows={2}
           value={value}
           disabled={disabled}
@@ -301,7 +346,7 @@ export function ChatComposer({
           onKeyDown={(event) => {
             // Selection events can trail input, so read the caret from the field itself.
             const element = event.currentTarget;
-            const live = matchingCommands(offered, element.value, element.selectionStart);
+            const live = suggestions(offered, agent, element.value, element.selectionStart);
             const position = Math.min(selected, Math.max(0, live.length - 1));
             const action = composerKey({
               key: event.key,

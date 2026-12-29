@@ -811,6 +811,7 @@ async function connectSession(
         // state notifications, and only apply them after matching the response's ID.
         if (
           [
+            "available_commands_update",
             "usage_update",
             "config_option_update",
             "current_mode_update",

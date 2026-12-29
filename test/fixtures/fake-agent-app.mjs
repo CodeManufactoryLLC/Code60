@@ -7,7 +7,7 @@ import { agent, methods, PROTOCOL_VERSION, RequestError } from "@agentclientprot
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** @param {{ restoreSupported?: boolean, imageSupported?: boolean, authRequired?: boolean, sessionInfo?: boolean, reviewWorkflow?: boolean, campaign?: boolean, relayWorkflow?: boolean, browserWorkflow?: boolean, onSessionNew?: (params: unknown) => Promise<void>, onPrompt?: () => void }} [options] */
+/** @param {{ restoreSupported?: boolean, imageSupported?: boolean, authRequired?: boolean, sessionInfo?: boolean, slashCommands?: boolean, reviewWorkflow?: boolean, campaign?: boolean, relayWorkflow?: boolean, browserWorkflow?: boolean, onSessionNew?: (params: unknown) => Promise<void>, onPrompt?: () => void }} [options] */
 export function createFakeAgent(options = {}) {
   let cwd = process.cwd();
   let gateway = {};
@@ -102,6 +102,21 @@ export function createFakeAgent(options = {}) {
         (params.mcpServers?.[0]?.env ?? []).map((entry) => [entry.name, entry.value]),
       );
       await options.onSessionNew?.(params);
+      if (options.slashCommands)
+        await client.notify(methods.client.session.update, {
+          sessionId: "fake-session",
+          update: {
+            sessionUpdate: "available_commands_update",
+            availableCommands: [
+              {
+                name: "changes",
+                description: "List local changes",
+                input: { hint: "file or folder" },
+              },
+              { name: "summary", description: "Summarize this conversation" },
+            ],
+          },
+        });
       if (options.sessionInfo)
         await client.notify(methods.client.session.update, {
           sessionId: "fake-session",

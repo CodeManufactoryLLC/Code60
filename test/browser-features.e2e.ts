@@ -1803,6 +1803,59 @@ test("browser: concurrent project conversations retain their own streaming respo
   }
 });
 
+test("browser: live slash commands in project and worker chats", async ({ browser }) => {
+  const fixture = await browserApp(browser, ["--relay", "--session-info", "--slash-commands"]);
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    const folder = "slash-example";
+    const repo = join(fixture.directory, folder);
+    await mkdir(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    await writeFile(join(repo, "notes.txt"), "notes");
+    execFileSync("git", ["add", "."], { cwd: repo });
+    commitFixture(repo);
+    await openProject(page, fixture.directory, folder);
+    await newProjectSession(page, folder);
+    const chat = page.locator(".orchestration-chat-page:visible");
+    const composer = chat.getByRole("textbox", { name: "Message" });
+    await composer.fill(
+      "Relay target: " +
+        JSON.stringify({
+          label: "Example worker",
+          prompt: JSON.stringify([{ message: "Ready for changes." }]),
+        }),
+    );
+    await composer.press("Enter");
+    await expect(chat.getByText(/^Dispatched /)).toBeVisible();
+    const checkPicker = async (surface: Locator, name: string) => {
+      const field = surface.getByRole("textbox", { name: "Message" });
+      await field.fill("/");
+      const options = surface.getByRole("listbox", { name: "Commands" }).getByRole("option");
+      await expect(options).toHaveCount(2);
+      await expect(options.first()).toHaveAccessibleName("/changes List local changes");
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+        await page.screenshot({ path: test.info().outputPath(name + "-" + colorScheme + ".png") });
+      }
+      await field.press("Tab");
+      await expect(field).toHaveValue("/changes ");
+      await expect(field).toHaveAccessibleDescription("file or folder");
+      await field.fill("");
+    };
+    await checkPicker(chat, "project");
+    await openSubagentFromSidecar(page, "Example worker");
+    const worker = page.locator(".worker-chat-page:visible");
+    await expect(worker.getByRole("article", { name: "Assistant" }).last()).toContainText(
+      "Ready for changes.",
+    );
+    await checkPicker(worker, "worker");
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: chats and workers of different projects open without moving the backend's project", async ({
   browser,
 }) => {

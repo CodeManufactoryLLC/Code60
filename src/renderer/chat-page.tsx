@@ -1022,6 +1022,7 @@ export function ChatPage({
           busy={turnRunning}
           disabled={!available || (!run && !startOnSend) || pending === "undo-request"}
           commands={relay ? undefined : stableCommands}
+          agentCommands={run?.sessionState?.availableCommands}
           hasImages={hasImages}
           onImages={attachFiles}
           onEdit={draftState.edit}

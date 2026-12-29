@@ -102,7 +102,11 @@ export const sessionStateSchema = z.object({
     .nullable()
     .optional(),
 });
-export type SessionState = z.infer<typeof sessionStateSchema>;
+/** The active ACP session advertises these again on reconnect. Keep them out of the record schema. */
+export type SessionCommand = { name: string; description: string; hint?: string };
+export type SessionState = z.infer<typeof sessionStateSchema> & {
+  availableCommands?: SessionCommand[];
+};
 
 export function emptySessionState(): SessionState {
   return { model: null, usage: null, modes: null, info: null };
