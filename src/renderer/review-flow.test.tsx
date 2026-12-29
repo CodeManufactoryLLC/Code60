@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { presentRevisions } from "../bridge/index.js";
-import { SnapshotSelect } from "./review-flow.js";
+import { SnapshotSelect, snapshotSelection } from "./review-flow.js";
 
 it("lists only shown snapshots, numbered as shown, with Latest and a revert named in the option", () => {
   const shown = presentRevisions([
@@ -35,4 +35,17 @@ it("shows No changes yet. instead of a selector while every snapshot is empty", 
   );
   expect(html).toContain("No changes yet.");
   expect(html).not.toContain("<select");
+});
+
+it("keeps a shown selection and moves a stale or hidden one to the newest shown snapshot", () => {
+  const shown = presentRevisions([
+    { id: "hidden", fileCount: 0 },
+    { id: "older", fileCount: 1 },
+    { id: "newer", fileCount: 2 },
+  ]);
+  expect(snapshotSelection(shown, "older")).toBe("older");
+  expect(snapshotSelection(shown, "")).toBe("newer");
+  expect(snapshotSelection(shown, "hidden")).toBe("newer");
+  expect(snapshotSelection(shown, "gone")).toBe("newer");
+  expect(snapshotSelection([], "older")).toBe("");
 });

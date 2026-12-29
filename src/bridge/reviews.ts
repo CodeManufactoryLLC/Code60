@@ -157,7 +157,7 @@ export type ReviewSummary = Pick<
     /** The submissions that are conflict requests Code60 wrote, not the person's feedback. */
     conflictRequests?: string[];
     revisions: (Pick<ReviewRevision, "id" | "at" | "outcomes"> & {
-      fileCount?: number;
+      fileCount: number;
       incomplete?: boolean;
       request?: { chatId: string; turn: number } | undefined;
     })[];
@@ -222,7 +222,7 @@ export interface ShownRevision {
 const hasContent = (revision: ShownRevisionInput) =>
   "files" in revision
     ? revision.files.length > 0 || revision.errors.length > 0
-    : (revision.fileCount ?? 0) > 0 || !!revision.incomplete;
+    : revision.fileCount > 0 || !!revision.incomplete;
 
 /**
  * The revisions a person sees, in saved order. Empty revisions are hidden unless they follow one

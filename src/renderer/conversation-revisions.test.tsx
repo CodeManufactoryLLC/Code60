@@ -36,7 +36,7 @@ it("orders immutable captures chronologically across reviews", () => {
   const other = {
     ...summary,
     id: "other",
-    revisions: [{ id: "three", at: "2026-11-15T01:02:00Z" }],
+    revisions: [{ id: "three", at: "2026-11-15T01:02:00Z", fileCount: 1 }],
   };
   expect(revisionCards([{ summary: other }, { summary }]).map(({ key }) => key)).toEqual([
     "review:one",

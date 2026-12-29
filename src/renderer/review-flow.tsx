@@ -16,6 +16,11 @@ import { type ReviewScope, reviewRequest } from "./review-actions.js";
 import { ReviewPanel } from "./review-panel.js";
 import { reviewSession } from "./review-session.js";
 
+/** Keeps a selection that is still shown; a stale or hidden one moves to the newest shown. */
+export function snapshotSelection(shown: readonly ShownRevision[], value: string): string {
+  return shown.some((revision) => revision.id === value) ? value : (shown.at(-1)?.id ?? "");
+}
+
 /** Lists only shown snapshots, numbered as shown; a review with none shows that instead. */
 export function SnapshotSelect({
   shown,
@@ -71,7 +76,7 @@ function SavedChanges({ api, scope, active, hint }: Parameters<typeof ReviewFlow
       const task = await reviewRequest(api, scope, { type: "task", action: { type: "status" } });
       if (current && review.type === "review" && task.type === "task") {
         setLoaded({ review: review.review, task: task.task });
-        select((value) => value || presentRevisions(review.review.revisions).at(-1)?.id || "");
+        select((value) => snapshotSelection(presentRevisions(review.review.revisions), value));
         setError("");
       }
     })().catch((cause: unknown) => {

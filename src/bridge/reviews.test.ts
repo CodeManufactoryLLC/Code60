@@ -6,9 +6,9 @@ const full = (id: string, files: number, errors = 0) => ({
   files: Array.from({ length: files }, () => ({}) as never),
   errors: Array.from({ length: errors }, () => ({ runId: "worker", message: "Unreadable" })),
 });
-const summary = (id: string, fileCount?: number, incomplete?: boolean) => ({
+const summary = (id: string, fileCount: number, incomplete?: boolean) => ({
   id,
-  ...(fileCount === undefined ? {} : { fileCount }),
+  fileCount,
   ...(incomplete === undefined ? {} : { incomplete }),
 });
 
@@ -34,9 +34,9 @@ describe("presentRevisions", () => {
     ]);
   });
 
-  it("reads the summary rows lists already load, including ones without counts", () => {
+  it("reads the summary rows lists already load", () => {
     const shown = presentRevisions([
-      summary("a"),
+      summary("a", 0),
       summary("b", 0, false),
       summary("c", 0, true),
       summary("d", 3),
