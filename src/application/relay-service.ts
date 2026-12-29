@@ -2654,8 +2654,16 @@ export class RelayService {
   ): Promise<ImageDelivery | undefined> {
     if (!this.config || !this.store) throw new Error("Relay configuration is unavailable");
     if (!this.checkpoints) throw new Error("Safe request checkpoints are unavailable");
+    const epoch = this.connectionEpoch;
     if (message.images?.length) await validateImages(message.images, run);
+    // Core can already be idle while the previous turn's events are still in transit.
+    // Deliver them to the writer before flushing and sampling both Undo boundaries.
+    await chat.eventsDelivered(run.id);
     await this.writer?.flush();
+    if (this.closing || this.chat !== chat || this.connectionEpoch !== epoch)
+      throw new Error("This session is no longer current");
+    if (this.storageFailed)
+      throw new Error("Relay history could not be saved. Retry the connection before sending.");
     const references = await savedChatReferences(message.references ?? [], async (id) => {
       const store = await this.reviews?.store.read(id);
       if (!store || store.get(id).relay?.conversationId !== this.store?.id)
@@ -2741,7 +2749,6 @@ export class RelayService {
           ? `${told}--- New human request ---\n${message.text}${attachments}`
           : message.text + attachments;
     const carriedHistory = this.historyPending ? this.initialHistory : "";
-    const epoch = this.connectionEpoch;
     const taskId = this.task.taskId;
     const checkpoints = this.checkpoints;
     const rollback = async () => {
@@ -2862,6 +2869,8 @@ export class RelayService {
     ) {
       throw new Error("Wait for the current turn to finish before switching providers.");
     }
+    // The handoff must include the last turn even if idle arrived before its events.
+    if (chat && run) await chat.eventsDelivered(run.id);
     await this.writer?.flush();
     const history = await store
       .history(undefined, this.checkpoints?.excluded(store.id))
