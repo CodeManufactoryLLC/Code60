@@ -277,7 +277,9 @@ it("rewinds a zero-edit request, retires its provider, and sends only surviving 
   expect(agents.sessions[2]?.prompts[0]).toContain("Surviving prefix");
   expect(agents.sessions[2]?.prompts[0]).not.toContain("Discarded request marker");
 });
-it("keeps a delayed first prompt through Undo of the next Send and restart", async () => {
+async function withDelayedFirstPrompt(
+  afterSend: (second: Promise<unknown>, release: () => void) => Promise<void>,
+) {
   const deps = defaultDeps();
   deps.clock = new FakeClock(); // The append grace cannot expire while the prompt is held.
   let entered!: () => void;
@@ -318,17 +320,33 @@ it("keeps a delayed first prompt through Undo of the next Send and restart", asy
     // real append still needs I/O, so an unfenced checkpoint samples the empty journal.
     await prior;
     expect(relay.snapshot().events.some(({ event }) => event.type === "prompt")).toBe(false);
-    release();
-    await second;
+    await afterSend(second, release);
   } finally {
     release();
   }
+}
+
+it("rejects a follow-up when Relay shuts down while waiting for earlier events", async () => {
+  await withDelayedFirstPrompt(async (second, release) => {
+    const stopping = relay.shutdown();
+    release();
+    await Promise.all([expect(second).rejects.toThrow("session is no longer current"), stopping]);
+  });
+  expect(agents.sessions[0]?.prompts).toHaveLength(1);
+  expect(relay.snapshot().run).toBeNull();
+});
+
+it("keeps a delayed first prompt through Undo of the next Send and restart", async () => {
+  await withDelayedFirstPrompt(async (second, release) => {
+    release();
+    await second;
+  });
   await relayIdle();
   const checkpoint = required(internals(relay).checkpoints.latest);
   expect(checkpoint.turn).toBe(2);
   const undo = {
     type: "undo-request" as const,
-    id,
+    id: required(relay.snapshot().run).id,
     checkpointId: checkpoint.id,
     replacesDraft: false,
   };
