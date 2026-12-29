@@ -46,6 +46,7 @@ function inputs(overrides: Partial<Inputs> = {}): Inputs {
     hasProjects: true,
     focus,
     onProjects: vi.fn(),
+    intend: vi.fn(),
     setSettingsSection: vi.fn(),
     setTabs: vi.fn(),
     ...overrides,
@@ -83,6 +84,18 @@ describe("the sidebar's Search view", () => {
     expect(changed.props.provider).toBe("codex");
     expect(changed.props.onOpen).toBe(first.props.onOpen);
     expect(render(inputs({ provider: null })).sidebar.props.provider).toBeNull();
+  });
+
+  it("passes a keep choice to the latest opener only for the current database", () => {
+    const first = render(inputs());
+    const intend = vi.fn();
+    render(inputs({ intend, databaseEpoch: 2 }));
+    first.sidebar.props.onOpen(target, "keep");
+    expect(intend).not.toHaveBeenCalled();
+    const next = { ...target, databaseEpoch: 2 };
+    first.sidebar.props.onOpen(next, "keep");
+    expect(intend).toHaveBeenCalledWith(next, "keep");
+    expect(render(inputs({ intend, databaseEpoch: 2 })).opening.target).toBe(next);
   });
 
   it("opens a result and hands Projects and Settings to the latest openers", () => {

@@ -114,6 +114,23 @@ function create(api: SearchApi = fakeApi(), provider: string | null = "claude") 
 }
 
 describe("SearchSession", () => {
+  it("keeps only the double-clicked result when its first click is still opening", async () => {
+    const api = fakeApi();
+    const { session, onOpen } = create(api);
+    await session.submit("parser");
+    const link = resultLink(false, (how) => void session.open(message("m2"), how));
+    const first = session.open(message("m2"));
+    expect(session.state.opening).toBe(true);
+    link.onClick({ button: 0, detail: 2, metaKey: false, ctrlKey: false, preventDefault: vi.fn() });
+    await first;
+    expect(api.openSearchSource).toHaveBeenCalledOnce();
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p" }), "keep");
+    const next = session.open(message("m1"));
+    link.onClick({ button: 0, detail: 2, metaKey: false, ctrlKey: false, preventDefault: vi.fn() });
+    await next;
+    expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "p" }), undefined);
+  });
+
   it("submits, writes an overview, and a citation opens its source and marks its result", async () => {
     const api = fakeApi();
     const { session, onOpen } = create(api);
@@ -133,10 +150,10 @@ describe("SearchSession", () => {
     expect(api.openSearchSource).toHaveBeenLastCalledWith(
       expect.objectContaining({ sourceId: "m2" }),
     );
-    expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "p" }));
+    expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "p" }), undefined);
     await session.showCitation(message("m2"));
     expect(session.state).toMatchObject({ expanded: ["m1"], focus: { id: "m1", seq: 2 } });
-    expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "p" }));
+    expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "p" }), undefined);
     await session.showCitation(message("elsewhere"));
     expect(api.openSearchSource).toHaveBeenLastCalledWith(
       expect.objectContaining({ sourceId: "elsewhere" }),
@@ -458,7 +475,10 @@ describe("SearchSession", () => {
     const open = create();
     await open.session.submit("parser");
     await open.session.open(conversation);
-    expect(open.onOpen).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p" }));
+    expect(open.onOpen).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: "p" }),
+      undefined,
+    );
   });
 
   it("opens help and memories locally", async () => {
@@ -820,9 +840,14 @@ describe("a result's link", () => {
     const middle = click({ button: 1 });
     link.onAuxClick?.(middle);
     expect(open).toHaveBeenCalledTimes(2);
+    expect(open).toHaveBeenLastCalledWith("new");
+    link.onClick(click({ ctrlKey: true }));
+    expect(open).toHaveBeenLastCalledWith("new");
+    link.onClick(click({ metaKey: true }));
+    expect(open).toHaveBeenLastCalledWith("new");
     expect((middle as unknown as MouseEvent).preventDefault).toHaveBeenCalled();
     link.onAuxClick?.(click({ button: 2 }));
-    expect(open).toHaveBeenCalledTimes(2);
+    expect(open).toHaveBeenCalledTimes(4);
   });
 
   it("leaves a page destination to the Main Tab Area, as every page entry does", () => {

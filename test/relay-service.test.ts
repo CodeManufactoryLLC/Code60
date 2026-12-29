@@ -278,7 +278,8 @@ it("rewinds a zero-edit request, retires its provider, and sends only surviving 
   expect(agents.sessions[2]?.prompts[0]).not.toContain("Discarded request marker");
 });
 async function withDelayedFirstPrompt(
-  afterSend: (second: Promise<unknown>, release: () => void) => Promise<void>,
+  afterStart: (second: Promise<unknown>, release: () => void) => Promise<void>,
+  start = (id: string) => relay.action({ type: "send", id, text: "Discarded request marker" }),
 ) {
   const deps = defaultDeps();
   deps.clock = new FakeClock(); // The append grace cannot expire while the prompt is held.
@@ -308,23 +309,38 @@ async function withDelayedFirstPrompt(
     return append(path, data, options);
   };
   relay = create(undefined, vi.fn(), async () => true, undefined, deps);
-  await connect();
+  await relay.sync("claude", DEFAULT_CONFIG);
+  await relayIdle();
   const id = required(relay.snapshot().run).id;
   try {
     await relay.action({ type: "send", id, text: "Surviving prefix" });
     await held;
     await relayIdle();
     const prior = internals(relay).turns;
-    const second = relay.action({ type: "send", id, text: "Discarded request marker" });
-    // Send registered its continuation first. It has entered the turn queue, but the
-    // real append still needs I/O, so an unfenced checkpoint samples the empty journal.
+    const second = start(id);
+    // The next action entered the turn queue first, but the journal is still empty.
     await prior;
     expect(relay.snapshot().events.some(({ event }) => event.type === "prompt")).toBe(false);
-    await afterSend(second, release);
+    await afterStart(second, release);
   } finally {
     release();
   }
 }
+
+it("carries the last prompt to a new provider when its event is still in transit", async () => {
+  await withDelayedFirstPrompt(
+    async (switching, release) => {
+      release();
+      await switching;
+    },
+    (id) => relay.action({ type: "switch-provider", id, provider: "codex" }),
+  );
+  const note = relay
+    .snapshot()
+    .events.map(({ event }) => event)
+    .find((event) => event.type === "note" && event.kind === "handoff");
+  expect(note).toMatchObject({ detail: expect.stringContaining("Surviving prefix") });
+});
 
 it("rejects a follow-up when Relay shuts down while waiting for earlier events", async () => {
   await withDelayedFirstPrompt(async (second, release) => {

@@ -164,8 +164,7 @@ describe("evidence-only memory generation", () => {
       quote: `${source.text} ${index}`,
     });
     const large: MemoryGeneration = { ...value(), citations: [0, 1, 2, 3, 4, 5].map(quote) };
-    const size = (v: MemoryGeneration) =>
-      estimateMemoryTokens(JSON.stringify({ ...v, memories: [] }));
+    const size = (v: MemoryGeneration) => estimateMemoryTokens(checkpointText(v));
     expect(fitCheckpoint(large, size(large))).toBe(large);
     const budget = size({ ...large, citations: large.citations.slice(0, 3) });
     const fitted = fitCheckpoint(large, budget);
@@ -174,11 +173,41 @@ describe("evidence-only memory generation", () => {
     expect(large.citations).toHaveLength(6);
     const one = size({ ...large, citations: large.citations.slice(0, 1) });
     expect(fitCheckpoint(large, one).citations).toEqual(large.citations.slice(0, 1));
-    // One citation always stays, so a budget it does not fit is refused.
-    expect(() => fitCheckpoint(large, one - 1)).toThrow("exceeds the context budget");
-    expect(() => fitCheckpoint({ ...large, goal: "x".repeat(2000) }, budget)).toThrow(
-      "exceeds the context budget",
-    );
+    expect(fitCheckpoint(large, one - 1).attempts).toEqual([]);
+    // Even after dropping all narrative, an intact citation must fit.
+    expect(() => fitCheckpoint(large, 1)).toThrow("exceeds the context budget");
+  });
+  it("keeps constraints and recent whole statements without changing durable memories", () => {
+    const result = value();
+    result.constraints = ["Do not deploy."];
+    result.questions = ["Which target?"];
+    result.decisions = ["Use the test environment."];
+    result.attempts = ["Older attempt", "Latest attempt"];
+    const expected = { ...result, attempts: ["Latest attempt"] };
+    const fitted = fitCheckpoint(result, estimateMemoryTokens(checkpointText(expected)));
+    expect(fitted).toEqual(expected);
+    expect(fitted.memories).toBe(result.memories);
+    expect(result.attempts).toEqual(["Older attempt", "Latest attempt"]);
+    expect(validateMemoryGeneration(fitted, [source])).toEqual(fitted);
+  });
+  it("can retain a shorter exact citation when the first quote alone is too large", () => {
+    const long = { ...source, id: randomUUID(), text: "文".repeat(2000) };
+    const result = value();
+    result.citations = [
+      { sourceId: long.id, start: 0, end: long.text.length, quote: long.text },
+      ...result.citations,
+    ];
+    const validated = validateMemoryGeneration(result, [source, long]);
+    expect(fitCheckpoint(validated, 2000)).toEqual(value());
+  });
+  it("bounds oversized goal and next text without splitting Unicode or corrupting JSON", () => {
+    const result = { ...value(), goal: "😀".repeat(1000), next: '\n"文'.repeat(600) };
+    const fitted = fitCheckpoint(validateMemoryGeneration(result, [source]), 2000);
+    expect(estimateMemoryTokens(checkpointText(fitted))).toBeLessThanOrEqual(2000);
+    expect(fitted.goal).toMatch(/^(😀)+…$/u);
+    expect(fitted.next).toMatch(/^\n"文.*…$/s);
+    expect(fitted.citations).toEqual(result.citations);
+    expect(validateMemoryGeneration(fitted, [source])).toEqual(fitted);
   });
   it("uses an isolated turn with denied permissions and unconditional cleanup", async () => {
     const agents = new FakeAgents((_, session) => {

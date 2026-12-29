@@ -2869,6 +2869,8 @@ export class RelayService {
     ) {
       throw new Error("Wait for the current turn to finish before switching providers.");
     }
+    // The handoff must include the last turn even if idle arrived before its events.
+    if (chat && run) await chat.eventsDelivered(run.id);
     await this.writer?.flush();
     const history = await store
       .history(undefined, this.checkpoints?.excluded(store.id))
