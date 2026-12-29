@@ -29,7 +29,7 @@ const shareOnWindows = (path: string) =>
     windowsHide: true,
   });
 /**
- * Budget on Windows for a test of twenty or more saves. Each save checks every retained record's
+ * Budget on Windows for repeated saves. Each save checks every retained record's
  * privacy, and on Windows each check runs the host helper, so such a test takes minutes there.
  */
 const MANY_SAVES_WINDOWS_BUDGET_MS = 900_000;
@@ -625,11 +625,21 @@ describe("MCP configuration store (supporting filesystem integration)", () => {
     onWindows ? { timeout: MANY_SAVES_WINDOWS_BUDGET_MS } : {},
     async () => {
       const { store, user, project } = await open({ budgetBytes: 70_000 });
-      for (let i = 0; i < 20; i++)
-        await save(store, i % 2 ? user : project, content(`version-${i}`).padEnd(1000));
-      expect(
-        (await store.listBackups(user)).length + (await store.listBackups(project)).length,
-      ).toBeLessThan(20);
+      for (let i = 0; i < 6; i++) {
+        const text = content(`version-${i}`).padEnd(2_000);
+        expect((await save(store, i % 2 ? user : project, text)).status).toBe("saved");
+      }
+      const before = await store.listBackups(project);
+      expect(before).toHaveLength(3);
+
+      // The larger user journal forces global pruning well below either scope's count limit.
+      expect((await save(store, user, content("final").padEnd(4_000))).status).toBe("saved");
+      const after = await store.listBackups(project);
+      expect(after.length).toBeLessThan(before.length);
+      expect(after[0]).toEqual(before[0]);
+      const userBackups = await store.listBackups(user);
+      expect(userBackups.length).toBeLessThan(4);
+      expect(userBackups[0]).toMatchObject({ valid: true, pinned: false });
       let total = 0;
       for (const name of await fs.readdir(options.stateRoot))
         if (name !== ".writer") total += (await fs.stat(join(options.stateRoot, name))).size;
