@@ -1520,6 +1520,9 @@ describe("retained project runtimes", {
     await prepareRelay();
     const a = await project("a");
     const b = await project("b");
+    // Let B's queued startup review feedback notify the host before we wait for publication.
+    // biome-ignore lint/complexity/useLiteralKeys: The host has no public queue barrier.
+    await controller["exclusive"](async () => {});
     controller.polling.setPollingPaused(true);
     const epoch = controller.snapshot().databaseEpoch as number;
     await new Promise<void>((resolve) => {
@@ -1552,17 +1555,24 @@ describe("retained project runtimes", {
       await vi.advanceTimersByTimeAsync(100);
       aFrames.mockClear();
       bFrames.mockClear();
+      const openFrame = ({ id, path }: typeof a) => ({
+        closed: false,
+        scope: { kind: "project", projectId: id, databaseEpoch: epoch },
+        payload: { kind: "project", projectId: id, databaseEpoch: epoch, directory: path },
+      });
       controller.subscribe(bad, true);
       controller.subscribe(good, true);
       await controller.polling.poll(["history"], { projectId: b.id, databaseEpoch: epoch });
       await vi.advanceTimersByTimeAsync(100);
       expect(aFrames).not.toHaveBeenCalled();
       expect(bFrames).toHaveBeenCalledOnce();
+      expect(bFrames.mock.calls[0]?.[0]).toMatchObject(openFrame(b));
       expect(good).toHaveBeenCalledOnce();
       expect(bad).toHaveBeenCalledOnce();
       await controller.polling.poll(["history"], { projectId: a.id, databaseEpoch: epoch });
       await vi.advanceTimersByTimeAsync(100);
       expect(aFrames).toHaveBeenCalledOnce();
+      expect(aFrames.mock.calls[0]?.[0]).toMatchObject(openFrame(a));
       expect(bFrames).toHaveBeenCalledOnce();
       expect(good).toHaveBeenCalledTimes(2);
       expect(bad).toHaveBeenCalledOnce();
