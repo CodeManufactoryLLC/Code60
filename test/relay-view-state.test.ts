@@ -214,9 +214,16 @@ describe("the Relay view's state", () => {
   it("keeps its props while nothing it shows changes", () => {
     const first = render(inputs());
     expect(render(inputs()).props).toBe(first.props);
+    // While Relay is hidden, switching pages leaves its props alone so it does not re-render.
     expect(
       render(inputs({ page: { label: "P", page: { kind: "project", project: "/p" } } })).props,
-    ).not.toBe(first.props);
+    ).toBe(first.props);
+    const sidebar = { view: "relay" as const, shown: true, selectView: vi.fn() };
+    const shown = render(inputs({ sidebar }));
+    expect(
+      render(inputs({ sidebar, page: { label: "P", page: { kind: "project", project: "/p" } } }))
+        .props,
+    ).not.toBe(shown.props);
   });
 
   it("shows Relay in the sidebar and asks for focus each time", () => {

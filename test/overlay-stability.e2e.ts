@@ -158,7 +158,7 @@ test("Ask takes focus in the Relay view in its first painted frame without scrol
         ),
       };
     });
-    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await page.keyboard.press("ControlOrMeta+KeyK");
     const ask = page.locator("#navigation-sidebar #relay-view");
     await expect(ask.getByRole("textbox", { name: "Message", exact: true })).toBeFocused();
     await settle(page, () => true, 10);
