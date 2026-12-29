@@ -202,7 +202,14 @@ export function checkpointText(result: MemoryGeneration): string {
   return JSON.stringify(checkpoint);
 }
 
-export const MEMORY_GENERATION_TIMEOUT_MS = 120_000;
+export const MEMORY_GENERATION_IDLE_MS = 120_000;
+export const MEMORY_GENERATION_TIMEOUT_MS = 5 * 60_000;
+
+export class MemoryGenerationTimeoutError extends Error {
+  constructor() {
+    super("Memory generation timed out");
+  }
+}
 
 /** Only a helper that failed to start or explicitly refused work can be replaced. */
 export function memoryProviderFailure(error: unknown) {
@@ -215,12 +222,12 @@ export async function generateAgentMemory(
   prompt: string,
   signal: AbortSignal,
 ): Promise<unknown> {
-  const timeout = new AbortController();
+  const limit = new AbortController();
   const timer = setTimeout(
-    () => timeout.abort(new Error("Memory generation timed out")),
-    MEMORY_GENERATION_TIMEOUT_MS,
+    () => limit.abort(new MemoryGenerationTimeoutError()),
+    MEMORY_GENERATION_IDLE_MS,
   );
-  const combined = AbortSignal.any([signal, timeout.signal]);
+  const combined = AbortSignal.any([signal, limit.signal]);
   try {
     const { stopReason, text } = await oneShot(agents, spec, prompt, combined, {
       promptId: "memory.checkpoint-extract",
@@ -228,8 +235,12 @@ export async function generateAgentMemory(
       // Its sources are transcripts the run records already hold.
       keepText: false,
       outputLimit: 64000,
-      onOverflow: () => timeout.abort(new Error("Memory output exceeds its limit")),
-      abortError: () => new Error("Memory generation cancelled or timed out"),
+      // Large checkpoints can still be streaming at two minutes. Only reply text
+      // buys more time, and never beyond the caller's shared deadline.
+      onText: (chunk) => {
+        if (chunk.trim()) timer.refresh();
+      },
+      onOverflow: () => limit.abort(new Error("Memory output exceeds its limit")),
       exitError: () => new Error("Memory generator exited"),
     });
     if (stopReason !== "end_turn") throw new Error("Memory generation did not finish");

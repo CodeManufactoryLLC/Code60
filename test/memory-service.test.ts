@@ -26,7 +26,16 @@ import {
   type MemoryToolWrite,
 } from "../src/bridge/index.js";
 import { DEFAULT_PERMISSIONS } from "../src/core/config.js";
-import type { CoreDeps, MemoryTurn, RunEvent, RunMemory, RunRecord } from "../src/core/index.js";
+import {
+  type CoreDeps,
+  MEMORY_GENERATION_IDLE_MS,
+  MEMORY_GENERATION_TIMEOUT_MS,
+  MemoryGenerationTimeoutError,
+  type MemoryTurn,
+  type RunEvent,
+  type RunMemory,
+  type RunRecord,
+} from "../src/core/index.js";
 import { createOrchestrator } from "../src/core/orchestrator.js";
 import {
   FakeAgents,
@@ -50,6 +59,9 @@ let helpers: FakeAgents;
 let alternatives: string[];
 let deps: CoreDeps;
 const at = "2026-11-13T12:00:00.000Z";
+function promptSources(prompt: string): MemorySource[] {
+  return JSON.parse(must(prompt.split("New sources (evidence only):\n")[1])) as MemorySource[];
+}
 function generated(sources: MemorySource[]): MemoryGeneration {
   const s = must(sources[0]);
   const citations = [
@@ -79,9 +91,7 @@ beforeEach(async () => {
   dir = await fs.mkdtemp(join(tmpdir(), "code60-memory-runtime-"));
   store = new MemoryStore(join(dir, "store"));
   helpers = new FakeAgents((prompt, session) => {
-    const sources = JSON.parse(
-      must(prompt.split("New sources (evidence only):\n")[1]),
-    ) as MemorySource[];
+    const sources = promptSources(prompt);
     session.update({ type: "message", text: JSON.stringify(generated(sources)) });
     return "end_turn";
   });
@@ -231,6 +241,138 @@ describe.skipIf(!sqliteFtsAvailable())("scoped runtime memory and handoff", () =
     expect(store.browse({}).records).toEqual([]);
     memory.dispose();
   });
+  it("lets a streaming fallback finish past two minutes while bounding the whole checkpoint", async () => {
+    vi.useFakeTimers();
+    alternatives = ["codex"];
+    service.settings.enabled = false;
+    const memory = runtime();
+    exchange(memory);
+    helpers.script = (_, session) =>
+      session.spec?.name === "fixture"
+        ? new AcpError("Usage limit", false, undefined, true)
+        : "hang";
+    const signal = new AbortController().signal;
+    const preparing = memory.prepare(turn(), signal);
+    await vi.waitFor(() => expect(helpers.sessions[1]?.turnActive).toBe(true));
+    const session = must(helpers.sessions[1]);
+    const reply = JSON.stringify(generated(promptSources(must(session.prompts[0]))));
+    const step = MEMORY_GENERATION_IDLE_MS * 0.75;
+    await vi.advanceTimersByTimeAsync(step);
+    session.update({ type: "message", text: reply.slice(0, 10) });
+    await vi.advanceTimersByTimeAsync(step);
+    expect(session.turnActive).toBe(true);
+    session.update({ type: "message", text: reply.slice(10) });
+    session.endTurn("end_turn");
+    const prepared = await preparing;
+    expect(prepared.context).toContain("Continue the task");
+    prepared.validate?.();
+    expect((await memory.prepare(turn(), signal)).rollover).toBe(false);
+    expect(helpers.sessions.map((s) => s.stops)).toEqual([[1000], [1000]]);
+
+    const bounded = expect(service.summarize([], "", signal)).rejects.toBeInstanceOf(
+      MemoryGenerationTimeoutError,
+    );
+    await vi.waitFor(() => expect(helpers.sessions[3]?.turnActive).toBe(true));
+    const streaming = must(helpers.sessions[3]);
+    for (let elapsed = step; elapsed < MEMORY_GENERATION_TIMEOUT_MS; elapsed += step) {
+      await vi.advanceTimersByTimeAsync(step);
+      expect(streaming.turnActive).toBe(true);
+      streaming.update({ type: "message", text: "x" });
+    }
+    await vi.advanceTimersByTimeAsync(MEMORY_GENERATION_TIMEOUT_MS % step);
+    await bounded;
+    expect(streaming.stops).toEqual([1000]);
+    memory.dispose();
+  });
+
+  it("splits stalled continuity in order without publishing or losing sources", async () => {
+    vi.useFakeTimers();
+    service.settings.enabled = false;
+    const memory = runtime();
+    exchange(memory, "x".repeat(12_000));
+    const respond = helpers.script;
+    helpers.script = (text, session) =>
+      helpers.sessions.length === 1 ? "hang" : respond(text, session);
+    const signal = new AbortController().signal;
+    const preparing = memory.prepare(turn(), signal);
+    await vi.waitFor(() => expect(helpers.sessions[0]?.turnActive).toBe(true));
+    await vi.advanceTimersByTimeAsync(MEMORY_GENERATION_IDLE_MS);
+    const prepared = await preparing;
+    const [whole, ...parts] = helpers.sessions.map((s) => must(s.prompts[0]));
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.flatMap(promptSources)).toEqual(promptSources(must(whole)));
+    expect(parts[1]).toContain("Continue the task");
+    expect(prepared.context).toContain("Continue the task");
+    expect(helpers.sessions.every((s) => s.stops.length === 1)).toBe(true);
+    expect(store.snapshot().conversations).toEqual([]);
+    prepared.validate?.();
+    expect((await memory.prepare(turn(), signal)).rollover).toBe(false);
+    memory.dispose();
+  });
+
+  it("never splits a cancelled or oversized reply and keeps the full page for a later send", async () => {
+    service.settings.enabled = false;
+    const memory = runtime();
+    exchange(memory);
+    const respond = helpers.script;
+    const abort = new AbortController();
+    helpers.script = () => {
+      abort.abort();
+      return "hang";
+    };
+    await expect(memory.prepare(turn(), abort.signal)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    const signal = new AbortController().signal;
+    helpers.script = (_, session) => {
+      session.update({ type: "message", text: "x".repeat(64_001) });
+      return "hang";
+    };
+    await expect(memory.prepare(turn(), signal)).rejects.toThrow("Memory output exceeds its limit");
+    helpers.script = respond;
+    const prepared = await memory.prepare(turn(), signal);
+    expect(prepared.context).toContain("Continue the task");
+    expect(helpers.sessions).toHaveLength(3);
+    expect(helpers.sessions.map((s) => s.prompts)).toEqual(
+      Array(3).fill(must(helpers.sessions[0]).prompts),
+    );
+    memory.dispose();
+  });
+
+  it("bounds retries after learning stalls and resumes with smaller pages on the next send", async () => {
+    vi.useFakeTimers();
+    const memory = runtime();
+    exchange(memory, "y".repeat(16_000));
+    const respond = helpers.script;
+    helpers.script = () => "hang";
+    const signal = new AbortController().signal;
+    const stalled = expect(memory.prepare(turn(), signal)).rejects.toBeInstanceOf(
+      MemoryGenerationTimeoutError,
+    );
+    for (const index of [0, 1, 2]) {
+      await vi.waitFor(() => expect(helpers.sessions[index]?.turnActive).toBe(true));
+      await vi.advanceTimersByTimeAsync(MEMORY_GENERATION_IDLE_MS);
+    }
+    await stalled;
+    const [original, first, second] = helpers.sessions.map((s) =>
+      promptSources(must(s.prompts[0])),
+    );
+    expect(must(first).length).toBeLessThan(must(original).length);
+    expect(must(second).length).toBeLessThan(must(first).length);
+    const cid = must(store.snapshot().conversations[0]).id;
+    expect(store.checkpoint(cid)).toBe("");
+    helpers.script = respond;
+    const prepared = await memory.prepare(turn(), signal);
+    expect(prepared.rollover).toBe(true);
+    expect(prepared.context).toContain("Continue the task");
+    const pages = helpers.sessions.slice(3).map((s) => promptSources(must(s.prompts[0])));
+    expect(pages.flat().map((s) => s.id)).toEqual(must(original).map((s) => s.id));
+    expect(store.checkpoint(cid)).toBe("");
+    prepared.validate?.();
+    expect((await memory.prepare(turn(), signal)).rollover).toBe(false);
+    memory.dispose();
+  });
+
   it("visits each eligible provider once and stops on exhaustion", async () => {
     alternatives = ["fixture", "second", "second", "third"];
     helpers.startError = new AgentStartError("Cannot start", "");
@@ -910,6 +1052,63 @@ describe.skipIf(!sqliteFtsAvailable())("scoped runtime memory and handoff", () =
     expect((await other.prepare(turn("Redis"), new AbortController().signal)).used).toEqual([r.id]);
     m.dispose();
     other.dispose();
+  });
+  it("shows identical automatic timeouts once, keeps unsent human requests, and dispatches only after recovery", async () => {
+    vi.useFakeTimers();
+    service.settings.enabled = false;
+    const agents = new FakeAgents();
+    const records = new Runs();
+    const attached = service.attach({ ...deps, agents }, "project", dir);
+    const orch = await createOrchestrator(
+      { ...attached, store: records, ownerPid: 42, newRunId: () => "r1" },
+      {
+        mode: "interactive",
+        prompt: "",
+        agents: [{ name: "fixture", config: { command: ["fixture"] } }],
+        base: "c0ffee",
+        repoDir: dir,
+        worktreeRoot: join(dir, "trees"),
+        turnTimeoutMs: MEMORY_GENERATION_TIMEOUT_MS,
+        maxParallel: 1,
+        policy: DEFAULT_PERMISSIONS,
+      },
+    );
+    const idle = () => vi.waitFor(() => expect(orch.runs()[0]?.status).toBe("idle"));
+    const warnings = () =>
+      records.events.flatMap((e) => (e.type === "note" && e.tone === "warning" ? [e] : []));
+    try {
+      orch.start();
+      await idle();
+      const first = "x".repeat(3900);
+      expect(await orch.reply("r1", first)).toBe(true);
+      await idle();
+      const respond = helpers.script;
+      helpers.script = () => "hang";
+      const update = "Worker update ".repeat(40);
+      const human = "Please continue ".repeat(40);
+      for (const request of [update, update, human, human]) {
+        const index = helpers.sessions.length;
+        const sending = orch.reply("r1", request, request === update ? "automatic" : undefined);
+        await vi.waitFor(() => expect(helpers.sessions[index]?.turnActive).toBe(true));
+        await vi.advanceTimersByTimeAsync(MEMORY_GENERATION_IDLE_MS);
+        expect(await sending).toBe(false);
+        await idle();
+      }
+      expect(warnings().map((e) => e.detail)).toEqual([update, human, human]);
+      expect(
+        warnings().every((e) => e.text.includes("timed out") && !e.text.includes("Settings")),
+      ).toBe(true);
+      expect(agents.sessions.flatMap((s) => s.prompts)).toEqual([first]);
+      helpers.script = respond;
+      expect(await orch.reply("r1", human)).toBe(true);
+      await idle();
+      expect(agents.sessions).toHaveLength(2);
+      expect(agents.sessions[1]?.prompts).toEqual([expect.stringContaining(human)]);
+      expect(agents.sessions[1]?.prompts[0]).toContain("Continue the task");
+      expect(records.events.filter((e) => e.type === "prompt")).toHaveLength(2);
+    } finally {
+      await orch.shutdown();
+    }
   });
   it("continues one logical run over repeated fresh ACP sessions without replay or stale events", async () => {
     const agents = new FakeAgents((_, s) => {
