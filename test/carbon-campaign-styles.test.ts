@@ -295,15 +295,32 @@ it("puts every row's icon and label in shared columns, with none kept for activi
   expect(rule(".campaign-card .campaign-bar")).toContain(
     "margin-inline-start: calc(1rem + 0.5rem)",
   );
-  // The chevrons end where the counts do; a section's + stops one gap short of its chevron.
+  // The chevrons end where the counts do. A section with a + keeps the + a column of its own
+  // between the label and the chevron's cell, so the fold button's fill and focus line end before it.
   expect(rule(".campaign-section-add)")).toContain(
     "padding: 0 calc(0.75rem + var(--overlay-scrollbar-size, 0px)) 0 0.5rem",
   );
-  const add = rule(".campaign-section-heading > .campaign-section-add");
-  expect(add).toContain("padding-inline-end: 0.5rem");
-  expect(add).toContain(
-    "margin-inline-end: calc(0.75rem + var(--overlay-scrollbar-size, 0px) + 1rem)",
+  const chevronCell = "calc(1rem + calc(0.75rem + var(--overlay-scrollbar-size, 0px)))";
+  expect(rule(".campaign-section-heading")).toContain(
+    `grid-template-columns: minmax(0, 1fr) auto ${chevronCell}`,
   );
+  expect(
+    rule(".campaign-section-heading:has(> .campaign-section-add) > .campaign-section-title"),
+  ).toContain("grid-column: 1/2");
+  const split = ".campaign-section-heading:has(> .campaign-section-add) .campaign-section-toggle";
+  expect(rule(split)).toContain("padding-inline-end: 0");
+  expect(rule(split)).toContain("position: static");
+  expect(rule(`${split}::before`)).toContain(`inline-size: ${chevronCell}`);
+  expect(rule(":focus-visible)::before")).toContain("background: var(--cds-layer-hover-01)");
+  expect(rule(`${split} > svg`)).toContain(
+    "inset-inline-end: calc(0.75rem + var(--overlay-scrollbar-size, 0px))",
+  );
+  // Its glyph sits one gap short of the chevron, half of it margin, so a click beside it lands on
+  // neither button.
+  const add = rule(".campaign-section-heading > .campaign-section-add");
+  expect(add).toContain("padding-inline-end: 0.25rem");
+  expect(add).toContain("margin-inline-end: 0.25rem");
+  expect(add).not.toContain("z-index");
   expect(rule(".campaign-row-detail")).toContain("margin-inline-start: auto");
   // Section labels are uppercase labels at the rows' font size; the button around them is what is clicked.
   const label = rule(".campaign-section-label");
