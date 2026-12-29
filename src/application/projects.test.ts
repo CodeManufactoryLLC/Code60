@@ -90,8 +90,25 @@ describe.skipIf(!sqliteAvailable())("project database", () => {
       createdAt: "a",
       updatedAt: "a",
     }));
-    for (const entry of entries) db.saveCommand(entry);
+    // Seed all but the boundary save in one transaction to avoid a disk commit per row.
+    const store = db.pluginStore();
+    store.transaction(() => {
+      for (const entry of entries.slice(1)) {
+        store.run(
+          "INSERT INTO code60_commands (id, name, title, description, prompt, created_at, updated_at) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+          entry.id,
+          entry.name,
+          entry.title,
+          entry.description,
+          entry.prompt,
+          entry.createdAt,
+          entry.updatedAt,
+        );
+      }
+    });
     const first = entries[0] as (typeof entries)[number];
+    db.saveCommand(first);
     const next = { ...first, id: randomUUID(), name: "extra" };
     expect(() => db.saveCommand(next)).toThrow(/at most 200/);
     db.saveCommand({ ...first, title: "Updated" });
