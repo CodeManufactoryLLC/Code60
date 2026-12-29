@@ -25,6 +25,7 @@ import {
   fitCheckpoint,
   generateAgentMemory,
   MEMORY_GENERATION_TIMEOUT_MS,
+  MemoryGenerationTimeoutError,
   memoryGenerationPrompt,
   memoryProviderFailure,
   validateMemoryGeneration,
@@ -642,7 +643,19 @@ export class MemoryService {
   }
   /** All attempts share the checkpoint budget. Refresh membership before each new start. */
   private async runHelper(first: Provider, prompt: string, signal: AbortSignal) {
-    const budget = AbortSignal.any([signal, AbortSignal.timeout(MEMORY_GENERATION_TIMEOUT_MS)]);
+    const deadline = new AbortController();
+    const timer = setTimeout(
+      () => deadline.abort(new MemoryGenerationTimeoutError()),
+      MEMORY_GENERATION_TIMEOUT_MS,
+    );
+    const budget = AbortSignal.any([signal, deadline.signal]);
+    try {
+      return await this.tryProviders(first, prompt, budget);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  private async tryProviders(first: Provider, prompt: string, budget: AbortSignal) {
     const tried = new Set<string>();
     let provider = first;
     for (;;) {
