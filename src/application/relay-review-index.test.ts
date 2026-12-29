@@ -89,11 +89,16 @@ it("keeps retries idempotent, validates identities and refuses unavailable curso
 });
 it("opens only the latest index page and reports a corrupt older page when explicitly requested", async () => {
   const index = await RelayReviewIndex.open(root, conversationId);
-  for (let i = 0; i < 129; i++) await index.append(entry(`Review ${i}`));
-  await writeFile(join(root, "page-0.json"), "Malformed older page", { mode: 0o600 });
+  const olderPath = join(root, "page-0.json");
+  const emptyPage = { format: 1, conversationId, page: 0, entries: [] };
+  const entries = Array.from({ length: 128 }, (_, i) => entry(`Review ${i}`));
+  await storage.writeRelayState(olderPath, { ...emptyPage, entries }, emptyPage, 1_048_576);
+  const latest = entry("Review 128");
+  await index.append(latest);
+  await writeFile(olderPath, "Malformed older page", { mode: 0o600 });
   const reopened = await RelayReviewIndex.open(root, conversationId);
-  expect((await reopened.read()).entries).toHaveLength(1);
-  await expect(reopened.read({ page: 0 })).rejects.toThrow();
+  expect(await reopened.read()).toStrictEqual({ entries: [latest], next: { page: 0 } });
+  await expect(reopened.read({ page: 0 })).rejects.toThrow(SyntaxError);
 });
 it("preserves an index whose manifest disappeared instead of silently resetting it", async () => {
   await RelayReviewIndex.open(root, conversationId);
