@@ -417,6 +417,7 @@ beforeEach(async () => {
     controllerDeps(),
     {
       XDG_CONFIG_HOME: join(directory, "config"),
+      XDG_DATA_HOME: join(directory, "data"),
       XDG_STATE_HOME: join(directory, "state"),
     },
     { confirm },
