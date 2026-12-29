@@ -128,20 +128,41 @@ describe("the turn flush (#1162)", () => {
     // The pending set is the module's: start each test with nothing waiting.
     await flushPrivateWrites();
   });
-  afterEach(() => {
+  let pendingTurn: Promise<void> | undefined;
+  afterEach(async () => {
+    // Vitest reports the test's failure, but a timeout does not cancel in-flight I/O.
+    // Join it before restoring spies and letting the outer hook remove the directory.
+    if (pendingTurn) await Promise.allSettled([pendingTurn]);
+    pendingTurn = undefined;
     vi.restoreAllMocks();
   });
 
-  it("flushes nothing while files are written, then each written file once", async () => {
+  // 500 sequential disk appends exceeded 5 s under load. Keep Windows' existing budget.
+  // Like process.test.ts, tests in src cannot import test/support/budgets.ts.
+  const TURN_FLUSH_BUDGET_MS = process.platform === "win32" ? 60_000 : 15_000;
+  it("flushes nothing while files are written, then each written file once", {
+    timeout: TURN_FLUSH_BUDGET_MS,
+  }, ({ signal }) => {
+    pendingTurn = verifyTurn(signal);
+    return pendingTurn;
+  });
+
+  async function verifyTurn(signal: AbortSignal) {
     const synced = watch();
     const record = join(root, "run.json");
     const events = join(root, "events.jsonl");
     for (let save = 0; save < 3; save++) {
+      signal.throwIfAborted();
       const temporary = join(root, `${save}.tmp`);
       await writePrivateFile(temporary, `{"save":${save}}\n`, { ...DURABLE, flag: "wx" });
+      signal.throwIfAborted();
       await atomicReplace(temporary, record);
     }
-    for (let line = 0; line < 500; line++) await appendPrivateFile(events, "{}\n", DURABLE);
+    for (let line = 0; line < 500; line++) {
+      signal.throwIfAborted();
+      await appendPrivateFile(events, "{}\n", DURABLE);
+    }
+    signal.throwIfAborted();
     expect(synced.file).not.toHaveBeenCalled();
     expect(synced.directory).not.toHaveBeenCalled();
 
@@ -157,13 +178,16 @@ describe("the turn flush (#1162)", () => {
     expect(await readFile(record, "utf8")).toBe('{"save":2}\n');
 
     // Nothing is left waiting, and a folder already flushed is not flushed for its name again.
+    signal.throwIfAborted();
     await flushPrivateWrites();
     expect(synced.file).toHaveBeenCalledTimes(2);
+    signal.throwIfAborted();
     await appendPrivateFile(events, "{}\n", DURABLE);
+    signal.throwIfAborted();
     await flushPrivateWrites();
     expect(paths(synced.file).slice(2)).toEqual([events]);
     expect(paths(synced.directory).slice(2)).toEqual([root]);
-  });
+  }
 
   it("follows a durable file through a plain rename and a caller's own rename", async () => {
     const synced = watch();
