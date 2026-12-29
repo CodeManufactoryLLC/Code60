@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60's standard Agent Provider catalog, local model harnesses, and repository or user-level skills.
-updated: 2026-12-24
+updated: 2026-12-29
 code_refs:
   - src/application/provider-catalog.ts
   - src/application/code60-provider.ts
@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Provider Support, Local Models, and Skills
 
-> **Applies to:** Code60 `v1.0.0-alpha.27` · **Last update:** `2026-12-24`
+> **Applies to:** Code60 `v1.0.0-alpha.28` · **Last update:** `2026-12-29`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Provider Support
@@ -67,6 +67,12 @@ Yes, in **Relay**, **Custom Assistants**, and project chats when two or more pro
 - **How to switch:** Click the provider logo in the chat composer between turns and pick another active provider from the menu.
 - **Continuity and safety:** Code60 starts and checks the new provider first, transfers active workers, and posts an inline handoff notice in the transcript. On the next turn, Code60 sends a summary of up to 12,000 characters that keeps the newest turns. The global primary provider stays the same.
 
+### Can I change the primary provider while agents work?
+
+Yes. Open **Settings → Providers** and choose **Set as Primary** for a provider that passed verification. You can also move that provider to the top of the list.
+
+New chats use the new default. Work in progress continues with its current provider.
+
 ### What happens when a provider cannot start a session?
 
 **Settings → Providers** keeps an active provider list in priority order, with the primary provider first. Users can reorder that list at any time.
@@ -76,3 +82,9 @@ When a session cannot start, Code60 tries the next active provider in that order
 ### What happens when a provider reaches its usage limit?
 
 The chat says the provider has hit a usage limit, and when to try again if Codex gives a time. Providers usually refuse the first message rather than the session start, so Code60 does not switch by itself. Wait for the reset or pick another provider in the composer.
+
+### Can another provider prepare a conversation summary?
+
+Yes. Code60 tries the next provider in priority order if the first cannot start, requires sign-in or reports a usage limit. Each provider gets at most one attempt within a total of two minutes.
+
+This applies to context handoffs and memory updates. The chat keeps its provider and the primary setting stays the same.
