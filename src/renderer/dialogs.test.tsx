@@ -123,9 +123,9 @@ function prompt(overrides: Partial<Parameters<typeof TextPromptDialog>[0]> = {})
   };
   const tree = TextPromptDialog(props);
   const field = byType(tree, TextInput)[0] as ReactElement<Props>;
-  type Key = { key: string; nativeEvent: { isComposing: boolean } };
-  const press = (key: string, isComposing = false) =>
-    (field.props.onKeyDown as (event: Key) => void)({ key, nativeEvent: { isComposing } });
+  type Key = { key: string; nativeEvent: { isComposing: boolean; keyCode: number } };
+  const press = (key: string, isComposing = false, keyCode = 0) =>
+    (field.props.onKeyDown as (event: Key) => void)({ key, nativeEvent: { isComposing, keyCode } });
   return { props, tree, field, press };
 }
 
@@ -162,6 +162,14 @@ describe("TextPromptDialog", () => {
     press("Enter", true);
     expect(props.onSubmit).not.toHaveBeenCalled();
     press("Enter");
+    expect(props.onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it("ignores Safari's IME confirmation after isComposing clears, then submits on Enter", () => {
+    const { props, press } = prompt();
+    press("Enter", false, 229);
+    expect(props.onSubmit).not.toHaveBeenCalled();
+    press("Enter", false, 13);
     expect(props.onSubmit).toHaveBeenCalledOnce();
   });
 

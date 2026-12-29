@@ -151,7 +151,9 @@ export function TextPromptDialog({
         {...(validation ? { invalid: true, invalidText: validation } : {})}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing && ready) onSubmit();
+          // Safari can clear isComposing before the Enter that confirms an IME candidate.
+          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+          if (event.key === "Enter" && ready) onSubmit();
         }}
       />
       {error && <ErrorNotice title={errorTitle} message={error} />}
