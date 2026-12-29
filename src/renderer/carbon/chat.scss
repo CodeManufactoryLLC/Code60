@@ -439,6 +439,19 @@
     white-space: pre-wrap;
   }
 
+  .tool-step {
+    flex: 1;
+    white-space: normal;
+
+    pre {
+      max-block-size: 16rem;
+      overflow: auto;
+      scrollbar-gutter: stable;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  }
+
   .chat-step-title {
     color: var(--cds-text-primary);
   }

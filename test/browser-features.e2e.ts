@@ -3981,6 +3981,73 @@ const shownImageSvg = (title: string, accent: string) =>
     `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#f4f4f4"/><text x="40" y="80" font-size="32">${title}</text><rect x="40" y="200" width="200" height="48" fill="${accent}"/></svg>`,
   );
 
+test("browser: read-only tool changes and confined file links", async ({ browser }) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    const name = "tool-edits";
+    const repo = join(fixture.directory, name);
+    await mkdir(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    await writeFile(join(repo, "notes.txt"), "Line one\nLine two\n");
+    execFileSync("git", ["add", "."], { cwd: repo });
+    commitFixture(repo);
+    await openProject(page, fixture.directory, name);
+    await newProjectSession(page, name);
+    const composer = page
+      .locator(".orchestration-chat-page:visible")
+      .getByRole("textbox", { name: "Message" });
+    const tool = {
+      id: "edit",
+      kind: "edit",
+      title: "Update example",
+      status: "completed",
+      locations: [{ path: "notes.txt", line: 2 }, { path: "../outside" }],
+      content: [
+        { type: "diff", path: "notes.txt", oldText: "Line one\n", newText: "Line one\nLine two\n" },
+        { type: "content", content: { type: "text", text: "<b>Written</b>" } },
+      ],
+    };
+    await composer.fill(
+      "Relay target: " +
+        JSON.stringify({
+          label: "Editor",
+          prompt: JSON.stringify([{ tool }, { message: "Done editing." }]),
+        }),
+    );
+    await composer.press("Enter");
+    await openSubagentFromSidecar(page, "Editor");
+    const worker = page.locator(".worker-chat-page:visible");
+    await expect(worker.getByRole("article", { name: "Assistant" }).last()).toContainText(
+      "Done editing.",
+    );
+    await worker.locator(".chat-steps-toggle").first().click();
+    const toggle = worker.getByRole("button", { name: "Update example" });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(worker.locator(".tool-step pre")).toHaveText("<b>Written</b>");
+    await expect(worker.getByText("../outside", { exact: true })).toBeVisible();
+    await expect(worker.getByRole("link", { name: "../outside" })).toHaveCount(0);
+    await expect(worker.locator(".tool-step .monaco-diff-editor")).toBeVisible();
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      await page.screenshot({ path: test.info().outputPath("edit-" + colorScheme + ".png") });
+    }
+    await toggle.press("Space");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.press("Enter");
+    await worker.getByRole("link", { name: "notes.txt:2" }).first().click();
+    await expect(page.locator(".file-preview-editor:visible .view-lines")).toContainText(
+      "Line two",
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: agents show images inline in project and worker chats, enlarged by keyboard and kept across reload", async ({
   browser,
 }) => {

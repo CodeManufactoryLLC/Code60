@@ -313,6 +313,7 @@ export function useProjectWorkspace({
     filesActive,
     activeFileTab?.kind === "file" && !activeFileTab.source ? activeFileTab.path : null,
     filePanel.files,
+    activeFileTab?.kind === "file" ? activeFileTab.root : undefined,
   );
   const relayRunIds = relayIds(snapshot);
   const transcriptScope = transcriptReads(tabs.active);

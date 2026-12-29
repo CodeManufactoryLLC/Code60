@@ -48,6 +48,7 @@ export function useFiles(
   active: boolean,
   preview: string | null,
   ownerState?: FileBrowserState,
+  previewRoot?: string,
 ): FileBrowser {
   const project = snapshot?.directory ?? null;
   const workspace = `${snapshot?.database}:${project}`;
@@ -65,7 +66,7 @@ export function useFiles(
     error,
   } = useSyncExternalStore(owner.subscribe, owner.snapshot, owner.snapshot);
   const { setError, selectFile, setExpanded } = owner;
-  const root = project;
+  const root = previewRoot ?? project;
   const context: FileContext | null =
     project && root
       ? {
@@ -103,7 +104,20 @@ export function useFiles(
       if (!current) return;
       try {
         const context = (JSON.parse(requestJson) as { context: FileContext | null }).context;
-        if (context) await api.setFileContext(context);
+        // A just-dispatched worker can precede the next project worktree inventory.
+        // Refresh the bound project before asking the host to authorize its root.
+        if (
+          context &&
+          context.active !== false &&
+          context.root !== context.project &&
+          context.projectId &&
+          context.databaseEpoch !== undefined
+        )
+          await api.poll(["worktrees"], {
+            projectId: context.projectId,
+            databaseEpoch: context.databaseEpoch,
+          });
+        if (context && current) await api.setFileContext(context);
       } catch (cause) {
         if (current) setError(message(cause));
       }
@@ -124,7 +138,12 @@ export function useFiles(
       ? directorySnapshot
       : null;
   const roots = project ? [{ path: project, label: `Project: ${pathLabel(project)}` }] : [];
-  const kept = useKeptPreview(owner, preview, files?.preview);
+  // A worker and its project can have different contents at the same relative path.
+  const kept = useKeptPreview(
+    owner,
+    previewRoot ? null : preview,
+    previewRoot ? undefined : files?.preview,
+  );
   return {
     root,
     preview,
@@ -409,10 +428,12 @@ export function shownPreview(
 
 export function FileInspector({
   browser,
+  reveal,
   viewState,
   html,
 }: {
   browser: FileBrowser;
+  reveal?: { line?: number } | undefined;
   viewState?: { current: PreviewViewState | null } | undefined;
   /** Shows an HTML file as a page; without it, or for any other file, its text. */
   html?: HtmlView | undefined;
@@ -446,6 +467,7 @@ export function FileInspector({
         >
           <MonacoPreview
             text={preview.text}
+            reveal={reveal}
             path={path}
             document={`file:${browser.root}:${path}`}
             viewState={viewState}

@@ -501,3 +501,12 @@ describe("Chat Sidecar Campaign Home tab", () => {
     expect(two.snapshot().entries).toEqual([]);
   });
 });
+
+it("opens a worker file separately and reuses it for new line targets", () => {
+  const project = updateFileTabs(emptyFileTabs(), { type: "file", path: "a" });
+  const worker = updateFileTabs(project, { type: "file", path: "a", root: "worker", line: 2 });
+  expect(worker.entries).toHaveLength(2);
+  const moved = updateFileTabs(worker, { type: "file", path: "a", root: "worker", line: 6 });
+  expect(moved.entries).toHaveLength(2);
+  expect(activeSidecarTab(moved)).toMatchObject({ path: "a", root: "worker", line: 6 });
+});

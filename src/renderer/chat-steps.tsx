@@ -3,6 +3,7 @@ import { type TurnTiming, timingText } from "./chat-presentation.js";
 import { Icon, type IconName } from "./icons.js";
 import { McpBadge } from "./mcp-badge.js";
 import { SentMessage } from "./sent-message.js";
+import { ToolStep } from "./tool-step.js";
 import { type Block, scriptCallStatus } from "./transcript.js";
 
 const toolIcons: Record<string, IconName> = {
@@ -131,6 +132,8 @@ export function ChatSteps({
                       ))}
                     </ol>
                   </div>
+                ) : step.step && step.tool ? (
+                  <ToolStep block={step} tool={step.tool} address={id + ":" + step.key} />
                 ) : step.step ? (
                   <span className="chat-step-text">
                     <span className="chat-step-title">{step.step.title}</span>

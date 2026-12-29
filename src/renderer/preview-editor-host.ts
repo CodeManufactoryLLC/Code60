@@ -9,6 +9,7 @@ export interface PreviewEditor {
   setModel(model: PreviewModel | null): void;
   saveViewState(): unknown;
   restoreViewState(view: unknown): void;
+  revealLine?(line: number): void;
   dispose(): void;
 }
 
@@ -56,6 +57,10 @@ export class PreviewEditorHost<Element extends PreviewElement = HTMLElement> {
   private models = new Map<string, { model: PreviewModel; text: string }>();
 
   constructor(private readonly limit = previewModelLimit) {}
+
+  revealLine(line: number) {
+    this.surface?.editor.revealLine?.(line);
+  }
 
   show(
     backend: PreviewBackend<Element>,

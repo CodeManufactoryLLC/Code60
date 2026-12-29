@@ -26,6 +26,9 @@ export interface Block {
   step?: { title: string; meta: string; kind?: string };
   /** The tool calls a Code Mode script made, in the order it made them. */
   calls?: ScriptCall[];
+  tool?:
+    | Pick<Extract<RunEvent, { type: "toolCall" }>, "diffs" | "locations" | "output">
+    | undefined;
   /** How an agent's notice or compaction reads; untrusted agent text is only shown as text. */
   tone?: "info" | "warning" | "error";
   /** For agent stderr: shown as an Error or as collapsed Diagnostics. */
@@ -198,11 +201,14 @@ function apply(state: TranscriptState, events: readonly RunEvent[], index: numbe
     }
     case "toolCall": {
       const existing = state.tools.get(event.toolCallId);
+      const { diffs, locations, output } = event;
+      const tool =
+        diffs?.length || locations?.length || output ? { diffs, locations, output } : undefined;
       text = `${event.title}\n${event.kind} / ${event.status}`;
       // The row's icon shows the kind; its state shows only while it is not simply done.
       const step = { title: event.title, meta: toolStatus(event.status), kind: event.kind };
       if (existing !== undefined) {
-        update(state, existing, { text, step, mcp: event.mcp });
+        update(state, existing, { text, step, tool, mcp: event.mcp });
         return;
       }
       const position = add(state, {
@@ -210,6 +216,7 @@ function apply(state: TranscriptState, events: readonly RunEvent[], index: numbe
         type: event.type,
         text,
         step,
+        ...(tool ? { tool } : {}),
         ...(event.mcp === undefined ? {} : { mcp: event.mcp }),
       });
       state.tools.set(event.toolCallId, position);
