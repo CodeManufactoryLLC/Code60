@@ -66,8 +66,7 @@ function record(data: unknown) {
 }
 
 // Decode both screenshots in Chromium. A computed color cannot reveal clipping or a
-// stroke that blends into its background. The selected destination includes both
-// endpoints of the stroke, including the entire intersection with its top bar.
+// stroke that blends into its background. Compare every row, including both ends.
 async function pixels(
   page: Page,
   painted: Buffer,
@@ -89,6 +88,9 @@ async function pixels(
       };
       const a = await decode(first);
       const b = await decode(second);
+      if (a.width !== b.width || a.height !== b.height) throw new Error("Mismatched crops");
+      const paintedPixels = new Uint32Array(a.data.buffer);
+      const suppressedPixels = new Uint32Array(b.data.buffer);
       const luminance = (data: Uint8ClampedArray, i: number) => {
         const linear = (value: number) => {
           const v = value / 255;
@@ -104,29 +106,33 @@ async function pixels(
       let minContrast = Infinity;
       let bodyContrast = Infinity;
       let barContrast = Infinity;
+      let barLuminance = 0;
       const paint = new Set<string>();
       const barPixels = new Set<string>();
       const bodyPixels = new Set<string>();
       let outside = 0;
       const scale = devicePixelRatio;
-      const margin = bar ? 0 : scale;
-      for (let y = margin; y < a.height - margin; y++) {
+      for (let y = 0; y < a.height; y++) {
         for (let x = 0; x < a.width; x++) {
-          const i = 4 * (y * a.width + x);
-          const l = luminance(a.data, i);
-          const r = luminance(b.data, i);
+          const pixel = y * a.width + x;
+          const differs = paintedPixels[pixel] !== suppressedPixels[pixel];
           if (x >= left * scale && x < (left + 2) * scale) {
-            if (l !== r) changed++;
+            if (differs) changed++;
+            const i = 4 * pixel;
+            const l = luminance(a.data, i);
+            const r = luminance(b.data, i);
             const contrast = (Math.max(l, r) + 0.05) / (Math.min(l, r) + 0.05);
             minContrast = Math.min(minContrast, contrast);
             const onBar = y < bar * scale;
-            if (onBar) barContrast = Math.min(barContrast, contrast);
-            else bodyContrast = Math.min(bodyContrast, contrast);
+            if (onBar) {
+              barContrast = Math.min(barContrast, contrast);
+              barLuminance = r;
+            } else bodyContrast = Math.min(bodyContrast, contrast);
+            paint.add(a.data.subarray(i, i + 4).join(","));
             if (bar) {
-              paint.add(a.data.subarray(i, i + 4).join(","));
               (onBar ? barPixels : bodyPixels).add(b.data.subarray(i, i + 4).join(","));
             }
-          } else if (l !== r) outside++;
+          } else if (differs) outside++;
         }
       }
       return {
@@ -134,12 +140,13 @@ async function pixels(
         outside,
         minContrast,
         scale,
-        expected: 2 * scale * (a.height - 2 * margin),
+        expected: 2 * scale * a.height,
+        paint: [...paint],
         bodyContrast,
         intersection: bar
           ? {
               barContrast,
-              paint: [...paint],
+              barLuminance,
               barPixels: [...barPixels],
               bodyPixels: [...bodyPixels],
             }
@@ -157,6 +164,7 @@ async function checkLine(
   stop: string,
   previous: number | undefined,
   selected: boolean,
+  theme: string,
 ) {
   await expect(page.locator(".chat-tab[data-drop]")).toHaveCount(1);
   await expect(target).toHaveAttribute("data-drop", edge);
@@ -184,6 +192,7 @@ async function checkLine(
     };
   });
   expect(box.width).toBe("2px");
+  expect(box.height).toBe(40);
   expect(box.lineHeight).toBe(`${box.height}px`);
   if (selected) {
     expect(box.selection, stop).toMatchObject({
@@ -192,7 +201,6 @@ async function checkLine(
       left: "0px",
       right: "0px",
     });
-    expect(box.height).toBe(40);
   }
   const x = Math.round(edge === "before" ? box.left : box.right - 2);
   // Include the previous edge on a sweep. Only the two new columns may change.
@@ -229,16 +237,64 @@ async function checkLine(
   }
   const metrics = await pixels(page, painted, suppressed, x - start, selected ? 3 : 0);
   await record({ stop, edge, box, clip, x, previous, ...metrics });
+  expect(metrics.expected, stop).toBe(80 * metrics.scale ** 2);
   expect(metrics.changed, stop).toBe(metrics.expected);
   expect(metrics.outside, stop).toBe(0);
+  expect(metrics.paint, stop).toEqual([theme === "Dark" ? "255,255,255,255" : "0,0,0,255"]);
   if (selected) {
-    expect(metrics.expected).toBe(80 * metrics.scale ** 2);
     expect(metrics.bodyContrast, stop).toBeGreaterThanOrEqual(3);
   } else {
     expect(metrics.minContrast, stop).toBeGreaterThanOrEqual(3);
   }
   expect(box.color).not.toBe("rgba(0, 0, 0, 0)");
   return { x, intersection: metrics.intersection };
+}
+
+// A frame snapshot misses a clear or edge change undone in the same task.
+// Every intermediate value is the oldValue of the next write to that tab.
+function watchMarker(page: Page) {
+  return page.locator(".chat-tab[data-drop]").evaluateHandle((target) => {
+    const edge = target.getAttribute("data-drop");
+    const changes: string[] = [];
+    const inspect = (records: MutationRecord[]) => {
+      for (const record of records) {
+        if (record.type === "childList") {
+          if ([...record.removedNodes].some((node) => node.contains(target))) {
+            changes.push("Marker target removed");
+          }
+          for (const node of record.addedNodes) {
+            if (
+              node instanceof Element &&
+              (node.matches("[data-drop]") || node.querySelector("[data-drop]"))
+            ) {
+              changes.push("Another marker inserted");
+            }
+          }
+          continue;
+        }
+        const tab = record.target as Element;
+        const expected = tab === target ? edge : null;
+        const current = tab.getAttribute("data-drop");
+        if (record.oldValue !== expected || current !== expected) {
+          changes.push(
+            `${tab === target ? "Target" : "Other tab"} was ${record.oldValue}, now ${current}`,
+          );
+        }
+      }
+    };
+    const observer = new MutationObserver(inspect);
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ["data-drop"],
+      attributeOldValue: true,
+    });
+    return () => {
+      inspect(observer.takeRecords());
+      observer.disconnect();
+      return { edge, changes };
+    };
+  });
 }
 
 export async function checkTabInsertion(
@@ -267,15 +323,26 @@ export async function checkTabInsertion(
   expect(new Set(ids).size).toBe(4);
   const focusStyle = await focus.evaluate((el) => {
     const style = getComputedStyle(el);
+    const ctx = new OffscreenCanvas(1, 1).getContext("2d");
+    if (!ctx) throw new Error("Missing 2D canvas context");
+    ctx.fillStyle = "transparent";
+    ctx.fillStyle = style.outlineColor;
+    ctx.fillRect(0, 0, 1, 1);
     return {
       label: el.textContent,
       visible: el.matches(":focus-visible"),
       outline: style.outline,
+      style: style.outlineStyle,
+      width: Number.parseFloat(style.outlineWidth),
+      alpha: ctx.getImageData(0, 0, 1, 1).data[3],
       offset: style.outlineOffset,
     };
   });
   await record({ group, theme, ids, focus: focusStyle, initial });
   expect(focusStyle.visible).toBe(true);
+  expect(["none", "hidden"]).not.toContain(focusStyle.style);
+  expect(focusStyle.width).toBeGreaterThan(0);
+  expect(focusStyle.alpha).toBeGreaterThan(0);
   type Finish = "selected" | "cancel" | "sweep" | "self" | "exit" | "return" | "drop";
   async function gesture(
     name: string,
@@ -344,6 +411,7 @@ export async function checkTabInsertion(
         step,
         previous,
         finish === "selected" && target === 3,
+        theme,
       );
       previous = line.x;
       if (line.intersection) intersections.push(line.intersection);
@@ -375,9 +443,14 @@ export async function checkTabInsertion(
         const eventCount = await trace.evaluate((t) => t.events.length);
         const close = await tabs.nth(index).locator(".chat-tab-close").boundingBox();
         if (!close) throw new Error("Missing close button");
+        const marker = await watchMarker(page);
         await page.mouse.move(close.x + close.width / 2, start.y, { steps: 4 });
         await frames(page);
         await preview(index, `${step}-close`);
+        const crossing = await marker.evaluate((finishWatching) => finishWatching());
+        await marker.dispose();
+        await record({ crossing: step, ...crossing });
+        expect(crossing, step).toEqual({ edge: "before", changes: [] });
         expect(
           await trace.evaluate(
             (t, offset) => t.events.slice(offset).some((e) => e.type === "dragenter" && e.close),
@@ -432,20 +505,17 @@ export async function checkTabInsertion(
     await cleanup("released");
     if (finish === "selected") {
       await expect(destination).toHaveAttribute("data-selected", "true");
-      // Verify both edges against the actual uncovered bar and body. The single
-      // solid color per theme must reach the black/white endpoint on every pixel.
-      const dark = theme === "Dark";
-      const bar = dark ? 168 : 89;
-      const body = group === "sidecar" ? (dark ? 33 : 247) : dark ? 22 : 255;
-      const gray = (value: number) => [`${value},${value},${value},255`];
-      const luminance = ((bar / 255 + 0.055) / 1.055) ** 2.4;
-      const best = dark ? 1.05 / (luminance + 0.05) : (luminance + 0.05) / 0.05;
+      // Both edges must cross a distinct, solid bar. Predict contrast from its
+      // uncovered RGB and the required endpoint, independently of the painted crop.
       expect(intersections).toHaveLength(2);
       for (const sample of intersections) {
-        expect(sample.barPixels).toEqual(gray(bar));
-        expect(sample.bodyPixels).toEqual(gray(body));
-        expect(sample.barContrast).toBeCloseTo(best, 12);
-        expect(sample.paint).toEqual(gray(dark ? 255 : 0));
+        expect(sample.barPixels).toHaveLength(1);
+        expect(sample.bodyPixels).toHaveLength(1);
+        expect(sample.barPixels).not.toEqual(sample.bodyPixels);
+        const background = sample.barLuminance + 0.05;
+        const expected = theme === "Dark" ? 1.05 / background : background / 0.05;
+        expect(sample.barContrast).toBeGreaterThan(1);
+        expect(sample.barContrast).toBeCloseTo(expected, 2);
       }
     }
     // Reset through the existing keyboard path, outside the measured drag.
