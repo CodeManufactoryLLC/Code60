@@ -20,6 +20,7 @@ import {
 import { Icon } from "./icons.js";
 import type { SashGeometry } from "./mission-control-geometry.js";
 import { type SashFactory, WorkbenchSashes } from "./mission-control-sashes.js";
+import { useSelectionOrigin } from "./selection-origin.js";
 import { useTabStripDrag } from "./tab-drag.js";
 import { TabLabel } from "./tab-label.js";
 import type { TerminalSource } from "./terminal-source.js";
@@ -92,7 +93,14 @@ export function ChatSidecarStrip({
   /** What the `+` menu offers; the shown chat's `sidecarChoicesFor`. */
   choices?: typeof sidecarChoices;
 }) {
+<<<<<<< HEAD
   const views = fileTabViews(tabs.entries, projectFiles);
+||||||| eadea5c7e
+  const views = fileTabViews(tabs.entries);
+=======
+  const views = fileTabViews(tabs.entries);
+  const selection = useSelectionOrigin("horizontal");
+>>>>>>> 5fed266f4a36ff304881ed95c874b1b9d53f8f7a
   const [announcement, setAnnouncement] = useState("");
   const drag = useTabStripDrag({
     sidecar: {
@@ -153,6 +161,7 @@ export function ChatSidecarStrip({
               return (
                 <div
                   key={view.id}
+                  ref={selected ? selection : undefined}
                   className="chat-tab"
                   {...drag.itemProps("sidecar", String(view.id), index)}
                   data-selected={selected || undefined}
