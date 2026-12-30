@@ -135,7 +135,6 @@ async function pixels(
             if (bar) {
               (onBar ? barPixels : bodyPixels).add(b.data.subarray(i, i + 4).join(","));
             }
-<<<<<<< HEAD
           } else {
             if (differs) outside++;
             // An independent stale stroke survives suppression in BOTH crops.
@@ -145,11 +144,6 @@ async function pixels(
               if (a.data.subarray(i, i + 4).join(",") === color) residual++;
             }
           }
-||||||| 5c0ce5811
-          } else if (l !== r) outside++;
-=======
-          } else if (differs) outside++;
->>>>>>> c1c1e44f9d6f39b9ef1292e1b3c7163b2276c76a
         }
       }
       return {
@@ -274,24 +268,8 @@ async function checkLine(
   expect(metrics.expected, stop).toBe(80 * metrics.scale ** 2);
   expect(metrics.changed, stop).toBe(metrics.expected);
   expect(metrics.outside, stop).toBe(0);
-<<<<<<< HEAD
   expect(metrics.residual, stop).toBe(0);
   expect(metrics.paint, stop).toEqual([marker]);
-||||||| 5c0ce5811
-  if (selected) {
-    expect(metrics.expected).toBe(80 * metrics.scale ** 2);
-    expect(metrics.bodyContrast, stop).toBeGreaterThanOrEqual(3);
-  } else {
-    expect(metrics.minContrast, stop).toBeGreaterThanOrEqual(3);
-  }
-=======
-  expect(metrics.paint, stop).toEqual([theme === "Dark" ? "255,255,255,255" : "0,0,0,255"]);
-  if (selected) {
-    expect(metrics.bodyContrast, stop).toBeGreaterThanOrEqual(3);
-  } else {
-    expect(metrics.minContrast, stop).toBeGreaterThanOrEqual(3);
-  }
->>>>>>> c1c1e44f9d6f39b9ef1292e1b3c7163b2276c76a
   expect(box.color).not.toBe("rgba(0, 0, 0, 0)");
   return { x, intersection: metrics.intersection };
 }
@@ -563,27 +541,12 @@ export async function checkTabInsertion(
       // uncovered RGB and the required endpoint, independently of the painted crop.
       expect(intersections).toHaveLength(2);
       for (const sample of intersections) {
-<<<<<<< HEAD
         expect(sample.barPixels).toHaveLength(1);
         expect(sample.bodyPixels).toHaveLength(1);
         expect(sample.barPixels).not.toEqual(sample.bodyPixels);
         const background = sample.barLuminance + 0.05;
         const expected = theme === "Dark" ? 1.05 / background : background / 0.05;
         expect(sample.barContrast).toBeCloseTo(expected, 2);
-||||||| 5c0ce5811
-        expect(sample.barPixels).toEqual(gray(bar));
-        expect(sample.bodyPixels).toEqual(gray(body));
-        expect(sample.barContrast).toBeCloseTo(best, 12);
-        expect(sample.paint).toEqual(gray(dark ? 255 : 0));
-=======
-        expect(sample.barPixels).toHaveLength(1);
-        expect(sample.bodyPixels).toHaveLength(1);
-        expect(sample.barPixels).not.toEqual(sample.bodyPixels);
-        const background = sample.barLuminance + 0.05;
-        const expected = theme === "Dark" ? 1.05 / background : background / 0.05;
-        expect(sample.barContrast).toBeGreaterThan(1);
-        expect(sample.barContrast).toBeCloseTo(expected, 2);
->>>>>>> c1c1e44f9d6f39b9ef1292e1b3c7163b2276c76a
       }
     }
     // Reset through the existing keyboard path, outside the measured drag.
