@@ -75,7 +75,7 @@
       inset-block: 0;
       z-index: 1;
       inline-size: 2px;
-      background: var(--cds-focus);
+      background: light-dark(black, white);
       pointer-events: none;
     }
 
