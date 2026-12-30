@@ -2,7 +2,7 @@
 
 This page lists the protocols, coding-agent providers, platforms and tools Code60 works with, and how strongly each claim is backed. It describes Code60 `1.0.0-alpha.28`.
 
-Last verified: 2026-12-29.
+Last verified: 2026-12-30.
 
 ## Support tiers
 
@@ -67,6 +67,11 @@ Pins live in [`provider-artifacts.ts`](src/application/provider-artifacts.ts) (r
 |---|---|---|---|
 | Docker image [`mjholliday/code60`](docker/README.md) | `linux/amd64`, Debian 12, Node `24.22.0`, port `6060` | 1 | Docker image acceptance in CI and at release |
 | Linux x64 or macOS on Apple Silicon (arm64), from source | Contributor use only: Node `>=24.22.0 <25`, npm and Git; `npm run dev`, or `npm run build` then `npm start`. There is no installer, updater or background service | 3 | |
+| [Desktop internet link](knowledge/operations/distribution/remote-setup.md) | Packaged cloudflared 2026.12.2, temporary HTTPS and WSS. Windows ARM uses x64 emulation | 3 | Local HTTPS browser rehearsal via `npm run test:desktop:link`. Live email and connectivity depend on Cloudflare. |
+| [Linux VPS setup](knowledge/operations/distribution/remote-setup.md) | Dedicated Linux x64 with systemd, Docker Compose 2.24.4+ and OpenSSL 3 | 3 | `npm run test:server:vps` exercises the local edge, storage and backup. |
+| [Cloud operator preview](knowledge/operations/distribution/server-cloud.md) | Private catalog and enrollment v1, Node 24 on macOS or Linux, isolated Linux Docker engines, x86-64 Server | 3 | `npm run test:server:cloud` with controlled agents and local Git. No public service. |
+| [Server AWS preview](knowledge/operations/distribution/server-aws.md) | Template v1, us-east-1, x86-64 Amazon Linux 2023 and Docker | 3 | `npm run test:server:aws` covers local contracts and proxy. Live stack acceptance pending. |
+| [Portable Server](knowledge/operations/distribution/server-portable.md) | Linux x64 Docker Compose, private NGINX or Caddy with mutual TLS, one owner. Control and bundle format 1. Import from the 1.0.0-alpha.28 remote beta or matching portable build | 2 | [Container tests](src/gateway/container.test.ts), `npm run test:server` and `npm run test:server:upgrade` |
 | Docker on Apple Silicon | Runs the `linux/amd64` image under emulation | 3 | |
 | Windows Subsystem for Linux 2 (x64) | Behaves as Linux x64 | 3 | |
 | Windows 10 or 11 x64 (native), from source | Contributor use only, as above. Needs Microsoft C++ Build Tools and a Windows SDK (10.0.17763 or later) to build the host helper (`native/windows/code60-host.cpp`) | 3 | The platform module's tests run on a Windows runner in CI ([`ci.yml`](.github/workflows/ci.yml), `platform` job); the backend and browser UI were checked by hand. The application's own tests do not run on Windows yet. Managed provider installs are pinned for Windows x64 and arm64 for Claude Code, GitHub Copilot CLI, Factory Droid and OpenCode; Antigravity and Kiro are not installed by Code60 on Windows and say so in setup. |

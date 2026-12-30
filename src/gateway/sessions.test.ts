@@ -130,3 +130,21 @@ it("bounds code generation when the entropy source repeatedly collides", () => {
   expect(() => sessions.proof("lan:1")).toThrow("Could not create a pairing code");
   expect(random).toHaveBeenCalledTimes(33);
 });
+
+it("accepts a prepared Desktop key later only at the same activation and expires it with the link", () => {
+  let now = 1;
+  const sessions = new Sessions(() => now);
+  const scope = "internet:1:https://test.trycloudflare.com";
+  const proof = sessions.proof(scope);
+  const unused = sessions.proof(scope);
+  const local = sessions.proof();
+  now += 2 * 60_000;
+  expect(() => sessions.pair(local)).toThrow("expired");
+  expect(() => sessions.pair(proof, "internet:2:https://test.trycloudflare.com")).toThrow(
+    "Could not pair",
+  );
+  expect(sessions.pair(proof, scope).controlling).toBe(true);
+  expect(() => sessions.pair(proof, scope)).toThrow("Could not pair");
+  now += 12 * 60 * 60_000;
+  expect(() => sessions.pair(unused, scope)).toThrow("Could not pair");
+});

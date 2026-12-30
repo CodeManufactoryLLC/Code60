@@ -82,6 +82,10 @@ Payloads must not contain any bundled external engine under `dist/engines/`. The
 
 Pushing a `v*` release tag merged into `main` automatically triggers `.github/workflows/publish-docker.yml` to build, test, and publish the verified `linux/amd64` image to Docker Hub (`mjholliday/code60`) with SBOM and provenance attestations, gated by the `dockerhub_release` environment (which allows both `main` and `v*` tags). Manual dispatch from `main` (`push=false` for dry run, `push=true` to push) remains available as a fallback. See [Docker Hub distribution](distribution/docker.md).
 
+## Code60 Server on AWS
+
+Build the portable Linux x64 image separately from the desktop and general Docker image. Follow the [AWS release procedure](distribution/server-aws-release.md) to generate the versioned template, cost page and quick-create link. Gate publication on the sandbox acceptance checks. Exercise the [Cloud handover](distribution/server-cloud.md) with two dedicated contexts and an independent self-hosted engine before using a release for a pilot.
+
 ## Desktop packages on GitHub Releases
 
 The release's installers come from the Desktop packages run (`desktop.yml`, layer L2 of the cross-platform CI) that built and smoke-tested the release commit on `main`. Never download and re-upload them by hand.

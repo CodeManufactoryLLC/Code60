@@ -31,6 +31,7 @@ Structurizr view: `code60-containers` ([containers.dsl](../../../architecture/st
 | Container | Runtime / Entrypoint | Ownership |
 | --- | --- | --- |
 | **Browser SPA** | React 19 + Carbon bundle (`dist/renderer/`, `src/renderer/main.tsx`) | Interactive UI; talks only to Gateway over same-origin HTTP + SSE. |
+| **Desktop tunnel helper** | Packaged cloudflared started by `src/gateway/internet-access.ts` | Publishes a dedicated browser-only loopback listener through an outbound connection. Never targets the management port. |
 | **Code60 Gateway** | Node.js 24 (`src/gateway/main.ts`, `src/gateway/container.ts`) | Serves SPA, HTTP/SSE RPCs, single-controller sessions, LAN ingress, `ApplicationHost`, in-process Scheduler, MCP Gateway/Broker, and OAuth callbacks. |
 | **Desktop Shell** | Electron 45 (`src/shell/main.ts`) | Window confined to the Gateway origin, tray, opt-in login item, and supervisor that runs the Gateway on the packaged Node.js; private `/management/*` requests only. |
 | **Management CLI (`code60`)** | Node.js 24 CLI (`src/management/cli.ts`) | `status`, `open`, `pairing`, `roots`, `usage`, `heartbeat`; talks to `/management/*` via `connection.json` secret. |

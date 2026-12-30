@@ -25,6 +25,19 @@ test("browser: Remote Access (Beta) is available before provider setup", async (
     const settings = local.page.getByRole("main", { name: "Remote Access (Beta)", exact: true });
     await expect(settings.getByRole("switch")).toBeEnabled();
     await expect(settings.locator("p[role=status]")).toHaveText("Off");
+    await local.page.setViewportSize({ width: 960, height: 400 });
+    const first = settings.getByRole("heading", { level: 2 }).first();
+    const last = settings.getByRole("button", { name: "Connect", exact: true });
+    await expect(first).toBeInViewport();
+    await expect(last).toBeAttached();
+    await expect(last).not.toBeInViewport();
+    // Wheel input catches clipped panels that Playwright can still scroll programmatically.
+    await first.hover();
+    const distance = await settings.evaluate((element) => element.scrollHeight);
+    await local.page.mouse.wheel(0, distance);
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await local.page.mouse.wheel(0, -distance);
+    await expect(first).toBeInViewport({ ratio: 1 });
     const snapshot = await local.page.evaluate(() => window.code60.snapshot());
     expect(snapshot.agentSetup?.complete).toBe(false);
     expect(snapshot.database).toBe(
@@ -51,7 +64,7 @@ test("browser: LAN beta pairs an HTTP browser, preserves approved work on disabl
     await createDatabase(local.page, fixture.directory);
     await expect(local.page.getByRole("banner", { name: "Code60" })).toBeVisible();
     const settings = await serverPage(local.page);
-    const toggle = settings.getByRole("switch", { name: "Remote access", exact: true });
+    const toggle = settings.getByRole("switch", { name: "Allow local access", exact: true });
     await expect(toggle).not.toBeChecked();
     await expect(toggle).toBeEnabled();
     await toggle.press("Space");
@@ -153,7 +166,9 @@ test("browser: LAN beta pairs an HTTP browser, preserves approved work on disabl
     const remoteSettings = await serverPage(page);
     await expect(remoteSettings.getByRole("switch")).toBeDisabled();
     await expect(remoteSettings.getByLabel("LAN pairing code")).toHaveCount(0);
-    await expect(remoteSettings.getByText("Managed from localhost only.")).toBeVisible();
+    await expect(
+      remoteSettings.getByText("Manage access on the computer running Code60."),
+    ).toBeVisible();
     await openChat(page);
     const chat = page.locator(".orchestration-chat-page:visible");
     const composer = chat.getByRole("textbox", { name: "Message", exact: true });
@@ -166,13 +181,17 @@ test("browser: LAN beta pairs an HTTP browser, preserves approved work on disabl
       ]),
     );
     await composer.press("Enter");
-    await expect(chat).toContainText("LAN request accepted");
+    // The outgoing fixture command contains the reply text too.
+    const reply = chat
+      .locator('.chat-row[data-kind="reply"]')
+      .filter({ hasText: "LAN request accepted" });
+    await expect(reply).toBeVisible();
     const directory = (await page.evaluate(() => window.code60.snapshot())).chats.find(
       (entry) => entry.kind === "relay" && !entry.customAgentId,
     )?.directory;
     if (!directory) throw new Error("Missing owned conversation directory");
     const launches = await readdir(fixture.processLog);
-    await chat.getByRole("button", { name: "Copy message", exact: true }).last().click();
+    await reply.getByRole("button", { name: "Copy message", exact: true }).click();
     await expect
       .poll(() => local.page.evaluate(() => navigator.clipboard.readText()))
       .toBe("LAN request accepted");

@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$(readlink -f "$0")")"
+# shellcheck source=/dev/null
+source ./settings
+: "${project:?Missing installation settings}"
+# shellcheck source=docker/server/operations.sh
+source ./operations.sh
+export CODE60_DOMAIN CODE60_EDGE_IMAGE CODE60_SERVER_IMAGE CODE60_HASH CODE60_OPERATOR_PUBLIC_KEY
+export CODE60_ORIGIN="https://$CODE60_DOMAIN" CODE60_HOST_PORT=443 CODE60_SERVER_IP=127.0.0.1
+# The overlay replaces all base TLS mounts. Compose interpolates the base first.
+export CODE60_TLS_KEY="$PWD/Caddyfile" CODE60_TLS_CERT="$PWD/Caddyfile" OPENROUTER_API_KEY=""
+transfer_dir="$PWD/backups"
+server_compose() {
+  docker compose --env-file /dev/null -p "$project" -f compose.yaml -f edge.yaml --profile server "$@"
+}
+server_access() {
+  server_compose exec -T code60 code60-gateway "$@" <operator.pem
+}
+start_server() {
+  server_compose up -d --wait --pull never --no-build
+  server_access ready >/dev/null
+}
+exec 9>maintenance.lock
+flock -n 9 || { echo "Another Server command is running." >&2; exit 1; }
+case "${1:-help}" in
+  start) start_server ;;
+  status) server_access inspect ;;
+  devices|pair|revoke) server_access "$@" ;;
+  login)
+    [[ -t 1 ]] || { echo "Use a private terminal to read the login." >&2; exit 1; }
+    printf 'Open %s\nUsername  owner\nPassword  %s\n' "$CODE60_ORIGIN" "$(cat password)"
+    echo "After signing in, run sudo code60-server pair on this server."
+    ;;
+  backup)
+    id="daily-$(date -u +%Y%m%d-%H%M%S)"
+    server_access ready >/dev/null
+    if ! server_drain "drain-$id" 120 >/dev/null; then
+      echo "Drain incomplete. Check Server health before retrying." >&2
+      server_storage cancel "abort-$id" >/dev/null && start_server
+      exit 1
+    fi
+    result=0
+    server_transfer backup "$id" <recovery.key >/dev/null &&
+      server_transfer verify "$id" <recovery.key >/dev/null || result=1
+    server_storage resume "resume-$id" >/dev/null
+    start_server
+    if ((result)); then echo "Backup failed. Server resumed." >&2; exit 1; fi
+    printf 'Verified %s/%s.c60\n' "$transfer_dir" "$id"
+    # Keep the seven newest successful automatic snapshots.
+    mapfile -t older < <(find backups -maxdepth 1 -name 'daily-????????-??????.c60' -type f | LC_ALL=C sort -r | tail -n +8)
+    if ((${#older[@]})); then rm -- "${older[@]}"; fi
+    ;;
+  *) echo "Use sudo code60-server login, pair, devices, revoke, status, start or backup." >&2; exit 2 ;;
+esac

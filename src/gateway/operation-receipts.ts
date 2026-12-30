@@ -15,6 +15,10 @@ export class OperationReceipts {
   readonly #receipts = new Map<string, Receipt>();
   readonly #pending = new Map<string, number>();
 
+  get pendingCount() {
+    return [...this.#pending.values()].reduce((sum, n) => sum + n, 0);
+  }
+
   constructor(
     private readonly limits: { readonly receipts: number; readonly perSession: number },
   ) {}
