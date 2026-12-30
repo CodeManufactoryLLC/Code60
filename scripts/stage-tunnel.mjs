@@ -1,7 +1,9 @@
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { chmod, copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { createWriteStream } from "node:fs";
+import { chmod, copyFile, mkdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -18,11 +20,20 @@ async function verified(name, url, expected, signal) {
   const valid = (bytes) => createHash("sha256").update(bytes).digest("hex") === expected;
   const cached = await readFile(path).catch(() => null);
   if (cached && valid(cached)) return path;
-  const result = await fetch(url, { signal });
-  if (!result.ok) throw Error("Failed to download " + name);
-  const data = Buffer.from(await result.arrayBuffer());
-  if (!valid(data)) throw Error("Checksum mismatch for " + name);
-  await writeFile(path, data);
+  const integrity = "sha256-" + Buffer.from(expected, "hex").toString("base64");
+  const result = await fetch(url, { signal, integrity });
+  if (!result.ok || !result.body) throw Error("Failed to download " + name);
+  // Publish only verified bytes. Never follow a pre-existing cache link on write.
+  const temporary = path + "." + randomUUID() + ".tmp";
+  try {
+    await pipeline(result.body, createWriteStream(temporary, { flags: "wx", mode: 0o600 }), {
+      signal,
+    });
+    if (!valid(await readFile(temporary))) throw Error("Checksum mismatch for " + name);
+    await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true });
+  }
   return path;
 }
 

@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { request } from "node:https";
+import { Agent, request } from "node:https";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -146,10 +146,13 @@ function api(target: Target, port: number, route: string, client: Target, body?:
         servername: host,
         port,
         path: route,
-        agent: false,
         signal: AbortSignal.timeout(PROCESS_CONDITION_WAIT_MS),
-        ca: target.ca,
-        ...client.client,
+        agent: new Agent({
+          keepAlive: false,
+          maxCachedSessions: 0,
+          ca: target.ca,
+          ...client.client,
+        }),
         method: body ? "POST" : "GET",
         headers: {
           Host: new URL(target.origin).host,

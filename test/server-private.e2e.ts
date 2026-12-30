@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash, generateKeyPairSync, randomUUID, X509Certificate } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { request } from "node:https";
+import { Agent, request } from "node:https";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -203,9 +203,12 @@ subjectAltName=DNS:${hostname},DNS:localhost
             hostname: "127.0.0.1",
             servername: hostname,
             port,
-            ca,
-            agent: false,
-            ...(authorized ? client : {}),
+            agent: new Agent({
+              keepAlive: false,
+              maxCachedSessions: 0,
+              ca,
+              ...(authorized ? client : {}),
+            }),
             path,
             headers: { Host: new URL(origin).host, ...headers },
           },

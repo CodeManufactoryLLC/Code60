@@ -1,10 +1,13 @@
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import metadata from "../../../package.json" with { type: "json" };
 
 export const templateVersion = 1;
 export const region = "us-east-1";
 const file = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
-export const release = JSON.parse(file("../../../package.json")).version + "-portable.1";
+if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?$/.test(metadata.version))
+  throw Error("Invalid release version.");
+export const release = metadata.version + "-portable.1";
 export const imagePattern = /^(?:[a-z0-9.-]+\/)*[a-z0-9][a-z0-9._-]*@sha256:[a-f0-9]{64}$/;
 const ref = (Ref) => ({ Ref });
 const sub = (value) => ({ "Fn::Sub": value });

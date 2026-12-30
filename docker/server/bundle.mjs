@@ -1,5 +1,7 @@
 import {
   closeSync,
+  constants,
+  fstatSync,
   fsyncSync,
   lstatSync,
   mkdirSync,
@@ -90,9 +92,16 @@ function chunks(size, next) {
   }
   return hash.digest("hex");
 }
+// Inspect the same descriptor we read. A swapped symlink or FIFO must never
+// redirect or block a backup or restore.
+export function openSource(path) {
+  return openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+}
 function fileHash(path, size, emit) {
-  const fd = openSync(path, "r");
+  const fd = openSource(path);
   try {
+    const info = fstatSync(fd);
+    check(info.isFile() && info.size === size);
     return chunks(size, (length, offset) => {
       const bytes = read(fd, length, offset);
       emit?.(bytes);
@@ -219,10 +228,10 @@ export function pack(path, key, manifest) {
 }
 
 export function unpack(path, key, accept, install = false) {
-  const info = lstatSync(path);
-  check(info.isFile() && info.size >= 32 && info.size <= limit + manifestLimit + 32);
-  const fd = openSync(path, "r");
+  const fd = openSource(path);
   try {
+    const info = fstatSync(fd);
+    check(info.isFile() && info.size >= 32 && info.size <= limit + manifestLimit + 32);
     // Authenticate before parsing any names. Recheck every digest and the tag
     // during extraction in case the transfer media changed between passes.
     const header = Buffer.from(read(fd, 16, 0));

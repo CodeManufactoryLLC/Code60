@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -10,6 +10,12 @@ test("authentic archives still require supported versions and safe, unique membe
   const directory = mkdtempSync(join(tmpdir(), "portable-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const key = randomBytes(32);
+  const original = join(directory, "archive");
+  const alias = join(directory, "alias");
+  pack(original, key, { version: 1, entries: [], roots });
+  symlinkSync(original, alias);
+  assert.throws(() => unpack(alias, key, () => {}), { code: "ELOOP" });
+  assert.throws(() => unpack(directory, key, () => {}), /Invalid/);
   const dir = (name) => ({ type: "directory", root: "projects", name, mode: 448 });
   const link = { ...dir("link"), type: "link", target: "repo" };
   for (const [index, [version, entries]] of [

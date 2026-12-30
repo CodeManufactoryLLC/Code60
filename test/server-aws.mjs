@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -165,13 +165,10 @@ test("the AWS NGINX configuration probes a real isolated Server over loopback", 
   const proxyImage = readFileSync("docker/server/compose.yaml", "utf8").match(
     /image: (nginx:\S+)/,
   )[1];
-  const serverImage = docker(
-    "image",
-    "inspect",
-    process.env.CODE60_TEST_SERVER_IMAGE || "code60-server:portable",
-    "--format",
-    "{{.Id}}",
-  );
+  const reference = process.env.CODE60_TEST_SERVER_IMAGE || "code60-server:portable";
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9./:@_-]*$/.test(reference)) throw Error("Invalid image reference");
+  const serverImage = docker("image", "inspect", "--format", "{{.Id}}", "--", reference);
+  assert.match(serverImage, /^sha256:[0-9a-f]{64}$/);
   t.after(() => {
     for (const name of [id, gateway]) {
       try {
@@ -303,6 +300,13 @@ test("the AWS NGINX configuration probes a real isolated Server over loopback", 
   // Both the discovery call and device handshake precede a Code60 session.
   const renderer = join(directory, "renderer");
   docker("cp", `${gateway}:/opt/code60/dist/renderer`, renderer);
+  const files = new Map();
+  for (const folder of ["", "assets/"]) {
+    for (const entry of readdirSync(join(renderer, folder), { withFileTypes: true })) {
+      if (entry.isFile() && /^[\w-]+\.(js|css)$/.test(entry.name))
+        files.set("/" + folder + entry.name, join(renderer, folder, entry.name));
+    }
+  }
   const calls = new Set();
   const html = probe("/")[1];
   const login = createServer(
@@ -336,12 +340,13 @@ test("the AWS NGINX configuration probes a real isolated Server over loopback", 
         response.setHeader("Content-Type", "application/json");
         return response.end(request.url === "/api/connection" ? policy : "null");
       }
-      if (/^\/(?:assets\/)?[\w-]+\.(js|css)$/.test(request.url)) {
+      const asset = files.get(request.url);
+      if (asset) {
         response.setHeader(
           "Content-Type",
           request.url.endsWith(".js") ? "text/javascript" : "text/css",
         );
-        return response.end(readFileSync(join(renderer, request.url)));
+        return response.end(readFileSync(asset));
       }
       response.writeHead(404).end();
     },
@@ -349,6 +354,10 @@ test("the AWS NGINX configuration probes a real isolated Server over loopback", 
   login.listen(0, "127.0.0.1");
   await once(login, "listening");
   t.after(() => login.close());
+  const unknown = await tab.request.get(`https://127.0.0.1:${login.address().port}/missing.js`, {
+    headers: { Cookie: "Edge=test" },
+  });
+  assert.equal(unknown.status(), 404);
   await tab.goto(`https://localhost:${login.address().port}/`);
   await tab.getByText("Continue").click();
   await tab.getByLabel("Pairing code", { exact: true }).waitFor({ timeout: 10000 });

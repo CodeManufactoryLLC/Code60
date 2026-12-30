@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
 import {
+  closeSync,
   existsSync,
+  fstatSync,
   lstatSync,
   readFileSync,
   readdirSync,
@@ -13,7 +15,7 @@ import { parseAutomationState } from "./dist/contracts/automation.js";
 import { campaignFolder } from "./dist/application/plugins/campaigns/files.js";
 import { SCHEMA } from "./dist/application/projects.js";
 import { PLUGIN_MIGRATIONS } from "./dist/application/plugins/index.js";
-import { check, roots } from "./bundle.mjs";
+import { check, openSource, roots } from "./bundle.mjs";
 
 const state = roots.home + "/.local/state/code60";
 const databases = roots.home + "/.local/share/code60/databases";
@@ -25,10 +27,21 @@ function local(path) {
   );
   return path;
 }
+function gitPointer(path) {
+  const fd = openSource(path);
+  try {
+    const info = fstatSync(fd);
+    if (info.isDirectory()) return null;
+    check(info.isFile());
+    return readFileSync(fd, "utf8").trim();
+  } finally {
+    closeSync(fd);
+  }
+}
 function repository(path) {
   const git = local(join(path, ".git"));
-  if (lstatSync(git).isFile()) {
-    const pointer = readFileSync(git, "utf8").trim();
+  const pointer = gitPointer(git);
+  if (pointer !== null) {
     check(pointer.startsWith("gitdir: "));
     const target = local(resolve(path, pointer.slice(8)));
     check(resolve(target, readFileSync(join(target, "gitdir"), "utf8").trim()) === git);
@@ -43,9 +56,10 @@ function repository(path) {
       for (const id of readdirSync(join(git, "worktrees"))) {
         const target = local(join(git, "worktrees", id));
         const link = local(resolve(target, readFileSync(join(target, "gitdir"), "utf8").trim()));
+        const backPointer = gitPointer(link);
         check(
-          link.endsWith("/.git") &&
-            resolve(dirname(link), readFileSync(link, "utf8").trim().slice(8)) === target,
+          link.endsWith("/.git") && backPointer?.startsWith("gitdir: ") &&
+            resolve(dirname(link), backPointer.slice(8)) === target,
           "A linked worktree is missing. Repair its Git links first.",
         );
       }
