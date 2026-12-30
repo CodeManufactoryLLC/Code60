@@ -44,11 +44,17 @@ import type { AssistantManager } from "../src/renderer/chat-history-assistants.j
 import { type MainTabs, updateMainTabs } from "../src/renderer/chat-tabs.js";
 import { conversationId, shownChatKey } from "../src/renderer/chats.js";
 import { ContentPageHeader } from "../src/renderer/content-page-header.js";
+import { useConversationOpens } from "../src/renderer/conversation-opens.js";
 import { AgentEditor } from "../src/renderer/custom-agents.js";
 import { type DecisionItem, DecisionStack } from "../src/renderer/decision-stack.js";
-import type { NavigationActions } from "../src/renderer/navigation-actions.js";
+import {
+  type NavigationActions,
+  useNavigationActions,
+} from "../src/renderer/navigation-actions.js";
 import { NavigationRecorder } from "../src/renderer/navigation-history.js";
-import type { ShownSnapshot } from "../src/renderer/shown-view.js";
+import { useProjectWorkspace } from "../src/renderer/project-workspace.js";
+import type { ShownSnapshot, ShownState } from "../src/renderer/shown-view.js";
+import { initialTabs } from "../src/renderer/tabs.js";
 import { workAreaActions } from "../src/renderer/work-area-tabs.js";
 import { elements } from "./support/hook-harness.js";
 
@@ -417,6 +423,21 @@ describe("a task in the work area", () => {
       }),
     );
 
+  it("A9 keeps a new draft's identity across remounts until the next edit", async () => {
+    const kept = keeper();
+    const show = () => panel({ kept, saved: undefined });
+    type(await show(), "Title", "Submitted");
+    await show();
+    const submitted = kept.get();
+    expect(submitted).toBeDefined();
+    harness().unmount();
+    const reopened = await show();
+    expect(kept.get()).toBe(submitted);
+    type(reopened, "Title", "Newer");
+    await show();
+    expect(kept.get()).not.toBe(submitted);
+  });
+
   it("edits steps and saves against the version it was made from", async () => {
     const kept = keeper();
     const onSave = vi.fn().mockResolvedValue(task("2", "Write it"));
@@ -642,6 +663,9 @@ function page(
         shown: app.shown,
         openedChat: app.openedChat,
         blank: app.blank,
+        dismissBlank: () => {
+          app.blank = false;
+        },
         assistants: options.assistants,
         onHomeAgent: options.onHomeAgent,
         notify,
@@ -650,7 +674,18 @@ function page(
   const calls = (method: string) =>
     pluginCall.mock.calls.filter(([, name]) => name === method).map(([, , input]) => input);
   return {
-    ...{ show, calls, pluginCall, chatAction, openProject, navigation, notify, githubProjects },
+    ...{
+      show,
+      calls,
+      pluginCall,
+      chatAction,
+      openProject,
+      navigation,
+      notify,
+      githubProjects,
+      client,
+      base,
+    },
     /** What the rest of the app does: its own navigation, and the conversation it shows. */
     app: {
       ...counted,
@@ -757,7 +792,225 @@ function documentsOf(parts: Parts) {
   };
 }
 
+/** Exercise the window's actual chat opens, history load, and worker selection across snapshots. */
+function campaignWindow(role: (typeof roles)[number]) {
+  const { client, base, target, b, chatAction, notify } = linkedCampaigns(role);
+  vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
+  const api = { ...client, setVisibility: async () => {} } as ApplicationClient;
+  const chats = base.chats.map((entry) => ({
+    ...entry,
+    ...("kind" in entry && entry.kind === "project" ? { projectId: "live" } : {}),
+  })) as ShownSnapshot["chats"];
+  const chat = chats[base.chats.indexOf(target)];
+  if (!chat) throw new Error("Missing starting chat");
+  const state = { chat, listed: true, blank: false };
+  const show = () =>
+    shown(() => {
+      const opens = useConversationOpens((key) => {
+        const chat = chats.find((entry) => shownChatKey(entry) === key);
+        if (!chat) throw new Error("Unexpected destination");
+        state.chat = chat;
+      });
+      const snapshot = {
+        ...base,
+        chats,
+        chat: state.chat,
+        directory: "/shop",
+        polling: { sources: [] },
+        knownProjects: [
+          { id: "stored", instanceId: "live", path: "/shop", loaded: { workerIds: ["sub"] } },
+        ],
+        runs: state.listed ? [{ record: { id: "sub", agent: "codex", status: "running" } }] : [],
+        liveIds: state.listed ? ["sub"] : [],
+      } as unknown as ShownSnapshot;
+      const { workerId, project, selectWorker } = useProjectWorkspace({
+        api,
+        state: { snapshot, events: {}, projectGeneration: 1 } as unknown as ShownState,
+        tabs: initialTabs,
+        splash: false,
+        navigationPending: false,
+        setTabs: vi.fn(),
+        setBusy: vi.fn(),
+        onWorkerSelection: vi.fn(),
+        setError: vi.fn(),
+        notify,
+        onOpenConversation: opens.countOpen,
+        onShowChat: opens.showChat,
+      });
+      const navigation = useNavigationActions({
+        api,
+        tabs: initialTabs,
+        database: base.database,
+        databaseEpoch: base.databaseEpoch,
+        projects: [],
+        chats,
+        runs: snapshot.runs,
+        selectedId: workerId ?? conversationId(state.chat),
+        onPage: vi.fn(),
+        onSection: vi.fn(),
+        selectWorker,
+        onArchived: vi.fn(),
+        showChat: opens.showChat,
+      });
+      const parts = useCampaignViews({
+        api,
+        snapshot,
+        runs: snapshot.runs,
+        workerId,
+        requestedWorkerId: project.requestedWorkerId,
+        navigation,
+        conversationOpens: opens.opens,
+        openedChat: opens.openedChat,
+        shown: true,
+        blank: state.blank,
+        dismissBlank: () => {
+          state.blank = false;
+        },
+        assistants: undefined,
+        notify,
+      });
+      return { ...parts, workerId, navigation };
+    });
+  const visit = async (id: string) => {
+    expect(await (await show()).navigation.open({ kind: "conversation", id })).toBe(true);
+    return show();
+  };
+  const pick = async (item: object) => {
+    call(cardList(await show()), "onItem", item);
+    return show();
+  };
+  return { show, visit, pick, state, b, chatAction };
+}
+
 describe.each(roles)("linked tasks for %s", (role) => {
+  it("A7 cancels the obsolete owner history load when Beta wins", async () => {
+    const { show, pick, state, visit, chatAction } = campaignWindow(role);
+    const source = state.chat;
+    await pick({ kind: "task", campaignId: "w", taskId: "alpha" });
+    const history = deferred<undefined>();
+    chatAction.mockImplementationOnce(() => history.promise);
+    const loading = await pick({ kind: "task", campaignId: "b", taskId: "other" });
+    expect(loading.navigation.busy).toBe(true);
+    expect(chatAction).toHaveBeenCalledWith({ type: "open", projectId: "live", id: "other" });
+    await pick({ kind: "task", campaignId: "w", taskId: "beta" });
+    history.resolve(undefined);
+    const settled = await show();
+    expect(settled.navigation.busy).toBe(false);
+    expect(state.chat).toBe(source);
+    expect(documentsOf(settled)).toEqual({ labels: ["Alpha", "Beta"], selected: "Beta" });
+    expect(documentsOf(await visit("other"))).toEqual({ labels: [], selected: null });
+    expect(documentsOf(await visit("owner"))).toEqual({ labels: [], selected: null });
+  });
+
+  it.each([
+    [{ kind: "task", taskId: "other" }, "Other"],
+    [{ kind: "pull", number: 8 }, "PR 8"],
+    [{ kind: "new-task" }, "Add task"],
+  ] as const)("A6/A7 dismisses New only for successful sidebar arrival %j", async (item, label) => {
+    const { show, pick, state, visit, b, chatAction } = campaignWindow(role);
+    b.pullRequests = [{ number: 8, title: "Review" } as CampaignPull];
+    const alpha = await pick({ kind: "task", campaignId: "w", taskId: "alpha" });
+    alpha.documents?.act({ type: "leave" });
+    state.blank = true;
+    expect(documentsOf(await show())).toEqual({ labels: ["Alpha"], selected: null });
+    const request = { ...item, campaignId: "b" };
+    chatAction.mockRejectedValueOnce(new Error("History unavailable"));
+    expect(documentsOf(await pick(request))).toEqual({ labels: ["Alpha"], selected: null });
+    expect(state.blank).toBe(true);
+    const arrival = await pick(request);
+    expect(state.blank).toBe(false);
+    expect(documentsOf(arrival)).toEqual({ labels: [label], selected: label });
+    expect(cardList(await show()).props.selected).toEqual(request);
+    expect(documentsOf(await visit("owner"))).toEqual({ labels: [], selected: null });
+  });
+
+  it.each(["plain", "other"])(
+    "A6 ignores a missing selected run over %s until real departure",
+    async (fallback) => {
+      const { show, state, visit, pick } = campaignWindow(role);
+      await visit(fallback);
+      expect((await visit("sub")).workerId).toBe("sub");
+      await pick({ kind: "task", campaignId: "w", taskId: "alpha" });
+      state.listed = false;
+      expect((await show()).workerId).toBeUndefined();
+      expect(conversationId(state.chat)).toBe(fallback);
+      state.listed = true;
+      const restored = await show();
+      expect(restored.workerId).toBe("sub");
+      expect(documentsOf(restored)).toEqual({ labels: ["Alpha"], selected: "Alpha" });
+      await visit(fallback);
+      expect(documentsOf(await visit("sub"))).toEqual({ labels: [], selected: null });
+    },
+  );
+
+  it.each(["save", "refresh", "return", "replace", "edit", "failure"])(
+    "A9 handles delayed New task completion across exit and %s",
+    async (phase) => {
+      const { show, visit, target, other, a, b, pluginCall, calls } = linkedCampaigns(role);
+      const form = async () => {
+        call(cardList(await show()), "onItem", { kind: "new-task", campaignId: "w" });
+        return show();
+      };
+      await visit(target);
+      const original = await form();
+      const editor = viewed(original);
+      const kept = editor.props.kept as ReturnType<typeof keeper>;
+      kept.set("submitted");
+      const saved = task("created", "Created");
+      const save = deferred<CampaignTask>();
+      const refresh = deferred<CampaignSummary[]>();
+      pluginCall.mockImplementationOnce(() => save.promise);
+      const pending = call(
+        editor,
+        "onSave",
+        { title: "Created" },
+        undefined,
+      ) as Promise<CampaignTask>;
+      if (phase === "refresh") {
+        pluginCall.mockImplementationOnce(() => refresh.promise);
+        save.resolve(saved);
+        await settle();
+        expect(calls("listAll")).toHaveLength(2);
+      }
+      await visit(other);
+      if (phase === "return" || phase === "replace" || phase === "edit") {
+        const back = await visit(target);
+        expect(documentsOf(back)).toEqual({ labels: ["Add task"], selected: null });
+        if (phase === "replace" || phase === "edit") {
+          if (phase === "replace") back.documents?.act({ type: "close", id: -1 });
+          const next = await form();
+          const current = viewed(next).props.kept as ReturnType<typeof keeper>;
+          if (phase === "edit") current.set("newer");
+          else expect(current.get()).toBe("submitted");
+        }
+      }
+      if (phase === "failure") {
+        save.reject(new Error("Write failed"));
+        await expect(pending).rejects.toThrow("Write failed");
+        await visit(target);
+        expect((viewed(await form()).props.kept as ReturnType<typeof keeper>).get()).toBe(
+          "submitted",
+        );
+      } else {
+        a.tasks.push(saved);
+        save.resolve(saved);
+        refresh.resolve([a, b]);
+        await pending;
+        if (phase === "replace" || phase === "edit") {
+          expect(documentsOf(await show())).toEqual({ labels: ["Add task"], selected: "Add task" });
+          expect(kept.get()).toBe(phase === "edit" ? "newer" : "submitted");
+        } else {
+          const back = phase === "return" ? await show() : await visit(target);
+          expect(documentsOf(back)).toEqual({ labels: [], selected: null });
+          expect(kept.get()).toBeUndefined();
+          await visit(other);
+          expect(documentsOf(await visit(target))).toEqual({ labels: [], selected: null });
+        }
+      }
+      expect(calls("saveTask")).toHaveLength(1);
+    },
+  );
+
   it("A8 forgets a hidden task while keeping the temporarily missing pull request", async () => {
     const { a, app, visit, target, other, show, choose } = linkedCampaigns(role);
     const pull = { number: 8, title: "Review" } as CampaignPull;

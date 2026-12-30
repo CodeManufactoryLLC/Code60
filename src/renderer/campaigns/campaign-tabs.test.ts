@@ -56,7 +56,10 @@ it("turns the new task's form into the saved task's tab, in place", () => {
   const form: CampaignItem = { kind: "new-task", campaignId: "w" };
   const item: CampaignItem = { kind: "task", campaignId: "w", taskId: "t" };
   const two = open(updateCampaignTabs(noCampaignTabs, { type: "open", item: form }), "a.md");
-  expect(updateCampaignTabs(two, { type: "added", item })).toEqual({
+  const [original] = two.entries;
+  if (!original) throw new Error("Missing form");
+  const added = { type: "added", item, form: original, departed: false } as const;
+  expect(updateCampaignTabs(two, added)).toEqual({
     entries: [
       { id: -1, item },
       { id: -2, item: file("a.md") },
@@ -65,7 +68,13 @@ it("turns the new task's form into the saved task's tab, in place", () => {
   });
   // Its tab was closed while it was being saved.
   const one = open(noCampaignTabs, "a.md");
-  expect(updateCampaignTabs(one, { type: "added", item })).toBe(one);
+  expect(updateCampaignTabs(one, added)).toBe(one);
+  const replacement = updateCampaignTabs(noCampaignTabs, { type: "open", item: form });
+  expect(updateCampaignTabs(replacement, added)).toBe(replacement);
+  expect(updateCampaignTabs(two, { ...added, departed: true })).toEqual({
+    entries: [two.entries[1]],
+    active: -2,
+  });
 });
 
 it("names each kind of tab, and none for what the campaign does not list", () => {

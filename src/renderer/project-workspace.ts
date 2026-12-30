@@ -101,6 +101,11 @@ export function useProjectWorkspace({
     project;
   const workspace = scope.workspace;
   const workerScope = workspace;
+  // A missing run can temporarily expose the conversation underneath the selected worker.
+  const requestedWorkerId =
+    requestedProjectWorker ??
+    relayWorkerSelection ??
+    (workerSelection?.workspace === workerScope ? workerSelection.id : undefined);
   const workerId =
     relayWorkerSelection &&
     snapshot?.runs.some((run) => run.relay && run.record.id === relayWorkerSelection)
@@ -490,6 +495,7 @@ export function useProjectWorkspace({
   return {
     project: {
       ...project,
+      requestedWorkerId,
       filePanel,
       fileTabs: currentFileTabs,
       explicitProjectFiles,

@@ -147,7 +147,11 @@ export function TaskView({
   useEffect(() => {
     if (!dirty && !busy && saved?.digest !== base?.digest) load(saved);
   }, [saved, base, dirty, busy, load]);
-  useEffect(() => kept.set(dirty ? { base, draft } : undefined), [kept, dirty, base, draft]);
+  // Remounting the submitted form preserves its identity. Typing again creates a new draft.
+  useEffect(() => {
+    const edit = draft === initial.draft && base === initial.base ? initial : { base, draft };
+    kept.set(dirty ? edit : undefined);
+  }, [kept, dirty, base, draft, initial]);
   const stale = dirty && base !== undefined && saved !== undefined && saved.digest !== base.digest;
   const edit = (change: Partial<TaskDraft>) => setDraft((now) => ({ ...now, ...change }));
   const step = (key: number, change: Partial<TaskDraft["steps"][number]>) =>

@@ -506,7 +506,7 @@ export const noCampaignTabs: CampaignTabs = { entries: [], active: null };
 export type CampaignTabAction =
   | { type: "open"; item: CampaignItem }
   /** The new task's form was saved, so its tab becomes that task's. */
-  | { type: "added"; item: CampaignItem }
+  | { type: "added"; form: CampaignTab; item: CampaignItem; departed: boolean }
   | { type: "select" | "close"; id: number }
   | { type: "move"; id: number; to: number }
   /** The chat takes the work area back; the tabs stay. */
@@ -536,15 +536,17 @@ export function updateCampaignTabs(state: CampaignTabs, action: CampaignTabActio
       const id = Math.min(0, ...entries.map((tab) => tab.id)) - 1;
       return { entries: [...entries, { id, item: action.item }], active: id };
     }
-    case "added":
-      return entries.some((tab) => tab.item.kind === "new-task")
-        ? {
-            ...state,
-            entries: entries.map((tab) =>
-              tab.item.kind === "new-task" ? { ...tab, item: action.item } : tab,
-            ),
-          }
-        : state;
+    case "added": {
+      // A closed form's numeric id can already belong to a different form.
+      const { form, departed } = action;
+      if (form.item.kind !== "new-task" || !entries.includes(form)) return state;
+      return {
+        entries: departed
+          ? entries.filter((tab) => tab !== form)
+          : entries.map((tab) => (tab === form ? { ...tab, item: action.item } : tab)),
+        active: departed && state.active === form.id ? null : state.active,
+      };
+    }
     case "select":
       return state.active !== action.id && entries.some((tab) => tab.id === action.id)
         ? { ...state, active: action.id }

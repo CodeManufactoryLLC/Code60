@@ -1982,7 +1982,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
 
   journey(
     "A7 direct return with matching titles",
-    async ({ a, b, choose, chat, target, docs, read, panel }) => {
+    async ({ page, a, b, choose, chat, target, docs, read, panel }) => {
       const before = [await read(a), await read(b)];
       await chat(b.header);
       await choose("Other", b);
@@ -1997,6 +1997,21 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await expect(panel.getByLabel("Notes")).toHaveValue("First");
       await docs(["Beta"], "Beta");
       await chat(b.header);
+      await docs([]);
+      await chat(target);
+      await choose("Alpha");
+      await page
+        .locator(".chat-conversations .chat-tab-strip")
+        .getByRole("button", { name: "New tab", exact: true })
+        .click();
+      const blank = page.getByRole("region", { name: "New tab", exact: true });
+      await expect(blank).toBeVisible();
+      await docs(["Alpha"]);
+      await choose("Other", b);
+      await docs(["Other"], "Other");
+      await expect(panel.getByLabel("Notes")).toHaveValue("Second");
+      await chat(target);
+      await expect(blank).toBeHidden();
       await docs([]);
       expect([await read(a), await read(b)]).toEqual(before);
     },
@@ -2135,6 +2150,23 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
         ),
       });
       refuse = true;
+      await notes.fill("Discard this edit");
+      await save.click();
+      await expect(panel).toContainText("Could not save the task.");
+      await roundTrip();
+      await docs([]);
+      await choose("Alpha");
+      await expect(notes).toHaveValue("Discard this edit");
+      await panel.getByRole("button", { name: "Discard Changes", exact: true }).click();
+      await expect(notes).toHaveValue("Retained edit");
+      await expect(save).toBeDisabled();
+      await roundTrip();
+      await docs([]);
+      await choose("Alpha");
+      await expect(notes).toHaveValue("Retained edit");
+      await expect(panel.getByRole("button", { name: "Discard Changes" })).toHaveCount(0);
+      expect(await read(a)).toEqual(retry);
+      expect(writes).toEqual(["saveTask", "saveTask", "saveTask"]);
       await notes.fill("Local change");
       await save.click();
       await expect(panel).toContainText("Could not save the task.");
@@ -2151,7 +2183,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await panel.getByRole("button", { name: "Show Current Version", exact: true }).click();
       await expect(notes).toHaveValue("Saved elsewhere");
       expect(await read(a)).toEqual({ ...retry, tasks: [remote, ...retry.tasks.slice(1)] });
-      expect(writes).toEqual(["saveTask", "saveTask", "saveTask"]);
+      expect(writes).toEqual(["saveTask", "saveTask", "saveTask", "saveTask"]);
       await a.card.getByRole("button", { name: "New Task", exact: true }).click();
       await panel.getByLabel("Title", { exact: true }).fill("Unfinished");
       await notes.fill("Form text");
@@ -2167,7 +2199,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await docs([]);
       expect((await read(a)).tasks).toHaveLength(5);
       expect(await read(b)).toEqual(other);
-      expect(writes).toHaveLength(4);
+      expect(writes).toEqual(Array(5).fill("saveTask"));
     },
   );
 }

@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type ApplicationClient,
   type CampaignAnswer,
@@ -57,7 +57,9 @@ interface Context {
   conversationOpens: number;
   /** The window's requested chat key, which may differ from a temporary fallback. */
   openedChat: string | undefined;
+  requestedWorkerId?: string | undefined;
   blank: boolean;
+  dismissBlank(): void;
   /** The Chats page is on screen. */
   shown: boolean;
   /** Adds, edits, archives and restores assistants. */
@@ -163,7 +165,9 @@ export function useCampaignViews({
   navigation,
   conversationOpens,
   openedChat,
+  requestedWorkerId,
   blank,
+  dismissBlank,
   shown,
   assistants,
   onHomeAgent,
@@ -211,6 +215,7 @@ export function useCampaignViews({
   const settled =
     shown &&
     !blank &&
+    (!requestedWorkerId || requestedWorkerId === workerId) &&
     shownId &&
     !navigation.busy &&
     !navigation.pending &&
@@ -224,11 +229,17 @@ export function useCampaignViews({
   const tabAction = (id: string, action: CampaignTabAction) =>
     setTabs((all) => updateWindowCampaignTabs(all, id, action));
   // Keep the last confirmed campaign while a view is temporary or membership is stale.
-  const [previous, setPrevious] = useState<string | null>(null);
-  if (destination !== undefined && previous !== destination) {
-    if (previous) tabAction(previous, { type: "exit" });
-    setPrevious(destination);
+  const [visit, setVisit] = useState<{ id: string | null }>({ id: null });
+  if (destination !== undefined && visit.id !== destination) {
+    if (visit.id) tabAction(visit.id, { type: "exit" });
+    setVisit({ id: destination });
   }
+  // Even a round trip to the same campaign starts a new visit. A pending save
+  // must also distinguish a replacement form that reused the old tab's id.
+  const latest = useRef({ visit, tabs });
+  useLayoutEffect(() => {
+    latest.current = { visit, tabs };
+  }, [visit, tabs]);
   const [opens, setOpens] = useState(conversationOpens);
   const [arriving, setArriving] = useState<{
     item: CampaignItem;
@@ -301,10 +312,14 @@ export function useCampaignViews({
   const show = async (summary: Pick<CampaignSummary, "id" | "projectId">, valid = () => true) => {
     const owner = views?.find((entry) => entry.summary.id === summary.id)?.owner;
     const id = owner && !owner.archived ? conversationId(owner) : undefined;
-    if (id) return navigation.open({ kind: "conversation", id });
+    if (id) return navigation.open({ kind: "conversation", id }, { stillWanted: valid });
     const { projectId } = await ensureOwner(summary);
     return (
-      valid() && navigation.chatAction({ type: "new", projectId, campaign: { id: summary.id } })
+      valid() &&
+      navigation.chatAction(
+        { type: "new", projectId, campaign: { id: summary.id } },
+        { stillWanted: valid },
+      )
     );
   };
   const attempt = (operation: () => Promise<unknown>) =>
@@ -345,6 +360,7 @@ export function useCampaignViews({
     if (!target || !campaignTab(target, next)) return;
     const ticket = ++requestId.current;
     if (chatView?.summary.id === id) {
+      if (blank) dismissBlank();
       setArriving(undefined);
       tabAction(id, { type: "open", item: next });
       return;
@@ -364,6 +380,7 @@ export function useCampaignViews({
           target,
           () => latestOpen.current === conversationOpens && requestId.current === ticket,
         );
+        if (success && blank && requestId.current === ticket) dismissBlank();
       } finally {
         setArriving((now) =>
           now !== request ? now : success ? { ...request, ready: true } : undefined,
@@ -436,17 +453,23 @@ export function useCampaignViews({
         }
         agents={chatView?.agents ?? []}
         onSave={async (changes, base) => {
+          const submitted = kept.get();
           const saved = await api.saveTask({
             ...identity(summary),
             ...(base ? { taskId: base.task.id, expected: base.digest } : {}),
             changes,
           });
           await refresh();
-          if (!base) {
-            // The form is done with, so the next new task starts empty.
-            drafts.current.delete(rowKey({ kind: "new-task", campaignId }));
+          if (!base && activeTab && kept.get() === submitted) {
+            const form = latest.current.tabs[campaignId]?.entries.find(
+              (tab) => tab.item.kind === "new-task",
+            );
+            if (form && form !== activeTab) return saved;
+            kept.set(undefined);
             tabAction(campaignId, {
               type: "added",
+              form: activeTab,
+              departed: latest.current.visit !== visit,
               item: { kind: "task", campaignId, taskId: saved.task.id },
             });
           }

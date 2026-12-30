@@ -26,6 +26,8 @@ export type NavigationIntent = NavigationTarget | { kind: "new-conversation" };
 export interface NavigationOptions {
   /** Keep the current page active instead of switching to the full Chat tab. */
   stayOnPage?: boolean;
+  /** A document that requested this chat can be superseded while history loads. */
+  stillWanted?: () => boolean;
 }
 
 interface Context {
@@ -122,7 +124,7 @@ export function createNavigationActions(
     // Relay and already-open Custom Assistant chats require no backend work: switching
     // synchronously avoids flipping `busy` (which blinks header Back/Forward) or yielding a frame.
     if (request.type === "show" && opened?.kind === "relay") {
-      if (pending) return Promise.resolve(false);
+      if (pending || options?.stillWanted?.() === false) return Promise.resolve(false);
       const expectation = stayOnPage
         ? undefined
         : before.onNavigate?.({ kind: "conversation", id: request.id });
@@ -167,6 +169,7 @@ export function createNavigationActions(
       },
       false,
       () => {
+        if (options?.stillWanted?.() === false) return false;
         if (request.type === "show")
           return read().chats.some((chat) => canOpenChat(chat, request.id));
         // A campaign's project may have been loaded for this, before its snapshot arrives.
