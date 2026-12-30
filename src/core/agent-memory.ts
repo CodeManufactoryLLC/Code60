@@ -78,6 +78,22 @@ function carriedCitations(previous: string): Map<string, Citation> {
   return carried;
 }
 
+const defaultableArrays = [
+  "constraints",
+  "decisions",
+  "attempts",
+  "questions",
+  "memories",
+] as const;
+
+/** Models often omit an array that has no entries; treat an omitted array as empty. */
+function withDefaultArrays(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  const copy: Record<string, unknown> = { ...value };
+  for (const key of defaultableArrays) if (copy[key] === undefined) copy[key] = [];
+  return copy;
+}
+
 /**
  * Checks a generated checkpoint and its memory candidates against `sources`. A checkpoint
  * citation may also repeat, exactly, one of the `previous` checkpoint's citations: the prompt
@@ -89,7 +105,7 @@ export function validateMemoryGeneration(
   sources: readonly MemorySource[],
   previous = "",
 ): MemoryGeneration {
-  const result = parseValue(memoryGenerationSchema, value);
+  const result = parseValue(memoryGenerationSchema, withDefaultArrays(value));
   const byId = new Map(sources.map((s) => [s.id, s]));
   const carried = carriedCitations(previous);
   const validateCheckpoint = (citation: Citation) => {
