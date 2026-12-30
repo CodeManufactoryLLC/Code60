@@ -941,7 +941,7 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
       await close(name);
       await (project ? repoTab : workspaceTab).click();
     };
-    const projectFiles = async (first: string[]) => {
+    const projectFiles = async (first: string[], screenshot: string) => {
       await expect(tabs).toHaveText(first);
       await showExplorer(page);
       await pair(first, "repo");
@@ -979,6 +979,10 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
       // As the Work Owner's: no note of a Relay target chosen by hand.
       await expect(sidecar.getByRole("note", { name: "File target" })).toHaveCount(0);
       await readTree("repo");
+      await shot(screenshot);
+      await workspaceTab.click();
+      await pair(first, "workspace");
+      await readTree("workspace");
     };
     const workspaceFirst = async (first: string[]) => {
       await close("Files: Workspace");
@@ -1040,8 +1044,7 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
 
     // The Work Owner browses the project, and its campaign's workspace beside it, after the
     // Campaign Home tab its chat opened with.
-    await projectFiles(["Campaign Home"]);
-    await shot("owner-file-explorer");
+    await projectFiles(["Campaign Home"], "owner-file-explorer");
     await workspaceFirst(["Campaign Home"]);
     await lifecycle("Campaign Home");
     let tree = await showWorkspace();
@@ -1101,8 +1104,7 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
       ).toBeVisible();
     }
     await sidecar.getByRole("button", { name: "Subagents", exact: true }).click();
-    await projectFiles(["Subagents"]);
-    await shot("assistant-file-explorer");
+    await projectFiles(["Subagents"], "assistant-file-explorer");
     await workspaceFirst(["Subagents"]);
     await lifecycle("Subagents");
     tree = await showWorkspace();
