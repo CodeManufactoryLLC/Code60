@@ -420,10 +420,10 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "commands",
     "Commands",
     `Use bundled or saved reusable prompts with a leading $name. Bundled commands: ${BUILTIN_COMMANDS.map((command) => `$${command.name}: ${command.description}`).join(" ")}`,
-    "Settings → Commands; project composer / or $ command picker",
+    "Settings → Commands; project composer $ command picker",
     "database",
     "existing-tools",
-    "Choose a slash suggestion to insert its $name token, then add arguments. An unselected /name is plain text. Saved names override bundled names. Commands expand only in project orchestrator chats, not Relay or worker chats. Conversation commands do not grant new execution authority. Relay has no command creation tool; reading never executes.",
+    "Type $ and choose a command to insert its $name token, then add arguments. A leading /name is plain text for the agent. Saved names override bundled names. Commands expand only in project orchestrator chats, not Relay or worker chats. Conversation commands do not grant new execution authority. Relay has no command creation tool; reading never executes.",
   ),
   feature(
     "prompts",
