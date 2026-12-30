@@ -81,17 +81,19 @@ export function sidecarRowKey(
  */
 export function ChatSidecarStrip({
   tabs,
+  projectFiles,
   onAction,
   onChooseNew,
   choices = sidecarChoices,
 }: {
   tabs: FileTabs;
+  projectFiles: boolean;
   onAction(action: FileTabAction): void;
   onChooseNew(choice: SidecarChoiceKind): void;
   /** What the `+` menu offers; the shown chat's `sidecarChoicesFor`. */
   choices?: typeof sidecarChoices;
 }) {
-  const views = fileTabViews(tabs.entries);
+  const views = fileTabViews(tabs.entries, projectFiles);
   const selection = useSelectionOrigin("horizontal");
   const [announcement, setAnnouncement] = useState("");
   const drag = useTabStripDrag({

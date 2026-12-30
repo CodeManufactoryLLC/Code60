@@ -871,6 +871,7 @@ export function ChatWorkspace({
           {host && (
             <ChatSidecarStrip
               tabs={host.files}
+              projectFiles={projectFiles}
               choices={sidecarChoicesFor(!!workspaceSource, campaignHome !== undefined)}
               onAction={host.act}
               onChooseNew={(choice) => host.act(sidecarChoiceAction(choice, host.terminal))}

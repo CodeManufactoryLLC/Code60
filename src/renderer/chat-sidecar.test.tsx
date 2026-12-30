@@ -13,7 +13,12 @@ import { emptyFileTabs, sidecarChoicesFor, updateFileTabs } from "./file-tabs.js
 describe("ChatSidecarStrip and SidecarNewTabPage", () => {
   it("renders an empty strip without tabs or + trigger when no tabs are open, and lists the 5 New Tab choices", () => {
     const strip = renderToStaticMarkup(
-      <ChatSidecarStrip tabs={emptyFileTabs()} onAction={vi.fn()} onChooseNew={vi.fn()} />,
+      <ChatSidecarStrip
+        projectFiles
+        tabs={emptyFileTabs()}
+        onAction={vi.fn()}
+        onChooseNew={vi.fn()}
+      />,
     );
     expect(strip).toContain("chat-sidecar-tab-strip");
     expect(strip).not.toContain('role="tablist"');
@@ -34,7 +39,12 @@ describe("ChatSidecarStrip and SidecarNewTabPage", () => {
       label: "Relay",
     });
     const strip = renderToStaticMarkup(
-      <ChatSidecarStrip tabs={tabs} onAction={vi.fn()} onChooseNew={vi.fn()} />,
+      <ChatSidecarStrip
+        projectFiles={false}
+        tabs={tabs}
+        onAction={vi.fn()}
+        onChooseNew={vi.fn()}
+      />,
     );
     expect(strip).toContain('aria-label="Sidecar tabs"');
     expect(strip).toContain(">Explorer<");
@@ -93,7 +103,7 @@ describe("ChatSidecarStrip and SidecarNewTabPage", () => {
 
     const tabs = updateFileTabs(emptyFileTabs(), { type: "campaign-home" });
     const strip = renderToStaticMarkup(
-      <ChatSidecarStrip tabs={tabs} onAction={vi.fn()} onChooseNew={vi.fn()} />,
+      <ChatSidecarStrip projectFiles tabs={tabs} onAction={vi.fn()} onChooseNew={vi.fn()} />,
     );
     expect(strip).toContain(">Campaign Home<");
     expect(strip).toContain('aria-label="Close Campaign Home"');

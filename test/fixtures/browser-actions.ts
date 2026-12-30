@@ -311,6 +311,7 @@ export async function showChat(page: Page) {
 export async function showView(
   page: Page,
   name: "Chat" | "Changes" | "Files" | "Memory Recall" | "Subagents" | "Terminal",
+  source: "project" | "relay" = "project",
 ) {
   if (name === "Chat") {
     await showChat(page);
@@ -322,7 +323,7 @@ export async function showView(
   const sidecar = page.locator("#chat-sidecar");
   await expect(sidecar).toBeVisible();
   const menuLabel = name === "Files" ? "File Explorer" : name;
-  const tabLabel = name === "Files" ? "Explorer" : name;
+  const tabLabel = name === "Files" ? (source === "project" ? "Files: Repo" : "Explorer") : name;
   const newTabPage = sidecar.locator(".chat-sidecar-new-tab:visible");
   if (await newTabPage.isVisible()) {
     await newTabPage.getByRole("button", { name: menuLabel, exact: true }).click();
@@ -355,8 +356,8 @@ export async function showView(
 }
 
 /** Shows the active chat's File Explorer tab in the Chat Sidecar. */
-export async function showExplorer(page: Page) {
-  await showView(page, "Files");
+export async function showExplorer(page: Page, source: "project" | "relay" = "project") {
+  await showView(page, "Files", source);
 }
 
 /** Opens a subagent from the active chat's Sidecar Subagents tab, then switches to full Chat. */

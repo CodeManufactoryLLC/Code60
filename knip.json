@@ -12,6 +12,7 @@
     "test/fixtures/packaged-agent.mjs",
     "test/fixtures/fake-docker.mjs",
     "test/fixtures/renderer-replay.tsx",
+    "test/fixtures/sidecar-workspace.tsx",
     "test/fixtures/system-manager.tsx",
     "test/fixtures/navigation-icons.tsx",
     "src/gateway/main.ts",

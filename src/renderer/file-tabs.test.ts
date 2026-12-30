@@ -198,7 +198,7 @@ describe("Chat Sidecar tabs", () => {
     state = updateFileTabs(state, { type: "browse" });
     expect(state.active).toBe(explorerId);
     expect(state.entries.map((tab) => fileTabLabel(tab, state.entries))).toEqual([
-      "Explorer",
+      "Files: Repo",
       "src/main.ts",
       "test/main.ts",
     ]);
@@ -320,7 +320,7 @@ it("lists each open Sidecar tab with its label, title and icon", () => {
     { type: "revision", reviewId: "r", revisionId: "v", title: "Revision 1" } as const,
   ].reduce(updateFileTabs, emptyFileTabs());
   expect(fileTabViews(tabs.entries).map(({ label, title, icon }) => [label, title, icon])).toEqual([
-    ["Explorer", "File Explorer", "folder"],
+    ["Files: Repo", "File Explorer", "folder"],
     ["Changes", "Changes", "file--diff"],
     ["Memory Recall", "Memory Recall", "book"],
     ["one.txt", "src/one.txt", "document"],
@@ -373,13 +373,63 @@ describe("Chat Sidecar Workspace tab", () => {
     expect(
       fileTabViews(state.entries).map(({ label, title, icon }) => [label, title, icon]),
     ).toEqual([
-      ["Explorer", "File Explorer", "folder"],
-      ["Workspace", "Workspace", "workspace"],
+      ["Files: Repo", "File Explorer", "folder"],
+      ["Files: Workspace", "Workspace", "workspace"],
       ["campaign.md", "campaign.md", "document"],
       ["campaign.md", "Workspace: campaign.md", "document"],
       ["notes/campaign.md", "Workspace: notes/campaign.md", "document"],
     ]);
   });
+
+  it.each(["browse", "workspace"] as const)("names the pair when opening %s first", (type) => {
+    const state = updateFileTabs(emptyFileTabs(), workspacePairAction({ type }));
+    expect(
+      fileTabViews(state.entries, true).map(({ id, label, title }) => [
+        label,
+        title,
+        id === state.active,
+      ]),
+    ).toEqual([
+      ["Files: Repo", "File Explorer", type === "browse"],
+      ["Files: Workspace", "Workspace", type === "workspace"],
+    ]);
+  });
+
+  it.each(["browse", "workspace"] as const)(
+    "restores only the missing %s beside its partner",
+    (type) => {
+      const open = workspacePairAction({ type });
+      const partner = workspacePairAction({ type: type === "browse" ? "workspace" : "browse" });
+      let state = updateFileTabs(emptyFileTabs(), { type: "changes" });
+      state = updateFileTabs(state, open);
+      state = updateFileTabs(state, { type: "file", path: "notes.txt" });
+      const original = state.entries;
+      const closing = type === "browse" ? 1 : 2;
+      const survivor = type === "browse" ? 2 : 1;
+      for (const [action, index] of [
+        [partner, survivor],
+        [open, closing],
+      ] as const) {
+        state = updateFileTabs(state, action);
+        expect(state.entries).toEqual(original);
+        expect(state.active).toBe(original[index]?.id);
+        expect(updateFileTabs(state, action)).toBe(state);
+      }
+      const removed = original[closing];
+      if (!removed) throw new Error("Missing tree tab");
+      state = updateFileTabs(state, { type: "close", id: removed.id });
+      state = updateFileTabs(state, partner);
+      expect(state.entries).toEqual([original[0], original[survivor], original[3]]);
+      expect(state.active).toBe(original[survivor]?.id);
+      const id = state.nextId;
+      state = updateFileTabs(state, open);
+      expect(state.entries).toEqual(
+        original.map((tab, i) => (i === closing ? { ...tab, id } : tab)),
+      );
+      expect(state.active).toBe(id);
+      expect(state.nextId).toBe(id + 1);
+    },
+  );
 
   it("opens the File Explorer and Workspace together in a campaign chat, each still closable", () => {
     const kinds = (tabs: ReturnType<typeof emptyFileTabs>) => tabs.entries.map(({ kind }) => kind);

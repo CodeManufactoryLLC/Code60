@@ -81,7 +81,7 @@ describe("Chat Sidecar interactive behaviors", () => {
 
     const renderStrip = () =>
       harness.render(
-        () => ChatSidecarStrip({ tabs, onAction, onChooseNew }),
+        () => ChatSidecarStrip({ tabs, projectFiles: true, onAction, onChooseNew }),
         (tree) => {
           const tablist = elements(tree).find((el) => el.props.role === "tablist");
           const ref = tablist?.props.ref as { current: HTMLDivElement | null } | undefined;
