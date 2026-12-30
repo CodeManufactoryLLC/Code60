@@ -683,11 +683,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "worker-slots",
     "Worker slots",
-    "Each owner's worker slots, holders and wait reasons.",
-    "code60_get_worker_slots",
+    "Slot holders and wait reasons by owner.",
+    "Sessions → Worker slots; code60_get_worker_slots",
     "none",
     "read",
-    "Per owner, no machine-wide pool. Idle workers hold slots. Only direct batches keep slots on pause. Excess chat dispatches are refused, not queued. Latest owner_slots_full or host_stopping per owner for up to 10 minutes. One reason per waiting worker. No paths or prompts.",
+    "Per owner, no machine-wide pool. Idle workers and paused batches hold slots. Excess chat dispatches are refused, not queued. Latest refusal per owner for 10 minutes. One reason per wait. No paths or prompts.",
     "None; read-only.",
   ),
   feature(

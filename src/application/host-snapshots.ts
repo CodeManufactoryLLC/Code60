@@ -49,7 +49,12 @@ import { promptStates } from "./prompt-templates.js";
 import type { RelayFiles } from "./relay-files.js";
 import { summarizeRun } from "./run-summary.js";
 import type { ScopedPoller } from "./scoped-poller.js";
-import { batchSlots, type GatheredSlotOwner, workerSlotsFor } from "./worker-slots.js";
+import {
+  batchSlots,
+  type GatheredSlotOwner,
+  workerSlotsFor,
+  workerSlotsForPerson,
+} from "./worker-slots.js";
 
 /** What the snapshot read model reads from the application host that owns it. */
 export interface HostSnapshotsPorts {
@@ -215,6 +220,17 @@ export class HostSnapshots {
     // Loaded projects contribute to totals, but assistants have no project binding.
     const visible = new Set<string>();
     if (caller.kind === "project") visible.add(this.ports.projects.resolve(caller).id);
+    const { owners, liveWorkers } = this.slotOwners(now);
+    return workerSlotsFor(caller, owners, visible, { liveWorkers, lowDisk }, now);
+  }
+
+  /** The desktop's Sessions page has no agent caller or project restriction. */
+  workerSlotsForPerson(lowDisk: boolean, now = Date.now()): WorkerSlotsSnapshot {
+    const { owners, liveWorkers } = this.slotOwners(now);
+    return workerSlotsForPerson(owners, { liveWorkers, lowDisk }, now);
+  }
+
+  private slotOwners(now: number) {
     const owners: GatheredSlotOwner[] = this.ports.relay.workerSlots().map((entry) => ({
       kind: entry.kind,
       name: entry.name,
@@ -290,7 +306,7 @@ export class HostSnapshots {
     for (const { holders } of owners)
       for (const holder of holders)
         if (holder.holdsSlot && holder.status !== "preparing") liveWorkers++;
-    return workerSlotsFor(caller, owners, visible, { liveWorkers, lowDisk }, now);
+    return { owners, liveWorkers };
   }
 
   /** Currently executing (`status === "running"`) Relay, Custom Assistant, project chat, and worker agents. */

@@ -126,12 +126,12 @@ Schema version: 1
 
 - ID: `worker-slots`
 - Status: shipped
-- Purpose: Each owner's worker slots, holders and wait reasons.
-- Access: code60_get_worker_slots
+- Purpose: Slot holders and wait reasons by owner.
+- Access: Sessions → Worker slots; code60_get_worker_slots
 - Prerequisite: none
 - Agent access: read
 - Confirmation: None; read-only.
-- Limits: Per owner, no machine-wide pool. Idle workers hold slots. Only direct batches keep slots on pause. Excess chat dispatches are refused, not queued. Latest owner_slots_full or host_stopping per owner for up to 10 minutes. One reason per waiting worker. No paths or prompts.
+- Limits: Per owner, no machine-wide pool. Idle workers and paused batches hold slots. Excess chat dispatches are refused, not queued. Latest refusal per owner for 10 minutes. One reason per wait. No paths or prompts.
 - Pages: none
 - Settings sections: none
 - Tools: `code60_get_worker_slots`

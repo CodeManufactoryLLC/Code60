@@ -117,6 +117,10 @@ export function applicationOperations(
   };
   return {
     "header-metrics": () => missionControl?.headerMetrics() ?? null,
+    "worker-slots": () =>
+      controller.snapshots.workerSlotsForPerson(
+        heartbeat?.redactedStatus().lowDiskPausedByHeartbeat ?? false,
+      ),
     "mission-control-snapshot": (query) => {
       if (!missionControl) throw new Error("Mission Control service is unavailable.");
       return missionControl.snapshot(query);

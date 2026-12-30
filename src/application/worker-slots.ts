@@ -91,6 +91,24 @@ export function workerSlotsFor(
     (caller.kind === "relay" &&
       owner.kind === "assistant" &&
       owner.conversationId === caller.conversationId);
+  return shapeWorkerSlots(owners, canReadDetails, totals, now);
+}
+
+/** For the person at the desktop only. Agent reads must use workerSlotsFor. */
+export function workerSlotsForPerson(
+  owners: readonly GatheredSlotOwner[],
+  totals: { liveWorkers: number; lowDisk: boolean },
+  now: number,
+): WorkerSlotsSnapshot {
+  return shapeWorkerSlots(owners, () => true, totals, now);
+}
+
+function shapeWorkerSlots(
+  owners: readonly GatheredSlotOwner[],
+  canReadDetails: (owner: GatheredSlotOwner) => boolean,
+  totals: { liveWorkers: number; lowDisk: boolean },
+  now: number,
+): WorkerSlotsSnapshot {
   return {
     at: new Date(now).toISOString(),
     totalLiveWorkers: totals.liveWorkers,
