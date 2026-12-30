@@ -91,6 +91,8 @@ export function campaignsApi(client: Pick<ApplicationClient, "pluginCall">): Cam
 const POLL_MS = 4_000;
 
 export interface CampaignList {
+  /** Only a successful read at the current revision can establish absence. */
+  current: boolean;
   /** Undefined until the first answer. */
   campaigns: readonly CampaignSummary[] | undefined;
   error: string;
@@ -159,30 +161,36 @@ export function useCampaigns(
 ): CampaignList {
   const [state, setState] = useState<{
     epoch?: number | undefined;
+    revision?: number;
     list?: readonly CampaignSummary[];
     error: string;
     version: number;
   }>({ error: "", version: 0 });
-  const latest = useRef(databaseEpoch);
-  latest.current = databaseEpoch;
+  const latest = useRef({ databaseEpoch, revision });
+  latest.current = { databaseEpoch, revision };
   const last = useRef("");
   const serial = useRef(0);
   const load = useCallback(async () => {
-    const epoch = latest.current;
+    const { databaseEpoch: epoch, revision } = latest.current;
     if (epoch === undefined) return;
     const ticket = ++serial.current;
-    const current = () => ticket === serial.current && epoch === latest.current;
+    const current = () =>
+      ticket === serial.current &&
+      epoch === latest.current.databaseEpoch &&
+      revision === latest.current.revision;
     try {
       const list = await api.listAll(epoch);
       if (!current()) return;
       const text = JSON.stringify([epoch, list]);
       // An unchanged answer keeps its identity, so polling never re-renders the tree.
       if (text === last.current) {
-        setState((now) => (now.error ? { ...now, error: "" } : now));
+        setState((now) =>
+          now.error || now.revision !== revision ? { ...now, revision, error: "" } : now,
+        );
         return;
       }
       last.current = text;
-      setState((now) => ({ epoch, list, error: "", version: now.version + 1 }));
+      setState((now) => ({ epoch, revision, list, error: "", version: now.version + 1 }));
     } catch (cause) {
       if (current()) setState((now) => ({ ...now, error: errorMessage(cause) }));
     }
@@ -197,6 +205,7 @@ export function useCampaigns(
     return () => clearInterval(timer);
   }, [load, shown, databaseEpoch, revision]);
   return {
+    current: state.epoch === databaseEpoch && state.revision === revision && !state.error,
     campaigns: state.epoch === databaseEpoch ? state.list : undefined,
     error: state.error,
     version: state.version,

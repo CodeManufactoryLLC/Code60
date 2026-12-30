@@ -365,6 +365,17 @@ export function workspaceCampaign(
   return id ? views.find(({ summary }) => summary.id === id)?.summary : undefined;
 }
 
+/** Current ownership wins over a retired worker reference. */
+export function workerParent<Chat extends Pick<OrchestrationChat, "workers" | "retiredWorkers">>(
+  chats: readonly Chat[],
+  workerId: string,
+) {
+  return (
+    chats.find(({ workers }) => workers?.includes(workerId)) ??
+    chats.find(({ retiredWorkers }) => retiredWorkers?.includes(workerId))
+  );
+}
+
 /**
  * The campaign a subagent's chat belongs to, decided in the order Code60's host decides it for
  * the open tool (`workerCampaign` in `host-chat-tools.ts`): the chat that lists it as its worker
@@ -381,9 +392,7 @@ export function workerCampaign<View extends Pick<CampaignView, "summary"> & Memb
   workerId: string | undefined,
 ): View | undefined {
   if (!workerId) return undefined;
-  const chat =
-    chats.find(({ workers }) => workers?.includes(workerId)) ??
-    chats.find(({ retiredWorkers }) => retiredWorkers?.includes(workerId));
+  const chat = workerParent(chats, workerId);
   if (chat)
     return views.find(
       (view) =>
@@ -501,7 +510,20 @@ export type CampaignTabAction =
   | { type: "select" | "close"; id: number }
   | { type: "move"; id: number; to: number }
   /** The chat takes the work area back; the tabs stay. */
-  | { type: "leave" };
+  | { type: "leave" }
+  /** A confirmed departure closes saved tasks, including unreadable ones. */
+  | { type: "exit" };
+
+/** Apply a single campaign's action to the window's full, unfiltered lists. */
+export function updateWindowCampaignTabs(
+  all: Record<string, CampaignTabs>,
+  id: string,
+  action: CampaignTabAction,
+) {
+  const before = all[id] ?? noCampaignTabs;
+  const after = updateCampaignTabs(before, action);
+  return after === before ? all : { ...all, [id]: after };
+}
 
 /** Ids are negative, so they never meet a session document's id in the one tab strip. */
 export function updateCampaignTabs(state: CampaignTabs, action: CampaignTabAction): CampaignTabs {
@@ -545,6 +567,14 @@ export function updateCampaignTabs(state: CampaignTabs, action: CampaignTabActio
       const next = entries.filter((tab) => tab.id !== action.id);
       next.splice(to, 0, entries[index] as CampaignTab);
       return { ...state, entries: next };
+    }
+    case "exit": {
+      const kept = entries.filter(({ item }) => item.kind !== "task");
+      if (kept.length === entries.length) return state;
+      return {
+        entries: kept,
+        active: kept.some(({ id }) => id === state.active) ? state.active : null,
+      };
     }
     case "leave":
       return state.active === null ? state : { ...state, active: null };

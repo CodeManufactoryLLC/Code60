@@ -1271,6 +1271,9 @@ test("browser: Campaign Home opens as a Sidecar tab, by the person and by the ca
     // 2.3: ordinary Relay, which belongs to no campaign is offered no Campaign Home.
     await openChat(page);
     await open();
+    // The outgoing project can offer the same choices while Relay is taking over.
+    const relayPanel = sidecar.locator("#relay-panel");
+    await expect(relayPanel).toBeVisible();
     await expect(choices).toHaveText([
       "File Explorer",
       "Terminal",
@@ -1279,7 +1282,7 @@ test("browser: Campaign Home opens as a Sidecar tab, by the person and by the ca
       "Subagents",
     ]);
     // The person gives it an Explorer tab, then hides the Sidecar.
-    await choices.filter({ hasText: "File Explorer" }).click();
+    await relayPanel.getByRole("button", { name: "File Explorer", exact: true }).click();
     await expect(tabs()).toHaveText(["Explorer"]);
     await toggle.click();
     await expect(sidecar).toBeHidden();
@@ -1734,3 +1737,437 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await fixture.close();
   }
 });
+/** Provision both chats before seeding any task, with B on screen. */
+async function linkedTasks(
+  fixture: Awaited<ReturnType<typeof browserApp>>,
+  role: "Work Owner" | "Side Chat",
+) {
+  const { directory } = fixture;
+  const repo = join(directory, "shop");
+  await mkdir(repo);
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+  commitFixture(repo);
+  const { page } = await fixture.open();
+  await onboard(page);
+  await createDatabase(page, directory);
+  await openProject(page, directory, "shop");
+  const section = await openCampaigns(page);
+  const create = async (title: string) => {
+    await page.getByRole("button", { name: "Create Campaign", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Create Campaign" });
+    await dialog.getByLabel("What do you want to do?").fill(title);
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    const card = section.getByRole("article", { name: title, exact: true });
+    const header = card.getByRole("button", { name: /Open Campaign Manager/ });
+    await expect(header).toHaveAttribute("aria-current", "true");
+    const roots = (await readdir(directory, { recursive: true })).filter(
+      (path) => path.includes("Campaigns") && path.includes(title) && path.endsWith(`${sep}tasks`),
+    );
+    expect(roots).toHaveLength(1);
+    return { card, header, root: join(directory, roots[0] as string) };
+  };
+  const a = await create("First campaign");
+  await a.card.getByRole("button", { name: "New Side Chat", exact: true }).click();
+  const side = a.card
+    .getByRole("group", { name: "Side Chats", exact: true })
+    .locator(".campaign-agent .campaign-row");
+  await expect(side).toHaveAttribute("aria-current", "true");
+  const agent = await page.evaluate(async () =>
+    (await window.code60.snapshot()).customAgents?.find((agent) => agent.kind === "side"),
+  );
+  if (!agent) throw new Error("Missing side chat");
+  await expect(side).toContainText(agent.name);
+  const b = await create("Second campaign");
+  const target = role === "Work Owner" ? a.header : side;
+  const owner =
+    role === "Work Owner"
+      ? { kind: "work_owner" }
+      : { kind: "assistant", id: agent.id, label: agent.name };
+  const names = ["Alpha", "Beta", "Gamma", "Delta"];
+  const task = (card: Locator, title: string) =>
+    card.getByRole("button", { name: new RegExp(`^${title},`) });
+  for (const campaign of [a, b]) {
+    await writeFile(join(campaign.root, "..", "notes.md"), "Linked file");
+    for (const title of campaign === a ? names : ["Alpha", "Other"]) {
+      const id = title.toLowerCase();
+      await mkdir(join(campaign.root, id));
+      await writeFile(
+        join(campaign.root, id, "task.json"),
+        JSON.stringify({
+          format: 1,
+          id,
+          title,
+          status: "open",
+          owner: campaign === a ? owner : { kind: "work_owner" },
+          notes: campaign === a ? "First" : "Second",
+          agents: [{ id: "writer", label: "Writer" }],
+          files: [{ path: "notes.md" }, { path: "campaign.md" }],
+        }),
+      );
+    }
+  }
+  const wait = { timeout: PROCESS_CONDITION_WAIT_MS };
+  for (const title of names)
+    await expect(task(a.card, title)).toHaveAccessibleName(
+      new RegExp(`owned by ${role === "Work Owner" ? role : agent.name}`),
+      wait,
+    );
+  await expect(task(b.card, "Other")).toBeVisible(wait);
+  const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
+  const tab = (name: string) => strip.getByRole("tab", { name, exact: true });
+  const panel = page.locator(".campaign-document");
+  const chat = async (row: Locator) => {
+    await row.click();
+    await expect(row).toHaveAttribute("aria-current", "true");
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
+    await expect(strip.locator('[data-chat-tab][aria-selected="true"]')).toHaveCount(1);
+  };
+  const docs = async (labels: string[], selected?: string) => {
+    await expect(strip.getByRole("tab").and(page.locator("[data-document-tab]"))).toHaveText(
+      labels,
+    );
+    await expect(strip.locator('[data-document-tab][aria-selected="true"]')).toHaveText(
+      selected ? [selected] : [],
+    );
+    if (selected) await expect(panel).toHaveAccessibleName(`Document: ${selected}`);
+  };
+  const choose = async (title: string, campaign = a) => {
+    await task(campaign.card, title).click();
+    await expect(tab(title)).toHaveAttribute("aria-selected", "true");
+    await expect(panel.getByLabel("Title", { exact: true })).toHaveValue(title);
+  };
+  const read = async (campaign: typeof a) => {
+    const tasks = [];
+    for (const id of (await readdir(campaign.root)).sort()) {
+      tasks.push(JSON.parse(await readFile(join(campaign.root, id, "task.json"), "utf8")));
+    }
+    return {
+      tasks,
+      notes: await readFile(join(campaign.root, "..", "notes.md"), "utf8"),
+      brief: await readFile(join(campaign.root, "..", "campaign.md"), "utf8"),
+    };
+  };
+  const home = async () => {
+    const toggle = page.locator("#header-sidecar-toggle");
+    if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+    const sidecar = page.locator("#chat-sidecar");
+    const choice = sidecar
+      .locator(".chat-sidecar-new-tab:visible")
+      .getByRole("button", { name: "Campaign Home", exact: true });
+    const existing = filesRow(page).getByRole("tab", { name: "Campaign Home", exact: true });
+    if (await existing.count()) await existing.click();
+    else if (await choice.isVisible()) await choice.click();
+    else {
+      await sidecar.getByRole("button", { name: "Open sidecar tab", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Campaign Home", exact: true }).click();
+    }
+    const region = sidecar.getByRole("region", { name: "First campaign home", exact: true });
+    await expect(region).toBeVisible();
+    return region;
+  };
+  await chat(target);
+  await docs([]);
+  return {
+    page,
+    a,
+    b,
+    side,
+    target,
+    chat,
+    choose,
+    docs,
+    tab,
+    panel,
+    strip,
+    home,
+    read,
+    wait,
+    task,
+    owner,
+  };
+}
+
+for (const role of ["Work Owner", "Side Chat"] as const) {
+  const journey = (
+    name: string,
+    run: (window: Awaited<ReturnType<typeof linkedTasks>>) => Promise<void>,
+  ) =>
+    test(`browser: linked tasks for ${role} • ${name}`, async ({ browser }) => {
+      const fixture = await browserApp(browser, ["--session-info", "--campaign", "--restore"]);
+      try {
+        await run(await linkedTasks(fixture, role));
+      } finally {
+        await fixture.close();
+      }
+    });
+
+  journey("A1 refresh and refocus", async ({ a, read, owner, wait, task, chat, target, docs }) => {
+    const before = await read(a);
+    expect(before.tasks.map((item) => item.owner)).toEqual(Array(4).fill(owner));
+    const path = join(a.root, "delta", "task.json");
+    await writeFile(
+      path,
+      JSON.stringify({ ...JSON.parse(await readFile(path, "utf8")), title: "Delta refreshed" }),
+    );
+    await expect(task(a.card, "Delta refreshed")).toBeVisible(wait);
+    await chat(target);
+    await docs([]);
+  });
+
+  journey(
+    "A2 sidebar, Home and explicit close",
+    async ({ a, choose, chat, target, docs, home, strip, panel, owner }) => {
+      await choose("Alpha");
+      await chat(target);
+      await (await home()).getByRole("button", { name: "Alpha", exact: true }).click();
+      await docs(["Alpha"], "Alpha");
+      await expect(panel.locator("dd")).toHaveText(
+        "label" in owner ? (owner.label as string) : "Work Owner",
+      );
+      await choose("Beta");
+      const close = (title: string) =>
+        strip.getByRole("button", { name: `Close ${title}`, exact: true }).click();
+      await close("Alpha");
+      await docs(["Beta"], "Beta");
+      await close("Beta");
+      await docs([]);
+      await strip.locator('[data-chat-tab][aria-selected="true"]').press("Delete");
+      await expect(strip.locator('[data-chat-tab][aria-selected="true"]')).toHaveCount(0);
+      await chat(target);
+      await docs([]);
+      await choose("Alpha", a);
+      await docs(["Alpha"], "Alpha");
+    },
+  );
+
+  journey("A3 ordered tabs across chats", async ({ a, side, choose, chat, tab, docs }) => {
+    await choose("Alpha");
+    await choose("Beta");
+    await tab("Beta").press("Alt+ArrowLeft");
+    await docs(["Beta", "Alpha"], "Beta");
+    for (const row of [a.header, side, a.header]) {
+      await chat(row);
+      await docs(["Beta", "Alpha"]);
+    }
+    await tab("Beta").click();
+    await docs(["Beta", "Alpha"], "Beta");
+  });
+
+  journey(
+    "A4 clears both sides and keeps files",
+    async ({ a, b, read, choose, chat, target, docs, panel, tab }) => {
+      const before = [await read(a), await read(b)];
+      const file = async (name: string) => panel.getByRole("button", { name, exact: true }).click();
+      await choose("Alpha");
+      await file("notes.md");
+      await choose("Beta");
+      await file("campaign.md");
+      await tab("Beta").click();
+      await docs(["Alpha", "notes.md", "Beta", "campaign.md"], "Beta");
+      await chat(b.header);
+      await choose("Other", b);
+      await file("notes.md");
+      await tab("Other").click();
+      await chat(target);
+      await docs(["notes.md", "campaign.md"]);
+      await choose("Alpha");
+      await tab("notes.md").click();
+      await chat(b.header);
+      await docs(["notes.md"]);
+      await chat(target);
+      await docs(["notes.md", "campaign.md"]);
+      expect([await read(a), await read(b)]).toEqual(before);
+    },
+  );
+
+  journey(
+    "A7 direct return with matching titles",
+    async ({ a, b, choose, chat, target, docs, read, panel }) => {
+      const before = [await read(a), await read(b)];
+      await chat(b.header);
+      await choose("Other", b);
+      await chat(target);
+      await choose("Alpha");
+      await choose("Alpha", b);
+      await expect(panel.getByLabel("Notes")).toHaveValue("Second");
+      await docs(["Alpha"], "Alpha");
+      await choose("Alpha", b);
+      await docs(["Alpha"], "Alpha");
+      await choose("Beta");
+      await expect(panel.getByLabel("Notes")).toHaveValue("First");
+      await docs(["Beta"], "Beta");
+      await chat(b.header);
+      await docs([]);
+      expect([await read(a), await read(b)]).toEqual(before);
+    },
+  );
+
+  journey(
+    "A5 exits through Relay and history",
+    async ({ page, a, side, chat, target, choose, docs, strip, panel }) => {
+      await strip.locator('[data-chat-tab][aria-selected="true"]').dblclick();
+      await choose("Alpha");
+      await panel.getByRole("button", { name: "notes.md", exact: true }).click();
+      await openChat(page);
+      await expect(strip.getByRole("tab", { name: "Relay", exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await openCampaigns(page);
+      await chat(target === side ? a.header : side);
+      await docs(["notes.md"]);
+      await choose("Alpha");
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+      await expect(strip.getByRole("tab", { name: "Relay", exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await page.getByRole("button", { name: "Forward", exact: true }).click();
+      await docs(["notes.md"]);
+    },
+  );
+
+  journey(
+    "A6 temporary views keep Alpha",
+    async ({ page, choose, chat, target, docs, strip, home }) => {
+      await choose("Alpha");
+      await chat(target);
+      const active = strip.locator('[data-chat-tab][aria-selected="true"]');
+      await active.dblclick();
+      const key = await active.getAttribute("data-chat-tab");
+      const kept = strip.locator(`[data-chat-tab="${key}"]`);
+      await openSettingsPage(page, "Appearance");
+      await expect(strip.getByRole("tab", { name: "Appearance", exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await kept.click();
+      await docs(["Alpha"]);
+      await page.getByRole("button", { name: /^Alerts/ }).click();
+      await page.getByRole("button", { name: "View all", exact: true }).click();
+      await expect(page.locator("#panel-inbox")).toBeVisible();
+      await kept.click();
+      await docs(["Alpha"]);
+      await page
+        .locator(".chat-conversations .chat-tab-strip")
+        .getByRole("button", { name: "New tab", exact: true })
+        .click();
+      await expect(page.getByRole("region", { name: "New tab", exact: true })).toBeVisible();
+      await strip.getByRole("button", { name: "Close New tab", exact: true }).click();
+      await docs(["Alpha"]);
+      await (await home()).getByRole("button", { name: "Work Owner", exact: true }).click();
+      const modal = page.getByRole("dialog", { name: "Work Owner", exact: true });
+      await expect(modal).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(modal).toHaveCount(0);
+      await docs(["Alpha"]);
+    },
+  );
+
+  journey(
+    "A8 restoring a hidden task requires explicit selection",
+    async ({ a, b, wait, task, chat, target, choose, docs }) => {
+      await choose("Alpha");
+      const path = join(a.root, "alpha", "task.json");
+      const saved = await readFile(path, "utf8");
+      await writeFile(path, "{");
+      await expect(a.card.getByText("Unreadable", { exact: true })).toBeVisible(wait);
+      await docs([]);
+      await chat(b.header);
+      await writeFile(path, saved);
+      await expect(task(a.card, "Alpha")).toBeVisible(wait);
+      await chat(target);
+      await docs([]);
+      await choose("Alpha");
+      await docs(["Alpha"], "Alpha");
+    },
+  );
+
+  journey(
+    "A9 recovers edits with the original version and preserves a new form",
+    async ({ page, a, b, choose, chat, target, docs, read, panel, tab, wait }) => {
+      const before = await read(a);
+      const other = await read(b);
+      const writes: string[] = [];
+      let refuse = true;
+      await page.route("**/api/operation", async (route) => {
+        const { operation, value } = route.request().postDataJSON();
+        if (
+          operation === "plugin-call" &&
+          value.plugin === "campaigns" &&
+          ["saveTask", "writeFile"].includes(value.method)
+        ) {
+          writes.push(value.method);
+          if (refuse)
+            return route.fulfill({ status: 400, json: { error: "Could not save the task." } });
+        }
+        await route.continue();
+      });
+      const notes = panel.getByLabel("Notes");
+      const save = panel.getByRole("button", { name: "Save", exact: true });
+      const roundTrip = async () => {
+        const count = writes.length;
+        await chat(b.header);
+        await chat(target);
+        expect(writes).toHaveLength(count);
+      };
+      await choose("Alpha");
+      await notes.fill("Retained edit");
+      await save.click();
+      await expect(panel).toContainText("Could not save the task.");
+      await roundTrip();
+      await docs([]);
+      expect(await read(a)).toEqual(before);
+      await choose("Alpha");
+      await expect(notes).toHaveValue("Retained edit");
+      refuse = false;
+      await save.click();
+      // Save is disabled while writing too. Wait for the form to become clean.
+      await expect(save).toBeDisabled();
+      await expect(panel.getByRole("button", { name: "Discard Changes" })).toHaveCount(0);
+      await expect(panel.getByRole("button", { name: "Show Current Version" })).toHaveCount(0);
+      await expect(notes).toHaveValue("Retained edit");
+      const retry = await read(a);
+      expect(retry).toEqual({
+        ...before,
+        tasks: before.tasks.map((task) =>
+          task.id === "alpha" ? { ...task, notes: "Retained edit" } : task,
+        ),
+      });
+      refuse = true;
+      await notes.fill("Local change");
+      await save.click();
+      await expect(panel).toContainText("Could not save the task.");
+      await chat(b.header);
+      const alpha = join(a.root, "alpha", "task.json");
+      const remote = { ...retry.tasks[0], notes: "Saved elsewhere" };
+      await writeFile(alpha, JSON.stringify(remote));
+      await chat(target);
+      await docs([]);
+      await choose("Alpha");
+      await expect(panel).toContainText("This task changed while you were editing it.", wait);
+      await expect(notes).toHaveValue("Local change");
+      await expect(save).toBeDisabled();
+      await panel.getByRole("button", { name: "Show Current Version", exact: true }).click();
+      await expect(notes).toHaveValue("Saved elsewhere");
+      expect(await read(a)).toEqual({ ...retry, tasks: [remote, ...retry.tasks.slice(1)] });
+      expect(writes).toEqual(["saveTask", "saveTask", "saveTask"]);
+      await a.card.getByRole("button", { name: "New Task", exact: true }).click();
+      await panel.getByLabel("Title", { exact: true }).fill("Unfinished");
+      await notes.fill("Form text");
+      await roundTrip();
+      await docs(["Add task"]);
+      await tab("Add task").click();
+      await expect(notes).toHaveValue("Form text");
+      await expect(panel.getByLabel("Title", { exact: true })).toHaveValue("Unfinished");
+      refuse = false;
+      await panel.getByRole("button", { name: "Add", exact: true }).click();
+      await docs(["Unfinished"], "Unfinished");
+      await roundTrip();
+      await docs([]);
+      expect((await read(a)).tasks).toHaveLength(5);
+      expect(await read(b)).toEqual(other);
+      expect(writes).toHaveLength(4);
+    },
+  );
+}

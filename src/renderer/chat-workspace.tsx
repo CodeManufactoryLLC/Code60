@@ -158,6 +158,8 @@ export function ChatWorkspace({
     workerId,
     navigation,
     conversationOpens,
+    openedChat,
+    blank: mainTabs.blank.shown,
     shown: tabs.active === "chat" && !tabs.empty && !splash,
     assistants,
     onHomeAgent: setHomeAgentModal,

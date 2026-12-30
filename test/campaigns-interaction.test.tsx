@@ -41,11 +41,15 @@ import { CampaignRulesCard, RuleProposalCard } from "../src/renderer/campaigns/c
 import { CreateCampaignDialog } from "../src/renderer/campaigns/create-campaign.js";
 import { useCampaignViews } from "../src/renderer/campaigns/use-campaign-views.js";
 import type { AssistantManager } from "../src/renderer/chat-history-assistants.js";
+import { type MainTabs, updateMainTabs } from "../src/renderer/chat-tabs.js";
+import { conversationId, shownChatKey } from "../src/renderer/chats.js";
 import { ContentPageHeader } from "../src/renderer/content-page-header.js";
 import { AgentEditor } from "../src/renderer/custom-agents.js";
 import { type DecisionItem, DecisionStack } from "../src/renderer/decision-stack.js";
 import type { NavigationActions } from "../src/renderer/navigation-actions.js";
+import { NavigationRecorder } from "../src/renderer/navigation-history.js";
 import type { ShownSnapshot } from "../src/renderer/shown-view.js";
+import { workAreaActions } from "../src/renderer/work-area-tabs.js";
 import { elements } from "./support/hook-harness.js";
 
 type Node = ReturnType<typeof elements>[number];
@@ -547,7 +551,7 @@ function page(
     ...(options.retired ? { retiredWorkers: options.retired } : {}),
   };
   const pluginCall = vi.fn(async (_plugin: string, method: string, _input: unknown) => {
-    if (method === "listAll") return list as unknown;
+    if (method === "listAll") return structuredClone(list) as unknown;
     if (method === "defaults") return { autonomy: "merge", dailyMinutes: 60 };
     if (method === "confirm") return { message: "Confirmed: Merge pull request 412" };
     if (method === "answer") return { message: "Approved: a.md" };
@@ -561,17 +565,34 @@ function page(
   const openProject = vi.fn(async () => "loaded-now");
   // As in the app: every conversation that is shown is counted, whoever opened it, and the
   // count is what tells Campaign Home to step aside.
-  const app = { opens: 0, chat: undefined as object | undefined, revision: 0 };
+  const app = {
+    shown: true,
+    blank: false,
+    openedChat: undefined as string | undefined,
+    workerId: options.workerId,
+    opens: 0,
+    chat: undefined as object | undefined,
+    revision: 0,
+  };
   const navigation = {
     pending: false,
     open: vi.fn(async (_target: unknown) => true),
     chatAction: vi.fn(async (_request: unknown) => undefined),
   };
   const counted = {
-    pending: false,
+    get pending() {
+      return navigation.pending;
+    },
     open: async (target: unknown) => {
       const opened = await navigation.open(target);
-      if (opened) app.opens++;
+      if (opened) {
+        app.opens++;
+        const { id } = target as { id: string };
+        const chat = (base.chats as ShownSnapshot["chats"]).find(
+          (each) => conversationId(each) === id,
+        );
+        app.openedChat = chat ? shownChatKey(chat) : undefined;
+      }
       return opened;
     },
     chatAction: async (request: unknown) => {
@@ -615,10 +636,12 @@ function page(
           pluginRevisions: { campaigns: app.revision },
         } as unknown as ShownSnapshot,
         runs: (options.runs ?? []) as never,
-        workerId: options.workerId,
+        workerId: app.workerId,
         navigation: counted as unknown as NavigationActions,
         conversationOpens: app.opens,
-        shown: true,
+        shown: app.shown,
+        openedChat: app.openedChat,
+        blank: app.blank,
         assistants: options.assistants,
         onHomeAgent: options.onHomeAgent,
         notify,
@@ -631,7 +654,9 @@ function page(
     /** What the rest of the app does: its own navigation, and the conversation it shows. */
     app: {
       ...counted,
-      show(chat: object | undefined) {
+      state: app,
+      show(chat: object | undefined, workerId?: string) {
+        app.workerId = workerId;
         app.chat = chat;
       },
       /** The campaigns changed: Code60 tells the page to read them again. */
@@ -651,6 +676,450 @@ const part = (parts: { header: unknown }, type: unknown) => {
   if (!found) throw new Error("Not shown");
   return found;
 };
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (cause: Error) => void;
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+const roles = ["Work Owner", "Side Chat"] as const;
+
+function linkedCampaigns(role: (typeof roles)[number]) {
+  const side = { kind: "relay", customAgentId: "s", conversationId: "side" };
+  const other = {
+    kind: "project",
+    run: { id: "other", status: "idle", pending: [] },
+    campaign: { id: "b" },
+  };
+  const owner =
+    role === "Work Owner"
+      ? { kind: "work_owner" as const }
+      : { kind: "assistant" as const, id: "s" };
+  const a = summary({ tasks: [] });
+  const b = summary({ id: "b", title: "Second", tasks: [] });
+  const ordinary = { kind: "project", run: { id: "plain" }, workers: [] as string[] };
+  const fixture = page([a, b], {
+    chat: other,
+    chats: [side, other, ordinary],
+    customAgents: [{ id: "s", campaign: "w", kind: "side", name: "Crane" }],
+    runs: [{ record: { id: "sub", agent: "codex", status: "running" } }],
+  });
+  const { app, show } = fixture;
+  const target = role === "Work Owner" ? app.owner : side;
+  const seed = (title: string): CampaignTask => ({
+    digest: title,
+    modified: "",
+    task: {
+      format: 1,
+      id: title.toLowerCase(),
+      title,
+      status: "open",
+      owner,
+      agents: [{ id: "sub" }],
+      files: [{ path: "notes.md" }],
+    },
+  });
+  a.tasks = ["Alpha", "Beta", "Gamma", "Delta"].map(seed);
+  b.tasks = ["Alpha", "Other"].map((title) => ({
+    ...seed(title),
+    task: { ...seed(title).task, owner: { kind: "work_owner" }, agents: [] },
+  }));
+  const visit = async (chat: object, workerId?: string) => {
+    await app.open({
+      kind: "conversation",
+      id: workerId ?? (chat === side ? "side" : chat === other ? "other" : "owner"),
+    });
+    app.show(chat, workerId);
+    return show();
+  };
+  const choose = async (taskId: string, campaignId = "w", home = false) => {
+    const parts = await show();
+    const from = home ? (parts.sidecarHome as { node: Node }).node : cardList(parts);
+    call(from, "onItem", { kind: "task", campaignId, taskId });
+    return show();
+  };
+  return { ...fixture, a, b, side, other, ordinary, owner, target, visit, choose };
+}
+
+type Parts = ReturnType<typeof useCampaignViews>;
+function documentsOf(parts: Parts) {
+  if (!parts.documents) throw new Error("Missing campaign documents");
+  const { tabs, active } = parts.documents;
+  if (active !== null) expect(tabs.some((tab) => tab.id === active)).toBe(true);
+  return {
+    labels: tabs.map(({ label }) => label),
+    selected: tabs.find(({ id }) => id === active)?.label ?? null,
+  };
+}
+
+describe.each(roles)("linked tasks for %s", (role) => {
+  it("A8 forgets a hidden task while keeping the temporarily missing pull request", async () => {
+    const { a, app, visit, target, other, show, choose } = linkedCampaigns(role);
+    const pull = { number: 8, title: "Review" } as CampaignPull;
+    a.pullRequests = [pull];
+    await visit(target);
+    const open = async (item: object) =>
+      call(cardList(await show()), "onItem", { ...item, campaignId: "w" });
+    await open({ kind: "file", path: "a.md" });
+    await open({ kind: "pull", number: 8 });
+    await open({ kind: "new-task" });
+    await choose("alpha");
+    const original = a.tasks;
+    a.tasks = original.slice(1);
+    a.pullRequests = [];
+    app.changed();
+    expect(documentsOf(await show())).toEqual({ labels: ["a.md", "Add task"], selected: null });
+    await visit(other);
+    a.tasks = original;
+    a.pullRequests = [pull];
+    app.changed();
+    expect(documentsOf(await visit(target))).toEqual({
+      labels: ["a.md", "PR 8", "Add task"],
+      selected: null,
+    });
+    expect(documentsOf(await choose("alpha"))).toEqual({
+      labels: ["a.md", "PR 8", "Add task", "Alpha"],
+      selected: "Alpha",
+    });
+  });
+
+  it("A4 ignores an old membership response after a rapid return and reopen", async () => {
+    const { visit, choose, app, pluginCall, show, target, other } = linkedCampaigns(role);
+    await visit(target);
+    await choose("alpha");
+    const delayed = deferred<CampaignSummary[]>();
+    pluginCall.mockImplementationOnce(async (_plugin, method) => {
+      expect(method).toBe("listAll");
+      return delayed.promise;
+    });
+    app.changed();
+    await show();
+    app.changed();
+    await visit(other);
+    expect(documentsOf(await visit(target)).labels).toEqual([]);
+    await choose("alpha");
+    delayed.resolve([summary({ id: "b" })]);
+    expect(documentsOf(await show())).toEqual({ labels: ["Alpha"], selected: "Alpha" });
+  });
+
+  it("A5 leaves for a project chat directly and through history", async () => {
+    const { app, target, side, visit, choose, show } = linkedCampaigns(role);
+    const plain = { kind: "project", run: { id: "plain", status: "idle", pending: [] } };
+    const history = new NavigationRecorder({ page: "chat", chat: "plain" });
+    const enter = role === "Work Owner" ? side : app.owner;
+    const ordinary = async () => {
+      await app.open({ kind: "conversation", id: "plain" });
+      app.state.openedChat = "plain";
+      app.show(plain);
+      expect((await show()).activeTarget).toEqual({ section: "chats", key: "chat:plain" });
+      history.observe({ page: "chat", chat: "plain" });
+    };
+    await visit(target);
+    call(cardList(await show()), "onItem", { kind: "file", campaignId: "w", path: "a.md" });
+    await choose("alpha");
+    await ordinary();
+    const back = await visit(enter);
+    expect(back.activeTarget?.key).toBe(enter === side ? "campaign:s" : "campaign:owner");
+    expect(documentsOf(back)).toEqual({ labels: ["a.md"], selected: null });
+    history.observe({ page: "chat", chat: enter === side ? "side" : "owner" });
+    await choose("alpha");
+    history.go(
+      -1,
+      () => true,
+      async (entry) => {
+        expect(entry.chat).toBe("plain");
+        await ordinary();
+      },
+    );
+    await vi.waitFor(() => expect(history.settled).toBe(true));
+    expect(documentsOf(await visit(target))).toEqual({ labels: ["a.md"], selected: null });
+  });
+
+  it("A6 waits through a page, New, Relay fallback, failure and unknown membership", async () => {
+    const { app, target, visit, choose, show, navigation, other, pluginCall, a, b } =
+      linkedCampaigns(role);
+    await visit(target);
+    await choose("alpha");
+    const retained = async () => expect(documentsOf(await visit(target)).labels).toEqual(["Alpha"]);
+    const relay = { kind: "relay", conversationId: "relay" };
+    app.state.shown = false;
+    app.show(relay);
+    await show();
+    app.state.shown = true;
+    await retained();
+    app.state.blank = true;
+    app.state.openedChat = "relay:";
+    app.show(relay);
+    await show();
+    app.state.blank = false;
+    await retained();
+    await app.open({ kind: "conversation", id: "other" });
+    app.show(relay);
+    await show();
+    await retained();
+    navigation.pending = true;
+    app.show(other);
+    app.state.openedChat = "other";
+    await show();
+    navigation.pending = false;
+    navigation.open.mockResolvedValueOnce(false);
+    expect(await app.open({ kind: "conversation", id: "other" })).toBe(false);
+    await retained();
+    app.show({ kind: "relay", customAgentId: "unknown", conversationId: "unlisted" });
+    app.state.openedChat = "relay:unknown";
+    await show();
+    await retained();
+    const delayed = deferred<CampaignSummary[]>();
+    pluginCall.mockImplementationOnce(() => delayed.promise);
+    app.changed();
+    await show();
+    await visit(other);
+    await retained();
+    delayed.resolve([a, b]);
+    expect(documentsOf(await show()).labels).toEqual(["Alpha"]);
+    await visit(other);
+    expect(documentsOf(await visit(target)).labels).toEqual([]);
+  });
+
+  it("A6 waits for missing worker ownership, then honors the resolved parent", async () => {
+    const { a, app, visit, target, choose, show, ordinary } = linkedCampaigns(role);
+    // A known run alone does not identify the worker's campaign. No task supplies a fallback.
+    for (const entry of a.tasks) entry.task.agents = [];
+    await visit(target);
+    await choose("alpha");
+    app.owner.workers = [];
+    await visit(app.owner, "sub");
+    app.owner.workers = ["sub"];
+    expect(documentsOf(await show())).toEqual({ labels: ["Alpha"], selected: null });
+    expect(documentsOf(await visit(target)).labels).toEqual(["Alpha"]);
+
+    // An ordinary chat explicitly listing this worker does establish a departure.
+    app.owner.workers = [];
+    await visit(app.owner, "sub");
+    ordinary.workers = ["sub"];
+    await show();
+    expect(documentsOf(await visit(target))).toEqual({ labels: [], selected: null });
+  });
+
+  it("A6 waits for the replacement after close and keeps tasks on the default page", async () => {
+    const { app, target, side, other, visit, choose, show } = linkedCampaigns(role);
+    const same = target === side ? app.owner : side;
+    const close = async (replacement: object | undefined, background = false) => {
+      const current = await show();
+      const entries = (replacement ? ["selected", "replacement"] : ["selected"]).map((id) => ({
+        kind: "chat" as const,
+        id,
+        kept: true,
+      }));
+      let tabs: MainTabs = { entries };
+      const actions = workAreaActions({
+        tabs,
+        shown: "selected",
+        displayed: "selected",
+        extra: current.documents,
+        dispatch: (action) => {
+          tabs = updateMainTabs(tabs, action);
+        },
+        open: async () => {
+          if (!replacement) throw new Error("No replacement");
+          await visit(replacement);
+          return true;
+        },
+        clear: () => {
+          app.state.shown = false;
+        },
+        showChats: vi.fn(),
+        showPage: vi.fn(),
+      });
+      actions.closeTab(background ? "replacement" : "selected");
+      await vi.waitFor(() =>
+        expect(tabs.entries.map((tab) => tab.id)).toEqual(
+          background ? ["selected"] : replacement ? ["replacement"] : [],
+        ),
+      );
+    };
+    await visit(target);
+    await choose("alpha");
+    await close(other, true);
+    expect(documentsOf(await show()).labels).toEqual(["Alpha"]);
+    await close(undefined);
+    await show();
+    app.state.shown = true;
+    expect(documentsOf(await visit(target)).labels).toEqual(["Alpha"]);
+    await close(same);
+    expect(documentsOf(await show())).toEqual({ labels: ["Alpha"], selected: null });
+    await close(other);
+    expect(documentsOf(await visit(target)).labels).toEqual([]);
+  });
+
+  it("A7 selects only the requested task on direct switches with matching titles", async () => {
+    const { app, target, other, visit, choose, show } = linkedCampaigns(role);
+    await visit(other);
+    await choose("other", "b");
+    await visit(target);
+    await choose("alpha");
+    await choose("alpha", "b");
+    app.show(other);
+    const arrival = await show();
+    expect(documentsOf(arrival)).toEqual({ labels: ["Alpha"], selected: "Alpha" });
+    expect(cardList(arrival).props.selected).toEqual({
+      kind: "task",
+      campaignId: "b",
+      taskId: "alpha",
+    });
+    expect(documentsOf(await choose("alpha", "b"))).toEqual({
+      labels: ["Alpha"],
+      selected: "Alpha",
+    });
+    await choose("beta");
+    app.show(app.owner);
+    const back = await show();
+    expect(documentsOf(back)).toEqual({ labels: ["Beta"], selected: "Beta" });
+    expect(cardList(back).props.selected).toEqual({
+      kind: "task",
+      campaignId: "w",
+      taskId: "beta",
+    });
+    expect(documentsOf(await visit(other))).toEqual({ labels: [], selected: null });
+  });
+
+  it("A7 a later normal open of the same owner supersedes a pending task", async () => {
+    const { a, b, app, target, other, visit, choose, show, pluginCall } = linkedCampaigns(role);
+    await visit(target);
+    await choose("alpha");
+    const delayed = deferred<CampaignSummary[]>();
+    pluginCall.mockImplementationOnce(() => delayed.promise);
+    app.changed();
+    await show();
+    await choose("other", "b");
+    app.show(other);
+    await show();
+    await visit(other);
+    delayed.resolve([a, b]);
+    expect(documentsOf(await show())).toEqual({ labels: [], selected: null });
+    expect(documentsOf(await choose("other", "b"))).toEqual({
+      labels: ["Other"],
+      selected: "Other",
+    });
+  });
+
+  it.each(["reject", "false", "supersede"])(
+    "A7 leaves no provisional tab after %s",
+    async (failure) => {
+      const { target, other, visit, choose, show, navigation, chatAction, notify } =
+        linkedCampaigns(role);
+      await visit(other);
+      call(cardList(await show()), "onItem", { kind: "file", campaignId: "b", path: "kept.md" });
+      await visit(target);
+      await choose("alpha");
+      const delayed = deferred<boolean>();
+      navigation.open.mockImplementationOnce(() => delayed.promise);
+      await choose("alpha", "b");
+      if (failure === "supersede") {
+        await choose("beta");
+        delayed.resolve(true);
+      } else if (failure === "reject") delayed.reject(new Error("Unavailable"));
+      else delayed.resolve(false);
+      const source = await show();
+      expect(documentsOf(source).labels).toEqual(
+        failure === "supersede" ? ["Alpha", "Beta"] : ["Alpha"],
+      );
+      expect(documentsOf(source).selected).toBe(failure === "supersede" ? "Beta" : "Alpha");
+      expect(chatAction).not.toHaveBeenCalled();
+      expect(notify.mock.calls).toEqual(failure === "reject" ? [["Unavailable.", "error"]] : []);
+      expect(documentsOf(await visit(other))).toEqual({ labels: ["kept.md"], selected: null });
+    },
+  );
+
+  it("A4 clears only departing tasks on both legs of a campaign round trip", async () => {
+    const { visit, target, other, choose, show } = linkedCampaigns(role);
+    const file = async (campaignId: string, path: string) => {
+      call(cardList(await show()), "onItem", { kind: "file", campaignId, path });
+    };
+    await visit(target);
+    await file("w", "first.md");
+    await choose("alpha");
+    await file("w", "second.md");
+    expect(documentsOf(await choose("beta"))).toEqual({
+      labels: ["first.md", "Alpha", "second.md", "Beta"],
+      selected: "Beta",
+    });
+    await visit(other);
+    await file("b", "b.md");
+    expect(documentsOf(await choose("other", "b"))).toEqual({
+      labels: ["b.md", "Other"],
+      selected: "Other",
+    });
+    const back = await visit(target);
+    expect(documentsOf(back)).toEqual({ labels: ["first.md", "second.md"], selected: null });
+    await choose("alpha");
+    await file("w", "first.md");
+    expect(documentsOf(await visit(other))).toEqual({ labels: ["b.md"], selected: null });
+    expect(documentsOf(await visit(target))).toEqual({
+      labels: ["first.md", "second.md"],
+      selected: null,
+    });
+  });
+
+  it("A1 opens and refreshes a linked chat without selecting a task", async () => {
+    const { show, visit, target, owner, app } = linkedCampaigns(role);
+    await show();
+    const parts = await visit(target);
+    expect(parts.activeTarget).toEqual({
+      key: role === "Work Owner" ? "campaign:owner" : "campaign:s",
+      section: "campaigns",
+    });
+    const views = cardList(parts).props.views as ReturnType<typeof campaignViews>;
+    expect(views[0]?.summary.tasks.map(({ task }) => task.owner)).toEqual(Array(4).fill(owner));
+    expect(documentsOf(parts)).toEqual({ labels: [], selected: null });
+    app.changed();
+    await show();
+    expect(documentsOf(await visit(target))).toEqual({ labels: [], selected: null });
+  });
+
+  it("A2 reuses Alpha from Home and closes only the chosen task", async () => {
+    const { visit, target, choose, show, owner } = linkedCampaigns(role);
+    await visit(target);
+    expect(documentsOf(await choose("alpha"))).toEqual({ labels: ["Alpha"], selected: "Alpha" });
+    await visit(target);
+    const alpha = await choose("alpha", "w", true);
+    expect(documentsOf(alpha)).toEqual({ labels: ["Alpha"], selected: "Alpha" });
+    expect(viewed(alpha).props.saved).toMatchObject({ task: { id: "alpha", owner } });
+    const beta = await choose("beta");
+    beta.documents?.act({ type: "close", id: -1 });
+    expect(documentsOf(await show())).toEqual({ labels: ["Beta"], selected: "Beta" });
+    beta.documents?.act({ type: "close", id: -2 });
+    expect(documentsOf(await visit(target))).toEqual({ labels: [], selected: null });
+    expect(documentsOf(await choose("alpha"))).toEqual({ labels: ["Alpha"], selected: "Alpha" });
+  });
+
+  it("A3 keeps reordered tasks inactive across owner, side and worker chats", async () => {
+    const { visit, target, choose, app, side } = linkedCampaigns(role);
+    await visit(target);
+    await choose("alpha");
+    const beta = await choose("beta");
+    beta.documents?.act({ type: "move", id: -2, to: 0 });
+    for (const chat of [app.owner, side, app.owner]) {
+      expect(documentsOf(await visit(chat))).toEqual({ labels: ["Beta", "Alpha"], selected: null });
+    }
+    expect(documentsOf(await visit(app.owner, "sub"))).toEqual({
+      labels: ["Beta", "Alpha"],
+      selected: null,
+    });
+    const again = await choose("beta");
+    expect(documentsOf(again)).toEqual({ labels: ["Beta", "Alpha"], selected: "Beta" });
+    expect(cardList(again).props.selected).toEqual({
+      kind: "task",
+      campaignId: "w",
+      taskId: "beta",
+    });
+  });
+});
 
 describe("campaigns on the Chats page", () => {
   it("creates one, then sends the request to its Work Owner once", async () => {
@@ -817,7 +1286,7 @@ describe("campaigns on the Chats page", () => {
     expect((next.props.kept as ReturnType<typeof keeper>).get()).toBeUndefined();
   });
 
-  it("shows the chat again when any conversation is opened, and keeps the tab", async () => {
+  it("shows the chat again when the same Work Owner reopens, and keeps the tab", async () => {
     const { show, app } = page([summary()]);
     call(cardList(await show()), "onItem", { kind: "task", campaignId: "w", taskId: "t" });
     expect((await show()).documents?.active).toBe(-1);

@@ -6,6 +6,7 @@ import {
   campaignTab,
   noCampaignTabs,
   updateCampaignTabs,
+  updateWindowCampaignTabs,
 } from "./campaign-model.js";
 
 const file = (path: string): CampaignItem => ({ kind: "file", campaignId: "w", path });
@@ -79,4 +80,56 @@ it("names each kind of tab, and none for what the campaign does not list", () =>
   expect(label({ kind: "task", campaignId: "w", taskId: "gone" })).toBeUndefined();
   expect(label({ kind: "pull", campaignId: "w", number: 7 })).toBe("PR 7");
   expect(label({ kind: "pull", campaignId: "w", number: 8 })).toBeUndefined();
+});
+
+it("A8 removes even unreadable tasks on exit without selecting a neighbor", () => {
+  const alpha = { kind: "task", campaignId: "w", taskId: "alpha" } as const;
+  const beta = { ...alpha, taskId: "beta" };
+  const pull = { kind: "pull", campaignId: "w", number: 8 } as const;
+  const form = { kind: "new-task", campaignId: "w" } as const;
+  const items = [file("first.md"), alpha, pull, form, file("last.md"), beta];
+  const a = items.reduce<CampaignTabs>(
+    (state, item) => updateCampaignTabs(state, { type: "open", item }),
+    noCampaignTabs,
+  );
+  const b = updateCampaignTabs(noCampaignTabs, {
+    type: "open",
+    item: { ...alpha, campaignId: "b" },
+  });
+  const hidden = {
+    tasks: [{ task: { id: "alpha", title: "Alpha" } }],
+    pullRequests: [],
+  } as unknown as CampaignSummary;
+  expect(a.active).toBe(-6);
+  expect(campaignTab(hidden, beta)).toBeUndefined();
+  expect(campaignTab(hidden, pull)).toBeUndefined();
+  const after = updateWindowCampaignTabs({ w: a, b }, "w", { type: "exit" });
+  expect(after.b).toBe(b);
+  expect(updateWindowCampaignTabs(after, "w", { type: "exit" })).toBe(after);
+  expect(after).toEqual({
+    w: {
+      active: null,
+      entries: [
+        { id: -1, item: file("first.md") },
+        { id: -3, item: pull },
+        { id: -4, item: form },
+        { id: -5, item: file("last.md") },
+      ],
+    },
+    b: { active: -1, entries: [{ id: -1, item: { ...alpha, campaignId: "b" } }] },
+  });
+  const kept = after.w as CampaignTabs;
+  const restored = {
+    ...hidden,
+    tasks: [...hidden.tasks, { task: { id: "beta", title: "Beta" } }],
+    pullRequests: [{ number: 8, title: "Back" }],
+  } as CampaignSummary;
+  const labels = (state: CampaignTabs) =>
+    state.entries.map(({ item }) => campaignTab(restored, item)?.label);
+  expect(labels(kept)).toEqual(["first.md", "PR 8", "Add task", "last.md"]);
+  const reopened = updateCampaignTabs(kept, { type: "open", item: beta });
+  expect(labels(reopened)).toEqual(["first.md", "PR 8", "Add task", "last.md", "Beta"]);
+  expect(reopened.entries.find(({ id }) => id === reopened.active)?.item).toEqual(beta);
+  const selected = updateCampaignTabs(a, { type: "select", id: -3 });
+  expect(updateCampaignTabs(selected, { type: "exit" })).toEqual({ ...kept, active: -3 });
 });

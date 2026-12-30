@@ -10,7 +10,7 @@ import {
 } from "../../bridge/index.js";
 import type { AssistantManager } from "../chat-history-assistants.js";
 import type { StripDocument } from "../chat-tab-strip.js";
-import { conversationId } from "../chats.js";
+import { conversationId, shownChatKey } from "../chats.js";
 import { type DecisionItem, DecisionStack } from "../decision-stack.js";
 import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
@@ -35,8 +35,9 @@ import {
   noCampaignTabs,
   provisionalTitle,
   rowKey,
-  updateCampaignTabs,
+  updateWindowCampaignTabs,
   workerCampaign,
+  workerParent,
   workspaceCampaign,
 } from "./campaign-model.js";
 import { PullView, TaskView, WorkspaceFileView } from "./campaign-panel.js";
@@ -54,6 +55,9 @@ interface Context {
   navigation: NavigationActions;
   /** Goes up at every open of a conversation, wherever it starts. */
   conversationOpens: number;
+  /** The window's requested chat key, which may differ from a temporary fallback. */
+  openedChat: string | undefined;
+  blank: boolean;
   /** The Chats page is on screen. */
   shown: boolean;
   /** Adds, edits, archives and restores assistants. */
@@ -146,7 +150,7 @@ interface CampaignDocuments {
   tabs: readonly StripDocument[];
   /** The one that fills the work area in the chat's place, if one does. */
   active: number | null;
-  act(action: Exclude<CampaignTabAction, { type: "open" | "added" }>): void;
+  act(action: Exclude<CampaignTabAction, { type: "open" | "added" | "exit" }>): void;
   /** The active one's view. */
   view: ReactNode;
 }
@@ -158,6 +162,8 @@ export function useCampaignViews({
   workerId,
   navigation,
   conversationOpens,
+  openedChat,
+  blank,
   shown,
   assistants,
   onHomeAgent,
@@ -166,7 +172,7 @@ export function useCampaignViews({
   const api = campaignsApi(client);
   const epoch = snapshot?.databaseEpoch;
   const connected = !!snapshot?.database;
-  const { campaigns, error, version, refresh } = useCampaigns(
+  const { campaigns, current, error, version, refresh } = useCampaigns(
     api,
     connected ? epoch : undefined,
     snapshot?.pluginRevisions?.campaigns ?? 0,
@@ -186,28 +192,81 @@ export function useCampaignViews({
   const shownId = workerId ?? (snapshot && conversationId(snapshot.chat));
   const shownAssistant = workerId ? undefined : snapshot?.chat.customAgentId;
   // The campaign of the conversation on show.
-  const chatView = views?.find(
-    (each) =>
-      (!shownAssistant && each.agents.some((agent) => agent.id === shownId)) ||
-      (!!shownAssistant && hasMember(each, shownAssistant)),
-  );
+  const chatView = workerId
+    ? workerCampaign(views ?? [], chats ?? [], workerId)
+    : views?.find((each) =>
+        shownAssistant
+          ? hasMember(each, shownAssistant)
+          : each.summary.id === snapshot?.chat.campaign?.id,
+      );
+  const key = snapshot && shownChatKey(snapshot.chat);
+  const parent = workerId ? workerParent(chats ?? [], workerId) : snapshot?.chat;
+  const agentId = parent?.customAgentId;
+  const agent = customAgents?.find((each) => each.id === agentId);
+  // A missing parent or campaign record is not proof of a move to an ordinary chat.
+  const unresolved =
+    (workerId && ((!parent && !chatView) || !runs.some((run) => run.record.id === workerId))) ||
+    (agentId && !agent) ||
+    (!chatView && (parent?.campaign || agent?.campaign));
+  const settled =
+    shown &&
+    !blank &&
+    shownId &&
+    !navigation.busy &&
+    !navigation.pending &&
+    !navigation.conversationPending &&
+    (workerId || !openedChat || openedChat === key);
+  const destination =
+    settled && connected && current && !unresolved ? (chatView?.summary.id ?? null) : undefined;
   const view = chatView;
   // Each campaign's open tabs, kept while the window is.
   const [tabs, setTabs] = useState<Record<string, CampaignTabs>>({});
   const tabAction = (id: string, action: CampaignTabAction) =>
-    setTabs((all) => {
-      const before = all[id] ?? noCampaignTabs;
-      const after = updateCampaignTabs(before, action);
-      return after === before ? all : { ...all, [id]: after };
-    });
-  // Every open of a conversation shows that chat, not what was over it, whoever asked. Only the
-  // open that brings a campaign's chat up for an item keeps that item on show.
+    setTabs((all) => updateWindowCampaignTabs(all, id, action));
+  // Keep the last confirmed campaign while a view is temporary or membership is stale.
+  const [previous, setPrevious] = useState<string | null>(null);
+  if (destination !== undefined && previous !== destination) {
+    if (previous) tabAction(previous, { type: "exit" });
+    setPrevious(destination);
+  }
   const [opens, setOpens] = useState(conversationOpens);
-  const [arriving, setArriving] = useState<string>();
-  if (opens !== conversationOpens) {
+  const [arriving, setArriving] = useState<{
+    item: CampaignItem;
+    key: string | undefined;
+    startedAt: number;
+    ready: boolean;
+  }>();
+  const latestOpen = useRef(conversationOpens);
+  latestOpen.current = conversationOpens;
+  const requestId = useRef(0);
+  const changed = opens !== conversationOpens;
+  if (changed && settled) {
     setOpens(conversationOpens);
-    setArriving(undefined);
-    for (const id of Object.keys(tabs)) if (id !== arriving) tabAction(id, { type: "leave" });
+    for (const id of Object.keys(tabs))
+      if (tabs[id]?.active != null) tabAction(id, { type: "leave" });
+  }
+  // Wait for both navigation success and the matching owner. Failed requests never
+  // enter the tab list, so they cannot remove an existing tab during rollback.
+  if (arriving) {
+    const superseded =
+      openedChat && arriving.key
+        ? openedChat !== arriving.key
+        : settled && destination !== undefined && destination !== arriving.item.campaignId;
+    // Once its open settled, another open wins even if it names the same owner
+    // and the first request is still waiting for membership.
+    if (changed && (superseded || opens !== arriving.startedAt)) {
+      setArriving(undefined);
+    } else if (
+      arriving.ready &&
+      destination === arriving.item.campaignId &&
+      !workerId &&
+      !shownAssistant &&
+      (!arriving.key || key === arriving.key)
+    ) {
+      setArriving(undefined);
+      if (chatView && campaignTab(chatView.summary, arriving.item))
+        tabAction(destination, { type: "open", item: arriving.item });
+    }
   }
   const assistant = view?.assistants.find(({ agent }) => agent.id === shownAssistant)?.agent;
   const sideChat = view?.sideChats.find(({ agent }) => agent.id === shownAssistant)?.agent;
@@ -239,12 +298,14 @@ export function useCampaignViews({
     await client.orchestrationChatAction({ type: "open", projectId, id: opened.id });
     return { projectId, id: opened.id };
   };
-  const show = async (summary: Pick<CampaignSummary, "id" | "projectId">) => {
+  const show = async (summary: Pick<CampaignSummary, "id" | "projectId">, valid = () => true) => {
     const owner = views?.find((entry) => entry.summary.id === summary.id)?.owner;
     const id = owner && !owner.archived ? conversationId(owner) : undefined;
-    if (id && (await navigation.open({ kind: "conversation", id }))) return;
+    if (id) return navigation.open({ kind: "conversation", id });
     const { projectId } = await ensureOwner(summary);
-    await navigation.chatAction({ type: "new", projectId, campaign: { id: summary.id } });
+    return (
+      valid() && navigation.chatAction({ type: "new", projectId, campaign: { id: summary.id } })
+    );
   };
   const attempt = (operation: () => Promise<unknown>) =>
     void operation().catch((cause) => notify(errorMessage(cause), "error"));
@@ -281,15 +342,34 @@ export function useCampaignViews({
   const open = (next: CampaignItem) => {
     const id = next.campaignId;
     const target = find(id);
-    tabAction(id, { type: "open", item: next });
-    if (chatView?.summary.id === id || !target) return;
-    setArriving(id);
-    attempt(() =>
-      show(target).catch((cause) => {
-        setArriving(undefined);
-        throw cause;
-      }),
-    );
+    if (!target || !campaignTab(target, next)) return;
+    const ticket = ++requestId.current;
+    if (chatView?.summary.id === id) {
+      setArriving(undefined);
+      tabAction(id, { type: "open", item: next });
+      return;
+    }
+    const owner = views?.find((entry) => entry.summary.id === id)?.owner;
+    const request = {
+      item: next,
+      startedAt: conversationOpens,
+      key: owner && !owner.archived ? shownChatKey(owner) : undefined,
+      ready: false,
+    };
+    setArriving(request);
+    attempt(async () => {
+      let success = false;
+      try {
+        success = await show(
+          target,
+          () => latestOpen.current === conversationOpens && requestId.current === ticket,
+        );
+      } finally {
+        setArriving((now) =>
+          now !== request ? now : success ? { ...request, ready: true } : undefined,
+        );
+      }
+    });
   };
   const openAgent = (id: string) => {
     void navigation.open({ kind: "conversation", id });
@@ -406,7 +486,11 @@ export function useCampaignViews({
   const documents: CampaignDocuments | undefined = chatSummary && {
     tabs: documentTabs,
     active: activeTab?.id ?? null,
-    act: (action) => tabAction(chatSummary.id, action),
+    act: (action) => {
+      requestId.current++;
+      setArriving(undefined);
+      tabAction(chatSummary.id, action);
+    },
     view: activeItem ? document(chatSummary, activeItem) : null,
   };
 
@@ -581,22 +665,20 @@ export function useCampaignViews({
     ? !runs.some((run) => run.record.id === workerId)
     : !!snapshot?.chat.campaign?.id ||
       !!customAgents?.find((agent) => agent.id === shownAssistant)?.campaign;
-  // A subagent's chat belongs where Code60's host says it does for the open tool, decided in the
-  // host's order (`workerCampaign`), so the page offers the tab exactly where the tool is offered.
-  const tabView = workerId ? workerCampaign(views ?? [], chats ?? [], workerId) : chatView;
-  const sidecarHome: SidecarHome = !tabView
+
+  const sidecarHome: SidecarHome = !chatView
     ? connected && (views === undefined || tied)
       ? "unknown"
       : "none"
     : {
-        campaign: tabView.summary.id,
-        archived: tabView.summary.archived,
-        node: tabView.summary.archived ? (
+        campaign: chatView.summary.id,
+        archived: chatView.summary.archived,
+        node: chatView.summary.archived ? (
           <p className="file-panel-empty" role="status">
             This campaign is archived.
           </p>
         ) : (
-          homeOf(tabView, waitingOf(tabView.summary))
+          homeOf(chatView, waitingOf(chatView.summary))
         ),
       };
   const sidecarHomeStatus: ReactNode =
