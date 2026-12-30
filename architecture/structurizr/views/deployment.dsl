@@ -12,3 +12,18 @@ deployment code60 "DesktopPackage" "deploy-desktop" "Unsigned Electron desktop p
     include *
     autoLayout lr
 }
+
+deployment code60 "PrivateServer" "deploy-server" "Portable Server with paired browsers, a TLS proxy and offline storage administration." {
+    include *
+    autoLayout lr
+}
+
+deployment code60 "AwsServer" "deploy-aws-server" "Code60 Server in the operator's AWS account." {
+    include *
+    autoLayout lr
+}
+
+deployment code60 "CloudCompatibility" "deploy-cloud" "Private operator and one dedicated Server deployment per owner." {
+    include *
+    autoLayout lr
+}

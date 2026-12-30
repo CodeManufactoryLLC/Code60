@@ -58,8 +58,14 @@ export class PreviewEditorHost<Element extends PreviewElement = HTMLElement> {
 
   constructor(private readonly limit = previewModelLimit) {}
 
-  revealLine(line: number) {
-    this.surface?.editor.revealLine?.(line);
+  // A link click creates a fresh tab object, even for another click on the same
+  // line. Selecting an existing tab reuses it and must restore the saved view.
+  private readonly revealed = new WeakSet<{ line?: number }>();
+
+  revealLocation(target: { line?: number }) {
+    if (!target.line || !this.surface || this.revealed.has(target)) return;
+    this.surface.editor.revealLine?.(target.line);
+    this.revealed.add(target);
   }
 
   show(

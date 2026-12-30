@@ -1,0 +1,67 @@
+#!/bin/bash
+# Host-only entry point. The app receives neither AWS keys nor the Docker socket.
+set -euo pipefail
+umask 077
+cd /etc/code60
+# shellcheck source=/dev/null
+source ./settings
+: "${volume:?}" "${name:?}" "${host:?}" "${image:?}"
+root=/srv/code60
+device=/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${volume/-/}
+mountpoint -q "$root" && [[ "$(findmnt -nro SOURCE "$root")" == "$(readlink -f "$device")" ]] || {
+  echo "Wrong or missing data disk. Restore the recorded EBS mount." >&2
+  exit 1
+}
+key=$root/operator.pem
+export CODE60_OPERATOR_PUBLIC_KEY
+CODE60_OPERATOR_PUBLIC_KEY=$(openssl pkey -in "$key" -pubout -outform DER | openssl base64 -A)
+export CODE60_SERVER=1 CODE60_HOST_PORT=443 CODE60_SERVER_IP=127.0.0.1
+export CODE60_SERVER_NAME="$name" CODE60_ORIGIN="https://$host"
+export CODE60_SERVER_IMAGE
+CODE60_SERVER_IMAGE=$(docker image inspect "$image" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["Id"])')
+args=(--platform linux/amd64 --pull never
+  -e CODE60_SERVER -e CODE60_SERVER_NAME -e CODE60_SERVER_IMAGE -e CODE60_ORIGIN
+  -e CODE60_HOST_PORT -e CODE60_SERVER_IP -e CODE60_OPERATOR_PUBLIC_KEY
+  --mount "type=bind,source=$root/home,target=/home/node"
+  --mount "type=bind,source=$root/projects,target=/workspaces")
+storage() {
+  docker run -i --rm --network none "${args[@]}" \
+    --mount "type=bind,source=$root/control,target=/control" \
+    --mount "type=bind,source=$root/transfer,target=/transfer" "$image" "$@"
+}
+access() {
+  docker exec -i code60 /usr/local/bin/code60-gateway "$@" <"$key"
+}
+case "${1:-help}" in
+  serve)
+    # Reapply after Docker reconstructs its packet filters on reboot.
+    iptables -C DOCKER-USER -d 169.254.0.0/16 -j DROP 2>/dev/null ||
+      iptables -I DOCKER-USER -d 169.254.0.0/16 -j DROP
+    iptables -C INPUT -i docker0 -m conntrack --ctstate NEW -j DROP 2>/dev/null || iptables -I INPUT -i docker0 -m conntrack --ctstate NEW -j DROP
+    exec docker run --name code60 --rm --init=false -p 127.0.0.1:6060:6060 \
+      --security-opt no-new-privileges --cap-drop ALL --pids-limit 2048 \
+      --log-opt max-size=10m --log-opt max-file=3 \
+      "${args[@]}" --mount "type=bind,source=$root/control,target=/control,readonly" "$image" serve
+    ;;
+  inspect|devices|pair|revoke|ready|settled) access "$@" ;;
+  health) docker exec code60 /usr/local/bin/code60-gateway health ;;
+  hold) storage drain "${2:?Supply an operation ID}" ;;
+  drain)
+    id=${2:?Supply an operation ID}
+    seconds=${3:-120}
+    [[ "$seconds" =~ ^[0-9]{1,5}$ ]] || exit 1
+    storage drain "$id" >/dev/null
+    deadline=$((SECONDS + 10#$seconds))
+    while :; do
+      if result=$(access settled); then break; else code=$?; fi
+      if (( code != 3 || SECONDS >= deadline )); then echo "$result"; exit "$code"; fi
+      sleep 2
+    done
+    systemctl stop code60
+    systemctl is-failed --quiet code60 && exit 1
+    storage report
+    ;;
+  resume) storage "$@"; systemctl start code60 ;;
+  validate|init|report|backup|restore|verify|retire|cancel) storage "$@" ;;
+  *) echo "Use inspect, pair, devices, revoke, health, ready, drain, cancel, report, backup, verify, restore, resume or retire." >&2; exit 1 ;;
+esac

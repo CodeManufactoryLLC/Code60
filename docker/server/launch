@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+# Directory locks live for the lifetime of the gateway, including shutdown.
+lock() {
+  /usr/bin/flock -n "$1" || {
+    echo '{"version":1,"error":"Storage already owned. Stop the other writer first."}'
+    exit 75
+  }
+}
+case "${1:-serve}" in
+  serve) ;;
+  *) exec 8</control; lock 8 ;;
+esac
+case "${1:-serve}" in
+  drain|cancel) ;;
+  *) exec 9</home/node 7</workspaces; lock 9; lock 7 ;;
+esac
+exec /usr/local/bin/node --disable-warning=ExperimentalWarning /opt/code60/storage.mjs "$@"

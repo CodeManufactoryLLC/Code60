@@ -112,12 +112,14 @@ function ReviewProbe({
   api,
   capture,
   archived = false,
+  revisions = [{ id: "revision", fileCount: 1 }],
   onShowChat,
   onSidecarOpenChange,
   sidecar,
 }: {
   api: ApplicationClient;
   archived?: boolean;
+  revisions?: { id: string; fileCount?: number; incomplete?: boolean }[];
   /** The window's Sidecar choice, and the one chat Code60 opened it for. */
   sidecar?: { open: boolean; revealedFor: string | undefined };
   onShowChat?(key: string | undefined): void;
@@ -135,9 +137,7 @@ function ReviewProbe({
             { kind: "project", projectId: "project", run: { id: "chat-b" } },
           ],
           chat: { ...snapshot.chat, run: { id: "chat-b" } },
-          reviews: [
-            { id: "review", chatId: "chat-a", title: "Task", revisions: [{ id: "revision" }] },
-          ],
+          reviews: [{ id: "review", chatId: "chat-a", title: "Task", revisions }],
         },
         events: {},
         projectGeneration: 1,
@@ -248,6 +248,36 @@ it("opens a review in its owning chat without changing the selected worker's tab
     id: "chat-a",
   });
   await vi.waitFor(() => expect(onShowChat).toHaveBeenCalledExactlyOnceWith("project:chat-a"));
+});
+
+it("opens the newest shown revision by its shown number, or Changes when every one is empty", () => {
+  const api = { orchestrationChatAction: vi.fn(async () => {}) } as unknown as ApplicationClient;
+  const destination = scope.panel(sessionPanelId(undefined, "chat-a"));
+  let workspace: ReturnType<typeof useProjectWorkspace> | undefined;
+  const open = (revisions: { id: string; fileCount?: number; incomplete?: boolean }[]) => {
+    renderToStaticMarkup(
+      <ReviewProbe
+        api={api}
+        revisions={revisions}
+        capture={(value) => {
+          workspace = value;
+        }}
+      />,
+    );
+    workspace?.openReview("review");
+    return destination.snapshot().entries.at(-1);
+  };
+  expect(
+    open([
+      { id: "empty", fileCount: 0 },
+      { id: "first", fileCount: 2 },
+      { id: "reverted", fileCount: 0 },
+      { id: "hidden", fileCount: 0 },
+    ]),
+  ).toMatchObject({ kind: "revision", revisionId: "reverted", title: "Revision 2: Task" });
+  expect(open([{ id: "status-only" }, { id: "again", fileCount: 0 }])).toMatchObject({
+    kind: "changes",
+  });
 });
 
 it("opens archived-owner evidence in the reachable selected panel without selecting or unarchiving its owner", () => {

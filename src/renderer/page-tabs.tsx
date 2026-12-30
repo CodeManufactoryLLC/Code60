@@ -1,11 +1,11 @@
-import { Misuse } from "@carbon/icons-react";
+import { Asleep, Misuse, Screen, Sun } from "@carbon/icons-react";
 import { Button, Header, HeaderName, SkipToContent } from "@carbon/react";
 import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import type { ApplicationClient, HeaderMetrics } from "../bridge/index.js";
 import { AlertBellButton, AlertPopover, type HeaderAlertsProps } from "./alert-bell.js";
 import type { Theme } from "./appearance.js";
 import { Button as AppButton } from "./carbon/button.js";
-import { Select as CarbonSelect } from "./carbon/fields.js";
+import { RadioButton } from "./carbon/choices.js";
 import { Icon } from "./icons.js";
 import { shortcutAria, shortcutTitle, useKeymap } from "./keymap.js";
 import { Modal } from "./modal.js";
@@ -21,6 +21,12 @@ import { sidebarPageElementId, sidebarRowOf } from "./navigation-tree.js";
 import { type PrimarySidebarViewId, shownSidebarView } from "./primary-sidebar-views.js";
 import type { ServiceDot } from "./service-status.js";
 import type { PageId, PageTabs, SettingsSectionId } from "./tabs.js";
+
+const workspaceThemes = [
+  { value: "system", label: "System", glyph: Screen },
+  { value: "light", label: "Light", glyph: Sun },
+  { value: "dark", label: "Dark", glyph: Asleep },
+] as const;
 
 const HEADER_REFRESH_MS = 2_000;
 
@@ -601,24 +607,35 @@ export function PageTabBar({
       {utilities && (
         <Modal
           passive
-          initialFocus=".cds--list-box button, select"
+          size="sm"
+          className="workspace-dialog"
+          initialFocus=".workspace-theme input:checked"
           busy={false}
           title="Workspace"
           onClose={() => setUtilities(false)}
         >
-          <div className="product-workspace-actions">
-            <CarbonSelect
-              labelText="Color theme"
-              aria-label="Color theme"
-              value={theme}
-              onChange={(e) => onThemeChange(e.target.value as Theme)}
-            >
-              <option value="system">System</option>
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-            </CarbonSelect>
-            {workspace?.(() => setUtilities(false))}
-          </div>
+          <fieldset className="workspace-theme">
+            <legend>Color theme</legend>
+            <div className="segmented">
+              {workspaceThemes.map(({ value, label, glyph: Glyph }) => (
+                <div key={value} className="segmented-option">
+                  <RadioButton
+                    name="workspace-theme"
+                    value={value}
+                    labelText={
+                      <>
+                        <Glyph aria-hidden="true" />
+                        {label}
+                      </>
+                    }
+                    checked={theme === value}
+                    onChange={() => onThemeChange(value)}
+                  />
+                </div>
+              ))}
+            </div>
+          </fieldset>
+          {workspace?.(() => setUtilities(false))}
         </Modal>
       )}
     </>

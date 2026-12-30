@@ -58,12 +58,15 @@ const summary = (value: Review, fileCount?: number): ReviewSummary => ({
   revisions: value.revisions.map((revision, index) => ({
     id: revision.id,
     at: revision.at,
-    ...(index === value.revisions.length - 1 && fileCount !== undefined ? { fileCount } : {}),
+    fileCount:
+      index === value.revisions.length - 1 && fileCount !== undefined
+        ? fileCount
+        : new Set(revision.files.map((file) => file.path)).size,
   })),
 });
 
 it("reads only each review's latest revision and skips empty ones", () => {
-  const first = review(1, "First", []);
+  const first = review(1, "First", [file("worker-a", "a.ts", [1, 0])]);
   const sources = changeSources([summary(first), summary(review(2, "Empty", []), 0)]);
   expect(sources.map((source) => [source.summary.id, source.revisionId])).toEqual([
     [first.id, id(201)],
@@ -235,7 +238,7 @@ it("reads sources a few at a time, drops unwanted results and retries failures",
 it("omits project identity when a summary has none", () => {
   const readReview = vi.fn(() => new Promise<Review>(() => {}));
   const store = new ChangedFilesStore({ readReview });
-  store.sync("", changeSources([summary(review(1, "Task", []))]));
+  store.sync("", changeSources([summary(review(1, "Task", [file("worker-a", "a.ts", [1, 0])]))]));
   const request = readReview.mock.calls[0] as unknown as [ReviewRead];
   expect(request[0].project).toBe("/project");
   expect(request[0]).not.toHaveProperty("projectId");

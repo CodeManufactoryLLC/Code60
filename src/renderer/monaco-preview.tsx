@@ -78,7 +78,7 @@ export default function MonacoPreview({
     host.show(backend, container.current, { key, path, text }, viewState);
   }, [host, key, path, text, viewState]);
   useLayoutEffect(() => {
-    if (reveal?.line) host.revealLine(reveal.line);
+    if (reveal) host.revealLocation(reveal);
   }, [host, reveal]);
   return <div className="file-preview-editor" ref={container} />;
 }

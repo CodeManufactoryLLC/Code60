@@ -29,6 +29,7 @@ import { acquirePayload } from "./distribution/acquire.mjs";
 import { runCommand } from "./distribution/command.mjs";
 import { platform } from "./distribution/descriptor.mjs";
 import { signerFromEnvironment, signFile, signTree } from "./sign-windows.mjs";
+import { stageTunnel } from "./stage-tunnel.mjs";
 
 const execute = promisify(execFile);
 const repository = fileURLToPath(new URL("..", import.meta.url));
@@ -401,6 +402,7 @@ export async function packageDesktop(options, { signal } = {}) {
   // Signing is configured by the environment and applies to Windows packages only.
   const signer = os === "win32" ? (options.signer ?? signerFromEnvironment()) : { kind: "none" };
   await stageNode(target, join(stage, "node"), signal);
+  await stageTunnel(target, join(stage, "backend", "dist", "tunnel"), signal);
   await stageShell(stage, version, policy);
   const manifest = JSON.parse(await readFile(join(repository, "package.json"), "utf8"));
   // The packaging tool requires a project manifest; this one declares nothing to collect.

@@ -7,9 +7,9 @@ import { Icon } from "./icons.js";
 import { useItemSource } from "./item-commands.js";
 import { shortcutPlatform } from "./keymap.js";
 
-/** Commands offered while the caret is inside a leading `/` or `$` token. */
+/** Commands offered while the caret is inside a leading `$` token. */
 export function matchingCommands(commands: readonly Command[], text: string, cursor: number) {
-  const token = /^[$/]([^\s]*)/.exec(text);
+  const token = /^\$([^\s]*)/.exec(text);
   if (!token || cursor < 1 || cursor > token[0].length) return [];
   const query = (token[1] ?? "").toLowerCase();
   return availableCommands(commands).filter(
@@ -20,7 +20,7 @@ export function matchingCommands(commands: readonly Command[], text: string, cur
 /** The canonical `$name` token replaces whatever was typed; arguments stay editable. */
 export function insertCommand(text: string, name: string) {
   const prefix = `$${name} `;
-  return { text: prefix + text.replace(/^[$/]\S*\s?/, ""), caret: prefix.length };
+  return { text: prefix + text.replace(/^\$\S*\s?/, ""), caret: prefix.length };
 }
 
 export type ComposerKey =

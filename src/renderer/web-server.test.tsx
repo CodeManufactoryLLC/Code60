@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { formatDateTime } from "./date-format.js";
-import { lanDeviceDetail, PairedDevices } from "./web-server.js";
+import { lanDeviceDetail, PairedDevices, serverOrigin } from "./web-server.js";
 
 describe("paired device details", () => {
   const device = {
@@ -53,4 +53,16 @@ describe("paired devices list", () => {
     expect(html).toContain("Paired devices could not be read.");
     expect(html).toContain("Forget all");
   });
+});
+it("accepts only an exact HTTPS server origin", () => {
+  expect(serverOrigin(" https://example.org:8443/ ")).toBe("https://example.org:8443");
+  for (const text of [
+    "",
+    "http://site.org",
+    "https://user@site.org",
+    "https://site.org/#secret",
+    "https://site.org/path",
+    "https://site.org/?key=abc",
+  ])
+    expect(serverOrigin(text)).toBeNull();
 });

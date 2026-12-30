@@ -217,10 +217,20 @@ describe("composer interaction", () => {
     expect(composer.state.draft).toBe("Keep me");
   });
 
+  it("sends slash text unchanged even when a project command matches", () => {
+    const onSend = vi.fn(async () => true);
+    const composer = setup({ commands, onSend });
+    composer.type("/rev");
+    call(composer.render().input, "onFocus");
+    expect(composer.render().options).toHaveLength(0);
+    composer.key("Enter");
+    expect(onSend).toHaveBeenCalledWith("/rev");
+  });
+
   it("still inserts a command on Enter while a turn runs", () => {
     const onSend = vi.fn(async () => true);
     const composer = setup({ busy: true, commands, onSend });
-    composer.type("/rev");
+    composer.type("$rev");
     call(composer.render().input, "onFocus");
     composer.key("Enter");
     expect(onSend).not.toHaveBeenCalled();
@@ -245,7 +255,7 @@ describe("composer interaction", () => {
   it("offers commands while focused and inserts the chosen one by key or click", () => {
     const onSend = vi.fn(async () => true);
     const composer = setup({ commands, onSend });
-    composer.type("/rev");
+    composer.type("$rev");
     expect(composer.render().options).toHaveLength(0);
     call(composer.render().input, "onFocus");
     const [option] = composer.render().options;
@@ -268,7 +278,7 @@ describe("composer interaction", () => {
     call(click, "onClick");
     expect(composer.state.draft).toBe("$review ");
 
-    composer.type("/rev");
+    composer.type("$rev");
     expect(composer.render().options).toHaveLength(1);
     composer.key("Escape");
     expect(composer.render().options).toHaveLength(0);

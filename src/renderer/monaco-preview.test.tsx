@@ -217,3 +217,23 @@ it("reveals tool locations once and clamps them to the file", () => {
   expect(editor.scroll).toBe(2);
   unmount();
 });
+
+it("keeps a location tab's scroll until the person follows a link again", () => {
+  hooks.context = new PreviewEditorHost();
+  const first = { path: "a.ts", text: "one", reveal: { line: 2 }, viewState: { current: null } };
+  const second = { path: "b.ts", text: "two", viewState: { current: null } };
+  render(first);
+  const { editor } = onlyEditor();
+  expect(editor.scroll).toBe(2);
+  editor.scroll = 30;
+  render(second);
+  expect(first.viewState.current).toEqual({ scroll: 30 });
+  render(first);
+  expect(editor.scroll).toBe(30);
+  unmount();
+  render(first);
+  expect(editor.scroll).toBe(30);
+  render({ ...first, reveal: { line: 2 } });
+  expect(editor.scroll).toBe(2);
+  unmount();
+});

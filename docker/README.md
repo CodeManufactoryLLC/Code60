@@ -6,6 +6,12 @@ Code60 is a local browser application for orchestrating coding agents in paralle
 - License: Apache-2.0
 - Architecture: `linux/amd64` (Debian 12 / Node 24 with bundled offline Jina INT8 CPU embeddings)
 
+For a temporary Desktop link, a dedicated Linux VPS or AWS, start with [Remote setup](../knowledge/operations/distribution/remote-setup.md).
+
+For paired browsers, see [Server setup](../knowledge/operations/distribution/server.md) and the [remote beta with client certificates](../knowledge/operations/distribution/server-remote.md). See [Portable Server](../knowledge/operations/distribution/server-portable.md) for maintenance, backups and upgrades.
+
+For a self-hosted EC2 installation, see the [AWS launch and recovery guide](../knowledge/operations/distribution/server-aws.md). For a private fleet, see [Cloud compatibility and handover](../knowledge/operations/distribution/server-cloud.md).
+
 ## Quick start
 
 Run Code60 bound to your machine's loopback interface on port `6060`:

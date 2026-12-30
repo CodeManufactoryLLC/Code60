@@ -27,11 +27,11 @@ Schema version: 1
 - ID: `commands`
 - Status: shipped
 - Purpose: Use bundled or saved reusable prompts with a leading $name. Bundled commands: $create-command: Create a reusable $ command from your instructions. $plan: Propose a plan for your request and wait for your agreement. $catch-me-up: Explain the broader context and anything I may have missed. $big-picture: Step back from the details and reassess the value and approach. $pushback: Challenge your conclusion and re-evaluate the evidence. $simplify: Explain the current topic in simple, plain language.
-- Access: Settings → Commands; project composer / or $ command picker
+- Access: Settings → Commands; project composer $ command picker
 - Prerequisite: database
 - Agent access: existing-tools
 - Confirmation: Existing permissions apply.
-- Limits: Choose a slash suggestion to insert its $name token, then add arguments. An unselected /name is plain text. Saved names override bundled names. Commands expand only in project orchestrator chats, not Relay or worker chats. Conversation commands do not grant new execution authority. Relay has no command creation tool; reading never executes.
+- Limits: Type $ and choose a command to insert its $name token, then add arguments. A leading /name is plain text for the agent. Saved names override bundled names. Commands expand only in project orchestrator chats, not Relay or worker chats. Conversation commands do not grant new execution authority. Relay has no command creation tool; reading never executes.
 - Pages: `commands`
 - Settings sections: none
 - Tools: `code60_create_command`
@@ -101,7 +101,7 @@ Schema version: 1
 - Prerequisite: none
 - Agent access: existing-tools
 - Confirmation: Promotion to global and forgetting ask the person through the confirmation port; a pinned record is refused before anyone is asked. Recording and correcting need no confirmation and stay visible as agent-reported in Settings → Memory.
-- Limits: Memory Off disables learning/recall and every memory write tool, not session-local continuity. No memory records exposed through awareness. Relay, Custom Assistants and project chats may search, list, read, record, correct, promote and forget memories; workers receive no memory tools. Scope is derived from the calling conversation, never from tool arguments: an agent reaches its own conversation, its project and global records only. An agent cannot forget a pinned record, cannot pin or unpin one, and cannot change Memory On/Off, retention, reindexing or whole-scope forgetting. Agent writes are recorded as agent-reported and credential-scrubbed, and an explicit memory is excluded from automatic extraction.
+- Limits: Memory Off disables learning, recall and writes. Session continuity stays on. Checkpoints try verified providers in order after startup, sign-in or quota failures. Each page gets 2 minutes without output and 5 minutes total. Stalled handoffs retry with smaller pages when possible. Awareness omits records. Relay, Custom Assistants and project chats can search, list, read, record, correct, promote and forget memories. Workers have no memory tools. Scope is fixed by conversation, project and global access. Agents cannot forget pinned records, pin, unpin, toggle Memory, change retention, reindex or forget a whole scope. Agent writes are credential-scrubbed, marked agent-reported and excluded from automatic extraction.
 - Pages: `episodic-memory`, `memories`
 - Settings sections: `memory`
 - Tools: `code60_search_memories`, `code60_list_memories`, `code60_read_memory`, `code60_memory_status`, `code60_remember`, `code60_update_memory`, `code60_promote_memory`, `code60_forget_memory`

@@ -2373,7 +2373,7 @@ test("browser: Carbon project commands retain arguments after a rejected send an
     await expect(promptFrame).toHaveCSS("outline-style", "none");
     await expect(promptFrame).toHaveCSS("box-shadow", restingShadow);
     await input.click();
-    await input.pressSequentially("/review-fix");
+    await input.pressSequentially("$review-fix");
     const option = chat.getByRole("option").filter({ hasText: "review-fixture" });
     await expect(option).toBeVisible();
     await option.click();
@@ -2545,16 +2545,19 @@ test("browser: picking a command with Enter, Tab or hover completes it instead o
       }
       await route.continue();
     });
-    for (const [trigger, pick] of [
-      ["/", "Enter"],
-      ["/", "Tab"],
-      ["/", "hover"],
-      ["$", "Enter"],
-    ] as const) {
+    await input.pressSequentially("/review-fix");
+    await expect(chat.getByRole("option").filter({ hasText: "review-fixture" })).toBeHidden();
+    await input.press("Enter");
+    await expect(chat.getByRole("alert")).toContainText("Fixture send recorded");
+    expect(sends).toHaveLength(1);
+    expect(sends[0]?.text).toBe("/review-fix");
+    expect(sends[0]?.command).toBeUndefined();
+    sends.length = 0;
+    for (const pick of ["Enter", "Tab", "hover"] as const) {
       await input.click();
       await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.press("Backspace");
-      await input.pressSequentially(`${trigger}review-fix`);
+      await input.pressSequentially("$review-fix");
       const option = chat.getByRole("option").filter({ hasText: "review-fixture" });
       await expect(option).toBeVisible();
       if (pick === "hover") {

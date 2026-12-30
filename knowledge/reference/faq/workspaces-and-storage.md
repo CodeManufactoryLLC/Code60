@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on repository setup, Git worktree lifecycle, local storage locations, chat export, and disk usage.
-updated: 2026-12-27
+updated: 2026-12-29
 code_refs:
   - src/git/tasks.ts
   - src/application/health-check.ts
@@ -28,7 +28,7 @@ tags:
 
 # FAQ: Workspaces, Worktrees, Data, and Storage
 
-> **Applies to:** Code60 `v1.0.0-alpha.27` · **Last update:** `2026-12-27`
+> **Applies to:** Code60 `v1.0.0-alpha.28` · **Last update:** `2026-12-29`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Workspaces and Worktrees
@@ -74,6 +74,10 @@ Code60 keeps all application data locally on the host machine. New run directori
 - **Codebase search index:** Vector Codebase Search saves repository embeddings and full-text chunks in `$XDG_STATE_HOME/code60/codebase-index/index.sqlite` with private permissions (`0600`).
 - **Credentials:** Provider logins stay in each provider's own backend-user storage. MCP secrets stay in macOS Keychain, Linux Secret Service, or explicit temporary backend memory.
 
+### Can older versions read my reviews?
+
+Opening an old review leaves its format alone. The next save switches it to format 2, so older versions cannot open it. The file `<review-id>.v1` keeps the previous metadata only.
+
 ### What survives a power loss?
 
 The record and transcript of every finished agent turn. Code60 writes files as the agent works, and flushes them to the drive when each turn ends.
@@ -114,6 +118,7 @@ A base installation typically uses about **400 MB to 1 GB**, depending on platfo
 | Heartbeat history | Up to 512 KiB | Keeps the latest 50 sweeps in `$XDG_STATE_HOME/code60/heartbeat/state.json`. |
 | Debugger cases | Up to 512 KiB | Keeps up to 100 open and 100 recent cases in `$XDG_STATE_HOME/code60/debugger/state.json`. |
 | Conversation transcripts | No automatic limit | Local `events.jsonl` and **Relay** journals never expire automatically. |
+| Project chat and Relay reviews | 16 MiB per record | No revision count limit. |
 | Request checkpoints | Up to 256 MiB per chat | Keeps the 100 most recent prior requests per chat. Older checkpoints and their folder data are dropped. |
 | Diagnostic logs | Up to 20 MiB | Expires after 7 days. |
 | Usage history | Up to 90 days or 500,000 turns | Numeric counts and opaque IDs only. |

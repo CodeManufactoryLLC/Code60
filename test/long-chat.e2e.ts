@@ -35,7 +35,7 @@ test("browser: a long chat skips off-screen rows yet follows, jumps and scrolls 
     });
     await writeFile(
       join(directory, "index.html"),
-      '<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="./fixture.css"><div id="root"></div><script type="module" src="./fixture.js"></script>',
+      '<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="./fixture.css"><div id="root" class="carbon-app" data-color-scheme="light"></div><script type="module" src="./fixture.js"></script>',
     );
     app = await fixturePage(browser, directory);
     const page = app.page;
@@ -137,6 +137,44 @@ test("browser: a long chat skips off-screen rows yet follows, jumps and scrolls 
     await expect(message).toContainText("Question 60");
     const jump = page.getByRole("button", { name: "Jump to latest" });
     await expect(jump).toBeVisible();
+
+    // The prompt meets the header without moving its text or resizing the conversation.
+    const bubble = message.locator(".user-prompt-text");
+    const approach = async (distance: number) => {
+      await bubble.evaluate((element, distance) => {
+        const viewport = element.closest(".chat-transcript");
+        const turn = element.closest(".chat-turn");
+        if (!viewport || !turn) throw new Error("Missing chat turn");
+        viewport.scrollTop +=
+          turn.getBoundingClientRect().top - viewport.getBoundingClientRect().top - distance;
+      }, distance);
+      await frames(page);
+      return bubble.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        const text = document.createRange();
+        text.selectNodeContents(element);
+        return {
+          width: box.width,
+          textLeft: text.getBoundingClientRect().left,
+          top: [style.borderTopLeftRadius, style.borderTopRightRadius],
+          bottom: [style.borderBottomLeftRadius, style.borderBottomRightRadius],
+        };
+      });
+    };
+    const beforePin = await height();
+    const resting = await approach(32);
+    expect(resting.top).toEqual(["3px", "3px"]);
+    expect(await approach(12)).toEqual({
+      ...resting,
+      width: resting.width + 24,
+      top: ["1.5px", "1.5px"],
+    });
+    const pinned = { ...resting, width: resting.width + 48, top: ["0px", "0px"] };
+    expect(await approach(-4)).toEqual(pinned);
+    expect(await approach(-32)).toEqual(pinned);
+    expect(await approach(32)).toEqual(resting);
+    expect(await height()).toBe(beforePin);
 
     // Scrolling up through skipped rows moves the content by exactly the scrolled distance.
     for (let step = 0; step < 8; step++) {

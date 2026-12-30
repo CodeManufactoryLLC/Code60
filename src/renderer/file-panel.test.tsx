@@ -16,8 +16,8 @@ const review = (id: string, title: string, chatId: string | null): ReviewSummary
   turn: 1,
   workers: [],
   revisions: [
-    { id: `${id}-one`, at: "2026-11-07T00:00:00Z" },
-    { id: `${id}-two`, at: "2026-11-08T00:00:00Z" },
+    { id: `${id}-one`, at: "2026-11-07T00:00:00Z", fileCount: 1 },
+    { id: `${id}-two`, at: "2026-11-08T00:00:00Z", fileCount: 1 },
   ],
   submissions: [],
 });
