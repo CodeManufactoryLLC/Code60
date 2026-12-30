@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
   filesRow,
+  openChat,
   openRelayView,
   openSettingsPage,
   openSystemPage,
-  showExplorer,
   showView,
 } from "./fixtures/browser-actions.js";
 import {
@@ -768,6 +768,116 @@ test("browser: pages open as tabs beside chats, and closing every tab shows the 
     await openSettingsPage(page, "Appearance");
     await expect(appearance).toHaveAttribute("aria-selected", "true");
     await expect(blank).toHaveCount(0);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: Faster Quick moves the selection paint and leaves the controls and chat still", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page } = await fixture.open();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    await openChat(page);
+    const row = page.locator(
+      'cds-aichat-history-panel-item[name="Relay"] button.cds--side-nav__link',
+    );
+    await row.hover();
+    const rowBox = await row.boundingBox();
+    await page.mouse.down();
+    await expect(row).toHaveCSS("background-image", /linear-gradient/);
+    expect(await row.boundingBox()).toEqual(rowBox);
+    await page.mouse.up();
+
+    const strip = page.locator(".chat-conversations .chat-tab-strip");
+    const add = strip.getByRole("button", { name: "New tab", exact: true });
+    const message = page.locator(".chat-surface:visible").getByRole("textbox", { name: "Message" });
+    await message.fill("Draft kept across switches");
+    const send = page.locator(".chat-surface:visible .chat-composer-send");
+    await send.hover();
+    const buttonBox = await send.boundingBox();
+    await page.mouse.down();
+    const press = await send.evaluate((button) => {
+      const fill = getComputedStyle(button, "::before");
+      return [fill.opacity, fill.backgroundColor, fill.pointerEvents];
+    });
+    expect(press[0]).toBe("1");
+    expect(press[1]).toContain("0.06");
+    expect(press[2]).toBe("none");
+    expect(await send.boundingBox()).toEqual(buttonBox);
+    await add.hover();
+    await page.mouse.up();
+
+    const marker = () =>
+      strip.locator(".chat-tab[data-selected]").evaluate((element) => {
+        const style = getComputedStyle(element, "::before");
+        return [style.animationName, style.animationDuration];
+      });
+    await add.click();
+    await expect(strip.getByRole("tab")).toHaveCount(2);
+    expect(await marker()).toEqual(["quick-tab", "0.11s"]);
+    await strip.getByRole("tab").first().click();
+    await expect(message).toHaveValue("Draft kept across switches");
+    expect(await marker()).toEqual(["quick-tab", "0.11s"]);
+    await expect(page.locator(".chat-surface:visible .chat-transcript")).toHaveCSS(
+      "animation-name",
+      "none",
+    );
+
+    const toggle = page.locator("#header-sidecar-toggle");
+    const sidecar = page.locator("#chat-sidecar");
+    await expect(sidecar).toBeVisible();
+    await toggle.click();
+    await expect(sidecar).toBeHidden();
+    expect(await toggle.evaluate((el) => getComputedStyle(el, "::before").transitionDuration)).toBe(
+      "0.08s",
+    );
+    await toggle.click();
+    await expect(sidecar).toHaveCSS("animation-name", "quick-panel");
+    for (const media of [
+      { reducedMotion: "reduce", forcedColors: "none" },
+      { reducedMotion: "no-preference", forcedColors: "active" },
+    ] as const) {
+      await page.emulateMedia(media);
+      await strip.getByRole("tab").last().click();
+      expect(await marker()).toEqual(["none", "0s"]);
+      await strip.getByRole("tab").first().click();
+      await expect(sidecar).toHaveCSS("animation-name", "none");
+      await expect(message).toHaveValue("Draft kept across switches");
+    }
+    await page.emulateMedia({ reducedMotion: "no-preference", forcedColors: "none" });
+    await strip.getByRole("tab").last().click();
+    await strip.getByRole("button", { name: "Close New tab", exact: true }).click();
+    await expect(strip.getByRole("tab")).toHaveCount(1);
+    expect(await marker()).toEqual(["quick-tab", "0.08s"]);
+
+    const projects = page.locator('[data-activity-item="projects"]');
+    const search = page.locator('[data-activity-item="search"]');
+    await projects.click();
+    await search.click();
+    await expect(search).toHaveAttribute("aria-current", "page");
+    const rail = await search.evaluate((el) => ({
+      animation: getComputedStyle(el, "::after").animationName,
+      offset: parseFloat(el.style.getPropertyValue("--selection-origin")),
+      overflow: getComputedStyle(el).overflowY,
+    }));
+    expect(rail.animation).toBe("quick-activity");
+    expect(rail.offset).toBeLessThan(0);
+    expect(rail.overflow).toBe("visible");
+    const dock = page.locator("#navigation-dock-button");
+    const workspace = page.locator(".app-workspace");
+    await dock.click();
+    await expect(page.locator("#navigation-sidebar")).toBeHidden();
+    await expect(workspace).toHaveCSS("--sidebar-reveal", "0");
+    await dock.click();
+    await expect(page.locator("#navigation-sidebar")).toBeVisible();
+    await expect(workspace).toHaveCSS("transition-duration", "0.11s");
+    await expect(workspace).toHaveCSS("--sidebar-reveal", "1");
+    await expect(message).toHaveValue("Draft kept across switches");
   } finally {
     await fixture.close();
   }

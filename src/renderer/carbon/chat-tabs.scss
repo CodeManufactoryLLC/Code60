@@ -41,7 +41,7 @@
       color: var(--cds-text-primary);
     }
 
-    // No line above or under it: it runs on into the content below, which has the same background.
+    // The top marker is painted separately. The fill runs into the content below.
     &[data-selected] {
       background: var(--cds-background);
       box-shadow: none;
