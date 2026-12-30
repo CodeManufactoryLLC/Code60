@@ -10,7 +10,7 @@ import type {
 } from "../../bridge/index.js";
 import { generateAssistantHandle } from "../../bridge/index.js";
 import { SUBAGENT_ARROW } from "../chat-history-model.js";
-import { workOwnerIconUrl } from "../handle-icon.js";
+import campaignIconUrl from "../handle-icons/campaign.png";
 import { CampaignCard } from "./campaign-card.js";
 import { CampaignHome } from "./campaign-home.js";
 import { CampaignList } from "./campaign-list.js";
@@ -67,8 +67,8 @@ const handlers = {
   onItem: noop,
 };
 /** The parts of a campaign's accordion under its header, as the person sees them. */
-type Part = "agents" | "Assistants" | "Pull Requests" | "Tasks";
-/** One part of a campaign's accordion: its agents above the sections, or one section. */
+type Part = "Chat" | "Assistants" | "Pull Requests" | "Tasks";
+/** One part of a campaign's accordion: a heading and its rows up to the next heading. */
 const cardTab = (
   view: CampaignView,
   part: Part,
@@ -88,8 +88,7 @@ const cardTab = (
       {...rest}
     />,
   );
-  const [agents = "", ...sections] = html.split('class="campaign-section"');
-  if (part === "agents") return agents.slice(agents.indexOf('class="campaign-card-body"'));
+  const [, ...sections] = html.split('class="campaign-section"');
   return (
     sections.find((each) =>
       each.includes(`class="campaign-section-label cds--accordion__title">${part}<`),
@@ -137,15 +136,15 @@ describe("the campaign list", () => {
     expect(views[1]?.agents).toEqual([]);
     const [one, two] = views;
     if (!one || !two) throw new Error("no view");
-    // Main Chat precedes the four sections. Subagents are omitted from the sidebar.
-    const agents = cardTab(one, "agents");
+    // Main Chat comes first inside Chat. Subagents are omitted from the sidebar.
+    const agents = cardTab(one, "Chat");
     expect(agents).not.toContain(">Campaign Manager<");
     expect(names(agents)).toEqual(["Main Chat"]);
     expect(agents).not.toContain('aria-label="Subagents of Campaign Manager"');
     expect(agents).not.toContain("campaign-row-arrow");
     expect(agents).not.toContain("Expand Campaign Manager");
     // Main Chat is available even before the first conversation.
-    const none = cardTab(two, "agents");
+    const none = cardTab(two, "Chat");
     expect(names(none)).toEqual(["Main Chat"]);
     expect(none).not.toContain("Subagents of Campaign Manager");
   });
@@ -179,11 +178,12 @@ describe("the campaign list", () => {
     if (!view) throw new Error("no view");
     expect(view.agents.find((a) => a.id === "run-active")?.handle?.name).toBe("humble-dragonfly");
     expect(view.agents.find((a) => a.id === "run-done")?.handle?.name).toBe("calm-fox");
-    const html = cardTab(view, "agents", { subagents: true });
+    const html = cardTab(view, "Chat", { subagents: true });
     expect(names(html)).toEqual(["Main Chat"]);
     expect(SUBAGENT_ARROW).toBe("↳");
     expect(html).not.toContain(">Campaign Manager<");
-    expect(workOwnerIconUrl).toBeTruthy();
+    expect(html).not.toContain(campaignIconUrl);
+    expect(list(views)).toContain(campaignIconUrl);
   });
 
   it("finds a campaign by its name or by a task", () => {
@@ -237,7 +237,7 @@ describe("a campaign's card", () => {
     const tab = cardTab(first as CampaignView, "Assistants");
     // A Carbon heading has one toggle. Add is a separate sibling action.
     expect(tab).toMatch(
-      /<h3 class="campaign-section-title"><button type="button" class="campaign-section-toggle cds--accordion__heading" aria-expanded="true" aria-controls="[^"]+"><span id="[^"]+" class="campaign-section-label cds--accordion__title">Assistants<\/span><span class="campaign-row-icon" aria-hidden="true"><svg[^>]*>.*?<\/svg><\/span><\/button><\/h3><button[^>]*class="campaign-section-add"/,
+      /<h4 class="campaign-section-title"><button type="button" class="campaign-section-toggle cds--accordion__heading" aria-expanded="true" aria-controls="[^"]+"><span id="[^"]+" class="campaign-section-label cds--accordion__title">Assistants<\/span><span class="campaign-row-icon" aria-hidden="true"><svg[^>]*>.*?<\/svg><\/span><\/button><\/h4><button[^>]*class="campaign-section-add"/,
     );
     const card = renderToStaticMarkup(
       <CampaignCard
@@ -299,11 +299,11 @@ describe("a campaign's card", () => {
     const columns =
       /<button[^>]*>(?:<span class="campaign-box-heading">)?<span class="campaign-row-icon" aria-hidden="true">(<svg|<img|<\/span>)/g;
     expect([...html.matchAll(columns)].map(([, icon]) => icon)).toEqual([
-      "<img",
-      "<svg",
-      "<svg",
-      "<img",
-      "<svg",
+      "<img", // Campaign
+      "<svg", // Main Chat before the first conversation
+      "<img", // Orchestrator
+      "<img", // Tracker
+      "<svg", // Pull request
       "</span>",
     ]);
     // The Orchestrator comes first among the assistants.
@@ -336,7 +336,7 @@ describe("a campaign's card", () => {
         undefined,
         expect.any(Boolean),
       ]);
-      const tab = cardTab(view as CampaignView, "agents", { subagents: true });
+      const tab = cardTab(view as CampaignView, "Chat", { subagents: true });
       const over = view?.agents[1]?.archived === true;
       expect(names(tab)).toEqual(["Main Chat"]);
       return over;
@@ -519,8 +519,8 @@ describe("a campaign's card", () => {
     expect(open).toContain(`class="campaign-card-body" id="${body}"`);
     // Parts are groups, not one region landmark each.
     expect(open).not.toContain("<section");
-    // Assistants, Side Chats, Pull Requests and Tasks.
-    expect(open.match(/role="group" aria-labelledby="/g)).toHaveLength(4);
+    // Chat, Side Chats, Assistants, Pull Requests and Tasks.
+    expect(open.match(/role="group" aria-labelledby="/g)).toHaveLength(5);
   });
 
   it("folds each section from its header, hides selected rows when closed, and names only what is drawn", () => {
@@ -568,8 +568,14 @@ describe("a campaign's card", () => {
       ).exec(html)?.[0] ?? "";
     // Every section starts open and names the rows it draws.
     const open = draw([]);
-    expect([...new Set(sections)].sort()).toEqual(["assistants", "pulls", "sides", "tasks"]);
-    for (const label of ["Assistants", "Pull Requests", "Tasks"]) {
+    expect([...new Set(sections)].sort()).toEqual([
+      "assistants",
+      "chat",
+      "pulls",
+      "sides",
+      "tasks",
+    ]);
+    for (const label of ["Chat", "Assistants", "Pull Requests", "Tasks"]) {
       const button = toggle(open, label);
       expect(button).toContain('aria-expanded="true"');
       const id = /aria-controls="([^"]+)"/.exec(button)?.[1];
@@ -584,7 +590,12 @@ describe("a campaign's card", () => {
       expect(toggle(closed, label)).toContain('aria-expanded="false"');
       expect(toggle(closed, label)).not.toContain("aria-controls");
     }
-    expect(closed).not.toContain("campaign-section-body");
+    expect(names(closed)).toContain("Main Chat");
+    const allClosed = draw(["chat", "pulls", "tasks"]);
+    expect(toggle(allClosed, "Chat")).toContain('aria-expanded="false"');
+    expect(toggle(allClosed, "Chat")).not.toContain("aria-controls");
+    expect(allClosed).not.toContain("campaign-section-body");
+    expect(allClosed).not.toContain("Main Chat");
     expect(closed).not.toContain("No open");
     for (const name of ["Tracker", "#3 Change 3", "Write"])
       expect(names(closed)).not.toContain(name);
@@ -716,8 +727,8 @@ describe("a campaign's card", () => {
   });
 
   it("says when its folder cannot be read, and lists no workspace files", () => {
-    const [view] = campaignViews([summary("one", { problem: "The folder is gone." })], [], []);
-    const html = cardTab(view as CampaignView, "agents");
+    const views = campaignViews([summary("one", { problem: "The folder is gone." })], [], []);
+    const html = list(views);
     expect(html).toContain("The folder is gone.");
     // Its Workspace tab beside the chat lists the files; the sidebar does not.
     expect(html).not.toContain('role="tree"');
@@ -1047,6 +1058,7 @@ describe("Campaign Home", () => {
 
   it("points at who waits on the person, and at a used-up day", () => {
     const trackerHandle = generateAssistantHandle([], () => 0);
+    const ownerHandle = { name: "calm-crane", animal: "crane", color: "green" } as const;
     const writerHandle = { name: "humble-dragonfly", animal: "dragonfly", color: "red" } as const;
     const agent = {
       id: "Tracker",
@@ -1058,7 +1070,7 @@ describe("Campaign Home", () => {
     const view = {
       owner: { id: "chat-owner", run: { id: "owner", status: "idle", pending: [] } } as never,
       agents: [
-        { id: "owner", label: "Work Owner", state: "waiting" as const },
+        { id: "owner", label: "Work Owner", state: "waiting" as const, handle: ownerHandle },
         { id: "run", label: "Writer", state: "working" as const, handle: writerHandle },
       ],
       assistants: [
@@ -1077,11 +1089,13 @@ describe("Campaign Home", () => {
     expect(html).toContain("Working");
     const rows = html.split('<li class="campaign-home-row">').slice(1);
     const rowsFor = (label: string) => rows.filter((row) => row.includes(`>${label}<`));
-    // Both Needs You and Agents draw the Work Owner flag, and subagents/assistants draw their handle icons.
+    // Needs You and Agents share the same Work Owner handle.
     expect(rowsFor("Work Owner")).toHaveLength(2);
     for (const row of rowsFor("Work Owner")) {
       expect(row).toContain('class="campaign-row-icon"');
-      expect(row).toContain(workOwnerIconUrl);
+      expect(row).toContain('<img class="campaign-row-icon"');
+      expect(row).toContain('data-tooltip="calm-crane"');
+      expect(row).not.toContain(campaignIconUrl);
     }
     expect(rowsFor("Writer")[0]).toContain('class="campaign-row-icon"');
     expect(rowsFor("Writer")[0]).toContain('data-tooltip="humble-dragonfly"');
@@ -1194,6 +1208,15 @@ describe("inherited activity in a campaign's accordion", () => {
       if (open) expect(name(html, "one")).toBe("");
       else expect(html).toContain('title="Open Campaign Home\nCampaign Manager working"');
     }
+    const chatFolded = card(view as CampaignView, {
+      sectionOpen: (section) => section !== "chat",
+      unread: { "owner-1": 1 },
+    });
+    expect(heading(chatFolded, "Chat")[2]).toBe(' data-spotlight="inherited"');
+    expect(heading(chatFolded, "Chat")[1]).toContain(
+      'aria-description="An agent inside is working, Unread"',
+    );
+    expect(chatFolded.match(/class="campaign-unread"/g)).toHaveLength(1);
     // Open with only an assistant at work: the header is still, the assistant shows it.
     const assistantOnly = card(made("idle", "running"));
     expect(name(title(assistantOnly), "one")).toBe("");

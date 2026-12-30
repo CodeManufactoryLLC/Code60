@@ -709,7 +709,7 @@ test("browser: independent palettes follow System, persist and respect a shared 
   }
 });
 
-test("browser: each mode offers its own palettes and restores them after reload", async ({
+test("browser: choosing themes below the fold keeps Appearance controls in view", async ({
   browser,
 }) => {
   const fixture = await browserApp(browser);
@@ -717,12 +717,54 @@ test("browser: each mode offers its own palettes and restores them after reload"
     const { page } = await fixture.open();
     await start(page, fixture.directory);
     await app(page, "Appearance");
+    await page.setViewportSize({ width: 1220, height: 546 });
+    const panel = page.locator("#panel-settings-appearance");
+    const settings = page.locator("#panel-settings");
+    const body = settings.locator(".settings-page");
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      const group = panel.getByRole("radiogroup", {
+        name: scheme === "light" ? "Light mode" : "Dark mode",
+      });
+      const label = group.getByText(/^Factory-esque /);
+      await label.scrollIntoViewIfNeeded();
+      const scroll = await body.evaluate((node) => node.scrollTop);
+      expect(scroll).toBeGreaterThan(0);
+      await label.click();
+      await expect(group.getByRole("radio", { name: /^Factory-esque / })).toBeChecked();
+      await expect(label).toBeInViewport({ ratio: 1 });
+      await expect(settings).toHaveJSProperty("scrollTop", 0);
+      await expect(body).toHaveJSProperty("scrollTop", scroll);
+      // Arrow keys wrap from the last radio to the first and scroll its visible label into view.
+      await page.keyboard.press("ArrowRight");
+      await expect(group.getByRole("radio", { name: "Code60" })).toBeChecked();
+      await expect(group.getByText("Code60")).toBeInViewport();
+      await expect(settings).toHaveJSProperty("scrollTop", 0);
+    }
+    await panel.getByRole("switch", { name: "Signal colors" }).focus();
+    await expect(panel.getByText("Signal colors", { exact: true })).toBeInViewport();
+    await expect(settings).toHaveJSProperty("scrollTop", 0);
+    await page.screenshot({ path: test.info().outputPath("appearance-scrolled.png") });
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: each mode offers its own palettes and restores them after reload", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page } = await fixture.open();
+    await page.setViewportSize({ width: 1600, height: 1380 });
+    await start(page, fixture.directory);
+    await app(page, "Appearance");
     const panel = page.locator("#panel-settings-appearance");
     const root = page.locator("html");
     const light = panel.getByRole("radiogroup", { name: "Light mode" });
     const dark = panel.getByRole("radiogroup", { name: "Dark mode" });
-    await expect(light.getByRole("radio")).toHaveCount(6);
-    await expect(dark.getByRole("radio")).toHaveCount(6);
+    await expect(light.getByRole("radio")).toHaveCount(16);
+    await expect(dark.getByRole("radio")).toHaveCount(16);
     await expect(light.getByRole("radio", { name: "Midnight" })).toHaveCount(0);
     await expect(dark.getByRole("radio", { name: "Sunday Times" })).toHaveCount(0);
     for (const [scheme, label, id, background, bar] of [
@@ -736,8 +778,28 @@ test("browser: each mode offers its own palettes and restores them after reload"
       ["dark", "Midnight", "midnight", "rgb(6, 13, 32)", "rgb(16, 36, 83)"],
       ["light", "Green Copper Light", "green-copper", "rgb(242, 250, 245)", "rgb(16, 83, 70)"],
       ["dark", "Green Copper Dark", "green-copper", "rgb(12, 33, 30)", "rgb(9, 61, 52)"],
-      ["light", "Kiro Light", "kiro", "rgb(242, 241, 244)", "rgb(80, 49, 135)"],
-      ["dark", "Kiro Dark", "kiro", "rgb(33, 29, 37)", "rgb(50, 32, 81)"],
+      ["light", "Kiro-esque Light", "kiro", "rgb(242, 241, 244)", "rgb(80, 49, 135)"],
+      ["dark", "Kiro-esque Dark", "kiro", "rgb(33, 29, 37)", "rgb(50, 32, 81)"],
+      ["light", "Nord Light", "nord", "rgb(236, 239, 244)", "rgb(59, 66, 82)"],
+      ["dark", "Nord Dark", "nord", "rgb(46, 52, 64)", "rgb(34, 41, 54)"],
+      ["light", "Solarized Light", "solarized", "rgb(253, 246, 227)", "rgb(7, 54, 66)"],
+      ["dark", "Solarized Dark", "solarized", "rgb(0, 43, 54)", "rgb(0, 32, 42)"],
+      ["light", "Tokyo Night Light", "tokyo-night", "rgb(225, 226, 231)", "rgb(40, 52, 87)"],
+      ["dark", "Tokyo Night Dark", "tokyo-night", "rgb(26, 27, 38)", "rgb(22, 27, 54)"],
+      ["light", "Catppuccin Light", "catppuccin", "rgb(239, 241, 245)", "rgb(76, 55, 94)"],
+      ["dark", "Catppuccin Dark", "catppuccin", "rgb(30, 30, 46)", "rgb(17, 17, 27)"],
+      ["light", "Gruvbox Light", "gruvbox", "rgb(251, 241, 199)", "rgb(80, 52, 35)"],
+      ["dark", "Gruvbox Dark", "gruvbox", "rgb(40, 40, 40)", "rgb(29, 32, 33)"],
+      ["light", "Claude-esque Light", "claude", "rgb(250, 249, 245)", "rgb(120, 62, 46)"],
+      ["dark", "Claude-esque Dark", "claude", "rgb(38, 38, 36)", "rgb(57, 39, 34)"],
+      ["light", "Notion-esque Light", "notion", "rgb(255, 255, 255)", "rgb(55, 53, 47)"],
+      ["dark", "Notion-esque Dark", "notion", "rgb(25, 25, 25)", "rgb(20, 20, 20)"],
+      ["light", "ChatGPT-esque Light", "chatgpt", "rgb(255, 255, 255)", "rgb(19, 72, 62)"],
+      ["dark", "ChatGPT-esque Dark", "chatgpt", "rgb(33, 33, 33)", "rgb(16, 44, 39)"],
+      ["light", "OpenCode-esque Light", "opencode", "rgb(255, 255, 255)", "rgb(40, 54, 74)"],
+      ["dark", "OpenCode-esque Dark", "opencode", "rgb(10, 10, 10)", "rgb(25, 21, 30)"],
+      ["light", "Factory-esque Light", "factory", "rgb(250, 249, 248)", "rgb(36, 33, 31)"],
+      ["dark", "Factory-esque Dark", "factory", "rgb(16, 15, 14)", "rgb(13, 12, 11)"],
     ] as const) {
       const group = scheme === "light" ? light : dark;
       const preview = group.locator(`.palette-preview[data-palette="${id}"]`);
@@ -752,9 +814,11 @@ test("browser: each mode offers its own palettes and restores them after reload"
       await expect(page.locator("#activity-bar")).toHaveCSS("background-color", bar);
       await page.screenshot({ path: test.info().outputPath(`${id}-${scheme}.png`) });
     }
+    // Reload with two different families, including the original stored Kiro id.
+    await light.getByText("Kiro-esque Light", { exact: true }).click();
     await page.reload();
-    await expect(light.getByRole("radio", { name: "Kiro Light" })).toBeChecked();
-    await expect(dark.getByRole("radio", { name: "Kiro Dark" })).toBeChecked();
+    await expect(light.getByRole("radio", { name: "Kiro-esque Light" })).toBeChecked();
+    await expect(dark.getByRole("radio", { name: "Factory-esque Dark" })).toBeChecked();
     await page.setViewportSize({ width: 640, height: 900 });
     await closeNavigationOverlay(page);
     for (const options of [light, dark]) {

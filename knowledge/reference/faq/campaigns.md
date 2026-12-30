@@ -35,8 +35,8 @@ A campaign is a lasting body of work in one project, led by one agent, its **Wor
 
 - **Create one:** Open **Chats** and choose **Create Campaign**. Pick the project, say what you want to do, and set the limits. Only a person can create or archive one.
 - Select the campaign name to open **Campaign Home** in the main workspace. Home lists agents, pull requests, task progress and merges in the last 24 hours by day and hour. A dash means a merge time is unknown.
-- Select **Main Chat** above **Assistants** to talk to the Work Owner. On your first visit, Campaign Home also opens beside the chat in the Sidecar.
-- Use the chevron beside the campaign name to show or hide **Main Chat**, **Assistants**, **Side Chats**, open **Pull Requests** and unfinished **Tasks**. Find subagents on Home or in the Sidecar's **Subagents** tab and files in **Workspace**.
+- Select **Chat** → **Main Chat** to talk to the Work Owner. On your first visit, Campaign Home also opens beside the chat in the Sidecar.
+- Use the chevron beside the campaign name to show or hide **Chat**, open **Pull Requests** and unfinished **Tasks**. Expand **Chat** for **Main Chat**, **Side Chats** and **Assistants**. Find subagents on Home or in the Sidecar's **Subagents** tab and files in **Workspace**.
 - **No fixed steps:** The Work Owner decides how to plan, test and review. You can write to it, or to any of its subagents, at any time.
 - **A project needs Git:** Subagents work on their own branches, and Code60 never merges them into the project folder.
 
@@ -54,7 +54,7 @@ The Work Owner asks you a question, or shows you a file to approve, disagree wit
 
 ### Can a campaign push and merge without asking me?
 
-Yes, unless you set a lower limit. Choose **Limits** in the campaign's **Actions**.
+Yes, unless you set a lower limit. Select the campaign name, open **Campaign Settings** with the gear in the banner and change **Agents may go without asking**.
 
 - **Report only:** Each push, pull request, GitHub change and merge waits for you.
 - **Up to a pull request:** The campaign pushes and opens pull requests itself. Each merge waits for you.
@@ -70,7 +70,7 @@ The pull request shows whether its latest commit was reviewed. A merge without a
 
 ### Can I limit how long a campaign works each day?
 
-Yes. **Limits** has a time for each day, with no limit by default. It counts the turns of the Work Owner, its subagents and its reviews since midnight.
+Set **Agent hours per day** in **Campaign Settings**. Leave it empty for no limit. The limit counts time spent on Work Owner turns, subagent turns and reviews since midnight.
 
 At the limit no new turn, subagent or review starts by itself. Turns in progress finish, and the Work Owner still answers you. Work goes on after midnight, or when you raise the limit.
 
@@ -86,7 +86,7 @@ Yes. Campaign Home has a Rules card to add, edit or delete a rule. Code60 sends 
 
 A chat in a campaign for your own ad hoc work. It knows the campaign and has its task, file, review and delivery tools, but it has no standing job, special instructions or schedule.
 
-- **Getting one:** Choose **+** on the campaign's **Side Chats** section. Its chat opens at once, with no form. The Work Owner or **Relay** can also ask for one, and nothing is made until you press **Create** on its card.
+- **Getting one:** Choose **+** beside **Side Chats** under **Chat**. Its chat opens at once, with no form. The Work Owner or **Relay** can also ask for one, and nothing is made until you press **Create** on its card.
 - **Its name:** It starts with a handle such as `calm-crane` and takes a title from its first exchange. Choose **Rename** in its chat's header to give it your own title, which is then kept.
 - **Messages:** It talks only with the campaign's Work Owner. For checks that repeat, use an assistant.
 - **Removing:** Choose **Archive** or **Delete** in its chat's header. **Settings → Archive** lists an archived one as Side chat.

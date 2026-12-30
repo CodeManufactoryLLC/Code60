@@ -1,16 +1,10 @@
-import { useState } from "react";
 import {
   CAMPAIGN_AUTONOMY,
   CAMPAIGN_LIMITS,
   type CampaignAutonomy,
   type CampaignLimits,
 } from "../../bridge/index.js";
-import { Button } from "../carbon/button.js";
-import { Checkbox } from "../carbon/choices.js";
 import { Select, TextInput } from "../carbon/fields.js";
-import { errorMessage } from "../error-message.js";
-import { ErrorNotice } from "../error-notice.js";
-import { Modal } from "../modal.js";
 
 const AUTONOMY: Record<CampaignAutonomy, string> = {
   report: "Report only",
@@ -82,57 +76,5 @@ export function LimitFields({
         onChange={(event) => onChange({ ...value, hours: event.target.value })}
       />
     </>
-  );
-}
-
-export function LimitsDialog({
-  limits,
-  onSave,
-  onClose,
-}: {
-  limits: CampaignLimits;
-  onSave(limits: CampaignLimits, asDefault: boolean): Promise<void>;
-  onClose(): void;
-}) {
-  const [draft, setDraft] = useState(() => limitsDraft(limits));
-  const [asDefault, setAsDefault] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const next = limitsOf(draft);
-  const save = async () => {
-    if (busy || !next) return;
-    setBusy(true);
-    setError("");
-    try {
-      await onSave(next, asDefault);
-      onClose();
-    } catch (cause) {
-      setError(errorMessage(cause));
-      setBusy(false);
-    }
-  };
-  return (
-    <Modal
-      title="Limits"
-      size="sm"
-      busy={busy}
-      onClose={onClose}
-      footer={
-        <Button variant="primary" disabled={busy || !next} onClick={() => void save()}>
-          Save
-        </Button>
-      }
-    >
-      <div className="campaign-create">
-        <LimitFields value={draft} disabled={busy} help onChange={setDraft} />
-        <Checkbox
-          labelText="Use for new campaigns"
-          checked={asDefault}
-          disabled={busy}
-          onChange={(event) => setAsDefault(event.target.checked)}
-        />
-        {error && <ErrorNotice message={error} />}
-      </div>
-    </Modal>
   );
 }

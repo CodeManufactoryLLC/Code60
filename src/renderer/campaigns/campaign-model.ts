@@ -40,7 +40,7 @@ export interface AgentView {
   state: "working" | "waiting" | "idle";
   /** Agents this one dispatched that are at work now; absent for subagents. */
   monitoring?: number;
-  /** Randomly generated origami handle for subagents; absent for Work Owner. */
+  /** Randomly generated origami handle for the Work Owner or a subagent. */
   handle?: AgentHandle | undefined;
   /** A subagent whose work is over, listed apart; it comes back when it is given more. */
   archived?: boolean;
@@ -128,6 +128,7 @@ export function campaignViews(
       agents.push({
         id: ownerId,
         label: "Work Owner",
+        handle: owner.handle,
         state: chatState(owner),
         monitoring: monitoredAgents(owner, runs),
       });

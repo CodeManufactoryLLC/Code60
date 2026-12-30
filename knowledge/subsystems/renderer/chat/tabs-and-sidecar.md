@@ -36,7 +36,7 @@ destinations from Settings, the palette, alerts and history open tabs. Keep page
 their state. Activity Bar view choices follow [sidebar
 navigation](../navigation.md#primary-sidebar). The Chat work area has no panel toggle. Its first
 row is the strip. Its second row is the shown chat's header (`.chat-view-header`), including any
-campaign or assistant heading and Actions. It has no view switcher and the Chat Sidecar beside the
+Work Owner heading with Catch Me Up or assistant heading with Actions. It has no view switcher and the Chat Sidecar beside the
 area holds the chat's other views. Keep tab and panel controls out of page titles.
 
 ## Preview and kept tabs

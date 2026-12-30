@@ -5,9 +5,10 @@ import type { CampaignPull, CampaignTaskFile } from "../../bridge/index.js";
 import { activityLabel, agentActivity, spotlightAttributes } from "../agent-activity.js";
 import { Button } from "../carbon/button.js";
 import { conversationId } from "../chats.js";
-import { handleIconUrl, type OrigamiHandle, workOwnerIconUrl } from "../handle-icon.js";
+import type { OrigamiHandle } from "../handle-icon.js";
 import { Icon } from "../icons.js";
 import { useTicker } from "../ticker.js";
+import { CampaignChatIcon } from "./campaign-chat-icon.js";
 import {
   type AgentView,
   type CampaignItem,
@@ -25,6 +26,7 @@ import {
   waitingProposals,
   workingRuns,
 } from "./campaign-model.js";
+import { CampaignSettings, type CampaignSettingsActions } from "./campaign-settings.js";
 
 const STATE = { waiting: "Needs you", working: "Working", idle: undefined } as const;
 
@@ -59,7 +61,7 @@ function Row({
   working,
   monitoring = 0,
   handle,
-  iconUrl,
+  owner,
   onOpen,
 }: {
   label: string;
@@ -70,29 +72,18 @@ function Row({
    * work; this row only says in words that it waits on them.
    */
   monitoring?: number | undefined;
-  /** A subagent's or assistant's handle: its icon before the name, and its own name on hover. */
+  /** An agent's handle: its icon before the name, and its own name on hover. */
   handle?: OrigamiHandle | undefined;
-  /** An icon before the name for a row without a handle. */
-  iconUrl?: string | undefined;
+  owner?: boolean | undefined;
   onOpen(): void;
 }) {
-  const icon = (handle && handleIconUrl(handle)) || iconUrl;
   const activity = agentActivity(working ?? false, monitoring);
   // The detail already says Working; only an activity the row does not say gets it in words, on
   // the button the keyboard already reaches.
   const unsaid = activityLabel(activity) === detail ? undefined : activityLabel(activity);
   return (
     <li className="campaign-home-row">
-      {icon && (
-        <img
-          className="campaign-row-icon"
-          src={icon}
-          alt=""
-          width={16}
-          height={16}
-          data-tooltip={handle?.name}
-        />
-      )}
+      <CampaignChatIcon owner={owner} handle={handle} />
       <Button
         className="small"
         title={label}
@@ -212,8 +203,8 @@ function Stats({ pulls, now }: { pulls: readonly CampaignPull[]; now: number | u
 }
 
 export interface CampaignHomeProps {
-  /** The full work area includes the campaign name above the shared Home cards. */
-  page?: boolean;
+  /** Only the standalone page has a banner and campaign settings. */
+  settings?: CampaignSettingsActions | undefined;
   view: CampaignView;
   /** Questions and confirmations that wait on the person, as the Work Owner's chat shows them. */
   questions?: ReactNode;
@@ -233,7 +224,7 @@ export interface CampaignHomeProps {
  * agents, tasks with their progress, pull requests and how fast they merge.
  */
 export function CampaignHome({
-  page,
+  settings,
   view,
   questions,
   rules,
@@ -244,6 +235,7 @@ export function CampaignHome({
   onItem,
 }: CampaignHomeProps) {
   const { summary, held } = view;
+  const [editing, setEditing] = useState(false);
   const campaignId = summary.id;
   const [closed, setClosed] = useState({ open: false, closed: true });
   // A campaign whose Work Owner has no chat yet still lists it, so the chat stays in reach.
@@ -267,11 +259,11 @@ export function CampaignHome({
   };
   const proposals = waitingProposals(summary);
   const waitingIcon = (entry: (typeof waiting)[number]) => {
-    if (entry.kind === "assistant") return { handle: memberHandle(entry.id), iconUrl: undefined };
+    if (entry.kind === "assistant") return { handle: memberHandle(entry.id), owner: false };
     const agent = view.agents.find(({ id }) => id === entry.id);
     return {
       handle: agent?.handle,
-      iconUrl: agent && isOwner(agent) ? workOwnerIconUrl : undefined,
+      owner: agent && isOwner(agent),
     };
   };
   // Side chats are agents the person talks with, so they count with the rest.
@@ -283,15 +275,32 @@ export function CampaignHome({
   const agentRatio = `${workingAgents}/${activeAgents}`;
   return (
     <section
-      className={page ? "campaign-document campaign-home" : "campaign-home"}
+      className={settings ? "campaign-document campaign-home" : "campaign-home"}
       aria-label={`${summary.title} home`}
     >
-      {page && (
+      {settings && (
         <header className="campaign-home-banner">
           <h2>
             <span aria-hidden="true">CAMPAIGN</span>
             {summary.title}
           </h2>
+          <Button
+            className="icon-button campaign-settings-button"
+            aria-label="Campaign Settings"
+            title="Campaign Settings"
+            aria-haspopup="dialog"
+            onClick={() => setEditing(true)}
+          >
+            <Icon name="settings" />
+          </Button>
+          {editing && (
+            <CampaignSettings
+              {...settings}
+              title={summary.title}
+              limits={summary.limits}
+              onClose={() => setEditing(false)}
+            />
+          )}
         </header>
       )}
       {(held || waiting.length > 0 || questions || proposals.length > 0) && (
@@ -300,13 +309,13 @@ export function CampaignHome({
           {waiting.length > 0 && (
             <ul className="campaign-home-rows">
               {waiting.map((entry) => {
-                const { handle, iconUrl } = waitingIcon(entry);
+                const { handle, owner } = waitingIcon(entry);
                 return (
                   <Row
                     key={`${entry.kind}:${entry.id}`}
                     label={entry.label}
                     handle={handle}
-                    iconUrl={iconUrl}
+                    owner={owner}
                     detail={STATE.waiting}
                     onOpen={() => (entry.kind === "agent" ? onAgent : onAssistant)(entry.id)}
                   />
@@ -323,8 +332,8 @@ export function CampaignHome({
                   <Row
                     key={`rule:${proposal.id}`}
                     label={`Rule proposal from ${proposal.agent}`}
-                    handle={chat.kind === "assistant" ? memberHandle(chat.id) : undefined}
-                    iconUrl={chat.kind === "owner" ? workOwnerIconUrl : undefined}
+                    handle={chat.kind === "assistant" ? memberHandle(chat.id) : view.owner?.handle}
+                    owner={chat.kind === "owner"}
                     detail={proposal.state === "stale" ? "Out of date" : STATE.waiting}
                     onOpen={() => (chat.kind === "owner" ? onOwner() : onAssistant(chat.id))}
                   />
@@ -353,20 +362,13 @@ export function CampaignHome({
             }
           >
             <ul className="campaign-home-rows">
-              {!owned && (
-                <Row
-                  label="Work Owner"
-                  iconUrl={workOwnerIconUrl}
-                  working={false}
-                  onOpen={onOwner}
-                />
-              )}
+              {!owned && <Row label="Work Owner" owner working={false} onOpen={onOwner} />}
               {agentRows.map((agent) => (
                 <Row
                   key={agent.id}
                   label={agent.label}
                   handle={agent.handle}
-                  iconUrl={isOwner(agent) ? workOwnerIconUrl : undefined}
+                  owner={isOwner(agent)}
                   working={agent.state === "working"}
                   monitoring={agent.monitoring}
                   detail={STATE[agent.state]}

@@ -125,6 +125,7 @@ function useNarrowViewport(): boolean {
 
 export function ContentPageHeader({
   title,
+  titleIcon,
   id,
   as: Heading = "h2",
   ownerKey,
@@ -139,6 +140,7 @@ export function ContentPageHeader({
   pending = false,
 }: {
   title: string;
+  titleIcon?: ReactNode;
   id?: string | undefined;
   as?: "h1" | "h2";
   ownerKey: string;
@@ -197,6 +199,7 @@ export function ContentPageHeader({
   const StateElement = typeof state === "string" ? "p" : "div";
   const heading = (
     <Heading id={id} className="content-page-title">
+      {titleIcon}
       <span className="page-title-text">{title}</span>
     </Heading>
   );

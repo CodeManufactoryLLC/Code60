@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import type { CustomAgentSummary, DesktopRun, OrchestrationChat } from "../bridge/index.js";
 import { type MainTabs, updateMainTabs } from "./chat-tabs.js";
-import { handleIconUrl, workOwnerIconUrl } from "./handle-icon.js";
+import { handleIconUrl } from "./handle-icon.js";
 import {
   chatIconUrls,
   chatMode,
@@ -108,12 +108,13 @@ it("names a project's page tab for its project, and Projects while it has no nam
   ]);
 });
 
-it("resolves origami figures for agent chats and the flag for a campaign Work Owner", () => {
+it("resolves origami figures for project chats, Work Owners, assistants and workers", () => {
   const fox = { animal: "fox", color: "blue", name: "Blue Fox" } as const;
   const swan = { animal: "swan", color: "pink", name: "Pink Swan" } as const;
   const star = { shape: "ninja-star", color: "green", name: "Green Ninja Star" } as const;
   const chats = [
-    { kind: "project", run: { id: "owner-1" }, campaign: { id: "c-1" } },
+    { kind: "project", run: { id: "owner-1" }, campaign: { id: "c-1" }, handle: fox },
+    { kind: "project", run: { id: "owner-2" }, campaign: { id: "c-2" } },
     { kind: "project", run: { id: "proj-1" }, handle: fox },
     { kind: "relay", conversationId: "asst-chat", customAgentId: "asst-1" },
     { kind: "relay", conversationId: "relay-1" },
@@ -121,7 +122,8 @@ it("resolves origami figures for agent chats and the flag for a campaign Work Ow
   const runs = [{ record: { id: "worker-1", handle: swan } }] as unknown as DesktopRun[];
   const customAgents = [{ id: "asst-1", handle: star }] as unknown as CustomAgentSummary[];
   const icons = chatIconUrls(chats, runs, customAgents);
-  expect(icons.get("owner-1")).toBe(workOwnerIconUrl);
+  expect(icons.get("owner-1")).toBe(handleIconUrl(fox));
+  expect(icons.has("owner-2")).toBe(false);
   expect(icons.get("proj-1")).toBe(handleIconUrl(fox));
   expect(icons.get("asst-chat")).toBe(handleIconUrl(star));
   expect(icons.get("worker-1")).toBe(handleIconUrl(swan));

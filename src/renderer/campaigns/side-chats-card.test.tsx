@@ -83,9 +83,15 @@ const names = (html: string) =>
   [...html.matchAll(/campaign-row-name"[^>]*>([^<]*)</g)].map(([, name]) => name);
 
 describe("the Side Chats section of a campaign's card", () => {
-  it("sits right below Assistants, and with no side chat shows its heading and its + only", () => {
+  it("sits right below Main Chat, and with no side chat shows its heading and its + only", () => {
     const html = card(only(campaignViews([summary], [], [], [])));
-    expect(sectionLabels(html)).toEqual(["Assistants", "Side Chats", "Pull Requests", "Tasks"]);
+    expect(sectionLabels(html)).toEqual([
+      "Chat",
+      "Side Chats",
+      "Assistants",
+      "Pull Requests",
+      "Tasks",
+    ]);
     const sides = section(html, "Side Chats");
     expect(sides).toContain('aria-label="New Side Chat"');
     expect(sides).not.toContain("campaign-rows");

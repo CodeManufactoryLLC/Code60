@@ -110,11 +110,11 @@ test("browser: Settings, Archive lists, filters, restores and deletes archived i
     await openProject(page, fixture.directory, "old");
     await archiveChat(page, await firstChat(page, old), "Old notes");
 
-    // Archiving from the Main Chat actions also closes the Work Owner.
+    // Archiving from Campaign Settings also closes the Work Owner.
     await openCampaigns(page);
-    await campaigns.getByRole("button", { name: "Main Chat", exact: true }).click();
-    await page.getByRole("button", { name: "Actions", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Archive", exact: true }).click();
+    await campaigns.getByRole("button", { name: "Orders export, Open Campaign Home" }).click();
+    await page.getByRole("button", { name: "Campaign Settings", exact: true }).click();
+    await page.getByRole("button", { name: "Archive campaign", exact: true }).click();
     const archiveCampaign = page.getByRole("dialog", { name: "Archive Orders export?" });
     await archiveCampaign.getByRole("button", { name: "Archive", exact: true }).click();
     await expect(archiveCampaign).toHaveCount(0);

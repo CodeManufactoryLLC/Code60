@@ -378,8 +378,7 @@ subjectAltName=DNS:${hostname},DNS:localhost
       expect(await inside("git", "-C", "shop", "log", "-1", "--format=%s")).toBe("Initial");
       await inside("git", "-C", "shop", "fetch", "origin");
       // Ask for a new brief to verify the restored campaign can still run a provider turn.
-      await restored.getByRole("button", { name: "Actions", exact: true }).click();
-      await restored.getByRole("menuitem", { name: "Catch Me Up", exact: true }).click();
+      await restored.getByRole("button", { name: "Catch Me Up", exact: true }).click();
       const brief = restored.getByRole("region", { name: "Brief", exact: true });
       await expect(brief).toContainText("tell Dana the export is ready");
       const composer = restored.getByRole("textbox", { name: "Message", exact: true });

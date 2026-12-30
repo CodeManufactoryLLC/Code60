@@ -45,10 +45,12 @@ it("lays Campaign Home's two columns on shared rows so side-by-side section titl
   expect(css).not.toContain(".cds--accordion__title::before");
   expect(css).not.toMatch(/border-radius:\s+(?!0\s*;)/);
   const banner = rule(css, ".campaign-home-banner");
-  expect(banner).toContain("campaign-mountains.png");
+  expect(banner).toContain("campaign-routes.png");
+  expect(banner).toContain("var(--cds-background)");
   expect(banner).toContain("container-type: inline-size");
   const title = rule(css, ".campaign-home-banner h2");
-  expect(title).toMatch(/min-block-size: 33\.3+cqi/);
+  expect(title).toContain("min-block-size: max(30cqi, 25cqi + 3rem)");
+  expect(title).toContain("color: var(--cds-text-primary)");
   expect(title).toContain("overflow-wrap: anywhere");
   expect(css).toMatch(
     /@media \(forced-colors: active\)\s*\{\s*\.campaign-home-banner\s*\{[^}]*background: Canvas;/,
@@ -56,10 +58,8 @@ it("lays Campaign Home's two columns on shared rows so side-by-side section titl
   expect(rule(css, ".campaign-home-banner h2 > span")).toContain(
     "font-size: clamp(0.875rem, 2cqi, 1rem)",
   );
-  expect(rule(css, ".campaign-home")).toContain("background: #f7f8fa");
-  expect(rule(css, ".carbon-app[data-color-scheme=dark] .campaign-home")).toContain(
-    "background: var(--cds-background)",
-  );
+  expect(rule(css, ".campaign-home")).toContain("background: var(--cds-background)");
+  expect(card).toContain("background: var(--cds-layer-01)");
   expect(css).not.toMatch(/font-weight:\s*(?:100|200|300|lighter)\b/);
 });
 

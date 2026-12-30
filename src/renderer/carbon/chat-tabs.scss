@@ -36,6 +36,21 @@
     box-shadow: none;
     color: var(--cds-text-secondary);
 
+    // Leave the tab's own pseudo-elements available for selection and drag markers.
+    & + & > .chat-tab-button::after {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 0;
+      border-inline-start: 1px solid var(--cds-border-subtle-01);
+      pointer-events: none;
+    }
+
+    // The drop marker replaces the divider at this edge while dragging.
+    &[data-drop="before"] > .chat-tab-button::after {
+      content: none;
+    }
+
     &:hover {
       background: var(--cds-layer-hover-01);
       color: var(--cds-text-primary);

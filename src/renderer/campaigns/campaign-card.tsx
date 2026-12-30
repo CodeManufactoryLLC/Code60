@@ -1,12 +1,4 @@
-import {
-  Add,
-  Bot,
-  Branch,
-  Chat,
-  CheckboxChecked,
-  ChevronRight,
-  Orchestrate,
-} from "@carbon/icons-react";
+import { Add, Bot, Branch, Chat, CheckboxChecked, ChevronRight, Forum } from "@carbon/icons-react";
 import { Accordion } from "@carbon/react";
 import { type ReactNode, useId } from "react";
 import type { CampaignPull, CampaignTaskFile } from "../../bridge/index.js";
@@ -17,7 +9,8 @@ import {
   spotlightAttributes,
 } from "../agent-activity.js";
 import { ErrorNotice } from "../error-notice.js";
-import { handleIconUrl, workOwnerIconUrl } from "../handle-icon.js";
+import { handleIconUrl } from "../handle-icon.js";
+import campaignIconUrl from "../handle-icons/campaign.png";
 import {
   type ActivityNode,
   CAMPAIGN_MANAGER_WORKING_TEXT,
@@ -63,6 +56,12 @@ const Icon = ({ children }: { children?: ReactNode }) => (
   </span>
 );
 
+const UnreadDot = () => (
+  <svg className="campaign-unread" viewBox="0 0 6 6" aria-hidden="true" focusable="false">
+    <circle cx="3" cy="3" r="3" />
+  </svg>
+);
+
 /**
  * A row's name, then a dot in the row's own text color while its chat has a reply the person has
  * not read. The row's accessible name says Unread. The name carries the spotlight while the row
@@ -81,12 +80,7 @@ const Name = ({
     <span className="campaign-row-name" {...spotlightAttributes(shown)}>
       {label}
     </span>
-    {/* Drawn as a shape, so its fill follows the row's text color even where the system picks it. */}
-    {unread && (
-      <svg className="campaign-unread" viewBox="0 0 6 6" aria-hidden="true" focusable="false">
-        <circle cx="3" cy="3" r="3" />
-      </svg>
-    )}
+    {unread && <UnreadDot />}
   </>
 );
 
@@ -138,7 +132,6 @@ function agentNode(row: AgentRowModel, open: boolean): ActivityNode {
 }
 
 const agentIcon = (row: AgentRowModel) => {
-  if (row.kind === "orchestrator") return <Orchestrate />;
   const url = row.handle && handleIconUrl(row.handle);
   return url ? <img src={url} alt="" width={16} height={16} /> : null;
 };
@@ -324,6 +317,8 @@ function Section({
   icon,
   open,
   shown,
+  nested = false,
+  unread = false,
   onToggle,
   add,
   children,
@@ -333,6 +328,8 @@ function Section({
   open: boolean;
   /** What its label shows: the work of rows it hides while folded. */
   shown?: ShownActivity;
+  nested?: boolean;
+  unread?: boolean;
   onToggle(open: boolean): void;
   add?: { label: string; disabled?: boolean; onAdd(): void } | undefined;
   /** What it lists now: all of it while open, and while closed only rows waiting on the person. */
@@ -340,6 +337,8 @@ function Section({
 }) {
   const labelId = useId();
   const bodyId = useId();
+  const Heading = nested ? "h4" : "h3";
+  const activity = shown === "inherited" ? INHERITED_ACTIVITY_TEXT : undefined;
   const drawn = children !== null && children !== undefined && children !== false;
   return (
     <li
@@ -350,14 +349,14 @@ function Section({
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields, not a list's part. */}
       <div className="campaign-section" role="group" aria-labelledby={labelId}>
         <div className="campaign-section-heading">
-          <h3 className="campaign-section-title">
+          <Heading className="campaign-section-title">
             <button
               type="button"
               className="campaign-section-toggle cds--accordion__heading"
               aria-expanded={open}
               aria-controls={drawn ? bodyId : undefined}
-              aria-description={shown === "inherited" ? INHERITED_ACTIVITY_TEXT : undefined}
-              data-tooltip={shown === "inherited" ? INHERITED_ACTIVITY_TEXT : undefined}
+              aria-description={named(activity, unread && "Unread") || undefined}
+              data-tooltip={activity}
               onClick={() => onToggle(!open)}
             >
               <span
@@ -368,8 +367,9 @@ function Section({
                 {label}
               </span>
               <Icon>{icon}</Icon>
+              {unread && <UnreadDot />}
             </button>
-          </h3>
+          </Heading>
           {add && (
             <button
               type="button"
@@ -448,6 +448,7 @@ export function CampaignCard({
     ({ kind: "task", campaignId, taskId: task.id }) as const;
   const keeps = (row: AgentRowModel) =>
     row.state === "waiting" || shownChildren(row, false).length > 0;
+  const chatOpen = sectionOpen("chat");
   const assistantsOpen = sectionOpen("assistants");
   const sidesOpen = sectionOpen("sides");
   const pullsOpen = sectionOpen("pulls");
@@ -490,9 +491,17 @@ export function CampaignCard({
       open: tasksOpen,
       ...split(model.tasks, tasks, (task) => leaf(taskAgentWorking(task, atWork))),
     },
-  } satisfies Record<AccordionSection, ActivityNode>;
-  // Folded, the header carries the activity and unread mark of the hidden Main Chat.
+  } satisfies Record<Exclude<AccordionSection, "chat">, ActivityNode>;
   const { manager } = model;
+  const chatShown = shownActivity({
+    own: false,
+    open: chatOpen,
+    children: [agentNode(manager, false), sections.sides, sections.assistants],
+  });
+  const chatUnread =
+    manager.unread ||
+    model.sideChats.some((row) => row.unread) ||
+    model.assistants.some((row) => row.unread);
   const working = manager.state === "working";
   const campaignShown = shownActivity({
     own: !open && working,
@@ -505,7 +514,7 @@ export function CampaignCard({
       : campaignShown === "inherited"
         ? INHERITED_ACTIVITY_TEXT
         : undefined;
-  const states = named(detail, activity, !open && manager.unread && "Unread");
+  const states = named(detail, activity, !open && chatUnread && "Unread");
   const agentLine = (row: AgentRowModel, onRowOpen: () => void) => (
     <AgentLine
       key={row.key}
@@ -531,9 +540,9 @@ export function CampaignCard({
           onClick={() => onItem({ kind: "home", campaignId })}
         >
           <Icon>
-            {workOwnerIconUrl && <img src={workOwnerIconUrl} alt="" width={16} height={16} />}
+            <img src={campaignIconUrl} alt="" width={16} height={16} />
           </Icon>
-          <Name label={summary.title} unread={!open && manager.unread} shown={campaignShown} />
+          <Name label={summary.title} unread={!open && chatUnread} shown={campaignShown} />
           {attention && (
             <span className="campaign-attention" aria-hidden="true">
               {attention}
@@ -551,59 +560,89 @@ export function CampaignCard({
         <div className="campaign-card-body" id={bodyId}>
           {summary.problem && <ErrorNotice message={summary.problem} />}
           <Accordion size="sm">
-            <li className="campaign-line">
-              <button
-                type="button"
-                className="campaign-row campaign-main-chat"
-                data-chat-tab-choice=""
-                data-kept-tab={manager.chatId && keptChats?.has(manager.chatId) ? "" : undefined}
-                aria-label="Main Chat"
-                aria-description={
-                  named(working && CAMPAIGN_MANAGER_WORKING_TEXT, manager.unread && "Unread") ||
-                  undefined
-                }
-                aria-current={(!!manager.row && is(manager.row)) || undefined}
-                title="Open Campaign Manager"
-                disabled={disabled}
-                onClick={() => onOwner(campaignId)}
-              >
-                <Icon>
-                  <Chat />
-                </Icon>
-                <Name
-                  label="Main Chat"
-                  unread={manager.unread}
-                  shown={shownActivity(leaf(working))}
-                />
-              </button>
-            </li>
             <Section
-              label="Assistants"
-              icon={<Bot />}
-              open={assistantsOpen}
-              shown={shownActivity(sections.assistants)}
-              onToggle={(next) => onSection("assistants", next)}
-              add={{ label: "New Assistant", disabled, onAdd: () => onNewAssistant(campaignId) }}
+              label="Chat"
+              icon={<Forum />}
+              open={chatOpen}
+              shown={chatShown}
+              unread={!chatOpen && chatUnread}
+              onToggle={(next) => onSection("chat", next)}
             >
-              {assistants.length > 0 && (
-                <ul className="campaign-rows">
-                  {assistants.map((row) => agentLine(row, () => row.id && onAssistant(row.id)))}
-                </ul>
-              )}
-            </Section>
-            {/* Always drawn with its heading and its +, also while it has no side chat. */}
-            <Section
-              label="Side Chats"
-              icon={<Chat />}
-              open={sidesOpen}
-              shown={shownActivity(sections.sides)}
-              onToggle={(next) => onSection("sides", next)}
-              add={{ label: "New Side Chat", disabled, onAdd: () => onNewSideChat(campaignId) }}
-            >
-              {sideChats.length > 0 && (
-                <ul className="campaign-rows">
-                  {sideChats.map((row) => agentLine(row, () => row.id && onAssistant(row.id)))}
-                </ul>
+              {chatOpen && (
+                <Accordion size="sm">
+                  <li className="campaign-line">
+                    <button
+                      type="button"
+                      className="campaign-row campaign-main-chat"
+                      data-chat-tab-choice=""
+                      data-kept-tab={
+                        manager.chatId && keptChats?.has(manager.chatId) ? "" : undefined
+                      }
+                      aria-label="Main Chat"
+                      aria-description={
+                        named(
+                          working && CAMPAIGN_MANAGER_WORKING_TEXT,
+                          manager.unread && "Unread",
+                        ) || undefined
+                      }
+                      aria-current={(!!manager.row && is(manager.row)) || undefined}
+                      data-tooltip={manager.handle?.name}
+                      title={manager.handle ? undefined : "Open Campaign Manager"}
+                      disabled={disabled}
+                      onClick={() => onOwner(campaignId)}
+                    >
+                      <Icon>{agentIcon(manager) ?? <Chat />}</Icon>
+                      <Name
+                        label="Main Chat"
+                        unread={manager.unread}
+                        shown={shownActivity(leaf(working))}
+                      />
+                    </button>
+                  </li>
+                  {/* Always drawn with its heading and its +, also while it has no side chat. */}
+                  <Section
+                    nested
+                    label="Side Chats"
+                    icon={<Chat />}
+                    open={sidesOpen}
+                    shown={shownActivity(sections.sides)}
+                    onToggle={(next) => onSection("sides", next)}
+                    add={{
+                      label: "New Side Chat",
+                      disabled,
+                      onAdd: () => onNewSideChat(campaignId),
+                    }}
+                  >
+                    {sideChats.length > 0 && (
+                      <ul className="campaign-rows">
+                        {sideChats.map((row) =>
+                          agentLine(row, () => row.id && onAssistant(row.id)),
+                        )}
+                      </ul>
+                    )}
+                  </Section>
+                  <Section
+                    nested
+                    label="Assistants"
+                    icon={<Bot />}
+                    open={assistantsOpen}
+                    shown={shownActivity(sections.assistants)}
+                    onToggle={(next) => onSection("assistants", next)}
+                    add={{
+                      label: "New Assistant",
+                      disabled,
+                      onAdd: () => onNewAssistant(campaignId),
+                    }}
+                  >
+                    {assistants.length > 0 && (
+                      <ul className="campaign-rows">
+                        {assistants.map((row) =>
+                          agentLine(row, () => row.id && onAssistant(row.id)),
+                        )}
+                      </ul>
+                    )}
+                  </Section>
+                </Accordion>
               )}
             </Section>
             <Section

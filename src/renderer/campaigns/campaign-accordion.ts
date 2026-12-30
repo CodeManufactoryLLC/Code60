@@ -19,7 +19,7 @@ import {
 
 /**
  * The name of the assistant every new campaign starts with (`CAMPAIGN_ASSISTANT_SEEDS`). Nothing
- * else in Code60 depends on it: the sidebar only lists it first and gives it its own icon.
+ * else in Code60 depends on it: the sidebar only lists it first.
  */
 export const ORCHESTRATOR_NAME = "Orchestrator";
 
@@ -46,7 +46,7 @@ export interface AgentRowModel {
 
 /** What a campaign's accordion lists, in order, under its header. */
 export interface AccordionModel {
-  /** The Work Owner's conversation appears as Main Chat above Assistants. */
+  /** The Work Owner's conversation appears as Main Chat at the top of Chat. */
   manager: AgentRowModel;
   assistants: AgentRowModel[];
   /** Its open side chats, by title, each with the subagents it started. */
@@ -110,6 +110,7 @@ export function accordionModel(
     id: ownerId,
     chatId: ownerId,
     label: "Campaign Manager",
+    handle: owner?.handle,
     state: ownerView?.state ?? "idle",
     monitoring: ownerView?.monitoring ?? 0,
     unread: hasUnread(ownerId),

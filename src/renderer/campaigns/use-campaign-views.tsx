@@ -550,9 +550,27 @@ export function useCampaignViews({
   /** Campaign Home of one campaign, with what waits on the person there. */
   const homeOf = (view: CampaignView, waiting: ReactNode, page = false): ReactNode => (
     <CampaignHome
-      key={view.summary.id}
+      key={`${epoch}:${view.summary.id}`}
       view={view}
-      page={page}
+      settings={
+        page
+          ? {
+              onRename: async (title) => {
+                await api.rename({ ...identity(view.summary), title });
+                await refresh();
+              },
+              onLimits: async (limits, asDefault) => {
+                await api.setLimits({ ...identity(view.summary), limits, asDefault });
+                await refresh();
+              },
+              onArchive: async () => {
+                await api.archive({ ...identity(view.summary), archived: true });
+                tabAction(view.summary.id, { type: "leave" });
+                await refresh();
+              },
+            }
+          : undefined
+      }
       questions={waiting}
       rules={
         <CampaignRulesCard
@@ -716,6 +734,7 @@ export function useCampaignViews({
         timers={setTimerTarget}
         id={assistant.id}
         name={assistant.name}
+        handle={assistant.handle}
         paused={!!assistant.paused}
         onAction={(action) => assistants?.run(action, assistant)}
       />
@@ -740,6 +759,7 @@ export function useCampaignViews({
       <>
         <CampaignHeader
           key={summary.id}
+          handle={snapshot?.chat.handle}
           timers={setTimerTarget}
           briefing={!!summary.briefing}
           onCatchUp={() =>
@@ -749,22 +769,6 @@ export function useCampaignViews({
             })
           }
           ownerKey={`campaign-${summary.id}`}
-          title={summary.title}
-          heading="Work Owner"
-          limits={summary.limits}
-          onLimits={async (limits, asDefault) => {
-            await api.setLimits({ ...identity(summary), limits, asDefault });
-            await refresh();
-          }}
-          onRename={async (title) => {
-            await api.rename({ ...identity(summary), title });
-            await refresh();
-          }}
-          onArchive={async () => {
-            await api.archive({ ...identity(summary), archived: true });
-            tabAction(summary.id, { type: "leave" });
-            await refresh();
-          }}
         />
         <CampaignBrief
           brief={summary.brief}

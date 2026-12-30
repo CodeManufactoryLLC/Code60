@@ -11,7 +11,7 @@ export interface StripTab {
   label: string;
   kept: boolean;
   working?: boolean | undefined;
-  /** Origami figure or Work Owner flag URL; replaces the generic chat icon when present. */
+  /** Origami handle URL; replaces the generic chat icon when present. */
   iconUrl?: string | undefined;
   /** A page tab's icon. */
   icon?: IconName | undefined;

@@ -54,7 +54,7 @@ it("keeps campaign accordions compact and free of dividers and shadows", () => {
   const card = rule(".campaign-card", forced.rest);
   expect(rule(".campaign-list")).not.toContain("gap:");
   expect(card).not.toContain("border");
-  expect(rule(".campaign-card-body > .cds--accordion > .cds--accordion__item")).toContain(
+  expect(rule(".campaign-card-body .cds--accordion > .cds--accordion__item")).toContain(
     "border-block: 0",
   );
   expect(rule(".campaign-section-body")).toContain("padding-block-end: 0.125rem");
@@ -64,7 +64,7 @@ it("keeps campaign accordions compact and free of dividers and shadows", () => {
   expect(css).not.toMatch(/\.campaign-card\s*\{[^}]*box-shadow/);
 });
 
-it("omits bold header bars and draws borderless tabs distinguished by surface color alone", () => {
+it("separates adjacent tabs with a neutral line and marks the active tab by its surface", () => {
   expect(tabs).not.toMatch(/\.chat-view-header[^{]*::before/);
   expect(rule(".chat-view-header", tabs)).toContain(
     "border-block-end: 1px solid var(--cds-border-subtle-01)",
@@ -77,6 +77,12 @@ it("omits bold header bars and draws borderless tabs distinguished by surface co
   ])
     expect(rule(part, tabs), part).toContain("box-shadow: none");
   expect(rule(".chat-tab", tabs)).toContain("border: 0");
+  const separator = rule(".chat-tab + .chat-tab > .chat-tab-button::after", tabsForced.rest);
+  expect(separator).toContain("border-inline-start: 1px solid var(--cds-border-subtle-01)");
+  expect(separator).toContain("position: absolute");
+  expect(separator).toContain("inset-block: 0");
+  expect(separator).toContain("inset-inline-start: 0");
+  expect(separator).toContain("pointer-events: none");
   const active = rule(".chat-tab[data-selected]", tabsForced.rest);
   expect(active).toContain("background: var(--cds-background)");
   expect(active).toContain("box-shadow: none");

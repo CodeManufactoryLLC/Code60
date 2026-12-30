@@ -456,7 +456,7 @@ $pulse: 1.6s;
   }
 
   // Indentation separates the sidebar sections. Keep Carbon's dividers elsewhere.
-  .carbon-app .campaign-card-body > .cds--accordion > .cds--accordion__item {
+  .carbon-app .campaign-card-body .cds--accordion > .cds--accordion__item {
     border-block: 0;
   }
 
@@ -560,6 +560,9 @@ $pulse: 1.6s;
 
     .content-page-title {
       @include type.type-style('heading-02');
+      display: flex;
+      align-items: center;
+      gap: space.$spacing-03;
       font-size: 0.9375rem;
       line-height: 1.25;
     }
@@ -953,7 +956,7 @@ $pulse: 1.6s;
   }
 }
 
-// Campaign Home: neutral page canvas and fixed-height scrollable drop-shadow section cards.
+// Campaign Home uses the active palette's canvas beneath its fixed-height cards.
 @layer carbon-app {
   .campaign-home {
     display: flex;
@@ -964,7 +967,7 @@ $pulse: 1.6s;
     padding: 1.75rem space.$spacing-06 2.5rem;
     overflow-y: auto;
     scrollbar-gutter: stable;
-    background: #f7f8fa;
+    background: var(--cds-background);
 
     // The content keeps a readable width. Taller than its panel, Home scrolls rather than
     // squeezing a card.
@@ -976,29 +979,56 @@ $pulse: 1.6s;
     }
   }
 
-  // Keep the flag and peaks in view. Longer titles extend the sky above the artwork.
+  // Fit the full route map and let long titles extend the banner above it.
   .campaign-home-banner {
+    position: relative;
     container-type: inline-size;
-    background: #c8ebff url('../campaigns/campaign-mountains.png') center bottom / 100% auto no-repeat;
+    background: var(--cds-background) url('../campaigns/campaign-routes.png') center bottom / 100% auto no-repeat;
 
     h2 {
       @include type.type-style('heading-05');
       display: grid;
       align-content: end;
-      min-block-size: calc(100cqi / 3);
+      // The flag starts 25% of the banner width from the bottom. Keep it below the gear.
+      min-block-size: max(30cqi, 25cqi + 3rem);
       margin: 0;
-      padding: 4% 45% 18% 5%;
+      padding: 3% 52% 18% 5%;
       overflow-wrap: anywhere;
       text-wrap: balance;
       font-size: clamp(1.25rem, 4cqi, 2.375rem);
       font-weight: 600;
-      color: #103457;
+      color: var(--cds-text-primary);
+      // Fade the grid behind the title without covering the route markers.
+      background: radial-gradient(
+        ellipse 63cqi 13cqi at left calc(100% - 23cqi),
+        var(--cds-background) 70%,
+        transparent
+      );
+
+      @container (max-width: 40rem) {
+        padding: 3% 3.25rem 30% 5%;
+        background: none;
+      }
 
       > span {
         @include type.type-style('label-02');
         font-size: clamp(0.875rem, 2cqi, 1rem);
         font-weight: 500;
       }
+    }
+  }
+
+  .carbon-app .campaign-home-banner > .campaign-settings-button {
+    position: absolute;
+    inset-block-start: space.$spacing-03;
+    inset-inline-end: space.$spacing-03;
+    inline-size: 2.25rem;
+    block-size: 2.25rem;
+    background: var(--cds-background);
+    color: var(--cds-icon-primary);
+
+    &:hover {
+      background: var(--cds-layer-hover-01);
     }
   }
 
@@ -1282,10 +1312,6 @@ $pulse: 1.6s;
   }
 
   .carbon-app[data-color-scheme='dark'] {
-    .campaign-home {
-      background: var(--cds-background);
-    }
-
     .campaign-home-section {
       border-color: rgba(255, 255, 255, 0.08);
       box-shadow:
@@ -1315,7 +1341,8 @@ $pulse: 1.6s;
 
       h2 {
         min-block-size: 0;
-        padding: 0;
+        padding: 0 3rem 0 0;
+        background: none;
         color: CanvasText;
       }
     }

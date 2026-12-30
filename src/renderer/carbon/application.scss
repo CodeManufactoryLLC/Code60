@@ -2936,6 +2936,12 @@ $activity-bar-width: 3rem;
 @layer carbon-app {
   @include palettes.themes;
 
+  // Keep Carbon's absolutely positioned radio and switch inputs scrolling with
+  // their labels so focusing them cannot scroll the outer panel under its header.
+  #panel-settings-appearance {
+    position: relative;
+  }
+
   .palette-row {
     align-items: flex-start;
     flex-direction: column;

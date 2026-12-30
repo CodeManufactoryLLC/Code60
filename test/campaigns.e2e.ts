@@ -82,6 +82,8 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     // The title leads to Home. Main Chat selects the Work Owner.
     const header = row("Orders export, Open Campaign Home");
     const mainChat = row("Main Chat");
+    const mainHandle = await mainChat.getAttribute("data-tooltip");
+    if (!mainHandle) throw new Error("Missing Main Chat handle");
     await expect(header).toBeVisible();
     await expect(header).toHaveAttribute("aria-description", /Needs you/);
     await shot(page, "2-question");
@@ -311,6 +313,7 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
       name: "Main Chat",
       exact: true,
     });
+    await expect(ownerChat).toHaveAttribute("data-tooltip", mainHandle);
     await ownerChat.click();
     await expect(again.getByText("Work has started on the export.")).toBeVisible();
     await expect(tree.getByRole("button", { name: /^Write the export, 2 of 3/ })).toBeVisible();
@@ -322,8 +325,7 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await shot(again, "6-restart");
     const turns = again.getByText("Needs you:", { exact: true });
     const before = await turns.count();
-    await again.getByRole("button", { name: "Actions", exact: true }).click();
-    await again.getByRole("menuitem", { name: "Catch Me Up", exact: true }).click();
+    await again.getByRole("button", { name: "Catch Me Up", exact: true }).click();
     await expect(turns).toHaveCount(before + 1);
 
     // A file put in the inbox wakes the Work Owner by itself.
@@ -341,8 +343,7 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await again.getByRole("button", { name: "Send", exact: true }).click();
     const stop = again.getByRole("button", { name: "Stop", exact: true });
     await expect(stop).toBeVisible();
-    await again.getByRole("button", { name: "Actions", exact: true }).click();
-    await again.getByRole("menuitem", { name: "Catch Me Up", exact: true }).click();
+    await again.getByRole("button", { name: "Catch Me Up", exact: true }).click();
     await expect(brief.getByRole("status")).toContainText("when the Work Owner finishes");
     await shot(again, "7-brief-waits");
     await stop.click();
@@ -384,8 +385,9 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await expect(again.getByText("Work has started on the export.")).toBeVisible();
 
     // Archiving closes it and takes it out of Chat History; Settings, Archive restores it.
-    await again.getByRole("button", { name: "Actions", exact: true }).click();
-    await again.getByRole("menuitem", { name: "Archive", exact: true }).click();
+    await tree.getByRole("button", { name: "Orders export, Open Campaign Home" }).click();
+    await again.getByRole("button", { name: "Campaign Settings", exact: true }).click();
+    await again.getByRole("button", { name: "Archive campaign", exact: true }).click();
     const confirm = again.getByRole("dialog", { name: "Archive Orders export?" });
     await confirm.getByRole("button", { name: "Archive", exact: true }).click();
     await expect(ownerChat).toHaveCount(0);
@@ -738,10 +740,11 @@ test("browser: a side chat is made with +, worked in, renamed, listed on Home, a
       await sweepTo(null);
     };
 
-    // With no side chat, the section shows its heading and its + only, right below Assistants.
+    // With no side chat, the section shows its heading and its + only, right below Main Chat.
     await expect(card.locator(".campaign-section-label")).toHaveText([
-      "Assistants",
+      "Chat",
       "Side Chats",
+      "Assistants",
       "Pull Requests",
       "Tasks",
     ]);
@@ -1392,9 +1395,19 @@ test("browser: Campaign Home opens as a Sidecar tab, by the person and by the ca
     await expect(tabs().first()).toHaveAttribute("aria-selected", "true");
 
     // 5.1: a row opens its chat in the agent modal, and Open in full Chat brings it to the Main Tab Area.
-    await home.getByRole("button", { name: "Work Owner", exact: true }).click();
+    const ownerButton = home.getByRole("button", { name: "Work Owner", exact: true });
+    const ownerUrl = await home
+      .locator(".campaign-home-row")
+      .filter({ has: page.getByRole("button", { name: "Work Owner", exact: true }) })
+      .locator("img.campaign-row-icon")
+      .getAttribute("src");
+    if (!ownerUrl) throw new Error("Missing Work Owner handle");
+    await ownerButton.click();
     const ownerModal = page.getByRole("dialog", { name: "Work Owner", exact: true });
     await expect(ownerModal).toBeVisible();
+    await expect(
+      ownerModal.locator(".campaign-agent-chat-modal-title img.campaign-row-icon"),
+    ).toHaveAttribute("src", ownerUrl);
     await ownerModal.getByRole("button", { name: "Open in full Chat", exact: true }).click();
     await expect(ownerModal).toHaveCount(0);
     await expect(composer()).toBeVisible();
@@ -1612,17 +1625,21 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await closedGroup.click();
     await expect(closedGroup).toHaveAttribute("aria-expanded", "false");
 
-    // The person changes both limits from the campaign's menu.
-    await page.getByRole("button", { name: "Actions", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Limits", exact: true }).click();
-    const limits = page.getByRole("dialog", { name: "Limits", exact: true });
+    // The person changes both limits from the banner, independently of the chat.
+    await section.locator(".campaign-card-title").click();
+    const gear = page.getByRole("button", { name: "Campaign Settings", exact: true });
+    await gear.click();
+    const limits = page.getByRole("dialog", { name: "Campaign Settings", exact: true });
+    await limits.getByLabel("Name", { exact: true }).fill("Orders review");
     await limits.getByLabel("Agents may go without asking").selectOption("merge");
     await limits.getByLabel("Agent hours per day").fill("2.5");
     await shot("10-limits");
     await limits.getByRole("button", { name: "Save", exact: true }).click();
     await expect(limits).toHaveCount(0);
-    await page.getByRole("button", { name: "Actions", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Limits", exact: true }).click();
+    await expect(page.locator(".campaign-home-banner h2")).toContainText("Orders review");
+    await gear.click();
+    await expect(limits.getByLabel("Name", { exact: true })).toHaveValue("Orders review");
+    await expect(limits.getByLabel("Agents may go without asking")).toHaveValue("merge");
     await expect(limits.getByLabel("Agent hours per day")).toHaveValue("2.5");
     await page.keyboard.press("Escape");
     await expect(limits).toHaveCount(0);

@@ -12,7 +12,7 @@ import {
   sameChatAgentIcon,
 } from "./chat-agent-icon.js";
 import type { TimelineItem } from "./chat-timeline.js";
-import { handleIconUrl, workOwnerIconUrl } from "./handle-icon.js";
+import { handleIconUrl } from "./handle-icon.js";
 
 const fox = { animal: "fox", color: "blue", name: "Blue Fox" } as const;
 const star = { shape: "ninja-star", color: "orange", name: "Orange Star" } as const;
@@ -28,16 +28,19 @@ describe("chat agent icon resolution", () => {
     expect(resolveChatAgentIcon(relay)).toEqual({ url: code60Logo, mark: "relay" });
   });
 
-  it("uses the permanent Work Owner flag for campaign Work Owner chats", () => {
+  it("uses the Work Owner handle when available and falls back to the chat icon", () => {
     const owner = {
       kind: "project",
-      campaign: "camp-1",
+      campaign: { id: "camp-1" },
       conversationId: "owner-1",
     } as unknown as OrchestrationChat;
-    expect(resolveChatAgentIcon(owner)).toEqual({
-      url: workOwnerIconUrl,
-      mark: "work-owner",
-    });
+    const assigned = resolveChatAgentIcon({ ...owner, handle: fox });
+    expect(assigned).toEqual({ mark: "handle", url: handleIconUrl(fox) });
+    const icon = resolveChatAgentIcon(owner);
+    expect(icon).toEqual({ mark: "work-owner" });
+    const html = renderToStaticMarkup(<ChatAgentAvatar icon={icon} />);
+    expect(html).toMatch(/<svg[^>]+data-agent-mark="work-owner"/);
+    expect(html).not.toContain("<img");
   });
 
   it("uses origami handle icons for project chats, custom assistants, and workers, with provider fallback", () => {

@@ -698,12 +698,20 @@ const accordionColumns = (page: Page) =>
       });
     return {
       campaignGuide: guides(".campaign-card-body > .cds--accordion"),
-      sectionGuides: guides(".campaign-section-body"),
+      sectionGuides: guides(
+        ".campaign-card-body > .cds--accordion > li > .campaign-section > .campaign-section-body",
+      ),
+      agentGuides: guides(".campaign-section-body .campaign-section-body"),
       campaignIcon: left(".campaign-card-title .campaign-row-icon"),
-      sectionIcons: left(".campaign-section-toggle .campaign-row-icon"),
-      icons: left(".campaign-section-body .campaign-row-icon"),
-      labels: left(".campaign-section .campaign-row-name"),
-      sections: left(".campaign-section-label"),
+      sectionIcons: left("h3 .campaign-row-icon"),
+      sections: left("h3 .campaign-section-label"),
+      nestedIcons: left(
+        "h4 .campaign-row-icon, .campaign-main-chat .campaign-row-icon, .campaign-box .campaign-row-icon",
+      ),
+      nestedLabels: left("h4 .campaign-section-label, .campaign-main-chat .campaign-row-name"),
+      boxLabels: left(".campaign-box .campaign-row-name"),
+      agentIcons: left(".campaign-agent .campaign-row-icon"),
+      agentLabels: left(".campaign-agent .campaign-row-name"),
       ends: [
         ...right(".campaign-row-detail"),
         ...right(".campaign-toggle > svg"),
@@ -759,7 +767,19 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(title).toHaveAttribute("title", "Open Campaign Home");
     const mainChat = card.getByRole("button", { name: "Main Chat", exact: true });
     await expect(mainChat).toHaveAttribute("aria-current", "true");
-    await expect(mainChat.locator(".campaign-row-icon svg")).toBeVisible();
+    const ownerIcon = mainChat.locator(".campaign-row-icon img");
+    await expect(ownerIcon).toBeVisible();
+    const ownerUrl = await ownerIcon.getAttribute("src");
+    if (!ownerUrl) throw new Error("Missing Main Chat handle");
+    await expect(mainChat).toHaveAttribute("data-tooltip", /.+/);
+    const ownerHeading = page.locator(".chat-view-header .campaign-heading");
+    await expect(ownerHeading.locator(".content-page-title img")).toHaveAttribute("src", ownerUrl);
+    await expect(ownerHeading.getByRole("button", { name: "Actions" })).toHaveCount(0);
+    await expect(page.locator('[data-chat-tab][aria-selected="true"] > img')).toHaveAttribute(
+      "src",
+      ownerUrl,
+    );
+    await expect(page.getByRole("button", { name: "Campaign Settings" })).toHaveCount(0);
     await expect(title).not.toHaveAttribute("aria-current", "true");
     const productHeader = page.locator(".product-header");
     await expect(productHeader).toHaveCSS("border-bottom-width", "1px");
@@ -777,7 +797,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     const banner = fullHome.locator(".campaign-home-banner");
     await expect(banner.getByRole("heading", { name: "Orders export", exact: true })).toBeVisible();
     await expect(banner.getByText("CAMPAIGN", { exact: true })).toBeVisible();
-    await expect(banner).toHaveCSS("background-image", /campaign-mountains/);
+    await expect(banner).toHaveCSS("background-image", /campaign-routes/);
     await banner.evaluate(async (node) => {
       const image = new Image();
       image.src = JSON.parse(getComputedStyle(node).backgroundImage.slice(4, -1));
@@ -791,9 +811,14 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
         const page = home.getBoundingClientRect();
         const banner = home.querySelector(".campaign-home-banner")?.getBoundingClientRect();
         const cards = home.querySelector(".campaign-home-columns")?.getBoundingClientRect();
-        if (!banner || !cards) throw new Error("Missing Campaign Home banner or cards");
+        const gear = home.querySelector(".campaign-settings-button")?.getBoundingClientRect();
+        if (!banner || !cards || !gear)
+          throw new Error("Missing Campaign Home banner, gear or cards");
         return {
           top: banner.top - page.top,
+          gearTop: gear.top - banner.top,
+          gearRight: banner.right - gear.right,
+          gearClearance: banner.bottom - gear.bottom,
           left: banner.left - page.left,
           right: page.left + home.clientWidth - banner.right,
           width: banner.width,
@@ -803,6 +828,10 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
         };
       });
       // The banner shares the dashboard's 62rem width limit and 1.5rem side padding.
+      expect(layout.gearTop).toBeCloseTo(8, 0);
+      expect(layout.gearRight).toBeCloseTo(8, 0);
+      // The top of the flag is a quarter of the image width above the bottom edge.
+      expect(layout.gearClearance).toBeGreaterThan(layout.width / 4);
       expect(layout.top).toBeCloseTo(28, 0);
       expect(layout.width).toBeCloseTo(Math.min(992, layout.available - 48), 0);
       expect(layout.left).toBeCloseTo(layout.right, 0);
@@ -811,15 +840,34 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     };
     await checkBannerLayout();
     await page.screenshot({ path: info.outputPath("full-campaign-home.png") });
+    const gear = banner.getByRole("button", { name: "Campaign Settings", exact: true });
+    const settings = page.getByRole("dialog", { name: "Campaign Settings", exact: true });
+    await gear.press("Enter");
+    await expect(settings.getByLabel("Name", { exact: true })).toHaveValue("Orders export");
+    await page.screenshot({ path: info.outputPath("campaign-settings-light.png") });
+    await settings.getByLabel("Name", { exact: true }).fill("Discard this");
+    await settings.getByRole("button", { name: "Archive campaign" }).click();
+    const confirmArchive = page.getByRole("dialog", { name: "Archive Orders export?" });
+    await expect(confirmArchive.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(settings.getByLabel("Name", { exact: true })).toHaveValue("Discard this");
+    await settings.getByRole("button", { name: "Cancel" }).click();
+    await expect(gear).toBeFocused();
     await page.emulateMedia({ colorScheme: "dark" });
     await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "dark");
     await page.setViewportSize({ width: 1800, height: 1000 });
     await checkBannerLayout();
+    await expect(banner.getByRole("heading")).toHaveCSS("background-image", /radial-gradient/);
     await page.screenshot({ path: info.outputPath("wide-campaign-home-dark.png") });
     await page.setViewportSize({ width: 900, height: 840 });
     await checkBannerLayout();
     expect(await banner.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath("narrow-campaign-home-dark.png") });
+    await gear.click();
+    await expect(settings.getByLabel("Name", { exact: true })).toHaveValue("Orders export");
+    await page.screenshot({ path: info.outputPath("campaign-settings-dark.png") });
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
     await page.emulateMedia({ forcedColors: "active" });
     await expect(banner).toHaveCSS("background-image", "none");
     await expect(banner.getByRole("heading", { name: "Orders export" })).toBeVisible();
@@ -879,21 +927,22 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     const labels = card.locator(".campaign-section-label");
     await expect(labels.first()).toHaveCSS("text-transform", "none");
     await expect(labels.first()).toHaveCSS("font-weight", "400");
-    await expect(labels).toHaveText(["Assistants", "Side Chats", "Pull Requests", "Tasks"]);
+    await expect(labels).toHaveText(["Chat", "Side Chats", "Assistants", "Pull Requests", "Tasks"]);
     const sectionIcons = card.locator(
       ".campaign-section-toggle .campaign-row-icon[aria-hidden=true] > svg",
     );
-    await expect(sectionIcons).toHaveCount(4);
+    await expect(sectionIcons).toHaveCount(5);
     const shapes = await sectionIcons.evaluateAll((icons) => icons.map((icon) => icon.innerHTML));
-    expect(new Set(shapes).size).toBe(4);
+    expect(new Set(shapes).size).toBe(5);
     const ownWorkers = section.getByRole("list", { name: "Subagents of Campaign Manager" });
     await expect(ownWorkers).toHaveCount(0);
     const top = (target: Locator) => target.evaluate((node) => node.getBoundingClientRect().top);
     const tops = [
       await top(header),
+      await top(labels.first()),
       await top(mainChat),
       ...(await labels.evaluateAll((nodes) =>
-        nodes.map((node) => node.getBoundingClientRect().top),
+        nodes.slice(1).map((node) => node.getBoundingClientRect().top),
       )),
     ];
     expect([...tops].sort((a, b) => a - b)).toEqual(tops);
@@ -909,7 +958,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       section
         .getByRole("heading", { name, exact: true })
         .getByRole("button", { name, exact: true });
-    for (const name of ["Assistants", "Pull Requests", "Tasks"]) {
+    for (const name of ["Chat", "Assistants", "Pull Requests", "Tasks"]) {
       await expect(fold(name)).toHaveAttribute("aria-expanded", "true");
       const controls = await fold(name).getAttribute("aria-controls");
       expect(controls).toBeTruthy();
@@ -920,6 +969,21 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     // Side Chats starts open too; with no side chat it draws no list, so it names none.
     await expect(fold("Side Chats")).toHaveAttribute("aria-expanded", "true");
     await expect(fold("Side Chats")).not.toHaveAttribute("aria-controls", /./);
+    const chat = card.getByRole("group", { name: "Chat", exact: true });
+    await expect(chat.getByRole("button", { name: "Main Chat", exact: true })).toBeVisible();
+    await expect(chat.getByRole("heading", { level: 4 })).toHaveText(["Side Chats", "Assistants"]);
+    await fold("Side Chats").click();
+    await fold("Chat").press("Space");
+    await expect(fold("Chat")).toHaveAttribute("aria-expanded", "false");
+    await expect(mainChat).toHaveCount(0);
+    await expect(fold("Assistants")).toHaveCount(0);
+    await expect(fold("Side Chats")).toHaveCount(0);
+    await expect(fold("Pull Requests")).toBeVisible();
+    await expect(fold("Tasks")).toBeVisible();
+    await fold("Chat").press("Enter");
+    await expect(mainChat).toHaveAttribute("aria-current", "true");
+    await expect(fold("Side Chats")).toHaveAttribute("aria-expanded", "false");
+    await fold("Side Chats").click();
     // Hovering any part of a split heading paints the whole row exactly once.
     const clear = "rgba(0, 0, 0, 0)";
     for (const name of ["Assistants", "Side Chats", "Tasks"]) {
@@ -968,11 +1032,17 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(fold("Tasks")).toHaveAttribute("aria-expanded", "false");
     await fold("Tasks").locator(".campaign-row-icon").click();
     await expect(fold("Tasks")).toHaveAttribute("aria-expanded", "true");
-    // The header's chevron and each of the four sections.
-    await expect(card.locator("[aria-expanded]")).toHaveCount(5);
-    // The Orchestrator leads the assistants, with Carbon's icon; the tasks show their steps.
+    // The header's chevron and each of the five sections.
+    await expect(card.locator("[aria-expanded]")).toHaveCount(6);
+    // The Orchestrator leads the assistants, with its own origami handle; the tasks show their steps.
     const assistants = section.getByRole("group", { name: "Assistants", exact: true });
-    await expect(assistants.getByRole("button", { name: /^Orchestrator/ })).toBeVisible();
+    const orchestrator = assistants.getByRole("button", { name: /^Orchestrator/ });
+    const orchestratorIcon = orchestrator.locator(".campaign-row-icon img");
+    await expect(orchestratorIcon).toBeVisible();
+    const orchestratorUrl = await orchestratorIcon.getAttribute("src");
+    if (!orchestratorUrl) throw new Error("Missing Orchestrator handle");
+    expect(orchestratorUrl).not.toBe(ownerUrl);
+    await expect(orchestrator).toHaveAttribute("data-tooltip", /.+/);
     await expect(row(/^Write the export/)).toContainText("1/2");
     await expect(row(/^Write the export/).locator(".campaign-step")).toHaveCount(2);
     // No workspace files in the sidebar: the chat's Workspace tab lists them.
@@ -1238,6 +1308,10 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     );
     await expect(nameOf(title)).not.toHaveAttribute("data-spotlight", /./);
     await evidence("section-folded");
+    await fold("Chat").click();
+    await expect(fold("Chat")).toHaveAttribute("aria-description", "An agent inside is working");
+    await fold("Chat").click();
+    await expect(fold("Assistants")).toHaveAttribute("aria-expanded", "false");
     await fold("Assistants").click();
     await expect(heading).not.toHaveAttribute("data-spotlight", /./);
     await expect(fold("Assistants")).not.toHaveAttribute("aria-description", /./);
@@ -1251,8 +1325,13 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await fold("Pull Requests").click();
     await expect(fold("Pull Requests")).toHaveAttribute("aria-expanded", "false");
     await expect(section.getByText("No open pull requests")).toHaveCount(0);
+    await fold("Chat").click();
     await page.reload();
     await openCampaigns(page);
+    await expect(fold("Chat")).toHaveAttribute("aria-expanded", "false");
+    await fold("Chat").click();
+    await expect(ownerIcon).toHaveAttribute("src", ownerUrl);
+    await expect(orchestratorIcon).toHaveAttribute("src", orchestratorUrl);
     await expect(ownWorkers).toHaveCount(0);
     await expect(fold("Pull Requests")).toHaveAttribute("aria-expanded", "false");
     await expect(section.getByText("No open pull requests")).toHaveCount(0);
@@ -1284,12 +1363,17 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       const indent = width === "narrowest" ? 16 : 24;
       const root = columns.campaignIcon[0] ?? 0;
       expect(columns.campaignGuide).toEqual([root + 8]);
-      expect(columns.sectionIcons).toEqual(Array(4).fill(root + indent));
+      const labelOffset = width === "narrowest" ? 20 : 24;
+      expect(columns.sectionIcons).toEqual(Array(3).fill(root + indent));
       expect(columns.sectionGuides[0]).toBe(root + indent + 8);
-      expect(columns.sections[0]).toBe(root + indent + (width === "narrowest" ? 20 : 24));
-      expect(columns.icons.length).toBeGreaterThanOrEqual(5);
-      expect(columns.icons[0]).toBe(root + 2 * indent);
-      expect(columns.labels[0]).toBe((columns.icons[0] ?? 0) + 24);
+      expect(columns.sections[0]).toBe(root + indent + labelOffset);
+      expect(columns.nestedIcons.length).toBeGreaterThanOrEqual(6);
+      expect(columns.nestedIcons[0]).toBe(root + 2 * indent);
+      expect(columns.nestedLabels[0]).toBe(root + 2 * indent + labelOffset);
+      expect(columns.boxLabels[0]).toBe(root + 2 * indent + 24);
+      expect(columns.agentGuides[0]).toBe(root + 2 * indent + 8);
+      expect(columns.agentIcons[0]).toBe(root + 3 * indent);
+      expect(columns.agentLabels[0]).toBe(root + 3 * indent + 24);
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme });
         await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
