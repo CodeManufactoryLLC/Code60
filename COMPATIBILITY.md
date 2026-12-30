@@ -57,6 +57,8 @@ All providers connect over ACP. "Pinned" means Code60 installs or launches that 
 
 **Code Mode column:** whether a provider's chats and workers receive Code60's script server in place of their connectors ([MCP.md](MCP.md#code-mode)). **On** needs a passing run of `npm run test:code-mode:live -- --provider <id>` against the pinned release; the run uses that provider's account and is billed, so CI does not make it. **Not yet verified** and **Off** mean the provider keeps direct servers. **Its own** means the harness already puts every server behind a Code Mode of its own, so Code60 adds none. The values are `CODE_MODE_SUPPORT` in [`compatibility.ts`](src/contracts/compatibility.ts).
 
+Code60 checks connected providers at startup and standard commands before launch. If a private Code60 installation is older than the pinned CLI, Code60 installs the new version alongside it. Failed upgrades leave the old files intact and retry on the next launch. System installations, custom commands and explicit overrides stay under your control.
+
 Pins live in [`provider-artifacts.ts`](src/application/provider-artifacts.ts) (release archives with integrity hashes) and [`compatibility.ts`](src/contracts/compatibility.ts) (ACP adapters). Setups saved by earlier Code60 releases with unpinned adapter commands are migrated to the pinned commands automatically.
 
 ## Runtime and platforms

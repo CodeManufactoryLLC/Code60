@@ -15,6 +15,7 @@ import {
   verifyPrivatePath,
 } from "../platform/index.js";
 import { CodexSetupError, loginCodex } from "./codex-login.js";
+import { hasEarlierRelease } from "./managed-releases.js";
 import { commandIdentity, PROVIDERS } from "./provider-catalog.js";
 
 export const MANAGED_CODEX_VERSION = "0.171.0";
@@ -136,13 +137,16 @@ export function createCodexProvider(
   const layout = managedCodexLayout(os);
   const binDirectory = join(directory, ...layout.bin);
   /** The pinned package's executable inside `root`, or null when the layout there is not valid. */
-  const verifiedExecutable = async (root: string) => {
-    const pkg = JSON.parse(await readFile(join(root, ...layout.packageJson), "utf8"));
-    if (pkg.name !== "@openai/codex" || pkg.version !== MANAGED_CODEX_VERSION) return null;
+  const verifiedExecutable = async (root: string, version = MANAGED_CODEX_VERSION) => {
+    const manifest = join(root, ...layout.packageJson);
+    const resolved = await realpath(root);
+    if (!(await lstat(manifest)).isFile() || !containedIn(os, resolved, await realpath(manifest)))
+      return null;
+    const pkg = JSON.parse(await readFile(manifest, "utf8"));
+    if (pkg.name !== "@openai/codex" || pkg.version !== version) return null;
     const file = join(root, ...layout.executable);
     const target = await realpath(file);
-    if (!containedIn(os, await realpath(root), target) || !(await stat(target)).isFile())
-      return null;
+    if (!containedIn(os, resolved, target) || !(await stat(target)).isFile()) return null;
     await access(file, constants.X_OK);
     return file;
   };
@@ -293,5 +297,17 @@ export function createCodexProvider(
       release,
     });
   };
-  return { environment, install, login, cleanup, executable, supported: !env.CODEX_PATH };
+  const upgrade = async (signal: AbortSignal) => {
+    if (env.CODEX_PATH) return false;
+    if (await validManaged()) return true;
+    const managed = await hasEarlierRelease(
+      env,
+      "codex",
+      MANAGED_CODEX_VERSION,
+      async (root, version) => (await verifiedExecutable(root, version)) !== null,
+    );
+    if (managed) await install(signal);
+    return managed;
+  };
+  return { environment, install, login, cleanup, executable, upgrade, supported: !env.CODEX_PATH };
 }

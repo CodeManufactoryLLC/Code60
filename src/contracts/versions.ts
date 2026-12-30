@@ -183,13 +183,24 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     mismatch: "Stored legacy adapter commands are migrated to the pinned command.",
   },
   {
+    id: "managed-providers",
+    label: "Managed provider CLI archives",
+    kind: "external",
+    scheme: "pinned",
+    public: false,
+    sources: [source("src/application/provider-artifacts.ts", "PROVIDER_RELEASES")],
+    mismatch:
+      "Code60 installs newer pinned releases alongside older private copies and leaves system CLIs alone.",
+  },
+  {
     id: "managed-codex",
     label: "Managed Codex release",
     kind: "external",
     scheme: "pinned",
     public: false,
     sources: [source("src/application/codex-provider.ts", "MANAGED_CODEX_VERSION")],
-    mismatch: "Code60 installs and runs this release of Codex for the managed provider.",
+    mismatch:
+      "Code60 upgrades earlier managed Codex packages to this pin in a separate private directory.",
     gap: "Defined outside src/application/provider-artifacts.ts, where CON-7.1.2 puts provider release pins.",
   },
 

@@ -5,7 +5,6 @@ import {
   link,
   lstat,
   mkdtemp,
-  readFile,
   realpath,
   rename,
   rm,
@@ -23,12 +22,15 @@ import {
   type OwnedProcess,
   PRIVATE_FILE_MODE,
   privateDirectory,
+  readPrivateJson,
   spawnOwnedProcess,
   userHome,
   verifyPrivatePath,
 } from "../platform/index.js";
 import { code60ProviderAgents, type OpenRouterKeyStore } from "./code60-provider.js";
-import { codexProviderAgents } from "./codex-provider.js";
+import { codexProviderAgents, createCodexProvider } from "./codex-provider.js";
+import { prepareUnlessAborted } from "./diff-reads.js";
+import { hasEarlierRelease } from "./managed-releases.js";
 import { downloadProviderArtifact, extractProviderArchive } from "./provider-archive.js";
 import {
   type ManagedProviderRelease,
@@ -56,6 +58,7 @@ const updateEnvironment: Record<string, Record<string, string>> = {
   opencode: { OPENCODE_DISABLE_AUTOUPDATE: "1" },
 };
 const overrideKeys: Record<string, readonly string[]> = {
+  codex: ["CODEX_PATH"],
   code60: ["OPENROUTER_API_KEY"],
   claude: ["CLAUDE_CODE_EXECUTABLE"],
   antigravity: [],
@@ -66,6 +69,10 @@ const overrideKeys: Record<string, readonly string[]> = {
 };
 export const managedProviderDirectory = (env: NodeJS.ProcessEnv, id: string) =>
   join(code60Paths(env).providers, id, PROVIDER_RELEASES[id]?.version ?? "unknown");
+function managedEnvironment(env: NodeJS.ProcessEnv, id: string) {
+  const bin = join(managedProviderDirectory(env, id), "bin");
+  return { ...env, PATH: `${bin}${delimiter}${env.PATH ?? ""}` };
+}
 const ADAPTER_ENTRY = join(
   "adapter",
   "node_modules",
@@ -148,32 +155,40 @@ export function createProviderRuntime(
       staging.delete(path);
     }
   };
-  const valid = async (id: string) => {
-    const directory = managedProviderDirectory(env, id);
+  const installedIdentity = async (id: string, directory: string) => {
     try {
       await verifyPrivatePath(directory, true);
-      const receipt = JSON.parse(await readFile(join(directory, "release.json"), "utf8"));
-      const releaseInfo = PROVIDER_RELEASES[id];
-      if (!releaseInfo || receipt.identity !== managedProviderIdentity(releaseInfo, target))
-        return false;
+      const receipt = await readPrivateJson(join(directory, "release.json"), 1024);
+      if (
+        !receipt ||
+        typeof receipt !== "object" ||
+        !("identity" in receipt) ||
+        typeof receipt.identity !== "string" ||
+        !/^[0-9a-f]{64}$/.test(receipt.identity)
+      )
+        return null;
       const root = await realpath(directory);
       for (const name of managedProviderLayout(hostPlatform().os, id).required) {
         const file = join(directory, name);
         const resolved = await realpath(file);
-        if (!inside(root, resolved) || !(await stat(resolved)).isFile()) return false;
+        if (!inside(root, resolved) || !(await stat(resolved)).isFile()) return null;
         await access(file, constants.X_OK);
       }
-      return true;
+      return receipt.identity;
     } catch {
-      return false;
+      return null;
     }
   };
-  const environment = async (id: string) => {
-    const directory = managedProviderDirectory(env, id);
-    return (await valid(id))
-      ? { ...env, PATH: `${join(directory, "bin")}${delimiter}${env.PATH ?? ""}` }
-      : { ...env };
+  const valid = async (id: string) => {
+    const release = PROVIDER_RELEASES[id];
+    return (
+      !!release &&
+      (await installedIdentity(id, managedProviderDirectory(env, id))) ===
+        managedProviderIdentity(release, target)
+    );
   };
+  const environment = async (id: string) =>
+    (await valid(id)) ? managedEnvironment(env, id) : { ...env };
   const executable = async (id: string) => {
     const current = await environment(id);
     for (const parent of (current.PATH ?? "").split(delimiter).filter((path) => isAbsolute(path))) {
@@ -280,24 +295,20 @@ export function createProviderRuntime(
           );
         await rm(adapter);
       }
-      await writeFile(
-        join(stage, "release.json"),
-        JSON.stringify({
-          identity: managedProviderIdentity(releaseInfo, target),
-        }),
-        { mode: PRIVATE_FILE_MODE },
-      );
-      const root = await realpath(stage);
-      for (const name of layout.required) {
-        const path = join(stage, name);
-        const resolved = await realpath(path);
-        if (!inside(root, resolved) || !(await stat(resolved)).isFile())
-          throw new ProviderSetupError("install");
-        await access(path, constants.X_OK);
-      }
+      const identity = managedProviderIdentity(releaseInfo, target);
+      await writeFile(join(stage, "release.json"), JSON.stringify({ identity }), {
+        mode: PRIVATE_FILE_MODE,
+      });
+      if ((await installedIdentity(id, stage)) !== identity)
+        throw new ProviderSetupError("install");
       combined.throwIfAborted();
-      await rename(stage, directory);
-      staging.delete(stage);
+      try {
+        await rename(stage, directory);
+        staging.delete(stage);
+      } catch (error) {
+        // Another backend sharing this private home may have published the same pin.
+        if (!(await valid(id))) throw error;
+      }
     } catch (error) {
       outcome =
         error instanceof ProviderSetupError
@@ -383,7 +394,20 @@ export function createProviderRuntime(
       },
     };
   }
-  return { policies, environment, executable, valid };
+  const upgrade = async (id: string, signal: AbortSignal) => {
+    const release = PROVIDER_RELEASES[id];
+    if (!release?.archives[target] || !policies[id as SetupProviderId]?.supported) return false;
+    if (await valid(id)) return true;
+    const managed = await hasEarlierRelease(
+      env,
+      id,
+      release.version,
+      async (directory) => (await installedIdentity(id, directory)) !== null,
+    );
+    if (managed) await install(id, signal);
+    return managed;
+  };
+  return { policies, environment, executable, valid, upgrade };
 }
 /** How long an exited version check's output may stay open, as when a descendant still holds it. */
 const VERSION_OUTPUT_GRACE_MS = 1_000;
@@ -422,48 +446,98 @@ async function waitExit(
     signal.removeEventListener("abort", abort);
   }
 }
+type Launch = Pick<Parameters<CoreDeps["agents"]["start"]>[0], "name" | "command" | "env">;
+
+function standardProvider(spec: Launch, env: NodeJS.ProcessEnv) {
+  const provider = PROVIDERS.find(({ id }) => id === spec.name);
+  return (
+    provider &&
+    (provider.id === "codex" || Object.hasOwn(PROVIDER_RELEASES, provider.id)) &&
+    commandIdentity(spec.command) === commandIdentity(provider.command) &&
+    !(overrideKeys[provider.id] ?? []).some((key) => env[key] || spec.env?.[key])
+  );
+}
+
+/**
+ * One upgrade per provider across startup, chats, reviews and scheduled jobs. Each upgrade
+ * owns its installer so cancelling setup or updating another CLI cannot clean up its staging.
+ */
+export class ManagedProviderUpdates {
+  private readonly pending = new Map<string, Promise<boolean>>();
+  private readonly stop = new AbortController();
+
+  constructor(
+    private readonly env: NodeJS.ProcessEnv,
+    private readonly options: Parameters<typeof createProviderRuntime>[1] = {},
+  ) {}
+
+  /** True only when this standard command has a managed copy at the current pin. */
+  async ensure(spec: Launch, signal?: AbortSignal) {
+    if (!standardProvider(spec, this.env)) return false;
+    signal?.throwIfAborted();
+    this.stop.signal.throwIfAborted();
+    const id = spec.name;
+    let task = this.pending.get(id);
+    if (!task) {
+      task = (
+        id === "codex"
+          ? createCodexProvider(this.env).upgrade(this.stop.signal)
+          : createProviderRuntime(this.env, this.options).upgrade(id, this.stop.signal)
+      ).finally(() => this.pending.delete(id));
+      this.pending.set(id, task);
+    }
+    // Cancelling one caller leaves the shared install running for other launches.
+    return signal ? prepareUnlessAborted(task, signal) : task;
+  }
+
+  /** Detection can join a startup upgrade without initiating an installation. */
+  async waitForPending(spec: Launch, signal: AbortSignal) {
+    const task = this.pending.get(spec.name);
+    if (task && standardProvider(spec, this.env)) await prepareUnlessAborted(task, signal);
+  }
+
+  async shutdown() {
+    this.stop.abort();
+    await Promise.allSettled(this.pending.values());
+  }
+}
+
 /** Resolve managed tools per standard integration, preserving configured command hashes and overrides. */
 export function providerAgents(
   agents: CoreDeps["agents"],
   env: NodeJS.ProcessEnv,
   openRouterKeys?: Pick<OpenRouterKeyStore, "read">,
+  updates = new ManagedProviderUpdates(env),
 ): CoreDeps["agents"] {
   const base = codexProviderAgents(code60ProviderAgents(agents, env, openRouterKeys), env);
-  const runtime = createProviderRuntime(env);
-  const prepare = async (spec: Parameters<typeof agents.start>[0]) => {
+  const prepare = async (spec: Parameters<typeof agents.start>[0], signal?: AbortSignal) => {
     const id = spec.name;
-    if (
-      !PROVIDER_RELEASES[id] ||
-      commandIdentity(spec.command) !==
-        commandIdentity(PROVIDERS.find((provider) => provider.id === id)?.command ?? []) ||
-      (overrideKeys[id] ?? []).some((key) => !!env[key] || !!spec.env?.[key])
-    )
-      return spec;
-    if (!(await runtime.valid(id))) return spec;
-    const current = await runtime.executable(id);
+    if (!(await updates.ensure(spec, signal)) || id === "codex") return spec;
+    const managed = managedEnvironment(env, id);
     const directory = managedProviderDirectory(env, id);
+    const file = join(directory, managedProviderLayout(hostPlatform().os, id).executable);
     return {
       ...spec,
       command:
         id === "claude"
           ? ([process.execPath, join(directory, ADAPTER_ENTRY)] as const)
-          : ([current.file, ...spec.command.slice(1)] as [string, ...string[]]),
+          : ([file, ...spec.command.slice(1)] as [string, ...string[]]),
       env: {
-        ...current.env,
+        ...managed,
         ...spec.env,
-        PATH: current.env.PATH as string,
+        PATH: managed.PATH,
         ...updateEnvironment[id],
-        ...(id === "claude" ? { CLAUDE_CODE_EXECUTABLE: current.file } : {}),
+        ...(id === "claude" ? { CLAUDE_CODE_EXECUTABLE: file } : {}),
       } as Record<string, string>,
     };
   };
   const restore = base.restore?.bind(base);
   return {
-    start: async (spec, signal) => base.start(await prepare(spec), signal),
+    start: async (spec, signal) => base.start(await prepare(spec, signal), signal),
     ...(restore
       ? {
           restore: async (spec: Parameters<typeof restore>[0], id: string, signal?: AbortSignal) =>
-            restore(await prepare(spec), id, signal),
+            restore(await prepare(spec, signal), id, signal),
         }
       : {}),
   };

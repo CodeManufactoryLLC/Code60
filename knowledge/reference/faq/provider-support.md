@@ -8,6 +8,8 @@ summary: Frequently asked questions on Code60's standard Agent Provider catalog,
 updated: 2026-12-29
 code_refs:
   - src/application/provider-catalog.ts
+  - src/application/provider-runtime.ts
+  - src/application/codex-provider.ts
   - src/application/code60-provider.ts
   - src/application/provider-setup-policy.ts
   - src/application/provider-handoff.ts
@@ -36,6 +38,14 @@ In-app setup verifies release integrity before placing exact versions into priva
 **Code60 Agent** is built in and is the default provider. It embeds the open-source pi coding agent and needs only an OpenRouter API key.
 
 See [FAQ: Provider Authentication](provider-authentication.md) for per-provider login steps covering Code60 Agent, Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode, and Cursor.
+
+### Do I need to reinstall a provider after updating Code60?
+
+If you installed the CLI through Code60, it updates automatically. Code60 checks connected providers at startup and checks again before launching a provider. It installs the newer pinned version alongside the previous copy.
+
+If a download fails, Code60 keeps the previous files and retries the next time you launch that provider.
+
+If you installed the CLI yourself, keep using your usual update method. Code60 leaves system CLIs, custom commands and explicit executable overrides alone.
 
 ### Does Code60 work with local models?
 
