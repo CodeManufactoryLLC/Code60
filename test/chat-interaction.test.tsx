@@ -216,6 +216,38 @@ describe("composer interaction", () => {
     expect(composer.state.draft).toBe("Keep me");
   });
 
+  it("filters live commands and follows replacements without sending", () => {
+    const onSend = vi.fn(async () => true);
+    const status = { name: "git:status", description: "Review local edits", hint: "paths" };
+    const list = { name: "list", description: "List files" };
+    const composer = setup({ commands, agentCommands: [list, status], onSend });
+    call(composer.render().input, "onFocus");
+    composer.type("/");
+    expect(composer.render().options).toHaveLength(2);
+    composer.key("ArrowDown");
+    expect(composer.render().input["aria-activedescendant"]).toBe(composer.render().options[1]?.id);
+    composer.key("Escape");
+    expect(composer.render().options).toHaveLength(0);
+    composer.type("/rev");
+    expect(composer.render().options).toHaveLength(1);
+    composer.props.agentCommands = [list];
+    expect(composer.render().options).toHaveLength(0);
+    expect(composer.state.draft).toBe("/rev");
+    composer.props.agentCommands = [status];
+    composer.key("Tab");
+    expect(onSend).not.toHaveBeenCalled();
+    expect(composer.state.draft).toBe("/git:status ");
+    expect(composer.render().input.placeholder).toBe("paths");
+    expect(composer.field.setSelectionRange).toHaveBeenCalledWith(12, 12);
+    composer.type("/git");
+    composer.key("Enter");
+    expect(composer.state.draft).toBe("/git:status ");
+    expect(onSend).not.toHaveBeenCalled();
+    composer.type("/git:status src");
+    composer.key("Enter");
+    expect(onSend).toHaveBeenCalledWith("/git:status src");
+  });
+
   it("sends slash text unchanged even when a project command matches", () => {
     const onSend = vi.fn(async () => true);
     const composer = setup({ commands, onSend });

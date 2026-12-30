@@ -48,6 +48,7 @@ createFakeAgent({
       );
   },
   sessionInfo: process.argv.includes("--session-info"),
+  slashCommands: process.argv.includes("--slash-commands"),
   campaign: process.argv.includes("--campaign"),
   reviewWorkflow: process.argv.includes("--review"),
   relayWorkflow: process.argv.includes("--relay"),

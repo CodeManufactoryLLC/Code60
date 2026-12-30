@@ -108,6 +108,7 @@ describe("ACP client (in process)", () => {
       "message",
       "acp",
       "thought",
+      "sessionState",
       "acp",
       "acp",
       "toolCall",
@@ -119,6 +120,7 @@ describe("ACP client (in process)", () => {
     expect(updates.filter((u) => u.type !== "acp")).toEqual([
       { type: "message", text: "hello" },
       { type: "thought", text: "hmm" },
+      { type: "sessionState", state: expect.objectContaining({ availableCommands: [] }) },
       {
         type: "toolCall",
         toolCallId: "t1",

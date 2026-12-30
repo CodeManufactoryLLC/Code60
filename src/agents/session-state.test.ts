@@ -262,3 +262,29 @@ describe("ACP session state", () => {
     });
   });
 });
+
+it("bounds advertised commands, keeps valid neighbours and replaces stale lists", () => {
+  const tracker = new SessionStateTracker();
+  const update = (availableCommands: unknown) =>
+    tracker.update({ sessionUpdate: "available_commands_update", availableCommands });
+  const entry = { name: "tool:demo.v1-2_a", description: "Demo", input: { hint: "what to run" } };
+  update([
+    null,
+    { ...entry, name: "/unsafe" },
+    { ...entry, name: "b".repeat(65) },
+    { ...entry, description: "d".repeat(1025) },
+    { ...entry, input: { hint: "h".repeat(257) } },
+    entry,
+    entry,
+    { name: "1", description: "One", input: null },
+  ]);
+  expect(tracker.state.availableCommands).toEqual([
+    { name: entry.name, description: "Demo", hint: "what to run" },
+    { name: "1", description: "One" },
+  ]);
+  update(Array.from({ length: 260 }, (_, i) => ({ ...entry, name: String(i) })));
+  expect(tracker.state.availableCommands).toHaveLength(256);
+  expect(sessionStateSchema.parse(tracker.state)).not.toHaveProperty("availableCommands");
+  update(null);
+  expect(tracker.state.availableCommands).toEqual([]);
+});

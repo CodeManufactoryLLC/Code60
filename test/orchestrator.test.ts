@@ -1682,6 +1682,77 @@ describe("harness session controls", () => {
     await expect(orch.setMode("r1", change)).rejects.toThrow(/idle/);
   });
 
+  it("delivers only the person's advertised controls verbatim and keeps context for other turns", async () => {
+    const { orch, agents, store } = await setup({
+      mode: "interactive",
+      prompt: "",
+      promptContext: () => "Operating context",
+      campaignRules: () => "Campaign rules",
+    });
+    orch.start();
+    await flush();
+    const session = agents.sessions[0];
+    session?.update({
+      type: "sessionState",
+      state: {
+        model: null,
+        modes: null,
+        usage: null,
+        availableCommands: [{ name: "model", description: "Select" }],
+      },
+    });
+    await orch.reply("r1", "/model a/b");
+    await flush();
+    expect(session?.prompts).toEqual(["/model a/b"]);
+    expect(store.events.findLast((event) => event.type === "prompt")).toMatchObject({
+      text: "/model a/b",
+    });
+    await orch.reply("r1", "/models");
+    await flush();
+    await orch.reply("r1", "/model", "automatic");
+    await flush();
+    await orch.reply("r1", "/model", undefined, "Attached context");
+    await flush();
+    expect(session?.prompts.slice(1)).toEqual([
+      "Campaign rules\n\nOperating context\n\n--- User request ---\n/models",
+      "Campaign rules\n\nOperating context\n\n--- Automatic Code60 update (not written by the user) ---\n/model",
+      "Campaign rules\n\nOperating context\n\n--- User request ---\nAttached context",
+    ]);
+    await orch.shutdown();
+  });
+
+  it("publishes commands only in live views and drops them on handoff and exit", async () => {
+    const { orch, agents, store } = await setup({ mode: "interactive", prompt: "", count: 1 });
+    orch.start();
+    await flush();
+    const advertise = (name: string): SessionState => ({
+      model: null,
+      modes: null,
+      usage: null,
+      availableCommands: [{ name, description: "Live" }],
+    });
+    const first = agents.sessions[0];
+    first?.update({ type: "sessionState", state: advertise("first") });
+    first?.update({ type: "sessionState", state: advertise("second") });
+    const commands = () => orch.runs()[0]?.sessionState?.availableCommands;
+    expect(commands()).toEqual(advertise("second").availableCommands);
+    expect(store.records.get("r1")?.sessionState).not.toHaveProperty("availableCommands");
+    expect(store.events.filter((e) => e.type === "sessionState")).toEqual([
+      expect.objectContaining({ state: { model: null, modes: null, usage: null } }),
+    ]);
+    await orch.switchProvider("r1", {
+      provider: "fixture",
+      command: ["fixture"],
+      noteText: "Changed provider.",
+    });
+    first?.update({ type: "sessionState", state: advertise("late") });
+    expect(commands()).toBeUndefined();
+    agents.sessions.at(-1)?.update({ type: "sessionState", state: advertise("fresh") });
+    expect(commands()).toEqual(advertise("fresh").availableCommands);
+    await orch.shutdown();
+    expect(commands()).toBeUndefined();
+  });
+
   it("keeps a stopped queued run cancelled without creating a worktree when slots free up", async () => {
     const { orch, agents, git, store, status } = await setup({
       count: 3,

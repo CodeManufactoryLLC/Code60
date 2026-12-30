@@ -33,6 +33,8 @@ import {
   renderGlobalRules,
   renderPrompt,
   renderResumeNotice,
+  type SessionCommand,
+  type SessionState,
   SHOWN_IMAGE_LIMITS,
   SYSTEM,
   shownImageCaption,
@@ -280,6 +282,7 @@ export class Run {
   private resolveFinished!: () => void;
   private session: AgentSession | undefined;
   private sessionExited = false;
+  private sessionCommands: SessionCommand[] | undefined;
   private modeChanging = false;
   private switching = false;
   private pendingHandoffSummary: string | undefined;
@@ -498,6 +501,14 @@ export class Run {
 
   view(): RunView {
     const r = this.record;
+    const availableCommands =
+      this.session &&
+      !this.sessionExited &&
+      !this.ending &&
+      !this.switching &&
+      ACTIVE_STATUSES.has(r.status)
+        ? this.sessionCommands
+        : undefined;
     return {
       id: r.id,
       agent: r.agent,
@@ -510,7 +521,13 @@ export class Run {
       ...(r.lastStopReason === undefined ? {} : { lastStopReason: r.lastStopReason }),
       ...(this.lastOutcome ? { lastOutcome: this.lastOutcome.status } : {}),
       ...(r.autoContinues === undefined ? {} : { autoContinues: r.autoContinues }),
-      ...(r.sessionState === undefined ? {} : { sessionState: r.sessionState }),
+      ...(r.sessionState === undefined
+        ? {}
+        : {
+            sessionState: availableCommands
+              ? { ...r.sessionState, availableCommands }
+              : r.sessionState,
+          }),
       modeChanging: this.modeChanging || this.switching || this.suspending,
       ...(r.pausing === undefined ? {} : { pausing: r.pausing }),
       pending: this.gate.pending().map(({ id, request, sessionRule }) => {
@@ -895,6 +912,32 @@ export class Run {
     if (images?.length && !this.session?.imageSupported)
       throw new Error("Could not send images. Choose a provider and model that accept images.");
     const sender = promptSender(origin);
+    // ACP dispatches a session control only at the start of the prompt. Never
+    // treat an automatic message, expanded prompt or attachment as a control.
+    const command = /^\/(\S+)/.exec(text)?.[1];
+    if (
+      origin === undefined &&
+      !images?.length &&
+      deliveredText === text &&
+      command &&
+      this.sessionCommands?.some(({ name }) => name === command)
+    ) {
+      // Leave pending resume and handoff context for the next model request.
+      return this.dispatchTurn(() =>
+        this.runTurn(
+          text,
+          true,
+          false,
+          text,
+          sender,
+          false,
+          undefined,
+          undefined,
+          undefined,
+          "session-control",
+        ),
+      );
+    }
     const { request, draft } = this.request(sender, deliveredText);
     // A resumed agent first learns that it was paused; the user's text stays as typed.
     const notice = this.pendingResumeNotice;
@@ -1714,6 +1757,7 @@ export class Run {
       sent,
     ),
     images?: readonly PromptImage[],
+    kind: "prompt" | "session-control" = "prompt",
   ): Promise<void> {
     const sender = promptSender(origin);
     let session = this.session as AgentSession;
@@ -1755,9 +1799,10 @@ export class Run {
         if (this.cancelCause || this.shutdownRequested)
           return await this.notSent(statusSaved, "Cancelled before this message was sent.", text);
       }
-      // User-authored rules lead every delivered turn; the recorded prompt keeps the typed text.
+      const sessionControl = kind === "session-control";
+      // User-authored rules lead every model request; the recorded prompt keeps the typed text.
       // A campaign's rules come after the global rules and before the operating context.
-      const campaignRules = this.settings.campaignRules?.();
+      const campaignRules = sessionControl ? undefined : this.settings.campaignRules?.();
       if (campaignRules) {
         sent = `${campaignRules}\n\n${sent}`;
         draft.prepend(
@@ -1769,7 +1814,7 @@ export class Run {
           campaignRules.length + 2,
         );
       }
-      const rules = this.deps.globalRules?.() ?? "";
+      const rules = sessionControl ? "" : (this.deps.globalRules?.() ?? "");
       if (rules.trim() !== "") {
         const rendered = renderGlobalRules(rules);
         sent = `${rendered}\n\n${sent}`;
@@ -1782,7 +1827,7 @@ export class Run {
           rendered.length + 2,
         );
       }
-      if (this.memory) {
+      if (!sessionControl && this.memory) {
         const abort = new AbortController();
         this.preparationAbort = abort;
         const signal = AbortSignal.any([this.startAbort.signal, abort.signal]);
@@ -2333,8 +2378,17 @@ export class Run {
 
   private emit(body: RunEventBody | AgentUpdate): void {
     if (body.type === "sessionState") {
-      if (JSON.stringify(this.record.sessionState) === JSON.stringify(body.state)) return;
-      this.record.sessionState = body.state;
+      // Only the live view carries command suggestions. The typed event and run record
+      // share the durable state, so a stale provider cannot offer commands on reopen.
+      const { availableCommands, ...state }: SessionState = body.state;
+      const changed = JSON.stringify(this.sessionCommands) !== JSON.stringify(availableCommands);
+      this.sessionCommands = availableCommands;
+      if (JSON.stringify(this.record.sessionState) === JSON.stringify(state)) {
+        if (changed) this.deps.onChange();
+        return;
+      }
+      body = { ...body, state };
+      this.record.sessionState = state;
       void this.save();
     }
     // The sequence number is part of the event, so live and saved copies serialize identically.
