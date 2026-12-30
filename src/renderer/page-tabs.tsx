@@ -19,6 +19,7 @@ import {
 import { NAVIGATION_DOCK_BUTTON_ID, SIDEBAR_ID } from "./navigation-dock.js";
 import { sidebarPageElementId, sidebarRowOf } from "./navigation-tree.js";
 import { type PrimarySidebarViewId, shownSidebarView } from "./primary-sidebar-views.js";
+import { useSelectionOrigin } from "./selection-origin.js";
 import type { ServiceDot } from "./service-status.js";
 import type { PageId, PageTabs, SettingsSectionId } from "./tabs.js";
 
@@ -394,6 +395,7 @@ export function PageTabBar({
         : "true";
   const titleBar = useWindowControlsOverlay();
   const activeView = shownSidebarView(sidebarView, database);
+  const selection = useSelectionOrigin("vertical");
   return (
     <>
       <Header
@@ -520,6 +522,7 @@ export function PageTabBar({
             kind="ghost"
             className="activity-bar-button"
             data-activity-item="campaigns"
+            ref={tabs.active === "chat" && activeView === "campaigns" ? selection : undefined}
             aria-current={tabs.active === "chat" && activeView === "campaigns" ? "page" : undefined}
             disabled={!database}
             onClick={() => {
@@ -538,6 +541,7 @@ export function PageTabBar({
             kind="ghost"
             className="activity-bar-button"
             data-activity-item="projects"
+            ref={activeView === "projects" ? selection : undefined}
             aria-current={activeView === "projects" ? "page" : undefined}
             disabled={!pageAvailable("projects", database)}
             onClick={() => {
@@ -556,6 +560,7 @@ export function PageTabBar({
             kind="ghost"
             className="activity-bar-button"
             data-activity-item="search"
+            ref={activeView === "search" ? selection : undefined}
             // Search is a Primary Sidebar view: it changes only the sidebar and opens no tab.
             aria-current={activeView === "search" ? "page" : undefined}
             disabled={!pageAvailable("search", database)}
@@ -588,6 +593,7 @@ export function PageTabBar({
             kind="ghost"
             className="activity-bar-button"
             data-activity-item="settings"
+            ref={activeView === "settings" ? selection : undefined}
             aria-current={activeView === "settings" ? "page" : settingsMark}
             onClick={() => {
               // It shows the Settings list in the Primary Sidebar, and leaves the shown tab.

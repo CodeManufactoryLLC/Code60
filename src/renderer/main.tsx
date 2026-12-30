@@ -31,6 +31,7 @@ import "./carbon/campaigns.scss";
 import "./carbon/inbox.scss";
 import "./carbon/ask.scss";
 import "./carbon/worker-slots.scss";
+import "./carbon/interaction.scss";
 
 // The first frame has the saved appearance, the window controls' insets and the bundled faces.
 const page = document.documentElement;
