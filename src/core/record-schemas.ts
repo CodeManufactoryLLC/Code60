@@ -14,6 +14,7 @@ import {
   SHOWN_IMAGE_TYPES,
   sessionStateSchema,
   stopReasonSchema,
+  toolDetailsSchema,
   toolKindSchema,
 } from "../contracts/index.js";
 
@@ -145,6 +146,7 @@ const runEventBodySchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("thought"), text: z.string() }),
   z.object({
     type: z.literal("toolCall"),
+    ...toolDetailsSchema.shape,
     toolCallId: z.string(),
     title: z.string(),
     kind: toolKindSchema,

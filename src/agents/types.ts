@@ -8,6 +8,7 @@ import type {
   NoticeSeverity,
   SessionState,
   StopReason,
+  ToolDetails,
   ToolKind,
   UsageAttribution,
 } from "../contracts/index.js";
@@ -28,7 +29,7 @@ export interface RawAcpUpdate {
 export type AgentUpdate =
   | { type: "message"; text: string; messageId?: string | null }
   | { type: "thought"; text: string }
-  | {
+  | (ToolDetails & {
       type: "toolCall";
       toolCallId: string;
       title: string;
@@ -41,7 +42,7 @@ export type AgentUpdate =
        * sent it. For the run that owns the session only: it is removed before the update is saved.
        */
       codeMode?: { key?: string } | undefined;
-    }
+    })
   /**
    * An ACP session notice. Its plain text is untrusted agent output: it is never part of the
    * agent's reply, and is shown only as text.

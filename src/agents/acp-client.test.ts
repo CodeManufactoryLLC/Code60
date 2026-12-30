@@ -1560,6 +1560,8 @@ it("carries a Code Mode script on its permission request and on nothing else", a
       title: "code60_execute",
       kind: "other",
       rawInput: { code: "return await tools.docs__query({})" },
+      content: [{ type: "diff", path: "file", newText: "return await tools.docs__query({})" }],
+      rawOutput: "return await tools.docs__query({})",
       ...execute,
     });
     // A later update without arguments keeps the script the call announced.
@@ -1613,6 +1615,7 @@ it("carries a Code Mode script on its permission request and on nothing else", a
     expect(calls.length).toBeGreaterThan(0);
     expect(JSON.stringify(calls)).not.toContain("tools.docs__query");
     // A script call is marked with a key of its script, on each update; no other call is.
+    expect(JSON.stringify(updates)).not.toContain("return await tools.docs__query");
     const key = codeModeScriptKey("return await tools.docs__query({})");
     expect(calls.map((update) => [update.toolCallId, update.codeMode])).toEqual([
       ["script-1", { key }],

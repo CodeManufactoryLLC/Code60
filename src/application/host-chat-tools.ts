@@ -80,6 +80,22 @@ import type { ReviewStore } from "./reviews.js";
 import type { ScopedPoller } from "./scoped-poller.js";
 import { captureTask } from "./task-context.js";
 
+/** Project agents may inspect tool activity, but the payload belongs to the desktop.
+ * Project before search and clipping, including raw updates that are not complete JSON. */
+function eventDetails(event: RunEvent): string {
+  if (event.type === "toolCall") {
+    const { toolCallId, title, kind, status, mcp } = event;
+    return JSON.stringify({ toolCallId, title, kind, status, mcp });
+  }
+  if (event.type === "acp") {
+    if (event.update === "tool_call" || event.update === "tool_call_update")
+      return JSON.stringify({ sessionUpdate: event.update });
+    return event.payload + (event.truncated ? `… [truncated; ${event.size} bytes in full]` : "");
+  }
+  const { runId: _, seq: _seq, at: _at, type: _type, ...details } = event;
+  return JSON.stringify(details);
+}
+
 function mcpSessionMetrics(events: readonly RunEvent[], now: number) {
   const completed: number[] = [];
   let prompt: { at: number; turn: number } | undefined;
@@ -580,7 +596,7 @@ export class HostChatTools {
       if (table === "events") {
         return runs.flatMap(({ record }) =>
           (eventsByRun.get(record.id) ?? []).map((event, index) => {
-            const { runId: _, seq: _seq, at, type, ...details } = event;
+            const { at, type } = event;
             return {
               id: `${record.id}:${index}`,
               at,
@@ -598,11 +614,7 @@ export class HostChatTools {
               update: event.type === "acp" ? event.update : "",
               kind: "kind" in event ? (event.kind ?? "") : "",
               toolCallId: "toolCallId" in event ? (event.toolCallId ?? "") : "",
-              // Raw ACP updates keep their own JSON text; MCP clips long text with a marker.
-              details:
-                event.type === "acp"
-                  ? `${event.payload}${event.truncated ? `… [truncated; ${event.size} bytes in full]` : ""}`
-                  : JSON.stringify(details),
+              details: eventDetails(event),
               ...(event.type === "acp" ? { size: event.size } : {}),
             };
           }),

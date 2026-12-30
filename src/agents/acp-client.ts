@@ -37,6 +37,7 @@ import { devTelemetry, telemetryPreview, userErrorMessage } from "../platform/in
 import { ImageRedactor } from "./image-redaction.js";
 import { mapPlan } from "./plan.js";
 import { SessionStateTracker } from "./session-state.js";
+import { toolDetails } from "./tool-details.js";
 import type { AgentMcpServer } from "./types.js";
 import {
   type AgentUpdate,
@@ -202,7 +203,7 @@ export function toToolKind(kind: unknown): ToolKind {
     : "other";
 }
 
-interface KnownToolCall {
+interface KnownToolCall extends ReturnType<typeof toolDetails> {
   title: string;
   kind: ToolKind;
   status: string;
@@ -534,6 +535,7 @@ export function mapUpdate(
       if (script !== undefined) call.script = script;
       const digest = inputDigestOf(update.rawInput);
       if (digest !== undefined) call.inputDigest = digest;
+      Object.assign(call, toolDetails(update, undefined, call.mcpTool === CODE_MODE_EXECUTE_TOOL));
       toolCalls.set(update.toolCallId, call);
       const { mcpTool: _tool, script: _script, inputDigest: _digest, ...emitted } = call;
       const codeMode = scriptCallMark(call);
@@ -555,6 +557,7 @@ export function mapUpdate(
         scriptOf(call.mcpTool, update.rawInput) ??
         (call.mcpTool === CODE_MODE_EXECUTE_TOOL ? known?.script : undefined);
       if (script !== undefined) call.script = script;
+      Object.assign(call, toolDetails(update, known, call.mcpTool === CODE_MODE_EXECUTE_TOOL));
       const digest = inputDigestOf(update.rawInput) ?? known?.inputDigest;
       if (digest !== undefined) call.inputDigest = digest;
       toolCalls.set(update.toolCallId, call);
@@ -758,7 +761,15 @@ async function connectSession(
       forgetFinishedToolCall(safe, toolCalls, shownToolImages);
       return;
     }
-    const raw = rawUpdate(safe);
+    // Raw events also go to disk. Never duplicate a Code Mode script or its
+    // echoed output there. Attribution and permission handling keep the original.
+    const raw = rawUpdate(
+      update?.type === "toolCall" &&
+        update.codeMode &&
+        (safe.sessionUpdate === "tool_call" || safe.sessionUpdate === "tool_call_update")
+        ? { ...safe, rawInput: undefined, rawOutput: undefined, content: [] }
+        : safe,
+    );
     usageCollector?.observeUpdate(safe, raw.size);
     const isToolCall = safe.sessionUpdate === "tool_call";
     const isThought = !isToolCall && update?.type === "thought";

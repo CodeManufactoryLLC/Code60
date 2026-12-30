@@ -5241,6 +5241,57 @@ describe("app-wide orchestration chat", {
         details: JSON.stringify({ text: "Streamed " }),
       }),
     ]);
+    // Neither the typed update nor its raw counterpart should make display-only
+    // contents visible, including through search hits on fields absent from the page.
+    const worker = chatAgents()[1];
+    worker?.update({
+      type: "toolCall",
+      toolCallId: "edit-file",
+      title: "Update notes",
+      kind: "edit",
+      status: "completed",
+      diffs: [{ path: "private-path", oldText: "private-before", newText: "private-after" }],
+      locations: [{ path: "private-path", line: 42 }],
+      output: { text: "private-output" },
+    });
+    worker?.update({
+      type: "acp",
+      update: "tool_call",
+      payload: '{"rawInput":"private-input"}',
+      size: 28,
+    });
+    worker?.update({
+      type: "acp",
+      update: "tool_call_update",
+      payload: '{"rawOutput":"private-output',
+      size: 4096,
+      truncated: true,
+    });
+    await vi.waitFor(async () => {
+      const rows = (await call("code60_read_events")).body.result.rows;
+      expect(rows).toContainEqual(
+        expect.objectContaining({
+          type: "toolCall",
+          details: JSON.stringify({
+            toolCallId: "edit-file",
+            title: "Update notes",
+            kind: "edit",
+            status: "completed",
+          }),
+        }),
+      );
+      for (const update of ["tool_call", "tool_call_update"]) {
+        expect(rows).toContainEqual(
+          expect.objectContaining({
+            type: "acp",
+            update,
+            details: JSON.stringify({ sessionUpdate: update }),
+          }),
+        );
+      }
+      expect(JSON.stringify(rows)).not.toContain("private-");
+    });
+    expect((await call("code60_search_events", { query: "private-" })).body.result.total).toBe(0);
     const statusEvents = await call("code60_search_events", { query: "running" });
     expect(statusEvents.body.result.rows).toEqual(
       expect.arrayContaining([expect.objectContaining({ type: "status", status: "running" })]),

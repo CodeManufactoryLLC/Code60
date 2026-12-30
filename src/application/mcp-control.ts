@@ -249,8 +249,18 @@ export function workerTranscript(
       continue;
     }
     if (event.type === "toolCall") {
-      const { runId: _runId, seq: _seq, mcp, ...call } = event;
-      const body = { ...call, mcp: mcp ? true : undefined, server: mcp?.server };
+      // Keep file contents and output in the person's transcript, outside the agent tool.
+      const { at, type, toolCallId, title, kind, status, mcp } = event;
+      const body = {
+        at,
+        type,
+        toolCallId,
+        title,
+        kind,
+        status,
+        mcp: mcp ? true : undefined,
+        server: mcp?.server,
+      };
       const existing = tools.get(event.toolCallId);
       if (existing) {
         Object.assign(existing, body);
