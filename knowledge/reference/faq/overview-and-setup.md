@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on what Code60 is, supported platforms, system and software requirements, Docker, CLI, and app format.
-updated: 2026-12-29
+updated: 2026-12-30
 code_refs:
   - src/management/cli.ts
   - src/gateway/server.ts
@@ -21,7 +21,7 @@ tags:
 
 # FAQ: Overview, Requirements, and Setup
 
-> **Applies to:** Code60 `v1.0.0-alpha.28` · **Last update:** `2026-12-29`
+> **Applies to:** Code60 `v1.0.0-alpha.29` · **Last update:** `2026-12-30`
 > Open **Settings → About** to check the local Code60 version.
 
 ## Overview
@@ -42,7 +42,7 @@ Code60 is distributed as a Linux `x64` Docker image, with unsigned desktop previ
 - **Linux:** Requires `x64` with `glibc` and `libgomp1`. Alpine (`musl`) is not supported. Linux `arm64` has an unsigned desktop preview only.
 - **Windows:** Windows 10 or 11, as a preview. See [Does Code60 support Windows?](#does-code60-support-windows)
 - **Software prerequisites:** The Docker image needs Docker. Running from source requires Node.js 24 (`>=24.22.0 <25`), `npm`, and Git 2.36 or later. Both need at least one **Agent Provider**.
-- **Browser access:** Runs in a modern browser on the host machine, or from another device on a private network through **Remote Access (Beta)**.
+- **Browser access:** Open Code60 on the host, on your private network or through a temporary Desktop link. See [remote setup](../../operations/distribution/remote-setup.md).
 
 ### Does Code60 support Windows?
 
@@ -104,3 +104,11 @@ Desktop apps for macOS, Windows, and Linux are the planned way to install Code60
 No. Code60 has no native iOS or Android app.
 
 A phone or tablet on the same private local network can open Code60's browser interface through **Remote Access (Beta)**. A user turns it on from the controlling localhost browser under **Settings → Remote Access (Beta)** and enters the single-use 60-second code. File choosers still browse files on the host machine running Code60.
+
+### Can I use Code60 away from my local network?
+
+On Desktop, open **Settings → Remote Access (Beta) → Internet access** and choose **Start secure link**. Keep Code60 running and your computer awake. The link lasts up to 12 hours.
+
+By default, the first browser needs only the Cloudflare email PIN to pair. Anyone who pairs can control your files, approvals and terminal. See [remote setup](../../operations/distribution/remote-setup.md) for approval options and steps to end access.
+
+For work on a separate Linux x64 host, see the [Code60 Server preview](../../operations/distribution/server.md). The server keeps its own projects and credentials. Code60 offers no public hosting service.
