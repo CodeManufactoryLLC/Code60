@@ -34,11 +34,9 @@ tags:
 A campaign is a lasting body of work in one project, led by one agent, its **Work Owner**. Describe what you want, and the Work Owner agrees the details with you. A second agent, the **Orchestrator**, runs the work.
 
 - **Create one:** Open **Chats** and choose **Create Campaign**. Pick the project, say what you want to do, and set the limits. Only a person can create or archive one.
-- **Its accordion:** The sidebar lists each campaign by name, and only its chevron folds it. Under it are the Campaign Manager's subagents, **Assistants**, **Side Chats**, open **Pull Requests** and unfinished **Tasks**. Its files are in the chat's **Workspace** tab.
-- **Home:** **Campaign Home** opens beside the Work Owner's chat the first time you open it. It lists the agents, pull requests and task progress.
-- **Stats:** Home counts the pull requests merged in the last 24 hours, by the day and by the hour. A dash means a merge time is not known.
-- **Its chat:** Choose the campaign's name to open its Work Owner's chat. The chevron on an assistant's row lists the subagents it started.
-- **Finished subagents:** A subagent leaves the sidebar once its tasks are finished, unless it is the one shown. Home still lists it.
+- Select the campaign name to open **Campaign Home** in the main workspace. Home lists agents, pull requests, task progress and merges in the last 24 hours by day and hour. A dash means a merge time is unknown.
+- Select **Main Chat** above **Assistants** to talk to the Work Owner. On your first visit, Campaign Home also opens beside the chat in the Sidecar.
+- Use the chevron beside the campaign name to show or hide **Main Chat**, **Assistants**, **Side Chats**, open **Pull Requests** and unfinished **Tasks**. Find subagents on Home or in the Sidecar's **Subagents** tab and files in **Workspace**.
 - **No fixed steps:** The Work Owner decides how to plan, test and review. You can write to it, or to any of its subagents, at any time.
 - **A project needs Git:** Subagents work on their own branches, and Code60 never merges them into the project folder.
 

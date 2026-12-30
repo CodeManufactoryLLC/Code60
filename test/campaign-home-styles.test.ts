@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 
 function rule(css: string, selector: string) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+  return css.match(new RegExp(`^\\s*${escaped}\\s*\\{([^}]*)\\}`, "m"))?.[1] ?? "";
 }
 
 it("lays Campaign Home's two columns on shared rows so side-by-side section titles line up", () => {
@@ -26,9 +26,6 @@ it("lays Campaign Home's two columns on shared rows so side-by-side section titl
   expect(column).toContain("grid-row: span 2");
   expect(column).toContain("grid-template-rows: subgrid");
   expect(column).not.toContain("flex");
-  expect(rule(css, ".carbon-app .campaign-card-header > .campaign-row")).toContain(
-    "font-weight: 700",
-  );
   expect(rule(css, ".campaign-home-card-header > h3")).toContain("font-weight: 600");
   const card = rule(css, ".campaign-home-section");
   expect(card).toContain("display: flex");
@@ -47,9 +44,18 @@ it("lays Campaign Home's two columns on shared rows so side-by-side section titl
   expect(css).not.toContain("campaign-home-status");
   expect(css).not.toContain(".cds--accordion__title::before");
   expect(css).not.toMatch(/border-radius:\s+(?!0\s*;)/);
-  // Home shows only as a Sidecar tab now, so the banner that headed it in the chat's place is gone.
-  expect(css).not.toContain("campaign-home-banner");
-  expect(css).not.toContain("campaign-home-eyebrow");
+  const banner = rule(css, ".campaign-home-banner");
+  expect(banner).toContain("campaign-mountains.png");
+  expect(banner).toContain("container-type: inline-size");
+  const title = rule(css, ".campaign-home-banner h2");
+  expect(title).toMatch(/min-block-size: 33\.3+cqi/);
+  expect(title).toContain("overflow-wrap: anywhere");
+  expect(css).toMatch(
+    /@media \(forced-colors: active\)\s*\{\s*\.campaign-home-banner\s*\{[^}]*background: Canvas;/,
+  );
+  expect(rule(css, ".campaign-home-banner h2 > span")).toContain(
+    "font-size: clamp(0.875rem, 2cqi, 1rem)",
+  );
   expect(rule(css, ".campaign-home")).toContain("background: #f7f8fa");
   expect(rule(css, ".carbon-app[data-color-scheme=dark] .campaign-home")).toContain(
     "background: var(--cds-background)",

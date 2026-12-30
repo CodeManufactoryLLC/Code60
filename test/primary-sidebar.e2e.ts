@@ -85,7 +85,7 @@ test("browser: the Activity Bar swaps the Primary Sidebar's view, and each view 
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     const row = (name: string | RegExp) => section.getByRole("button", { name });
-    await expect(row("Orders export, Open Campaign Manager")).toHaveAttribute(
+    await expect(row("Orders export, Open Campaign Home")).toHaveAttribute(
       "aria-description",
       /Needs you/,
     );
@@ -648,9 +648,8 @@ test("browser: the Relay icon shows Relay's chat in the Primary Sidebar, with no
 });
 
 /**
- * Each section heading that has a +: where its fold button's own box ends, where the + starts and
- * ends, where its chevron starts, and where its label ends. With `label`, the label first reads
- * that text, so a long one shows where it is cut off; it gets its own text back afterwards.
+ * Measure the boundary between the fold and Add buttons. Temporarily substitute a
+ * long label when requested to check that it truncates before Add.
  */
 const sectionHeadings = (page: Page, label?: string) =>
   page.locator("#navigation-sidebar .campaign-card").evaluate((card, long) => {
@@ -666,8 +665,6 @@ const sectionHeadings = (page: Page, label?: string) =>
           label: text,
           toggleRight: box(".campaign-section-toggle").right,
           addLeft: box(".campaign-section-add").left,
-          addRight: box(".campaign-section-add").right,
-          chevronLeft: box(".campaign-section-toggle > svg").left,
           labelRight: name.getBoundingClientRect().right,
           labelCut: name.scrollWidth > name.clientWidth,
         };
@@ -677,9 +674,8 @@ const sectionHeadings = (page: Page, label?: string) =>
   }, label);
 
 /**
- * Where each column of a campaign's accordion starts and ends in its rows: every icon and label,
- * every section label, the right edge of every count and chevron (the header's and the sections'
- * alike), and the right edge of every section's +, just left of its chevron.
+ * Measure each level's guides, icons and labels, and the shared right edge of
+ * the campaign chevron, counts and Add icons.
  */
 const accordionColumns = (page: Page) =>
   page.locator("#navigation-sidebar .campaign-card").evaluate((card) => {
@@ -691,23 +687,28 @@ const accordionColumns = (page: Page) =>
       [...card.querySelectorAll(selector)]
         .filter((node) => (node as HTMLElement).offsetParent !== null)
         .map((node) => Math.round(node.getBoundingClientRect().right));
-    // Non-agent rows keep the base column; section agents indent by 0.75rem.
-    const base = ".campaign-row:not(.campaign-agent .campaign-row)";
-    const sectionAgent =
-      ".campaign-section .campaign-agent:not([data-nested]) > .campaign-line > .campaign-row";
+    const guides = (selector: string) =>
+      [...card.querySelectorAll(selector)].map((node) => {
+        const style = getComputedStyle(node, "::after");
+        return style.borderInlineStartWidth === "1px" && style.pointerEvents === "none"
+          ? Math.round(
+              node.getBoundingClientRect().left + Number.parseFloat(style.insetInlineStart),
+            )
+          : Number.NaN;
+      });
     return {
-      icons: left(`${base} .campaign-row-icon`),
-      labels: left(`${base} .campaign-row-name`),
-      agentIcons: left(`${sectionAgent} .campaign-row-icon`),
-      agentLabels: left(`${sectionAgent} .campaign-row-name`),
+      campaignGuide: guides(".campaign-card-body > .cds--accordion"),
+      sectionGuides: guides(".campaign-section-body"),
+      campaignIcon: left(".campaign-card-title .campaign-row-icon"),
+      sectionIcons: left(".campaign-section-toggle .campaign-row-icon"),
+      icons: left(".campaign-section-body .campaign-row-icon"),
+      labels: left(".campaign-section .campaign-row-name"),
       sections: left(".campaign-section-label"),
       ends: [
         ...right(".campaign-row-detail"),
         ...right(".campaign-toggle > svg"),
-        ...right(".campaign-section-toggle > svg"),
+        ...right(".campaign-section-add > svg"),
       ],
-      adds: right(".campaign-section-add > svg"),
-      sectionChevrons: left(".campaign-section-toggle > svg"),
     };
   });
 
@@ -751,17 +752,83 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(question).toHaveCount(0);
     await expect(attention(section)).toHaveCount(0);
     const card = section.locator(".campaign-card");
-    // The header stands for the Campaign Manager (the Work Owner's chat, on show), which has no
-    // row of its own.
+    // Main Chat owns the manager conversation. The campaign title opens its dashboard.
     const header = card.locator(".campaign-card-header");
     const title = header.locator(".campaign-card-title");
-    await expect(title).toHaveAccessibleName("Orders export, Open Campaign Manager");
-    await expect(title).toHaveAttribute("title", "Open Campaign Manager");
+    await expect(title).toHaveAccessibleName("Orders export, Open Campaign Home");
+    await expect(title).toHaveAttribute("title", "Open Campaign Home");
+    const mainChat = card.getByRole("button", { name: "Main Chat", exact: true });
+    await expect(mainChat).toHaveAttribute("aria-current", "true");
+    await expect(mainChat.locator(".campaign-row-icon svg")).toBeVisible();
+    await expect(title).not.toHaveAttribute("aria-current", "true");
+    const productHeader = page.locator(".product-header");
+    await expect(productHeader).toHaveCSS("border-bottom-width", "1px");
+    const divider = await productHeader.evaluate((node) => getComputedStyle(node).borderBottom);
+    await expect(page.locator(".app-sidebar")).toHaveCSS("border-right", divider);
+    await expect(page.locator("#chat-sidecar")).toHaveCSS("border-left", divider);
+    // Keep the project notification clear of the panels in the screenshots.
+    await expect(page.locator(".toast-stack fieldset")).toHaveCount(0, {
+      timeout: PROCESS_CONDITION_WAIT_MS,
+    });
+    await page.screenshot({ path: info.outputPath("campaign-panel-dividers.png") });
+    await title.click();
+    const fullHome = page.locator(".chat-conversations > .campaign-home");
+    await expect(fullHome).toHaveAccessibleName("Orders export home");
+    const banner = fullHome.locator(".campaign-home-banner");
+    await expect(banner.getByRole("heading", { name: "Orders export", exact: true })).toBeVisible();
+    await expect(banner.getByText("CAMPAIGN", { exact: true })).toBeVisible();
+    await expect(banner).toHaveCSS("background-image", /campaign-mountains/);
+    await banner.evaluate(async (node) => {
+      const image = new Image();
+      image.src = JSON.parse(getComputedStyle(node).backgroundImage.slice(4, -1));
+      await image.decode();
+    });
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeHidden();
+    await expect(mainChat).not.toHaveAttribute("aria-current", "true");
     await expect(title).toHaveAttribute("aria-current", "true");
+    const checkBannerLayout = async () => {
+      const layout = await fullHome.evaluate((home) => {
+        const page = home.getBoundingClientRect();
+        const banner = home.querySelector(".campaign-home-banner")?.getBoundingClientRect();
+        const cards = home.querySelector(".campaign-home-columns")?.getBoundingClientRect();
+        if (!banner || !cards) throw new Error("Missing Campaign Home banner or cards");
+        return {
+          top: banner.top - page.top,
+          left: banner.left - page.left,
+          right: page.left + home.clientWidth - banner.right,
+          width: banner.width,
+          available: home.clientWidth,
+          cardWidth: cards.width,
+          cardGap: cards.top - banner.bottom,
+        };
+      });
+      // The banner shares the dashboard's 62rem width limit and 1.5rem side padding.
+      expect(layout.top).toBeCloseTo(28, 0);
+      expect(layout.width).toBeCloseTo(Math.min(992, layout.available - 48), 0);
+      expect(layout.left).toBeCloseTo(layout.right, 0);
+      expect(layout.width).toBeCloseTo(layout.cardWidth, 0);
+      expect(layout.cardGap).toBeCloseTo(20, 0);
+    };
+    await checkBannerLayout();
+    await page.screenshot({ path: info.outputPath("full-campaign-home.png") });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "dark");
+    await page.setViewportSize({ width: 1800, height: 1000 });
+    await checkBannerLayout();
+    await page.screenshot({ path: info.outputPath("wide-campaign-home-dark.png") });
+    await page.setViewportSize({ width: 900, height: 840 });
+    await checkBannerLayout();
+    expect(await banner.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath("narrow-campaign-home-dark.png") });
+    await page.emulateMedia({ forcedColors: "active" });
+    await expect(banner).toHaveCSS("background-image", "none");
+    await expect(banner.getByRole("heading", { name: "Orders export" })).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light", forcedColors: "none" });
+    await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light");
     await expect(row(/^Campaign Manager/)).toHaveCount(0);
 
-    // The header shows the campaign icon, name, and chevron on a dark gray background in both
-    // light and dark modes. No row keeps a slot for activity.
+    // The header follows the active theme. No row keeps a slot for activity.
     await expect(card.locator(".agent-working-slot")).toHaveCount(0);
     await expect(header.locator(".campaign-row-icon img")).toBeVisible();
     const chevron = header.locator(".campaign-toggle");
@@ -769,18 +836,21 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await page.mouse.move(0, 0);
     const background = (target: Locator) =>
       target.evaluate((node) => getComputedStyle(node).backgroundColor);
-    expect(await background(header)).toBe("rgb(57, 57, 57)");
+    const selectedFill = await background(header);
+    expect(selectedFill).not.toBe("rgba(0, 0, 0, 0)");
     // The chevron is a target at least 40px square that fills the header's height.
     const [headerBox, chevronBox] = [await header.boundingBox(), await chevron.boundingBox()];
     expect(chevronBox?.width).toBeGreaterThanOrEqual(40);
     expect(chevronBox?.height).toBe(headerBox?.height);
     expect(headerBox?.height).toBe(40);
-    /** The campaign's card in Light and Dark, under `header-opens-manager-<name>`. */
+    /** The campaign's card in Light and Dark, under `campaign-navigation-<name>`. */
+    const surfaces = { light: "rgb(247, 247, 247)", dark: "rgb(33, 33, 33)" };
     const cardShot = async (name: string) => {
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme });
         await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
-        const path = info.outputPath(`header-opens-manager-${name}-${colorScheme}.png`);
+        expect(await background(card)).toBe(surfaces[colorScheme]);
+        const path = info.outputPath(`campaign-navigation-${name}-${colorScheme}.png`);
         await card.screenshot({ path });
         await info.attach(`${name}-${colorScheme}`, { path, contentType: "image/png" });
       }
@@ -790,7 +860,8 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await title.click();
     await expect(chevron).toHaveAttribute("aria-expanded", "true");
     await page.mouse.move(0, 0);
-    await cardShot("open-manager-selected");
+    await cardShot("open-home-selected");
+    expect(selectedFill).not.toBe(surfaces.light);
     await chevron.focus();
     await page.keyboard.press("Space");
     await expect(chevron).toHaveAttribute("aria-expanded", "false");
@@ -799,22 +870,41 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(chevron).toHaveAttribute("aria-expanded", "true");
     await expect(title).toHaveAttribute("aria-current", "true");
 
+    await mainChat.click();
+    await expect(fullHome).toHaveCount(0);
+    await expect(mainChat).toHaveAttribute("aria-current", "true");
+    await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toBeVisible();
+    await cardShot("main-chat-selected");
     // Under it, in order: fixed labels for each part (subagents stay out of the left sidebar).
     const labels = card.locator(".campaign-section-label");
+    await expect(labels.first()).toHaveCSS("text-transform", "none");
+    await expect(labels.first()).toHaveCSS("font-weight", "400");
     await expect(labels).toHaveText(["Assistants", "Side Chats", "Pull Requests", "Tasks"]);
+    const sectionIcons = card.locator(
+      ".campaign-section-toggle .campaign-row-icon[aria-hidden=true] > svg",
+    );
+    await expect(sectionIcons).toHaveCount(4);
+    const shapes = await sectionIcons.evaluateAll((icons) => icons.map((icon) => icon.innerHTML));
+    expect(new Set(shapes).size).toBe(4);
     const ownWorkers = section.getByRole("list", { name: "Subagents of Campaign Manager" });
     await expect(ownWorkers).toHaveCount(0);
     const top = (target: Locator) => target.evaluate((node) => node.getBoundingClientRect().top);
     const tops = [
       await top(header),
+      await top(mainChat),
       ...(await labels.evaluateAll((nodes) =>
         nodes.map((node) => node.getBoundingClientRect().top),
       )),
     ];
     expect([...tops].sort((a, b) => a - b)).toEqual(tops);
-    // Each label folds its section, as a VS Code Explorer section does: one button in the heading,
-    // with the label and a chevron at its right edge, and a thin line above it. Every section starts open, and its
-    // chevron names only what is drawn.
+    // Check both edges, including Carbon's closing line on the last item.
+    for (const item of [card, ...(await card.locator(".cds--accordion__item").all())]) {
+      await expect(item).toHaveCSS("border-top-width", "0px");
+      await expect(item).toHaveCSS("border-bottom-width", "0px");
+    }
+    await expect(card.locator(".cds--accordion__arrow")).toHaveCount(1);
+    await expect(chevron.locator(".cds--accordion__arrow")).toBeVisible();
+    // Every section starts open and its button references only visible content.
     const fold = (name: string) =>
       section
         .getByRole("heading", { name, exact: true })
@@ -823,16 +913,42 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       await expect(fold(name)).toHaveAttribute("aria-expanded", "true");
       const controls = await fold(name).getAttribute("aria-controls");
       expect(controls).toBeTruthy();
-      await expect(page.locator(`[id="${controls}"]`)).toBeVisible();
-      const line = await fold(name).evaluate((node) => {
-        const style = getComputedStyle(node.closest(".campaign-section") as Element);
-        return `${style.borderTopStyle} ${style.borderTopWidth}`;
-      });
-      expect(line).toBe("solid 1px");
+      const body = page.locator(`[id="${controls}"]`);
+      await expect(body).toBeVisible();
+      await expect(body).toHaveCSS("padding-bottom", "2px");
     }
     // Side Chats starts open too; with no side chat it draws no list, so it names none.
     await expect(fold("Side Chats")).toHaveAttribute("aria-expanded", "true");
     await expect(fold("Side Chats")).not.toHaveAttribute("aria-controls", /./);
+    // Hovering any part of a split heading paints the whole row exactly once.
+    const clear = "rgba(0, 0, 0, 0)";
+    for (const name of ["Assistants", "Side Chats", "Tasks"]) {
+      const row = card
+        .getByRole("group", { name, exact: true })
+        .locator(".campaign-section-heading");
+      const toggle = fold(name);
+      const add = row.locator(".campaign-section-add");
+      await toggle.hover();
+      const fill = await background(row);
+      expect(fill).not.toBe(clear);
+      await expect(toggle).toHaveCSS("background-color", clear);
+      await toggle.locator(".campaign-row-icon").hover();
+      await expect(row).toHaveCSS("background-color", fill);
+      await add.hover();
+      await expect(row).toHaveCSS("background-color", fill);
+      await expect(add).toHaveCSS("background-color", clear);
+    }
+    await card.screenshot({ path: info.outputPath("campaign-add-hover.png") });
+    await page.mouse.move(0, 0);
+    const addTask = card.getByRole("button", { name: "New Task", exact: true });
+    const taskHeading = card
+      .getByRole("group", { name: "Tasks", exact: true })
+      .locator(".campaign-section-heading");
+    await fold("Tasks").focus();
+    await page.keyboard.press("Tab");
+    await expect(addTask).toBeFocused();
+    await expect(taskHeading).not.toHaveCSS("background-color", clear);
+    await card.screenshot({ path: info.outputPath("campaign-add-focus.png") });
     const writeTask = row(/^Write the export, 1 of 2 steps done/);
     await fold("Tasks").click();
     await expect(fold("Tasks")).toHaveAttribute("aria-expanded", "false");
@@ -847,10 +963,10 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(writeTask).toHaveCount(0);
     await page.keyboard.press("Enter");
     await expect(writeTask).toBeVisible();
-    // Its chevron, at the right edge past the +, folds it too; the + never does.
-    await fold("Tasks").locator("svg").click();
+    // Both the section label and its icon toggle the section.
+    await fold("Tasks").locator(".campaign-section-label").click();
     await expect(fold("Tasks")).toHaveAttribute("aria-expanded", "false");
-    await fold("Tasks").locator("svg").click();
+    await fold("Tasks").locator(".campaign-row-icon").click();
     await expect(fold("Tasks")).toHaveAttribute("aria-expanded", "true");
     // The header's chevron and each of the four sections.
     await expect(card.locator("[aria-expanded]")).toHaveCount(5);
@@ -902,7 +1018,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await message.fill("Look in ten seconds");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("I will look soon.", { exact: true })).toBeVisible();
-    await title.click();
+    await mainChat.click();
     await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toBeVisible();
     await expect(tracker).toHaveAccessibleName(/, Unread$/, {
       timeout: 2 * PROCESS_CONDITION_WAIT_MS,
@@ -950,7 +1066,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
 
     // While the Campaign Manager's own turn runs, the header's name carries the spotlight, open
     // or closed, and says so in words.
-    await title.click();
+    await mainChat.click();
     await expect(page.getByRole("heading", { name: "Work Owner", exact: true })).toBeVisible();
     await message.fill("Work until I stop you");
     await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -1010,11 +1126,11 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       await cardShot(name);
       await sweepTo(null);
     };
-    await expect.poll(async () => (await painted(title)).animation).toBe("label-spotlight");
-    await expect(nameOf(title)).toHaveAttribute("data-spotlight", "own");
-    await expect(title).toHaveAttribute("aria-description", "Campaign Manager working");
-    await expect(title).toHaveAttribute("title", "Open Campaign Manager\nCampaign Manager working");
-    expect((await painted(title)).spare).toBeLessThanOrEqual(1);
+    await expect.poll(async () => (await painted(mainChat)).animation).toBe("label-spotlight");
+    await expect(nameOf(mainChat)).toHaveAttribute("data-spotlight", "own");
+    await expect(mainChat).toHaveAttribute("aria-description", "Campaign Manager working");
+    await expect(title).not.toHaveAttribute("aria-description", /./);
+    expect((await painted(mainChat)).spare).toBeLessThanOrEqual(1);
     await evidence("manager-own-open");
     await row("Collapse Orders export").click();
     await expect(nameOf(title)).toHaveAttribute("data-spotlight", "own");
@@ -1042,10 +1158,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await expect(nameOf(title)).toHaveAttribute("data-spotlight", "inherited");
     await expect.poll(async () => (await painted(title)).animation).toBe("label-spotlight");
     await expect(title).toHaveAttribute("aria-description", "An agent inside is working");
-    await expect(title).toHaveAttribute(
-      "title",
-      "Open Campaign Manager\nAn agent inside is working",
-    );
+    await expect(title).toHaveAttribute("title", "Open Campaign Home\nAn agent inside is working");
     // The title's text is where it was and as it was: only its paint changed.
     expect({ ...(await painted(title)), animation: "none", gradient: false }).toEqual(titleOpen);
     await evidence("inherited-closed");
@@ -1150,31 +1263,37 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
     await page.mouse.move(0, 0);
     const handle = page.getByRole("separator", { name: "Resize sidebar" });
     const shots = async (width: string) => {
+      const clipped = await labels.evaluateAll((nodes) =>
+        nodes.filter((node) => node.scrollWidth > node.clientWidth).map((node) => node.textContent),
+      );
+      expect(clipped, width).toEqual([]);
       const columns = await accordionColumns(page);
       for (const [name, xs] of Object.entries(columns))
         expect(new Set(xs).size, `${width} ${name}: ${xs.join(", ")}`).toBe(1);
-      // Each section's + ends just left of its own chevron, which sits under the header's, with a
-      // gap between them, and the fold button's own box (its fill and focus line) ends before the +.
-      expect(columns.sectionChevrons.length).toBe(4);
+      await expect(card.locator(".campaign-section-add > svg")).toHaveCount(3);
       const headings = await sectionHeadings(page);
       expect(headings.length).toBe(3);
       for (const each of headings) {
-        expect(each.toggleRight, `${width} ${each.label}`).toBeLessThanOrEqual(each.addLeft);
-        expect(each.addRight, `${width} ${each.label}`).toBeLessThan(each.chevronLeft - 1);
+        expect(each.toggleRight, `${width} ${each.label}`).toBeCloseTo(each.addLeft, 0);
       }
       // At the narrowest width a long label is cut off before its +.
       if (width === "narrowest")
         for (const each of await sectionHeadings(page, "A section label far too long to fit"))
           expect(each.labelCut && each.labelRight <= each.addLeft, `${each.label}`).toBe(true);
-      expect(columns.sections[0]).toBe(columns.labels[0]);
-      expect(columns.icons.length).toBeGreaterThanOrEqual(4);
-      expect(columns.agentIcons.length).toBeGreaterThanOrEqual(2);
-      expect(columns.agentIcons[0]).toBeGreaterThan(columns.icons[0] ?? 0);
-      expect(columns.agentLabels[0]).toBeGreaterThan(columns.labels[0] ?? 0);
+      // At either width the guides pass through the center of their parent icons.
+      const indent = width === "narrowest" ? 16 : 24;
+      const root = columns.campaignIcon[0] ?? 0;
+      expect(columns.campaignGuide).toEqual([root + 8]);
+      expect(columns.sectionIcons).toEqual(Array(4).fill(root + indent));
+      expect(columns.sectionGuides[0]).toBe(root + indent + 8);
+      expect(columns.sections[0]).toBe(root + indent + (width === "narrowest" ? 20 : 24));
+      expect(columns.icons.length).toBeGreaterThanOrEqual(5);
+      expect(columns.icons[0]).toBe(root + 2 * indent);
+      expect(columns.labels[0]).toBe((columns.icons[0] ?? 0) + 24);
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme });
         await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
-        expect(await background(header)).toBe("rgb(57, 57, 57)");
+        expect(await background(card)).toBe(surfaces[colorScheme]);
         const name = `campaign-accordion-${width}-${colorScheme}`;
         const path = info.outputPath(`${name}.png`);
         await page.screenshot({ path });
@@ -1290,7 +1409,7 @@ test("browser: each campaign is one accordion with its manager, assistants, pull
       });
       // Subagents stay out of the left sidebar; the parent assistant stays visible when folded while waiting.
       await expect(tracking.getByRole("button", { name: /^Asking checker/ })).toHaveCount(0);
-      await tracking.getByRole("button", { name: /, Open Campaign Manager$/ }).click();
+      await tracking.getByRole("button", { name: "Main Chat", exact: true }).click();
       const folding = tracking
         .getByRole("heading", { name: "Assistants", exact: true })
         .getByRole("button", { name: "Assistants", exact: true });

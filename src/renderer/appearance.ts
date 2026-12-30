@@ -9,13 +9,27 @@ export const defaultAccentColor = "#525252";
 
 // Palette ids are persisted per scheme. The corresponding Carbon roles and previews
 // live in carbon/_palettes.scss. Code60 inherits the unmodified application tokens.
-export const palettes = [
+const sharedPalettes = [
   { id: "code60", label: "Code60", accent: defaultAccentColor },
   { id: "dune", label: "Dune", accent: "#984623" },
   { id: "fjord", label: "Fjord", accent: "#006861" },
 ] as const;
-export type Palette = (typeof palettes)[number];
-export type ColorScheme = "light" | "dark";
+export const palettes = {
+  light: [
+    ...sharedPalettes,
+    { id: "sunday-times", label: "Sunday Times", accent: "#942839" },
+    { id: "green-copper", label: "Green Copper Light", accent: "#12675b" },
+    { id: "kiro", label: "Kiro Light", accent: "#7138cc" },
+  ],
+  dark: [
+    ...sharedPalettes,
+    { id: "midnight", label: "Midnight", accent: "#83a9ff" },
+    { id: "green-copper", label: "Green Copper Dark", accent: "#57c5ac" },
+    { id: "kiro", label: "Kiro Dark", accent: "#b080ff" },
+  ],
+} as const;
+export type ColorScheme = keyof typeof palettes;
+export type Palette = (typeof palettes)[ColorScheme][number];
 export type PaletteChoices = Record<ColorScheme, Palette>;
 
 export function paletteKey(scheme: ColorScheme) {
@@ -25,7 +39,7 @@ export function paletteKey(scheme: ColorScheme) {
 export function readPalettes(storage: Pick<Storage, "getItem">): PaletteChoices {
   const read = (scheme: ColorScheme) => {
     const id = storage.getItem(paletteKey(scheme));
-    return palettes.find((palette) => palette.id === id) ?? palettes[0];
+    return palettes[scheme].find((palette) => palette.id === id) ?? sharedPalettes[0];
   };
   return { light: read("light"), dark: read("dark") };
 }

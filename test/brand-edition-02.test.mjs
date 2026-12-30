@@ -30,7 +30,7 @@ describe("Code60 Edition 02 brand contract", () => {
     expect(wordmark).not.toContain("#000000");
   });
 
-  it("frames the app header with a 3px oxblood bottom border and applies oxblood background to the left activity bar in both light and dark modes", () => {
+  it("uses a subtle header divider and defaults the Code60 activity bar to oxblood", () => {
     const appScss = read("../src/renderer/carbon/application.scss");
     for (const token of [
       "--code60-white: #ffffff;",
@@ -38,15 +38,17 @@ describe("Code60 Edition 02 brand contract", () => {
       "--code60-oxblood-deep: #2e0202;",
       "--code60-oxblood-mid: #7a2e2e;",
       "--code60-oxblood-tint: #f3e9e7;",
+      "--code60-activity-bar-surface: var(--code60-oxblood);",
+      "--code60-activity-bar-border: var(--code60-oxblood-deep);",
     ]) {
       expect(appScss).toContain(token);
     }
     expect(appScss).toContain("color: var(--code60-oxblood);");
     expect(appScss).toMatch(
-      /\.carbon-app \.product-header\s*\{[^}]*background:\s*var\(--cds-background\);[^}]*border-block-end:\s*3px solid var\(--code60-oxblood\);/,
+      /\.carbon-app \.product-header\s*\{[^}]*background:\s*var\(--cds-background\);[^}]*border-block-end:\s*1px solid var\(--cds-border-subtle-01\);/,
     );
     expect(appScss).toMatch(
-      /\.carbon-app \.product-activity-bar\s*\{[\s\S]*?background:\s*var\(--code60-oxblood\);/,
+      /\.carbon-app \.product-activity-bar\s*\{[^}]*background:\s*var\(--code60-activity-bar-surface\);/,
     );
     expect(appScss).toContain(".carbon-app .splash-brand { background: var(--cds-background); }");
     expect(appScss).not.toContain("--code60-carbon-blue-100");

@@ -141,7 +141,7 @@ export interface CampaignParts {
  */
 type SidecarHome = "unknown" | "none" | { campaign: string; archived: boolean; node: ReactNode };
 
-/** Tasks, Workspace files and pull requests in the strip, after the session's own documents. */
+/** Campaign Home, tasks, Workspace files and pull requests in the main tab strip. */
 interface CampaignDocuments {
   tabs: readonly StripDocument[];
   /** The one that fills the work area in the chat's place, if one does. */
@@ -204,8 +204,18 @@ export function useCampaignViews({
   // open that brings a campaign's chat up for an item keeps that item on show.
   const [opens, setOpens] = useState(conversationOpens);
   const [arriving, setArriving] = useState<string>();
+  // Home and its documents can belong to a different campaign than the chat underneath.
+  const [foreground, setForeground] = useState<string>();
+  const [tabEpoch, setTabEpoch] = useState(epoch);
+  if (tabEpoch !== epoch) {
+    setTabEpoch(epoch);
+    setTabs({});
+    setForeground(undefined);
+    setArriving(undefined);
+  }
   if (opens !== conversationOpens) {
     setOpens(conversationOpens);
+    setForeground(undefined);
     setArriving(undefined);
     for (const id of Object.keys(tabs)) if (id !== arriving) tabAction(id, { type: "leave" });
   }
@@ -267,9 +277,15 @@ export function useCampaignViews({
   };
 
   const summary = view?.summary;
+  const foregroundView =
+    foreground && tabs[foreground]?.active != null
+      ? views?.find((entry) => entry.summary.id === foreground && !entry.summary.archived)
+      : undefined;
+  const documentView = foregroundView ?? chatView;
+  const documentSummary = documentView?.summary;
   const present =
-    shown && summary && !summary.archived && epoch !== undefined
-      ? { projectId: summary.projectId, databaseEpoch: epoch, id: summary.id }
+    shown && documentSummary && !documentSummary.archived && epoch !== undefined
+      ? identity(documentSummary)
       : undefined;
   usePullRefresh(api, present);
   useVisits(api, present);
@@ -277,12 +293,22 @@ export function useCampaignViews({
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const briefKey = `${summary?.id}:${summary?.brief?.at}`;
   const openLink = useCallback((link: { url: string }) => client.openWebLink(link), [client]);
-  /** Opens a tab over its campaign's chat, so any other chat gives way to that chat. */
+  /** Home opens independently. Its links stay in the same campaign’s work area. */
   const open = (next: CampaignItem) => {
     const id = next.campaignId;
     const target = find(id);
+    if (next.kind === "home") {
+      if (!target || target.archived) return;
+      if (documentSummary && documentSummary.id !== id) {
+        tabAction(documentSummary.id, { type: "leave" });
+      }
+      setForeground(id);
+      if (!shown) void navigation.open({ kind: "page", id: "chat" });
+      tabAction(id, { type: "open", item: next });
+      return;
+    }
     tabAction(id, { type: "open", item: next });
-    if (chatView?.summary.id === id || !target) return;
+    if (documentSummary?.id === id || !target) return;
     setArriving(id);
     attempt(() =>
       show(target).catch((cause) => {
@@ -296,19 +322,17 @@ export function useCampaignViews({
   };
 
   const drafts = useRef(new Map<string, unknown>());
-  // The tabs of the chat on show. A task or pull request that cannot be read just now is left out
-  // until it can.
-  const chatSummary = chatView?.summary;
-  const openTabs = (chatSummary && tabs[chatSummary.id]) || noCampaignTabs;
+  // Leave out a task or pull request until it can be read.
+  const openTabs = (documentSummary && tabs[documentSummary.id]) || noCampaignTabs;
   const documentTabs = useMemo(
     () =>
-      chatSummary
+      documentSummary
         ? openTabs.entries.flatMap(({ id, item }) => {
-            const tab = campaignTab(chatSummary, item);
+            const tab = campaignTab(documentSummary, item);
             return tab ? [{ id, ...tab }] : [];
           })
         : [],
-    [chatSummary, openTabs],
+    [documentSummary, openTabs],
   );
   const activeTab = documentTabs.some(({ id }) => id === openTabs.active)
     ? openTabs.entries.find(({ id }) => id === openTabs.active)
@@ -325,7 +349,10 @@ export function useCampaignViews({
     }),
     [activeKey],
   );
-  const document = (summary: CampaignSummary, item: CampaignItem): ReactNode => {
+  const document = (
+    summary: CampaignSummary,
+    item: Exclude<CampaignItem, { kind: "home" }>,
+  ): ReactNode => {
     if (item.kind === "file")
       return (
         <WorkspaceFileView
@@ -354,7 +381,7 @@ export function useCampaignViews({
             ? summary.tasks.find(({ task }) => task.id === item.taskId)
             : undefined
         }
-        agents={chatView?.agents ?? []}
+        agents={documentView?.agents ?? []}
         onSave={async (changes, base) => {
           const saved = await api.saveTask({
             ...identity(summary),
@@ -403,13 +430,6 @@ export function useCampaignViews({
       workspaceBase && { ...workspaceBase, title: workspaceTitle ?? "", version },
     [workspaceBase, workspaceTitle, version],
   );
-  const documents: CampaignDocuments | undefined = chatSummary && {
-    tabs: documentTabs,
-    active: activeTab?.id ?? null,
-    act: (action) => tabAction(chatSummary.id, action),
-    view: activeItem ? document(chatSummary, activeItem) : null,
-  };
-
   // A rule proposal's card shows only in the chat of the agent that proposed it (A-006).
   const ruleCards =
     summary && !summary.archived
@@ -528,10 +548,11 @@ export function useCampaignViews({
       </>
     ) : null;
   /** Campaign Home of one campaign, with what waits on the person there. */
-  const homeOf = (view: CampaignView, waiting: ReactNode): ReactNode => (
+  const homeOf = (view: CampaignView, waiting: ReactNode, page = false): ReactNode => (
     <CampaignHome
       key={view.summary.id}
       view={view}
+      page={page}
       questions={waiting}
       rules={
         <CampaignRulesCard
@@ -573,6 +594,17 @@ export function useCampaignViews({
       onItem={open}
     />
   );
+  const documents: CampaignDocuments | undefined = documentView && {
+    tabs: documentTabs,
+    active: activeTab?.id ?? null,
+    act: (action) => tabAction(documentView.summary.id, action),
+    view:
+      activeItem?.kind === "home"
+        ? homeOf(documentView, waitingOf(documentView.summary), true)
+        : activeItem
+          ? document(documentView.summary, activeItem)
+          : null,
+  };
   // The Sidecar tab shows the campaign of the chat on show, whichever of its chats that is, with
   // the same waiting questions and confirmations Home lists for it.
   // A chat Code60 itself ties to a campaign, or a subagent whose run is not listed yet, is not
@@ -634,7 +666,9 @@ export function useCampaignViews({
       const target = find(campaignId);
       if (target) attempt(() => show(target));
     },
-    activeTarget,
+    activeTarget: activeItem
+      ? { section: "campaigns", key: `campaign:${activeItem.campaignId}` }
+      : activeTarget,
     list: (query, unread, keptChats) =>
       connected ? (
         <CampaignList

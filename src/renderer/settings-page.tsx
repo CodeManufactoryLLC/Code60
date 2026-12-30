@@ -134,7 +134,7 @@ export function SettingsPage({
                   role="radiogroup"
                   aria-labelledby={`${id}-${mode}`}
                 >
-                  {palettes.map((palette) => (
+                  {palettes[mode].map((palette) => (
                     <CarbonRadioButton
                       key={palette.id}
                       name={`${id}-${mode}`}
@@ -146,6 +146,7 @@ export function SettingsPage({
                           <span
                             aria-hidden="true"
                             className="palette-preview"
+                            style={{ color: palette.accent }}
                             data-color-scheme={mode}
                             data-palette={palette.id}
                           />

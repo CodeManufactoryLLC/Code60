@@ -140,9 +140,9 @@ describe("saved appearance", () => {
       return result;
     }
     const light = mount();
-    light.setPalette("dark", palettes[2]);
+    light.setPalette("dark", palettes.dark[2]);
     expect(mount().accentColor).toBe("#525252");
-    light.setPalette("light", palettes[1]);
+    light.setPalette("light", palettes.light[1]);
     expect(mount().accentColor).toBe("#984623");
     dark = true;
     expect(mount().accentColor).toBe("#006861");
@@ -153,7 +153,7 @@ describe("saved appearance", () => {
     mount().setAccentColor(null);
     expect(mount().accentColor).toBe("#984623");
     expect(mount().hasCustomAccent).toBe(false);
-    expect(mount().paletteChoices).toEqual({ light: palettes[1], dark: palettes[2] });
+    expect(mount().paletteChoices).toEqual({ light: palettes.light[1], dark: palettes.dark[2] });
   });
   it("resolves System from the operating system and keeps Light explicit", () => {
     for (const [theme, systemDark, scheme] of [

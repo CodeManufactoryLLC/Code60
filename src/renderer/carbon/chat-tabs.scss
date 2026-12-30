@@ -334,7 +334,7 @@
     inline-size: var(--chat-sidecar-share, 38%);
     min-inline-size: 0;
     min-block-size: 0;
-    border-inline-start: 0;
+    border-inline-start: 1px solid var(--cds-border-subtle-01);
     background: var(--code60-sidebar-surface, var(--cds-layer-01));
     overflow: hidden;
 

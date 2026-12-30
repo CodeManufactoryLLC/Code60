@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { chromium, expect, test } from "@playwright/test";
+import { chromium, expect, type Locator, test } from "@playwright/test";
 import { onboard, openCampaigns, openProject } from "./fixtures/browser-actions.js";
 import {
   CAMPAIGN_JOURNEY_BUDGET_MS,
@@ -336,8 +336,11 @@ subjectAltName=DNS:${hostname},DNS:localhost
       ).toBeVisible();
       const next = await pair(true);
       await next.getByRole("button", { name: "Take control", exact: true }).click();
-      const header = "Orders export, Open Campaign Manager";
-      await (await openCampaigns(next)).getByRole("button", { name: header }).click();
+      const mainChat = (tree: Locator) =>
+        tree
+          .getByRole("article", { name: "Orders export", exact: true })
+          .getByRole("button", { name: "Main Chat", exact: true });
+      await mainChat(await openCampaigns(next)).click();
       await expect(first.getByRole("button", { name: "Take control" })).toBeVisible();
       const question = next
         .getByRole("region", { name: "Campaign Home", exact: true })
@@ -369,7 +372,7 @@ subjectAltName=DNS:${hostname},DNS:localhost
       restored.setDefaultTimeout(PROCESS_CONDITION_WAIT_MS);
       await restored.goto(origin);
       const tree = await openCampaigns(restored);
-      await tree.getByRole("button", { name: header }).click();
+      await mainChat(tree).click();
       await expect(restored.getByText("Work has started on the export.")).toBeVisible();
       await expect(tree.getByRole("button", { name: /^Write the export, 1 of 2/ })).toBeVisible();
       expect(await inside("git", "-C", "shop", "log", "-1", "--format=%s")).toBe("Initial");
@@ -538,7 +541,7 @@ subjectAltName=DNS:${hostname},DNS:localhost
         await storage("resume", "activate", "--source-retired");
         await start();
         await owner.reload();
-        await (await openCampaigns(owner)).getByRole("button", { name: header }).click();
+        await mainChat(await openCampaigns(owner)).click();
         await expect(owner.getByText("Waiting for a handover decision.")).toBeVisible();
         await expect
           .poll(() =>

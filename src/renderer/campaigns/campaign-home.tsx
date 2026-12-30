@@ -212,6 +212,8 @@ function Stats({ pulls, now }: { pulls: readonly CampaignPull[]; now: number | u
 }
 
 export interface CampaignHomeProps {
+  /** The full work area includes the campaign name above the shared Home cards. */
+  page?: boolean;
   view: CampaignView;
   /** Questions and confirmations that wait on the person, as the Work Owner's chat shows them. */
   questions?: ReactNode;
@@ -231,6 +233,7 @@ export interface CampaignHomeProps {
  * agents, tasks with their progress, pull requests and how fast they merge.
  */
 export function CampaignHome({
+  page,
   view,
   questions,
   rules,
@@ -279,7 +282,18 @@ export function CampaignHome({
     sideChats.filter(({ state }) => state === "working").length;
   const agentRatio = `${workingAgents}/${activeAgents}`;
   return (
-    <section className="campaign-home" aria-label={`${summary.title} home`}>
+    <section
+      className={page ? "campaign-document campaign-home" : "campaign-home"}
+      aria-label={`${summary.title} home`}
+    >
+      {page && (
+        <header className="campaign-home-banner">
+          <h2>
+            <span aria-hidden="true">CAMPAIGN</span>
+            {summary.title}
+          </h2>
+        </header>
+      )}
       {(held || waiting.length > 0 || questions || proposals.length > 0) && (
         <Section title="Needs You" icon={<WarningAlt size={16} aria-hidden="true" />}>
           {held && <p className="campaign-home-empty">Daily limit reached</p>}

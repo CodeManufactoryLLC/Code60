@@ -2,7 +2,7 @@
 // interaction states. Roles can be overridden individually alongside these defaults.
 // Keep status colors, focus indicators and the Code60 brand independent of the palette.
 @mixin palette(
-  $canvas, $layer, $raised, $sidebar, $tabs, $strip, $field,
+  $canvas, $layer, $raised, $sidebar, $activity-bar, $tabs, $strip, $field,
   $text, $secondary, $placeholder, $border, $strong,
   $hover, $selected, $active, $prompt, $composer, $code
 ) {
@@ -33,6 +33,8 @@
     --cds-border-strong-#{$level}: #{$strong};
   }
   --cds-border-subtle-00: #{$border};
+  --code60-activity-bar-surface: #{$activity-bar};
+  --code60-activity-bar-border: color-mix(in srgb, var(--code60-activity-bar-surface), black 25%);
   --code60-sidebar-surface: #{$sidebar};
   --code60-tab-strip-surface: #{$tabs};
   --code60-sidecar-strip-surface: #{$strip};
@@ -50,7 +52,7 @@
     :is(.carbon-app, .palette-preview)[data-palette='dune'][data-color-scheme='light'] {
       @include palette(
         $canvas: #fffaf1, $layer: #fcf5e9, $raised: #fffdf8, $sidebar: #f4eadb,
-        $tabs: #efe2d0, $strip: #ebddc8, $field: #fffdf8,
+        $activity-bar: #763e23, $tabs: #efe2d0, $strip: #ebddc8, $field: #fffdf8,
         $text: #45372c, $secondary: #635043, $placeholder: #645343,
         $border: #d9c7ae, $strong: #806c57,
         $hover: #f0e1cd, $selected: #f3d7bc, $active: #eac7a8,
@@ -60,7 +62,7 @@
     :is(.carbon-app, .palette-preview)[data-palette='dune'][data-color-scheme='dark'] {
       @include palette(
         $canvas: #211b18, $layer: #2c2420, $raised: #382d26, $sidebar: #29211c,
-        $tabs: #30261f, $strip: #251e19, $field: #342a24,
+        $activity-bar: #422b20, $tabs: #30261f, $strip: #251e19, $field: #342a24,
         $text: #e2d3c3, $secondary: #c6af9a, $placeholder: #bfa994,
         $border: #514136, $strong: #a18a75,
         $hover: #3c3028, $selected: #4a3427, $active: #563b29,
@@ -70,7 +72,7 @@
     :is(.carbon-app, .palette-preview)[data-palette='fjord'][data-color-scheme='light'] {
       @include palette(
         $canvas: #f5fbfc, $layer: #eff7f9, $raised: #fcfeff, $sidebar: #e1eff2,
-        $tabs: #dcecef, $strip: #d4e6ea, $field: #fcfeff,
+        $activity-bar: #164959, $tabs: #dcecef, $strip: #d4e6ea, $field: #fcfeff,
         $text: #213e4a, $secondary: #415b67, $placeholder: #475e69,
         $border: #b9d2d9, $strong: #607986,
         $hover: #daebef, $selected: #c7e7e3, $active: #badcd8,
@@ -80,11 +82,73 @@
     :is(.carbon-app, .palette-preview)[data-palette='fjord'][data-color-scheme='dark'] {
       @include palette(
         $canvas: #111e29, $layer: #192b39, $raised: #213544, $sidebar: #152632,
-        $tabs: #1a3040, $strip: #10232f, $field: #1d3040,
+        $activity-bar: #0b3344, $tabs: #1a3040, $strip: #10232f, $field: #1d3040,
         $text: #cbdfe9, $secondary: #a4c0ce, $placeholder: #a2bfce,
         $border: #344f60, $strong: #7c9dad,
         $hover: #223c4c, $selected: #204448, $active: #275054,
         $prompt: #1c3f43, $composer: #203747, $code: #172a38
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='sunday-times'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #f8f6ed, $layer: #f4f2e8, $raised: #fffef8, $sidebar: #eeece2,
+        $activity-bar: #252721, $tabs: #e8e6dc, $strip: #e2e0d7, $field: #fffef8,
+        $text: #232522, $secondary: #4b4d48, $placeholder: #575852,
+        $border: #aaa89d, $strong: #676961,
+        $hover: #e5e3d9, $selected: #e1ded2, $active: #d4d0c5,
+        $prompt: #eae6dc, $composer: #efede3, $code: #f0efe6
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='midnight'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #060d20, $layer: #0d1730, $raised: #15213c, $sidebar: #091329,
+        $activity-bar: #102453, $tabs: #0c1935, $strip: #050b19, $field: #111d36,
+        $text: #cad6ef, $secondary: #9eb2d7, $placeholder: #96abd0,
+        $border: #263859, $strong: #778fb8,
+        $hover: #162748, $selected: #1b315d, $active: #203862,
+        $prompt: #182c51, $composer: #111f3c, $code: #0b152e
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='green-copper'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #f2faf5, $layer: #e9f6ee, $raised: #fbfffc, $sidebar: #d7ede2,
+        $activity-bar: #105346, $tabs: #cce7db, $strip: #c3e1d5, $field: #fbfffc,
+        $text: #193f35, $secondary: #37584f, $placeholder: #3c5c53,
+        $border: #9dc7b6, $strong: #547b6d,
+        $hover: #cce8dc, $selected: #b5e1d0, $active: #abd9c7,
+        $prompt: #c2eadb, $composer: #d9efe4, $code: #e3f4eb
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='green-copper'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #0c211e, $layer: #142e29, $raised: #1a3932, $sidebar: #102922,
+        $activity-bar: #093d34, $tabs: #16332c, $strip: #0a1d1a, $field: #15332d,
+        $text: #c6e1d7, $secondary: #a2c9ba, $placeholder: #9ec3b7,
+        $border: #315a4e, $strong: #78a99a,
+        $hover: #1a3c34, $selected: #1c483f, $active: #205046,
+        $prompt: #1a4239, $composer: #183832, $code: #102a25
+      );
+    }
+    // Kiro's editor, tab and input colors, with text and control edges adjusted
+    // for readability across Code60's layered surfaces.
+    :is(.carbon-app, .palette-preview)[data-palette='kiro'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #f2f1f4, $layer: #eae8ed, $raised: #ffffff, $sidebar: #f2f1f4,
+        $activity-bar: #503187, $tabs: #eae8ed, $strip: #dcdadf, $field: #ffffff,
+        $text: #352f3d, $secondary: #514b5b, $placeholder: #585160,
+        $border: #c1bec6, $strong: #746d7f,
+        $hover: #e8e7eb, $selected: #e3daf2, $active: #d9cdea,
+        $prompt: #e7def6, $composer: #ffffff, $code: #eae8ed
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='kiro'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #211d25, $layer: #28242e, $raised: #352f3d, $sidebar: #211d25,
+        $activity-bar: #322051, $tabs: #28242e, $strip: #19161d, $field: #28242e,
+        $text: #dbd7e2, $secondary: #c1bec6, $placeholder: #b6afc0,
+        $border: #4a464f, $strong: #9d94aa,
+        $hover: #2c2830, $selected: #352f3d, $active: #423552,
+        $prompt: #3a2f4e, $composer: #28242e, $code: #19161d
       );
     }
     .carbon-app[data-color-scheme][data-palette]:not([data-palette='code60']) {

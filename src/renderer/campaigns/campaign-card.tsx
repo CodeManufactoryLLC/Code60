@@ -1,4 +1,13 @@
-import { Add, Branch, ChevronDown, Orchestrate } from "@carbon/icons-react";
+import {
+  Add,
+  Bot,
+  Branch,
+  Chat,
+  CheckboxChecked,
+  ChevronRight,
+  Orchestrate,
+} from "@carbon/icons-react";
+import { Accordion } from "@carbon/react";
 import { type ReactNode, useId } from "react";
 import type { CampaignPull, CampaignTaskFile } from "../../bridge/index.js";
 import {
@@ -43,8 +52,7 @@ import { Reveal } from "./campaign-reveal.js";
 
 const STATE = { waiting: "Needs you", working: "Working", idle: undefined } as const;
 
-/** What choosing a campaign's header does, said on it to a pointer and to assistive technology. */
-const OPEN_MANAGER = "Open Campaign Manager";
+const OPEN_HOME = "Open Campaign Home";
 
 const named = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(", ");
 
@@ -104,7 +112,7 @@ function Toggle({
       aria-controls={controls}
       onClick={() => onToggle(!open)}
     >
-      <ChevronDown aria-hidden="true" />
+      <ChevronRight className="cds--accordion__arrow" aria-hidden="true" />
     </button>
   );
 }
@@ -308,14 +316,12 @@ function TaskLine({
 }
 
 /**
- * A part of the campaign under a header that folds it, as a section of VS Code's Explorer does:
- * the label, with the chevron at the right edge where the campaign header has its own, and an Add
- * action just left of the chevron when it has one. The + is a button of its own, drawn over the
- * fold button, so choosing it never folds the section. Folded over work that is under way, its label
- * shows the spotlight and its toggle says so.
+ * Use Carbon's accordion markup with a controlled heading. AccordionItem hides all content
+ * when closed, but chats waiting for an answer stay visible. Add is a separate button.
  */
 function Section({
   label,
+  icon,
   open,
   shown,
   onToggle,
@@ -323,6 +329,7 @@ function Section({
   children,
 }: {
   label: string;
+  icon: ReactNode;
   open: boolean;
   /** What its label shows: the work of rows it hides while folded. */
   shown?: ShownActivity;
@@ -335,44 +342,54 @@ function Section({
   const bodyId = useId();
   const drawn = children !== null && children !== undefined && children !== false;
   return (
-    // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields, not a list's part.
-    <div className="campaign-section" role="group" aria-labelledby={labelId}>
-      <div className="campaign-section-heading">
-        <h3 className="campaign-section-title">
-          <button
-            type="button"
-            className="campaign-section-toggle"
-            aria-expanded={open}
-            aria-controls={drawn ? bodyId : undefined}
-            aria-description={shown === "inherited" ? INHERITED_ACTIVITY_TEXT : undefined}
-            data-tooltip={shown === "inherited" ? INHERITED_ACTIVITY_TEXT : undefined}
-            onClick={() => onToggle(!open)}
-          >
-            <span id={labelId} className="campaign-section-label" {...spotlightAttributes(shown)}>
-              {label}
-            </span>
-            <ChevronDown aria-hidden="true" />
-          </button>
-        </h3>
-        {add && (
-          <button
-            type="button"
-            className="campaign-section-add"
-            aria-label={add.label}
-            data-tooltip={add.label}
-            disabled={add.disabled}
-            onClick={add.onAdd}
-          >
-            <Add aria-hidden="true" />
-          </button>
+    <li
+      className={
+        open ? "cds--accordion__item cds--accordion__item--active" : "cds--accordion__item"
+      }
+    >
+      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields, not a list's part. */}
+      <div className="campaign-section" role="group" aria-labelledby={labelId}>
+        <div className="campaign-section-heading">
+          <h3 className="campaign-section-title">
+            <button
+              type="button"
+              className="campaign-section-toggle cds--accordion__heading"
+              aria-expanded={open}
+              aria-controls={drawn ? bodyId : undefined}
+              aria-description={shown === "inherited" ? INHERITED_ACTIVITY_TEXT : undefined}
+              data-tooltip={shown === "inherited" ? INHERITED_ACTIVITY_TEXT : undefined}
+              onClick={() => onToggle(!open)}
+            >
+              <span
+                id={labelId}
+                className="campaign-section-label cds--accordion__title"
+                {...spotlightAttributes(shown)}
+              >
+                {label}
+              </span>
+              <Icon>{icon}</Icon>
+            </button>
+          </h3>
+          {add && (
+            <button
+              type="button"
+              className="campaign-section-add"
+              aria-label={add.label}
+              data-tooltip={add.label}
+              disabled={add.disabled}
+              onClick={add.onAdd}
+            >
+              <Add aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        {drawn && (
+          <div className="campaign-section-body" id={bodyId}>
+            {children}
+          </div>
         )}
       </div>
-      {drawn && (
-        <div className="campaign-section-body" id={bodyId}>
-          {children}
-        </div>
-      )}
-    </div>
+    </li>
   );
 }
 
@@ -395,11 +412,7 @@ export interface CampaignCardProps extends CampaignHandlers {
   onSection?: ((section: AccordionSection, open: boolean) => void) | undefined;
 }
 
-/**
- * One campaign as an accordion: a header row that opens its Campaign Manager's chat (the Work
- * Owner's), over the subagents that agent started, its assistants and side chats with theirs, its
- * open pull requests and its unfinished tasks. Only the chevron opens and closes it.
- */
+/** The title opens Home, Main Chat opens the manager, and only the chevron folds the campaign. */
 export function CampaignCard({
   view,
   selected,
@@ -408,12 +421,9 @@ export function CampaignCard({
   unread,
   open,
   onToggle,
-  rowOpen,
-  onRow,
   sectionOpen = () => true,
   onSection = () => {},
   onOwner,
-  onAgent,
   onAssistant,
   onNewAssistant,
   onNewSideChat,
@@ -481,11 +491,11 @@ export function CampaignCard({
       ...split(model.tasks, tasks, (task) => leaf(taskAgentWorking(task, atWork))),
     },
   } satisfies Record<AccordionSection, ActivityNode>;
-  // The header stands for the Campaign Manager: its own turn shows there, open or closed; closed,
-  // the header also shows whatever else works inside.
+  // Folded, the header carries the activity and unread mark of the hidden Main Chat.
   const { manager } = model;
+  const working = manager.state === "working";
   const campaignShown = shownActivity({
-    own: manager.state === "working",
+    own: !open && working,
     open,
     hidden: model.active,
   });
@@ -495,7 +505,7 @@ export function CampaignCard({
       : campaignShown === "inherited"
         ? INHERITED_ACTIVITY_TEXT
         : undefined;
-  const states = named(detail, activity, manager.unread && "Unread");
+  const states = named(detail, activity, !open && manager.unread && "Unread");
   const agentLine = (row: AgentRowModel, onRowOpen: () => void) => (
     <AgentLine
       key={row.key}
@@ -513,18 +523,17 @@ export function CampaignCard({
         <button
           type="button"
           className="campaign-row campaign-card-title"
-          data-chat-tab-choice=""
-          aria-label={`${summary.title}, ${OPEN_MANAGER}`}
+          aria-label={`${summary.title}, ${OPEN_HOME}`}
           aria-description={states || undefined}
-          aria-current={(!!manager.row && is(manager.row)) || undefined}
-          title={[OPEN_MANAGER, detail, activity].filter(Boolean).join("\n")}
+          aria-current={is({ kind: "home", campaignId }) || undefined}
+          title={[OPEN_HOME, detail, activity].filter(Boolean).join("\n")}
           disabled={disabled}
-          onClick={() => onOwner(campaignId)}
+          onClick={() => onItem({ kind: "home", campaignId })}
         >
           <Icon>
             {workOwnerIconUrl && <img src={workOwnerIconUrl} alt="" width={16} height={16} />}
           </Icon>
-          <Name label={summary.title} unread={manager.unread} shown={campaignShown} />
+          <Name label={summary.title} unread={!open && manager.unread} shown={campaignShown} />
           {attention && (
             <span className="campaign-attention" aria-hidden="true">
               {attention}
@@ -541,88 +550,120 @@ export function CampaignCard({
       <Reveal open={open}>
         <div className="campaign-card-body" id={bodyId}>
           {summary.problem && <ErrorNotice message={summary.problem} />}
-          <Section
-            label="Assistants"
-            open={assistantsOpen}
-            shown={shownActivity(sections.assistants)}
-            onToggle={(next) => onSection("assistants", next)}
-            add={{ label: "New Assistant", disabled, onAdd: () => onNewAssistant(campaignId) }}
-          >
-            {assistants.length > 0 && (
-              <ul className="campaign-rows">
-                {assistants.map((row) => agentLine(row, () => row.id && onAssistant(row.id)))}
-              </ul>
-            )}
-          </Section>
-          {/* Always drawn with its heading and its +, also while it has no side chat. */}
-          <Section
-            label="Side Chats"
-            open={sidesOpen}
-            shown={shownActivity(sections.sides)}
-            onToggle={(next) => onSection("sides", next)}
-            add={{ label: "New Side Chat", disabled, onAdd: () => onNewSideChat(campaignId) }}
-          >
-            {sideChats.length > 0 && (
-              <ul className="campaign-rows">
-                {sideChats.map((row) => agentLine(row, () => row.id && onAssistant(row.id)))}
-              </ul>
-            )}
-          </Section>
-          <Section
-            label="Pull Requests"
-            open={pullsOpen}
-            shown={shownActivity(sections.pulls)}
-            onToggle={(next) => onSection("pulls", next)}
-          >
-            {pulls.length > 0 ? (
-              <ul className="campaign-rows">
-                {pulls.map((pull) => (
-                  <PullLine
-                    key={`${pull.repository}#${pull.number}`}
-                    pull={pull}
-                    working={pullWorks(pull)}
-                    selected={is(pullRow(pull))}
-                    onOpen={() => onItem(pullRow(pull))}
-                  />
-                ))}
-              </ul>
-            ) : (
-              pullsOpen && <p className="campaign-card-empty">No open pull requests</p>
-            )}
-          </Section>
-          <Section
-            label="Tasks"
-            open={tasksOpen}
-            shown={shownActivity(sections.tasks)}
-            onToggle={(next) => onSection("tasks", next)}
-            add={{ label: "New Task", onAdd: () => onItem({ kind: "new-task", campaignId }) }}
-          >
-            {tasks.length + unreadable.length > 0 ? (
-              <ul className="campaign-rows">
-                {tasks.map((task) => (
-                  <TaskLine
-                    key={task.id}
-                    task={task}
-                    working={taskWorking(task, atWork)}
-                    running={taskAgentWorking(task, atWork)}
-                    selected={is(taskRow(task))}
-                    onOpen={() => onItem(taskRow(task))}
-                  />
-                ))}
-                {unreadable.map(({ id, problem }) => (
-                  <li key={id} className="campaign-row campaign-box" title={problem}>
-                    <span className="campaign-box-heading">
-                      <Icon />
-                      <Name label={id} />
-                      <span className="campaign-row-detail">Unreadable</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              tasksOpen && <p className="campaign-card-empty">No open tasks</p>
-            )}
-          </Section>
+          <Accordion size="sm">
+            <li className="campaign-line">
+              <button
+                type="button"
+                className="campaign-row campaign-main-chat"
+                data-chat-tab-choice=""
+                data-kept-tab={manager.chatId && keptChats?.has(manager.chatId) ? "" : undefined}
+                aria-label="Main Chat"
+                aria-description={
+                  named(working && CAMPAIGN_MANAGER_WORKING_TEXT, manager.unread && "Unread") ||
+                  undefined
+                }
+                aria-current={(!!manager.row && is(manager.row)) || undefined}
+                title="Open Campaign Manager"
+                disabled={disabled}
+                onClick={() => onOwner(campaignId)}
+              >
+                <Icon>
+                  <Chat />
+                </Icon>
+                <Name
+                  label="Main Chat"
+                  unread={manager.unread}
+                  shown={shownActivity(leaf(working))}
+                />
+              </button>
+            </li>
+            <Section
+              label="Assistants"
+              icon={<Bot />}
+              open={assistantsOpen}
+              shown={shownActivity(sections.assistants)}
+              onToggle={(next) => onSection("assistants", next)}
+              add={{ label: "New Assistant", disabled, onAdd: () => onNewAssistant(campaignId) }}
+            >
+              {assistants.length > 0 && (
+                <ul className="campaign-rows">
+                  {assistants.map((row) => agentLine(row, () => row.id && onAssistant(row.id)))}
+                </ul>
+              )}
+            </Section>
+            {/* Always drawn with its heading and its +, also while it has no side chat. */}
+            <Section
+              label="Side Chats"
+              icon={<Chat />}
+              open={sidesOpen}
+              shown={shownActivity(sections.sides)}
+              onToggle={(next) => onSection("sides", next)}
+              add={{ label: "New Side Chat", disabled, onAdd: () => onNewSideChat(campaignId) }}
+            >
+              {sideChats.length > 0 && (
+                <ul className="campaign-rows">
+                  {sideChats.map((row) => agentLine(row, () => row.id && onAssistant(row.id)))}
+                </ul>
+              )}
+            </Section>
+            <Section
+              label="Pull Requests"
+              icon={<Branch />}
+              open={pullsOpen}
+              shown={shownActivity(sections.pulls)}
+              onToggle={(next) => onSection("pulls", next)}
+            >
+              {pulls.length > 0 ? (
+                <ul className="campaign-rows">
+                  {pulls.map((pull) => (
+                    <PullLine
+                      key={`${pull.repository}#${pull.number}`}
+                      pull={pull}
+                      working={pullWorks(pull)}
+                      selected={is(pullRow(pull))}
+                      onOpen={() => onItem(pullRow(pull))}
+                    />
+                  ))}
+                </ul>
+              ) : (
+                pullsOpen && <p className="campaign-card-empty">No open pull requests</p>
+              )}
+            </Section>
+            <Section
+              label="Tasks"
+              icon={<CheckboxChecked />}
+              open={tasksOpen}
+              shown={shownActivity(sections.tasks)}
+              onToggle={(next) => onSection("tasks", next)}
+              add={{ label: "New Task", onAdd: () => onItem({ kind: "new-task", campaignId }) }}
+            >
+              {tasks.length + unreadable.length > 0 ? (
+                <ul className="campaign-rows">
+                  {tasks.map((task) => (
+                    <TaskLine
+                      key={task.id}
+                      task={task}
+                      working={taskWorking(task, atWork)}
+                      running={taskAgentWorking(task, atWork)}
+                      selected={is(taskRow(task))}
+                      onOpen={() => onItem(taskRow(task))}
+                    />
+                  ))}
+                  {unreadable.map(({ id, problem }) => (
+                    <li key={id} className="campaign-row campaign-box" title={problem}>
+                      <span className="campaign-box-heading">
+                        <Icon />
+                        <Name label={id} />
+                        <span className="campaign-row-detail">Unreadable</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                tasksOpen && <p className="campaign-card-empty">No open tasks</p>
+              )}
+            </Section>
+          </Accordion>
         </div>
       </Reveal>
     </article>

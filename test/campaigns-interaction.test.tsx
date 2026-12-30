@@ -686,7 +686,7 @@ describe("campaigns on the Chats page", () => {
       shownOwner: false,
       loaded: false,
     });
-    // Its header starts the Work Owner's chat, loading the project first.
+    // Main Chat starts the Work Owner's chat, loading the project first.
     expect(openProject).not.toHaveBeenCalled();
     call(cardList(await show()), "onOwner", "w");
     await settle();
@@ -861,13 +861,41 @@ describe("campaigns on the Chats page", () => {
 
 describe("Campaign Home", () => {
   const rowOf = (parts: { list(query: string): unknown }) => cardList(parts).props.selected;
-  /** Home now shows only as the Sidecar tab of a chat of the campaign. */
+  /** The Sidecar copy belongs to the conversation. */
   const homeOf = (parts: { sidecarHome: unknown }) =>
     (parts.sidecarHome as { node: Node } | undefined)?.node as Node;
   const viewOf = (parts: { sidecarHome: unknown }) =>
     homeOf(parts)?.props.view as { agents: unknown[]; waiting: number };
 
-  it("is only a Sidecar tab: the header opens the Work Owner's chat, also when it is on show", async () => {
+  it("opens a standalone Home without loading a project or starting a manager chat", async () => {
+    const { show, navigation, chatAction, openProject } = page(
+      [summary(), summary({ id: "other", title: "Other" })],
+      { shownOwner: false, loaded: false },
+    );
+    const home = { kind: "home", campaignId: "w" };
+    call(cardList(await show()), "onItem", home);
+    call(cardList(await show()), "onItem", home);
+    const parts = await show();
+    expect(parts.documents?.tabs).toEqual([
+      { id: -1, icon: "home", label: "Campaign Home", title: "Orders" },
+    ]);
+    expect(viewed(parts).type).toBe(CampaignHome);
+    expect(viewed(parts).props.page).toBe(true);
+    expect(rowOf(parts)).toEqual(home);
+    expect(parts.sidecarHome).toBe("none");
+    call(cardList(parts), "onItem", { kind: "home", campaignId: "other" });
+    const other = await show();
+    expect(other.documents?.tabs[0]?.title).toBe("Other");
+    expect(rowOf(other)).toEqual({ kind: "home", campaignId: "other" });
+    other.documents?.act({ type: "close", id: -1 });
+    expect((await show()).documents).toBeUndefined();
+    expect(navigation.open).not.toHaveBeenCalled();
+    expect(navigation.chatAction).not.toHaveBeenCalled();
+    expect(openProject).not.toHaveBeenCalled();
+    expect(chatAction).not.toHaveBeenCalled();
+  });
+
+  it("keeps the Sidecar Home when Main Chat opens the Work Owner again", async () => {
     const { show, navigation } = page([summary()], {
       chat: { id: "other", kind: "project", run: { id: "other-run", status: "idle", pending: [] } },
     });
@@ -890,7 +918,7 @@ describe("Campaign Home", () => {
     expect(onShow.navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "owner" });
   });
 
-  it("starts the Work Owner of a campaign that has no chat yet, from the header", async () => {
+  it("starts the Work Owner of a campaign that has no chat yet, from Main Chat", async () => {
     const { show, navigation, chatAction } = page([summary()], { shownOwner: false });
     navigation.open.mockResolvedValue(false);
     call(cardList(await show()), "onOwner", "w");
@@ -1749,7 +1777,7 @@ describe("the accordions", () => {
     call(await card("other"), "onToggle", false);
     expect((await card("other")).props.open).toBe(false);
     expect((await card("w")).props.open).toBe(true);
-    // Its header opens the Work Owner's chat and leaves it closed.
+    // Opening the Work Owner's chat leaves the campaign folded.
     call(await card("other"), "onOwner", "other");
     expect((await card("other")).props.open).toBe(false);
     expect(acts.onOwner).toHaveBeenCalledWith("other");
@@ -1926,7 +1954,7 @@ describe("the accordions", () => {
       );
     const card = async () => all(await show()).find((each) => each.type === CampaignCard) as Node;
     expect((await card()).props.open).toBe(false);
-    // The Work Owner's chat is shown (from the header, a link, search or Relay): still closed.
+    // The Work Owner's chat is shown (from Main Chat, a link, search or Relay): still closed.
     selected = { kind: "agent", campaignId: "w", runId: "owner" };
     expect((await card()).props.open).toBe(false);
     call(await card(), "onOwner", "w");
@@ -1943,7 +1971,7 @@ describe("the accordions", () => {
     expect((await card()).props.open).toBe(false);
   });
 
-  it("opens the Work Owner's chat from the header, and folds only from the chevron", () => {
+  it("opens Home from a folded header and folds only from the chevron", () => {
     const acts = handlers();
     const card = { onToggle: vi.fn(), onRow: vi.fn(), onSection: vi.fn() };
     const output = harness().render(() =>
@@ -1958,13 +1986,12 @@ describe("the accordions", () => {
       }),
     );
     const header = drawn(output).find(
-      (each) => each.props["aria-label"] === "Orders, Open Campaign Manager",
+      (each) => each.props["aria-label"] === "Orders, Open Campaign Home",
     ) as Node;
-    // Shown as selected while the Work Owner's chat is on show.
-    expect(header.props["aria-current"]).toBe(true);
-    expect(header.props.title).toBe("Open Campaign Manager");
+    expect(header.props["aria-current"]).toBeUndefined();
+    expect(header.props.title).toBe("Open Campaign Home");
     call(header, "onClick");
-    expect(acts.onOwner).toHaveBeenCalledWith("w");
+    expect(acts.onItem).toHaveBeenCalledWith({ kind: "home", campaignId: "w" });
     expect(card.onToggle).not.toHaveBeenCalled();
     const chevron = drawn(output).find(
       (each) => each.props["aria-label"] === "Expand Orders",
@@ -1972,7 +1999,7 @@ describe("the accordions", () => {
     expect(chevron.props["aria-expanded"]).toBe(false);
     call(chevron, "onClick");
     expect(card.onToggle).toHaveBeenCalledWith(true);
-    expect(acts.onOwner).toHaveBeenCalledOnce();
+    expect(acts.onOwner).not.toHaveBeenCalled();
   });
 
   it("omits the Work Owner's subagents from the sidebar card", () => {
@@ -2014,7 +2041,8 @@ describe("the accordions", () => {
         rowOpen: () => true,
       }),
     );
-    press(output, "Orders, Open Campaign Manager");
+    press(output, "Orders, Open Campaign Home");
+    press(output, "Main Chat");
     press(output, "Collapse Orders");
     press(output, "Bug Tracker");
     // Subagents are omitted from the sidebar card (they live in Campaign Home and Sidecar Subagents).
@@ -2053,6 +2081,7 @@ describe("the accordions", () => {
     expect(acts.onAssistant.mock.calls).toEqual([["bugs"]]);
     expect(acts.onNewAssistant).toHaveBeenCalledWith("w");
     expect(acts.onItem.mock.calls).toEqual([
+      [{ kind: "home", campaignId: "w" }],
       [{ kind: "new-task", campaignId: "w" }],
       [{ kind: "task", campaignId: "w", taskId: "t" }],
       [{ kind: "pull", campaignId: "w", number: 7 }],

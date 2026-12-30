@@ -60,6 +60,13 @@ function contrast(a, b) {
   return (values[1] + 0.05) / (values[0] + 0.05);
 }
 
+function whiteOver(surface, opacity) {
+  const rgb = channels(surface).map((channel) =>
+    Math.round(channel * (1 - opacity) + 255 * opacity),
+  );
+  return `#${rgb.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
+
 describe("application palette", () => {
   it("uses flat pale verdigris and charcoal canvases with separate ink panel edges", () => {
     for (const [scheme, bg, surface, text, edge, primary] of [
@@ -292,12 +299,19 @@ describe("selectable Carbon palettes", () => {
   const { css } = compileString("@use 'palettes'; @include palettes.themes;", {
     loadPaths: [fileURLToPath(new URL("../src/renderer/carbon", import.meta.url))],
   });
-  for (const { id } of palettes.filter((entry) => entry.id !== "code60")) {
-    for (const mode of ["light", "dark"]) {
+  for (const mode of ["light", "dark"]) {
+    for (const { id } of palettes[mode].filter((entry) => entry.id !== "code60")) {
       it(`keeps ${id} ${mode} text and control edges readable across surfaces`, () => {
         const selector = `[data-palette=${id}][data-color-scheme=${mode}]`;
         const block = css.slice(css.indexOf(selector)).split("}")[0];
         const color = (name) => declared(block, selector, `--${name}`);
+        // Resting icons are translucent. Hover and selection put a white overlay behind the icon.
+        const bar = color("code60-activity-bar-surface");
+        expect(contrast(whiteOver(bar, 0.85), bar), "resting icon").toBeGreaterThanOrEqual(4.5);
+        expect(contrast("#ffffff", whiteOver(bar, 0.14)), "hover icon").toBeGreaterThanOrEqual(4.5);
+        expect(contrast("#ffffff", whiteOver(bar, 0.22)), "selected icon").toBeGreaterThanOrEqual(
+          4.5,
+        );
         for (const role of [
           "cds-background",
           "cds-layer-01",
@@ -381,19 +395,14 @@ describe("spotlight band", () => {
     );
   });
 
-  it("shows a high-contrast neutral band on a campaign's dark gray header at rest and hovered", () => {
-    const fill = (name) => declared(campaigns, `$${name}:`, `\\$${name}`);
-    const bg = fill("header-bg");
-    const hover = fill("header-bg-hover");
-    const text = fill("header-text");
-    const band = fill("header-spotlight");
-    const edge = fill("header-spotlight-edge");
-    for (const surface of [bg, hover]) {
-      expect(contrast(text, surface), `text on ${surface}`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(band, surface), `band on ${surface}`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(band, surface), `band on ${surface}`).toBeLessThanOrEqual(15);
-      expect(lightnessContrast(band, surface), `band on ${surface} (Lc)`).toBeLessThanOrEqual(90);
+  it("uses each theme's spotlight and text colors on campaign headings", () => {
+    expect(campaigns).not.toContain("--code60-spotlight-");
+    for (const scheme of ["light", "dark"]) {
+      const { surfaces, text } = painted[scheme];
+      for (const surface of surfaces) {
+        expect(contrast(text, surface)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(bands[scheme], surface)).toBeGreaterThanOrEqual(4.5);
+      }
     }
-    expect(contrast(band, edge), "band against its edges").toBeGreaterThanOrEqual(3);
   });
 });

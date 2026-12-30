@@ -17,8 +17,9 @@ import { monitoredAgents } from "../agent-activity.js";
 import type { StripDocument } from "../chat-tab-strip.js";
 import { conversationId, workerLabel } from "../chats.js";
 
-/** What a person can open as a tab over a campaign's chat. */
+/** What a person can open as a campaign tab in the main work area. */
 export type CampaignItem =
+  | { kind: "home"; campaignId: string }
   | { kind: "task"; campaignId: string; taskId: string }
   | { kind: "new-task"; campaignId: string }
   | { kind: "file"; campaignId: string; path: string }
@@ -480,7 +481,7 @@ export function homeWaiting({
   ];
 }
 
-/** A campaign's tasks, files and pull requests open as tabs, in the person's order. */
+/** A campaign's open tabs, in the person's order. */
 export interface CampaignTabs {
   entries: readonly CampaignTab[];
   /** The one that fills the work area, if one does. */
@@ -557,6 +558,8 @@ export function campaignTab(
   item: CampaignItem,
 ): Omit<StripDocument, "id"> | undefined {
   switch (item.kind) {
+    case "home":
+      return { label: "Campaign Home", title: summary.title, icon: "home" };
     case "file":
       return { label: fileName(item.path), title: item.path, icon: "document" };
     case "new-task":

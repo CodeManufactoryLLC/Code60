@@ -678,6 +678,7 @@ test("browser: independent palettes follow System, persist and respect a shared 
     await mode.selectOption("light");
     await expect(root).toHaveAttribute("data-palette", "dune");
     await expect(root).toHaveCSS("--code60-accent", "#813051");
+    await expect(page.locator("#activity-bar")).toHaveCSS("background-color", "rgb(118, 62, 35)");
     await panel.getByRole("button", { name: "Reset", exact: true }).click();
     await expect(accent).toHaveValue("#984623");
     const other = await page.context().newPage();
@@ -703,6 +704,64 @@ test("browser: independent palettes follow System, persist and respect a shared 
       "background-color",
       "rgb(56, 46, 40)",
     );
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("browser: each mode offers its own palettes and restores them after reload", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page } = await fixture.open();
+    await start(page, fixture.directory);
+    await app(page, "Appearance");
+    const panel = page.locator("#panel-settings-appearance");
+    const root = page.locator("html");
+    const light = panel.getByRole("radiogroup", { name: "Light mode" });
+    const dark = panel.getByRole("radiogroup", { name: "Dark mode" });
+    await expect(light.getByRole("radio")).toHaveCount(6);
+    await expect(dark.getByRole("radio")).toHaveCount(6);
+    await expect(light.getByRole("radio", { name: "Midnight" })).toHaveCount(0);
+    await expect(dark.getByRole("radio", { name: "Sunday Times" })).toHaveCount(0);
+    for (const [scheme, label, id, background, bar] of [
+      ["light", "Dune", "dune", "rgb(255, 250, 241)", "rgb(118, 62, 35)"],
+      ["dark", "Dune", "dune", "rgb(33, 27, 24)", "rgb(66, 43, 32)"],
+      ["light", "Fjord", "fjord", "rgb(245, 251, 252)", "rgb(22, 73, 89)"],
+      ["dark", "Fjord", "fjord", "rgb(17, 30, 41)", "rgb(11, 51, 68)"],
+      ["light", "Code60", "code60", "rgb(255, 255, 255)", "rgb(74, 4, 4)"],
+      ["dark", "Code60", "code60", "rgb(22, 22, 22)", "rgb(74, 4, 4)"],
+      ["light", "Sunday Times", "sunday-times", "rgb(248, 246, 237)", "rgb(37, 39, 33)"],
+      ["dark", "Midnight", "midnight", "rgb(6, 13, 32)", "rgb(16, 36, 83)"],
+      ["light", "Green Copper Light", "green-copper", "rgb(242, 250, 245)", "rgb(16, 83, 70)"],
+      ["dark", "Green Copper Dark", "green-copper", "rgb(12, 33, 30)", "rgb(9, 61, 52)"],
+      ["light", "Kiro Light", "kiro", "rgb(242, 241, 244)", "rgb(80, 49, 135)"],
+      ["dark", "Kiro Dark", "kiro", "rgb(33, 29, 37)", "rgb(50, 32, 81)"],
+    ] as const) {
+      const group = scheme === "light" ? light : dark;
+      const preview = group.locator(`.palette-preview[data-palette="${id}"]`);
+      expect(await preview.evaluate((node) => getComputedStyle(node).backgroundImage)).toContain(
+        bar,
+      );
+      await group.getByText(label, { exact: true }).click();
+      await page.emulateMedia({ colorScheme: scheme });
+      await expect(root).toHaveAttribute("data-color-scheme", scheme);
+      await expect(root).toHaveAttribute("data-palette", id);
+      await expect(page.locator("body")).toHaveCSS("background-color", background);
+      await expect(page.locator("#activity-bar")).toHaveCSS("background-color", bar);
+      await page.screenshot({ path: test.info().outputPath(`${id}-${scheme}.png`) });
+    }
+    await page.reload();
+    await expect(light.getByRole("radio", { name: "Kiro Light" })).toBeChecked();
+    await expect(dark.getByRole("radio", { name: "Kiro Dark" })).toBeChecked();
+    await page.setViewportSize({ width: 640, height: 900 });
+    await closeNavigationOverlay(page);
+    for (const options of [light, dark]) {
+      await expect(options).toBeVisible();
+      expect(await options.evaluate((group) => group.scrollWidth <= group.clientWidth)).toBe(true);
+    }
+    await page.screenshot({ path: test.info().outputPath("narrow.png") });
   } finally {
     await fixture.close();
   }

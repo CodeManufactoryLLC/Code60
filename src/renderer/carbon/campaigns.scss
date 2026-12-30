@@ -6,37 +6,15 @@
 
 $card-radius: 5px;
 
-// The campaign accordion's header row: dark gray (Carbon Gray 80) with bold light gray text and
-// icons in both light and dark modes.
-$header-bg: #393939;
-$header-bg-hover: #343434;
-$header-text: #d9d9d9;
-$header-text-disabled: #8d8d8d;
-// The spotlight on the dark gray header: a bright neutral core framed by deep neutral edges,
-// staying under the halation ceiling (Lc <= 90) on both resting and hovered fills.
-$header-spotlight: #ededed;
-$header-spotlight-edge: #767676;
-
 // The columns every row of a campaign's accordion shares: its icon, then its label. A row that
 // works shows it on the label itself (the spotlight), so no column is kept for it.
-$row-inset: space.$spacing-04;
+$row-inset: var(--campaign-inset, #{space.$spacing-05});
 // Where the sidebar draws its scrollbar over the cards' right edge, what a row holds keeps clear
 // of it: the cards run to the edge, and their content stops this far short (0 elsewhere).
 $row-inset-end: calc(#{$row-inset} + var(--overlay-scrollbar-size, 0px));
 $icon: 1rem;
 $column-gap: space.$spacing-03;
 $label-start: calc(#{$row-inset} + #{$icon} + #{$column-gap});
-// The cell a section's chevron takes at the right edge, under the campaign header's chevron.
-$chevron-cell: calc(#{$icon} + #{$row-inset-end});
-
-// A chevron turns with the content it opens.
-@mixin turn {
-  transition: transform motion.$duration-moderate-01 motion.motion(standard, productive);
-
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
-}
 
 // A bar whose pull request is being worked on pulses. Its element runs one animation of
 // --campaign-pulse, and the filled part (or the track, while nothing is filled) mixes its color
@@ -72,22 +50,16 @@ $pulse: 1.6s;
   .campaign-list {
     display: flex;
     flex-direction: column;
-    gap: space.$spacing-03;
-    padding: space.$spacing-03 0 space.$spacing-05;
+    padding-block-end: space.$spacing-05;
   }
 
   .campaign-card {
     container: campaign / inline-size;
-    position: relative;
-    display: flex;
-    flex-direction: column;
     min-inline-size: 0;
-    border: 0;
-    border-radius: 0;
-    background: var(--cds-layer-01);
+    background: var(--code60-sidebar-surface);
   }
 
-  // A row and the chevron or + at its right edge, which light up apart.
+  // A row and its optional campaign chevron.
   .campaign-line {
     display: flex;
     align-items: stretch;
@@ -103,7 +75,7 @@ $pulse: 1.6s;
   }
 
   // The row on show fills its whole line, under its chevron too.
-  .carbon-app .campaign-line:not(.campaign-card-header):has(> .campaign-row[aria-current='true']) {
+  .carbon-app .campaign-line:has(> .campaign-row[aria-current='true']) {
     background: var(--cds-layer-selected-01);
 
     > .campaign-row[aria-current='true']:not(:hover, :focus-visible, :active) {
@@ -149,8 +121,7 @@ $pulse: 1.6s;
     }
   }
 
-  // The chevron that opens a campaign or an agent's subagents, and a section's +: both end at the
-  // row's right edge, where the counts of pull requests and tasks end too.
+  // The campaign chevron and each section’s Add button.
   .carbon-app :is(.campaign-toggle, .campaign-section-add) {
     display: inline-flex;
     flex: none;
@@ -172,70 +143,41 @@ $pulse: 1.6s;
       fill: currentColor;
     }
 
-    &:is(:hover, :focus-visible):not(:disabled) {
-      background: var(--cds-layer-hover-01);
-    }
-
     &:disabled {
       color: var(--cds-icon-disabled);
       cursor: not-allowed;
     }
   }
 
-  .carbon-app .campaign-toggle > svg {
-    @include turn;
-  }
-
-  .carbon-app .campaign-toggle[aria-expanded='true'] > svg {
-    transform: rotate(180deg);
-  }
-
-  // The campaign's own row: dark gray with bold light gray text and icons in both themes, with
-  // its own spotlight band and edges tuned for the dark gray fill.
+  // The title opens Home, so the campaign chevron has its own full-height target.
   .carbon-app .campaign-card-header {
-    background: $header-bg;
-    color: $header-text;
-    --code60-spotlight-band: #{$header-spotlight};
-    --code60-spotlight-edge: #{$header-spotlight-edge};
-
-    > :is(.campaign-row, .campaign-toggle) {
-      color: $header-text;
-
-      &:is(:hover, :focus-visible, :active):not(:disabled) {
-        background: $header-bg-hover;
-        color: $header-text;
-      }
-
-      &:focus-visible {
-        outline: 2px solid var(--cds-focus);
-        outline-offset: -2px;
-      }
-
-      &:disabled {
-        color: $header-text-disabled;
-      }
-    }
-
-    // The campaign's name matches its rows' font size (14px) in bold, cut off with an ellipsis as
-    // theirs are.
     > .campaign-row {
-      @include type.type-style('body-compact-01');
-      font-weight: 700;
+      @include type.type-style('body-01');
       min-block-size: 2.5rem;
     }
 
-    // The chevron is the only control that folds the campaign, so its target fills the header's
-    // height and is at least as wide; the glyph keeps the rows' right edge.
     > .campaign-toggle {
       align-self: stretch;
       min-inline-size: 2.5rem;
+
+      &:is(:hover, :focus-visible):not(:disabled) {
+        background: var(--cds-layer-hover-01);
+      }
     }
 
-    // The Work Owner's chat is shown: a bar at the leading edge, so the row keeps its header
-    // background.
     > .campaign-row[aria-current='true'] {
-      background: transparent;
-      box-shadow: inset 3px 0 0 $header-text;
+      box-shadow: inset 3px 0 0 var(--cds-border-interactive);
+    }
+  }
+
+  // The campaign header has its own disclosure button alongside the title.
+  .carbon-app .campaign-card [aria-expanded='true'] > .cds--accordion__arrow {
+    transform: rotate(-90deg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .carbon-app .campaign-card .cds--accordion__arrow {
+      transition: none;
     }
   }
 
@@ -296,6 +238,7 @@ $pulse: 1.6s;
     white-space: nowrap;
   }
 
+  .campaign-main-chat[data-kept-tab] .campaign-row-name,
   .campaign-agent .campaign-row[data-kept-tab] .campaign-row-name {
     font-weight: 600;
   }
@@ -354,6 +297,12 @@ $pulse: 1.6s;
   // of all, keeps room for more than a few letters; the row's accessible name and tooltip still
   // say it, and its name still shows the spotlight while it works.
   @container campaign (max-width: 15rem) {
+    .campaign-card-header,
+    .campaign-card-body {
+      --campaign-inset: #{space.$spacing-03};
+      --campaign-indent: #{space.$spacing-05};
+    }
+
     .campaign-agent .campaign-row-detail {
       display: none;
     }
@@ -384,15 +333,20 @@ $pulse: 1.6s;
     list-style: none;
   }
 
-  // Agent rows beneath a section indent their content by 0.75rem (12px), and subagents indent a
-  // further 0.5in while keeping the row's full-width hover and selection background.
-  .carbon-app .campaign-section .campaign-agent > .campaign-line > .campaign-row,
-  .carbon-app .campaign-agent[data-nested] > .campaign-line > .campaign-row {
-    padding-inline-start: calc(#{$row-inset} + 0.75rem);
-  }
+  // Each list draws one guide under its parent's icon, only as tall as its visible children.
+  .carbon-app .campaign-card-body > .cds--accordion,
+  .campaign-section-body {
+    position: relative;
+    padding-inline-start: var(--campaign-indent, #{$icon + $column-gap});
 
-  .carbon-app .campaign-section .campaign-agent[data-nested] > .campaign-line > .campaign-row {
-    padding-inline-start: calc(#{$row-inset} + 0.75rem + 0.5in);
+    &::after {
+      content: '';
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: calc(#{$row-inset} + #{$icon} / 2);
+      border-inline-start: 1px solid color-mix(in srgb, var(--cds-icon-secondary) 20%, transparent);
+      pointer-events: none;
+    }
   }
 
   // A subagent sits under the agent that started it, one column in: Chat History's arrow takes
@@ -489,117 +443,77 @@ $pulse: 1.6s;
     white-space: nowrap;
   }
 
-  // Each part sits under a header that folds it, as a section of VS Code's Explorer does: a thin
-  // line above it, the uppercase label in the label column and the chevron at the right edge, where
-  // the campaign header's chevron is. A section with a + keeps three columns, label, + and chevron,
-  // so the fold button's fill and focus line end before the +, as they did with the chevron at its
-  // left; the chevron's cell is drawn by the fold button too, so choosing it still folds.
-  // No margin above the line so the row above fills cleanly right down to the divider.
-  .campaign-section {
-    border-block-start: 1px solid var(--cds-border-subtle-01);
+  .carbon-app .campaign-main-chat {
+    @include type.type-style('body-01');
+
+    .campaign-row-icon {
+      color: var(--cds-icon-secondary);
+    }
+
+    @container campaign (max-width: 15rem) {
+      gap: space.$spacing-02;
+    }
+  }
+
+  // Indentation separates the sidebar sections. Keep Carbon's dividers elsewhere.
+  .carbon-app .campaign-card-body > .cds--accordion > .cds--accordion__item {
+    border-block: 0;
+  }
+
+  .campaign-section-body {
+    padding-block-end: space.$spacing-01;
   }
 
   .campaign-section-heading {
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto $chevron-cell;
+    display: flex;
     align-items: stretch;
     min-block-size: 2rem;
   }
 
   .campaign-section-title {
     display: flex;
-    grid-area: 1 / 1 / 2 / 4;
-    min-inline-size: 0;
-    margin: 0;
-  }
-
-  .carbon-app .campaign-section-toggle {
-    display: flex;
     flex: 1 1 auto;
-    align-items: center;
-    justify-content: flex-start;
-    gap: $column-gap;
     min-inline-size: 0;
-    padding: 0 $row-inset-end 0 $label-start;
-    border: 0;
-    border-radius: 0;
     margin: 0;
-    background: transparent;
-    color: var(--cds-text-secondary);
-    cursor: pointer;
-    text-align: start;
-
-    > svg {
-      @include turn;
-      flex: none;
-      inline-size: $icon;
-      block-size: $icon;
-      margin-inline-start: auto;
-      fill: currentColor;
-    }
-
-    &[aria-expanded='true'] > svg {
-      transform: rotate(180deg);
-    }
-
-    &:is(:hover, :focus-visible) {
-      background: var(--cds-layer-hover-01);
-      color: var(--cds-text-primary);
-    }
   }
 
-  // With a +, the fold button covers the label column only, and its chevron sits in the last
-  // column over a cell of its own (the ::before), placed against the heading. Both are the fold
-  // button's, so they fold the section and fill with it, and the + between them stays clear.
-  .campaign-section-heading:has(> .campaign-section-add) {
-    > .campaign-section-title {
-      grid-column: 1 / 2;
-    }
-
-    // Static, unlike other buttons, so its chevron and cell are placed against the heading.
-    .carbon-app & .campaign-section-toggle {
-      position: static;
-      padding-inline-end: 0;
-
-      &::before {
-        position: absolute;
-        inset-block: 0;
-        inset-inline-end: 0;
-        inline-size: $chevron-cell;
-        content: '';
-      }
-
-      &:is(:hover, :focus-visible)::before {
-        background: var(--cds-layer-hover-01);
-      }
-
-      > svg {
-        position: absolute;
-        inset-block: 0;
-        inset-inline-end: $row-inset-end;
-        margin: auto 0;
-      }
-    }
-  }
-
-  // The + keeps its glyph one gap from the chevron, as before, but half of that gap is margin, so
-  // a click just beside the + lands on neither button rather than on the wrong one.
-  .carbon-app .campaign-section-heading > .campaign-section-add {
-    grid-area: 1 / 2 / 2 / 3;
-    padding-inline-end: space.$spacing-02;
-    margin-inline-end: space.$spacing-02;
-  }
-
-  .campaign-section-label {
-    @include type.type-style('body-compact-01');
+  .carbon-app .campaign-section-toggle.cds--accordion__heading {
     min-inline-size: 0;
+    padding-inline: $row-inset $row-inset-end;
+    gap: $column-gap;
+
+    > .campaign-row-icon {
+      color: var(--cds-icon-secondary);
+    }
+
+    @container campaign (max-width: 15rem) {
+      gap: space.$spacing-02;
+    }
+  }
+
+  // Keep the spotlight as wide as the label, including when it is truncated.
+  .carbon-app .campaign-section-label.cds--accordion__title {
+    inline-size: auto;
+    min-inline-size: 0;
+    padding-inline-start: 0;
+    margin-inline-end: auto;
     overflow: hidden;
-    font-weight: 600;
-    letter-spacing: 0.32px;
     text-overflow: ellipsis;
-    text-transform: uppercase;
     white-space: nowrap;
+  }
+
+  // Paint one continuous highlight across the heading and Add button. Each button
+  // keeps its own hit target and keyboard focus outline.
+  .campaign-section-heading:has(> .campaign-section-add) {
+    &:hover,
+    &:has(:focus-visible) {
+      background: var(--cds-layer-hover-01);
+    }
+
+    .carbon-app & .campaign-section-toggle {
+      padding-inline-end: 0;
+      background: transparent;
+    }
   }
 
   .campaign-card-empty {
@@ -613,11 +527,6 @@ $pulse: 1.6s;
     // The card's fill is not drawn here, so its edge takes the system's text color.
     .campaign-card {
       border: 1px solid CanvasText;
-    }
-
-    // Nor is the header's blue, so a line keeps it apart from the rows under it.
-    .carbon-app .campaign-card-header {
-      border-block-end: 1px solid CanvasText;
     }
 
     .campaign-attention {
@@ -1067,6 +976,32 @@ $pulse: 1.6s;
     }
   }
 
+  // Keep the flag and peaks in view. Longer titles extend the sky above the artwork.
+  .campaign-home-banner {
+    container-type: inline-size;
+    background: #c8ebff url('../campaigns/campaign-mountains.png') center bottom / 100% auto no-repeat;
+
+    h2 {
+      @include type.type-style('heading-05');
+      display: grid;
+      align-content: end;
+      min-block-size: calc(100cqi / 3);
+      margin: 0;
+      padding: 4% 45% 18% 5%;
+      overflow-wrap: anywhere;
+      text-wrap: balance;
+      font-size: clamp(1.25rem, 4cqi, 2.375rem);
+      font-weight: 600;
+      color: #103457;
+
+      > span {
+        @include type.type-style('label-02');
+        font-size: clamp(0.875rem, 2cqi, 1rem);
+        font-weight: 500;
+      }
+    }
+  }
+
   // Two columns while both fit, one below that. Each column takes two of the grid's rows as a
   // subgrid, so the cards side by side start on the same row and their titles line up; the
   // columns stay in the page in reading order (left column, then right) and stack when narrow.
@@ -1375,6 +1310,16 @@ $pulse: 1.6s;
   }
 
   @media (forced-colors: active) {
+    .campaign-home-banner {
+      background: Canvas;
+
+      h2 {
+        min-block-size: 0;
+        padding: 0;
+        color: CanvasText;
+      }
+    }
+
     .campaign-home-section {
       border: 1px solid CanvasText;
       box-shadow: none;

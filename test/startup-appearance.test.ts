@@ -5,6 +5,7 @@ import {
   paletteKey,
   palettes,
   parseTheme,
+  readPalettes,
   resolvedColorScheme,
 } from "../src/renderer/appearance.js";
 
@@ -51,18 +52,25 @@ describe("startup appearance script", () => {
       }
   });
   it("selects the same palette as the renderer for each resolved scheme", () => {
-    for (const palette of palettes) {
-      const choices = {
-        [paletteKey("light")]: palette.id,
-        [paletteKey("dark")]: "fjord",
-      };
-      expect(run("system", false, undefined, choices).dataset.palette).toBe(palette.id);
-      expect(run("system", true, undefined, choices).dataset.palette).toBe("fjord");
-      expect(run("paper", true, undefined, choices).dataset.palette).toBe(palette.id);
+    for (const mode of ["light", "dark"] as const) {
+      for (const palette of palettes[mode]) {
+        const choices = { [paletteKey(mode)]: palette.id };
+        const saved = readPalettes({ getItem: (key) => choices[key] ?? null });
+        expect(saved[mode]).toEqual(palette);
+        expect(run("system", mode === "dark", undefined, choices).dataset.palette).toBe(palette.id);
+        expect(run(mode, mode !== "dark", undefined, choices).dataset.palette).toBe(palette.id);
+      }
     }
-    expect(run("dark", false, undefined, { [paletteKey("dark")]: "unknown" }).dataset.palette).toBe(
-      "code60",
-    );
+  });
+  it("rejects unknown and wrong-mode palettes before paint and in the renderer", () => {
+    for (const dark of ["unknown", "sunday-times"]) {
+      const choices = { [paletteKey("light")]: "midnight", [paletteKey("dark")]: dark };
+      const saved = readPalettes({ getItem: (key) => choices[key] ?? null });
+      expect(saved.light.id).toBe("code60");
+      expect(saved.dark.id).toBe("code60");
+      expect(run("paper", true, undefined, choices).dataset.palette).toBe("code60");
+      expect(run("system", true, undefined, choices).dataset.palette).toBe("code60");
+    }
   });
   it("follows the system when storage cannot be read", () => {
     expect(run(new Error("denied"), true).dataset).toEqual({

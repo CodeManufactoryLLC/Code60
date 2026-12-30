@@ -19,7 +19,7 @@ const props: ComponentProps<typeof SettingsPage> = {
   pollingControls: <SettingsHeader page="polling-settings" />,
   theme: "dark",
   onTheme: unchanged,
-  paletteChoices: { light: palettes[1], dark: palettes[2] },
+  paletteChoices: { light: palettes.light[1], dark: palettes.dark[2] },
   onPalette: unchanged,
   hasCustomAccent: true,
   accentColor: "#43b3ae",
@@ -46,8 +46,11 @@ describe("Settings page titles", () => {
     expect(html).toContain('aria-label="Theme"');
     expect(html).toContain("Light mode");
     expect(html).toContain("Dark mode");
-    for (const palette of palettes) {
-      expect(html.split(`data-palette="${palette.id}"`)).toHaveLength(3);
+    for (const mode of ["light", "dark"] as const) {
+      for (const palette of palettes[mode]) {
+        expect(html).toContain(`data-color-scheme="${mode}" data-palette="${palette.id}"`);
+        expect(html).toContain(palette.label);
+      }
     }
     expect(html).not.toContain("Monochrome");
     expect(html).not.toContain("Focus highlight border");
