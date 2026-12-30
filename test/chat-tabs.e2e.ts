@@ -8,6 +8,7 @@ import {
   openRelayView,
   openSettingsPage,
   openSystemPage,
+  showExplorer,
   showView,
 } from "./fixtures/browser-actions.js";
 import {

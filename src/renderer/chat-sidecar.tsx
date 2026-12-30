@@ -93,14 +93,8 @@ export function ChatSidecarStrip({
   /** What the `+` menu offers; the shown chat's `sidecarChoicesFor`. */
   choices?: typeof sidecarChoices;
 }) {
-<<<<<<< HEAD
   const views = fileTabViews(tabs.entries, projectFiles);
-||||||| eadea5c7e
-  const views = fileTabViews(tabs.entries);
-=======
-  const views = fileTabViews(tabs.entries);
   const selection = useSelectionOrigin("horizontal");
->>>>>>> 5fed266f4a36ff304881ed95c874b1b9d53f8f7a
   const [announcement, setAnnouncement] = useState("");
   const drag = useTabStripDrag({
     sidecar: {
