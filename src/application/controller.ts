@@ -56,7 +56,6 @@ import {
   samePath,
   setEnvironmentPath,
 } from "../platform/index.js";
-import { probeAgent } from "./agent-connection.js";
 import { assignAgentHandle } from "./agent-handles.js";
 import { AgentSetup } from "./agent-setup.js";
 import { ApplicationAgents, type BriefArguments } from "./application-agents.js";
@@ -119,7 +118,11 @@ import type { ProjectDatabase } from "./projects.js";
 import { effectivePrompts } from "./prompt-templates.js";
 import { detectProvider, PROVIDERS } from "./provider-catalog.js";
 import type { ProviderFallbackSource } from "./provider-fallback.js";
-import { createProviderRuntime, providerAgents } from "./provider-runtime.js";
+import {
+  createProviderRuntime,
+  ManagedProviderUpdates,
+  providerAgents,
+} from "./provider-runtime.js";
 import { RelayFiles } from "./relay-files.js";
 import { ReviewStore } from "./reviews.js";
 import { ScopedPoller } from "./scoped-poller.js";
@@ -244,6 +247,7 @@ export class ApplicationHost {
   readonly memory: MemoryService;
   readonly modelDefaults: ModelDefaults;
   private readonly agentSetup: AgentSetup;
+  readonly providerUpdates: ManagedProviderUpdates;
   /** Read-only host facts and provider checks for the Health Check service. */
   readonly health: HostHealth;
   /** Host inspection and bounded self-healing for the Heartbeat service. */
@@ -588,10 +592,17 @@ export class ApplicationHost {
     });
 
     this.shownImages = dependencies.images ?? shownImageStore(code60Paths(env).shownImages);
+    const providerOptions = { fetch: storage.providerFetch, download: storage.providerDownload };
+    this.providerUpdates = new ManagedProviderUpdates(this.env, providerOptions);
     const deps = {
       ...dependencies,
       images: this.shownImages,
-      agents: providerAgents(dependencies.agents, this.env, this.openRouterKeys),
+      agents: providerAgents(
+        dependencies.agents,
+        this.env,
+        this.openRouterKeys,
+        this.providerUpdates,
+      ),
       globalRules: () => this.providers.globalRules.text(),
     };
     this.deps = keepingHelperTurns(deps, dependencies.fs, this.env);
@@ -656,10 +667,7 @@ export class ApplicationHost {
       this.changed();
     });
     const codexProvider = createCodexProvider(this.env);
-    const providers = createProviderRuntime(this.env, {
-      fetch: storage.providerFetch,
-      download: storage.providerDownload,
-    });
+    const providers = createProviderRuntime(this.env, providerOptions);
     const refreshPathForHealth = async (signal: AbortSignal): Promise<boolean> => {
       if (this.storage.refreshPath) {
         await this.storage.refreshPath(signal);
@@ -677,6 +685,7 @@ export class ApplicationHost {
       command: readonly [string, ...string[]],
       signal: AbortSignal,
     ) => {
+      await this.providerUpdates.waitForPending({ name: id, command }, signal);
       if (id === "codex") {
         const managed = await codexProvider.environment();
         if (managed.PATH) setEnvironmentPath(this.env as NodeJS.ProcessEnv, managed.PATH);
@@ -688,24 +697,6 @@ export class ApplicationHost {
       );
       signal.throwIfAborted();
     };
-    const probeProviderForHealth = (
-      id: string,
-      command: readonly [string, ...string[]],
-      signal: AbortSignal,
-    ) =>
-      probeAgent(
-        this.deps.agents,
-        {
-          name: id,
-          command,
-          env: Object.fromEntries(
-            Object.entries(this.env).filter(
-              (entry): entry is [string, string] => entry[1] !== undefined,
-            ),
-          ),
-        },
-        signal,
-      );
     this.health = new HostHealth({
       summary: () => this.snapshot(false, true),
       providerCommand: (id) => this.config?.agents[id]?.command,
@@ -722,7 +713,7 @@ export class ApplicationHost {
         probeProvider: async (id, signal) => {
           const command = this.config?.agents[id]?.command;
           if (!command) throw new Error("Provider command unavailable.");
-          await probeProviderForHealth(id, command, signal);
+          await this.providers.probe(id, command, this.env, signal);
         },
       },
     });
@@ -768,10 +759,12 @@ export class ApplicationHost {
       },
       detect: async (id, command, signal) => {
         await refreshPathForHealth(signal);
+        // Reconnecting a previously managed provider can be its first use since a pin change.
+        await this.providerUpdates.ensure({ name: id, command }, signal);
         signal.throwIfAborted();
         await detectProviderForHealth(id, command, signal);
       },
-      probe: probeProviderForHealth,
+      probe: (id, command, signal) => this.providers.probe(id, command, this.env, signal),
       save: async (record) => {
         if (!this.storage.preferences.setAgentSetup) throw new Error("Agent setup cannot be saved");
         await this.storage.preferences.setAgentSetup(record);
@@ -1485,6 +1478,11 @@ export class ApplicationHost {
       } catch (error) {
         this.warnings.push(message(error));
       }
+      this.providers.upgradeManaged(this.providerUpdates, (warning) => {
+        if (this.closing) return;
+        this.warnings.push(warning);
+        this.changed();
+      });
       let path: string | undefined;
       try {
         path = this.storage.preferences.selection
@@ -2231,6 +2229,7 @@ export class ApplicationHost {
         this.projectHost.run(owner, () => this.stopProject(this.forceClosing)),
       ),
       this.relay.shutdown(this.forceClosing),
+      this.providerUpdates.shutdown(),
       this.agentSetup.cancel(),
       this.providers.cancelOrchestrationTest(),
       this.runs.cancelDiffReads(),

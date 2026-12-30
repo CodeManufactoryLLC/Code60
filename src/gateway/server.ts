@@ -493,7 +493,12 @@ export async function startGateway(options: GatewayOptions = {}) {
   // Scheduled Jobs read the rules the application host keeps (Settings → Rules).
   const globalRules = () => application.providers.globalRules.text();
   const reviewDeps = options.deps ?? defaultDeps(undefined, usage.sink, telemetrySink);
-  const reviewAgents = providerAgents(reviewDeps.agents, env, openRouterKeys);
+  const reviewAgents = providerAgents(
+    reviewDeps.agents,
+    env,
+    openRouterKeys,
+    application.providerUpdates,
+  );
   // The change reviewer's turns are kept with the other helpers'.
   recordHelperTurns(reviewAgents, createHelperLedger(reviewDeps.fs, code60Paths(env).helperTurns));
   // Worker runs saved before owners existed get theirs from who the conversations are.
@@ -523,7 +528,12 @@ export async function startGateway(options: GatewayOptions = {}) {
       env,
       {
         ...schedulerDeps,
-        agents: providerAgents(schedulerDeps.agents, env, openRouterKeys),
+        agents: providerAgents(
+          schedulerDeps.agents,
+          env,
+          openRouterKeys,
+          application.providerUpdates,
+        ),
         globalRules,
       },
       {

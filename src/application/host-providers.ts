@@ -20,6 +20,8 @@ import { CodeModeSettings } from "./code-mode-settings.js";
 import { GlobalRules } from "./global-rules.js";
 import { Keybindings } from "./keybindings.js";
 import type { DesktopPreferences } from "./preferences.js";
+import { providerDisplayName } from "./provider-catalog.js";
+import type { ManagedProviderUpdates } from "./provider-runtime.js";
 
 /** What provider management reads from the application host that owns it. */
 export interface HostProvidersPorts {
@@ -57,6 +59,40 @@ export class HostProviders {
     this.globalRules = new GlobalRules(ports.preferences);
     this.keybindings = new Keybindings(ports.preferences);
     this.codeMode = new CodeModeSettings(ports.preferences);
+  }
+
+  /** Start upgrades in the background. Only callers using that provider wait for its pin. */
+  upgradeManaged(updates: ManagedProviderUpdates, warn: (warning: string) => void) {
+    const config = this.ports.config();
+    for (const name of this.ports.agentSetup.enabled) {
+      const command = config?.agents[name]?.command;
+      if (!command) continue;
+      void updates.ensure({ name, command }).catch(() => {
+        warn(
+          `Could not update the managed ${providerDisplayName(name)} installation. Code60 will retry on the next launch.`,
+        );
+      });
+    }
+  }
+
+  /** Setup and health checks use the same agent launcher and environment as ordinary work. */
+  probe(
+    name: string,
+    command: readonly [string, ...string[]],
+    env: NodeJS.ProcessEnv,
+    signal: AbortSignal,
+  ) {
+    return probeAgent(
+      this.ports.agents,
+      {
+        name,
+        command,
+        env: Object.fromEntries(
+          Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+        ),
+      },
+      signal,
+    );
   }
 
   /** Reads saved auto-approval and global rules at startup; a failed read becomes a warning. */
