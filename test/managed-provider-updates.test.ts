@@ -269,7 +269,15 @@ installTest("upgrades only a matching private Codex package and respects CODEX_P
   await f.updates.ensure(spec);
   await expect(fs.stat(current)).rejects.toMatchObject({ code: "ENOENT" });
   const manifest = join(previous, "lib/node_modules/@openai/codex/package.json");
-  await fs.writeFile(manifest, JSON.stringify({ name: "@openai/codex", version: "0.0.1" }));
+  const metadata = JSON.stringify({ name: "@openai/codex", version: "0.0.1" });
+  const other = join(dirname(manifest), "other.json");
+  await fs.writeFile(other, metadata);
+  await fs.unlink(manifest);
+  await fs.symlink("other.json", manifest);
+  await f.updates.ensure(spec);
+  await expect(fs.stat(current)).rejects.toMatchObject({ code: "ENOENT" });
+  await fs.unlink(manifest);
+  await fs.rename(other, manifest);
   await f.agents.start({ ...spec, env: { CODEX_PATH: f.external } });
   await expect(fs.stat(current)).rejects.toMatchObject({ code: "ENOENT" });
   await f.agents.start(spec);

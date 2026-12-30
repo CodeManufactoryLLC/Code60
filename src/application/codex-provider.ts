@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, lstat, mkdtemp, readFile, realpath, rename, rm, stat } from "node:fs/promises";
+import { access, lstat, mkdtemp, realpath, rename, rm, stat } from "node:fs/promises";
 import { delimiter, isAbsolute, join, posix, win32 } from "node:path";
 import type { CodexChallenge } from "../bridge/index.js";
 import type { CoreDeps } from "../core/index.js";
@@ -8,6 +8,7 @@ import {
   code60Paths,
   type HostOs,
   hostPlatform,
+  installationSnapshot,
   type OwnedProcess,
   privateDirectory,
   spawnOwnedProcess,
@@ -140,9 +141,10 @@ export function createCodexProvider(
   const verifiedExecutable = async (root: string, version = MANAGED_CODEX_VERSION) => {
     const manifest = join(root, ...layout.packageJson);
     const resolved = await realpath(root);
-    if (!(await lstat(manifest)).isFile() || !containedIn(os, resolved, await realpath(manifest)))
-      return null;
-    const pkg = JSON.parse(await readFile(manifest, "utf8"));
+    // Verify the directory chain and read the manifest through a single no-follow handle.
+    const snapshot = await installationSnapshot(manifest);
+    if (!snapshot) return null;
+    const pkg = JSON.parse(snapshot.text);
     if (pkg.name !== "@openai/codex" || pkg.version !== version) return null;
     const file = join(root, ...layout.executable);
     const target = await realpath(file);
