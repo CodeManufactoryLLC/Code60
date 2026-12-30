@@ -19,6 +19,7 @@ import {
   openProject,
 } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
+import { checkTabInsertion } from "./fixtures/tab-insertion.js";
 
 test("browser: ordinary Relay keeps Explorer and reads its own workspace", async ({ browser }) => {
   const fixture = await browserApp(browser);
@@ -917,3 +918,25 @@ test("browser: Faster Quick moves the selection paint and leaves the controls an
     await fixture.close();
   }
 });
+
+for (const group of ["tab", "document", "sidecar"] as const) {
+  for (const theme of ["Light", "Dark"] as const) {
+    test(`browser: tab insertion line in ${group} / ${theme}`, async ({ browser }) => {
+      const fixture = await browserApp(browser, ["--session-info", "--campaign", "--restore"]);
+      try {
+        const repo = join(fixture.directory, "alpha");
+        await mkdir(repo);
+        execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+        commitFixture(repo);
+        const { page } = await fixture.open();
+        await page.setViewportSize({ width: 2400, height: 1100 });
+        await onboard(page);
+        await createDatabase(page, fixture.directory);
+        await openProject(page, fixture.directory, "alpha");
+        await checkTabInsertion(page, fixture.directory, group, theme);
+      } finally {
+        await fixture.close();
+      }
+    });
+  }
+}

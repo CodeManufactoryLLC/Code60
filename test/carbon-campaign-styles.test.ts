@@ -83,7 +83,7 @@ it("omits bold header bars and draws borderless tabs distinguished by surface co
   expect(rule(".chat-tab[data-owner]", tabsForced.rest)).not.toContain("inset 0 2px");
   expect(rule(".chat-tab[data-dragging]", tabsForced.rest)).toContain("opacity: 0.5");
   expect(rule(".chat-tab[data-drop]::after", tabsForced.rest)).toContain(
-    "background: var(--cds-focus)",
+    "background: light-dark(black, white)",
   );
   expect(tabsForced.blocks).toMatch(/\.chat-tab\[data-drop\]::after\s*\{\s*background: Highlight/);
   const composer = rule(".chat-composer", chatForced.rest);
