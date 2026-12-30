@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { AppPagesProps } from "./app-page-props.js";
 import { newestMessage, newestProjectMessage } from "./chat-presentation.js";
 import { PollingWidget } from "./polling.js";
@@ -8,6 +9,7 @@ type FooterProps = Pick<
   AppPagesProps,
   "api" | "state" | "transcripts" | "tabs" | "workerId" | "busy" | "connectDatabase"
 > & {
+  backendControls: ReactNode;
   updates: ReturnType<typeof useUpdates>;
   openUpdates(): void;
   onReturn(): void;
@@ -22,6 +24,7 @@ export function AppFooter({
   busy,
   connectDatabase,
   updates,
+  backendControls,
   openUpdates,
   onReturn,
   closeWorkspace,
@@ -70,8 +73,11 @@ export function AppFooter({
           openUpdates();
         }}
       />
-      <div className="app-version" role="note" aria-label="Running Code60 version">
-        Code60 {snapshot?.versions.code60 ?? "Version unavailable"}
+      <div className="workspace-runtime">
+        {backendControls}
+        <div className="app-version" role="note" aria-label="Running Code60 version">
+          Code60 {snapshot?.versions.code60 ?? "Version unavailable"}
+        </div>
       </div>
     </footer>
   );

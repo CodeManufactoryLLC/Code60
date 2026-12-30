@@ -51,6 +51,7 @@ export default function HostPicker({
     <HostPickerView
       picker={picker}
       title={interaction.title}
+      serverName={session.server?.name}
       state={state}
       model={model}
       busy={busy}
@@ -126,6 +127,7 @@ export function PickerTree({
 export function HostPickerView({
   picker,
   title,
+  serverName,
   state,
   model,
   busy,
@@ -134,6 +136,7 @@ export function HostPickerView({
 }: {
   picker: PickerKind;
   title: string;
+  serverName?: string | undefined;
   state: PickerState;
   model: PickerModel;
   busy: boolean;
@@ -178,6 +181,7 @@ export function HostPickerView({
         </>
       }
     >
+      {serverName && <p>Files on {serverName}</p>}
       {(folder || creating) && (
         <div className="picker-toolbar">
           <Button

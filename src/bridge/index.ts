@@ -780,7 +780,9 @@ export interface ApplicationClient {
   setWebServerEnabled?(request: {
     enabled: boolean;
   }): Promise<import("./web-server.js").WebServerStatus>;
-  createWebServerCode?(): Promise<import("./web-server.js").WebServerCode>;
+  decideDesktopRequest?(decision: import("./web-server.js").DesktopDecision): Promise<void>;
+  setInternetAccess?(request: import("./web-server.js").InternetRequest): Promise<void>;
+  createWebServerCode?(target?: "internet"): Promise<import("./web-server.js").WebServerCode>;
   lanDevices?(): Promise<import("./web-server.js").LanDevices>;
   forgetLanDevices?(
     request: import("./web-server.js").LanDeviceForget,

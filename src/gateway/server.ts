@@ -48,10 +48,14 @@ import {
   buildMismatchMessage,
   chooserRequestSchema,
   connectionRequestSchema,
+  type DetailFrame,
+  desktopDecisionSchema,
   FINISHED_ALERT_PREFIX,
   GATEWAY_LIMITS,
   type GatewayFrame,
   interactionAnswerSchema,
+  internetAccessSchema,
+  internetPairingSchema,
   isOperationName,
   lanDeviceForgetSchema,
   lanDeviceForgottenMessage,
@@ -107,11 +111,13 @@ import {
   writePrivateJson,
 } from "../platform/index.js";
 import { UsageStore } from "../usage/index.js";
+import { Admissions } from "./admissions.js";
 import { campaignChecks } from "./campaign-checks.js";
 import { campaignDelivery } from "./campaign-delivery.js";
 import { changeReviewer as createChangeReviewer } from "./change-review.js";
 import { htmlPreviewId, serveHtmlPreview } from "./html-preview.js";
 import { Interactions } from "./interactions.js";
+import { InternetAccess, quickTunnel, type Tunnel, tunnelInstalled } from "./internet-access.js";
 import { LanDevices } from "./lan-devices.js";
 import { createLanPublisher } from "./lan-publisher.js";
 import { readLastPort, saveLastPort } from "./last-port.js";
@@ -126,6 +132,14 @@ import { publicErrorMessage } from "./public-error.js";
 import { computeNextRoots, inspectWorkspaceRoots } from "./roots.js";
 import { RunDeltaStreams } from "./run-deltas.js";
 import { schedulerHealthStatus } from "./scheduler-health.js";
+import {
+  deviceCookie,
+  readDeviceCookie,
+  SERVER_ACCESS_VERSION,
+  ServerAccess,
+  ServerOperator,
+  type signedCommand,
+} from "./server-access.js";
 import { Sessions, sameSecret } from "./sessions.js";
 import { readGatewaySettings, writeGatewaySettings } from "./settings.js";
 import { type LanPublisher, WebServerBeta } from "./web-server.js";
@@ -137,6 +151,7 @@ export interface ContainerGatewayOptions {
   origin: string;
 }
 export interface GatewayOptions {
+  maintenance?: () => string | undefined;
   env?: NodeJS.ProcessEnv;
   deps?: CoreDeps;
   roots?: readonly string[];
@@ -147,6 +162,7 @@ export interface GatewayOptions {
   container?: ContainerGatewayOptions;
   /** Test seam: replaces the container listening-port scan used by preview. */
   previewPorts?: () => Promise<readonly PreviewListener[]>;
+  internetTunnel?: Tunnel;
   lanPublisher?: LanPublisher;
   lanAddress?: () => Promise<string | null>;
   lanIntervalMs?: number;
@@ -260,6 +276,10 @@ export async function startGateway(options: GatewayOptions = {}) {
       })
     : undefined;
   const sourceEnvironment = options.env ?? process.env;
+  const operator =
+    containerRequiresPairing && sourceEnvironment.CODE60_SERVER === "1"
+      ? new ServerOperator(sourceEnvironment.CODE60_OPERATOR_PUBLIC_KEY)
+      : undefined;
   // Before anything can inherit it: an operator-supplied OpenRouter key leaves the environment
   // here and is handed only to the built-in Code60 Agent.
   const openRouterEnvironmentKey = takeEnvironmentKey(sourceEnvironment);
@@ -312,6 +332,8 @@ export async function startGateway(options: GatewayOptions = {}) {
   let origin = "";
   let managementOrigin = "";
   let webServer: WebServerBeta | undefined;
+  let internet: InternetAccess | undefined;
+  const internetAttempts: number[] = [];
   let lanGeneration = 0;
   const pairAttempts: number[] = [];
   let settingWrites: Promise<unknown> = Promise.resolve();
@@ -352,21 +374,31 @@ export async function startGateway(options: GatewayOptions = {}) {
       scheduleDetach(session);
       return;
     }
-    const frame: GatewayFrame = { sequence: ++sequence, event, value };
+    const frame: GatewayFrame = { sequence: sequence + 1, event, value };
     const text = `data: ${json(frame)}\n\n`;
+    const oversized = Buffer.byteLength(text) > GATEWAY_LIMITS.streamBytes;
+    // Each live detail is followed by a summary with its subscription revision.
+    // Let that hint trigger the browser's bounded detail-read instead of losing
+    // the verified socket. A closed subscription has no hint and must be sent.
     if (
-      Buffer.byteLength(text) > GATEWAY_LIMITS.streamBytes ||
-      response.writableLength > GATEWAY_LIMITS.streamBytes
-    ) {
+      event === "detail" &&
+      desktopStreams.has(response) &&
+      (value as DetailFrame).closed === false &&
+      (oversized || response.writableNeedDrain)
+    )
+      return;
+    if (oversized || response.writableLength > GATEWAY_LIMITS.streamBytes) {
       closeStream(session, "destroy", response);
       return;
     }
+    sequence = frame.sequence;
     response.write(text);
   };
   // Half the frame limit leaves room for the rest of a live frame.
   const runDeltas = new RunDeltaStreams(GATEWAY_LIMITS.streamBytes / 2);
   /** Streams whose page asked for run-list patches; any other client keeps complete frames. */
   const patchedStreams = new WeakSet<ServerResponse>();
+  const desktopStreams = new WeakSet<ServerResponse>();
   const emit = (event: string, value?: unknown) => {
     const controlling = sessions.controlling;
     if (!controlling) return;
@@ -440,20 +472,27 @@ export async function startGateway(options: GatewayOptions = {}) {
   };
   const credentials = options.credentials ?? nativeCredentialStore(env);
   const openRouterKeys = openRouterKeyStore(credentials, openRouterEnvironmentKey);
+  const coldHold = options.maintenance?.();
+  const hold = () => coldHold ?? options.maintenance?.();
+  const admissions = new Admissions(hold);
+  const guarded = (deps: CoreDeps) =>
+    options.maintenance ? { ...deps, agents: admissions.guard(deps.agents) } : deps;
   const application = new ApplicationHost(
-    options.deps ??
-      defaultDeps(
-        (input) => {
-          logs.sink(input);
-          devTelemetry().record({
-            kind: input.outcome === "failed" ? "error" : "event",
-            name: `log.${input.event}`,
-            attrs: { ...input },
-          });
-        },
-        usage.sink,
-        telemetrySink,
-      ),
+    guarded(
+      options.deps ??
+        defaultDeps(
+          (input) => {
+            logs.sink(input);
+            devTelemetry().record({
+              kind: input.outcome === "failed" ? "error" : "event",
+              name: `log.${input.event}`,
+              attrs: { ...input },
+            });
+          },
+          usage.sink,
+          telemetrySink,
+        ),
+    ),
     env,
     interactions,
     {
@@ -493,7 +532,12 @@ export async function startGateway(options: GatewayOptions = {}) {
   // Scheduled Jobs read the rules the application host keeps (Settings → Rules).
   const globalRules = () => application.providers.globalRules.text();
   const reviewDeps = options.deps ?? defaultDeps(undefined, usage.sink, telemetrySink);
-  const reviewAgents = providerAgents(reviewDeps.agents, env, openRouterKeys);
+  const reviewAgents = providerAgents(
+    guarded(reviewDeps).agents,
+    env,
+    openRouterKeys,
+    application.providerUpdates,
+  );
   // The change reviewer's turns are kept with the other helpers'.
   recordHelperTurns(reviewAgents, createHelperLedger(reviewDeps.fs, code60Paths(env).helperTurns));
   // Worker runs saved before owners existed get theirs from who the conversations are.
@@ -513,28 +557,36 @@ export async function startGateway(options: GatewayOptions = {}) {
       usage,
     }),
   );
-  const campaigns = campaignChecks(application);
+  const campaigns = campaignChecks(application, globalThis, () => !hold());
   // Scheduler dependencies intentionally have no application diagnostic sink.
   let scheduler: Awaited<ReturnType<typeof startSchedulerRuntime>> | undefined;
   let schedulerError: string | null = null;
   try {
     const schedulerDeps = options.deps ?? defaultDeps(undefined, usage.sink, telemetrySink);
-    scheduler = await startSchedulerRuntime(
-      env,
-      {
-        ...schedulerDeps,
-        agents: providerAgents(schedulerDeps.agents, env, openRouterKeys),
-        globalRules,
-      },
-      {
-        codeTools: (repository) => application.codebaseSessionResources(repository),
-        onRepositoryActive: (repository) => application.codebase.trackRepository(repository),
-        // Conversation schedules reach Relay, assistants and project chats through the hub.
-        signals: application.schedules,
-      },
-    );
-    const running = scheduler;
-    application.schedules.attach({ request: (request) => running.scheduler.request(request) });
+    if (!coldHold) {
+      scheduler = await startSchedulerRuntime(
+        env,
+        {
+          ...schedulerDeps,
+          agents: providerAgents(
+            guarded(schedulerDeps).agents,
+            env,
+            openRouterKeys,
+            application.providerUpdates,
+          ),
+          globalRules,
+        },
+        {
+          codeTools: (repository) => application.codebaseSessionResources(repository),
+          onRepositoryActive: (repository) => application.codebase.trackRepository(repository),
+          // Conversation schedules reach Relay, assistants and project chats through the hub.
+          signals: application.schedules,
+          admit: () => !hold(),
+        },
+      );
+      const running = scheduler;
+      application.schedules.attach({ request: (request) => running.scheduler.request(request) });
+    }
   } catch {
     schedulerError = "Scheduled jobs are unavailable. Check scheduler storage and ownership.";
     application.schedules.fail(
@@ -588,6 +640,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   });
   const heartbeatDeps = options.deps ?? defaultDeps(logs.sink, usage.sink, telemetrySink);
   const heartbeat = new HeartbeatService({
+    admit: () => !hold(),
     env,
     deps: heartbeatDeps,
     log: logs.sink,
@@ -712,6 +765,16 @@ export async function startGateway(options: GatewayOptions = {}) {
   recordTelemetryEvent = missionControl.eventSink;
   // Listener, pairing and container workspace-root policy belongs to the gateway rather
   // than ApplicationHost, so these operations are implemented here.
+  const desktopLinkStatus = (link: InternetAccess) => {
+    const status = link.status();
+    if (status.state !== "listening") return status;
+    const approval = link.approval.status();
+    return {
+      ...status,
+      keyAvailable: sessions.hasProof(link.scope(status.url)),
+      ...(approval ? { approval } : {}),
+    };
+  };
   const serverOperations: Pick<OperationHandlers, ServerOperationName> = {
     "dev-telemetry-ingest": async (batch, { remote }) => {
       const recorder = devTelemetry();
@@ -724,6 +787,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       return { enabled: true, ports: await preview.list() };
     },
     "backend-stop": async () => {
+      if (operator) throw new Error("Stop Server from the operator console.");
       if (
         await interactions.confirm(
           "stop-backend",
@@ -736,7 +800,29 @@ export async function startGateway(options: GatewayOptions = {}) {
     "web-server-status": async (input, { remote }) => {
       if (!webServer) throw new Error("Remote Access Beta is unavailable.");
       if (input != null) throw new Error("Unexpected server status arguments.");
-      return webServer.status(!remote);
+      return {
+        ...webServer.status(!remote),
+        ...(!remote && internet ? { internet: desktopLinkStatus(internet) } : {}),
+      };
+    },
+    "internet-approval": async (input, { remote, assertPage }) => {
+      const link = internet;
+      const status = link?.status();
+      if (remote || !link || status?.state !== "listening" || !link.active(status.url))
+        throw Error("Approve connections on Desktop only.");
+      const decision = desktopDecisionSchema.parse(input);
+      assertPage();
+      link.approval.decide(decision, () => sessions.connect(link.scope(status.url)));
+    },
+    "internet-access": async (input, { remote, assertPage }) => {
+      if (remote || !internet)
+        throw Error("Manage internet access from Desktop on localhost only.");
+      const change = internetAccessSchema.parse(input);
+      await internet.set(
+        change.enabled ? change.email : null,
+        assertPage,
+        change.enabled && change.pairByEmail === true,
+      );
     },
     "web-server-enabled": async (input, { remote, assertPage }) => {
       if (!webServer) throw new Error("Remote Access Beta is unavailable.");
@@ -744,11 +830,20 @@ export async function startGateway(options: GatewayOptions = {}) {
       const next = webServerEnabledSchema.parse(input);
       await webServer.set(next.enabled);
       assertPage();
-      return webServer.status(true);
+      return {
+        ...webServer.status(true),
+        ...(internet ? { internet: desktopLinkStatus(internet) } : {}),
+      };
     },
     "web-server-code": async (input, { remote }) => {
       if (!webServer) throw new Error("Remote Access Beta is unavailable.");
       if (remote) throw new Error("Manage Remote Access Beta from the localhost browser.");
+      if (input === "internet") {
+        const status = internet?.status();
+        if (!internet || status?.state !== "listening") throw Error("Start a Desktop link first.");
+        sessions.clearProofs("internet:");
+        return { code: sessions.proof(internet.scope(status.url)), expiresAt: status.expiresAt };
+      }
       if (input != null) throw new Error("Unexpected pairing arguments.");
       const state = webServer.status();
       if (!state.enabled || state.state !== "listening" || !state.url)
@@ -974,6 +1069,27 @@ export async function startGateway(options: GatewayOptions = {}) {
     }
     sessions.revokeDevices(devices);
   };
+  const serverAccess =
+    operator && containerOrigin
+      ? new ServerAccess(
+          root,
+          containerOrigin.origin,
+          env.CODE60_SERVER_NAME || containerOrigin.hostname,
+          operator,
+          sessions,
+          async (tokens) => {
+            await Promise.all(
+              tokens.map(async (session) => {
+                send(session, "session-reset");
+                closeStream(session, "end");
+                interactions.revokeHandOffs(session);
+                await detach(session);
+              }),
+            );
+          },
+          coldHold,
+        )
+      : undefined;
   const revokeLan = async () => {
     for (const session of sessions.tokens("lan:")) {
       await detach(session);
@@ -993,13 +1109,14 @@ export async function startGateway(options: GatewayOptions = {}) {
     response.end(text);
   };
   const handle =
-    (remote: boolean, expectedOrigin: () => string) =>
+    (remote: boolean, expectedOrigin: () => string, online = false) =>
     (request: IncomingMessage, response: ServerResponse) => {
+      const remoteBrowser = remote || containerRequiresPairing;
       if (preview?.owns(request.headers.host)) {
         // Preview origins are dispatched by exact Host before any
         // Code60 route and never through the LAN ingress.
-        if (remote || lifecycle.closing) {
-          response.writeHead(remote ? 403 : 503, { "Content-Type": "application/json" });
+        if (remoteBrowser || lifecycle.closing) {
+          response.writeHead(remoteBrowser ? 403 : 503, { "Content-Type": "application/json" });
           response.end(JSON.stringify({ error: "Preview is unavailable." }));
         } else preview.handle(request, response);
         return;
@@ -1007,8 +1124,8 @@ export async function startGateway(options: GatewayOptions = {}) {
       const htmlPreview = htmlPreviewId(request.headers.host);
       if (htmlPreview !== undefined) {
         // An HTML file of a file tree, on an origin of its own; never through the LAN ingress.
-        if (remote || lifecycle.closing) {
-          response.writeHead(remote ? 403 : 503, { "Content-Type": "application/json" });
+        if (remoteBrowser || lifecycle.closing) {
+          response.writeHead(remoteBrowser ? 403 : 503, { "Content-Type": "application/json" });
           response.end(JSON.stringify({ error: "Preview is unavailable." }));
         } else
           serveHtmlPreview(
@@ -1021,11 +1138,19 @@ export async function startGateway(options: GatewayOptions = {}) {
         return;
       }
       const origin = expectedOrigin();
-      const scope = remote ? `lan:${lanGeneration}:${origin}` : "local";
+      const scope =
+        online && internet
+          ? internet.scope(origin)
+          : remote
+            ? `lan:${lanGeneration}:${origin}`
+            : (serverAccess?.scope ?? "local");
       /** A LAN page's listener or activation changed since this request began. */
-      const lanAccessChanged = () =>
-        remote &&
-        (webServer?.status().state !== "listening" || scope !== `lan:${lanGeneration}:${origin}`);
+      const accessChanged = () =>
+        online
+          ? !internet?.active(origin) || scope !== internet.scope(origin)
+          : remote &&
+            (webServer?.status().state !== "listening" ||
+              scope !== `lan:${lanGeneration}:${origin}`);
       response.setHeader("Cache-Control", "no-store");
       response.setHeader("X-Content-Type-Options", "nosniff");
       response.setHeader("Referrer-Policy", "no-referrer");
@@ -1046,9 +1171,11 @@ export async function startGateway(options: GatewayOptions = {}) {
       }
       void (async () => {
         if (
-          remote &&
-          (webServer?.status().state !== "listening" ||
-            (!lanPublisher && !isPrivateIPv4(request.socket.remoteAddress ?? "")))
+          online
+            ? accessChanged()
+            : remote &&
+              (webServer?.status().state !== "listening" ||
+                (!lanPublisher && !isPrivateIPv4(request.socket.remoteAddress ?? "")))
         ) {
           respond(response, { error: "LAN access is unavailable." }, 503);
           return;
@@ -1122,6 +1249,65 @@ export async function startGateway(options: GatewayOptions = {}) {
             !sameSecret(secret, token)
           ) {
             respond(response, { error: "Unauthorized." }, 403);
+            return;
+          }
+          if (serverAccess && path !== "/management/status") {
+            if (path !== "/management/access") {
+              respond(response, { error: "Use the private Server operator command." }, 403);
+              return;
+            }
+            const value = await body(request);
+            if (value === null) {
+              respond(response, serverAccess.operator.challenge());
+              return;
+            }
+            const command = serverAccess.operator.authorize(value);
+            const status = {
+              version: SERVER_ACCESS_VERSION,
+              instance: serverAccess.operator.id,
+              name: serverAccess.name,
+              origin,
+              release: CODE60_VERSION,
+            };
+            if (command === "inspect") {
+              const maintenance = hold();
+              const database = coldHold
+                ? { state: "paused" }
+                : await application.initialDatabaseStatus();
+              const remaining = {
+                turns: admissions.remaining,
+                operations: receipts.pendingCount,
+                terminals: application.terminals.list().length,
+                schedules: scheduler?.scheduler.activePromptExecutionCount() ?? 0,
+                background: Boolean(
+                  campaigns.busy || heartbeat.busy || scheduler?.ticking || lifecycle.busy,
+                ),
+                conversations: application.hasBusyWork,
+              };
+              respond(response, {
+                ...status,
+                maintenance: maintenance ?? null,
+                remaining,
+                settled: Boolean(maintenance) && !Object.values(remaining).some(Boolean),
+                environmentKeyConfigured: Boolean(openRouterEnvironmentKey),
+                database,
+                ready: !maintenance && !lifecycle.busy && database.state === "ready",
+              });
+            } else if (command === "pair") {
+              sessions.clearProofs(scope);
+              respond(response, {
+                ...status,
+                code: sessions.proof(scope),
+                expiresInSeconds: GATEWAY_LIMITS.pairingMs / 1000,
+              });
+            } else {
+              const result =
+                command === "devices"
+                  ? await serverAccess.devices()
+                  : await serverAccess.revoke(command);
+              if (typeof command === "object" && "all" in command) pairAttempts.length = 0;
+              respond(response, { ...status, ...result });
+            }
             return;
           }
           if (path === "/management/pair")
@@ -1266,10 +1452,20 @@ export async function startGateway(options: GatewayOptions = {}) {
             return;
           }
           if (path === "/api/connection" && request.method === "GET") {
+            const link = online ? internet?.status() : undefined;
             respond(response, {
+              ...(link?.state === "listening" && link.emailPairing === "ready"
+                ? { emailPairing: true }
+                : {}),
               version: CODE60_VERSION,
               requirePairing: remote || requirePairing,
-              ...(!remote && devTelemetry().enabled ? { devTelemetry: true } : {}),
+              ...(serverAccess ? { serverName: serverAccess.name } : {}),
+              ...(remote
+                ? { pairingMode: online ? "internet" : "lan" }
+                : containerRequiresPairing
+                  ? { pairingMode: "server" }
+                  : {}),
+              ...(!remoteBrowser && devTelemetry().enabled ? { devTelemetry: true } : {}),
             });
             return;
           }
@@ -1287,17 +1483,20 @@ export async function startGateway(options: GatewayOptions = {}) {
             return;
           }
           if (path === "/api/pair" && request.method === "POST") {
-            if (remote) {
+            if (remoteBrowser) {
+              const attempts = online ? internetAttempts : pairAttempts;
               const now = Date.now();
-              while (pairAttempts.length && (pairAttempts[0] ?? 0) <= now - 60_000)
-                pairAttempts.shift();
-              if (pairAttempts.length >= 10) {
+              while (attempts.length && (attempts[0] ?? 0) <= now - 60_000) attempts.shift();
+              if (attempts.length >= 10) {
                 respond(response, { error: "Too many pairing attempts. Wait one minute." }, 429);
                 return;
               }
-              pairAttempts.push(now);
+              attempts.push(now);
             }
-            const value = pairingRequestSchema.parse(await body(request));
+            const value = online
+              ? { ...internetPairingSchema.parse(await body(request)), remember: false }
+              : pairingRequestSchema.parse(await body(request));
+            if (accessChanged()) throw connectionChangedError();
             if (value.version !== CODE60_VERSION) {
               respond(
                 response,
@@ -1306,21 +1505,52 @@ export async function startGateway(options: GatewayOptions = {}) {
               );
               return;
             }
+            if (serverAccess) {
+              const paired = await serverAccess.pair(
+                value.code,
+                request.headers["user-agent"],
+                value.remember === true,
+              );
+              if (paired.credential)
+                response.setHeader("Set-Cookie", deviceCookie(origin, paired.credential));
+              respond(response, paired.session);
+              return;
+            }
             const paired = sessions.pair(value.code, scope);
             // A LAN device that paired with a code is remembered, so its new tabs and a
             // restarted backend need no new code. The credential is only in this
             // reply's body.
-            const device = remote
-              ? await lanDevices
-                  .remember(origin, request.headers["user-agent"])
-                  .catch(devTelemetry().swallowed("gateway.lan_device_remember"))
-              : undefined;
+            const device =
+              remote && !online
+                ? await lanDevices
+                    .remember(origin, request.headers["user-agent"])
+                    .catch(devTelemetry().swallowed("gateway.lan_device_remember"))
+                : undefined;
             if (device) sessions.bindDevice(paired.token, device.id);
             respond(response, device ? { ...paired, device: device.credential } : paired);
             return;
           }
+          if (serverAccess && path === "/api/device" && request.method === "POST") {
+            const { version } = connectionRequestSchema.parse(await body(request));
+            if (version !== CODE60_VERSION) {
+              respond(response, { error: buildMismatchMessage(version, CODE60_VERSION) }, 409);
+              return;
+            }
+            const credential = readDeviceCookie(origin, request.headers.cookie);
+            if (!credential) {
+              respond(response, null);
+              return;
+            }
+            const resumed = await serverAccess.resume(credential);
+            response.setHeader(
+              "Set-Cookie",
+              deviceCookie(origin, resumed ? credential : undefined),
+            );
+            respond(response, resumed);
+            return;
+          }
           if (path === "/api/device" && request.method === "POST") {
-            if (!remote) {
+            if (!remote || online) {
               respond(response, { error: "Unknown request." }, 404);
               return;
             }
@@ -1347,7 +1577,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               respond(response, { error: lanDeviceForgottenMessage }, 403);
               return;
             }
-            if (lanAccessChanged()) throw connectionChangedError();
+            if (accessChanged()) throw connectionChangedError();
             const connected = sessions.connect(scope);
             sessions.bindDevice(connected.token, device);
             respond(response, connected);
@@ -1362,7 +1592,16 @@ export async function startGateway(options: GatewayOptions = {}) {
           const client = request.headers["x-code60-client"];
           const owner = `${session}:${sessions.generation}:${client}`;
           if (path === "/api/session" && request.method === "GET") {
-            respond(response, sessions.describe(session, scope));
+            const detail = sessions.describe(session, scope);
+            respond(response, serverAccess ? serverAccess.describe(detail) : detail);
+            return;
+          }
+          if (serverAccess && path === "/api/sign-out" && request.method === "POST") {
+            const id = sessions.deviceId(session);
+            if (!id) throw connectionChangedError();
+            await serverAccess.revoke({ id }, () => sessions.authenticate(session, scope));
+            response.setHeader("Set-Cookie", deviceCookie(origin));
+            respond(response, null);
             return;
           }
           if (path === "/api/control" && request.method === "POST") {
@@ -1372,19 +1611,25 @@ export async function startGateway(options: GatewayOptions = {}) {
             try {
               const previous = sessions.controlling ?? attachedController;
               if (previous && previous !== session) await detach(previous, session);
+              if (accessChanged()) throw connectionChangedError();
               const next = sessions.takeControl(session, scope);
               attachedController = session;
               if (previous && previous !== session) {
-                send(previous, "control-lost");
+                send(
+                  previous,
+                  "control-lost",
+                  serverAccess ? sessions.deviceId(session) : undefined,
+                );
                 closeStream(previous, "end");
               }
-              respond(response, next.session);
+              respond(response, serverAccess ? serverAccess.describe(next.session) : next.session);
             } finally {
               endTransfer();
             }
             return;
           }
           sessions.assertController(session, generation, scope);
+          if (coldHold) admissions.assertOpen();
           if (path === "/api/events" && request.method === "GET") {
             if (typeof client !== "string" || !/^[a-f0-9-]{36}$/.test(client))
               throw new Error("Invalid browser page identity.");
@@ -1408,7 +1653,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               ) {
                 return;
               }
-              if (lifecycle.connectionChanged || lanAccessChanged()) throw connectionChangedError();
+              if (lifecycle.connectionChanged || accessChanged()) throw connectionChangedError();
               sessions.assertController(session, generation, scope);
             } finally {
               request.off("aborted", markAborted);
@@ -1445,6 +1690,7 @@ export async function startGateway(options: GatewayOptions = {}) {
               );
             }
             if (request.headers["x-code60-run-deltas"] === "1") patchedStreams.add(response);
+            if (online && patchedStreams.has(response)) desktopStreams.add(response);
             send(session, "resync");
             for (const pending of interactions.list(owner)) send(session, "interaction", pending);
             const heartbeat = setInterval(() => {
@@ -1480,9 +1726,11 @@ export async function startGateway(options: GatewayOptions = {}) {
             return;
           }
           const assertPage = () => {
+            admissions.assertOpen();
             sessions.assertController(session, generation, scope);
             if (
-              lanAccessChanged() ||
+              accessChanged() ||
+              ((serverAccess || online) && !streams.has(session)) ||
               lifecycle.connectionChanged ||
               typeof client !== "string" ||
               clients.get(session) !== client
@@ -1490,12 +1738,27 @@ export async function startGateway(options: GatewayOptions = {}) {
               throw connectionChangedError();
           };
           assertPage();
+          if (serverAccess && path === "/api/server-devices" && request.method === "GET") {
+            respond(response, await serverAccess.devices(assertPage));
+            return;
+          }
+          if (serverAccess && path === "/api/server-revoke" && request.method === "POST") {
+            const target = lanDeviceForgetSchema.parse(await body(request));
+            const current = sessions.deviceId(session);
+            const result = await serverAccess.revoke(target, assertPage);
+            if ("all" in target || target.id === current)
+              response.setHeader("Set-Cookie", deviceCookie(origin));
+            respond(response, result);
+            return;
+          }
           if (request.method !== "POST") {
             respond(response, { error: "Unknown operation." }, 404);
             return;
           }
           if (path === "/api/interaction") {
-            await interactions.answer(owner, interactionAnswerSchema.parse(await body(request)));
+            const answer = interactionAnswerSchema.parse(await body(request));
+            assertPage();
+            await interactions.answer(owner, answer);
             respond(response, null);
             return;
           }
@@ -1544,7 +1807,9 @@ export async function startGateway(options: GatewayOptions = {}) {
           }
           const task = receipts.start(receiptKey, fingerprint, session, replays, () => {
             assertPage();
-            return interactions.run(owner, () => operation(value.value, { remote, assertPage }));
+            return interactions.run(owner, () =>
+              operation(value.value, { remote: remoteBrowser, assertPage }),
+            );
           });
           respond(response, await task);
           if (shutdownRequested) {
@@ -1597,7 +1862,7 @@ export async function startGateway(options: GatewayOptions = {}) {
   server.requestTimeout = 30_000;
   server.headersTimeout = 10_000;
   server.on("upgrade", (request, socket, head) => {
-    if (preview?.owns(request.headers.host) && !lifecycle.closing)
+    if (!containerRequiresPairing && preview?.owns(request.headers.host) && !lifecycle.closing)
       preview.upgrade(request, socket, head);
     else socket.destroy();
   });
@@ -1614,6 +1879,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       ...schedulerResult,
       ...(await Promise.allSettled([
         webServer?.close(),
+        internet?.close(),
         application.shutdown().finally(closeConnectors),
       ])),
     ];
@@ -1658,6 +1924,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     return stopped;
   }
   try {
+    await serverAccess?.load();
     const bindHost = options.container?.bindHost ?? "127.0.0.1";
     const fixedPort = options.container?.port ?? options.developmentPort;
     const listen = (port: number) =>
@@ -1727,6 +1994,31 @@ export async function startGateway(options: GatewayOptions = {}) {
       4096,
     );
     connectionWritten = true;
+    if (
+      !options.container &&
+      env.CODE60_DEV_CONTAINER !== "1" &&
+      assets.has("/index.html") &&
+      (options.internetTunnel || tunnelInstalled())
+    ) {
+      internet = new InternetAccess(
+        options.internetTunnel ?? quickTunnel(root),
+        (url) => handle(true, () => url, true),
+        async () => {
+          const revoked = sessions.revoke("internet:");
+          internetAttempts.length = 0;
+          for (const session of revoked) {
+            closeStream(session, "destroy");
+            interactions.revokeHandOffs(session);
+            await detach(session);
+          }
+        },
+        (scope) => {
+          admissions.assertOpen();
+          if (lifecycle.connectionChanged) throw connectionChangedError();
+          return sessions.connect(scope);
+        },
+      );
+    }
     webServer = new WebServerBeta({
       port: address.port,
       server: (origin) => createServer(handle(true, origin)),
@@ -1738,15 +2030,17 @@ export async function startGateway(options: GatewayOptions = {}) {
       unsupported:
         Boolean(options.container) || (env.CODE60_DEV_CONTAINER === "1" && !lanPublisher),
     });
-    await application.restore({ prepareDefaultDatabase: true });
-    // Mail that waited across the restart is looked at once the conversations are back.
-    application.mailbox.start();
-    // Messages between agents the mailbox refused before it started are posted now.
-    void application.chats.agentMessages.requeue();
-    campaigns.start();
-    await debuggerService.start();
-    await heartbeat.start();
-    missionControl.start();
+    if (!coldHold) {
+      await application.restore({ prepareDefaultDatabase: true });
+      // Mail that waited across the restart is looked at once the conversations are back.
+      application.mailbox.start();
+      // Messages between agents the mailbox refused before it started are posted now.
+      void application.chats.agentMessages.requeue();
+      campaigns.start();
+      await debuggerService.start();
+      await heartbeat.start();
+      missionControl.start();
+    }
     await webServer.start(options.container ? false : (settings?.webServerEnabled ?? false));
     void pruneDeadLiveSockets(dirname(root)).catch(
       devTelemetry().swallowed("gateway.prune_live_sockets"),
@@ -1756,7 +2050,7 @@ export async function startGateway(options: GatewayOptions = {}) {
       application,
       scheduler,
       stop,
-      proof: () => sessions.proof(),
+      proof: () => sessions.proof(serverAccess?.scope),
       get requirePairing() {
         return requirePairing;
       },
@@ -1772,6 +2066,7 @@ export async function startGateway(options: GatewayOptions = {}) {
     await Promise.allSettled([scheduler?.stop()]);
     await Promise.allSettled([
       webServer?.close(),
+      internet?.close(),
       application.shutdown().finally(closeConnectors),
       logs.close(),
       alerts.close(),
@@ -1790,6 +2085,7 @@ export async function managementRequest(
   env: Readonly<NodeJS.ProcessEnv>,
   action:
     | "pair"
+    | "access"
     | "status"
     | "shutdown"
     | "pairing"
@@ -1799,13 +2095,18 @@ export async function managementRequest(
     | "heartbeat"
     | "attention",
   value?:
+    | ReturnType<typeof signedCommand>
     | { requirePairing: boolean }
     | RootsManagementRequest
     | { query?: unknown; includeTurns?: boolean; turnLimit?: number }
     | { action: string; mode?: string },
 ) {
   const sendsBody =
-    action === "pairing" || action === "roots" || action === "usage" || action === "heartbeat";
+    action === "access" ||
+    action === "pairing" ||
+    action === "roots" ||
+    action === "usage" ||
+    action === "heartbeat";
   return requestBackendManagement(env, BACKEND_PROTOCOL_VERSION, action, {
     ...(sendsBody ? { body: value ?? null } : {}),
     timeoutMs: ["shutdown", "heartbeat"].includes(action) ? 90_000 : 5000,

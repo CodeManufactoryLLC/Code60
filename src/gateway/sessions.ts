@@ -38,7 +38,7 @@ export class Sessions {
       this.expiredProofs.delete(oldest);
     }
   }
-  private prune() {
+  prune() {
     const now = this.now();
     for (const [code, proof] of this.proofs)
       if (proof.expires <= now) {
@@ -56,18 +56,32 @@ export class Sessions {
         }
       }
   }
+  hasProof(scope: string) {
+    const now = this.now();
+    return [...this.proofs.values()].some((proof) => proof.scope === scope && proof.expires > now);
+  }
   proof(scope = "local") {
     this.prune();
     if (this.proofs.size >= GATEWAY_LIMITS.sessions)
       throw new Error("Too many pairing requests. Try again later.");
-    const proof = scope.startsWith("lan:") ? this.lanProof() : randomBytes(8).toString("hex");
-    this.proofs.set(proof, { expires: this.now() + GATEWAY_LIMITS.pairingMs, scope });
+    // The desktop owner can prepare a single-use access key before leaving.
+    // Only the dedicated email-gated link accepts this longer credential.
+    const internet = scope.startsWith("internet:");
+    const proof = scope.startsWith("lan:")
+      ? this.lanProof()
+      : randomBytes(internet ? 16 : 8).toString("hex");
+    this.proofs.set(proof, {
+      expires: this.now() + (internet ? GATEWAY_LIMITS.sessionMs : GATEWAY_LIMITS.pairingMs),
+      scope,
+    });
     return proof;
   }
   pair(proof: string, scope = "local"): BrowserSession {
     this.prune();
     if (/^\d{6}$/.test(proof)) proof = `${proof.slice(0, 3)}-${proof.slice(3)}`;
     if (this.proofs.get(proof)?.scope !== scope) {
+      if (scope.startsWith("internet:"))
+        throw Error("Could not pair this browser. Check the key or generate a new one on Desktop.");
       if (this.expiredProofs.has(this.proofHash(scope, proof)))
         throw new Error(
           "This pairing code has expired (codes last 60 seconds). Generate a new code and try again.",
@@ -166,6 +180,10 @@ export class Sessions {
   bindDevice(token: string, device: string) {
     const session = this.sessions.get(token);
     if (session) session.device = device;
+  }
+  deviceId(token: string | undefined) {
+    this.prune();
+    return token ? this.sessions.get(token)?.device : undefined;
   }
   deviceSessions(devices: readonly string[]): string[] {
     return [...this.sessions]

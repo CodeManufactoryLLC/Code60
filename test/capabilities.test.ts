@@ -347,7 +347,9 @@ describe("browser capability catalog", () => {
       prerequisite: "none",
     });
     expect(providers?.limitations).toContain("position 1 is the primary");
-    expect(providers?.limitations).toContain("Primary changes need no active turns or setup");
+    expect(providers?.limitations).toContain(
+      "Primary changes apply to new work without interrupting active turns",
+    );
     expect(providers?.limitations).toContain(
       "explicit installation of pinned @openai/codex@0.171.0",
     );
@@ -466,7 +468,7 @@ describe("browser capability catalog", () => {
       label: "Commands",
       prerequisite: "database",
       purpose: expect.stringContaining("$name"),
-      access: expect.stringContaining("/ or $ command picker"),
+      access: expect.stringContaining("composer $ command picker"),
       limitations: expect.stringContaining("/name is plain text"),
     });
     for (const command of BUILTIN_COMMANDS)

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ApplicationClient,
   CampaignFile,
+  CampaignPull,
   CampaignSummary,
   CampaignTask,
 } from "../src/bridge/index.js";
@@ -329,6 +330,71 @@ describe("a question", () => {
   it("says when its file cannot be read", async () => {
     const view = await card(vi.fn(), "d1", async () => Promise.reject(new Error("Gone")))();
     expect(notices(view)).toEqual(["Gone."]);
+  });
+});
+
+describe("campaign pull request details", () => {
+  const pull: CampaignPull = {
+    number: 412,
+    title: "Export orders",
+    repository: "acme/shop",
+    branch: "code60/export",
+    base: "main",
+    head: "0123456789abcdef0123456789abcdef01234567",
+    state: "open",
+    updatedAt: "2026-12-29T12:00:00Z",
+    review: "earlier",
+    openedOutside: false,
+    mergedOutside: false,
+  };
+  const draw = (change: Partial<CampaignPull>) =>
+    renderToStaticMarkup(<PullView pull={{ ...pull, ...change }} openLink={vi.fn()} />);
+
+  it("keeps running checks visible alongside failures and identifies a stale review", () => {
+    const html = draw({ checks: { state: "failure", total: 26, failed: 2, pending: 1 } });
+    for (const text of ["Open", "23 passed", "2 failed", "1 running", "Reviewed an earlier commit"])
+      expect(html).toContain(text);
+    expect(html).not.toContain("Merged without");
+    expect(html).toContain(pull.branch);
+    expect(html).toContain("main");
+    expect(html).toContain("0123456");
+    expect(html).toContain(pull.updatedAt);
+  });
+
+  it("distinguishes unknown and empty checks and never draws an empty bar", () => {
+    const queued = draw({ state: "queued", review: "approved" });
+    expect(queued).toContain("In merge queue");
+    expect(queued).toContain("Approved");
+    expect(queued).toContain("Not reported");
+    const closed = draw({
+      state: "closed",
+      review: "changes",
+      checks: { state: "none", total: 0, failed: 0, pending: 0 },
+    });
+    expect(closed).toContain("Closed");
+    expect(closed).toContain("Changes requested");
+    expect(closed).toContain("No checks");
+    for (const html of [queued, closed]) expect(html).not.toContain("campaign-check-bar");
+  });
+
+  it("uses the actual merge date and warns if only an earlier commit was reviewed", () => {
+    const mergedAt = "2026-12-28T10:05:00Z";
+    const html = draw({ state: "merged", mergedAt, openedOutside: true, mergedOutside: true });
+    expect(html).toContain(mergedAt);
+    expect(html).not.toContain(pull.updatedAt);
+    expect(html).toContain("Merged without an independent review of this commit.");
+    expect(html).toContain("Opened and merged outside Code60");
+    expect(draw({ state: "merged", review: "approved" })).not.toContain("Merged without");
+  });
+
+  it("opens only the selected repository and PR through the application's link handler", () => {
+    const openLink = vi.fn().mockResolvedValue(true);
+    const view = PullView({ pull, openLink });
+    expect(openLink).not.toHaveBeenCalled();
+    click(view, "Open on GitHub");
+    expect(openLink).toHaveBeenCalledExactlyOnceWith({
+      url: "https://github.com/acme/shop/pull/412",
+    });
   });
 });
 

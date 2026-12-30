@@ -113,14 +113,14 @@ function sample(now: number): WorkerSlotsSnapshot {
             heldSince: ago(9),
             waiting: null,
           },
-          {
-            name: null,
+          ...Array.from({ length: 17 }, (_, index) => ({
+            name: index === 0 ? null : `Queued worker ${index}`,
             provider: "codex",
-            status: "queued",
+            status: "queued" as const,
             holdsSlot: false,
             heldSince: null,
-            waiting: "batch_slots_full",
-          },
+            waiting: "batch_slots_full" as const,
+          })),
         ],
       },
     ],
@@ -160,7 +160,7 @@ test("browser: Sessions shows worker slots from the backend, live, compact and l
     await expect(slots.locator(".cds--structured-list")).toHaveCount(0);
     await shot("worker-slots-empty", slots);
 
-    // From here the reading is sample data.
+    // Exercise a busy host with enough workers to overflow the available height.
     await page.route("**/api/operation", async (route) => {
       if (route.request().postDataJSON()?.operation === "worker-slots")
         await route.fulfill({
@@ -180,7 +180,15 @@ test("browser: Sessions shows worker slots from the backend, live, compact and l
     await expect(slots).toContainText("Paused by you");
     // The section stays a strip above the table, which keeps the rest of the page.
     const table = sessions.getByRole("table", { name: "Sessions", exact: true });
-    await expect(table).toBeVisible();
+    await expect(table).toBeInViewport();
+    const last = slots.getByText("Queued worker 16", { exact: true });
+    await expect(last).not.toBeInViewport();
+    await slots.focus();
+    await page.keyboard.press("End");
+    await expect(last).toBeInViewport();
+    await expect(table).toBeInViewport();
+    await page.keyboard.press("Home");
+    await expect(slots.getByRole("heading", { name: "Worker slots" })).toBeInViewport();
     const [strip, rows] = await Promise.all([slots.boundingBox(), table.boundingBox()]);
     expect(strip && rows && strip.y + strip.height <= rows.y).toBe(true);
     await shot("worker-slots", slots);

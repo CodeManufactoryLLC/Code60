@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on accessibility support, programming languages, troubleshooting with the Debugger, quiet or waiting workers, bug reports, security disclosures, and feature requests.
-updated: 2026-12-27
+updated: 2026-12-29
 code_refs:
   - src/renderer/app.tsx
   - src/renderer/debugger.tsx
@@ -23,7 +23,7 @@ tags:
 
 # FAQ: Accessibility, Architecture, and Support
 
-> **Applies to:** Code60 `v1.0.0-alpha.27` · **Last update:** `2026-12-27`
+> **Applies to:** Code60 `v1.0.0-alpha.28` · **Last update:** `2026-12-29`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Accessibility

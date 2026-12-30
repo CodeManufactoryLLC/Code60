@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on campaigns, their Work Owner, limits, pull requests, change review and daily time, and on how Code60's agents send each other messages.
-updated: 2026-12-28
+updated: 2026-12-29
 code_refs:
   - src/application/plugins/campaigns/host.ts
   - src/gateway/campaign-delivery.ts
@@ -24,7 +24,7 @@ tags:
 
 # FAQ: Campaigns and Agent Messages
 
-> **Applies to:** Code60 `v1.0.0-alpha.27` · **Last update:** `2026-12-27`
+> **Applies to:** Code60 `v1.0.0-alpha.28` · **Last update:** `2026-12-29`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Campaigns
@@ -92,6 +92,10 @@ A chat in a campaign for your own ad hoc work. It knows the campaign and has its
 - **Its name:** It starts with a handle such as `calm-crane` and takes a title from its first exchange. Choose **Rename** in its chat's header to give it your own title, which is then kept.
 - **Messages:** It talks only with the campaign's Work Owner. For checks that repeat, use an assistant.
 - **Removing:** Choose **Archive** or **Delete** in its chat's header. **Settings → Archive** lists an archived one as Side chat.
+
+### Can I open side chats in an older version?
+
+No. A campaign side chat makes Code60 use format 6 for the assistant list. Versions through `v1.0.0-alpha.27` cannot read that list.
 
 ### What can Relay do with campaigns?
 

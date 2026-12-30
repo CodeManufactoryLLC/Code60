@@ -82,6 +82,7 @@ interface RuntimeHealOutcome {
 }
 
 export interface HeartbeatPorts {
+  admit?: () => boolean;
   env: Readonly<NodeJS.ProcessEnv>;
   deps: CoreDeps;
   log?: LogSink;
@@ -407,6 +408,10 @@ export class HeartbeatService {
     }
   }
 
+  get busy() {
+    return Boolean(this.activeFlight);
+  }
+
   private scheduleNext(): void {
     if (this.timer !== undefined) {
       clearTimeout(this.timer);
@@ -429,6 +434,7 @@ export class HeartbeatService {
     const delayMs = Math.max(1_000, upcoming.getTime() - now.getTime());
     this.timer = setTimeout(() => {
       this.timer = undefined;
+      if (this.ports.admit && !this.ports.admit()) return this.scheduleNext();
       void this.triggerRun("schedule", "maintain")
         .catch(() => {})
         .finally(() => {

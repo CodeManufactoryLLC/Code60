@@ -89,6 +89,7 @@ export function PollingWidget({
     <section className="footer-polling" aria-label="Polling controls">
       <AppButton
         type="button"
+        variant="quiet"
         className="poll-timestamp"
         aria-label="Open polling controls"
         aria-haspopup="dialog"
@@ -96,7 +97,9 @@ export function PollingWidget({
         onClick={() => setOpen(true)}
       >
         <Icon name="view" />
+        Polling controls
         <MessageAge at={messageAt} scope={messageScope} />
+        <Icon name="chevron--right" />
       </AppButton>
       {open && (
         <Modal

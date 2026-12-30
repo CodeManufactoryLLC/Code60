@@ -35,6 +35,8 @@ describe("operation table", () => {
     expect(operationNames.filter((name) => !OPERATIONS[name].replay).sort()).toEqual(
       [
         "dev-telemetry-ingest",
+        "internet-access",
+        "internet-approval",
         "mcp-authentication",
         "setup-codex-read",
         "setup-provider-read",

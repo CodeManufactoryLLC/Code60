@@ -5,6 +5,9 @@
 @layer carbon-app {
   .worker-slots {
     flex-shrink: 0;
+    max-block-size: 45%;
+    overflow: auto;
+    scrollbar-gutter: stable;
     padding-block: 0 space.$spacing-05;
     color: var(--cds-text-primary);
   }

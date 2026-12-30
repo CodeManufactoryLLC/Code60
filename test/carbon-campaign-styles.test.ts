@@ -277,20 +277,50 @@ it("puts every row's icon and label in shared columns, with none kept for activi
   expect(row).toContain(
     "padding: 0.25rem calc(0.75rem + var(--overlay-scrollbar-size, 0px)) 0.25rem 0.75rem",
   );
-  // A section's fold button puts its chevron in the icon column, so its label (after the 1rem
-  // chevron and one gap) starts in the label column.
+  // A section's label starts in the label column, and its chevron sits at the right edge, where
+  // the campaign header's chevron is, turning the same way.
   const fold = rule(".campaign-section-toggle");
-  expect(fold).toContain("padding: 0 0 0 0.75rem");
+  expect(fold).toContain(
+    "padding: 0 calc(0.75rem + var(--overlay-scrollbar-size, 0px)) 0 calc(0.75rem + 1rem + 0.5rem)",
+  );
   expect(fold).toContain("gap: 0.5rem");
   expect(fold).toContain("justify-content: flex-start");
-  expect(rule(".campaign-section-toggle > svg")).toContain("inline-size: 1rem");
+  const foldChevron = rule(".campaign-section-toggle > svg");
+  expect(foldChevron).toContain("inline-size: 1rem");
+  expect(foldChevron).toContain("margin-inline-start: auto");
+  expect(rule(".campaign-section-toggle[aria-expanded=true] > svg")).toContain(
+    "transform: rotate(180deg)",
+  );
+  expect(rule(".campaign-toggle[aria-expanded=true] > svg")).toContain("transform: rotate(180deg)");
   expect(rule(".campaign-card .campaign-bar")).toContain(
     "margin-inline-start: calc(1rem + 0.5rem)",
   );
-  // The chevrons and the +s end where the counts do.
+  // The chevrons end where the counts do. A section with a + keeps the + a column of its own
+  // between the label and the chevron's cell, so the fold button's fill and focus line end before it.
   expect(rule(".campaign-section-add)")).toContain(
     "padding: 0 calc(0.75rem + var(--overlay-scrollbar-size, 0px)) 0 0.5rem",
   );
+  const chevronCell = "calc(1rem + calc(0.75rem + var(--overlay-scrollbar-size, 0px)))";
+  expect(rule(".campaign-section-heading")).toContain(
+    `grid-template-columns: minmax(0, 1fr) auto ${chevronCell}`,
+  );
+  expect(
+    rule(".campaign-section-heading:has(> .campaign-section-add) > .campaign-section-title"),
+  ).toContain("grid-column: 1/2");
+  const split = ".campaign-section-heading:has(> .campaign-section-add) .campaign-section-toggle";
+  expect(rule(split)).toContain("padding-inline-end: 0");
+  expect(rule(split)).toContain("position: static");
+  expect(rule(`${split}::before`)).toContain(`inline-size: ${chevronCell}`);
+  expect(rule(":focus-visible)::before")).toContain("background: var(--cds-layer-hover-01)");
+  expect(rule(`${split} > svg`)).toContain(
+    "inset-inline-end: calc(0.75rem + var(--overlay-scrollbar-size, 0px))",
+  );
+  // Its glyph sits one gap short of the chevron, half of it margin, so a click beside it lands on
+  // neither button.
+  const add = rule(".campaign-section-heading > .campaign-section-add");
+  expect(add).toContain("padding-inline-end: 0.25rem");
+  expect(add).toContain("margin-inline-end: 0.25rem");
+  expect(add).not.toContain("z-index");
   expect(rule(".campaign-row-detail")).toContain("margin-inline-start: auto");
   // Section labels are uppercase labels at the rows' font size; the button around them is what is clicked.
   const label = rule(".campaign-section-label");

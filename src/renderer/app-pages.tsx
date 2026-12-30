@@ -11,6 +11,7 @@ import { chatDraftKey, prefillChatDraft } from "./chat-draft.js";
 import { ChatWorkspace } from "./chat-workspace.js";
 import { builtinRelayId, conversationId } from "./chats.js";
 import { CommandsPage } from "./commands-page.js";
+import { useConnectionState } from "./connection-state.js";
 import { ContainerPreviewPage } from "./container-preview.js";
 import { ContentHeaderSlot } from "./content-page-header.js";
 import { DatabaseActions } from "./database-actions.js";
@@ -70,6 +71,7 @@ const noChats: readonly never[] = [];
 const noAssistants: readonly never[] = [];
 
 export function AppPages(props: AppPagesProps) {
+  const { readOnly } = useConnectionState();
   const { updates } = props;
   const {
     api,
@@ -568,7 +570,13 @@ export function AppPages(props: AppPagesProps) {
         onColorChange={setTokenVisionColor}
       />
     ),
-    "web-server": <WebServerPage api={api} visible={tabs.active === "web-server"} />,
+    "web-server": (
+      <WebServerPage
+        api={api}
+        visible={tabs.active === "web-server"}
+        readOnly={Boolean(readOnly)}
+      />
+    ),
     "container-preview": (
       <ContainerPreviewPage api={api} visible={tabs.active === "container-preview"} />
     ),

@@ -692,9 +692,10 @@ export class HostSnapshots {
             : this.ports.agentSetup.snapshot().session
               ? "Finish or cancel provider setup first"
               : null,
-          primaryBlockedReason: this.ports.hasBusyWork()
-            ? "Finish or stop active agent work before changing the primary provider"
-            : null,
+          primaryBlockedReason:
+            this.ports.agentSetup.enabled.length === 1 && this.ports.hasBusyWork()
+              ? "Finish or stop active agent work before disconnecting the only provider"
+              : null,
           busyProviders: this.ports.busyProviders(),
         },
       },

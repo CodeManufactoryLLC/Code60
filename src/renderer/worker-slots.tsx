@@ -127,7 +127,12 @@ export function WorkerSlotsSection({
   const clock = Number.isFinite(at) ? Math.max(now, at) : now;
   const view = workerSlotsView(snapshot, clock);
   return (
-    <section className="worker-slots" aria-labelledby="worker-slots-title">
+    <section
+      className="worker-slots"
+      aria-labelledby="worker-slots-title"
+      // A scrollable worker list needs keyboard access to every row.
+      tabIndex={view.owners.length ? 0 : undefined}
+    >
       <div className="worker-slots-heading">
         <h2 id="worker-slots-title" className="worker-slots-title">
           Worker slots

@@ -15,6 +15,7 @@ import {
 import { randomId } from "./browser-platform.js";
 import { rendererTelemetry } from "./dev-telemetry.js";
 import { genericErrorMessage, UnknownOutcomeError } from "./error-message.js";
+import { internetRequest, internetStream } from "./internet-stream.js";
 import { PAGE_VERSION } from "./page-version.js";
 import { readOnlyMessage } from "./read-only-window.js";
 
@@ -51,10 +52,18 @@ const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : 
 export const isConnectionLoss = (message: string) =>
   message === backendConnectionMessage || message === stoppingMessage;
 
+export const verificationMessage =
+  "Email verification is required. Reload this page to sign in again. If the problem continues, open the Desktop link in a regular browser with cookies enabled.";
+const temporaryLink = () =>
+  typeof location !== "undefined" &&
+  location.protocol === "https:" &&
+  location.hostname.endsWith(".trycloudflare.com");
 export async function browserRequest<T>(
   path: string,
   session: BrowserSession | null,
   value?: unknown,
+  withCookies = false,
+  signal?: AbortSignal,
 ): Promise<T> {
   const body = value === undefined ? undefined : JSON.stringify(value);
   if (
@@ -68,34 +77,69 @@ export async function browserRequest<T>(
     throw new Error(
       "Message too large. Shorten the message or remove an attachment and try again.",
     );
-  const response = await fetch(path, {
-    method: value === undefined ? "GET" : "POST",
-    mode: "same-origin",
-    credentials: "omit",
-    redirect: "error",
-    cache: "no-store",
-    headers: {
-      ...(value === undefined ? {} : { "Content-Type": "application/json" }),
-      ...(session
-        ? {
-            "X-Code60-Session": session.token,
-            "X-Code60-Generation": String(session.generation),
-            ...(session.clientId ? { "X-Code60-Client": session.clientId } : {}),
-          }
-        : {}),
-    },
-    ...(body === undefined ? {} : { body }),
-  }).catch(() => {
-    // fetch rejects only when the backend cannot be reached; its own text ("Failed to fetch",
-    // "Load failed") differs by browser and says nothing useful.
+  const online = temporaryLink();
+  const pairing =
+    online && (path === "/api/connection" || path === "/api/pair" || path === "/api/control");
+  const recovery =
+    "Reload the Desktop link in this tab. If the key was already used, generate a new one on Desktop.";
+  const send = async () => {
+    if (online && typeof window !== "undefined") {
+      const reply = await internetRequest(path, session, value, signal);
+      if (reply) return reply;
+      if (body !== undefined) {
+        // A failed upgrade alone says nothing about email verification.
+        // Check the public challenge without forwarding the action or key.
+        const check = await fetch("/api/connection", {
+          ...(signal ? { signal } : {}),
+          mode: "same-origin",
+          credentials: "same-origin",
+          redirect: "manual",
+          cache: "no-store",
+        });
+        if (check.type === "opaqueredirect" || check.status === 401) return check;
+        throw Error(backendConnectionMessage);
+      }
+    }
+    return fetch(path, {
+      ...(signal ? { signal } : {}),
+      method: value === undefined ? "GET" : "POST",
+      mode: "same-origin",
+      credentials: session?.server || withCookies || online ? "same-origin" : "omit",
+      redirect: online ? "manual" : "error",
+      cache: "no-store",
+      headers: {
+        ...(value === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(session
+          ? {
+              "X-Code60-Session": session.token,
+              "X-Code60-Generation": String(session.generation),
+              ...(session.clientId ? { "X-Code60-Client": session.clientId } : {}),
+            }
+          : {}),
+      },
+      ...(body === undefined ? {} : { body }),
+    });
+  };
+  const response = await send().catch(() => {
+    if (pairing) throw Error("Could not reach Desktop. " + recovery);
     throw new Error(backendConnectionMessage);
   });
+  // Never forward credentials or replay a mutation through the login page.
+  if (online && (response.type === "opaqueredirect" || response.status === 401))
+    throw Error(verificationMessage);
   const unreadable = Symbol("unreadable");
   const result = await response.json().catch(() => unreadable);
+  // A proxy can return HTML or plain text. Never display its contents or
+  // imply a one-time key was rejected when the gateway did not say so.
+  if (pairing && (result === unreadable || (!response.ok && typeof result?.error !== "string")))
+    throw Error(`Could not confirm the Desktop connection (HTTP ${response.status}). ${recovery}`);
+  if (
+    ((session?.server || online) && response.status >= 500) ||
+    (response.ok && result === unreadable)
+  )
+    throw new Error(backendConnectionMessage);
   if (!response.ok)
     throw new Error(typeof result?.error === "string" ? result.error : genericErrorMessage);
-  // A body that is not JSON comes from something other than the backend, such as a proxy page.
-  if (result === unreadable) throw new Error(backendConnectionMessage);
   return result as T;
 }
 /** Arguments after the operation name: omittable when the operation accepts no value. */
@@ -169,7 +213,12 @@ export function normalizePairingInput(raw: string, lan: boolean): string {
   return compact;
 }
 
-export function validatePairingCode(raw: string, lan: boolean, complete = false): string | null {
+export function validatePairingCode(
+  raw: string,
+  lan: boolean,
+  complete = false,
+  internet = false,
+): string | null {
   const compact = raw.replace(/\s+/g, "");
   if (!compact) return null;
   if (lan) {
@@ -179,9 +228,13 @@ export function validatePairingCode(raw: string, lan: boolean, complete = false)
       return "Enter all 6 digits (for example, 123-456).";
     return null;
   }
+  if (internet)
+    return /[^a-f0-9]/i.test(compact) || compact.length > 32 || (complete && compact.length !== 32)
+      ? "Enter the full 32-character access key."
+      : null;
   if (/[^a-f0-9]/i.test(compact)) return "Pairing codes use hexadecimal characters (0-9, a-f).";
   if (compact.length > 16 || (complete && compact.length !== 16))
-    return "Enter the full 16-character pairing code from code60 open.";
+    return "Enter the full 16-character pairing code.";
   return null;
 }
 
@@ -201,16 +254,24 @@ const deviceStorage = (): DeviceStorage | null => {
 };
 const deviceCredential = /^[a-f0-9]{64}$/;
 
-export const pairBrowser = async (code: string, storage = deviceStorage()) => {
+export const resumeServerDevice = () =>
+  browserRequest<BrowserSession | null>("/api/device", null, { version: PAGE_VERSION }, true);
+export const pairBrowser = async (code: string, storage = deviceStorage(), remember?: boolean) => {
   const compact = code.replace(/\s+/g, "");
   const digits = compact.replaceAll("-", "");
   const normalized = /^\d{6}$/.test(digits)
     ? `${digits.slice(0, 3)}-${digits.slice(3)}`
     : compact.toLowerCase();
-  const { device, ...session } = await browserRequest<BrowserSession>("/api/pair", null, {
-    code: normalized,
-    version: PAGE_VERSION,
-  });
+  const { device, ...session } = await browserRequest<BrowserSession>(
+    "/api/pair",
+    null,
+    {
+      code: normalized,
+      ...(remember === undefined ? {} : { remember }),
+      version: PAGE_VERSION,
+    },
+    remember !== undefined,
+  );
   if (device && deviceCredential.test(device)) {
     try {
       storage?.setItem(lanDeviceKey, device);
@@ -260,11 +321,17 @@ export const otherBuild = (backend: string | number): string | undefined =>
   backend === PAGE_VERSION ? undefined : buildMismatchMessage(PAGE_VERSION, backend);
 /** The backend's pairing policy, refused when the backend runs another Code60 version. */
 export async function connectionPolicy() {
-  const policy = connectionStatusSchema.parse(await browserRequest("/api/connection", null));
+  // The authenticated reverse proxy needs its same-origin cookie even before
+  // we know whether this is a Server. Code60 still requires separate pairing.
+  const policy = connectionStatusSchema.parse(
+    await browserRequest("/api/connection", null, undefined, true),
+  );
   const mismatch = otherBuild(policy.version);
   if (mismatch) throw new Error(mismatch);
   return policy;
 }
+export const pairByEmail = () =>
+  browserRequest<BrowserSession | null>("/api/email-pair", null, { version: PAGE_VERSION });
 export const connectBrowser = () =>
   browserRequest<BrowserSession>("/api/connect", null, { version: PAGE_VERSION });
 
@@ -297,9 +364,18 @@ export function createBrowserClient(
   const events = new BrowserEvents();
   const abort = new AbortController();
   let frozen = false;
-  const call = <K extends OperationName>(operation: K, ...input: OperationArgs<K>) =>
+  const online = temporaryLink();
+  const remote = Boolean(session.server) || online;
+  let offline = remote;
+  const blocked = () =>
     frozen
-      ? Promise.reject(new Error(readOnlyMessage))
+      ? readOnlyMessage
+      : offline
+        ? "Disconnected. Wait for Code60 to refresh before making changes."
+        : undefined;
+  const call = <K extends OperationName>(operation: K, ...input: OperationArgs<K>) =>
+    blocked()
+      ? Promise.reject(new Error(blocked()))
       : rendererTelemetry.operation(operation, operationRequest(session, operation, ...input));
   rendererTelemetry.setTransport((records) =>
     operationRequest(session, "dev-telemetry-ingest", { records }),
@@ -324,7 +400,9 @@ export function createBrowserClient(
 
     webServerStatus: () => call("web-server-status"),
     setWebServerEnabled: (request) => call("web-server-enabled", request),
-    createWebServerCode: () => call("web-server-code"),
+    decideDesktopRequest: (decision) => call("internet-approval", decision),
+    setInternetAccess: (request) => call("internet-access", request),
+    createWebServerCode: (target) => call("web-server-code", target),
     lanDevices: () => call("web-server-devices"),
     forgetLanDevices: (request) => call("web-server-forget", request),
     previewPorts: () => call("preview-ports"),
@@ -431,8 +509,8 @@ export function createBrowserClient(
     // A lost reply to an accepted chat action must not read as a refusal: the draft would be
     // restored for a resend, or content taken out of the queue would be lost.
     orchestrationChatAction: (request) =>
-      frozen
-        ? Promise.reject(new Error(readOnlyMessage))
+      blocked()
+        ? Promise.reject(new Error(blocked()))
         : rendererTelemetry.operation(
             "orchestration-chat",
             reconciledOperationRequest(session, "orchestration-chat", request),
@@ -499,29 +577,56 @@ export function createBrowserClient(
    */
   const forgotten = async () => {
     try {
-      await browserRequest<BrowserSession>("/api/session", session);
-      return false;
+      const current = await browserRequest<BrowserSession>(
+        "/api/session",
+        session,
+        undefined,
+        false,
+        remote ? AbortSignal.timeout(15_000) : undefined,
+      );
+      // A Server tab may have missed a takeover while its proxy was down. Bootstrap
+      // again to learn its new authority instead of retrying a stale generation.
+      return Boolean(
+        remote &&
+          (current.controlling !== session.controlling ||
+            current.generation !== session.generation),
+      );
     } catch (cause) {
+      if (online && errorText(cause) === verificationMessage) return "verify";
       return !abort.signal.aborted && !isConnectionLoss(errorText(cause));
     }
   };
   const stream = async () => {
     let refused = false;
+    const attempt = new AbortController();
+    const interrupt = () => attempt.abort();
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    const resetWatchdog = () => {
+      if (!remote) return;
+      clearTimeout(watchdog);
+      // Three missed 15-second gateway heartbeats also cover half-open proxy sockets.
+      watchdog = setTimeout(interrupt, 45_000);
+    };
+    if (remote) window.addEventListener("offline", interrupt);
+    resetWatchdog();
     try {
-      const response = await fetch("/api/events", {
-        mode: "same-origin",
-        credentials: "omit",
-        redirect: "error",
-        cache: "no-store",
-        headers: {
-          "X-Code60-Session": session.token,
-          "X-Code60-Generation": String(session.generation),
-          ...(session.clientId ? { "X-Code60-Client": session.clientId } : {}),
-          // This page rebuilds run lists from patches; without it frames stay complete.
-          "X-Code60-Run-Deltas": "1",
-        },
-        signal: abort.signal,
-      });
+      const signal = remote ? AbortSignal.any([abort.signal, attempt.signal]) : abort.signal;
+      const response = online
+        ? internetStream(session, signal)
+        : await fetch("/api/events", {
+            mode: "same-origin",
+            credentials: session.server ? "same-origin" : "omit",
+            redirect: "error",
+            cache: "no-store",
+            headers: {
+              "X-Code60-Session": session.token,
+              "X-Code60-Generation": String(session.generation),
+              ...(session.clientId ? { "X-Code60-Client": session.clientId } : {}),
+              // This page rebuilds run lists from patches; without it frames stay complete.
+              "X-Code60-Run-Deltas": "1",
+            },
+            signal,
+          });
       if (!response.ok || !response.body) {
         refused = !response.ok;
         throw new Error("Connection lost. Pair again if the backend restarted.");
@@ -536,6 +641,7 @@ export function createBrowserClient(
         for (;;) {
           const chunk = await reader.read();
           if (chunk.done) break;
+          resetWatchdog();
           buffer += decoder.decode(chunk.value, { stream: true });
           if (buffer.length > GATEWAY_LIMITS.streamBytes)
             throw new Error("Event stream exceeded its limit.");
@@ -544,7 +650,24 @@ export function createBrowserClient(
             buffer = buffer.slice(end + 2);
             if (!line.startsWith("data: ")) continue;
             const frame = JSON.parse(line.slice(6)) as GatewayFrame;
-            if (frame.event === "resync" || (sequence && frame.sequence !== sequence + 1)) {
+            if (remote && frame.event === "resync") {
+              // Do not admit new actions until the current controller has refreshed its state.
+              const snapshot = await browserRequest<OperationResult<"snapshot-summary">>(
+                "/api/operation",
+                session,
+                { operation: "snapshot-summary", id: randomId() },
+                false,
+                signal,
+              );
+              if (abort.signal.aborted) return;
+              if (attempt.signal.aborted) throw Error(backendConnectionMessage);
+              events.emit("update", snapshot);
+              offline = false;
+              void api
+                .alerts?.({ action: "list" })
+                .then((value) => events.emit("alerts-changed", value))
+                .catch(() => {});
+            } else if (frame.event === "resync" || (sequence && frame.sequence !== sequence + 1)) {
               void api
                 .appSummary?.()
                 .then((snapshot) => events.emit("update", snapshot))
@@ -564,12 +687,20 @@ export function createBrowserClient(
         void reader.cancel().catch(() => {});
       }
     } catch {
-      if (!abort.signal.aborted) onFrame({ sequence, event: "disconnected" });
+      // A failed read and a clean EOF from a proxy both lose the live connection.
+    } finally {
+      clearTimeout(watchdog);
+      if (remote) window.removeEventListener("offline", interrupt);
+    }
+    if (!abort.signal.aborted) {
+      offline = remote;
+      onFrame({ sequence, event: "disconnected" });
     }
     // A restarted backend forgets every session; retrying the old one would never connect.
     // The page drops it and connects again, or asks to pair when pairing is required.
-    if (refused && (await forgotten())) {
-      onFrame({ sequence, event: "session-reset" });
+    const reset = (refused || online) && !abort.signal.aborted && (await forgotten());
+    if (reset && !abort.signal.aborted) {
+      onFrame({ sequence, event: reset === "verify" ? "verify-email" : "session-reset" });
       return;
     }
     if (!abort.signal.aborted) {

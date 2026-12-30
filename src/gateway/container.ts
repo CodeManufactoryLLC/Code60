@@ -1,8 +1,10 @@
+import { mkdtemp, rmdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CODE60_VERSION } from "../core/index.js";
-import { diagnosticMessage, hostPlatform } from "../platform/index.js";
+import { diagnosticMessage, hostPlatform, isPrivateIPv4 } from "../platform/index.js";
 import { type ContainerGatewayOptions, managementRequest, startGateway } from "./server.js";
+import { accessCommand, operatorPublicKey, signedCommand } from "./server-access.js";
 
 export const DEFAULT_CONTAINER_PORT = 6060;
 
@@ -13,7 +15,9 @@ export interface ContainerRuntimeConfig {
 
 export interface ContainerIo {
   env?: NodeJS.ProcessEnv;
+  maintenance?: () => string | undefined;
   nodeMajor?: number;
+  operatorInput?: AsyncIterable<string | Buffer>;
   stdout?: { write(chunk: string): unknown };
   stderr?: { write(chunk: string): unknown };
   /** Registers the listener for stop requests, including a closed terminal. */
@@ -26,6 +30,8 @@ const HELP = `Usage:
   code60-gateway [serve]   Run Code60 Gateway in the foreground for container use.
   code60-gateway pair      Print the browser URL and a fresh 60-second pairing code.
   code60-gateway health    Verify that the running container gateway responds on loopback.
+  Server only (read the private operator key from stdin, return JSON):
+  code60-gateway inspect | ready | settled | devices | pair | revoke <device-id|--all>
   code60-gateway --help    Show this help.
 
 Environment:
@@ -33,6 +39,7 @@ Environment:
   CODE60_BIND              Listening interface: 0.0.0.0 (default) or 127.0.0.1.
   CODE60_ORIGIN            Exact browser origin (default: http://127.0.0.1:<CODE60_PORT>).
                            Non-loopback origins require pairing.
+  CODE60_SERVER            Set to 1 for private Server with HTTPS and operator-only pairing.
   CODE60_WORKSPACE_ROOTS   Optional colon-separated absolute paths for the workspace chooser.
 `;
 
@@ -92,6 +99,32 @@ export function parseContainerConfig(env: Readonly<NodeJS.ProcessEnv>): Containe
   const bindHost = parseBind(env.CODE60_BIND);
   const origin = parseOrigin(env.CODE60_ORIGIN, port);
   const roots = parseWorkspaceRoots(env.CODE60_WORKSPACE_ROOTS);
+  if (env.CODE60_SERVER !== undefined) {
+    if (env.CODE60_SERVER !== "1") throw new Error("Set CODE60_SERVER=1 or omit it.");
+    operatorPublicKey(env.CODE60_OPERATOR_PUBLIC_KEY);
+    if (
+      env.CODE60_SERVER_NAME &&
+      !/^[\p{L}\p{N}][\p{L}\p{N} _.-]{0,63}$/u.test(env.CODE60_SERVER_NAME)
+    )
+      throw new Error("Set CODE60_SERVER_NAME to a short display name.");
+    const address = env.CODE60_SERVER_IP ?? "127.0.0.1";
+    if (address !== "127.0.0.1" && (!isPrivateIPv4(address) || address.includes(":")))
+      throw new Error("Set CODE60_SERVER_IP to 127.0.0.1 or a private LAN IPv4 address.");
+    const url = new URL(origin);
+    if (
+      url.protocol !== "https:" ||
+      /(^|\.)localhost\.?$|^127\.|^0\.|^\[/.test(url.hostname) ||
+      !url.hostname
+        .split(".")
+        .every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) ||
+      (url.port || "443") !== (env.CODE60_HOST_PORT ?? "8443")
+    )
+      throw new Error(
+        "Set CODE60_ORIGIN to an exact non-loopback HTTPS origin matching CODE60_HOST_PORT.",
+      );
+    if (!roots?.length || !env.HOME)
+      throw new Error("Set HOME and CODE60_WORKSPACE_ROOTS to persistent Server mounts.");
+  }
   return {
     container: { port, bindHost, origin },
     ...(roots ? { roots } : {}),
@@ -112,7 +145,7 @@ export async function runContainerCommand(
     stdout.write(HELP);
     return 0;
   }
-  if (rest.length > 0) {
+  if (command === "revoke" ? rest.length !== 1 : rest.length > 0) {
     stderr.write("Use code60-gateway --help for supported commands.\n");
     return 1;
   }
@@ -125,11 +158,48 @@ export async function runContainerCommand(
   if (command === "health") {
     try {
       const status = await request(env, "status");
-      if (typeof status.pid === "number" && typeof status.version === "number") return 0;
+      if (typeof status.pid === "number" && typeof status.version === "number") {
+        if (env.CODE60_SERVER === "1")
+          stdout.write(`${JSON.stringify({ version: 1, live: true })}\n`);
+        return 0;
+      }
       stderr.write("Code60 gateway status response is invalid.\n");
       return 1;
     } catch {
       stderr.write("Code60 gateway is not ready.\n");
+      return 1;
+    }
+  }
+  if (
+    env.CODE60_SERVER === "1" &&
+    ["pair", "devices", "inspect", "ready", "settled", "revoke"].includes(command)
+  ) {
+    try {
+      const action = accessCommand(
+        command === "revoke"
+          ? rest[0] === "--all"
+            ? { all: true }
+            : { id: rest[0] }
+          : command === "ready" || command === "settled"
+            ? "inspect"
+            : command,
+      );
+      if (!io.operatorInput && process.stdin.isTTY) throw Error("Missing key.");
+      let key = "";
+      for await (const chunk of io.operatorInput ?? process.stdin) {
+        key += chunk.toString();
+        if (key.length > 1024) throw Error("Invalid key.");
+      }
+      const { challenge } = await request(env, "access");
+      const result = await request(env, "access", signedCommand(key, challenge, action));
+      stdout.write(`${JSON.stringify(result)}\n`);
+      if ((command === "ready" || command === "settled") && result[command] !== true) return 3;
+      return 0;
+    } catch {
+      stdout.write(`${JSON.stringify({ version: 1, error: "Access failed" })}\n`);
+      stderr.write(
+        "Server access failed. Check gateway health, the operator key on stdin and the device ID.\n",
+      );
       return 1;
     }
   }
@@ -158,6 +228,16 @@ export async function runContainerCommand(
   let config: ContainerRuntimeConfig;
   try {
     config = parseContainerConfig(env);
+    if (env.CODE60_SERVER) {
+      for (const root of [env.HOME, ...(config.roots ?? [])]) {
+        if (!root) continue;
+        try {
+          await rmdir(await mkdtemp(resolve(root, ".code60-check-")));
+        } catch {
+          throw new Error(`Mount a writable persistent volume at ${root} for the node user.`);
+        }
+      }
+    }
   } catch (error) {
     stderr.write(
       `${error instanceof Error ? error.message : "Invalid container configuration."}\n`,
@@ -185,6 +265,7 @@ export async function runContainerCommand(
     gateway = await start({
       env,
       container: config.container,
+      ...(io.maintenance ? { maintenance: io.maintenance } : {}),
       ...(config.roots ? { roots: config.roots } : {}),
     });
   } catch (error) {
@@ -209,7 +290,8 @@ export async function runContainerCommand(
     `Code60 v${CODE60_VERSION} listening on http://${config.container.bindHost}:${config.container.port}\n`,
   );
   stdout.write(`Open ${gateway.origin}\n`);
-  if (gateway.requirePairing)
+  if (env.CODE60_SERVER) stdout.write("Run code60-gateway pair privately to connect.\n");
+  else if (gateway.requirePairing)
     stdout.write(`Pairing code (valid for 60 seconds): ${gateway.proof()}\n`);
 
   return await new Promise<number>((done) => {

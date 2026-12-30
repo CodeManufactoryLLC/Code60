@@ -231,10 +231,29 @@ describe("a campaign's card", () => {
     );
     expect(homeWaiting(open as CampaignView)).toMatchObject([{ label: "Tracker" }]);
     const tab = cardTab(first as CampaignView, "Assistants");
-    // The heading folds the section, as a VS Code Explorer section does: a chevron and the label
-    // in one button inside the heading. Its + is a button of its own beside it.
+    // The heading folds the section, as a VS Code Explorer section does: the label and then the
+    // chevron (at the right edge, as on the campaign header) in one button inside the heading. Its
+    // + is a button of its own beside it.
     expect(tab).toMatch(
-      /<h3 class="campaign-section-title"><button type="button" class="campaign-section-toggle" aria-expanded="true" aria-controls="[^"]+"><svg(?:(?!<\/svg>).)*<\/svg><span id="[^"]+" class="campaign-section-label">Assistants<\/span><\/button><\/h3><button[^>]*class="campaign-section-add"/,
+      /<h3 class="campaign-section-title"><button type="button" class="campaign-section-toggle" aria-expanded="true" aria-controls="[^"]+"><span id="[^"]+" class="campaign-section-label">Assistants<\/span><svg(?:(?!<\/svg>).)*<\/svg><\/button><\/h3><button[^>]*class="campaign-section-add"/,
+    );
+    // The same chevron as the header's: ChevronDown, turned by the stylesheet while open.
+    const chevron = (markup: string) => markup.match(/<svg[^>]*>(?:(?!<\/svg>).)*<\/svg>/)?.[0];
+    const header = renderToStaticMarkup(
+      <CampaignCard
+        {...handlers}
+        view={first as CampaignView}
+        selected={undefined}
+        disabled={false}
+        open
+        onToggle={noop}
+        rowOpen={() => false}
+        onRow={noop}
+      />,
+    ).split('class="campaign-toggle"')[1];
+    expect(chevron(header ?? "")).toMatch(/^<svg/);
+    expect(chevron(tab.split('class="campaign-section-toggle"')[1] ?? "")).toBe(
+      chevron(header ?? ""),
     );
     expect(tab).toContain('aria-label="New Assistant"');
     expect(tab.indexOf("New Assistant")).toBeLessThan(tab.indexOf("Tracker"));

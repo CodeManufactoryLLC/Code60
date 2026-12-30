@@ -1,8 +1,8 @@
 # Compatibility Matrix
 
-This page lists the protocols, coding-agent providers, platforms and tools Code60 works with, and how strongly each claim is backed. It describes Code60 `1.0.0-alpha.27`.
+This page lists the protocols, coding-agent providers, platforms and tools Code60 works with, and how strongly each claim is backed. It describes Code60 `1.0.0-alpha.28`.
 
-Last verified: 2026-12-25.
+Last verified: 2026-12-30.
 
 ## Support tiers
 
@@ -43,7 +43,7 @@ All providers connect over ACP. "Pinned" means Code60 installs or launches that 
 | Code60 Agent (built in, the default) | Ships with Code60 | `code60-agent` | 1 | On | Needs an OpenRouter API key. |
 | Claude Code | `2.1.331` with adapter `@agentclientprotocol/claude-agent-acp@0.110.1` | ACP adapter | 2 | Not yet verified | |
 | Codex | `@openai/codex@0.171.0` with adapter `@agentclientprotocol/codex-acp@2.12.0` | ACP adapter | 2 | Not yet verified | Adapter 2.12.0 is the newest release built for Codex 0.171.x. |
-| GitHub Copilot CLI | `1.0.114` | `copilot --acp --stdio` | 2 | Not yet verified | |
+| GitHub Copilot CLI | `1.0.129` | `copilot --acp --stdio` | 2 | Not yet verified | [Campaign Manager tool discovery](test/copilot-mcp.test.mjs) checks the first model request with the pinned CLI. |
 | Factory Droid | `1.18.0` | `droid exec --output-format acp` | 2 | Not yet verified | |
 | OpenCode | `1.19.6` | `opencode acp` | 2 | Its own | |
 | Antigravity | `1.6.4` | `agy acp` | 2 | Not yet verified | |
@@ -53,7 +53,11 @@ All providers connect over ACP. "Pinned" means Code60 installs or launches that 
 
 **Why the catalog providers are Tier 2:** CI can't sign in to real provider accounts. The setup, install and sign-in flows are covered end to end against fake provider tools ([`provider-login.e2e.ts`](test/provider-login.e2e.ts), [`all-provider-login.e2e.ts`](test/all-provider-login.e2e.ts), [`provider-runtime.test.ts`](test/provider-runtime.test.ts)), but the real harnesses are checked by hand.
 
+**Copilot release check.** Set `CODE60_COPILOT_ARCHIVE` to the downloaded npm tarball for your platform and run `npm test -- test/copilot-mcp.test.mjs`. The test verifies the archive, starts Copilot offline and checks the tools it sends to a local model endpoint. Without the archive, only the pin and archive URLs are checked. Copilot 1.0.114 could open a chat while rejecting Code60's stdio MCP server.
+
 **Code Mode column:** whether a provider's chats and workers receive Code60's script server in place of their connectors ([MCP.md](MCP.md#code-mode)). **On** needs a passing run of `npm run test:code-mode:live -- --provider <id>` against the pinned release; the run uses that provider's account and is billed, so CI does not make it. **Not yet verified** and **Off** mean the provider keeps direct servers. **Its own** means the harness already puts every server behind a Code Mode of its own, so Code60 adds none. The values are `CODE_MODE_SUPPORT` in [`compatibility.ts`](src/contracts/compatibility.ts).
+
+Code60 checks connected providers at startup and standard commands before launch. If a private Code60 installation is older than the pinned CLI, Code60 installs the new version alongside it. Failed upgrades leave the old files intact and retry on the next launch. System installations, custom commands and explicit overrides stay under your control.
 
 Pins live in [`provider-artifacts.ts`](src/application/provider-artifacts.ts) (release archives with integrity hashes) and [`compatibility.ts`](src/contracts/compatibility.ts) (ACP adapters). Setups saved by earlier Code60 releases with unpinned adapter commands are migrated to the pinned commands automatically.
 
@@ -63,6 +67,11 @@ Pins live in [`provider-artifacts.ts`](src/application/provider-artifacts.ts) (r
 |---|---|---|---|
 | Docker image [`mjholliday/code60`](docker/README.md) | `linux/amd64`, Debian 12, Node `24.22.0`, port `6060` | 1 | Docker image acceptance in CI and at release |
 | Linux x64 or macOS on Apple Silicon (arm64), from source | Contributor use only: Node `>=24.22.0 <25`, npm and Git; `npm run dev`, or `npm run build` then `npm start`. There is no installer, updater or background service | 3 | |
+| [Desktop internet link](knowledge/operations/distribution/remote-setup.md) | Packaged cloudflared 2026.12.2, temporary HTTPS and WSS. Windows ARM uses x64 emulation | 3 | Local HTTPS browser rehearsal via `npm run test:desktop:link`. Live email and connectivity depend on Cloudflare. |
+| [Linux VPS setup](knowledge/operations/distribution/remote-setup.md) | Dedicated Linux x64 with systemd, Docker Compose 2.24.4+ and OpenSSL 3 | 3 | `npm run test:server:vps` exercises the local edge, storage and backup. |
+| [Cloud operator preview](knowledge/operations/distribution/server-cloud.md) | Private catalog and enrollment v1, Node 24 on macOS or Linux, isolated Linux Docker engines, x86-64 Server | 3 | `npm run test:server:cloud` with controlled agents and local Git. No public service. |
+| [Server AWS preview](knowledge/operations/distribution/server-aws.md) | Template v1, us-east-1, x86-64 Amazon Linux 2023 and Docker | 3 | `npm run test:server:aws` covers local contracts and proxy. Live stack acceptance pending. |
+| [Portable Server](knowledge/operations/distribution/server-portable.md) | Linux x64 Docker Compose, private NGINX or Caddy with mutual TLS, one owner. Control and bundle format 1. Import from the 1.0.0-alpha.28 remote beta or matching portable build | 2 | [Container tests](src/gateway/container.test.ts), `npm run test:server` and `npm run test:server:upgrade` |
 | Docker on Apple Silicon | Runs the `linux/amd64` image under emulation | 3 | |
 | Windows Subsystem for Linux 2 (x64) | Behaves as Linux x64 | 3 | |
 | Windows 10 or 11 x64 (native), from source | Contributor use only, as above. Needs Microsoft C++ Build Tools and a Windows SDK (10.0.17763 or later) to build the host helper (`native/windows/code60-host.cpp`) | 3 | The platform module's tests run on a Windows runner in CI ([`ci.yml`](.github/workflows/ci.yml), `platform` job); the backend and browser UI were checked by hand. The application's own tests do not run on Windows yet. Managed provider installs are pinned for Windows x64 and arm64 for Claude Code, GitHub Copilot CLI, Factory Droid and OpenCode; Antigravity and Kiro are not installed by Code60 on Windows and say so in setup. |

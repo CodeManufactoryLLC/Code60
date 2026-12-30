@@ -700,6 +700,7 @@ export function App({
       connectDatabase={connectDatabase}
       updates={updates}
       openUpdates={openUpdates}
+      backendControls={backendControls}
       closeWorkspace={close}
       onReturn={returnToSplash}
     />
@@ -797,12 +798,7 @@ export function App({
             }}
             connected={connected}
             services={services}
-            workspace={(close) => (
-              <>
-                {footer(close)}
-                {backendControls}
-              </>
-            )}
+            workspace={footer}
             theme={theme}
             onThemeChange={setTheme}
             tabs={tabs}

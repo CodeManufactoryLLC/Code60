@@ -1,0 +1,31 @@
+# Code60-specific invariants in addition to the CloudFormation schema.
+rule single_writer {
+  Resources.Host.Properties.NetworkInterfaces[0].AssociatePublicIpAddress == false
+  Resources.Host.Properties.Volumes[0].VolumeId.Ref == 'Data'
+  Resources.Host.Properties.KeyName !exists
+  Resources.Launch.Properties.LaunchTemplateData.MetadataOptions.HttpTokens == 'required'
+  Resources.Launch.Properties.LaunchTemplateData.MetadataOptions.HttpPutResponseHopLimit == 1
+  Resources.Launch.Properties.LaunchTemplateData.BlockDeviceMappings[0].Ebs.Encrypted == true
+  Resources.Data.Properties.Encrypted == true
+  Resources.Data.DeletionPolicy == 'Retain'
+  Resources.Data.UpdateReplacePolicy == 'Retain'
+  Resources.Snapshots.Properties.State == 'ENABLED'
+}
+
+rule authenticated_edge {
+  Resources.HostGroup.Properties.SecurityGroupIngress[*].SourceSecurityGroupId.Ref == 'EdgeGroup'
+  Resources.HostGroup.Properties.SecurityGroupIngress[*].FromPort == 8443
+  Resources.HostGroup.Properties.SecurityGroupIngress[*].ToPort == 8443
+  Resources.EdgeGroup.Properties.SecurityGroupIngress[*].FromPort == 443
+  Resources.EdgeGroup.Properties.SecurityGroupIngress[*].ToPort == 443
+  Resources.Owners.Properties.AdminCreateUserConfig.AllowAdminCreateUserOnly == true
+  Resources.Owners.Properties.MfaConfiguration == 'ON'
+  Resources.Https.Properties.Protocol == 'HTTPS'
+  Resources.Https.Properties.DefaultActions[*].Type == 'fixed-response'
+  Resources.ProtectedRoute.Properties.Actions[0].Type == 'authenticate-cognito'
+  Resources.ProtectedRoute.Properties.Actions[0].AuthenticateCognitoConfig.OnUnauthenticatedRequest == 'authenticate'
+  Resources.ProtectedRoute.Properties.Actions[1].Type == 'forward'
+  Resources.Targets.Properties.Protocol == 'HTTPS'
+  Resources.Install.Properties.WaitForSuccessTimeoutSeconds >= 900
+  Resources.Invitation.DependsOn == 'Install'
+}

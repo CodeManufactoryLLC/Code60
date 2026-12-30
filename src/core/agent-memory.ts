@@ -1,11 +1,11 @@
-import type { AgentSpec, Agents } from "../agents/index.js";
+import { type AgentSpec, type Agents, providerRefusal } from "../agents/index.js";
 import type { MemoryGeneration, MemorySource, SessionState } from "../contracts/index.js";
 import {
   memoryGenerationSchema,
   parseValue,
   renderMemoryGenerationPrompt,
 } from "../contracts/index.js";
-import { oneShot } from "./kernel/index.js";
+import { oneShot, startFailure } from "./kernel/index.js";
 import type { RunEvent, RunRecord } from "./types.js";
 
 export interface MemoryTurn {
@@ -78,6 +78,22 @@ function carriedCitations(previous: string): Map<string, Citation> {
   return carried;
 }
 
+const defaultableArrays = [
+  "constraints",
+  "decisions",
+  "attempts",
+  "questions",
+  "memories",
+] as const;
+
+/** Models often omit an array that has no entries; treat an omitted array as empty. */
+function withDefaultArrays(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  const copy: Record<string, unknown> = { ...value };
+  for (const key of defaultableArrays) if (copy[key] === undefined) copy[key] = [];
+  return copy;
+}
+
 /**
  * Checks a generated checkpoint and its memory candidates against `sources`. A checkpoint
  * citation may also repeat, exactly, one of the `previous` checkpoint's citations: the prompt
@@ -89,7 +105,7 @@ export function validateMemoryGeneration(
   sources: readonly MemorySource[],
   previous = "",
 ): MemoryGeneration {
-  const result = parseValue(memoryGenerationSchema, value);
+  const result = parseValue(memoryGenerationSchema, withDefaultArrays(value));
   const byId = new Map(sources.map((s) => [s.id, s]));
   const carried = carriedCitations(previous);
   const validateCheckpoint = (citation: Citation) => {
@@ -202,15 +218,32 @@ export function checkpointText(result: MemoryGeneration): string {
   return JSON.stringify(checkpoint);
 }
 
+export const MEMORY_GENERATION_IDLE_MS = 120_000;
+export const MEMORY_GENERATION_TIMEOUT_MS = 5 * 60_000;
+
+export class MemoryGenerationTimeoutError extends Error {
+  constructor() {
+    super("Memory generation timed out");
+  }
+}
+
+/** Only a helper that failed to start or explicitly refused work can be replaced. */
+export function memoryProviderFailure(error: unknown) {
+  return startFailure(error) ?? providerRefusal(error);
+}
+
 export async function generateAgentMemory(
   agents: Agents,
   spec: AgentSpec,
   prompt: string,
   signal: AbortSignal,
 ): Promise<unknown> {
-  const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(new Error("Memory generation timed out")), 120000);
-  const combined = AbortSignal.any([signal, timeout.signal]);
+  const limit = new AbortController();
+  const timer = setTimeout(
+    () => limit.abort(new MemoryGenerationTimeoutError()),
+    MEMORY_GENERATION_IDLE_MS,
+  );
+  const combined = AbortSignal.any([signal, limit.signal]);
   try {
     const { stopReason, text } = await oneShot(agents, spec, prompt, combined, {
       promptId: "memory.checkpoint-extract",
@@ -218,8 +251,12 @@ export async function generateAgentMemory(
       // Its sources are transcripts the run records already hold.
       keepText: false,
       outputLimit: 64000,
-      onOverflow: () => timeout.abort(new Error("Memory output exceeds its limit")),
-      abortError: () => new Error("Memory generation cancelled or timed out"),
+      // Large checkpoints can still be streaming at two minutes. Only reply text
+      // buys more time, and never beyond the caller's shared deadline.
+      onText: (chunk) => {
+        if (chunk.trim()) timer.refresh();
+      },
+      onOverflow: () => limit.abort(new Error("Memory output exceeds its limit")),
       exitError: () => new Error("Memory generator exited"),
     });
     if (stopReason !== "end_turn") throw new Error("Memory generation did not finish");
