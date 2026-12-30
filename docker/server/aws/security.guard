@@ -27,5 +27,8 @@ rule authenticated_edge {
   Resources.ProtectedRoute.Properties.Actions[1].Type == 'forward'
   Resources.Targets.Properties.Protocol == 'HTTPS'
   Resources.Install.Properties.WaitForSuccessTimeoutSeconds >= 900
-  Resources.Invitation.DependsOn == 'Install'
+  Resources.Invitation.DependsOn[0] == 'Install'
+  Resources.Invitation.DependsOn[1] == 'ServerReady'
+  Resources.ServerReady.Type == 'AWS::CloudFormation::WaitCondition'
+  Resources.ServerReady.CreationPolicy.ResourceSignal.Count == 1
 }

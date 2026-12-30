@@ -5,9 +5,10 @@ domain: operations
 kind: runbook
 status: active
 summary: Use a temporary Desktop link, open a hosted Server, or set up your own dedicated Linux VPS.
-updated: 2026-12-29
+updated: 2026-12-30
 code_refs:
   - src/renderer/web-server.tsx
+  - src/renderer/aws-launch.ts
   - src/gateway/internet-access.ts
   - src/renderer/internet-stream.ts
   - src/renderer/public/desktop-link.js
@@ -54,6 +55,12 @@ You can also choose **Show key QR** on Desktop and **Scan access key** in the ph
 This gives full access to your files, tools, approvals and terminal. Use a trusted device. Cloudflare terminates HTTPS and handles the email challenge. Its [Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) are for temporary testing. The service can interrupt a connection. Networks blocking tunnel traffic, email verification or secure WebSockets can prevent access. There is no unauthenticated fallback. Links end within 12 hours, on helper exit or on backend restart. No link starts automatically. Approved work continues when the link closes.
 
 The open tab sends commands and receives live updates on the same verified connection. Reloading or reconnecting starts a new connection and can require another email PIN. If sign-in expires, reload the same tab and verify your email again. The cloud sign-in can expire before the link does. If an embedded browser keeps returning to sign-in, open the original address in Chrome or another supported browser. Use the root address, never a direct API path. If Code60 asks for another key, use the controlling desktop. If the helper exits, create a new link. Check current campaign state before repeating any action that lost its response.
+
+## Run Code60 on AWS
+
+In Desktop, open **Settings → Remote Access (Beta) → Run Code60 on AWS**. Choose a size and review the monthly estimate. **Deploy on AWS** opens CloudFormation in your browser. Code60 sends the release template URL, stack name and sizing defaults. Enter your domain, email and network details in AWS only.
+
+Open **AWS setup and first sign-in** for instructions. Review AWS permissions and costs before you choose **Create stack**. See the [AWS guide](server-aws.md) for prerequisites, backups and cleanup. After creation, copy **Outputs → ServerUrl** into **Server address**.
 
 ## Connect to a server
 

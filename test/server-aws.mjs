@@ -57,7 +57,14 @@ test("immutable regional launch, private storage and one authenticated path", ()
   );
   assert.equal(r.Owners.Properties.MfaConfiguration, "ON");
   assert.equal(r.Owners.Properties.AdminCreateUserConfig.AllowAdminCreateUserOnly, true);
-  assert.equal(r.Invitation.DependsOn, "Install");
+  assert.deepEqual(r.Invitation.DependsOn, ["Install", "ServerReady"]);
+  assert.equal(r.ServerReady.Type, "AWS::CloudFormation::WaitCondition");
+  assert.deepEqual(r.ServerReady.CreationPolicy.ResourceSignal, { Count: 1, Timeout: "PT30M" });
+  assert.deepEqual(r.ServerReady.DependsOn, r.Install.DependsOn);
+  const grant = r.HostRole.Properties.Policies[0].PolicyDocument.Statement.find((entry) =>
+    entry.Action.includes("cloudformation:SignalResource"),
+  );
+  assert.deepEqual(grant.Resource, { Ref: "AWS::StackId" });
   assert.equal(
     stack.Outputs.ConnectCommand.Value["Fn::Sub"],
     "aws ssm start-session --region ${AWS::Region} --target ${Host}",
@@ -95,6 +102,39 @@ test("immutable regional launch, private storage and one authenticated path", ()
       assert.equal(params.get("param_SnapshotInterval"), String(hours));
     }
   }
+});
+
+test("only a successful installation can release the first invitation", () => {
+  const script = bootstrap();
+  const setup = script.slice(script.indexOf("login_dir="), script.indexOf("root=/srv/code60"));
+  const success = script.slice(
+    script.indexOf("    trap - EXIT"),
+    script.indexOf('    echo "Code60 verified'),
+  );
+  assert.ok(script.indexOf("    trap - EXIT") > script.indexOf("step=authenticated-origin"));
+  const run = (state, end) =>
+    cli(
+      "bash",
+      ["-s", "--", state],
+      `
+    set -euo pipefail
+    PATH=""
+    region=us-east-1 stack=test volume=vol-test current=$1
+    aws() {
+      if [[ $2 == describe-stack-resource ]]; then echo "$current"; else echo "$*"; fi
+    }
+    ${setup}
+    ${end}
+  `,
+    );
+  const signal =
+    "cloudformation signal-resource --region us-east-1 --stack-name test --logical-resource-id ServerReady --unique-id vol-test --status ";
+  assert.equal(run("CREATE_IN_PROGRESS", success), signal + "SUCCESS");
+  assert.throws(
+    () => run("CREATE_IN_PROGRESS", "exit 1"),
+    (e) => e.stdout.trim() === signal + "FAILURE",
+  );
+  assert.equal(run("CREATE_COMPLETE", success), "");
 });
 
 test("the installer only formats a positively identified empty fresh disk", () => {

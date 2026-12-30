@@ -4,7 +4,24 @@ set -euo pipefail
 umask 077
 step=configuration
 trap 'echo "Code60 bootstrap failed during $step. Inspect the association and the recovery guide." >&2' ERR
-image=$1 volume=$2 host=$3 name=$4 target=$5 region=$6 restore=$7
+image=$1 volume=$2 host=$3 name=$4 target=$5 region=$6 restore=$7 stack=$8
+# On first installation, CloudFormation must see our result even if SSM reports
+# an empty association as successful. Later updates reuse the completed gate.
+login_dir=
+report_install() {
+  local status=$1 state
+  if [[ -n $login_dir ]]; then
+    rm -f "$login_dir/config.json"
+    rmdir "$login_dir"
+  fi
+  state=$(aws cloudformation describe-stack-resource --region "$region" --stack-name "$stack" \
+    --logical-resource-id ServerReady --query StackResourceDetail.ResourceStatus --output text)
+  if [[ $state == CREATE_IN_PROGRESS ]]; then
+    aws cloudformation signal-resource --region "$region" --stack-name "$stack" \
+      --logical-resource-id ServerReady --unique-id "$volume" --status "$status"
+  fi
+}
+trap 'report_install FAILURE' EXIT
 root=/srv/code60
 exec 9>/run/code60-bootstrap.lock
 flock -n 9
@@ -43,7 +60,7 @@ step=image
 if [[ "$image" == *.dkr.ecr.us-east-1.amazonaws.com/* ]]; then
   DOCKER_CONFIG=$(mktemp -d)
   export DOCKER_CONFIG
-  trap 'rm -f "$DOCKER_CONFIG/config.json"; rmdir "$DOCKER_CONFIG"' EXIT
+  login_dir=$DOCKER_CONFIG
   aws ecr get-login-password --region "$region" | docker login --username AWS --password-stdin "${image%%/*}" >/dev/null
 fi
 docker pull --platform linux/amd64 "$image" >/dev/null
@@ -111,6 +128,8 @@ step=authenticated-origin
 for _ in {1..60}; do
   redirect=$(curl --silent --max-time 8 --output /dev/null --write-out '%{http_code} %{redirect_url}' "https://$host/" || true)
   if [[ "$redirect" == "302 https://"*".auth.$region.amazoncognito.com/oauth2/authorize?"* ]]; then
+    trap - EXIT
+    report_install SUCCESS
     echo "Code60 verified ($mode)."
     exit 0
   fi

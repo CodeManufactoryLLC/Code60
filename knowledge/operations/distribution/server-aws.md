@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: Review the cost, launch a private EC2 writer, sign in through Cognito and recover encrypted Server storage.
-updated: 2026-12-29
+updated: 2026-12-30
 code_refs:
   - docker/server/aws/template.mjs
   - docker/server/aws/bootstrap.sh
@@ -24,7 +24,7 @@ tags:
 
 # Launch Code60 Server on EC2
 
-**Release candidate.** Use the launch page for the exact Server image you tested. This profile runs one owner in **US East (N. Virginia), us-east-1**. You pay AWS and your AI provider directly. Code60 Cloud is unnecessary. For other DNS providers or infrastructure, use [Compose](server.md).
+One owner in **US East (N. Virginia), us-east-1**. Pay AWS and your AI provider directly. No Code60 Cloud account necessary. For other DNS providers use [Compose](server.md).
 
 ## Before creating anything
 
@@ -37,7 +37,7 @@ tags:
 
 ## Budget
 
-The launch page recalculates the estimate as you change size, storage and retention. Illustrative Linux on-demand prices in USD use 730 hours. Verify current rates before launch. At the defaults the estimate is **$234.15/month**.
+The default estimate is **$234.15/month** for 730 Linux hours. Check current rates before launch.
 
 | Component | Assumption | Monthly |
 |---|---|---:|
@@ -51,7 +51,7 @@ Totals use unrounded values. Extra addresses, regional transfers, authentication
 
 ## Create and connect
 
-1. Select **Deploy Code60 Server on AWS** on the verified release page. Sign in to the intended account. Review the [quick-create form](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-console-create-stacks-quick-create-links.html), choose a unique stack name, enter the inputs above and leave RestoreSnapshot empty. Review the sizes and backup interval. Choose **Create stack** once.
+1. Under **Settings → Remote Access (Beta) → Run Code60 on AWS**, select a size and **Deploy on AWS**. The release page also offers custom storage and backups. Sign in to the intended account. Review the [quick-create form](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-console-create-stacks-quick-create-links.html), choose a unique stack name, enter the inputs above and leave RestoreSnapshot empty. Review the sizes and backup interval. Choose **Create stack** once.
 2. Track Events. A DNS check precedes the VPC and certificate. ACM validates automatically. Systems Manager installs the digest, checks EBS, starts Server and verifies the gateway, target and Cognito redirect. A failed check blocks the invitation. Wait for CREATE_COMPLETE and record ServerUrl, ServerRelease, ServerImage, InstanceId, VolumeId and BackupPolicy outside the stack.
 3. Accept the Cognito email invitation, open ServerUrl, change the temporary password and enroll an authenticator. In EC2 select the output instance and **Connect → Session Manager**. Alternatively, with the AWS CLI and Session Manager plugin on your computer, run the stack's `ConnectCommand` locally. Wait for the remote prompt. Only **inside the EC2 shell** run `sudo /usr/local/sbin/code60-server inspect`, then `sudo /usr/local/sbin/code60-server pair`. Enter the one-use `code` in Code60 within 60 seconds. Use `exit` to return to your computer. Keep it out of tickets, recordings and logs.
 4. Connect the AI provider and Git in Code60 following the [campaign setup](server.md#3-start-a-campaign-without-a-desktop). For host commands substitute `sudo docker exec -u node code60` for `server_compose exec code60`. Verify a campaign and its stream from the paired browser.

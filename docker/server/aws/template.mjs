@@ -604,6 +604,7 @@ export function template(image) {
     "HostRole",
     "ec2",
     [
+      allow(["cloudformation:DescribeStackResource", "cloudformation:SignalResource"], stack),
       ...(registry
         ? [
             allow(["ecr:GetAuthorizationToken"], "*"),
@@ -643,7 +644,7 @@ export function template(image) {
         ],
       ),
     ],
-    "Support State Manager, Session Manager and target health verification without Parameter Store access.",
+    "Manage this host via SSM, verify target health and signal readiness only to this stack.",
   );
   add(
     "Profile",
@@ -703,6 +704,19 @@ export function template(image) {
     "No SSH keys, inbound SSH or public addresses.",
     { DependsOn: ["OutboundRoute", "PrivateRoutesBinding"] },
   );
+  // State Manager can report Success before the first execution starts. The
+  // installer and wait condition start together. Only the host signals readiness.
+  add(
+    "ServerReady",
+    "CloudFormation::WaitCondition",
+    {},
+    "Wait for the actual installation and authentication checks before inviting the owner.",
+    "Require an explicit success signal from the private host. No presigned URLs.",
+    {
+      DependsOn: ["Dns", "Snapshots"],
+      CreationPolicy: { ResourceSignal: { Count: 1, Timeout: "PT30M" } },
+    },
+  );
   const inputs = [
     image,
     volume,
@@ -711,6 +725,7 @@ export function template(image) {
     group,
     ref("AWS::Region"),
     { "Fn::If": ["Recover", "snapshot", "fresh"] },
+    stack,
   ];
   const command = {
     "Fn::Join": [
@@ -750,7 +765,7 @@ export function template(image) {
     },
     "Send the owner an invitation only after launch checks pass.",
     "Do not output a temporary password.",
-    { DependsOn: "Install" },
+    { DependsOn: ["Install", "ServerReady"] },
   );
   return {
     AWSTemplateFormatVersion: "2010-09-09",
