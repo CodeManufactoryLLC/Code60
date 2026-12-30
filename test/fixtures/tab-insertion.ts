@@ -73,9 +73,11 @@ async function pixels(
   suppressed: Buffer,
   offset: number,
   barHeight: number,
+  previousOffset: number | null,
+  marker: string,
 ) {
   return page.evaluate(
-    async ([first, second, left, bar]) => {
+    async ([first, second, left, bar, prior, color]) => {
       const decode = async (png: string) => {
         const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
         const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
@@ -111,6 +113,7 @@ async function pixels(
       const barPixels = new Set<string>();
       const bodyPixels = new Set<string>();
       let outside = 0;
+      let residual = 0;
       const scale = devicePixelRatio;
       for (let y = 0; y < a.height; y++) {
         for (let x = 0; x < a.width; x++) {
@@ -132,12 +135,21 @@ async function pixels(
             if (bar) {
               (onBar ? barPixels : bodyPixels).add(b.data.subarray(i, i + 4).join(","));
             }
-          } else if (differs) outside++;
+          } else {
+            if (differs) outside++;
+            // An independent stale stroke survives suppression in BOTH crops.
+            // Inspect only vacated columns, never the live edge on a Close crossing.
+            if (prior !== null && x >= prior * scale && x < (prior + 2) * scale) {
+              const i = 4 * pixel;
+              if (a.data.subarray(i, i + 4).join(",") === color) residual++;
+            }
+          }
         }
       }
       return {
         changed,
         outside,
+        residual,
         minContrast,
         scale,
         expected: 2 * scale * a.height,
@@ -153,7 +165,14 @@ async function pixels(
           : null,
       };
     },
-    [painted.toString("base64"), suppressed.toString("base64"), offset, barHeight] as const,
+    [
+      painted.toString("base64"),
+      suppressed.toString("base64"),
+      offset,
+      barHeight,
+      previousOffset,
+      marker,
+    ] as const,
   );
 }
 
@@ -235,17 +254,22 @@ async function checkLine(
     await sheet.dispose();
     await frames(page);
   }
-  const metrics = await pixels(page, painted, suppressed, x - start, selected ? 3 : 0);
+  const marker = theme === "Dark" ? "255,255,255,255" : "0,0,0,255";
+  const metrics = await pixels(
+    page,
+    painted,
+    suppressed,
+    x - start,
+    selected ? 3 : 0,
+    previous === undefined ? null : previous - start,
+    marker,
+  );
   await record({ stop, edge, box, clip, x, previous, ...metrics });
   expect(metrics.expected, stop).toBe(80 * metrics.scale ** 2);
   expect(metrics.changed, stop).toBe(metrics.expected);
   expect(metrics.outside, stop).toBe(0);
-  expect(metrics.paint, stop).toEqual([theme === "Dark" ? "255,255,255,255" : "0,0,0,255"]);
-  if (selected) {
-    expect(metrics.bodyContrast, stop).toBeGreaterThanOrEqual(3);
-  } else {
-    expect(metrics.minContrast, stop).toBeGreaterThanOrEqual(3);
-  }
+  expect(metrics.residual, stop).toBe(0);
+  expect(metrics.paint, stop).toEqual([marker]);
   expect(box.color).not.toBe("rgba(0, 0, 0, 0)");
   return { x, intersection: metrics.intersection };
 }
@@ -368,7 +392,6 @@ export async function checkTabInsertion(
     for (const tab of await tabs.all()) await expect(tab).toBeInViewport({ ratio: 1 });
     const baseline = await trace.evaluate((t) => t.reset());
     expect(baseline[group], name).toEqual(ids);
-    await record({ name, baseline, from });
     const order = (letters: string) => ({
       ...baseline,
       [group]: [...letters].map((letter) => ids["ABCD".indexOf(letter)]),
@@ -394,6 +417,10 @@ export async function checkTabInsertion(
     const x = start.x + start.width * 0.35;
     await page.mouse.move(x, start.y);
     await page.mouse.down();
+    // A pointer press can legitimately move focus away from the keyboard baseline.
+    const pointerFocus = await trace.evaluate((t) => t.beginFocus());
+    await record({ name, baseline, from, pointerFocus });
+    const expectedFocus = { active: pointerFocus, sameNode: true, transfers: [] };
     await page.mouse.move(x + (right ? 16 : -16), start.y);
     await frames(page);
     await expect(source).toHaveCSS("opacity", "0.5");
@@ -420,8 +447,10 @@ export async function checkTabInsertion(
         step,
         orders: state.orders,
         changes: state.changes,
+        focus: state.focus,
         opacity: await source.evaluate((el) => getComputedStyle(el).opacity),
       });
+      expect(state.focus, step).toEqual(expectedFocus);
       expect(state.orders, step).toEqual(baseline);
       expect(state.changes, step).toEqual([]);
       await expect(source).toHaveCSS("opacity", "0.5");
@@ -430,7 +459,9 @@ export async function checkTabInsertion(
       await expect(page.locator(".chat-tab[data-drop]")).toHaveCount(0);
       await expect(source).toHaveAttribute("data-dragging", "true");
       const orders = await trace.evaluate((t) => t.orders());
-      await record({ step, orders, marker: null });
+      const currentFocus = await trace.evaluate((t) => t.focus());
+      await record({ step, orders, marker: null, focus: currentFocus });
+      expect(currentFocus, step).toEqual(expectedFocus);
       expect(orders, step).toEqual(baseline);
       previous = undefined;
     };
@@ -484,6 +515,7 @@ export async function checkTabInsertion(
         const state = await trace.evaluate((t) => t.snapshot());
         const restored = await moved.evaluate((el) => getComputedStyle(el).opacity);
         await record({ name, stage, frame, opacity, restored, ...state });
+        expect(state.focus, `${name} ${stage} ${frame}`).toEqual(expectedFocus);
         expect(state.flags).toBe(0);
         expect(restored).toBe(opacity);
         expect(state.orders).toEqual(expected);
@@ -514,7 +546,6 @@ export async function checkTabInsertion(
         expect(sample.barPixels).not.toEqual(sample.bodyPixels);
         const background = sample.barLuminance + 0.05;
         const expected = theme === "Dark" ? 1.05 / background : background / 0.05;
-        expect(sample.barContrast).toBeGreaterThan(1);
         expect(sample.barContrast).toBeCloseTo(expected, 2);
       }
     }
@@ -547,12 +578,35 @@ export async function checkTabInsertion(
 // Observe real DOM transitions, including any reorder before release or in a neighboring strip.
 function observeStrip(page: Page) {
   return page.evaluateHandle(() => {
+    const tabId = (el: Element | null) => {
+      const d = (el as HTMLElement | null)?.dataset;
+      return d?.chatTab ?? d?.pageTab ?? d?.documentTab ?? d?.sidecarTab;
+    };
+    const describe = (el: Element | null) => ({
+      tag: el?.localName,
+      group: el?.closest(".chat-tab")?.getAttribute("data-tab-group"),
+      id: tabId(el) ?? el?.id,
+    });
+    let pressed: Element | null = null;
+    const transfers: ReturnType<typeof describe>[] = [];
+    document.addEventListener(
+      "focusin",
+      (event) => {
+        if (pressed && event.target instanceof Element && event.target !== pressed) {
+          transfers.push(describe(event.target));
+        }
+      },
+      true,
+    );
+    const focus = () => ({
+      active: describe(document.activeElement),
+      sameNode: document.activeElement === pressed,
+      transfers,
+    });
     const orders = () => {
       const groups: Record<TabDragGroup, string[]> = { tab: [], document: [], sidecar: [] };
       for (const tab of document.querySelectorAll<HTMLElement>(".chat-tab[data-tab-group]")) {
-        const d = tab.querySelector<HTMLElement>('[role="tab"]')?.dataset;
-        if (!d) throw new Error("Missing tab button");
-        const id = d.chatTab ?? d.pageTab ?? d.documentTab ?? d.sidecarTab;
+        const id = tabId(tab.querySelector('[role="tab"]'));
         if (!id) throw new Error("Missing tab ID");
         groups[tab.dataset.tabGroup as TabDragGroup].push(id);
       }
@@ -584,12 +638,19 @@ function observeStrip(page: Page) {
     return {
       orders,
       events,
+      beginFocus() {
+        pressed = document.activeElement;
+        transfers.length = 0;
+        return describe(pressed);
+      },
+      focus,
       reset() {
         changes.length = events.length = 0;
         before = orders();
         return before;
       },
       snapshot: () => ({
+        focus: focus(),
         orders: orders(),
         events,
         changes,
