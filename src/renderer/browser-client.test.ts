@@ -3,6 +3,7 @@ import { lanDeviceForgottenMessage } from "../bridge/index.js";
 import {
   backendConnectionMessage,
   browserRequest,
+  connectionPolicy,
   createBrowserClient,
   isConnectionLoss,
   normalizePairingInput,
@@ -10,9 +11,11 @@ import {
   pairBrowser,
   reconciledOperationRequest,
   resumeLanDevice,
+  resumeServerDevice,
   validatePairingCode,
 } from "./browser-client.js";
 import { UnknownOutcomeError } from "./error-message.js";
+import { PAGE_VERSION } from "./page-version.js";
 import { readOnlyMessage } from "./read-only-window.js";
 
 describe("browser pairing code normalization and inline validation", () => {
@@ -298,6 +301,199 @@ describe("the event stream", () => {
     } finally {
       client.stop();
       vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("Server browser recovery", () => {
+  const session = {
+    token: "a".repeat(64),
+    controlling: true,
+    generation: 1,
+    version: "test",
+    server: { name: "Server", deviceId: "one", controller: "one" },
+  };
+  afterEach(() => vi.unstubAllGlobals());
+  it("checks for an email challenge after an upgrade failure without sending the card again", async () => {
+    vi.stubGlobal("location", { protocol: "https:", hostname: "test.trycloudflare.com" });
+    vi.stubGlobal("window", {});
+    vi.stubGlobal(
+      "WebSocket",
+      class extends EventTarget {
+        static OPEN = 1;
+        readyState = 0;
+        constructor() {
+          super();
+          queueMicrotask(() => {
+            this.readyState = 3;
+            this.dispatchEvent(new Event("close"));
+          });
+        }
+      },
+    );
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ requirePairing: true }))
+      .mockResolvedValueOnce({ type: "opaqueredirect", status: 0 });
+    vi.stubGlobal("fetch", send);
+    const submit = () =>
+      browserRequest("/api/operation", session, {
+        operation: "orchestration-chat",
+        value: { type: "answer-options" },
+      });
+    await expect(submit()).rejects.toThrow(backendConnectionMessage);
+    await expect(submit()).rejects.toThrow("Email verification");
+    expect(send.mock.calls).toEqual(
+      Array(2).fill([
+        "/api/connection",
+        {
+          mode: "same-origin",
+          credentials: "same-origin",
+          redirect: "manual",
+          cache: "no-store",
+        },
+      ]),
+    );
+  });
+  it("asks for a fresh edge login without following redirects or repeating a request", async () => {
+    vi.stubGlobal("location", { protocol: "https:", hostname: "test.trycloudflare.com" });
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce({ type: "opaqueredirect", status: 0 })
+      .mockResolvedValueOnce(new Response(null, { status: 401 }));
+    vi.stubGlobal("fetch", send);
+    await expect(connectionPolicy()).rejects.toThrow("Email verification");
+    await expect(pairBrowser("a".repeat(32), null)).rejects.toThrow("Email verification");
+    expect(send).toHaveBeenCalledTimes(2);
+    for (const [, options] of send.mock.calls)
+      expect(options).toMatchObject({
+        redirect: "manual",
+        mode: "same-origin",
+        credentials: "same-origin",
+      });
+  });
+  it("distinguishes an intermediary refusal from an invalid Desktop key", async () => {
+    vi.stubGlobal("location", { protocol: "https:", hostname: "test.trycloudflare.com" });
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("private diagnostics", { status: 403 }))
+      .mockResolvedValueOnce(Response.json({ error: "Check the key." }, { status: 400 }))
+      .mockRejectedValueOnce(Error("Failed to fetch"));
+    vi.stubGlobal("fetch", send);
+    await expect(pairBrowser("a".repeat(32), null)).rejects.toThrow(
+      /^Could not confirm the Desktop connection .*HTTP 403.*Reload.*Desktop\.$/,
+    );
+    await expect(pairBrowser("b".repeat(32), null)).rejects.toThrow("Check the key.");
+    await expect(connectionPolicy()).rejects.toThrow("Could not reach Desktop");
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+  it("sends the edge login cookie on discovery before Code60 has a session", async () => {
+    const policy = {
+      version: PAGE_VERSION,
+      requirePairing: true,
+      pairingMode: "server",
+      serverName: "Server",
+    };
+    const send = vi.fn(async () => Response.json(policy));
+    vi.stubGlobal("fetch", send);
+    expect(await connectionPolicy()).toEqual(policy);
+    expect(send).toHaveBeenCalledWith(
+      "/api/connection",
+      expect.objectContaining({
+        credentials: "same-origin",
+        mode: "same-origin",
+        redirect: "error",
+      }),
+    );
+  });
+  it("uses a same-origin cookie for the Server handshake, without touching LAN credentials", async () => {
+    const send = vi.fn(async (_path: string, _init?: RequestInit) => Response.json(session));
+    vi.stubGlobal("fetch", send);
+    expect(await pairBrowser("aaaa1111bbbb2222", null, true)).toEqual(session);
+    expect(await resumeServerDevice()).toEqual(session);
+    expect(send.mock.calls.map(([url, options]) => [url, options?.credentials])).toEqual([
+      ["/api/pair", "same-origin"],
+      ["/api/device", "same-origin"],
+    ]);
+    expect(JSON.parse(String(send.mock.calls[0]?.[1]?.body))).toMatchObject({ remember: true });
+    expect(JSON.parse(String(send.mock.calls[1]?.[1]?.body))).not.toHaveProperty("device");
+  });
+  it("uses a receipt after an upstream 502 instead of submitting a chat action twice", async () => {
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", async (path: string) => {
+      sent.push(path);
+      if (path === "/api/operation") return new Response("Bad gateway", { status: 502 });
+      return Response.json({ status: "done", result: { type: "queue-edited" } });
+    });
+    await expect(
+      reconciledOperationRequest(
+        session,
+        "orchestration-chat",
+        { type: "cancel", id: "run" },
+        async () => {},
+      ),
+    ).resolves.toEqual({ type: "queue-edited" });
+    expect(sent).toEqual(["/api/operation", "/api/operation-receipt"]);
+  });
+  it("refreshes authority when takeover happened during a Server outage", async () => {
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("fetch", async (path: string) =>
+      path === "/api/events"
+        ? Response.json({ error: "Control changed." }, { status: 400 })
+        : Response.json({ ...session, controlling: false, generation: 2 }),
+    );
+    const frames: string[] = [];
+    const client = createBrowserClient(
+      { ...session },
+      (frame) => frames.push(frame.event),
+      async () => false,
+    );
+    try {
+      await vi.waitFor(() => expect(frames).toEqual(["disconnected", "session-reset"]));
+      await expect(client.api.stopAll()).rejects.toThrow("Disconnected");
+    } finally {
+      client.stop();
+    }
+  });
+  it("blocks actions across clean stream EOF until a fresh summary arrives", async () => {
+    vi.stubGlobal("window", new EventTarget());
+    const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
+    const summaries: Array<(response: Response) => void> = [];
+    vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+      if (path === "/api/events")
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              streams.push(controller);
+              controller.enqueue(
+                new TextEncoder().encode('data: {"event":"resync","sequence":1}\n\n'),
+              );
+            },
+          }),
+        );
+      if (JSON.parse(String(init.body)).operation === "snapshot-summary")
+        return new Promise<Response>((resolve) => summaries.push(resolve));
+      return Response.json({ ok: true });
+    });
+    const frames: string[] = [];
+    const client = createBrowserClient(
+      { ...session },
+      (frame) => frames.push(frame.event),
+      async () => false,
+    );
+    try {
+      for (const index of [0, 1]) {
+        await vi.waitFor(() => expect(summaries).toHaveLength(index + 1));
+        await expect(client.api.stopAll()).rejects.toThrow("Disconnected");
+        summaries[index]?.(Response.json({ revision: index }));
+        await vi.waitFor(() => expect(frames.at(-1)).toBe("resync"));
+        await expect(client.api.snapshot()).resolves.toEqual({ ok: true });
+        streams[index]?.close();
+        await vi.waitFor(() => expect(frames.at(-1)).toBe("disconnected"));
+      }
+      expect(frames).toEqual(["resync", "disconnected", "resync", "disconnected"]);
+    } finally {
+      client.stop();
     }
   });
 });

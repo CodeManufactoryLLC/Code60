@@ -89,6 +89,8 @@ export interface RunView {
   sessionApprovals?: readonly SessionApproval[];
   /** The run is ending and its agent is being stopped. */
   stopping: boolean;
+  /** When this run left the batch queue and acquired a slot. Never persisted. */
+  admittedAt?: string;
   /** When the turn in progress began. Never persisted. */
   turnStartedAt?: string;
   /** This live turn is cancelling; independent of ending the agent process. Never persisted. */

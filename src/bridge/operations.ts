@@ -401,7 +401,12 @@ export const OPERATIONS = {
   "web-server-enabled": op(unchecked)
     .returns<Bridge.WebServerStatus>()
     .accepts<{ enabled: boolean }>(),
-  "web-server-code": op(unchecked).returns<Bridge.WebServerCode>().accepts<undefined>().noReplay(),
+  "internet-approval": op(unchecked).returns<void>().accepts<Bridge.DesktopDecision>().noReplay(),
+  "internet-access": op(unchecked).returns<void>().accepts<Bridge.InternetRequest>().noReplay(),
+  "web-server-code": op(unchecked)
+    .returns<Bridge.WebServerCode>()
+    .accepts<"internet" | undefined>()
+    .noReplay(),
   "web-server-devices": op(unchecked).returns<Bridge.LanDevices>().accepts<undefined>(),
   "web-server-forget": op(unchecked).returns<Bridge.LanDevices>().accepts<Bridge.LanDeviceForget>(),
   "preview-ports": op(unchecked).returns<Bridge.PreviewPorts>().accepts<undefined>(),
@@ -425,6 +430,8 @@ export const SERVER_OPERATIONS = [
   "backend-stop",
   "web-server-status",
   "web-server-enabled",
+  "internet-access",
+  "internet-approval",
   "web-server-code",
   "web-server-devices",
   "web-server-forget",

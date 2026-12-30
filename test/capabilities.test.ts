@@ -71,6 +71,15 @@ describe("browser capability catalog", () => {
     expect(hb?.limitations).toContain("code60_get_heartbeat_status");
     expect(hb?.limitations).toContain("Never replays uncertain work");
   });
+  it("classifies Worker slots as read-only agent awareness of per-owner limits (#923)", () => {
+    const slots = APPLICATION_CAPABILITIES.find((cap) => cap.id === "worker-slots");
+    expect(slots).toMatchObject({ prerequisite: "none", agentAccess: "read" });
+    expect(TOOL_CAPABILITIES.code60_get_worker_slots).toBe("worker-slots");
+    expect(slots?.limitations).toContain("Per owner, no machine-wide pool");
+    expect(slots?.limitations).toContain("refused, not queued");
+    const workers = APPLICATION_CAPABILITIES.find((cap) => cap.id === "workers");
+    expect(workers?.limitations).toContain("Idle workers keep their owner's slot");
+  });
   it("describes bounded human-only JSON editing and recovery choices without runtime authority", () => {
     const mcp = APPLICATION_CAPABILITIES.find((cap) => cap.id === "mcp-servers");
     expect(mcp).toMatchObject({ prerequisite: "none", agentAccess: "human-only" });
@@ -338,7 +347,9 @@ describe("browser capability catalog", () => {
       prerequisite: "none",
     });
     expect(providers?.limitations).toContain("position 1 is the primary");
-    expect(providers?.limitations).toContain("Primary changes need no active turns or setup");
+    expect(providers?.limitations).toContain(
+      "Primary changes apply to new work without interrupting active turns",
+    );
     expect(providers?.limitations).toContain(
       "explicit installation of pinned @openai/codex@0.171.0",
     );

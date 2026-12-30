@@ -1,4 +1,4 @@
-import { lookup } from "node:dns/promises";
+import { lookup, resolve4 } from "node:dns/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
@@ -29,6 +29,21 @@ class NetworkFailure extends Error {
       ].includes(code)
         ? code
         : "ERR_MCP_NETWORK";
+  }
+}
+
+/** Wait to use the OS name cache for new hostnames until the configured DNS
+ * server stops returning NXDOMAIN. Never pin the result or replace TLS checks. */
+export async function checkDnsPublication(
+  host: string,
+  resolve: (name: string) => Promise<string[]> = resolve4,
+) {
+  try {
+    await resolve(host);
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOTFOUND")
+      throw new NetworkFailure("Address not yet published", error);
+    // Some networks make DNS available only via the OS resolver.
   }
 }
 

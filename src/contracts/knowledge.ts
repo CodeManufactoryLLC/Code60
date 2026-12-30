@@ -106,6 +106,7 @@ export const knowledgeSchemas = {
     offset: sequence.default(0),
   }),
   code60_get_heartbeat_status: z.strictObject({}),
+  code60_get_worker_slots: z.strictObject({}),
 };
 export type KnowledgeTool = keyof typeof knowledgeSchemas;
 export const isKnowledgeTool = (name: string): name is KnowledgeTool =>
@@ -186,6 +187,12 @@ export const MCP_KNOWLEDGE_TOOL_DEFINITIONS = [
     name: "code60_get_heartbeat_status",
     description:
       "Read redacted, host-identifier-free Core Heartbeat status: schedule enablement, last sweep initiation/termination/duration, aggregate counts, and fixed finding codes. Exposes no file paths, hostnames, IPs, raw logs, or destructive controls.",
+    properties: {},
+  },
+  {
+    name: "code60_get_worker_slots",
+    description:
+      "Read why a worker is not starting and who holds worker slots. The limit is per owner (Relay, each assistant, each project chat, each direct batch), not machine-wide: each owner shows slots used of its limit, every worker holding one (name, provider, status, held since) and its last refused dispatch in the past 10 minutes. A worker that is not running has one waiting reason: batch_slots_full, folder_stop_in_progress, task_paused, preparing_baseline, checkpointing or paused_by_user; scheduled jobs held for low disk show low_disk. Read-only; no paths or prompts.",
     properties: {},
   },
 ].map((tool) => ({
@@ -331,7 +338,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Chat, existing worker tools, and Settings → Data Viewer → Sessions",
     "capacity",
     "existing-tools",
-    "Sessions lists every loaded project's workers and Relay's, with a project filter; New agent session asks for its project. Project workers require Git isolation with an initial commit; project chats set up Git with code60_setup_git. Idle workers use capacity. Project chats, Relay and Custom Assistants may dispatch a worktree worker with exploratory: its changes go to its own review and are never integrated automatically, and it never holds back other workers. Exploratory is refused in direct mode, and a project chat cannot mix exploratory and merged workers in one review. A worker silent for 10 minutes mid-turn, or with a permission request unanswered for 5, is reported once per turn to its owner. Results and reports go through the owner's mailbox, at its next free turn.",
+    "Sessions lists every loaded project's workers and Relay's, with a project filter; New agent session asks for its project. Project workers require Git isolation with an initial commit; project chats set up Git with code60_setup_git. Idle workers keep their owner's slot. Project chats, Relay and Custom Assistants may dispatch a worktree worker with exploratory. It gets its own review, never integrates automatically and never holds back other workers. Exploratory is refused in direct mode, and a project chat cannot mix exploratory and merged workers in one review. A worker silent for 10 minutes mid-turn, or with a permission request unanswered for 5, is reported once per turn to its owner. Results and reports go to the owner's mailbox at its next free turn.",
   ),
   feature(
     "browser",
@@ -487,12 +494,12 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "web-server",
     "Remote Access (Beta)",
-    "Enable paired access to Code60 from another device on the same trusted LAN.",
+    "Pair a browser over a trusted LAN or a temporary Desktop link, or open a hosted Server.",
     "Settings → Remote Access (Beta)",
     "none",
     "human-only",
-    "Off by default; remembers the enabled preference. Uses the current primary private IPv4 address and existing application port. Only the controlling localhost browser can toggle access or create single-use 60-second pairing codes; LAN always requires pairing, with ten attempts per minute. Paired devices use the full app with explicit single-browser control takeover, which moves waiting confirmations to the new window. Pairing with a code remembers the device at that LAN URL (only its credential's hash is saved), so new tabs, a backend restart and toggling access need no new code. Code60 reuses its last port when free; a taken port or a new address is a new URL that needs a new code. The localhost page lists paired devices with Forget and Forget all; forgetting ends the device's tabs at once, and devices unused for 30 days are forgotten. Disabling, address changes and backend restart end LAN tab sessions; approved work continues. HTTP is not encrypted. Native execution and the dev-container start launcher are supported; ordinary containers without the host controller report unavailable. LAN serves bundled assets without Vite/HMR or source maps. No custom ports, TLS, public hosting, router/firewall changes, passwords or separate service. Codes and device credentials are private responses, never URLs, cookies, snapshots or diagnostics.",
-    "Turning the switch on explicitly enables trusted-LAN access. Pair each remote browser using six digits displayed as 123-456 (the hyphen is optional when entering it); take control explicitly. Server administration is localhost-only. Before provider setup, close the setup dialog and choose Remote Access (Beta) on the start screen.",
+    "Off by default; remembers the enabled preference. Uses the current primary private IPv4 address and existing application port. Only the controlling localhost browser can toggle access or create single-use 60-second pairing codes; LAN always requires pairing, with ten attempts per minute. Taking control moves the full app and pending confirmations to one browser. Pairing with a code remembers the device at that LAN URL (only its credential's hash is saved), so new tabs, a backend restart and toggling access need no new code. Code60 reuses its last port when free; a taken port or a new address is a new URL that needs a new code. The localhost page lists paired devices with Forget and Forget all; forgetting ends the device's tabs at once, and devices unused for 30 days are forgotten. Disabling, address changes and backend restart end LAN tab sessions; approved work continues. HTTP is not encrypted. Native execution and the dev-container start launcher are supported; ordinary containers without the host controller report unavailable. LAN serves bundled assets without Vite/HMR or source maps. Desktop links use Cloudflare, an email PIN and a secure WebSocket. By default the first browser pairs by PIN alone. Clear the option to require Desktop approval or a one-time key. Stops after 12 hours or on shutdown, helper loss or manual stop.",
+    "Turning the switch on explicitly enables trusted-LAN access. Pair each remote browser using six digits displayed as 123-456 (the hyphen is optional when entering it); take control explicitly. Manage access from localhost. Save the link and key separately before leaving.",
   ),
   feature(
     "container-preview",
@@ -541,8 +548,8 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Settings → Providers → a row's drag handle, Move up or Move down, or Alt+Up Arrow and Alt+Down Arrow on a row; More actions beside a provider → Sign in again, Disconnect or Set as Primary; Settings → Providers → Code60 Agent → OpenRouter API key",
     "none",
     "read",
-    `Database-independent. Add Provider verifies catalog connectors. Code60 Agent is built in (no installation) and is listed first; Enter OpenRouter API key stores the key write-only in the OS keychain (or, with explicit consent when no keychain is usable, in backend memory until restart) and injects it as OPENROUTER_API_KEY only into that agent, whose default model is openrouter/anthropic/claude-haiku-5.5; the Providers page can replace or remove the key and shows only its status. A key supplied to the backend as OPENROUTER_API_KEY (the way to keep the agent ready across Docker container restarts) takes precedence: the backend removes it from its own environment at startup, keeps it only in memory, never stores it, the Providers page shows it as set in the backend environment and read-only, and changing it means recreating the container. After connection, choose Close or Add another provider. Standard Codex setup offers explicit installation of pinned @openai/codex@0.171.0 and device-code sign-in. The standard Claude and Codex commands launch exact ACP adapter releases (${pinnedAdapterCommand("claude")[2]} and ${pinnedAdapterCommand("codex")[2]}); saved unpinned commands from earlier releases are migrated. A non-root backend user is required; Codex and the Claude ACP adapter require npm. The controlling setup dialog alone receives temporary codes and official HTTPS sign-in links; authorization-code paste-back and the fixed Copilot private-file storage confirmation are ephemeral. Login requires enabled ChatGPT device-code authentication, then a fresh ACP probe and automatic save. Closing, reload, takeover or shutdown cancels setup without logout. Other standard harnesses offer fixed pinned installations and browser sign-in: Antigravity with code paste-back, Claude subscription or Anthropic Console with code paste-back, Copilot and Kiro device codes, Droid device pairing, and OpenCode ChatGPT or GitHub Copilot OAuth. Custom launch commands and enterprise endpoints use manual setup. Credentials and managed tools persist in the backend user's home, including the container home volume. No account switching, logout, API-key entry for other providers, or management MCP tools. The list is a saved order numbered from 1, and position 1 is the primary. Each move saves at once; moving a provider to position 1, or Set as Primary, makes it the primary and the others keep their order. A new provider joins at the end. If a chat, Relay, assistant, new worker or review cannot start its provider (sign-in, quota, spawn failure, slow start), it moves to the next ready one in this order and stays, with a notice; a spawn failure or slow start is retried once, and fallback starts get 60 s. If all fail: one error. Never mid-turn or for scheduled jobs. Set as Primary uses saved command verification; Disconnect removes only Code60 membership and retains model defaults, history and external login. Sign in again opens setup at a connected provider's sign-in step, for when its login expired or failed: a failed or cancelled sign-in returns to that step, and success re-verifies the provider and keeps the primary, every connection and its order. It is offered for providers Code60 signs in to (not custom launch commands or the Code60 Agent, whose key has its own row). Primary changes need no active turns or setup; other actions stay unblocked. The primary cannot disconnect until another provider is primary, except when it is the only connected provider: disconnecting it leaves no provider, keeps its saved key, and Add Provider reconnects it through first-run setup. Verified membership is not live connection health.`,
-    "Installation and login are explicit human-only setup actions. Install [provider] and sign in authorizes the fixed release installation and continuation into browser login; authorization happens on the official provider website.",
+    `Database-independent. Add Provider verifies catalog connectors. Code60 Agent is built in (no installation) and is listed first; Enter OpenRouter API key stores the key write-only in the OS keychain (or, with explicit consent when no keychain is usable, in backend memory until restart) and injects it as OPENROUTER_API_KEY only into that agent, whose default model is openrouter/anthropic/claude-haiku-5.5; the Providers page can replace or remove the key and shows only its status. A key supplied to the backend as OPENROUTER_API_KEY (the way to keep the agent ready across Docker container restarts) takes precedence: the backend removes it from its own environment at startup, keeps it only in memory, never stores it, the Providers page shows it as set in the backend environment and read-only, and changing it means recreating the container. After connection, choose Close or Add another provider. Standard Codex setup offers explicit installation of pinned @openai/codex@0.171.0 and device-code sign-in. The standard Claude and Codex commands launch exact ACP adapter releases (${pinnedAdapterCommand("claude")[2]} and ${pinnedAdapterCommand("codex")[2]}); saved unpinned commands from earlier releases are migrated. A non-root backend user is required; Codex and the Claude ACP adapter require npm. The controlling setup dialog alone receives temporary codes and official HTTPS sign-in links; authorization-code paste-back and the fixed Copilot private-file storage confirmation are ephemeral. Login requires enabled ChatGPT device-code authentication, then a fresh ACP probe and automatic save. Closing, reload, takeover or shutdown cancels setup without logout. Other standard harnesses offer fixed pinned installations and browser sign-in: Antigravity with code paste-back, Claude subscription or Anthropic Console with code paste-back, Copilot and Kiro device codes, Droid device pairing, and OpenCode ChatGPT or GitHub Copilot OAuth. Custom launch commands and enterprise endpoints use manual setup. Credentials and managed tools persist in the backend user's home, including the container home volume. No account switching, logout, API-key entry for other providers, or management MCP tools. The list is a saved order numbered from 1, and position 1 is the primary. Each move saves at once; moving a provider to position 1, or Set as Primary, makes it the primary and the others keep their order. A new provider joins at the end. If a chat, Relay, assistant, new worker or review cannot start its provider (sign-in, quota, spawn failure, slow start), it moves to the next ready one in this order and stays, with a notice; a spawn failure or slow start is retried once, and fallback starts get 60 s. If all fail: one error. Never mid-turn or for scheduled jobs. Set as Primary uses saved command verification; Disconnect removes only Code60 membership and retains model defaults, history and external login. Sign in again opens setup at a connected provider's sign-in step, for when its login expired or failed: a failed or cancelled sign-in returns to that step, and success re-verifies the provider and keeps the primary, every connection and its order. It is offered for providers Code60 signs in to (not custom launch commands or the Code60 Agent, whose key has its own row). Primary changes apply to new work without interrupting active turns. The primary cannot disconnect until another provider is primary, except when it is the only connected provider: disconnecting it leaves no provider, keeps its saved key, and Add Provider reconnects it through first-run setup. Verified membership is not live connection health.`,
+    "You approve the first install and sign in on the provider’s site. At startup or next use, Code60 upgrades private copies to newer pinned versions and leaves system CLIs alone.",
   ),
   feature(
     "code-mode",
@@ -571,7 +578,7 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Settings → Memory; Settings → Data Viewer → Memories",
     "none",
     "existing-tools",
-    "Memory Off disables learning/recall and every memory write tool, not session-local continuity. No memory records exposed through awareness. Relay, Custom Assistants and project chats may search, list, read, record, correct, promote and forget memories; workers receive no memory tools. Scope is derived from the calling conversation, never from tool arguments: an agent reaches its own conversation, its project and global records only. An agent cannot forget a pinned record, cannot pin or unpin one, and cannot change Memory On/Off, retention, reindexing or whole-scope forgetting. Agent writes are recorded as agent-reported and credential-scrubbed, and an explicit memory is excluded from automatic extraction.",
+    "Memory Off disables learning, recall and writes. Session continuity stays on. Checkpoints try verified providers in order after startup, sign-in or quota failures. Each page gets 2 minutes without output and 5 minutes total. Stalled handoffs retry with smaller pages when possible. Awareness omits records. Relay, Custom Assistants and project chats can search, list, read, record, correct, promote and forget memories. Workers have no memory tools. Scope is fixed by conversation, project and global access. Agents cannot forget pinned records, pin, unpin, toggle Memory, change retention, reindex or forget a whole scope. Agent writes are credential-scrubbed, marked agent-reported and excluded from automatic extraction.",
     "Promotion to global and forgetting ask the person through the confirmation port; a pinned record is refused before anyone is asked. Recording and correcting need no confirmation and stay visible as agent-reported in Settings → Memory.",
   ),
   feature(
@@ -674,6 +681,16 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
     "Manual Run heartbeat, Dry run, Cancel, and Policy changes are human-only in Settings → Maintenance or local code60 heartbeat CLI.",
   ),
   feature(
+    "worker-slots",
+    "Worker slots",
+    "Each owner's worker slots, holders and wait reasons.",
+    "code60_get_worker_slots",
+    "none",
+    "read",
+    "Per owner, no machine-wide pool. Idle workers hold slots. Only direct batches keep slots on pause. Excess chat dispatches are refused, not queued. Latest owner_slots_full or host_stopping per owner for up to 10 minutes. One reason per waiting worker. No paths or prompts.",
+    "None; read-only.",
+  ),
+  feature(
     "usage",
     "Usage",
     "Monitor estimated token burn rates by provider, model and surface, inspect heavy chats, audit individual turns, and export JSON, CSV or Markdown reports.",
@@ -714,11 +731,11 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "browser-runtime",
     "Browser access and backend",
-    "Connect a browser to the local Code60 backend and manage its lifetime.",
-    "Terminal → code60 status or open; Workspace → Stop Code60 Backend",
+    "Connect locally or through Server. AWS uses CloudFormation in us-east-1 and Cognito MFA. Cloud operators isolate owners and export to self-hosting.",
+    "Terminal → code60 status or open, Server → Workspace → Server access, Local → Workspace → Stop Code60 Backend",
     "none",
     "human-only",
-    "Distributed as a Linux x64 Docker image (mjholliday/code60) on port 6060, with unsigned Electron desktop previews for macOS arm64, Windows and Linux attached to GitHub pre-releases. Running from source needs Node >=24.22.0 <25, npm and Git on macOS Apple Silicon, Linux x64 or Windows 10 or 11 x64. The CLI has no installer, update or uninstall command, and there is no system service: the backend runs while its process, container or desktop app runs. Read-only code60 status reports the runtime and whether a backend is running; code60 open prints the address of a running backend and opens it, and never starts one. Gateway startup initializes the default database under XDG_DATA_HOME/code60/databases/default.sqlite (default ~/.local/share; on Windows %LOCALAPPDATA%\\code60) when no selection exists yet. No provider authority or agent work is seeded. Browsers connect without a code by default, with per-tab sessions and one controlling browser. Local code60 pairing on/off/status makes the code requirement optional; setting changes require consent (a trailing --yes without a TTY) and revoke browser sessions without cancelling approved work. When enabled, the code is single-use and expires after sixty seconds. Closing or refreshing a browser preserves approved work. Workspace chooser roots default to the user's home and are managed locally via code60 roots list|add <abs-path>|remove <abs-path> [--yes], writing private 0600 gateway settings and hot-reloading a running gateway without interrupting active work; missing or unmounted roots are marked unavailable without blocking healthy roots. No public hosting or general agent execution CLI.",
+    "Linux x64 Docker (mjholliday/code60, port 6060) and unsigned desktop previews for macOS arm64, Windows and Linux. Source needs Node >=24.22.0 <25, npm and Git on macOS arm64, Linux x64 or Windows 10/11 x64. CLI has no installer, update or uninstall command. No service. Read-only code60 status shows runtime and backend state. code60 open opens a running backend and never starts one. First start creates XDG_DATA_HOME/code60/databases/default.sqlite (~/.local/share by default, Windows %LOCALAPPDATA%\\code60) without provider access or agent work. Browsers connect without a code by default on loopback. Local code60 pairing on/off/status changes require consent (--yes without a TTY) and revoke sessions. Server requires HTTPS, optional proxy client certificates and a 16-character code (single-use, 60 seconds). Remember a browser for 30 days of inactivity or pair per session. Workspace shows device activity, sign-out and revocation. Operators inspect, pair, list and revoke, initialize three volumes, drain work and transfer encrypted backups. Restore requires new credentials and explicit handover. Reconnection waits for fresh state. One browser controls the instance, including its terminal. Closing or refreshing a browser preserves approved work. Chooser roots default to home. Local code60 roots list|add <abs-path>|remove <abs-path> [--yes] writes private 0600 settings and reloads live. Missing roots stay unavailable without blocking others. No public hosting or general agent execution CLI.",
     "Take control moves waiting confirmations to the new window; the old one stays read-only. Stopping the backend confirms cancellation of all interactive and scheduled work. Restart never replays uncertain tasks.",
   ),
   feature(
@@ -854,6 +871,7 @@ export const TOOL_CAPABILITIES: Record<string, string> = {
   code60_read_customization: "knowledge",
   code60_read_view: "knowledge",
   code60_get_heartbeat_status: "heartbeat",
+  code60_get_worker_slots: "worker-slots",
   code60_github_pull_requests: "github",
   code60_github_issues: "github",
   code60_github_checks: "github",
@@ -1033,7 +1051,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
     kbId: "KB-REF-007",
     title: "Capabilities: Runtime Lifecycle and Monitoring",
     summary:
-      "Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Usage, Alerts and Core Heartbeat. The Debugger is in KB-REF-004.",
+      "Generated capability specs for browser/backend lifecycle, Updates, Services, Health Check, Usage, Alerts, Heartbeat and Worker slots. The Debugger is in KB-REF-004.",
     tags: ["capabilities", "runtime", "operations", "alerts", "heartbeat", "reference"],
     capabilities: [
       "browser-runtime",
@@ -1043,6 +1061,7 @@ export const CAPABILITY_CATEGORIES: readonly CapabilityCategory[] = [
       "usage",
       "alerts",
       "heartbeat",
+      "worker-slots",
     ],
   },
   {

@@ -15,6 +15,7 @@ import { MCP_ASSISTANT_TOOL_DEFINITIONS } from "./assistant-tools.js";
 import { MCP_CAMPAIGN_RULE_TOOL_DEFINITIONS } from "./campaign-rules.js";
 import { MCP_CAMPAIGN_TOOL_DEFINITIONS } from "./campaign-tools.js";
 import { MCP_CHAT_STATE_TOOL_DEFINITIONS } from "./chat-state-tools.js";
+import { MCP_KNOWLEDGE_TOOL_DEFINITIONS } from "./knowledge.js";
 import { MCP_MEMORY_TOOL_DEFINITIONS } from "./memory-tools.js";
 import { MCP_OPTION_CARD_TOOL_DEFINITIONS } from "./option-cards.js";
 import { MCP_SCHEDULE_TOOL_DEFINITIONS } from "./schedule-tools.js";
@@ -38,6 +39,7 @@ export const renderCampaignToolText = (): string => renderToolText(MCP_CAMPAIGN_
 export const renderAssistantToolText = (): string => renderToolText(MCP_ASSISTANT_TOOL_DEFINITIONS);
 export const renderCampaignRuleToolText = (): string =>
   renderToolText(MCP_CAMPAIGN_RULE_TOOL_DEFINITIONS);
+export const renderKnowledgeToolText = (): string => renderToolText(MCP_KNOWLEDGE_TOOL_DEFINITIONS);
 
 /**
  * The catalog entry that holds the descriptions of each kind of MCP tool. Code
@@ -52,6 +54,7 @@ export const TOOL_KIND_PROMPTS = {
   comms: "context.comms-tools",
   assistants: "context.assistant-tools",
   "campaign-rules": "context.campaign-rule-tools",
+  knowledge: "context.knowledge-tools",
 } as const;
 
 /**
@@ -65,7 +68,6 @@ export const UNCATALOGUED_TOOL_KINDS = [
   "control",
   "browser",
   "codebase",
-  "knowledge",
   "activity",
   "github",
   "incident",

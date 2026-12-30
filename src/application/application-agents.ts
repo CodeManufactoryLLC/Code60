@@ -698,7 +698,17 @@ export class ApplicationAgents {
       this.error = "Custom assistant storage is unavailable. Existing data was preserved.";
     }
     if (this.closing || epoch !== this.epoch) return;
-    await this.each((agent) => agent.sync(provider, config));
+    await this.each((agent) => {
+      // Reconnecting would cancel a pending send, a live turn or one of its workers.
+      const current = agent.currentProvider;
+      const keep =
+        current &&
+        provider &&
+        config &&
+        Object.hasOwn(config.agents, current) &&
+        (this.pendingSends > 0 || agent.hasBusyWork);
+      return agent.sync(keep ? current : provider, config);
+    });
   }
   private async each(work: (agent: RelayService) => Promise<unknown>) {
     const results = await Promise.allSettled(this.all().map(work));
@@ -1082,6 +1092,10 @@ export class ApplicationAgents {
       events: snapshots.flatMap((s) => s.events),
       liveIds: snapshots.flatMap((s) => s.liveIds),
     };
+  }
+  /** Relay's and each Custom Assistant's worker slots: each is one owner. */
+  workerSlots() {
+    return this.all().flatMap((agent) => agent.workerSlots() ?? []);
   }
   /** The most live workers any one of Relay and the Custom Assistants has: each is one owner. */
   busiestWorkerCount(): number {

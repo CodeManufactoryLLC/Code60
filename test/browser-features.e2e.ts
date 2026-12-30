@@ -1842,7 +1842,11 @@ test("browser: live slash commands in project and worker chats", async ({ browse
       await field.press("Tab");
       await expect(field).toHaveValue("/changes ");
       await expect(field).toHaveAccessibleDescription("file or folder");
-      await field.fill("");
+      await field.pressSequentially("notes.txt");
+      await field.press("Enter");
+      await expect(surface.getByRole("article", { name: "Assistant" }).last()).toContainText(
+        "Command received for notes.txt",
+      );
     };
     await checkPicker(chat, "project");
     await openSubagentFromSidecar(page, "Example worker");

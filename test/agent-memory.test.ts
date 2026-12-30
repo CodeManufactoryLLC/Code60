@@ -49,6 +49,60 @@ const value = (): MemoryGeneration => {
     ],
   };
 };
+describe("memory generation with omitted arrays", () => {
+  const fields = ["constraints", "decisions", "attempts", "questions", "memories"] as const;
+  const cases: { name: string; omit: readonly (typeof fields)[number][] }[] = [
+    ...fields.map((f) => ({ name: f, omit: [f] })),
+    { name: "all arrays together", omit: fields },
+  ];
+  it.each(cases)("defaults omitted $name to []", ({ omit }) => {
+    const input: Record<string, unknown> = { ...value() };
+    for (const f of omit) delete input[f];
+    const result = validateMemoryGeneration(input, [source]);
+    for (const f of omit) expect(result[f]).toEqual([]);
+    for (const f of fields) {
+      if (!omit.includes(f)) expect(result[f]).toEqual(value()[f]);
+    }
+  });
+});
+
+describe("memory generation validation preservation", () => {
+  const reject: { name: string; edit: (v: Record<string, unknown>) => void }[] = [
+    {
+      name: "an unknown key",
+      edit: (v) => {
+        v.extra = "x";
+      },
+    },
+    {
+      name: "a string in place of an array",
+      edit: (v) => {
+        v.constraints = "none";
+      },
+    },
+    {
+      name: "13 entries in a field",
+      edit: (v) => {
+        v.decisions = Array.from({ length: 13 }, (_, i) => `d${i}`);
+      },
+    },
+    {
+      name: "missing citations with sources",
+      edit: (v) => {
+        delete v.citations;
+      },
+    },
+  ];
+  it.each(reject)("still throws for $name", ({ edit }) => {
+    const input: Record<string, unknown> = structuredClone(value()) as unknown as Record<
+      string,
+      unknown
+    >;
+    edit(input);
+    expect(() => validateMemoryGeneration(input, [source])).toThrow();
+  });
+});
+
 describe("evidence-only memory generation", () => {
   it("estimates tokens conservatively and builds bounded typed evidence prompts", () => {
     expect(estimateMemoryTokens("a😀")).toBe(3);

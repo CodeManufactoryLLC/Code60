@@ -26,6 +26,8 @@ $row-inset-end: calc(#{$row-inset} + var(--overlay-scrollbar-size, 0px));
 $icon: 1rem;
 $column-gap: space.$spacing-03;
 $label-start: calc(#{$row-inset} + #{$icon} + #{$column-gap});
+// The cell a section's chevron takes at the right edge, under the campaign header's chevron.
+$chevron-cell: calc(#{$icon} + #{$row-inset-end});
 
 // A chevron turns with the content it opens.
 @mixin turn {
@@ -488,21 +490,26 @@ $pulse: 1.6s;
   }
 
   // Each part sits under a header that folds it, as a section of VS Code's Explorer does: a thin
-  // line above it, then a chevron in the icon column and the uppercase label in the label column.
+  // line above it, the uppercase label in the label column and the chevron at the right edge, where
+  // the campaign header's chevron is. A section with a + keeps three columns, label, + and chevron,
+  // so the fold button's fill and focus line end before the +, as they did with the chevron at its
+  // left; the chevron's cell is drawn by the fold button too, so choosing it still folds.
   // No margin above the line so the row above fills cleanly right down to the divider.
   .campaign-section {
     border-block-start: 1px solid var(--cds-border-subtle-01);
   }
 
   .campaign-section-heading {
-    display: flex;
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto $chevron-cell;
     align-items: stretch;
     min-block-size: 2rem;
   }
 
   .campaign-section-title {
     display: flex;
-    flex: 1 1 auto;
+    grid-area: 1 / 1 / 2 / 4;
     min-inline-size: 0;
     margin: 0;
   }
@@ -514,7 +521,7 @@ $pulse: 1.6s;
     justify-content: flex-start;
     gap: $column-gap;
     min-inline-size: 0;
-    padding: 0 0 0 $row-inset;
+    padding: 0 $row-inset-end 0 $label-start;
     border: 0;
     border-radius: 0;
     margin: 0;
@@ -528,17 +535,60 @@ $pulse: 1.6s;
       flex: none;
       inline-size: $icon;
       block-size: $icon;
+      margin-inline-start: auto;
       fill: currentColor;
     }
 
     &[aria-expanded='true'] > svg {
-      transform: rotate(90deg);
+      transform: rotate(180deg);
     }
 
     &:is(:hover, :focus-visible) {
       background: var(--cds-layer-hover-01);
       color: var(--cds-text-primary);
     }
+  }
+
+  // With a +, the fold button covers the label column only, and its chevron sits in the last
+  // column over a cell of its own (the ::before), placed against the heading. Both are the fold
+  // button's, so they fold the section and fill with it, and the + between them stays clear.
+  .campaign-section-heading:has(> .campaign-section-add) {
+    > .campaign-section-title {
+      grid-column: 1 / 2;
+    }
+
+    // Static, unlike other buttons, so its chevron and cell are placed against the heading.
+    .carbon-app & .campaign-section-toggle {
+      position: static;
+      padding-inline-end: 0;
+
+      &::before {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-end: 0;
+        inline-size: $chevron-cell;
+        content: '';
+      }
+
+      &:is(:hover, :focus-visible)::before {
+        background: var(--cds-layer-hover-01);
+      }
+
+      > svg {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-end: $row-inset-end;
+        margin: auto 0;
+      }
+    }
+  }
+
+  // The + keeps its glyph one gap from the chevron, as before, but half of that gap is margin, so
+  // a click just beside the + lands on neither button rather than on the wrong one.
+  .carbon-app .campaign-section-heading > .campaign-section-add {
+    grid-area: 1 / 2 / 2 / 3;
+    padding-inline-end: space.$spacing-02;
+    margin-inline-end: space.$spacing-02;
   }
 
   .campaign-section-label {
@@ -695,24 +745,122 @@ $pulse: 1.6s;
     white-space: pre-wrap;
   }
 
-  .campaign-commit,
-  .campaign-facts dt {
+  .campaign-commit {
     @include type.type-style('label-01');
     margin: 0;
     color: var(--cds-text-secondary);
   }
 
-  .campaign-facts {
-    display: flex;
-    flex-direction: column;
-    gap: space.$spacing-04;
-    margin: 0;
+  .campaign-pull {
+    container: pull / inline-size;
+    flex: none;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+    color: var(--cds-text-primary);
+    @include type.type-style('body-compact-01');
 
-    dd {
-      @include type.type-style('body-compact-01');
-      margin: 0;
-      overflow-wrap: anywhere;
+    h2 {
+      @include type.type-style('heading-04');
+      font-weight: 600;
+      margin-block: space.$spacing-04;
+      text-wrap: balance;
     }
+
+    svg { flex: none; }
+
+    > p {
+      display: flex;
+      gap: space.$spacing-03;
+      margin: space.$spacing-04 0 0;
+      color: var(--cds-text-secondary);
+      svg { margin-block-start: space.$spacing-01; }
+    }
+  }
+
+  .campaign-pull-header,
+  .campaign-pull-refs,
+  .campaign-pull-summary > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: space.$spacing-03 space.$spacing-05;
+  }
+
+  .campaign-pull-repo,
+  .campaign-pull-refs > span,
+  .campaign-pull-summary dd,
+  .campaign-check-counts span {
+    display: flex;
+    align-items: center;
+    gap: space.$spacing-03;
+    min-inline-size: 0;
+  }
+
+  .campaign-pull-repo {
+    font-weight: 600;
+    strong { font-weight: 400; color: var(--cds-text-secondary); }
+  }
+
+  .campaign-pull-refs {
+    justify-content: flex-start;
+    gap: space.$spacing-03;
+    color: var(--cds-text-secondary);
+    code {
+      @include type.type-style('code-02');
+      font-family: var(--mono);
+    }
+  }
+
+  .campaign-pull-commit { margin-inline-start: auto; }
+
+  .campaign-pull-summary {
+    margin: space.$spacing-06 0 0;
+    border: 1px solid var(--cds-border-subtle-01);
+    overflow: hidden;
+    font-variant-numeric: tabular-nums;
+
+    > div {
+      padding: space.$spacing-05;
+      & + div { border-block-start: 1px solid var(--cds-border-subtle-01); }
+    }
+    dt, dd { margin: 0; }
+    dt { @include type.type-style('heading-compact-01'); }
+    dt span { font-weight: 400; color: var(--cds-text-secondary); }
+    .campaign-check-counts { gap: space.$spacing-03 space.$spacing-05; flex-wrap: wrap; }
+    .campaign-check-counts span { gap: space.$spacing-02; }
+    .campaign-check-bar {
+      align-items: stretch;
+      flex-basis: 100%;
+      block-size: space.$spacing-02;
+      gap: space.$spacing-01;
+      span { background: currentColor; }
+    }
+  }
+
+  .campaign-pull-state {
+    background: var(--cds-background-hover);
+    dd:first-of-type { @include type.type-style('heading-compact-02'); }
+    .campaign-pull-time {
+      @include type.type-style('label-01');
+      display: block;
+      color: var(--cds-text-secondary);
+    }
+  }
+
+  .campaign-pull {
+    [data-state="open"] svg, [data-review="approved"] svg, [data-outcome="passed"] { color: var(--cds-support-success); }
+    [data-state="merged"] svg { color: var(--cds-link-visited); }
+    [data-state="closed"] svg, [data-review="changes"] svg, [data-outcome="failed"] { color: var(--cds-support-error); }
+    [data-state="queued"] svg, [data-outcome="running"] { color: var(--cds-support-info); }
+    [data-review="earlier"] svg, .campaign-review-warning { color: var(--cds-support-warning); }
+  }
+
+  @container pull (max-width: 26rem) {
+    .campaign-pull h2 { @include type.type-style('heading-03'); font-weight: 600; }
+    .campaign-pull-summary > div { flex-direction: column; align-items: flex-start; }
+    .campaign-pull-summary .campaign-check-bar { inline-size: 100%; flex-basis: auto; }
+    .campaign-pull-commit { margin-inline-start: 0; }
   }
 
   .campaign-question-file {

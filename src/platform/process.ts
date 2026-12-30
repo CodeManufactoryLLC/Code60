@@ -70,6 +70,8 @@ export interface OwnedProcessOptions {
    * Object ends the tree once this process is gone. POSIX runs a small watcher for it.
    */
   endWithOwner?: boolean;
+  /** Suppress process telemetry for helpers with private arguments. */
+  privateArguments?: boolean;
 }
 
 /**
@@ -292,7 +294,8 @@ export async function spawnOwnedProcess(
   options: OwnedProcessOptions = {},
 ): Promise<OwnedProcess> {
   const telemetry = devTelemetry();
-  if (!telemetry.enabled) return startOwnedProcess(command, cwd, env, options);
+  if (!telemetry.enabled || options.privateArguments)
+    return startOwnedProcess(command, cwd, env, options);
   // Contributor dev telemetry: start to exit of every owned process, never its env.
   const span = telemetry.span("process.spawn", { argv: command, cwd });
   try {

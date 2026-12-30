@@ -62,6 +62,7 @@ export {
   type DefaultBinding,
   defaultableSelections,
   emptyUserKeymap,
+  firstWaitReason,
   formatChord,
   formatKeys,
   formatOwner,
@@ -126,7 +127,15 @@ export {
   systemActor,
   type UserKeymap,
   validateMcpConnectorText,
+  WORKER_REFUSAL_MEMORY_MS,
+  WORKER_SLOTS_NOTE,
+  type WorkerRefusalReason,
+  type WorkerSlotHolder,
+  type WorkerSlotOwner,
+  type WorkerSlotsSnapshot,
+  type WorkerWaitReason,
   withCommandKeys,
+  workerSlotStatus,
 } from "../contracts/index.js";
 export * from "./alerts.js";
 export * from "./archive.js";
@@ -772,7 +781,9 @@ export interface ApplicationClient {
   setWebServerEnabled?(request: {
     enabled: boolean;
   }): Promise<import("./web-server.js").WebServerStatus>;
-  createWebServerCode?(): Promise<import("./web-server.js").WebServerCode>;
+  decideDesktopRequest?(decision: import("./web-server.js").DesktopDecision): Promise<void>;
+  setInternetAccess?(request: import("./web-server.js").InternetRequest): Promise<void>;
+  createWebServerCode?(target?: "internet"): Promise<import("./web-server.js").WebServerCode>;
   lanDevices?(): Promise<import("./web-server.js").LanDevices>;
   forgetLanDevices?(
     request: import("./web-server.js").LanDeviceForget,

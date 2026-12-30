@@ -12,6 +12,7 @@ export const automationRoot = (env: Readonly<NodeJS.ProcessEnv>) => code60Paths(
 
 interface SchedulerRuntimeOptions {
   listen?: boolean;
+  admit?: () => boolean;
   /** Optional read-only built-in codebase search tools bound to a repository. */
   codeTools?: (repositoryPath: string) => SessionResourceFactory | undefined;
   /** Optional hook notified when a scheduled prompt targets a repository. */
@@ -28,6 +29,7 @@ export async function startSchedulerRuntime(
   assertSupportedPlatform();
   const {
     listen = false,
+    admit,
     codeTools,
     onRepositoryActive,
     signals,
@@ -56,7 +58,7 @@ export async function startSchedulerRuntime(
       : undefined;
     let ticking = false;
     timer = setInterval(() => {
-      if (ticking) return;
+      if (ticking || (admit && !admit())) return;
       ticking = true;
       void scheduler
         .tick()
@@ -68,6 +70,9 @@ export async function startSchedulerRuntime(
     let stopping: Promise<void> | undefined;
     return {
       scheduler,
+      get ticking() {
+        return ticking;
+      },
       request: (request: Parameters<typeof serviceRequest>[1]) =>
         request.action === "transcript" || request.action === "diff"
           ? executionEvidence(scheduler, registry, request.executionId, request.action)

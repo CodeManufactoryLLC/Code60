@@ -326,15 +326,27 @@ describe("a headless run", () => {
 
 describe("the scheduler", () => {
   it("starts runs up to the limit, and idle runs keep their slot", async () => {
-    const { orch, agents, status } = await setup({ mode: "interactive", count: 3, maxParallel: 2 });
+    const { orch, agents, status, clock } = await setup({
+      mode: "interactive",
+      count: 3,
+      maxParallel: 2,
+    });
     orch.start();
     await flush();
     expect([status("r1"), status("r2"), status("r3")]).toEqual(["idle", "idle", "queued"]);
     expect(agents.specs).toHaveLength(2);
+    const firstAdmission = clock.now().toISOString();
+    expect(orch.runs()[2]?.admittedAt).toBeUndefined();
+    await clock.advance(MIN);
     orch.finish("r1");
     await flush(10);
     expect(status("r1")).toBe("finished");
     expect(status("r3")).toBe("idle");
+    expect(orch.runs().map((run) => run.admittedAt)).toEqual([
+      firstAdmission,
+      firstAdmission,
+      clock.now().toISOString(),
+    ]);
     orch.finish("r2");
     orch.finish("r3");
     await orch.done;
@@ -1668,6 +1680,45 @@ describe("harness session controls", () => {
     await orch.shutdown();
     expect(store.records.get("r1")?.sessionState?.usage?.used).toBe(10);
     await expect(orch.setMode("r1", change)).rejects.toThrow(/idle/);
+  });
+
+  it("delivers only the person's advertised controls verbatim and keeps context for other turns", async () => {
+    const { orch, agents, store } = await setup({
+      mode: "interactive",
+      prompt: "",
+      promptContext: () => "Operating context",
+      campaignRules: () => "Campaign rules",
+    });
+    orch.start();
+    await flush();
+    const session = agents.sessions[0];
+    session?.update({
+      type: "sessionState",
+      state: {
+        model: null,
+        modes: null,
+        usage: null,
+        availableCommands: [{ name: "model", description: "Select" }],
+      },
+    });
+    await orch.reply("r1", "/model a/b");
+    await flush();
+    expect(session?.prompts).toEqual(["/model a/b"]);
+    expect(store.events.findLast((event) => event.type === "prompt")).toMatchObject({
+      text: "/model a/b",
+    });
+    await orch.reply("r1", "/models");
+    await flush();
+    await orch.reply("r1", "/model", "automatic");
+    await flush();
+    await orch.reply("r1", "/model", undefined, "Attached context");
+    await flush();
+    expect(session?.prompts.slice(1)).toEqual([
+      "Campaign rules\n\nOperating context\n\n--- User request ---\n/models",
+      "Campaign rules\n\nOperating context\n\n--- Automatic Code60 update (not written by the user) ---\n/model",
+      "Campaign rules\n\nOperating context\n\n--- User request ---\nAttached context",
+    ]);
+    await orch.shutdown();
   });
 
   it("publishes commands only in live views and drops them on handoff and exit", async () => {

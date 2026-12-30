@@ -1,0 +1,32 @@
+{
+ admin off
+ log default {
+  output discard
+ }
+ servers {
+  protocols h1 h2
+ }
+}
+{$CODE60_DOMAIN} {
+ basic_auth {
+  owner {$CODE60_HASH}
+ }
+	respond /management/* 403
+	@ordinary not path /api/device
+	request_header @ordinary -Cookie
+	reverse_proxy code60:6060 {
+		header_up -*
+		header_up Host {http.request.hostport}
+		header_up Origin {http.request.header.Origin}
+		header_up Cookie {http.request.header.Cookie}
+		header_up User-Agent {http.request.header.User-Agent}
+		header_up Content-Type {http.request.header.Content-Type}
+		header_up Sec-Fetch-Site {http.request.header.Sec-Fetch-Site}
+		header_up Sec-Fetch-Mode {http.request.header.Sec-Fetch-Mode}
+		header_up Sec-Fetch-Dest {http.request.header.Sec-Fetch-Dest}
+		header_up X-Code60-Session {http.request.header.X-Code60-Session}
+		header_up X-Code60-Generation {http.request.header.X-Code60-Generation}
+		header_up X-Code60-Client {http.request.header.X-Code60-Client}
+		header_up X-Code60-Run-Deltas {http.request.header.X-Code60-Run-Deltas}
+	}
+}

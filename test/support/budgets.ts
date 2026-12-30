@@ -33,6 +33,10 @@ export const NAVIGATION_JOURNEY_BUDGET_MS = 15 * 60_000;
  * a restart to its archive, which takes 55 to 60 s on a CI host.
  */
 export const CAMPAIGN_JOURNEY_BUDGET_MS = 90_000;
+/** A cold preview image build downloads the pinned Linux layers and compiles the application. */
+export const SERVER_BUILD_BUDGET_MS = 10 * 60_000;
+/** Allow for the image build, proxy pull and two launches around the browser workflow. */
+export const SERVER_JOURNEY_BUDGET_MS = SERVER_BUILD_BUDGET_MS + 3 * CAMPAIGN_JOURNEY_BUDGET_MS;
 /**
  * The Archive journey: three projects, a campaign and an assistant set up, then every restore and
  * delete path, with light and dark screenshots when asked for.

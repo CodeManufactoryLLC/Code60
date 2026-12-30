@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on what Code60 is, supported platforms, system and software requirements, Docker, CLI, and app format.
-updated: 2026-12-22
+updated: 2026-12-29
 code_refs:
   - src/management/cli.ts
   - src/gateway/server.ts
@@ -21,7 +21,7 @@ tags:
 
 # FAQ: Overview, Requirements, and Setup
 
-> **Applies to:** Code60 `v1.0.0-alpha.27` · **Last update:** `2026-12-22`
+> **Applies to:** Code60 `v1.0.0-alpha.28` · **Last update:** `2026-12-29`
 > Open **Settings → About** to check the local Code60 version.
 
 ## Overview

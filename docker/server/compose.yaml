@@ -1,0 +1,90 @@
+# Private HTTPS only. See knowledge/operations/distribution/server.md before first use.
+name: code60-server
+services:
+  code60:
+    profiles: [server]
+    image: ${CODE60_SERVER_IMAGE:?Set the local Server image ID from docker image inspect}
+    pull_policy: never
+    platform: linux/amd64
+    restart: unless-stopped
+    stop_grace_period: 20s
+    environment:
+      <<: &server
+        CODE60_SERVER_IMAGE: ${CODE60_SERVER_IMAGE}
+        CODE60_SERVER: "1"
+        CODE60_SERVER_NAME: ${CODE60_SERVER_NAME:-}
+        CODE60_OPERATOR_PUBLIC_KEY: ${CODE60_OPERATOR_PUBLIC_KEY:?Set the installation operator public key}
+        CODE60_ORIGIN: ${CODE60_ORIGIN:?Set the exact external https origin}
+        CODE60_SERVER_IP: ${CODE60_SERVER_IP:-127.0.0.1}
+        CODE60_HOST_PORT: ${CODE60_HOST_PORT:-8443}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    volumes:
+      - home:/home/node
+      - projects:/workspaces
+      - control:/control:ro
+    networks: [backend, outbound]
+    healthcheck:
+      interval: 30s
+      start_interval: 2s
+      start_period: 60s
+      timeout: 10s
+      retries: 3
+
+  storage:
+    profiles: [operations]
+    image: ${CODE60_SERVER_IMAGE}
+    pull_policy: never
+    platform: linux/amd64
+    network_mode: none
+    environment: *server
+    volumes:
+      - home:/home/node
+      - projects:/workspaces
+      - control:/control
+    command: ["validate"]
+    healthcheck:
+      disable: true
+
+  https:
+    profiles: [server]
+    image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    restart: unless-stopped
+    depends_on:
+      code60:
+        condition: service_healthy
+        restart: true
+    ports:
+      - "${CODE60_SERVER_IP:-127.0.0.1}:${CODE60_HOST_PORT:-8443}:8443"
+    networks: [backend, front]
+    volumes:
+      - type: bind
+        source: ./nginx.conf
+        target: /etc/nginx/nginx.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    secrets: [certificate, key]
+
+secrets:
+  certificate:
+    file: ${CODE60_TLS_CERT:?Supply the certificate chain PEM file}
+  key:
+    file: ${CODE60_TLS_KEY:?Supply the TLS private key PEM file}
+
+# Require explicitly created volumes. A missing volume must never start a new installation.
+volumes:
+  control:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME}-control
+  home:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME}-home
+  projects:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME}-projects
+
+networks:
+  backend:
+    internal: true
+  outbound: {}
+  front: {}

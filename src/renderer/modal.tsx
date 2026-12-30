@@ -172,8 +172,12 @@ export function Modal({
         aria-label={title}
         aria-busy={busy}
         selectorPrimaryFocus="input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [data-modal-primary-focus]"
-        onClose={() => {
+        onClose={(event) => {
           if (busy) return false;
+          // Nested dialogs portal to the body, but their cancel and click events still
+          // bubble through React. A passive parent must not dismiss with its child.
+          const source = event.target instanceof Element && event.target.closest("dialog");
+          if (passive && source && source !== header.current?.closest("dialog")) return false;
           dismissed.current = true;
           onClose();
           return false;

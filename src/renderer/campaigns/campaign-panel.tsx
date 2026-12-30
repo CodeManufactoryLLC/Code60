@@ -1,4 +1,22 @@
-import { Add, TrashCan } from "@carbon/icons-react";
+import {
+  Add,
+  ArrowRight,
+  Branch,
+  CheckmarkFilled,
+  CloseOutline,
+  Commit,
+  ErrorFilled,
+  Information,
+  InProgress,
+  Launch,
+  LogoGithub,
+  Merge,
+  Pending,
+  PullRequest,
+  Time,
+  TrashCan,
+  WarningAltFilled,
+} from "@carbon/icons-react";
 import { IconButton } from "@carbon/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -15,9 +33,10 @@ import { Checkbox } from "../carbon/choices.js";
 import { Select, TextInput } from "../carbon/fields.js";
 import { Textarea } from "../carbon/textarea.js";
 import { ChatMarkdown } from "../chat-markdown.js";
+import { formatDateTime } from "../date-format.js";
 import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
-import { type AgentView, fileName, pullStatus, taskOwnerText } from "./campaign-model.js";
+import { type AgentView, checkCounts, fileName, taskOwnerText } from "./campaign-model.js";
 
 const STATUS: Record<CampaignTaskStatus, string> = {
   open: "Open",
@@ -309,12 +328,57 @@ export function TaskView({
   );
 }
 
-const REVIEW: Record<CampaignPull["review"], string> = {
-  approved: "Approved",
-  changes: "Changes requested",
-  earlier: "Of an earlier commit",
-  none: "None",
+const PULL_STATE = {
+  open: { label: "Open", icon: PullRequest },
+  queued: { label: "In merge queue", icon: Time },
+  merged: { label: "Merged", icon: Merge },
+  closed: { label: "Closed", icon: CloseOutline },
 };
+
+const REVIEW = {
+  approved: { label: "Approved", icon: CheckmarkFilled },
+  changes: { label: "Changes requested", icon: WarningAltFilled },
+  earlier: { label: "Reviewed an earlier commit", icon: WarningAltFilled },
+  none: { label: "No review", icon: Pending },
+};
+
+function PullChecks({ pull }: { pull: CampaignPull }) {
+  const { checks } = pull;
+  const counts = checkCounts(pull);
+  if (!checks || checks.state === "none" || !counts) {
+    return (
+      <div>
+        <dt>Checks</dt>
+        <dd>{checks ? "No checks" : "Not reported"}</dd>
+      </div>
+    );
+  }
+  const outcomes = [
+    { label: "passed", count: counts.passed, icon: CheckmarkFilled },
+    { label: "failed", count: checks.failed, icon: ErrorFilled },
+    { label: "running", count: checks.pending, icon: InProgress },
+  ].filter(({ count }) => count > 0);
+  return (
+    <div>
+      <dt>
+        Checks <span>({counts.total})</span>
+      </dt>
+      <dd className="campaign-check-counts">
+        {outcomes.map(({ label, count, icon: Icon }) => (
+          <span key={label}>
+            <Icon data-outcome={label} aria-hidden="true" />
+            {count} {label}
+          </span>
+        ))}
+      </dd>
+      <dd className="campaign-check-bar" aria-hidden="true">
+        {outcomes.map(({ label, count }) => (
+          <span key={label} data-outcome={label} style={{ flexGrow: count }} />
+        ))}
+      </dd>
+    </div>
+  );
+}
 
 /** What was done with one of the campaign's pull requests (REQ-3.5). */
 export function PullView({
@@ -324,55 +388,90 @@ export function PullView({
   pull: CampaignPull;
   openLink(link: { url: string }): Promise<boolean>;
 }) {
-  const { checks } = pull;
+  const { label, icon: StateIcon } = PULL_STATE[pull.state];
+  const { label: review, icon: ReviewIcon } = REVIEW[pull.review];
   const unreviewed = pull.state === "merged" && ["none", "earlier"].includes(pull.review);
-  const facts: [string, string][] = [
-    ["Status", pullStatus(pull)],
-    ["Branch", `${pull.branch} into ${pull.base}`],
-    [
-      "Checks",
-      !checks || checks.state === "none"
-        ? "None"
-        : checks.failed
-          ? `${checks.failed} of ${checks.total} failed`
-          : checks.pending
-            ? `${checks.pending} of ${checks.total} running`
-            : `${checks.total} passed`,
-    ],
-    ["Independent review", REVIEW[pull.review]],
-  ];
+  const mergedAt = pull.state === "merged" && pull.mergedAt;
+  const at = mergedAt || pull.updatedAt;
   return (
     <DocumentFrame label={`PR ${pull.number}`}>
-      <h2>{pull.title}</h2>
-      {unreviewed && <p>Merged without an independent review of this commit.</p>}
-      {(pull.openedOutside || pull.mergedOutside) && (
-        <p>
-          {pull.openedOutside && pull.mergedOutside
-            ? "Opened and merged"
-            : pull.openedOutside
-              ? "Opened"
-              : "Merged"}{" "}
-          outside Code60's tools.
-        </p>
-      )}
-      <dl className="campaign-facts">
-        {facts.map(([name, value]) => (
-          <div key={name}>
-            <dt>{name}</dt>
-            <dd>{value}</dd>
+      <article className="campaign-pull">
+        <div className="campaign-pull-header">
+          <div className="campaign-pull-repo">
+            <LogoGithub size={20} aria-hidden="true" />
+            <span>{pull.repository}</span>
+            <strong>#{pull.number}</strong>
           </div>
-        ))}
-      </dl>
-      <div className="campaign-document-actions">
-        <Button
-          variant="secondary"
-          onClick={() =>
-            void openLink({ url: `https://github.com/${pull.repository}/pull/${pull.number}` })
-          }
-        >
-          Open on GitHub
-        </Button>
-      </div>
+          <Button
+            className="small"
+            onClick={() =>
+              void openLink({ url: `https://github.com/${pull.repository}/pull/${pull.number}` })
+            }
+          >
+            Open on GitHub
+            <Launch aria-hidden="true" />
+          </Button>
+        </div>
+        <h2>{pull.title}</h2>
+        <div className="campaign-pull-refs">
+          <span>
+            <Branch aria-hidden="true" />
+            <code>{pull.branch}</code>
+          </span>
+          <span>
+            <ArrowRight aria-hidden="true" />
+            <span className="sr-only">into </span>
+            <code>{pull.base}</code>
+          </span>
+          {pull.head && (
+            <span className="campaign-pull-commit">
+              <Commit aria-hidden="true" />
+              <span className="sr-only">Commit </span>
+              <code title={pull.head}>{pull.head.slice(0, 7)}</code>
+            </span>
+          )}
+        </div>
+        <dl className="campaign-pull-summary">
+          <div className="campaign-pull-state" data-state={pull.state}>
+            <dt className="sr-only">Status</dt>
+            <dd>
+              <StateIcon size={20} aria-hidden="true" />
+              {label}
+            </dd>
+            {at && (
+              <dd className="campaign-pull-time">
+                {!mergedAt && "Updated "}
+                <time dateTime={at}>{formatDateTime(at)}</time>
+              </dd>
+            )}
+          </div>
+          <PullChecks pull={pull} />
+          <div>
+            <dt>Independent review</dt>
+            <dd data-review={pull.review}>
+              <ReviewIcon aria-hidden="true" />
+              {review}
+            </dd>
+          </div>
+        </dl>
+        {unreviewed && (
+          <p>
+            <WarningAltFilled className="campaign-review-warning" aria-hidden="true" />
+            Merged without an independent review of this commit.
+          </p>
+        )}
+        {(pull.openedOutside || pull.mergedOutside) && (
+          <p>
+            <Information aria-hidden="true" />
+            {pull.openedOutside && pull.mergedOutside
+              ? "Opened and merged"
+              : pull.openedOutside
+                ? "Opened"
+                : "Merged"}{" "}
+            outside Code60's tools.
+          </p>
+        )}
+      </article>
     </DocumentFrame>
   );
 }

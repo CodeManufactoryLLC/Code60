@@ -73,4 +73,6 @@ it. Mark recognized commands without altering Copy. Explain unknown dollar words
 When a live ACP session advertises commands, a leading / suggests them in project, Relay and
 worker chats. The same keys insert the command followed by the person's arguments. A hint describes
 the input when the agent supplies one. Suggestions disappear on provider replacement or session
-exit. Slash-prefixed text goes to the agent unchanged. Never expand commands in worker chats.
+exit. Send a person's advertised slash command on its own, with its arguments, so the provider
+can recognize it. Other messages, including attachments and automatic updates, keep their normal
+context. Never expand saved commands in worker chats.

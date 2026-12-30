@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 workers versus provider subagents, browser automation, MCP support, the GitHub connection, and concurrency limits.
-updated: 2026-12-22
+updated: 2026-12-29
 code_refs:
   - src/core/orchestrator.ts
   - src/core/index.ts
@@ -15,6 +15,7 @@ code_refs:
   - src/application/github.ts
   - src/application/relay-reviews.ts
   - src/gateway/campaign-delivery.ts
+  - src/application/worker-slots.ts
 related:
   - KB-REF-011
   - KB-REF-015
@@ -29,7 +30,7 @@ tags:
 
 # FAQ: Orchestration, Workers, MCP, and Concurrency
 
-> **Applies to:** Code60 `v1.0.0-alpha.27` · **Last update:** `2026-12-22`
+> **Applies to:** Code60 `v1.0.0-alpha.28` · **Last update:** `2026-12-29`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Orchestration and Workers
@@ -101,7 +102,9 @@ Yes. Code60 has a built-in GitHub connection for the `github.com` repositories o
 
 Yes. Code60 applies per-feature concurrency limits alongside the host machine's resources and each **Agent Provider's** rate limits.
 
-- **Interactive workers:** Each orchestration conversation (such as **Relay**, a **Custom Assistant**, or a project chat) defaults to **4** simultaneous workers (`maxParallel` in `config.json`). Idle workers still hold a slot while their process stays alive. Finishing or stopping an idle worker frees its slot.
+- **Interactive workers** default to **4** slots per conversation (`maxParallel` in `config.json`). Idle workers hold slots. Only direct batches queue surplus runs and keep slots when workers pause.
+- **Slot use** in `code60_get_worker_slots` includes counts, holders and one reason per waiting worker. Relay sees all details, project chats see their own project and assistants see their own conversation. Outside that scope, the tool hides custom provider names, shows standard provider IDs and identifies workers only by handle when available.
+- **Dispatch refusals** show `owner_slots_full` if a project chat, Relay or an assistant has no free slot. Relay and assistants also report `host_stopping` if their execution host is stopping or closing. Only the latest dispatch refusal per owner appears for up to 10 minutes, even if Code60 later refuses a resume.
 - **Adjusting worker slots:** A user can raise `maxParallel` to any positive integer in `config.json`. Manual multi-copy runs cap at **32** copies per batch.
 - **Scheduled Jobs:** At most **1** job runs at a time. It holds its repository lock until it finishes or stops.
 - **Campaigns:** Each Work Owner has the same worker limit as a project chat. One delivery runs at a time in each campaign.
