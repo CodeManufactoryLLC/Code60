@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on asking for a plan, provider planning modes, conversation schedules, and how Scheduled Jobs run and recover.
-updated: 2026-12-27
+updated: 2026-12-29
 code_refs:
   - src/contracts/commands.ts
   - src/automation/scheduler.ts
@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Plans, Schedules, and Scheduled Jobs
 
-> **Applies to:** Code60 `v1.0.0-alpha.27` · **Last update:** `2026-12-27`
+> **Applies to:** Code60 `v1.0.0-alpha.28` · **Last update:** `2026-12-29`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Plans

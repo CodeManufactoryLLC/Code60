@@ -2,7 +2,37 @@ import { z } from "zod";
 
 z.config({ jitless: true });
 export const webServerEnabledSchema = z.strictObject({ enabled: z.boolean() });
+export const internetAccessSchema = z.union([
+  z.strictObject({ enabled: z.literal(false) }),
+  z.strictObject({
+    enabled: z.literal(true),
+    pairByEmail: z.literal(true).optional(),
+    email: z
+      .email()
+      .max(254)
+      .refine((email) => !/[,\s*]/.test(email)),
+  }),
+]);
+export type InternetRequest = z.infer<typeof internetAccessSchema>;
+export interface DesktopRequest {
+  id: string;
+  number: string;
+}
+export const desktopDecisionSchema = z.strictObject({ id: z.uuid(), allow: z.boolean() });
+export type DesktopDecision = z.infer<typeof desktopDecisionSchema>;
+export type InternetStatus =
+  | { state: "disabled" | "starting" }
+  | { state: "unavailable"; error: string }
+  | {
+      state: "listening";
+      url: string;
+      expiresAt: number;
+      keyAvailable?: boolean;
+      emailPairing?: "ready" | "used";
+      approval?: DesktopRequest;
+    };
 export interface WebServerStatus {
+  internet?: InternetStatus;
   enabled: boolean;
   state: "disabled" | "starting" | "listening" | "stopping" | "unavailable";
   url: string | null;
@@ -38,6 +68,22 @@ export const lanDevicesFileSchema = z.strictObject({
   format: z.literal(LAN_DEVICES_FORMAT),
   devices: z.array(storedLanDeviceSchema).max(LAN_DEVICE_LIMITS.devices),
 });
+/** Server uses the same metadata and limits, with an independent installation binding. */
+export const serverDevicesFileSchema = lanDevicesFileSchema.extend({
+  binding: z.string().regex(/^[a-f0-9]{64}$/),
+  devices: z
+    .array(
+      storedLanDeviceSchema.extend({
+        origin: z.string().max(320).startsWith("https://"),
+      }),
+    )
+    .max(LAN_DEVICE_LIMITS.devices),
+});
+export interface ServerDeviceList {
+  devices: (LanDevice & { remembered: boolean })[];
+  controller: string | null;
+  error: string | null;
+}
 export type LanDevicesFile = z.infer<typeof lanDevicesFileSchema>;
 /** A remembered device as the localhost Remote Access page shows it: no hash or credential. */
 export interface LanDevice {

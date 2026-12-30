@@ -26,7 +26,7 @@ renameSync(pendingRecord, join(log, record));
 const versions = {
   claude: "2.1.331",
   antigravity: "1.6.4",
-  copilot: "1.0.114",
+  copilot: "1.0.129",
   droid: "1.18.0",
   kiro: "3.5.0",
   opencode: "1.19.6",

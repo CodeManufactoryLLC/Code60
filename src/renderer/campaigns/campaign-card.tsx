@@ -1,4 +1,4 @@
-import { Add, Branch, ChevronDown, ChevronRight, Orchestrate } from "@carbon/icons-react";
+import { Add, Branch, ChevronDown, Orchestrate } from "@carbon/icons-react";
 import { type ReactNode, useId } from "react";
 import type { CampaignPull, CampaignTaskFile } from "../../bridge/index.js";
 import {
@@ -308,9 +308,10 @@ function TaskLine({
 }
 
 /**
- * A part of the campaign under a header that folds it, as a section of VS Code's Explorer does: a
- * chevron and the label, with an Add action at its right when it has one. The + is a button of
- * its own, so choosing it never folds the section. Folded over work that is under way, its label
+ * A part of the campaign under a header that folds it, as a section of VS Code's Explorer does:
+ * the label, with the chevron at the right edge where the campaign header has its own, and an Add
+ * action just left of the chevron when it has one. The + is a button of its own, drawn over the
+ * fold button, so choosing it never folds the section. Folded over work that is under way, its label
  * shows the spotlight and its toggle says so.
  */
 function Section({
@@ -347,10 +348,10 @@ function Section({
             data-tooltip={shown === "inherited" ? INHERITED_ACTIVITY_TEXT : undefined}
             onClick={() => onToggle(!open)}
           >
-            <ChevronRight aria-hidden="true" />
             <span id={labelId} className="campaign-section-label" {...spotlightAttributes(shown)}>
               {label}
             </span>
+            <ChevronDown aria-hidden="true" />
           </button>
         </h3>
         {add && (

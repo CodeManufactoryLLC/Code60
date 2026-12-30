@@ -1,3 +1,4 @@
+import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
@@ -12,6 +13,13 @@ import { managementRequest, startGateway } from "./server.js";
 /** `/tmp` on POSIX keeps socket paths under the state root short; Windows has no `/tmp`. */
 const SHORT_TEMPORARY_ROOT = process.platform === "win32" ? tmpdir() : "/tmp";
 
+const operator = generateKeyPairSync("ed25519");
+const operatorPublic = operator.publicKey
+  .export({ type: "spki", format: "der" })
+  .toString("base64");
+const operatorInput = async function* () {
+  yield operator.privateKey.export({ type: "pkcs8", format: "pem" });
+};
 const owned: { directory: string; gateway?: Awaited<ReturnType<typeof startGateway>> }[] = [];
 
 afterEach(async () => {
@@ -31,17 +39,28 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
-async function containerFixture(container: {
-  port: number;
-  bindHost: "0.0.0.0" | "127.0.0.1";
-  origin: string;
-}) {
+async function containerFixture(
+  container: {
+    port: number;
+    bindHost: "0.0.0.0" | "127.0.0.1";
+    origin: string;
+  },
+  beta = false,
+  maintenance?: () => string | undefined,
+) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), "code60-container-gw-")));
   const assets = join(directory, "assets");
   await mkdir(assets);
   await writeFile(join(assets, "index.html"), "<!doctype html><title>Code60</title>");
   const env = {
     ...process.env,
+    ...(beta
+      ? {
+          CODE60_SERVER: "1",
+          CODE60_OPERATOR_PUBLIC_KEY: operatorPublic,
+          CODE60_SERVER_NAME: "Test server",
+        }
+      : {}),
     HOME: directory,
     SHELL: "/bin/sh",
     XDG_DATA_HOME: join(directory, "data"),
@@ -52,6 +71,7 @@ async function containerFixture(container: {
     env,
     assets,
     roots: [directory],
+    ...(maintenance ? { maintenance } : {}),
     container,
   });
   owned.push({ directory, gateway });
@@ -64,13 +84,17 @@ async function rawRequest(
   path: string,
   headers: Record<string, string>,
   body?: string,
-): Promise<{ status: number; body: string }> {
+): Promise<{ status: number; body: string; cookies: string[] }> {
   return await new Promise((resolve, reject) => {
     const req = httpRequest({ hostname: "127.0.0.1", port, method, path, headers }, (res) => {
       const chunks: Buffer[] = [];
       res.on("data", (chunk) => chunks.push(chunk));
       res.on("end", () =>
-        resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }),
+        resolve({
+          status: res.statusCode ?? 0,
+          cookies: res.headers["set-cookie"] ?? [],
+          body: Buffer.concat(chunks).toString("utf8"),
+        }),
       );
     });
     req.on("error", reject);
@@ -106,6 +130,51 @@ describe("parseContainerConfig", () => {
       },
       roots: ["/workspaces", "/extra"],
     });
+  });
+
+  it("starts Server only with private publication, matching HTTPS and explicit storage", () => {
+    const base = {
+      CODE60_SERVER: "1",
+      CODE60_OPERATOR_PUBLIC_KEY: operatorPublic,
+      CODE60_ORIGIN: "https://server.example.test:8443",
+      CODE60_WORKSPACE_ROOTS: "/workspaces",
+      HOME: "/home/node",
+    };
+    expect(parseContainerConfig(base).container.origin).toBe(base.CODE60_ORIGIN);
+    expect(() => parseContainerConfig({ ...base, CODE60_SERVER_NAME: "invalid\nname" })).toThrow(
+      "SERVER_NAME",
+    );
+    expect(() => parseContainerConfig({ ...base, CODE60_OPERATOR_PUBLIC_KEY: "" })).toThrow(
+      "OPERATOR_PUBLIC_KEY",
+    );
+    expect(
+      parseContainerConfig({
+        ...base,
+        CODE60_SERVER_IP: "192.168.1.10",
+        CODE60_HOST_PORT: "443",
+        CODE60_ORIGIN: "https://server.test",
+      }).container.origin,
+    ).toBe("https://server.test");
+    for (const CODE60_ORIGIN of [
+      "",
+      "https://127.0.0.1:8443",
+      "http://server.test:8443",
+      "https://localhost:8443",
+      "https://x.localhost:8443",
+      "https://*.test:8443",
+      "https://server.test:444",
+      "https://[::1]:8443",
+    ]) {
+      expect(() => parseContainerConfig({ ...base, CODE60_ORIGIN })).toThrow("CODE60_ORIGIN");
+    }
+    for (const CODE60_SERVER_IP of ["0.0.0.0", "203.0.113.4", "::ffff:10.1.1.1"]) {
+      expect(() => parseContainerConfig({ ...base, CODE60_SERVER_IP })).toThrow("CODE60_SERVER_IP");
+    }
+    expect(() => parseContainerConfig({ ...base, CODE60_SERVER: "true" })).toThrow("CODE60_SERVER");
+    expect(() => parseContainerConfig({ ...base, HOME: "" })).toThrow("HOME");
+    expect(() => parseContainerConfig({ ...base, CODE60_WORKSPACE_ROOTS: "" })).toThrow(
+      "WORKSPACE_ROOTS",
+    );
   });
 
   it("rejects invalid ports, binds, origins, and workspace roots", () => {
@@ -241,9 +310,162 @@ describe("container gateway server mode", () => {
     });
 
     expect(gateway.requirePairing).toBe(true);
+    const headers = {
+      Host: "code60.example.test",
+      Origin: gateway.origin,
+      "Content-Type": "application/json",
+    };
+    const policy = await rawRequest(port, "GET", "/api/connection", headers);
+    expect(JSON.parse(policy.body)).toMatchObject({ requirePairing: true, pairingMode: "server" });
+    const { code } = await managementRequest(env, "pair");
+    expect(code).toMatch(/^[a-f0-9]{16}$/);
+    const request = () =>
+      rawRequest(
+        port,
+        "POST",
+        "/api/pair",
+        headers,
+        JSON.stringify({ code, version: JSON.parse(policy.body).version }),
+      );
+    expect((await request()).status).toBe(200);
+    expect((await request()).status).toBe(400);
+    for (let i = 2; i < 10; i++) expect((await request()).status).toBe(400);
+    expect((await request()).status).toBe(429);
+    expect(
+      (await rawRequest(port, "GET", "/", { Host: `${"a".repeat(32)}.localhost` })).status,
+    ).toBe(403);
     await expect(pairingControl(env, false)).rejects.toThrow();
     expect(gateway.requirePairing).toBe(true);
   });
+});
+
+it("Server enforces enrollment, controller access, per-device logout and operator recovery on live streams", async () => {
+  const port = await freePort();
+  const origin = "https://beta.test:8443";
+  let maintenance: string | undefined;
+  const { env } = await containerFixture(
+    { port, bindHost: "127.0.0.1", origin },
+    true,
+    () => maintenance,
+  );
+  const headers = {
+    Host: new URL(origin).host,
+    Origin: origin,
+    "Content-Type": "application/json",
+  };
+  const get = (path: string, auth: Record<string, string> = {}) =>
+    rawRequest(port, "GET", path, { ...headers, ...auth });
+  const post = (path: string, data: unknown, auth: Record<string, string> = {}) =>
+    rawRequest(port, "POST", path, { ...headers, ...auth }, JSON.stringify(data));
+  const command = async (...args: string[]) => {
+    const reply: string[] = [];
+    expect(
+      await runContainerCommand(args, {
+        env,
+        operatorInput: operatorInput(),
+        stdout: { write: (text) => reply.push(text) },
+      }),
+    ).toBe(0);
+    return JSON.parse(reply.join(""));
+  };
+  const { version, serverName } = JSON.parse((await get("/api/connection")).body);
+  expect(serverName).toBe("Test server");
+  expect((await command("inspect")).ready).toBe(true);
+  const errors: string[] = [];
+  expect(
+    await runContainerCommand(["revoke", "bogus"], {
+      env,
+      operatorInput: operatorInput(),
+      stderr: { write: (text) => errors.push(text) },
+    }),
+  ).toBe(1);
+  expect(errors.join("")).toContain("operator key");
+  expect((await post("/api/device", { version: "older" })).status).toBe(409);
+  expect((await post("/api/connect", { version }, { "X-Forwarded-User": "owner" })).status).toBe(
+    403,
+  );
+  expect((await post("/api/device", { version })).body).toBe("null");
+  const pair = async (remember: boolean) => {
+    const { code } = await command("pair");
+    const reply = await post("/api/pair", { code, version, remember });
+    expect(reply.status).toBe(200);
+    expect((await post("/api/pair", { code, version, remember })).status).toBe(400);
+    return { session: JSON.parse(reply.body), cookie: reply.cookies[0]?.split(";")[0] ?? "" };
+  };
+  const { session, cookie } = await pair(true);
+  expect(cookie).toContain("__Host-code60-v1-8443=");
+  const auth = (value: typeof session) => ({
+    "X-Code60-Session": value.token,
+    "X-Code60-Generation": String(value.generation),
+    "X-Code60-Client": randomUUID(),
+  });
+  const current = auth(session);
+  const resumed = JSON.parse((await post("/api/device", { version }, { Cookie: cookie })).body);
+  expect(resumed.controlling).toBe(false);
+  expect(resumed.server.deviceId).toBe(session.server.deviceId);
+  expect((await get("/api/server-devices", auth(resumed))).status).toBe(400);
+  const open = async (identity: Record<string, string>) => {
+    const stream = httpRequest({
+      hostname: "127.0.0.1",
+      port,
+      path: "/api/events",
+      headers: { ...headers, ...identity },
+    });
+    const response = once(stream, "response");
+    stream.end();
+    const [res] = await response;
+    expect(res.statusCode).toBe(200);
+    await once(res, "data");
+    res.resume();
+    return { closed: once(res, "end") };
+  };
+  const first = await open(current);
+  expect(
+    (await post("/api/operation", { operation: "backend-stop", id: randomUUID() }, current)).body,
+  ).toContain("operator console");
+  const other = await pair(false);
+  expect(other.cookie).toBe("");
+  const taken = JSON.parse((await post("/api/control", {}, auth(other.session))).body);
+  await first.closed;
+  expect((await post("/api/interaction", {}, current)).status).toBe(400);
+  const active = auth(taken);
+  const second = await open(active);
+  maintenance = "Draining";
+  expect((await command("inspect")).ready).toBe(false);
+  expect((await post("/api/server-revoke", { all: true }, active)).body).toContain("maintenance");
+  expect(
+    await runContainerCommand(["ready"], {
+      env,
+      operatorInput: operatorInput(),
+      stdout: { write: () => {} },
+    }),
+  ).toBe(3);
+  maintenance = undefined;
+  expect((await command("ready")).ready).toBe(true);
+  const devices = JSON.parse((await get("/api/server-devices", active)).body);
+  expect(devices.devices).toHaveLength(2);
+  expect(devices.controller).toBe(taken.server.deviceId);
+  expect((await post("/api/server-revoke", { id: session.server.deviceId }, active)).status).toBe(
+    200,
+  );
+  expect((await get("/api/session", current)).status).toBe(400);
+  expect((await post("/api/device", { version }, { Cookie: cookie })).body).toBe("null");
+  expect((await post("/api/sign-out", {}, active)).status).toBe(200);
+  await second.closed;
+  expect((await command("devices")).devices).toEqual([]);
+  const recovered = await pair(true);
+  const last = await open(auth(recovered.session));
+  expect((await command("revoke", "--all")).devices).toEqual([]);
+  await last.closed;
+  expect((await get("/api/session", auth(recovered.session))).status).toBe(400);
+  const again = await pair(false);
+  expect(again.session.controlling).toBe(true);
+  const owner = auth(again.session);
+  const stream = await open(owner);
+  expect((await post("/api/server-revoke", { all: true }, owner)).cookies.join("")).toContain(
+    "Max-Age=0",
+  );
+  await stream.closed;
 });
 
 describe("runContainerCommand", () => {
@@ -276,6 +498,68 @@ describe("runContainerCommand", () => {
     ).toBe(1);
     expect(err.join("")).toContain("Node 24");
   });
+
+  it.skipIf(process.platform === "win32")(
+    "checks Server mounts before startup and keeps proofs out of logs",
+    async () => {
+      const directory = await realpath(await mkdtemp(join(SHORT_TEMPORARY_ROOT, "c60-server-")));
+      owned.push({ directory });
+      const assets = join(directory, "assets");
+      const projects = join(directory, "projects");
+      await mkdir(assets);
+      await writeFile(join(assets, "index.html"), "<title>Code60</title>");
+      const env = {
+        HOME: directory,
+        PATH: "/usr/bin:/bin",
+        SHELL: "/bin/sh",
+        XDG_DATA_HOME: join(directory, "d"),
+        XDG_STATE_HOME: join(directory, "s"),
+        XDG_CONFIG_HOME: join(directory, "c"),
+        CODE60_PORT: String(await freePort()),
+        CODE60_BIND: "127.0.0.1",
+        CODE60_SERVER: "1",
+        CODE60_OPERATOR_PUBLIC_KEY: operatorPublic,
+        CODE60_ORIGIN: "https://server.test:8443",
+        CODE60_WORKSPACE_ROOTS: projects,
+      };
+      const output: string[] = [];
+      const stream = { write: (text: string) => output.push(text) };
+      expect(await runContainerCommand(["serve"], { env, stderr: stream })).toBe(1);
+      expect(output.join("")).toContain("writable persistent volume");
+      await mkdir(projects);
+      let stop: (() => void) | undefined;
+      const running = runContainerCommand(["serve"], {
+        env,
+        stdout: stream,
+        stderr: stream,
+        onTerminationRequest: (listener) => {
+          stop = listener;
+        },
+        start: (options) => startGateway({ ...options, assets }),
+      });
+      try {
+        await vi.waitFor(() =>
+          expect(output.join("")).toContain("Run code60-gateway pair privately"),
+        );
+        expect(output.join("")).not.toContain("Pairing code (");
+        await expect(managementRequest(env, "pair")).rejects.toThrow();
+        const reply: string[] = [];
+        expect(
+          await runContainerCommand(["pair"], {
+            env,
+            operatorInput: operatorInput(),
+            stdout: { write: (text) => reply.push(text) },
+          }),
+        ).toBe(0);
+        const proof = JSON.parse(reply.join(""));
+        expect(proof.code).toMatch(/^[a-f0-9]{16}$/);
+        expect(proof.origin).toBe(env.CODE60_ORIGIN);
+      } finally {
+        stop?.();
+        expect(await running).toBe(0);
+      }
+    },
+  );
 
   it("handles health and pair subcommands cleanly", async () => {
     const out: string[] = [];

@@ -458,8 +458,8 @@ export class HostChats {
     if (session.mcpGateway === gateway) session.mcpGateway = undefined;
   }
 
-  /** Provider/database changes replace all chats; switching projects leaves them alive. */
-  async syncOrchestrationChat(restart = false): Promise<void> {
+  /** A new default is for future chats. Database changes and explicit restarts still replace chats. */
+  async syncOrchestrationChat(restart = false, primaryChanged = false): Promise<void> {
     await this.ports.memory.syncProvider();
     await this.ports.relay.sync(
       this.ports.agentSetup.complete ? (this.ports.orchestration.provider ?? undefined) : undefined,
@@ -480,12 +480,17 @@ export class HostChats {
     // A window loads a chat's history when it opens the chat.
     for (const owner of this.ports.projects.all())
       await this.ports.projects.run(owner, () =>
-        this.syncProjectChat(restart && owner === current, false),
+        this.syncProjectChat(restart && owner === current, false, primaryChanged),
       );
   }
 
-  async syncProjectChat(restart: boolean, loadHistory = true): Promise<void> {
-    const workspace = this.ports.projects.current.state.workspace;
+  async syncProjectChat(
+    restart: boolean,
+    loadHistory = true,
+    primaryChanged = false,
+  ): Promise<void> {
+    const state = this.ports.projects.current.state;
+    const workspace = state.workspace;
     if (!workspace) return;
     const provider = this.ports.orchestration.provider;
     const agent = provider ? this.ports.config?.agents[provider] : undefined;
@@ -495,17 +500,18 @@ export class HostChats {
       agent?.command,
       this.ports.agentSetup.complete,
     ]);
-    if (!restart && key === this.ports.projects.current.state.chatKey) return;
+    // Advance the key too, so the next ordinary sync cannot retire these sessions.
+    if (!restart && primaryChanged && state.chatKey) state.chatKey = key;
+    if (!restart && key === state.chatKey) return;
     const root = this.ports.database
       ? projectChatRoot(this.ports.database.path, workspace.dir)
       : undefined;
     // Without a restart the saved chats are read again, so a fixed registry recovers.
-    if (!restart || this.ports.projects.current.state.chatStore?.root !== root)
-      this.ports.projects.current.state.chatRegistryLoaded = false;
-    const loadSaved = !restart && !!root && !this.ports.projects.current.state.chatRegistryLoaded;
+    if (!restart || state.chatStore?.root !== root) state.chatRegistryLoaded = false;
+    const loadSaved = !restart && !!root && !state.chatRegistryLoaded;
     let unset = false;
     if (restart) {
-      const previous = this.ports.projects.current.state.conversations.current;
+      const previous = state.conversations.current;
       // A Work Owner whose first turn failed never answered the request the campaign began with.
       unset = !!previous.campaign && previous.run?.status === "failed" && previous.run.turns <= 1;
       await this.disposeChat(previous);
@@ -514,45 +520,31 @@ export class HostChats {
         setArchived(previous, true);
         await this.saveChat(previous);
       }
-      this.ports.projects.current.state.conversations.replace(previous, workspace.dir);
+      state.conversations.replace(previous, workspace.dir);
     } else {
-      await Promise.all(
-        this.ports.projects.current.state.conversations.sessions.map((session) =>
-          this.disposeChat(session),
-        ),
-      );
-      this.ports.projects.current.state.conversations.replace();
+      await Promise.all(state.conversations.sessions.map((session) => this.disposeChat(session)));
+      state.conversations.replace();
     }
-    this.ports.projects.current.state.chatKey = key;
-    if (this.ports.projects.current.state.chatStore?.root !== root)
-      this.ports.projects.current.state.chatStore = root ? ChatStore.at(root) : undefined;
-    if (
-      loadSaved &&
-      this.ports.projects.current.state.chatStore &&
-      provider &&
-      this.ports.agentSetup.complete
-    ) {
+    state.chatKey = key;
+    if (state.chatStore?.root !== root) state.chatStore = root ? ChatStore.at(root) : undefined;
+    if (loadSaved && state.chatStore && provider && this.ports.agentSetup.complete) {
       // Read in the store's queue, so an archive restore or delete under way finishes first.
-      const { chats, errors } = await this.ports.projects.current.state.chatStore
-        .snapshot()
-        .catch(() => ({
-          chats: [],
-          errors: [
-            "Saved chats could not be opened safely. Their files were preserved; repair the private chat storage or start a new chat.",
-          ],
-        }));
-      this.ports.projects.current.state.chatRegistryLoaded = true;
-      this.ports.projects.current.state.warnings.push(...errors);
+      const { chats, errors } = await state.chatStore.snapshot().catch(() => ({
+        chats: [],
+        errors: [
+          "Saved chats could not be opened safely. Their files were preserved; repair the private chat storage or start a new chat.",
+        ],
+      }));
+      state.chatRegistryLoaded = true;
+      state.warnings.push(...errors);
       if (chats.length) {
-        this.ports.projects.current.state.conversations.sessions = [];
+        state.conversations.sessions = [];
         for (const saved of chats) {
-          const session = this.ports.projects.current.state.conversations.create();
+          const session = state.conversations.create();
           takeSavedChat(session, saved);
-          this.ports.projects.current.state.conversations.adopt(session);
+          state.conversations.adopt(session);
           try {
-            session.chatDirectory = await this.ports.projects.current.state.chatStore.directory(
-              saved.directoryId,
-            );
+            session.chatDirectory = await state.chatStore.directory(saved.directoryId);
             this.bindSchedules(session);
             const { record } = await this.chatHistory(saved, false);
             session.historyRun = {
@@ -586,21 +578,19 @@ export class HostChats {
         }
         backfillChatHandles(this.ports.projects, this.ports.relay, (s) => this.saveChat(s));
         // Chats saved by builds that kept their changes apart hand them to the project once.
-        const legacy = this.ports.projects.current.state.conversations.sessions.filter(
-          (session) => session.integration,
-        );
+        const legacy = state.conversations.sessions.filter((session) => session.integration);
         // Detached: one chat's failure must neither skip the rest nor reject unhandled.
         void legacy.reduce(
           (previous, session) =>
             previous.then(() => this.ports.changes.landLegacy(session).catch(() => {})),
           Promise.resolve(),
         );
-        const available = this.ports.projects.current.state.conversations.sessions
+        const available = state.conversations.sessions
           .filter((session) => !session.archived)
           .sort((a, b) => b.selectedAt - a.selectedAt);
         const selected = available[0];
         if (selected) {
-          this.ports.projects.current.state.conversations.current = selected;
+          state.conversations.current = selected;
           if (loadHistory)
             await this.loadChatHistory(selected).catch(() => {
               selected.chatError =
@@ -609,17 +599,16 @@ export class HostChats {
           this.ports.changed();
           return;
         }
-        this.ports.projects.current.state.conversations.create();
+        state.conversations.create();
       } else if (errors.length) {
-        this.ports.projects.current.state.conversations.current.chatError =
-          errors[0] ?? "Saved chats are unavailable.";
+        state.conversations.current.chatError = errors[0] ?? "Saved chats are unavailable.";
         this.ports.changed();
         return;
       }
     }
     // Project chats start only on explicit creation or restart.
     if (!restart) return;
-    const current = this.ports.projects.current.state.conversations.current;
+    const current = state.conversations.current;
     await this.startChat(current);
     if (unset && current.campaign)
       this.ports.campaigns().resumeSetup(workspace.dir, current.campaign.id);
@@ -1477,13 +1466,14 @@ export class HostChats {
     return this.ports.requireWorkspace();
   }
 
-  async assertCapacity(session: ChatSession, ownReservation = 0): Promise<void> {
+  async assertCapacity(
+    session: ChatSession,
+    action: "dispatch" | "resume",
+    ownReservation = 0,
+  ): Promise<void> {
     const config = this.ports.config ?? (await this.ports.readConfig());
-    this.ports.projects.current.state.conversations.assertCapacity(
-      session,
-      config.maxParallel,
-      ownReservation,
-    );
+    const chats = this.ports.projects.current.state.conversations;
+    chats.assertCapacity(session, config.maxParallel, action, ownReservation);
   }
 
   /** Runs one worker tool for the current chat. Every change is serialized and scope-checked. */

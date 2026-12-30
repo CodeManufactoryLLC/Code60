@@ -42,7 +42,12 @@ import {
 } from "../contracts/index.js";
 import type { Git } from "../git/index.js";
 import { diagnosticMessage, diagnosticText } from "../platform/index.js";
-import type { MemoryFactory, MemoryPreparation, RunMemory } from "./agent-memory.js";
+import {
+  type MemoryFactory,
+  MemoryGenerationTimeoutError,
+  type MemoryPreparation,
+  type RunMemory,
+} from "./agent-memory.js";
 import {
   ActiveClock,
   type ActiveDeadline,
@@ -75,6 +80,7 @@ import {
   SessionStartTimeoutError,
   startWithFallback,
   suspendSession,
+  textDigest,
 } from "./kernel/index.js";
 import { type Processes, recordedAgentAlive } from "./processes.js";
 import type { RecordStore } from "./records.js";
@@ -265,9 +271,11 @@ export class Run {
   private readonly scriptCalls = new ScriptCalls();
   private readonly lifecycleOperation = randomUUID();
   private turnOperation = this.lifecycleOperation;
+  private admittedAt?: string;
   private turnStarted = 0;
   private persistenceReported = false;
   private flushReported = false;
+  private lastTimedOutUpdate: string | undefined;
   readonly finished: Promise<void>;
   private resolveFinished!: () => void;
   private session: AgentSession | undefined;
@@ -514,6 +522,7 @@ export class Run {
         ? { sessionApprovals: this.gate.sessionRules().map((rule) => ({ ...rule })) }
         : {}),
       stopping: this.ending && !this.isFinal(),
+      ...(this.admittedAt ? { admittedAt: this.admittedAt } : {}),
       ...(this.turnActive ? { turnStartedAt: new Date(this.turnStarted).toISOString() } : {}),
       ...(this.turnActive && this.cancelCause !== undefined ? { cancelling: true } : {}),
     };
@@ -528,6 +537,7 @@ export class Run {
   /** Never rejects: every failure becomes the run's final status. */
   async start(): Promise<void> {
     try {
+      this.admittedAt = this.deps.clock.now().toISOString();
       await this.startAndRun();
     } catch (error) {
       await this.end({ status: "failed", reason: message(error) });
@@ -1546,12 +1556,16 @@ export class Run {
   }
 
   /** Ends a turn whose request was never dispatched, keeping its text visible. */
-  private async notSent(statusSaved: Promise<void>, note: string, text: string): Promise<void> {
+  private async notSent(
+    statusSaved: Promise<void>,
+    note: string | undefined,
+    text: string,
+  ): Promise<void> {
     this.endTurnClock();
     this.withdrawPending();
     this.settleDispatch(false);
     await statusSaved;
-    this.emit({ type: "note", text: note, detail: text, tone: "warning" });
+    if (note) this.emit({ type: "note", text: note, detail: text, tone: "warning" });
     if (this.shutdownRequested)
       return this.end({ status: "cancelled", reason: "cancelled before dispatch" });
     if (this.session === undefined)
@@ -1786,6 +1800,23 @@ export class Run {
               signal,
             );
           } catch (error) {
+            if (!stopped() && error instanceof MemoryGenerationTimeoutError) {
+              // The mailbox can retry an undelivered update. Keep one inline
+              // notice for identical retries, but always show a person's request.
+              const digest = sender.automatic ? textDigest(text) : undefined;
+              const repeated = digest !== undefined && digest === this.lastTimedOutUpdate;
+              this.lastTimedOutUpdate = digest;
+              return await this.notSent(
+                statusSaved,
+                repeated
+                  ? undefined
+                  : sender.automatic
+                    ? "Could not send the automatic update. The conversation summary timed out."
+                    : "Could not send this message. The conversation summary timed out. Try sending it again.",
+                text,
+              );
+            }
+            this.lastTimedOutUpdate = undefined;
             // A stop aborts preparation on purpose; the reason is then the cancellation itself.
             return await this.notSent(
               statusSaved,
@@ -1795,6 +1826,7 @@ export class Run {
               text,
             );
           }
+          this.lastTimedOutUpdate = undefined;
           if (stopped())
             return await this.notSent(
               statusSaved,

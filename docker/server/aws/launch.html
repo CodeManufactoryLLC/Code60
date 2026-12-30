@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code60 Server · Deploy on AWS</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f6;color:#162127;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1050px;margin:auto;padding:36px 24px}header{display:flex;align-items:center;gap:14px}
+header strong{font-size:20px;letter-spacing:-1px}header span{color:#45545c;border-left:1px solid #bac4c8;padding-left:14px}
+h1{font-size:clamp(34px,5vw,55px);line-height:1.04;letter-spacing:-.05em;font-weight:550;margin:60px 0 12px}
+h2{margin:0 0 22px;font-size:21px;font-weight:560;letter-spacing:-.03em}
+p{margin:0 0 20px}li{margin:10px 0}ul{padding-left:18px}section{background:white;padding:28px}
+.grid{display:grid;grid-template-columns:1.25fr 1fr;gap:16px;margin:36px 0 16px}
+label{display:block;margin:14px 0;font-size:14px}input,select{display:block;width:100%;padding:12px;font:inherit;background:#f1f4f6;border:0;border-bottom:1px solid #6d7c84;color:inherit;margin-top:4px}
+aside{background:#152730;color:white;padding:28px}output{font-size:40px;letter-spacing:-.04em;display:block}
+dl{display:grid;grid-template-columns:1fr auto;gap:5px}dd{font-variant-numeric:tabular-nums;text-align:right}
+aside p{color:#c2d2da;font-size:14px}a{color:#0044b0;text-underline-offset:3px}#launch{display:block;background:#91efcc;color:#08271d;text-decoration:none;font-weight:620;padding:14px 16px;margin:22px 0 12px}
+#launch:not([href]){background:#314955;color:#d0dce1}footer{padding:18px 0;font-size:13px;overflow-wrap:anywhere;color:#52616a}
+@media(max-width:760px){.grid{grid-template-columns:1fr}main{padding:18px 12px}section,aside{padding:20px}}
+</style>
+<main>
+<header><strong>Code60 Server</strong><span>%RELEASE%</span></header>
+<h1>Deploy on AWS</h1>
+<p>Run one private server in your AWS account. Access it through HTTPS with a password, an authenticator app and Code60 pairing.</p>
+<div class="grid">
+<section>
+<h2>Server configuration</h2>
+<form id="estimate">
+<label>Region<select name="region"><option value="us-east-1">US East (N. Virginia)</option></select></label>
+<label>EC2 instance<select name="type"><option value="m6i.xlarge">4 vCPU · 16 GiB · m6i.xlarge</option><option value="m6i.2xlarge">8 vCPU · 32 GiB · m6i.2xlarge</option><option value="m7i-flex.large">2 vCPU · 8 GiB · m7i-flex.large</option></select></label>
+<label>Encrypted data disk in GiB (50–2,048)<input name="gib" type="number" value="200" min="50" max="2048" required></label>
+<label>Snapshot frequency<select name="hours"><option value="24">Daily</option><option value="12">Every 12 hours</option></select></label>
+<label>Snapshots to keep (1–90)<input name="count" type="number" min="1" max="90" value="7" required></label>
+</form>
+</section>
+<aside>
+<h2>Estimated monthly cost</h2>
+<output id="total" aria-live="polite"></output>
+<dl id="items"></dl>
+<p>USD for 730 hours. Assumes a half-full disk, 2% daily changes, 40 GiB system disk, one load balancer capacity unit, three public IPv4 addresses, 25 GB through NAT and 10 GB billable internet egress.</p>
+<p>AI providers bill separately. Taxes, traffic spikes, inter-zone transfers, extra logs and retained resources can add cost.</p>
+<a id="launch" aria-disabled="true">Deploy Code60 Server on AWS →</a>
+<p id="notice"></p>
+</aside>
+</div>
+<section>
+<h2>Before you create the stack</h2>
+<ul>
+<li>For an AWS Free plan account select m7i-flex.large and check eligibility. Other stack services may still cost money.</li>
+<li>Use an unused hostname in a delegated public Route 53 zone in the same account, a trusted public IPv4 address or network (/24–/32) and an administrator email.</li>
+<li>Review IAM role creation and PassRole permissions along with CloudFormation, EC2, VPC, load balancing, Route 53, ACM, Cognito, Lambda, Systems Manager and Data Lifecycle Manager access. Check the <a href="guide.md">operator guide</a> for permissions, recovery and cleanup.</li>
+<li>Review the final inputs in AWS before choosing <b>Create stack</b>. Disks and recovery points continue to incur charges after deletion.</li>
+</ul>
+<a href="%TEMPLATE%" download>Download CloudFormation template</a>
+</section>
+<section>
+<h2>First sign-in</h2>
+<ol>
+<li>Wait for <b>CREATE_COMPLETE</b> in CloudFormation. Open <b>Outputs → ServerUrl</b> and finish email sign-in and authenticator setup.</li>
+<li>In AWS, go to <b>EC2 → Instances</b>. Select the instance matching <b>Outputs → InstanceId</b>, then choose <b>Connect → Session Manager → Connect</b>.</li>
+<li>Run <code>sudo /usr/local/sbin/code60-server pair</code> in that EC2 browser terminal. The command is installed on the server. Leave your computer’s terminal closed.</li>
+<li>Enter the code in Code60 within 60 seconds. On a private device you can choose <b>Remember this browser</b>.</li>
+</ol>
+</section>
+<footer>Template SHA-256 · %HASH%<br>Server image · %IMAGE%</footer>
+</main>
+<script>
+%FUNCTIONS%
+const url=%URL%;
+const form=document.querySelector("form"), launch=document.querySelector("#launch");
+const usd=new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"});
+function update(){
+  launch.removeAttribute("href");
+  launch.setAttribute("aria-disabled","true");
+  document.querySelector("#items").replaceChildren();
+  document.querySelector("#total").textContent="—";
+  const notice=document.querySelector("#notice");
+  notice.textContent="Check disk size and snapshot count.";
+  if(!form.checkValidity()) return;
+  const {region,type,gib,hours,count}=Object.fromEntries(new FormData(form));
+  const values={type,gib:+gib,hours:+hours,count:+count};
+  const costs=monthly(values);
+  for(const [key,value] of Object.entries(costs)){
+    const dt=document.createElement("dt"),dd=document.createElement("dd");
+    dt.textContent=key;dd.textContent=usd.format(value);
+    document.querySelector("#items").append(dt,dd);
+  }
+  document.querySelector("#total").textContent=usd.format(Object.values(costs).reduce((a,b)=>a+b));
+  notice.textContent=url?"Opens CloudFormation for review.":"Local preview. Launch is disabled until the release assets are published and verified.";
+  if(url){launch.href=quickCreate(url,region,values);launch.removeAttribute("aria-disabled")}
+}
+form.addEventListener("input",update);
+form.addEventListener("submit",event=>event.preventDefault());
+update();
+</script>
+</html>

@@ -5,9 +5,11 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60's standard Agent Provider catalog, local model harnesses, and repository or user-level skills.
-updated: 2026-12-24
+updated: 2026-12-29
 code_refs:
   - src/application/provider-catalog.ts
+  - src/application/provider-runtime.ts
+  - src/application/codex-provider.ts
   - src/application/code60-provider.ts
   - src/application/provider-setup-policy.ts
   - src/application/provider-handoff.ts
@@ -22,7 +24,7 @@ tags:
 
 # FAQ: Provider Support, Local Models, and Skills
 
-> **Applies to:** Code60 `v1.0.0-alpha.27` · **Last update:** `2026-12-24`
+> **Applies to:** Code60 `v1.0.0-alpha.28` · **Last update:** `2026-12-29`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Provider Support
@@ -36,6 +38,14 @@ In-app setup verifies release integrity before placing exact versions into priva
 **Code60 Agent** is built in and is the default provider. It embeds the open-source pi coding agent and needs only an OpenRouter API key.
 
 See [FAQ: Provider Authentication](provider-authentication.md) for per-provider login steps covering Code60 Agent, Antigravity, Claude, Codex, Copilot, Droid, Kiro, OpenCode, and Cursor.
+
+### Do I need to reinstall a provider after updating Code60?
+
+If you installed the CLI through Code60, it updates automatically. Code60 checks connected providers at startup and checks again before launching a provider. It installs the newer pinned version alongside the previous copy.
+
+If a download fails, Code60 keeps the previous files and retries the next time you launch that provider.
+
+If you installed the CLI yourself, keep using your usual update method. Code60 leaves system CLIs, custom commands and explicit executable overrides alone.
 
 ### Does Code60 work with local models?
 
@@ -67,6 +77,12 @@ Yes, in **Relay**, **Custom Assistants**, and project chats when two or more pro
 - **How to switch:** Click the provider logo in the chat composer between turns and pick another active provider from the menu.
 - **Continuity and safety:** Code60 starts and checks the new provider first, transfers active workers, and posts an inline handoff notice in the transcript. On the next turn, Code60 sends a summary of up to 12,000 characters that keeps the newest turns. The global primary provider stays the same.
 
+### Can I change the primary provider while agents work?
+
+Yes. Open **Settings → Providers** and choose **Set as Primary** for a provider that passed verification. You can also move that provider to the top of the list.
+
+New chats use the new default. Work in progress continues with its current provider.
+
 ### What happens when a provider cannot start a session?
 
 **Settings → Providers** keeps an active provider list in priority order, with the primary provider first. Users can reorder that list at any time.
@@ -76,3 +92,9 @@ When a session cannot start, Code60 tries the next active provider in that order
 ### What happens when a provider reaches its usage limit?
 
 The chat says the provider has hit a usage limit, and when to try again if Codex gives a time. Providers usually refuse the first message rather than the session start, so Code60 does not switch by itself. Wait for the reset or pick another provider in the composer.
+
+### Can another provider prepare a conversation summary?
+
+Yes. Code60 tries the next provider in priority order if the first cannot start, requires sign-in or reports a usage limit. Each provider gets at most one attempt within a total of two minutes.
+
+This applies to context handoffs and memory updates. The chat keeps its provider and the primary setting stays the same.

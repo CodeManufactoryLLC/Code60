@@ -32,6 +32,7 @@ Code60 is a local Node.js 24 backend and React/IBM Carbon browser application th
 | Actor | Access path | Authority |
 | --- | --- | --- |
 | **Developer / Local Operator** | Localhost browser (`127.0.0.1:<port>`) and local terminal `code60` CLI | Full application control, local service lifecycle, pairing policy, and Remote Access (Beta) toggle. |
+| **Desktop link owner** | Temporary Cloudflare HTTPS address with email PIN. By default only the first browser can skip local approval or a key. | Cloudflare terminates HTTPS. The owner grants control of the same workspace and terminal. |
 | **LAN Paired User** | Trusted RFC1918 IPv4 browser (`http://<lan-ip>:<port>`) with 60s single-use 6-digit code | Full application control after explicit takeover; cannot toggle LAN policy or call `/management/*`. |
 
 ## 3. External Systems

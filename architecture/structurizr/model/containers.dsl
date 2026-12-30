@@ -9,6 +9,8 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
         !include components-renderer.dsl
     }
 
+    tunnelHelper = container "Desktop tunnel helper" "Owned outbound connection for one verified email." "cloudflared" "Backend"
+
     gateway = container "Code60 Gateway" "Unified backend, scheduler, and MCP broker." "Node 24 / HTTP+SSE" "Backend" {
         properties {
             code_path "src/gateway/main.ts, src/gateway/container.ts"
@@ -104,6 +106,10 @@ code60 = softwareSystem "Code60" "Local browser app for orchestrating coding age
 developer -> code60.browserSpa "Uses localhost UI" "HTTP (127.0.0.1)"
 developer -> code60.managementCli "Checks status and pairing" "Terminal"
 developer -> code60.desktopShell "Opens, quits, sets start at login and pairing" "Desktop"
+developer -> quickTunnel "Verifies email, pairs and controls Desktop" "HTTPS and WSS"
+code60.gateway -> code60.tunnelHelper "Starts and stops the link" "Owned process"
+code60.tunnelHelper -> quickTunnel "Registers a protected outbound tunnel" "TLS"
+code60.tunnelHelper -> code60.gateway "Forwards only to the dedicated Desktop link listener" "Loopback HTTP and WebSocket"
 lanUser -> code60.browserSpa "Uses paired LAN UI" "HTTP (LAN)"
 developer -> externalMcp "Approves OAuth login" "HTTPS"
 

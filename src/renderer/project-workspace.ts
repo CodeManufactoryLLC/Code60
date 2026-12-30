@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { type DesktopRun, loadedProjects } from "../bridge/index.js";
+import { type DesktopRun, loadedProjects, presentRevisions } from "../bridge/index.js";
 import type { AppPagesProps } from "./app-page-props.js";
 import { shownChatKey } from "./campaigns/campaign-home-opens.js";
 import { chatEventKey, conversationId, projectChat, projectViewKey } from "./chats.js";
@@ -423,7 +423,8 @@ export function useProjectWorkspace({
       chatId && owner?.projectId && (!owner.archived || Boolean(owner.run?.pending?.length));
     const navigation = switchChat ? onChatNavigation?.({ type: "show", id: chatId }) : undefined;
     selectWorker(undefined);
-    const revision = review?.revisions.at(-1);
+    // Empty captures are hidden, so the newest shown revision is the one to open.
+    const revision = review && presentRevisions(review.revisions).at(-1);
     const destinationChat = switchChat ? owner : snapshot?.chat;
     const destination = scope.panel(
       sessionPanelId(undefined, destinationChat?.run?.id, destinationChat?.directory),
@@ -434,7 +435,7 @@ export function useProjectWorkspace({
             type: "revision",
             reviewId: id,
             revisionId: revision.id,
-            title: `Revision ${review.revisions.length}: ${review.title}`,
+            title: `Revision ${revision.number}: ${review.title}`,
           }
         : { type: "changes" },
     );

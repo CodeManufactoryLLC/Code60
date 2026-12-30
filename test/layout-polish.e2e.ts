@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { EntityMetadataCard } from "../src/renderer/entity-metadata-card.js";
 import { MessageCopy } from "../src/renderer/message-controls.js";
 import { RefreshAction } from "../src/renderer/refresh-action.js";
-import { browserApp, onboard } from "./fixtures/browser-app.js";
+import { browserApp, createDatabase, onboard } from "./fixtures/browser-app.js";
 
 // Issue #1087, group 4: small pieces that moved what sat beside or below them as their text or
 // state changed. Each piece is rendered as the app renders it, placed in the running app so the
@@ -141,4 +141,60 @@ test.describe("small layout pieces hold their size as they change", () => {
     expect(await background()).toBe(resting);
     await page.evaluate(() => document.getElementById("review-holder")?.remove());
   });
+});
+
+test("Workspace dialog keeps theme choices and actions aligned on small screens", async ({
+  browser,
+}, info) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page } = await fixture.open();
+    await onboard(page);
+    await createDatabase(page, fixture.directory);
+    const launcher = page.getByRole("button", { name: "Workspace", exact: true });
+    await launcher.click();
+    const dialog = page.getByRole("dialog", { name: "Workspace", exact: true });
+    const theme = dialog.getByRole("group", { name: "Color theme" });
+    await expect(theme.getByRole("radio", { checked: true })).toBeFocused();
+    await page.evaluate(() => document.fonts.ready);
+    for (const [width, choice] of [
+      [1280, "Light"],
+      [846, "Dark"],
+      [320, "System"],
+    ] as const) {
+      await page.setViewportSize({ width, height: 600 });
+      await theme.getByText(choice, { exact: true }).click();
+      await expect(theme.getByRole("radio", { name: choice })).toBeChecked();
+      await dialog.screenshot({ path: info.outputPath(`${choice}.png`) });
+      const rows = await dialog.locator(".footer-sidebar button").evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const { x, width } = button.getBoundingClientRect();
+          return { x, width };
+        }),
+      );
+      expect(rows).toHaveLength(4);
+      for (const row of rows) expect(row).toEqual(rows[0]);
+      expect(
+        await dialog
+          .locator(".cds--modal-content")
+          .evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBe(0);
+    }
+    await theme.getByRole("radio", { name: "System" }).press("ArrowRight");
+    await expect(theme.getByRole("radio", { name: "Light" })).toBeChecked();
+    const openPolling = dialog.getByRole("button", { name: "Open polling controls" });
+    const polling = page.getByRole("dialog", { name: "Polling controls" });
+    await openPolling.click();
+    await polling.getByRole("button", { name: "Close Polling controls" }).click();
+    await expect(openPolling).toBeFocused();
+    await openPolling.click();
+    await expect(polling).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(launcher).toBeFocused();
+  } finally {
+    await fixture.close();
+  }
 });

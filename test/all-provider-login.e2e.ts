@@ -1,6 +1,10 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
+import {
+  createProviderRuntime,
+  managedProviderDirectory,
+} from "../src/application/provider-runtime.js";
 import { openSettingsPage } from "./fixtures/browser-actions.js";
 import { browserApp } from "./fixtures/browser-app.js";
 import { syntheticProviderDownload } from "./fixtures/provider-artifacts.js";
@@ -38,6 +42,32 @@ async function stopped(log: string, relayWorkspace?: string) {
     )
     .toEqual([]);
 }
+
+test("browser: reconnecting a managed Copilot upgrades its CLI and keeps its login", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser, [], false, true, syntheticProviderDownload);
+  try {
+    const runtime = createProviderRuntime(fixture.env, { download: syntheticProviderDownload });
+    await runtime.policies.copilot?.install(new AbortController().signal);
+    const current = managedProviderDirectory(fixture.env, "copilot");
+    const previous = join(dirname(current), "0.0.1");
+    await rename(current, previous);
+    const credentials = join(fixture.directory, ".copilot/config.json");
+    await mkdir(dirname(credentials), { recursive: true });
+    await writeFile(credentials, '{"synthetic":true}');
+    const { page } = await fixture.open();
+    const wizard = page.locator(".agent-setup-dialog");
+    await wizard.getByRole("button", { name: "Copilot", exact: true }).click();
+    await expect(wizard.locator("p[role=status]")).toHaveText("Copilot connected");
+    expect(await runtime.valid("copilot")).toBe(true);
+    expect(await readdir(previous)).toContain("release.json");
+    expect(await readFile(credentials, "utf8")).toBe('{"synthetic":true}');
+    expect(fixture.gateway.application.snapshot().agentSetup?.enabled).toEqual(["copilot"]);
+  } finally {
+    await fixture.close();
+  }
+});
 
 for (const [id, name] of [
   ["antigravity", "Antigravity"],

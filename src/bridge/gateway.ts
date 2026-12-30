@@ -16,6 +16,8 @@ export const GATEWAY_LIMITS = {
   sessions: 16,
   requests: 64,
   pairingMs: 60_000,
+  desktopLinkStartupMs: 15 * 60_000,
+  desktopLinkPairingMs: 5 * 60_000,
   sessionMs: 12 * 60 * 60_000,
   interactionMs: 120_000,
   maxChooserMs: 30 * 60_000,
@@ -172,7 +174,16 @@ const describeBuild = (version: BuildVersion) =>
 /** The refusal when a page and its backend come from different builds (VER-3.1.1, VER-8.1.1). */
 export const buildMismatchMessage = (page: BuildVersion, backend: BuildVersion) =>
   `This page is from ${describeBuild(page)}, but the backend runs ${describeBuild(backend)}. Reload the page.`;
+export const desktopApprovalSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("request"), version: buildVersionSchema }),
+  z.strictObject({ action: z.enum(["wait", "cancel"]), id: z.uuid(), version: buildVersionSchema }),
+]);
+export const internetPairingSchema = z.strictObject({
+  code: z.string().regex(/^[a-f0-9]{32}$/),
+  version: buildVersionSchema,
+});
 export const pairingRequestSchema = z.strictObject({
+  remember: z.boolean().optional(),
   code: z.string().regex(/^(?:[a-f0-9]{16}|[0-9]{3}-?[0-9]{3})$/),
   version: buildVersionSchema,
 });
@@ -191,6 +202,9 @@ export const connectionRequestSchema = z.strictObject({ version: buildVersionSch
 export const connectionStatusSchema = z.strictObject({
   version: buildVersionSchema,
   requirePairing: z.boolean(),
+  pairingMode: z.enum(["lan", "server", "internet"]).optional(),
+  emailPairing: z.literal(true).optional(),
+  serverName: z.string().min(1).max(253).optional(),
   /** Present only for a loopback page while contributor dev telemetry is on. */
   devTelemetry: z.literal(true).optional(),
 });
@@ -252,6 +266,7 @@ export interface GatewayFrame {
   value?: unknown;
 }
 export interface BrowserSession {
+  server?: { maintenance?: string; name: string; deviceId: string; controller: string | null };
   /** Ephemeral page identity; never persisted as execution authority. */
   clientId?: string;
   token: string;

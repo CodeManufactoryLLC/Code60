@@ -1,0 +1,18 @@
+# Overlay for the portable Server. Caddy owns both public ports and ACME renewal.
+services:
+  https:
+    image: ${CODE60_EDGE_IMAGE:?Set the pinned Caddy image}
+    environment:
+      CODE60_DOMAIN: ${CODE60_DOMAIN:?Set a dedicated DNS name}
+      CODE60_HASH: ${CODE60_HASH:?Generate the owner password}
+    ports: !override
+      - "80:80"
+      - "443:443"
+    secrets: !reset []
+    volumes: !override
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - proxy-config:/config
+volumes:
+  certificates: {}
+  proxy-config: {}

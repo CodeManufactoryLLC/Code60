@@ -128,6 +128,8 @@ export class AcpError extends Error {
      * only: shown in their transcript, never in `message`, a run's reason, or anything an agent reads.
      */
     readonly detail?: string,
+    /** Structured quota refusal, independent of the provider's private diagnostic text. */
+    readonly usageLimited = false,
   ) {
     super(message);
     this.name = "AcpError";
@@ -167,6 +169,7 @@ function usageLimit(error: unknown): { resetsAt?: string } | undefined {
   const text =
     typeof data.message === "string" ? `${error.message}\n${data.message}` : error.message;
   const limited =
+    data.errorKind === "rate_limit" ||
     data.errorType === "UsageLimitReachedError" ||
     data.codexErrorInfo === "usageLimitExceeded" ||
     (data.reason === "model_request_rejected" && /\busage limit\b/i.test(text));
@@ -971,6 +974,7 @@ async function connectSession(
           usageLimitMessage(options.agentName, limit.resetsAt),
           false,
           imageTurn ? undefined : providerDetail(error),
+          true,
         );
       if (isAuthError(error)) throw new AcpError(authMessage(options.agentName), true);
       if (error instanceof AcpError) throw error;

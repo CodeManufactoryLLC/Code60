@@ -5,7 +5,7 @@ domain: subsystems
 kind: subsystem
 status: active
 summary: Drafts, command editing and insertion, review references, exact restoration and interrupted Undo.
-updated: 2026-12-28
+updated: 2026-12-29
 code_refs:
   - src/renderer/chat-composer.tsx
   - src/renderer/command-composer.tsx
@@ -62,7 +62,7 @@ command action in a table-controls header outside the scrolling list and editor 
 
 ## Command picker
 
-In project orchestrator chats, accept `/` or `$` for suggestions. Filter the ARIA combobox by name
+In project orchestrator chats, use `$` for Code60 command suggestions. Filter the ARIA combobox by name
 or title. Up/Down selects, Enter/Tab inserts `$name` with editable arguments and Escape dismisses
 without sending. Include bundled commands through `availableCommands` for suggestions and
 recognition. Saved commands win. Built-ins are neither editable database rows nor counted against
@@ -70,4 +70,4 @@ the saved limit.
 
 Send only the recognized leading dollar command name with the original text. The backend expands
 it. Mark recognized commands without altering Copy. Explain unknown dollar words as plain text.
-Unconverted slash-prefixed text stays literal. Never expand commands in worker chats.
+Slash-prefixed text goes to the agent unchanged. Never expand commands in worker chats.

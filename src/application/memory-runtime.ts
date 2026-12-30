@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { MemoryRecord, MemorySource } from "../bridge/index.js";
+import type { MemoryGeneration, MemoryRecord, MemorySource } from "../bridge/index.js";
 import {
   checkpointText,
   estimateMemoryTokens,
+  MemoryGenerationTimeoutError,
   type MemoryPreparation,
   type MemoryTurn,
   type RunEvent,
@@ -11,6 +12,7 @@ import {
 import type { GeneratedMemory, MemoryService, MemoryTarget } from "./memory-service.js";
 
 type Registered = { id: string; projectId: string | null };
+const CONTINUITY_PAGE_BYTES = 24_000;
 const secret =
   /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)|(?:sk-[A-Za-z0-9_-]{16,})|(?:\b(?:api[_-]?key|password|secret|access[_-]?token)\s*[:=]\s*["']?)[^\s"',;]+/gi;
 /** Keys, tokens and passwords never reach storage, a recall query or an explicit memory. */
@@ -38,6 +40,7 @@ export class MemoryRuntime implements RunMemory {
   private queuedBytes = 0;
   private sources: MemorySource[] = [];
   private checkpoint = "";
+  private pageBytes = CONTINUITY_PAGE_BYTES;
   private learningComplete = true;
   private forceRollover = false;
 
@@ -109,6 +112,7 @@ export class MemoryRuntime implements RunMemory {
     this.learningChanged();
     this.sources = [];
     this.checkpoint = "";
+    this.pageBytes = CONTINUITY_PAGE_BYTES;
     this.turnSources = [];
     this.assistantText = "";
     this.incomplete = false;
@@ -277,8 +281,14 @@ export class MemoryRuntime implements RunMemory {
             const before = this.sources.length;
             this.reuse(await this.service.generate(registration.id));
             if (this.sources.length === before) break;
-          } catch {
+          } catch (error) {
             signal.throwIfAborted();
+            if (error instanceof MemoryGenerationTimeoutError) {
+              // Don't immediately ask for the same large range again, or retry
+              // learning on the next send if this handoff also stalls.
+              this.learningComplete = false;
+              this.pageBytes = CONTINUITY_PAGE_BYTES / 2;
+            }
             break;
           } finally {
             signal.removeEventListener("abort", cancel);
@@ -286,23 +296,37 @@ export class MemoryRuntime implements RunMemory {
         }
       }
     }
+    let retried = false;
     while (this.sources.length) {
       signal.throwIfAborted();
       const page: MemorySource[] = [];
       let bytes = 0;
       for (const source of this.sources) {
         const size = Buffer.byteLength(JSON.stringify(source));
-        if (page.length && (bytes + size > 24000 || page.length === 64)) break;
+        if (page.length && (bytes + size > this.pageBytes || page.length === 64)) break;
         page.push(source);
         bytes += size;
       }
-      const result = await this.service.summarize(page, this.checkpoint, signal);
+      let result: MemoryGeneration;
+      try {
+        result = await this.service.summarize(page, this.checkpoint, signal);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!(error instanceof MemoryGenerationTimeoutError) || page.length < 2) throw error;
+        // Keep the validated prefix and shrink the failed page, including on a
+        // later mailbox retry. Allow just one extra attempt per preparation.
+        this.pageBytes = Math.floor(bytes / 2);
+        if (retried) throw error;
+        retried = true;
+        continue;
+      }
       signal.throwIfAborted();
       this.checkpoint = checkpointText(result);
       this.sources.splice(0, page.length);
       // This checkpoint can include Off-mode evidence. Never feed it into learning.
       this.learningComplete = false;
     }
+    this.pageBytes = CONTINUITY_PAGE_BYTES;
     return this.checkpoint;
   }
   async prepare(turn: MemoryTurn, signal: AbortSignal): Promise<MemoryPreparation> {

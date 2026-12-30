@@ -98,8 +98,24 @@
     top: 0;
     z-index: 2;
     background: var(--chat-bg);
-    padding-block: space.$spacing-02;
-    margin-block: calc(-1 * #{space.$spacing-02});
+    padding-block-end: space.$spacing-02;
+    margin-block-end: calc(-1 * #{space.$spacing-02});
+  }
+
+  // Grow into the gutters only. Matching padding keeps line breaks and the toggle fixed.
+  .chat-row[data-sticky-prompt] .user-prompt-text[data-variant='human'] {
+    --spread: calc(min(24px, var(--chat-inline)) * var(--prompt-pin, 0));
+    --top-radius: calc(3px * (1 - var(--prompt-pin, 0)));
+    max-inline-size: none;
+    inline-size: calc(100% + 2 * var(--spread));
+    margin-inline: calc(-1 * var(--spread));
+    padding-inline: calc(18px + var(--spread));
+    border-start-start-radius: var(--top-radius);
+    border-start-end-radius: var(--top-radius);
+
+    &[data-has-toggle] {
+      padding-inline-end: calc(2.25rem + var(--spread));
+    }
   }
 
   .chat-row .event.prompt {

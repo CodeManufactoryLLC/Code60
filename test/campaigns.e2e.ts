@@ -1327,6 +1327,11 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     const record = page.getByRole("region", { name: "Document: PR 412", exact: true });
     const closeRecord = page.getByRole("button", { name: "Close PR 412", exact: true });
     await expect(record).toContainText("Merged without an independent review of this commit.");
+    await expect(record.getByRole("heading", { name: "Export orders" })).toBeVisible();
+    await expect(record.getByText("acme/shop", { exact: true })).toBeVisible();
+    await expect(record.getByText(branch, { exact: true })).toBeVisible();
+    await expect(record.getByText(head.slice(0, 7), { exact: true })).toBeVisible();
+    await expect(record.getByRole("button", { name: "Open on GitHub" })).toBeEnabled();
     await shot("9-pull-request");
     await closeRecord.click();
     await expect(record).toHaveCount(0);

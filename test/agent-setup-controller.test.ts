@@ -333,12 +333,19 @@ it.runIf(sqliteAvailable())(
     ).toMatchObject({ mode: "visible", connected: false });
     expect((await call("code60_browser", { action: "set-mode", mode: "native" })).status).toBe(400);
     expect(controller.snapshot().agentSetup?.management?.blockedReason).toBeNull();
-    expect(controller.snapshot().agentSetup?.management?.primaryBlockedReason).toContain(
-      "active agent work",
-    );
-    await expect(
-      controller.providers.providerAction({ type: "set-primary", provider: "codex" }),
-    ).rejects.toThrow("active agent work");
+    expect(controller.snapshot().agentSetup?.management?.primaryBlockedReason).toBeNull();
+    // Only the existing project request should hang, not a new idle Relay connection.
+    working = false;
+    await controller.providers.providerAction({ type: "set-primary", provider: "codex" });
+    await relayIdle(controller);
+    expect(controller.defaultProvider()).toBe("codex");
+    await controller.chats.syncOrchestrationChat();
+    expect(shownChat(controller, projectId).run).toMatchObject({
+      id: chatId,
+      status: "running",
+      agent: "claude",
+    });
+    await controller.providers.providerAction({ type: "move", provider: "claude", index: 0 });
     await expect(controller.providers.beginAgentSetup({ mode: "primary" })).rejects.toThrow(
       "active orchestration work",
     );
@@ -479,7 +486,7 @@ it("excludes Relay sends throughout a pending primary-provider write", async () 
   save.mockRestore();
   expect(controller.snapshot().orchestration.provider).toBe("codex");
 });
-it("counts Relay request preparation as active work before changing a provider", async () => {
+it("preserves a pending Relay send while saving a new default", async () => {
   const { controller, agents, identity, attempt } = await fixture();
   await controller.providers.beginAgentSetup({ mode: "primary" });
   await attempt("claude");
@@ -505,15 +512,15 @@ it("counts Relay request preparation as active work before changing a provider",
   });
   try {
     await vi.waitFor(() => expect(checkpoint).toHaveBeenCalledOnce());
-    await expect(
-      controller.providers.providerAction({ type: "set-primary", provider: "codex" }),
-    ).rejects.toThrow("active agent work");
+    await controller.providers.providerAction({ type: "set-primary", provider: "codex" });
+    expect(controller.snapshot().orchestration.provider).toBe("codex");
   } finally {
     release();
     checkpoint.mockRestore();
   }
   await send;
-  expect(controller.snapshot().orchestration.provider).toBe("claude");
+  expect(relayChat(controller.snapshot()).run?.agent).toBe("claude");
+  expect(controller.defaultProvider()).toBe("codex");
 });
 
 it.skipIf(!sqliteAvailable())(
@@ -614,7 +621,7 @@ it("falls back to the next ready provider in the saved order, not the catalog or
 });
 
 it.runIf(sqliteAvailable())(
-  "does not block primary provider changes when interactive workers are idle",
+  "changes the primary with idle and running workers without stopping their work",
   async () => {
     let working = false;
     const { dir, controller, identity, attempt } = await fixture(() =>
@@ -649,7 +656,7 @@ it.runIf(sqliteAvailable())(
     expect(controller.snapshot().orchestration.provider).toBe("codex");
     expect(controller.snapshot().agentSetup?.primary).toBe("codex");
     await relayIdle(controller);
-    // Once a worker starts an active turn, primary changes are blocked again.
+    // Changing the default does not stop the worker that uses the previous primary.
     working = true;
     await controller.runs.start({
       agents: ["codex"],
@@ -659,14 +666,10 @@ it.runIf(sqliteAvailable())(
       projectId,
       databaseEpoch: controller.snapshot().databaseEpoch as number,
     });
-    await vi.waitFor(() =>
-      expect(controller.snapshot().agentSetup?.management?.primaryBlockedReason).toContain(
-        "active agent work",
-      ),
-    );
-    expect(controller.snapshot().agentSetup?.management?.blockedReason).toBeNull();
-    await expect(
-      controller.providers.providerAction({ type: "set-primary", provider: "claude" }),
-    ).rejects.toThrow("active agent work");
+    await vi.waitFor(() => expect(controller.hasBusyWork).toBe(true));
+    expect(controller.snapshot().agentSetup?.management?.primaryBlockedReason).toBeNull();
+    await controller.providers.providerAction({ type: "move", provider: "claude", index: 0 });
+    expect(controller.defaultProvider()).toBe("claude");
+    expect(controller.hasBusyWork).toBe(true);
   },
 );

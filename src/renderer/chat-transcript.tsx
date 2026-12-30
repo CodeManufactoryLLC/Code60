@@ -12,6 +12,7 @@ import { type SessionNotice, stepsContaining, type TimelineItem } from "./chat-t
 import { Icon } from "./icons.js";
 import { MessageCopy } from "./message-controls.js";
 import { PendingApprovals } from "./pending-approvals.js";
+import { trackPinnedPrompt } from "./pinned-prompt.js";
 import { keptScrollTop, nearTop } from "./relay-scrollback.js";
 import { SavedMessage } from "./saved-message.js";
 import { DeliveredTextContext } from "./sent-message.js";
@@ -198,6 +199,10 @@ export function ChatTranscript({
   }, [scrollKey]);
   const { pin, unpin, sync } = scroll;
   const viewport = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (active && viewport.current && list.current && typeof ResizeObserver === "function")
+      return trackPinnedPrompt(viewport.current, list.current);
+  }, [active]);
   const reachTop = useRef(onReachTop);
   reachTop.current = onReachTop;
   // Rows added above the reader keep them on the message they were reading.
