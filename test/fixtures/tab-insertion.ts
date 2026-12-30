@@ -508,7 +508,17 @@ export async function checkTabInsertion(
     }
     const cancel = finish === "cancel" || finish === "sweep" || finish === "selected";
     const cleanup = async (stage: string) => {
-      await expect(page.locator(".chat-tab:is([data-drop],[data-dragging])")).toHaveCount(0);
+      const samples = await trace.evaluate((t) => t.cleanupSamples());
+      await record({ name, stage, samples });
+      const endings =
+        cancel && stage === "released"
+          ? ["mouseup"]
+          : finish === "drop" || finish === "self"
+            ? ["drop", "dragend"]
+            : ["dragend"];
+      expect(samples, `${name} ${stage}`).toEqual(
+        endings.map((type) => ({ type, after: 0, nextFrame: 0 })),
+      );
       const expected = order(result);
       const moved = tabs.nth(result.indexOf(right ? "A" : "D"));
       for (const frame of [0, 1]) {
@@ -535,6 +545,9 @@ export async function checkTabInsertion(
     }
     await page.mouse.up();
     await cleanup("released");
+    const { losses, refocusedAfterMove } = await trace.evaluate((t) => t.endFocus());
+    const allowed = result !== "ABCD" && refocusedAfterMove ? [[], ["drop"]] : [[]];
+    expect(allowed, `${name} pressed tab lost focus`).toContainEqual(losses);
     if (finish === "selected") {
       await expect(destination).toHaveAttribute("data-selected", "true");
       // Both edges must cross a distinct, solid bar. Predict contrast from its
@@ -588,7 +601,20 @@ function observeStrip(page: Page) {
       id: tabId(el) ?? el?.id,
     });
     let pressed: Element | null = null;
+    let dropping = false;
+    let removed = false;
+    let refocusedAfterMove = false;
+    const focusouts: string[] = [];
     const transfers: ReturnType<typeof describe>[] = [];
+    document.addEventListener(
+      "focusout",
+      (event) => {
+        if (pressed && event.target === pressed) {
+          focusouts.push(dropping && !removed ? "drop" : "outside reorder");
+        }
+      },
+      true,
+    );
     document.addEventListener(
       "focusin",
       (event) => {
@@ -615,10 +641,37 @@ function observeStrip(page: Page) {
     let before = orders();
     const changes: (typeof before)[] = [];
     const events: { type: string; close: boolean; x: number; y: number }[] = [];
+    const flags = () =>
+      document.querySelectorAll(".chat-tab:is([data-drop],[data-dragging])").length;
+    // Observe bubbling after the strip handlers. Escape ends the drag before the
+    // separate mouseup. Preserve both counts even if a later render clears them.
+    const sample = async (type: string) => {
+      await Promise.resolve();
+      const after = flags();
+      const nextFrame = await new Promise<number>((resolve) =>
+        requestAnimationFrame(() => resolve(flags())),
+      );
+      return { type, after, nextFrame };
+    };
+    const samples: ReturnType<typeof sample>[] = [];
+    for (const type of ["drop", "dragend", "mouseup"]) {
+      window.addEventListener(type, () => {
+        if (type === "drop") dropping = false;
+        if (pressed) samples.push(sample(type));
+      });
+    }
     for (const type of ["dragstart", "dragenter", "drop", "dragend"]) {
       document.addEventListener(
         type,
         (event) => {
+          // Chromium can blur a focused tab while moving its DOM node. Only
+          // allow this during drop, with the same node back before first paint.
+          if (type === "drop") {
+            dropping = true;
+            requestAnimationFrame(() => {
+              refocusedAfterMove = removed && document.activeElement === pressed;
+            });
+          }
           const { clientX: x, clientY: y } = event as DragEvent;
           events.push({
             type,
@@ -630,7 +683,11 @@ function observeStrip(page: Page) {
         true,
       );
     }
-    new MutationObserver(() => {
+    new MutationObserver((records) => {
+      const tab = pressed?.closest(".chat-tab");
+      if (dropping && tab && records.some((r) => [...r.removedNodes].includes(tab))) {
+        removed = true;
+      }
       const next = orders();
       if (JSON.stringify(next) !== JSON.stringify(before)) changes.push(next);
       before = next;
@@ -638,10 +695,16 @@ function observeStrip(page: Page) {
     return {
       orders,
       events,
+      cleanupSamples: () => Promise.all(samples.splice(0)),
       beginFocus() {
         pressed = document.activeElement;
-        transfers.length = 0;
+        dropping = removed = refocusedAfterMove = false;
+        transfers.length = focusouts.length = samples.length = 0;
         return describe(pressed);
+      },
+      endFocus() {
+        pressed = null;
+        return { losses: focusouts, refocusedAfterMove };
       },
       focus,
       reset() {
@@ -654,7 +717,9 @@ function observeStrip(page: Page) {
         orders: orders(),
         events,
         changes,
-        flags: document.querySelectorAll(".chat-tab:is([data-drop],[data-dragging])").length,
+        focusouts,
+        refocusedAfterMove,
+        flags: flags(),
       }),
     };
   });
