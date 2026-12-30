@@ -1,0 +1,148 @@
+// Faster Quick. Input, focus and selection commit at once. Only paint follows them.
+@layer carbon-app {
+  .carbon-app {
+    --quick-select: 110ms;
+    --quick-exit: 80ms;
+    --quick-release: 60ms;
+    --quick-ease: cubic-bezier(.18, .7, .4, 1);
+    --quick-shade: color-mix(in srgb, var(--cds-text-primary) 6%, transparent);
+  }
+
+  @media (forced-colors: none) {
+    // Keep the underlying hover or selected fill. Carbon's default active fills can
+    // otherwise flash a much stronger colour before the control changes state.
+    .carbon-app .cds--btn--ghost {
+      --cds-background-active: var(--cds-background-hover);
+    }
+    .carbon-app .cds--btn--primary {
+      --cds-button-primary-active: var(--cds-button-primary-hover);
+    }
+    .carbon-app .cds--btn--secondary {
+      --cds-button-secondary-active: var(--cds-button-secondary-hover);
+    }
+    .carbon-app .cds--btn--tertiary {
+      --cds-button-tertiary-active: var(--cds-button-tertiary-hover);
+    }
+    .carbon-app .cds--btn--danger {
+      --cds-button-danger-active: var(--cds-button-danger-hover);
+    }
+    .carbon-app .command-palette-option {
+      --cds-layer-active-01: var(--cds-layer-hover-01);
+    }
+
+    // A separate fill leaves focus outlines, icons, selection and drag marks intact.
+    .carbon-app button:is(
+      .cds--btn, .cds--tabs__nav-link, .cds--overflow-menu, .cds--menu-item,
+      .chat-tab-button, .chat-tab-close, .chat-tab-add, .chat-steps-toggle,
+      .user-prompt-toggle, .projects-view-item, .search-link, .icon-button,
+      .campaign-row, .command-palette-option, .file-open-link
+    ):not(:disabled, [aria-disabled='true'], .cds--btn--disabled) {
+      &::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: var(--quick-shade);
+        opacity: 0;
+        @media (prefers-reduced-motion: no-preference) {
+          transition: opacity var(--quick-release) ease-out;
+        }
+      }
+      &:is(.cds--btn--primary, .cds--btn--secondary, .cds--btn--danger, .activity-bar-button)::before {
+        background: rgb(255 255 255 / 6%);
+      }
+      &:active::before {
+        opacity: 1;
+        transition: none;
+      }
+    }
+
+    // The marker belongs to the strip, not the button's outline or hit box.
+    .chat-tab[data-selected]::before {
+      content: '';
+      position: absolute;
+      inset: 0 0 auto;
+      height: 3px;
+      pointer-events: none;
+      z-index: 1;
+      background: var(--cds-text-secondary);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .carbon-app :is(.cds--btn, .cds--tabs__nav-link, .cds--overflow-menu) {
+      transition-property: background-color, color, border-color;
+      transition-duration: var(--quick-release);
+      &:active { transition-duration: 0s; }
+    }
+    // Return the space immediately on close. Let the toggle finish the release.
+    :is(#navigation-dock-button, #header-sidecar-toggle)[aria-expanded='false']:not(:active)::before {
+      transition-duration: var(--quick-exit);
+    }
+    .carbon-app :is(.cds--accordion__arrow, .cds--list-box__menu-icon, .cds--tree-node__toggle-icon) {
+      transition-duration: var(--quick-exit);
+      transition-timing-function: var(--quick-ease);
+    }
+
+    .chat-tab[data-selected]::before {
+      animation: quick-tab var(--selection-duration, var(--quick-select)) var(--quick-ease);
+    }
+    @keyframes quick-tab {
+      from {
+        transform: translateX(var(--selection-origin, 0)) scaleX(.92);
+        animation-timing-function: cubic-bezier(.17, .38, .45, .88);
+      }
+      32% { transform: translateX(calc(var(--selection-origin, 0px) * .26)) scaleX(1.09); }
+      61% { transform: translateX(clamp(-2%, calc(-1 * var(--selection-origin, 0px)), 2%)) scaleX(.98); }
+      to { transform: none; }
+    }
+
+    // The activity bar already reserves a white inset for the active view. Move
+    // just that mark. Limit long jumps between the two ends of the rail.
+    .carbon-app .product-activity-bar .activity-bar-button.cds--btn[aria-current='page'] {
+      box-shadow: none;
+      &::after {
+        content: '';
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 3px;
+        background: var(--code60-white);
+        pointer-events: none;
+        animation: quick-activity var(--quick-select) var(--quick-ease);
+      }
+    }
+    @keyframes quick-activity {
+      from { transform: translateY(clamp(-200%, var(--selection-origin, 0px), 200%)); }
+      61% { transform: translateY(clamp(-2%, calc(-1 * var(--selection-origin, 0px)), 2%)); }
+      to { transform: none; }
+    }
+
+    // Reveal the already laid out panel. Never interpolate the width or resize
+    // the transcript, terminal or editor on every frame.
+    .app[data-product-screen] > .app-workspace {
+      transition: --sidebar-reveal var(--quick-select) var(--quick-ease);
+      &:not([data-sidebar-open]) {
+        --sidebar-reveal: 0;
+        transition: none;
+      }
+      > .app-sidebar:not([hidden]) {
+        // Leave room for the splitter and narrow-window shadow at the outer edge.
+        clip-path: inset(-1rem calc(100% * (1 - var(--sidebar-reveal)) - 1rem) -1rem -1rem);
+      }
+    }
+    .chat-sidecar:not([hidden]) {
+      animation: quick-panel var(--quick-select) var(--quick-ease);
+    }
+    @keyframes quick-panel {
+      from { clip-path: inset(0 0 0 100%); }
+      to { clip-path: inset(0); }
+    }
+    .alert-popover {
+      animation: quick-popover var(--quick-select) var(--quick-ease);
+    }
+    @keyframes quick-popover {
+      from { clip-path: inset(0 0 100%); }
+      to { clip-path: inset(0); }
+    }
+  }
+}

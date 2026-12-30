@@ -46,6 +46,9 @@ export const HISTORY_SHADOW_ELEMENTS = [
  */
 export const HISTORY_SHADOW_CSS = [
   "*, *::before, *::after { transition: none !important; }",
+  // The history and its search results share a private Carbon row button. Match
+  // the instantaneous press on the other sidebar views without changing selection.
+  "@media (forced-colors: none) { button.cds--side-nav__link:active:not(:disabled) { background-image: linear-gradient(var(--quick-shade), var(--quick-shade)); } }",
   ":host(cds-overflow-menu-item:not([danger], [disabled])) .cds--overflow-menu-options__btn:focus-visible { background-color: var(--cds-layer-hover); }",
   ":host(cds-overflow-menu-item) .cds--overflow-menu-options__btn:focus { box-shadow: none; }",
   ":host(cds-aichat-history-header), :host(cds-aichat-history-toolbar[search-off]) { border-block-end: 0; }",

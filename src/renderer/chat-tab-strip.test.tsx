@@ -51,6 +51,40 @@ const find = (value: StripProps, match: (props: AnyProps) => boolean) => {
   return found.props as Record<string, (...values: unknown[]) => void>;
 };
 
+it("tracks selection in the current layout and forgets a closed tab's position", () => {
+  const tab = (left: number) => {
+    const properties = new Map<string, string>();
+    return {
+      left,
+      isConnected: true,
+      getBoundingClientRect() {
+        return { left: this.left };
+      },
+      style: {
+        setProperty: (name: string, value: string) => properties.set(name, value),
+        removeProperty: (name: string) => properties.delete(name),
+      },
+      origin: () => properties.get("--selection-origin"),
+    };
+  };
+  const select = find(props(), (p) => p["data-selected"] === true).ref;
+  if (!select) throw new Error("Selected tab has no indicator ref");
+  const first = tab(0);
+  const second = tab(180);
+  select(first);
+  select(null);
+  first.left = -20;
+  select(second);
+  expect(second.origin()).toBe("-200px");
+  select(second);
+  expect(second.origin()).toBe("-200px");
+  select(first);
+  expect(first.origin()).toBe("200px");
+  first.isConnected = false;
+  select(second);
+  expect(second.origin()).toBeUndefined();
+});
+
 it("lists open chats, then campaign documents, and marks what fills the work area", () => {
   const html = renderToStaticMarkup(<ChatTabStrip {...props()} />);
   expect(html.indexOf("Plan")).toBeLessThan(html.indexOf("Write the export"));

@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useState } from "react";
 import { Icon, type IconName } from "./icons.js";
+import { useSelectionOrigin } from "./selection-origin.js";
 import { useTabStripDrag } from "./tab-drag.js";
 import { TabLabel } from "./tab-label.js";
 
@@ -79,6 +80,7 @@ export function ChatTabStrip({
   /** Opens the New tab, which lists chats to open. */
   onNewTab?: (() => void) | undefined;
 }) {
+  const selection = useSelectionOrigin("horizontal");
   const isSelected = (kind: "tab" | "document", id: string | number) =>
     selected?.kind === kind && selected.id === id;
   const focusedTab = (element: Element) => {
@@ -153,6 +155,7 @@ export function ChatTabStrip({
           return (
             <div
               key={`${tab.kind}:${tab.id}`}
+              ref={active ? selection : undefined}
               className="chat-tab"
               {...drag.itemProps("tab", tab.id, index)}
               data-selected={active || undefined}
@@ -214,6 +217,7 @@ export function ChatTabStrip({
           return (
             <div
               key={`document:${document.id}`}
+              ref={active ? selection : undefined}
               className="chat-tab"
               {...drag.itemProps("document", String(document.id), index)}
               data-selected={active || undefined}
@@ -244,7 +248,11 @@ export function ChatTabStrip({
           );
         })}
         {blank && (
-          <div className="chat-tab" data-selected={selected?.kind === "blank" || undefined}>
+          <div
+            className="chat-tab"
+            ref={selected?.kind === "blank" ? selection : undefined}
+            data-selected={selected?.kind === "blank" || undefined}
+          >
             <button
               type="button"
               role="tab"
