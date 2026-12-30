@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on asking for a plan, provider planning modes, conversation schedules, and how Scheduled Jobs run and recover.
-updated: 2026-12-29
+updated: 2026-12-30
 code_refs:
   - src/contracts/commands.ts
   - src/automation/scheduler.ts
@@ -22,17 +22,25 @@ tags:
 
 # FAQ: Plans, Schedules, and Scheduled Jobs
 
-> **Applies to:** Code60 `v1.0.0-alpha.28` · **Last update:** `2026-12-29`
+> **Applies to:** Code60 `v1.0.0-alpha.29` · **Last update:** `2026-12-30`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Plans
 
 ### How do I get a plan before an agent starts?
 
-Ask for a plan, or start the message with `$plan`. The agent reads what it needs, replies with the plan, and waits until you agree. Until then it changes nothing and starts no work that changes files.
+Ask for a plan in any chat. In a project orchestrator chat, you can also start the message with `$plan`.
+
+The agent reads what it needs, replies with the plan, and waits until you agree. Until then it changes nothing and starts no work that changes files.
 
 - **Agree or change it:** Answer in the chat. There is no button to press, and Code60 keeps no separate plan document.
 - **Larger work:** For work that lasts days or needs several pull requests, create a campaign. See [What is a campaign?](campaigns.md#what-is-a-campaign)
+
+### How do I find a command?
+
+Type `$` at the start of a project orchestrator message to find Code60 commands. Commands you save in **Settings → Commands** take priority over defaults with the same name.
+
+Type `/` in a project, Relay or worker chat to see commands the current agent offers. Code60 sends `/name` and its arguments to the agent. Relay and worker chats leave `$` commands as plain text.
 
 ### Does `$plan` use my Agent Provider's planning feature?
 

@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60 auto-approval, agent sandboxing boundaries, and Agent Provider sandbox controls.
-updated: 2026-12-29
+updated: 2026-12-30
 code_refs:
   - src/core/config.ts
   - src/core/orchestrator.ts
@@ -22,7 +22,7 @@ tags:
 
 # FAQ: Permissions and Sandboxing
 
-> **Applies to:** Code60 `v1.0.0-alpha.28` · **Last update:** `2026-12-29`
+> **Applies to:** Code60 `v1.0.0-alpha.29` · **Last update:** `2026-12-30`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Security and Permissions

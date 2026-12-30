@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on accessibility support, programming languages, troubleshooting with the Debugger, quiet or waiting workers, bug reports, security disclosures, and feature requests.
-updated: 2026-12-29
+updated: 2026-12-30
 code_refs:
   - src/renderer/app.tsx
   - src/renderer/debugger.tsx
@@ -23,7 +23,7 @@ tags:
 
 # FAQ: Accessibility, Architecture, and Support
 
-> **Applies to:** Code60 `v1.0.0-alpha.28` · **Last update:** `2026-12-29`
+> **Applies to:** Code60 `v1.0.0-alpha.29` · **Last update:** `2026-12-30`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Accessibility
@@ -65,7 +65,15 @@ Open **Settings → Debugger** first. Its **Problems** table lists every case, i
 
 If the problem continues, report a bug as the next answer describes.
 
+### Can I inspect a tool call in a chat?
+
+Expand the step to see any file changes, file locations and output the agent reports. File links can open the relevant line. The preview cannot change files.
+
+Each event can include up to eight file changes, 16 locations and 16 KiB of output. Code60 keeps up to 64 KiB per side of a change and 256 KiB across all changes in the event.
+
 ### What happens when a worker goes quiet or waits for me?
+
+Open **Settings → Data Viewer → Sessions → Worker slots** to see which workers hold slots and why others wait. Each owner has a separate limit.
 
 Code60 watches every worker in the middle of a turn, in project chats and in **Relay**. It tells the worker's orchestrator once per turn for each kind of stall.
 

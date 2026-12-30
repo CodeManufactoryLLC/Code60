@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on campaigns, their Work Owner, limits, pull requests, change review and daily time, and on how Code60's agents send each other messages.
-updated: 2026-12-29
+updated: 2026-12-30
 code_refs:
   - src/application/plugins/campaigns/host.ts
   - src/gateway/campaign-delivery.ts
@@ -24,7 +24,7 @@ tags:
 
 # FAQ: Campaigns and Agent Messages
 
-> **Applies to:** Code60 `v1.0.0-alpha.28` · **Last update:** `2026-12-29`
+> **Applies to:** Code60 `v1.0.0-alpha.29` · **Last update:** `2026-12-30`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Campaigns

@@ -5,7 +5,7 @@ domain: reference
 kind: reference
 status: active
 summary: Frequently asked questions on Code60's standard Agent Provider catalog, local model harnesses, and repository or user-level skills.
-updated: 2026-12-29
+updated: 2026-12-30
 code_refs:
   - src/application/provider-catalog.ts
   - src/application/provider-runtime.ts
@@ -24,7 +24,7 @@ tags:
 
 # FAQ: Provider Support, Local Models, and Skills
 
-> **Applies to:** Code60 `v1.0.0-alpha.28` · **Last update:** `2026-12-29`
+> **Applies to:** Code60 `v1.0.0-alpha.29` · **Last update:** `2026-12-30`
 > Open **Settings → About** or run `code60 status` to check the local Code60 version.
 
 ## Provider Support
@@ -95,6 +95,8 @@ The chat says the provider has hit a usage limit, and when to try again if Codex
 
 ### Can another provider prepare a conversation summary?
 
-Yes. Code60 tries the next provider in priority order if the first cannot start, requires sign-in or reports a usage limit. Each provider gets at most one attempt within a total of two minutes.
+Yes. Code60 tries the next provider in priority order if the first cannot start, requires sign-in or reports a usage limit. Each provider gets one attempt per page.
+
+For each page, Code60 allows two minutes without output and five minutes in total. If a page times out, Code60 retries with smaller parts when possible.
 
 This applies to context handoffs and memory updates. The chat keeps its provider and the primary setting stays the same.
