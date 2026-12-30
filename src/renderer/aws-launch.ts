@@ -71,7 +71,7 @@ export function quickCreate(url: string, regionCode: string, options: LaunchOpti
 export const defaults = { type: "m6i.xlarge", gib: 200, hours: 24, count: 7 };
 // Pin the public release independently of the locally running Desktop version.
 export const templateUrl =
-  "https://code60-server-public-59bf0d4b1bc8.s3.us-east-1.amazonaws.com/code60/1.0.0-alpha.29-portable.1/b86e5a2cc09c8dd9243d3c8449204d34f971521100c8504caea93e2ade577096/server-v1.json";
+  "https://code60-server-public-59bf0d4b1bc8.s3.us-east-1.amazonaws.com/code60/1.0.0-alpha.29-portable.1/eef51adee06185d7fc7401968e8bf83cfd81b1cc81f7f21ac08287ee0ea96c46/server-v2.json";
 export const sizes = [
   { type: "m7i-flex.large", label: "Small · 2 vCPU · 8 GiB" },
   { type: "m6i.xlarge", label: "Standard · 4 vCPU · 16 GiB" },

@@ -59,8 +59,12 @@ test("browser: Remote Access (Beta) is available before provider setup", async (
     await aws.getByRole("button", { name: "Deploy on AWS" }).click();
     const popup = await review;
     await expect(popup).toHaveURL(/#\/stacks\/create\/review\?.*param_InstanceType=m7i-flex.large/);
+    const params = new URLSearchParams(new URL(popup.url()).hash.split("?")[1]);
+    expect(params.get("templateURL")).toMatch(/\/[0-9a-f]{64}\/server-v2\.json$/);
+    expect(params.has("param_ClientCidr")).toBe(false);
     expect(await popup.evaluate(() => window.opener === null)).toBe(true);
     await popup.close();
+    await expect(aws.getByText(/blank to sign in from anywhere/)).toBeVisible();
     await expect(aws.getByText("AWS browser terminal")).toBeVisible();
     await expect(aws.getByText("sudo /usr/local/sbin/code60-server pair")).toBeVisible();
     await local.page.setViewportSize({ width: 390, height: 740 });
