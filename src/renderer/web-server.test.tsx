@@ -1,7 +1,13 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { formatDateTime } from "./date-format.js";
-import { lanDeviceDetail, PairedDevices, serverOrigin } from "./web-server.js";
+import {
+  AwsLaunch,
+  AwsNetworkHelp,
+  lanDeviceDetail,
+  PairedDevices,
+  serverOrigin,
+} from "./web-server.js";
 
 describe("paired device details", () => {
   const device = {
@@ -65,4 +71,30 @@ it("accepts only an exact HTTPS server origin", () => {
     "https://site.org/?key=abc",
   ])
     expect(serverOrigin(text)).toBeNull();
+});
+
+it("only offers sign-in from anywhere with a supported AWS template", () => {
+  const legacy = renderToStaticMarkup(
+    <AwsNetworkHelp template="https://example.org/server-v1.json" />,
+  );
+  expect(legacy).toContain("/32");
+  expect(legacy).not.toContain("blank to sign in from anywhere");
+  const current = renderToStaticMarkup(
+    <AwsNetworkHelp template="https://example.org/server-v2.json" />,
+  );
+  expect(current).toContain("blank to sign in from anywhere");
+  expect(current).toContain("Only invited users");
+  expect(current).not.toContain("checkip");
+});
+
+it("offers AWS review and pairing instructions without collecting account details", () => {
+  const html = renderToStaticMarkup(<AwsLaunch />);
+  expect(html).toContain("Deploy on AWS");
+  expect(html).toContain("code60.example.com");
+  expect(html).toContain("$234.15 USD");
+  expect(html).toContain("AWS browser terminal");
+  expect(html).toContain("sudo /usr/local/sbin/code60-server pair");
+  expect(html).toContain("60 seconds");
+  expect(html).not.toContain("<input");
+  expect(html).not.toContain("<details open");
 });

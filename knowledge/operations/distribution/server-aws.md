@@ -5,7 +5,7 @@ domain: operations
 kind: runbook
 status: active
 summary: Review the cost, launch a private EC2 writer, sign in through Cognito and recover encrypted Server storage.
-updated: 2026-12-29
+updated: 2026-12-30
 code_refs:
   - docker/server/aws/template.mjs
   - docker/server/aws/bootstrap.sh
@@ -24,20 +24,21 @@ tags:
 
 # Launch Code60 Server on EC2
 
-**Release candidate.** Use the launch page for the exact Server image you tested. This profile runs one owner in **US East (N. Virginia), us-east-1**. You pay AWS and your AI provider directly. Code60 Cloud is unnecessary. For other DNS providers or infrastructure, use [Compose](server.md).
+One owner in **US East (N. Virginia), us-east-1**. Pay AWS and your AI provider directly. No Code60 Cloud account necessary. For other DNS providers use [Compose](server.md).
 
 ## Before creating anything
 
-- Use a delegated public Route 53 zone in the deployment account. Choose a new lowercase hostname below it, a reachable administrator email, an authenticator app and a stable public IPv4 egress address. Use your address with `/32` or a trusted network no wider than `/24`. No DNS edit, SSH key or provider token is needed. Confirm two usable availability zones, EC2 capacity and VPC, NAT, Elastic IP and ALB quotas.
+- Select a delegated public Route 53 zone in this account. Enter a new lowercase hostname such as `code60.example.com` and your email. Have an authenticator app ready. Check capacity in two zones and VPC, NAT, Elastic IP and ALB quotas.
+- In v2, leave **ClientCidr** blank to sign in from anywhere. Anyone on IPv4 can reach the HTTPS sign-in page. To restrict access as in v1, enter your public IPv4 address with `/32` or a trusted range up to `/24`.
 - The deployment principal needs CloudFormation create, describe, update, rollback and delete access. Review permissions to create, tag, read, change and delete the template's EC2, EBS, VPC, Elastic Load Balancing, ACM, Cognito, Lambda, SSM association and DLM resources. Allow Route 53 GetHostedZone, ListResourceRecordSets, ChangeResourceRecordSets and GetChange on the chosen zone and changes. Allow reading the template, the public Amazon Linux AMI parameter and use of the account's EBS encryption key.
 - Review IAM role, inline policy, instance profile and PassRole access for EC2, DLM and Lambda, and service-linked role creation on first use. Acknowledge **CAPABILITY_IAM**. The signed-in operator also needs Session Manager start, resume and terminate permissions on this host and its shell document. Restrict that access like root. Enable durable CloudTrail management logging. Ensure interactive pairing sessions will not record codes. Never use Run Command to retrieve a proof.
-- The host has no public address. Only the load balancer reaches its TLS port. The edge admits your network and the NAT address used for its launch test. Cognito requires an invitation and software-token MFA. Browser pairing remains separate. Anyone with control can run code, so use trusted repositories and devices.
+- The host has no public address. Only the load balancer reaches its TLS port. Cognito requires an invitation and software-token MFA. Browser pairing remains separate. Anyone with control can run code, so use trusted repositories and devices.
 
 **Free plan accounts.** Check `aws freetier get-account-plan-state --region us-east-1`. On a Free plan use the eligible m7i-flex.large (2 vCPU, 8 GiB) instead of the 4-vCPU default. Verify eligibility with `aws ec2 describe-instance-types --region us-east-1 --filters Name=free-tier-eligible,Values=true`. At $0.09576/hour the smaller configuration estimates $163.89/month before credits. Other services may cost money.
 
 ## Budget
 
-The launch page recalculates the estimate as you change size, storage and retention. Illustrative Linux on-demand prices in USD use 730 hours. Verify current rates before launch. At the defaults the estimate is **$234.15/month**.
+The default estimate is **$234.15/month** for 730 Linux hours. Check current rates before launch.
 
 | Component | Assumption | Monthly |
 |---|---|---:|
@@ -51,7 +52,7 @@ Totals use unrounded values. Extra addresses, regional transfers, authentication
 
 ## Create and connect
 
-1. Select **Deploy Code60 Server on AWS** on the verified release page. Sign in to the intended account. Review the [quick-create form](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-console-create-stacks-quick-create-links.html), choose a unique stack name, enter the inputs above and leave RestoreSnapshot empty. Review the sizes and backup interval. Choose **Create stack** once.
+1. Under **Settings → Remote Access (Beta) → Run Code60 on AWS**, select a size and **Deploy on AWS**. The release page also offers custom storage and backups. Sign in to the intended account. Review the [quick-create form](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-console-create-stacks-quick-create-links.html), choose a unique stack name, enter the inputs above and leave RestoreSnapshot empty. Review the sizes and backup interval. Choose **Create stack** once.
 2. Track Events. A DNS check precedes the VPC and certificate. ACM validates automatically. Systems Manager installs the digest, checks EBS, starts Server and verifies the gateway, target and Cognito redirect. A failed check blocks the invitation. Wait for CREATE_COMPLETE and record ServerUrl, ServerRelease, ServerImage, InstanceId, VolumeId and BackupPolicy outside the stack.
 3. Accept the Cognito email invitation, open ServerUrl, change the temporary password and enroll an authenticator. In EC2 select the output instance and **Connect → Session Manager**. Alternatively, with the AWS CLI and Session Manager plugin on your computer, run the stack's `ConnectCommand` locally. Wait for the remote prompt. Only **inside the EC2 shell** run `sudo /usr/local/sbin/code60-server inspect`, then `sudo /usr/local/sbin/code60-server pair`. Enter the one-use `code` in Code60 within 60 seconds. Use `exit` to return to your computer. Keep it out of tickets, recordings and logs.
 4. Connect the AI provider and Git in Code60 following the [campaign setup](server.md#3-start-a-campaign-without-a-desktop). For host commands substitute `sudo docker exec -u node code60` for `server_compose exec code60`. Verify a campaign and its stream from the paired browser.
@@ -64,7 +65,7 @@ On failure inspect CloudFormation events and the Install association execution d
 
 In the private host shell define `server() { sudo /usr/local/sbin/code60-server "$@"; }`. Use `server drain change-1 120`. Timeout leaves work closed. Continue waiting or run `server cancel cancel-1`. For a stopped portable export use `server report`, `server backup copy-1` and `server verify copy-1` with a separate random recovery key on stdin. The file is under `/srv/code60/transfer`. Follow [portable recovery](server-portable.md) for the key and exclusions.
 
-Review a change set before updating. Retention, interval and client network changes can be in place. The [launch template](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/create-launch-template.html) resolves the current Amazon Linux 2023 AMI at instance launch. Inspect changes with `aws cloudformation describe-change-set --change-set-name <arn> --include-property-values`. Cancel if an unexpected Host replacement appears. For OS refresh, create a replacement from a backup. Before an image change drain and back up, keep the old digest and check compatibility. Change only to a compatible release. Check the association, `server inspect` and the HTTPS challenge after update. Stop a held gateway with `sudo systemctl stop code60`, then `server resume change-2` and `server ready`. Expand ext4 with `resize2fs` on the verified mounted device after growing EBS. Do not shrink disks. Treat host, zone and identity changes as replacements.
+Review a change set before updating. You can change backup settings or replace one allowed range with another. Switching between restricted and anywhere access requires a new stack. Follow the recovery steps below. The [launch template](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/create-launch-template.html) resolves the current Amazon Linux 2023 AMI at instance launch. Inspect changes with `aws cloudformation describe-change-set --change-set-name <arn> --include-property-values`. Cancel if an unexpected Host replacement appears. For OS refresh, create a replacement from a backup. Before an image change drain and back up, keep the old digest and check compatibility. Change only to a compatible release. Check the association, `server inspect` and the HTTPS challenge after update. Stop a held gateway with `sudo systemctl stop code60`, then `server resume change-2` and `server ready`. Expand ext4 with `resize2fs` on the verified mounted device after growing EBS. Do not shrink disks. Treat host, zone and identity changes as replacements.
 
 ## Recover and remove
 

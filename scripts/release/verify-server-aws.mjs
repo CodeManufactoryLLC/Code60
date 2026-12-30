@@ -94,12 +94,46 @@ assert.equal(
   https.Ipv6Ranges.length + https.UserIdGroupPairs.length + https.PrefixListIds.length,
   0,
 );
-assert.ok(
-  JSON.stringify(https.IpRanges.map((r) => r.CidrIp).sort()) ===
-    JSON.stringify([parameters.ClientCidr, id.OutboundAddress + "/32"].sort()),
+assert.equal(typeof parameters.ClientCidr, "string");
+const anywhere = parameters.ClientCidr === "";
+if (anywhere) assert.match(expected.key, /\/server-v2\.json$/);
+else assert.match(parameters.ClientCidr, /\/(?:2[4-9]|3[0-2])$/);
+assert.deepEqual(
+  https.IpRanges.map((r) => r.CidrIp).sort(),
+  anywhere ? ["0.0.0.0/0"] : [parameters.ClientCidr, `${id.OutboundAddress}/32`].sort(),
   "Unexpected HTTPS source networks.",
 );
+const [alb] = read(
+  "elbv2",
+  "describe-load-balancers",
+  "--load-balancer-arns",
+  id.Edge,
+).LoadBalancers;
+assert.deepEqual(alb.SecurityGroups, [id.EdgeGroup]);
+const listeners = read("elbv2", "describe-listeners", "--load-balancer-arn", id.Edge).Listeners;
+assert.equal(listeners.length, 1);
+const [listener] = listeners;
+assert.equal(listener.Port, 443);
+assert.equal(listener.Protocol, "HTTPS");
+assert.equal(listener.DefaultActions.length, 1);
+assert.equal(listener.DefaultActions[0].Type, "fixed-response");
+assert.equal(listener.DefaultActions[0].FixedResponseConfig.StatusCode, "403");
+const rules = read("elbv2", "describe-rules", "--listener-arn", listener.ListenerArn).Rules.filter(
+  (rule) => !rule.IsDefault,
+);
+assert.equal(rules.length, 1);
+const [{ Actions: actions, Conditions: conditions }] = rules;
+assert.equal(conditions.length, 1);
+assert.equal(conditions[0].Field, "host-header");
+assert.deepEqual(conditions[0].HostHeaderConfig.Values, [parameters.Hostname]);
+assert.deepEqual(
+  actions.map((action) => action.Type),
+  ["authenticate-cognito", "forward"],
+);
+assert.equal(actions[0].AuthenticateCognitoConfig.OnUnauthenticatedRequest, "authenticate");
+assert.equal(actions[1].TargetGroupArn, id.Targets);
 const pool = read("cognito-idp", "describe-user-pool", "--user-pool-id", id.Owners).UserPool;
+assert.equal(actions[0].AuthenticateCognitoConfig.UserPoolArn, pool.Arn);
 assert.equal(pool.AdminCreateUserConfig.AllowAdminCreateUserOnly, true);
 assert.equal(pool.MfaConfiguration, "ON");
 assert.equal(

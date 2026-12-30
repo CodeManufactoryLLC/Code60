@@ -38,6 +38,39 @@ test("browser: Remote Access (Beta) is available before provider setup", async (
     await expect(last).toBeInViewport({ ratio: 1 });
     await local.page.mouse.wheel(0, -distance);
     await expect(first).toBeInViewport({ ratio: 1 });
+    const aws = settings.getByRole("region", { name: "Run Code60 on AWS" });
+    const size = aws.getByLabel("Server size");
+    await expect(size).toHaveValue("m6i.xlarge");
+    await expect(aws.getByLabel("Monthly estimate")).toHaveText("$234.15 USD");
+    await local.page.setViewportSize({ width: 1440, height: 880 });
+    await aws.scrollIntoViewIfNeeded();
+    await local.page.screenshot({ path: test.info().outputPath("aws-launch.png") });
+    await size.selectOption("m6i.2xlarge");
+    await expect(aws.getByLabel("Monthly estimate")).toHaveText("$374.31 USD");
+    await size.selectOption("m7i-flex.large");
+    await expect(aws.getByLabel("Monthly estimate")).toHaveText("$163.89 USD");
+    // Stop at the AWS boundary. Never send a test request to the real console.
+    await local.page
+      .context()
+      .route("https://us-east-1.console.aws.amazon.com/**", (route) =>
+        route.fulfill({ contentType: "text/html", body: "Review stack" }),
+      );
+    const review = local.page.context().waitForEvent("page");
+    await aws.getByRole("button", { name: "Deploy on AWS" }).click();
+    const popup = await review;
+    await expect(popup).toHaveURL(/#\/stacks\/create\/review\?.*param_InstanceType=m7i-flex.large/);
+    const params = new URLSearchParams(new URL(popup.url()).hash.split("?")[1]);
+    expect(params.get("templateURL")).toMatch(/\/[0-9a-f]{64}\/server-v2\.json$/);
+    expect(params.has("param_ClientCidr")).toBe(false);
+    expect(await popup.evaluate(() => window.opener === null)).toBe(true);
+    await popup.close();
+    await expect(aws.getByText(/blank to sign in from anywhere/)).toBeVisible();
+    await expect(aws.getByText("AWS browser terminal")).toBeVisible();
+    await expect(aws.getByText("sudo /usr/local/sbin/code60-server pair")).toBeVisible();
+    await local.page.setViewportSize({ width: 390, height: 740 });
+    expect(await aws.evaluate((section) => section.scrollWidth <= section.clientWidth)).toBe(true);
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport({ ratio: 1 });
     const snapshot = await local.page.evaluate(() => window.code60.snapshot());
     expect(snapshot.agentSetup?.complete).toBe(false);
     expect(snapshot.database).toBe(
@@ -165,6 +198,7 @@ test("browser: LAN beta pairs an HTTP browser, preserves approved work on disabl
     expect(await readdir(fixture.processLog)).toEqual(beforeMcp);
     const remoteSettings = await serverPage(page);
     await expect(remoteSettings.getByRole("switch")).toBeDisabled();
+    await expect(remoteSettings.getByRole("button", { name: "Deploy on AWS" })).toHaveCount(0);
     await expect(remoteSettings.getByLabel("LAN pairing code")).toHaveCount(0);
     await expect(
       remoteSettings.getByText("Manage access on the computer running Code60."),

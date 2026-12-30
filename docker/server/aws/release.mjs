@@ -3,66 +3,11 @@ import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { defaults, monthly, quickCreate } from "../../../src/renderer/aws-launch.ts";
 import { template, region, release, checksum, templateVersion } from "./template.mjs";
 
-export function monthly({ type = "m6i.xlarge", gib = 200, hours = 24, count = 7 } = {}) {
-  const hourly = { "m6i.xlarge": 0.192, "m6i.2xlarge": 0.384, "m7i-flex.large": 0.09576 }[type];
-  if (
-    typeof hourly !== "number" ||
-    !Number.isInteger(gib) ||
-    gib < 50 ||
-    gib > 2048 ||
-    ![12, 24].includes(hours) ||
-    !Number.isInteger(count) ||
-    count < 1 ||
-    count > 90
-  )
-    throw Error("Check the instance, disk and backup settings.");
-  return {
-    EC2: 730 * hourly,
-    "gp3 disks": (40 + gib) * 0.08,
-    Snapshots: gib * (0.5 + (0.02 * (count - 1) * hours) / 24) * 0.05,
-    "Load balancer": 730 * (0.0225 + 0.008),
-    "NAT gateway": 730 * 0.045 + 25 * 0.045,
-    "Public IPv4": 730 * 3 * 0.005,
-    "Internet egress": 10 * 0.09,
-    "Existing DNS zone": 0.5,
-  };
-}
+export { monthly, quickCreate };
 
-export function quickCreate(url, regionCode, options) {
-  monthly(options);
-  const object = new URL(url);
-  if (
-    regionCode !== "us-east-1" ||
-    !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]\.s3\.us-east-1\.amazonaws\.com$/.test(object.hostname) ||
-    object.origin !== "https://" + object.hostname ||
-    object.username ||
-    object.password ||
-    object.search ||
-    object.hash ||
-    !/^\/code60\/[a-zA-Z0-9.-]+\/[0-9a-f]{64}\/server-v[0-9]+\.json$/.test(object.pathname)
-  )
-    throw Error("Use the immutable regional S3 template URL.");
-  const form = new URLSearchParams({
-    templateURL: url,
-    stackName: "code60-server",
-    param_InstanceType: options.type,
-    param_DataGiB: String(options.gib),
-    param_SnapshotInterval: String(options.hours),
-    param_SnapshotCount: String(options.count),
-  });
-  return (
-    "https://" +
-    regionCode +
-    ".console.aws.amazon.com/cloudformation/home?region=" +
-    regionCode +
-    "#/stacks/create/review?" +
-    form
-  );
-}
-
-const defaults = { type: "m6i.xlarge", gib: 200, hours: 24, count: 7 };
 export function assets(image, bucket) {
   const body = JSON.stringify(template(image)) + "\n";
   if (Buffer.byteLength(body) > 51200)
@@ -160,12 +105,14 @@ async function main() {
   const write = (name, value) => writeFileSync(join(out, name), value);
   write(base + ".json", body);
   write("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
-  write(
-    "guide.md",
-    readFileSync(
-      new URL("../../../knowledge/operations/distribution/server-aws.md", import.meta.url),
-    ),
+  // The public S3 prefix contains only the guide, launch page and template.
+  const tag = release.replace(/-portable\.\d+$/, "");
+  const docs = `https://github.com/CodeManufactoryLLC/Code60/blob/v${tag}/knowledge/operations/distribution/`;
+  const guide = readFileSync(
+    new URL("../../../knowledge/operations/distribution/server-aws.md", import.meta.url),
+    "utf8",
   );
+  write("guide.md", guide.replaceAll("](server", `](${docs}server`));
   // A preview never presents an unpublished object as a working launch.
   write(
     "index.html",

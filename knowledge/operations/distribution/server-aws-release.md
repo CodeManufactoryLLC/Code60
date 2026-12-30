@@ -5,9 +5,10 @@ domain: operations
 kind: runbook
 status: active
 summary: Generate immutable AWS launch artifacts, validate security, rehearse a disposable stack and verify the links before publication.
-updated: 2026-12-29
+updated: 2026-12-30
 code_refs:
   - docker/server/aws/release.mjs
+  - src/renderer/aws-launch.ts
   - docker/server/aws/launch.html
   - docker/server/aws/security.guard
   - docker/server/aws/preflight.py
@@ -58,7 +59,7 @@ npm run release:server:aws -- --image "$image" --bucket "$bucket" --verify --int
 ```
 
 - Follow the generated button and confirm the regional console, HTTPS S3 URL, name, price inputs and IAM acknowledgement. For automation use `manifest.json`'s `url` with CloudFormation create-stack or a CREATE change set. Use the same parameters, CAPABILITY_IAM and a stable client request token. Inspect validation with `aws cloudformation describe-events`. Track the stack ID and physical IDs. Do not retry a lost response under another name.
-- After CREATE_COMPLETE, run `npm run verify:server:aws -- --stack "$stack"` from the allowed client network with permission to read stack outputs and resources, EC2 instances, volumes and security groups, SSM associations, Cognito user pool and MFA settings, DLM policies and load balancer target health. On clean infrastructure verify the external redirect, MFA invitation and enrollment, rejection of public sign-up and unpaired writes, a private readiness response without application data and no direct gateway access. Confirm the runtime digest matches Compose. Pair, run a campaign, review its streamed transcript, reconnect and inspect the worktree.
+- After CREATE_COMPLETE, run `npm run verify:server:aws -- --stack "$stack"` from an allowed network (any IPv4 network when ClientCidr is blank) with permission to read stack outputs and resources, EC2 instances, volumes and security groups, SSM associations, Cognito user pool and MFA settings, DLM policies and load balancers, listeners, rules and target health. On clean infrastructure verify the external redirect, MFA invitation and enrollment, rejection of public sign-up and unpaired writes, a private readiness response without application data and no direct gateway access. Confirm the runtime digest matches Compose. Pair, run a campaign, review its streamed transcript, reconnect and inspect the worktree.
 - Exercise bootstrap failure and retry with a new test-only release pin. Confirm a failed install sends no invitation. Check stack update and replacement after draining. Observe DLM create a scheduled recovery point, restore it and verify the campaign and handover. Never allow two active copies. Delete the disposable stack and verify DNS, retained storage and recovery before explicitly cleaning up test-only disks and snapshots. Record costs and any residual validation records.
 
 ## Private rehearsal, 2026-12-29
@@ -69,6 +70,16 @@ After source deletion a replacement restored a stopped EBS snapshot with the inv
 
 Before publishing, repeat acceptance with the final artifacts in a clean account. Include the first campaign and stream, a scheduled DLM snapshot with campaign data and recovery. The private run used an on-demand snapshot. The campaign and streaming journeys ran locally.
 
+## Public artifact rehearsal, 2026-12-30
+
+The `1.0.0-alpha.29-portable.1` test used public ECR and a versioned S3 bucket. The initial small stack reported success before the first Systems Manager execution finished. The final template adds `ServerReady`. It requires a signal from the host after the installation, target health and Cognito redirect checks. The invitation depends on both the association and this signal.
+
+A change set on the same rehearsal stack added the gate without replacing the host or disk. CloudFormation received the signal, then completed the update. The live template matched the public JSON. The release verifier checked the private host, storage, backup schedule, target health, MFA policy and redirects. This run did not exercise interactive MFA, a scheduled restore or a second clean install of the final template.
+
 ## Publish after acceptance
 
-Use the public release registry and bucket. Revalidate the final pin and repeat acceptance for the final template. Run the verification command without `--internal` to check anonymous template retrieval and the registry manifest. Publish `guide.md` and `index.html` beside `server-v1.json` at the same immutable prefix. Set HTML content type for the launch page. Use `release.md` in the GitHub release and attach the downloadable versioned JSON. Test the published links from a separate account. Never attach a sandbox manifest, credentials, private host details or a presigned URL.
+Use the public release registry and bucket. Revalidate the final pin and repeat acceptance for the final template. Run the verification command without `--internal` to check anonymous template retrieval and the registry manifest. Publish `guide.md` and `index.html` beside `server-v2.json` at the same immutable prefix. Set HTML content type for the launch page. Use `release.md` in the GitHub release and attach the downloadable versioned JSON. Test the published links from a separate account. Never attach a sandbox manifest, credentials, private host details or a presigned URL.
+
+## Desktop launch
+
+Desktop and the release page share the price calculation and CloudFormation link builder in `src/renderer/aws-launch.ts`. After public verification, set `templateUrl` to the exact HTTPS URL in the public manifest. Keep the previous URL available for older apps. Run `npm run test:server:aws` and the Remote Access browser tests. Confirm the release, region, settings and template hash before packaging Desktop. A new Desktop version can continue to launch a previous Server release.

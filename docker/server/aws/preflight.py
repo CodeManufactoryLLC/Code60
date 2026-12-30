@@ -11,9 +11,13 @@ def validate(route53, event):
     previous = event.get("OldResourceProperties", {})
     if os.environ["AWS_REGION"] != "us-east-1":
         raise ValueError("Choose the supported region us-east-1.")
-    network = ipaddress.ip_network(props["ClientCidr"], strict=True)
-    if network.version != 4 or network.prefixlen < 24 or not network.is_global:
-        raise ValueError("Supply a public IPv4 client network between /24 and /32.")
+    anywhere = props["ClientCidr"] == "Anywhere"
+    if previous and anywhere != (previous.get("ClientCidr") == "Anywhere"):
+        raise ValueError("Changing between restricted and anywhere access requires a new stack.")
+    if not anywhere:
+        network = ipaddress.ip_network(props["ClientCidr"], strict=True)
+        if network.version != 4 or network.prefixlen < 24 or not network.is_global:
+            raise ValueError("Supply a public IPv4 client network between /24 and /32.")
     host = props["Hostname"] + "."
     zone_id = props["Zone"]
     zone = route53.get_hosted_zone(Id=zone_id)["HostedZone"]

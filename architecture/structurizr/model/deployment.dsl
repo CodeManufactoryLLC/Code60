@@ -123,7 +123,7 @@ deploymentEnvironment "AwsServer" {
         infrastructureNode "Owner authentication" "Invitation and software-token MFA guard all browser traffic." "Cognito"
         infrastructureNode "Installation" "Check zone and run a versioned bootstrap. Administration uses Session Manager." "Lambda and Systems Manager"
         deploymentNode "Dedicated VPC" "Two public subnets, one private subnet." "VPC" {
-            infrastructureNode "HTTPS edge" "Only allowed client IPv4 ranges and the private launch probe." "Application Load Balancer"
+            infrastructureNode "HTTPS edge" "Public HTTPS sign-in with optional IPv4 restriction. Only authenticated requests reach the private host." "Application Load Balancer"
             infrastructureNode "NAT" "Outbound registry, Git and provider access." "NAT Gateway"
             deploymentNode "Private EC2 writer" "No SSH listener or public IP. Enforce metadata isolation." "Amazon Linux 2023" {
                 infrastructureNode "Host proxy" "Forwards private TLS to the loopback gateway. Excludes authentication headers." "NGINX"

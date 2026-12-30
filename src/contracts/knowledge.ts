@@ -494,12 +494,12 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "web-server",
     "Remote Access (Beta)",
-    "Pair a browser over a trusted LAN or a temporary Desktop link, or open a hosted Server.",
+    "Pair over a LAN or temporary Desktop link, open a Server or deploy one on AWS.",
     "Settings → Remote Access (Beta)",
     "none",
     "human-only",
     "Off by default; remembers the enabled preference. Uses the current primary private IPv4 address and existing application port. Only the controlling localhost browser can toggle access or create single-use 60-second pairing codes; LAN always requires pairing, with ten attempts per minute. Taking control moves the full app and pending confirmations to one browser. Pairing with a code remembers the device at that LAN URL (only its credential's hash is saved), so new tabs, a backend restart and toggling access need no new code. Code60 reuses its last port when free; a taken port or a new address is a new URL that needs a new code. The localhost page lists paired devices with Forget and Forget all; forgetting ends the device's tabs at once, and devices unused for 30 days are forgotten. Disabling, address changes and backend restart end LAN tab sessions; approved work continues. HTTP is not encrypted. Native execution and the dev-container start launcher are supported; ordinary containers without the host controller report unavailable. LAN serves bundled assets without Vite/HMR or source maps. Desktop links use Cloudflare, an email PIN and a secure WebSocket. By default the first browser pairs by PIN alone. Clear the option to require Desktop approval or a one-time key. Stops after 12 hours or on shutdown, helper loss or manual stop.",
-    "Turning the switch on explicitly enables trusted-LAN access. Pair each remote browser using six digits displayed as 123-456 (the hyphen is optional when entering it); take control explicitly. Manage access from localhost. Save the link and key separately before leaving.",
+    "Manage access on localhost. Enable LAN access and pair with six digits (123-456 or 123456). Take control explicitly. Keep link and key separate. AWS v2 offers sign-in from anywhere with MFA or one trusted network. Review costs, create the stack and pair via EC2 Session Manager.",
   ),
   feature(
     "container-preview",

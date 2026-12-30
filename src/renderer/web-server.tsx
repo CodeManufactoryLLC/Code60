@@ -3,13 +3,15 @@ import {
   CheckmarkFilled,
   ChevronDown,
   Cloud,
+  CloudUpload,
   Copy,
   Globe,
+  Launch,
   View,
   ViewOff,
   Wifi,
 } from "@carbon/icons-react";
-import { InlineLoading } from "@carbon/react";
+import { InlineLoading, SelectItem } from "@carbon/react";
 import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -22,10 +24,11 @@ import {
   type WebServerStatus,
 } from "../bridge/index.js";
 import { AccessKeyQR } from "./access-key-qr.js";
+import { defaults, monthly, quickCreate, sizes, templateUrl } from "./aws-launch.js";
 import { copyText } from "./browser-platform.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox } from "./carbon/choices.js";
-import { TextInput } from "./carbon/fields.js";
+import { Select, TextInput } from "./carbon/fields.js";
 import { Switch as CarbonSwitch } from "./carbon/switch.js";
 import { formatDateTime } from "./date-format.js";
 import { errorMessage } from "./error-message.js";
@@ -142,6 +145,135 @@ function CopyButton({
       {feedback === "On clipboard" ? <Checkmark /> : <Copy />}
       <span aria-live="polite">{feedback || label}</span>
     </AppButton>
+  );
+}
+
+const pairCommand = "sudo /usr/local/sbin/code60-server pair";
+
+export function AwsNetworkHelp({ template }: { template: string }) {
+  return template.endsWith("/server-v2.json") ? (
+    <li>
+      Leave <strong>ClientCidr</strong> blank to sign in from anywhere. Anyone can reach the sign-in
+      page. Only invited users can sign in. To limit access to one network, enter its public IPv4
+      range. Switching modes later requires a new stack.
+    </li>
+  ) : (
+    <li>
+      For <strong>ClientCidr</strong>, enter{" "}
+      <a href="https://checkip.amazonaws.com/" target="_blank" rel="noopener noreferrer">
+        your public IPv4 address
+      </a>{" "}
+      and add <code>/32</code>. If your address changes, update this setting in AWS.
+    </li>
+  );
+}
+
+export function AwsLaunch() {
+  const [type, setType] = useState(defaults.type);
+  const guide = useRef<HTMLDetailsElement>(null);
+  const options = { ...defaults, type };
+  const cost = Object.values(monthly(options)).reduce((total, item) => total + item, 0);
+  const url = quickCreate(templateUrl, "us-east-1", options);
+  return (
+    <section className="access-section" aria-label="Run Code60 on AWS">
+      <h2>
+        <CloudUpload size={24} />
+        Run Code60 on AWS
+      </h2>
+      <div className="aws-launch">
+        <Select
+          size="lg"
+          labelText="Server size"
+          value={type}
+          onChange={(event) => setType(event.target.value)}
+        >
+          {sizes.map((size) => (
+            <SelectItem key={size.type} value={size.type} text={size.label} />
+          ))}
+        </Select>
+        <div className="aws-price">
+          <span>Monthly estimate</span>
+          <output aria-live="polite" aria-label="Monthly estimate">
+            ${cost.toFixed(2)} USD
+          </output>
+        </div>
+        <AppButton
+          variant="primary"
+          onClick={() => {
+            if (guide.current) guide.current.open = true;
+            window.open(url, "_blank", "noopener,noreferrer");
+          }}
+        >
+          Deploy on AWS <Launch size={16} aria-hidden="true" />
+        </AppButton>
+      </div>
+      <p>US East (N. Virginia) · 200 GiB · 7 daily backups · AI costs extra</p>
+      <details className="access-help aws-help" ref={guide}>
+        <summary>
+          <ChevronDown size={16} />
+          AWS setup and first sign-in
+        </summary>
+        <h3>Before you start</h3>
+        <p>
+          Use an AWS account with a public domain in Route 53. Have your email and an authenticator
+          app ready. For an AWS Free plan, check eligibility and choose Small.
+        </p>
+        <p>
+          AWS opens a review form. Charges start when you create the stack. Traffic and storage can
+          change your bill. Disks and backups can still cost money after deletion.
+        </p>
+        <h3>Create your server</h3>
+        <ol>
+          <li>
+            In AWS, choose your domain under <strong>HostedZone</strong>. For{" "}
+            <strong>Hostname</strong>, enter a new lowercase address such as{" "}
+            <code>code60.example.com</code>. Leave out <code>https://</code> and the trailing slash.
+            Enter your email under <strong>AdminEmail</strong>.
+          </li>
+          <AwsNetworkHelp template={templateUrl} />
+          <li>
+            Leave <strong>RestoreSnapshot</strong> blank. Review the settings, acknowledge the
+            permissions and choose <strong>Create stack</strong>.
+          </li>
+        </ol>
+        <h3>Connect your browser</h3>
+        <ol>
+          <li>
+            Wait for <strong>CREATE_COMPLETE</strong>. In <strong>Outputs</strong>, copy{" "}
+            <strong>ServerUrl</strong> into <strong>Server address</strong> below and choose{" "}
+            <strong>Connect</strong>.
+          </li>
+          <li>
+            Sign in with the temporary password from your invitation. Set a password and add your
+            authenticator app.
+          </li>
+          <li>
+            Open{" "}
+            <a
+              href="https://us-east-1.console.aws.amazon.com/ec2/home?region=us-east-1#Instances:"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              EC2 → Instances
+            </a>{" "}
+            and select the <strong>InstanceId</strong> from Outputs. Choose{" "}
+            <strong>Connect → Session Manager → Connect</strong>.
+          </li>
+          <li>
+            Run this command in the <strong>AWS browser terminal</strong>.
+            <div className="access-value">
+              <code>{pairCommand}</code>
+              <CopyButton value={pairCommand} label="Copy command" disabled={false} />
+            </div>
+          </li>
+          <li>
+            Enter the pairing code in Code60 within 60 seconds. Choose{" "}
+            <strong>Connect to Code60</strong>, then <strong>Take control</strong>. If the code
+            expires, run the command again.
+          </li>
+        </ol>
+      </details>
+    </section>
   );
 }
 
@@ -763,6 +895,7 @@ export function WebServerPage({
               </>
             )}
           </section>
+          {status?.canManage && <AwsLaunch />}
           {status?.canManage && (
             <section className="access-section" aria-label="Connect to a server">
               <h2>

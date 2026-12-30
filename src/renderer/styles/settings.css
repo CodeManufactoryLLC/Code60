@@ -884,6 +884,48 @@ button.settings-group-reset {
   color: var(--cds-text-primary);
   font-weight: 600;
 }
+.aws-launch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 1rem 1.5rem;
+}
+.aws-launch > :first-child {
+  flex: 1 1 16rem;
+  min-width: 0;
+  max-width: 21rem;
+}
+.aws-launch .cds--select-input,
+.aws-launch .cds--select {
+  width: 100%;
+  max-width: 100%;
+}
+.aws-price {
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--cds-text-secondary);
+}
+.aws-price output {
+  font-weight: 500;
+  font-family: inherit;
+  font-size: 1.25rem;
+  line-height: 3rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--cds-text-primary);
+}
+.aws-help p + p {
+  margin-top: 0.5rem;
+}
+.aws-help code {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.aws-help .access-value {
+  margin-top: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
 .web-server-form {
   align-items: flex-end;
 }
