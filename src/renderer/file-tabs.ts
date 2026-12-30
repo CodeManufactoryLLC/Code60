@@ -62,7 +62,7 @@ export type FileTab =
       label: string;
       ordinal: number;
     }
-  | { id: number; kind: "file"; path: string; source?: ReviewAddress }
+  | { id: number; kind: "file"; path: string; source?: ReviewAddress; root?: string; line?: number }
   | {
       id: number;
       kind: "revision";
@@ -106,7 +106,7 @@ export type FileTabAction =
   | { type: "campaign-home" }
   /** Opens a new Terminal tab and focuses it. */
   | { type: "terminal"; target: TerminalTarget | null; label: string }
-  | { type: "file"; path: string; source?: ReviewAddress }
+  | { type: "file"; path: string; source?: ReviewAddress; root?: string; line?: number }
   | {
       type: "revision";
       reviewId: string;
@@ -144,6 +144,7 @@ function sameTab(tab: FileTab, action: FileTabAction): boolean {
     return (
       tab.kind === "file" &&
       tab.path === action.path &&
+      tab.root === action.root &&
       tab.source?.reviewId === action.source?.reviewId &&
       tab.source?.revisionId === action.source?.revisionId &&
       tab.source?.fileKey === action.source?.fileKey
@@ -208,6 +209,8 @@ function newTab(
         kind: "file",
         path: action.path,
         ...(action.source ? { source: action.source } : {}),
+        ...(action.root ? { root: action.root } : {}),
+        ...(action.line ? { line: action.line } : {}),
       };
     default:
       return undefined;
@@ -247,6 +250,14 @@ export function updateFileTabs(state: FileTabs, action: FileTabAction): FileTabs
   if (action.type !== "terminal") {
     const existing = state.entries.find((tab) => sameTab(tab, action));
     if (existing) {
+      if (action.type === "file" && existing.kind === "file" && action.line) {
+        const target = { ...existing, line: action.line };
+        return {
+          ...state,
+          active: existing.id,
+          entries: state.entries.map((tab) => (tab === existing ? target : tab)),
+        };
+      }
       return state.active === existing.id ? state : { ...state, active: existing.id };
     }
   }

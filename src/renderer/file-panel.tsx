@@ -335,7 +335,10 @@ export function FilePanel({
             <FileInspector
               browser={browser}
               viewState={views.current.get(selected.id)}
-              html={htmlView("file", selected.path, opener)}
+              reveal={selected}
+              html={
+                selected.root || selected.line ? undefined : htmlView("file", selected.path, opener)
+              }
             />
           ) : null}
         </PreviewEditorContext>

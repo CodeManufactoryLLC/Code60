@@ -17,6 +17,7 @@ import { ChatComposer, type ChatComposerProps } from "../src/renderer/chat-compo
 import { ChatSteps } from "../src/renderer/chat-steps.js";
 import type { TimelineItem } from "../src/renderer/chat-timeline.js";
 import { ChatTranscript, type ChatTranscriptProps } from "../src/renderer/chat-transcript.js";
+import { ToolStep } from "../src/renderer/tool-step.js";
 import { elements } from "./support/hook-harness.js";
 
 const harness = () => {
@@ -319,6 +320,36 @@ describe("composer interaction", () => {
 });
 
 describe("transcript interaction", () => {
+  it("mounts the read-only edit and literal output only while its own step is open", () => {
+    const props: Parameters<typeof ToolStep>[0] = {
+      address: "worker:1",
+      block: { key: "1", type: "toolCall", text: "Edit", step: { title: "Edit", meta: "" } },
+      tool: {
+        locations: [
+          { path: "notes.txt", line: 2 },
+          { path: "notes.txt", line: 3 },
+        ],
+        diffs: [{ path: "notes.txt", oldText: "before", newText: "after", truncated: true }],
+        output: { text: "<b>done</b>", truncated: true },
+      },
+    };
+    const render = () => elements(harness().render(() => ToolStep(props)));
+    const button = () => render().find((node) => node.type === "button")?.props as Props;
+    expect(button()["aria-expanded"]).toBe(false);
+    expect(render().some((node) => node.type === "pre")).toBe(false);
+    call(button(), "onClick");
+    expect(button()["aria-expanded"]).toBe(true);
+    expect(render().find((node) => node.type === "pre")?.props.children).toBe("<b>done</b>");
+    expect(render().find((node) => node.props.modified === "after")?.props.original).toBe("before");
+    expect(
+      render()
+        .filter((node) => node.props.line)
+        .map((node) => node.props.line),
+    ).toEqual([3, 2]);
+    call(button(), "onClick");
+    expect(render().some((node) => node.type === "pre")).toBe(false);
+  });
+
   const items: TimelineItem[] = [
     {
       kind: "steps",

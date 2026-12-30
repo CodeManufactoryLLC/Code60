@@ -33,6 +33,11 @@ const monaco = vi.hoisted(() => {
             editor.model = model;
             editor.scroll = 0;
           },
+          getModel: () => ({ getLineCount: () => 100 }),
+          setPosition: vi.fn(),
+          revealLineInCenter: (line: number) => {
+            editor.scroll = line;
+          },
           saveViewState: () => ({ scroll: editor.scroll }),
           restoreViewState(view: { scroll: number }) {
             editor.scroll = view.scroll;
@@ -198,4 +203,37 @@ it("swaps the model in the mounted editor on a file switch and keeps each file's
   expect(editor.scroll).toBe(25);
   expect(second.current).toEqual({ scroll: 7 });
   expect(monaco.state.editors).toHaveLength(1);
+});
+
+it("reveals tool locations once and clamps them to the file", () => {
+  const props = { path: "file", text: "lines", reveal: { line: 120 } };
+  render(props);
+  const { editor } = onlyEditor();
+  expect(editor.scroll).toBe(100);
+  editor.scroll = 30;
+  render(props);
+  expect(editor.scroll).toBe(30);
+  render({ ...props, reveal: { line: 2 } });
+  expect(editor.scroll).toBe(2);
+  unmount();
+});
+
+it("keeps a location tab's scroll until the person follows a link again", () => {
+  hooks.context = new PreviewEditorHost();
+  const first = { path: "a.ts", text: "one", reveal: { line: 2 }, viewState: { current: null } };
+  const second = { path: "b.ts", text: "two", viewState: { current: null } };
+  render(first);
+  const { editor } = onlyEditor();
+  expect(editor.scroll).toBe(2);
+  editor.scroll = 30;
+  render(second);
+  expect(first.viewState.current).toEqual({ scroll: 30 });
+  render(first);
+  expect(editor.scroll).toBe(30);
+  unmount();
+  render(first);
+  expect(editor.scroll).toBe(30);
+  render({ ...first, reveal: { line: 2 } });
+  expect(editor.scroll).toBe(2);
+  unmount();
 });

@@ -68,8 +68,8 @@ Schema version: 1
 
 - ID: `workers`
 - Status: shipped
-- Purpose: Delegate and follow up with owned coding agents; replies typed during a turn queue or send now.
-- Access: Chat, existing worker tools, and Settings → Data Viewer → Sessions
+- Purpose: Delegate to coding agents. Queue replies during a turn or send now.
+- Access: Chat → activity → tool details, worker tools, Settings → Data Viewer → Sessions
 - Prerequisite: capacity
 - Agent access: existing-tools
 - Confirmation: Existing permissions apply.

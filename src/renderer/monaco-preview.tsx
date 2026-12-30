@@ -33,6 +33,11 @@ const backend: PreviewBackend = {
     return {
       // The host only hands back models and view states this backend made.
       setModel: (model) => instance.setModel(model as monaco.editor.ITextModel | null),
+      revealLine: (line) => {
+        const at = Math.min(line, instance.getModel()?.getLineCount() ?? 1);
+        instance.setPosition({ lineNumber: at, column: 1 });
+        instance.revealLineInCenter(at);
+      },
       saveViewState: () => instance.saveViewState(),
       restoreViewState: (view) => instance.restoreViewState(view as PreviewViewState),
       dispose: () => instance.dispose(),
@@ -45,12 +50,14 @@ export default function MonacoPreview({
   text,
   path,
   document: key = path,
+  reveal,
   viewState,
 }: {
   text: string;
   path: string;
   /** Identifies the document within its panel when a path alone does not. Defaults to `path`. */
   document?: string;
+  reveal?: { line?: number } | undefined;
   viewState?: { current: PreviewViewState | null } | undefined;
 }) {
   useMonacoTheme();
@@ -70,5 +77,8 @@ export default function MonacoPreview({
     if (!container.current) return;
     host.show(backend, container.current, { key, path, text }, viewState);
   }, [host, key, path, text, viewState]);
+  useLayoutEffect(() => {
+    if (reveal) host.revealLocation(reveal);
+  }, [host, reveal]);
   return <div className="file-preview-editor" ref={container} />;
 }

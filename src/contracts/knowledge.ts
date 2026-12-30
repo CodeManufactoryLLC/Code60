@@ -334,8 +334,8 @@ export const APPLICATION_CAPABILITIES: readonly Capability[] = [
   feature(
     "workers",
     "Workers",
-    "Delegate and follow up with owned coding agents; replies typed during a turn queue or send now.",
-    "Chat, existing worker tools, and Settings → Data Viewer → Sessions",
+    "Delegate to coding agents. Queue replies during a turn or send now.",
+    "Chat → activity → tool details, worker tools, Settings → Data Viewer → Sessions",
     "capacity",
     "existing-tools",
     "Sessions lists every loaded project's workers and Relay's, with a project filter; New agent session asks for its project. Project workers require Git isolation with an initial commit; project chats set up Git with code60_setup_git. Idle workers keep their owner's slot. Project chats, Relay and Custom Assistants may dispatch a worktree worker with exploratory. It gets its own review, never integrates automatically and never holds back other workers. Exploratory is refused in direct mode, and a project chat cannot mix exploratory and merged workers in one review. A worker silent for 10 minutes mid-turn, or with a permission request unanswered for 5, is reported once per turn to its owner. Results and reports go to the owner's mailbox at its next free turn.",

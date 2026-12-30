@@ -1,7 +1,6 @@
 import {
   Activity,
   type CSSProperties,
-  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -68,6 +67,7 @@ import { projectChatIdentity } from "./session-panel.js";
 import { SidecarSubagents, subagentsForChat } from "./sidecar-subagents.js";
 import { shownPage } from "./tabs.js";
 import { selectedTerminalSource, type TerminalSource } from "./terminal-source.js";
+import { ToolFiles } from "./tool-step.js";
 import { projectTreeOpener } from "./tree-open-model.js";
 import {
   chatIconUrls,
@@ -692,7 +692,18 @@ export function ChatWorkspace({
             });
             if (!mode) return null;
             return (
-              <Fragment key={key}>
+              <ToolFiles
+                key={key}
+                value={
+                  filesAvailable &&
+                  directory &&
+                  chat?.kind === "project" &&
+                  !workerId &&
+                  isSelectedConversation(chat, snapshot?.chat)
+                    ? { project: directory, open: fileAction }
+                    : null
+                }
+              >
                 {chat && (
                   <ChatDraftHold
                     draftKey={chatDraftKey(chat)}
@@ -740,7 +751,10 @@ export function ChatWorkspace({
                     onReview={openReview}
                     onRevisionPreview={(preview) => {
                       if (preview.scope.kind === "relay") {
-                        setRevisionPreview((current) => ({ id: (current?.id ?? 0) + 1, preview }));
+                        setRevisionPreview((current) => ({
+                          id: (current?.id ?? 0) + 1,
+                          preview,
+                        }));
                         onSidecarOpenChange?.(true);
                       } else {
                         fileAction(
@@ -778,14 +792,21 @@ export function ChatWorkspace({
                     }
                   />
                 </Activity>
-              </Fragment>
+              </ToolFiles>
             );
           })}
           {workerViews.map(({ id, key, events, run, current }) => {
             if (!run) return null;
             const selected = current && workerId === id;
             return (
-              <Fragment key={key}>
+              <ToolFiles
+                key={key}
+                value={
+                  selected && filesAvailable && directory && !run.relay
+                    ? { project: directory, worktree: run.record.worktree, open: fileAction }
+                    : null
+                }
+              >
                 <ChatDraftHold draftKey={`code60.workerDraft:${id}`} />
                 <Activity
                   mode={chatMode({ selected, open: true, busy: busyChats.has(key) }) ?? "hidden"}
@@ -820,7 +841,7 @@ export function ChatWorkspace({
                     }}
                   />
                 </Activity>
-              </Fragment>
+              </ToolFiles>
             );
           })}
           {documentView && campaignDocument && extra?.view}
