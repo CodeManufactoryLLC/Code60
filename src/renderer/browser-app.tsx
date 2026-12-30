@@ -8,6 +8,7 @@ import {
   type Interaction,
   type InteractionAnswer,
 } from "../bridge/index.js";
+import { ScanAccessKey } from "./access-key-qr.js";
 import { App } from "./app.js";
 import { useAppPreferences } from "./app-preferences.js";
 import {
@@ -19,15 +20,19 @@ import {
   operationRequest,
   otherBuild,
   pairBrowser,
+  pairByEmail,
   resumableSession,
   resumeLanDevice,
+  resumeServerDevice,
   saveBrowserSession,
   validatePairingCode,
+  verificationMessage,
 } from "./browser-client.js";
 import { Button as AppButton } from "./carbon/button.js";
 import { Checkbox as CarbonCheckbox } from "./carbon/choices.js";
 import { TextInput as CarbonTextInput } from "./carbon/fields.js";
 import { ConnectionStateContext } from "./connection-state.js";
+import { AskDesktop } from "./desktop-approval.js";
 import { rendererTelemetry } from "./dev-telemetry.js";
 import { errorMessage } from "./error-message.js";
 import { ErrorNotice } from "./error-notice.js";
@@ -39,6 +44,7 @@ import {
   readOnlyNotice,
   takeControlLabel,
 } from "./read-only-window.js";
+import { ServerDevices } from "./server-devices.js";
 
 const HostPicker = lazy(() => import("./host-picker.js"));
 
@@ -186,7 +192,12 @@ function BrowserInteraction({
 
 export function BrowserApp() {
   const preferences = useAppPreferences();
-  const lanPairing = window.location.hostname !== "127.0.0.1";
+  const [pairingMode, setPairingMode] = useState<"lan" | "server" | "internet">();
+  const internet = pairingMode === "internet";
+  const lanPairing = pairingMode === "lan";
+  const [serverName, setServerName] = useState<string>();
+  const [remember, setRemember] = useState(false);
+  const [devicesOpen, setDevicesOpen] = useState(false);
   const [session, setSession] = useState<BrowserSession | null>(null);
   const [ready, setReady] = useState(false);
   const [requirePairing, setRequirePairing] = useState(true);
@@ -196,6 +207,7 @@ export function BrowserApp() {
   const [readOnlyWindow] = useState(
     () => new ReadOnlyWindow<ReturnType<typeof createBrowserClient>>(rendered),
   );
+  const [useKey, setUseKey] = useState(false);
   const [code, setCode] = useState("");
   const [codeTouched, setCodeTouched] = useState(false);
   const [error, setError] = useState("");
@@ -210,6 +222,7 @@ export function BrowserApp() {
   );
   const establish = useCallback(
     (value: BrowserSession | null) => {
+      setDevicesOpen(false);
       saveBrowserSession(value);
       setSession(value);
       setClient(undefined);
@@ -226,17 +239,23 @@ export function BrowserApp() {
     try {
       const policy = await connectionPolicy();
       setRequirePairing(policy.requirePairing);
+      setPairingMode(policy.pairingMode);
+      setServerName(policy.serverName);
       if (policy.devTelemetry) rendererTelemetry.enable();
       let next = resumableSession();
       if (next) {
         try {
           next = await browserRequest<BrowserSession>("/api/session", next);
-        } catch {
+        } catch (cause) {
+          if (cause instanceof Error && cause.message === verificationMessage) throw cause;
           next = null;
         }
       }
       // A LAN device that paired before connects each new tab without a code.
-      if (!next && policy.requirePairing) next = await resumeLanDevice();
+      if (!next && policy.pairingMode === "internet" && policy.emailPairing)
+        next = await pairByEmail();
+      if (!next && policy.pairingMode === "lan") next = await resumeLanDevice();
+      if (!next && policy.serverName) next = await resumeServerDevice();
       if (!next && !policy.requirePairing) next = await connectBrowser();
       establish(next);
       setReady(true);
@@ -250,7 +269,7 @@ export function BrowserApp() {
     void bootstrap();
   }, [bootstrap]);
   useEffect(() => {
-    if (!session?.controlling) return;
+    if (!session?.controlling || session.server?.maintenance) return;
     const mismatch = otherBuild(session.version);
     if (mismatch) {
       setError(mismatch);
@@ -267,6 +286,10 @@ export function BrowserApp() {
       }
       if (frame.event === "disconnected") {
         cancelLink();
+        if (session.server || internet) {
+          setInteractions([]);
+          setDevicesOpen(false);
+        }
         setConnected(false);
       }
       if (frame.event === "interaction") {
@@ -279,7 +302,25 @@ export function BrowserApp() {
         setInteractions((current) => current.filter((entry) => entry.id !== frame.value));
       }
       if (frame.event === "control-lost") readOnlyWindow.controlLost(next);
-      if (frame.event === "control-lost") establish({ ...session, controlling: false });
+      if (frame.event === "control-lost")
+        establish({
+          ...session,
+          controlling: false,
+          ...(session.server
+            ? {
+                server: {
+                  ...session.server,
+                  controller: typeof frame.value === "string" ? frame.value : null,
+                },
+              }
+            : {}),
+        });
+      if (frame.event === "verify-email") {
+        // Preserve the paired tab's saved session across a fresh edge login.
+        setSession(null);
+        setReady(false);
+        setError(verificationMessage);
+      }
       if (frame.event === "session-reset") {
         establish(null);
         void bootstrap();
@@ -310,18 +351,34 @@ export function BrowserApp() {
       next.stop();
       setClient(undefined);
     };
-  }, [session, establish, bootstrap, readOnlyWindow]);
+  }, [session, establish, bootstrap, readOnlyWindow, internet]);
   const { view, readOnly } = readOnlyWindow.view(client, connectionState, Boolean(session));
-  useEffect(() => readOnlyWindow.guard(document, readOnly), [readOnlyWindow, readOnly]);
-  const codeValidation = validatePairingCode(code, lanPairing, codeTouched);
-  const codeIncomplete = Boolean(validatePairingCode(code, lanPairing, true));
+  const disconnected = Boolean(
+    (session?.server || internet) && session?.controlling && view && !connected,
+  );
+  const locked = readOnly || disconnected;
+  useEffect(() => readOnlyWindow.guard(document, locked), [readOnlyWindow, locked]);
+  const signOut = async () => {
+    try {
+      setBusy(true);
+      await browserRequest("/api/sign-out", session, {});
+      establish(null);
+      setRemember(false);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const codeValidation = validatePairingCode(code, lanPairing, codeTouched, internet);
+  const codeIncomplete = Boolean(validatePairingCode(code, lanPairing, true, internet));
   const pair = async () => {
     setCodeTouched(true);
-    if (validatePairingCode(code, lanPairing, true)) return;
+    if (validatePairingCode(code, lanPairing, true, internet)) return;
     setBusy(true);
     setError("");
     try {
-      establish(await pairBrowser(code));
+      establish(await pairBrowser(code, undefined, serverName ? remember : undefined));
       setCode("");
       setCodeTouched(false);
     } catch (cause) {
@@ -336,22 +393,52 @@ export function BrowserApp() {
     try {
       establish(await browserRequest<BrowserSession>("/api/control", session, {}));
     } catch (cause) {
+      if (session?.server) await bootstrap();
       setError(errorMessage(cause, "Control could not be transferred."));
     } finally {
       setBusy(false);
     }
   };
-  if (!ready)
+  if (!ready || error === verificationMessage)
     return (
       <main className="browser-pairing">
         <h1 className={error ? "wordmark" : undefined}>{error ? "Code60" : "Connecting…"}</h1>
         {/* One notice says what failed, how to fix it and offers the retry. */}
         {error && (
           <ErrorNotice
-            message={error}
-            action={busy ? undefined : { label: "Retry", onClick: () => void bootstrap() }}
+            message={
+              error === verificationMessage && internet && resumableSession()
+                ? "Email verification is required to reconnect to Desktop. Reload this tab to sign in, then check the chat before sending anything again."
+                : error
+            }
+            action={
+              busy
+                ? undefined
+                : error === verificationMessage
+                  ? { label: "Reload", onClick: () => window.location.reload() }
+                  : { label: "Retry", onClick: () => void bootstrap() }
+            }
           />
         )}
+      </main>
+    );
+  if (session?.server?.maintenance)
+    return (
+      <main className="browser-pairing">
+        <h1>{session.server.name} is in maintenance</h1>
+        <p role="status">{session.server.maintenance}</p>
+        <p>Ask the operator to check credentials and resume the server before reconnecting.</p>
+        <AppButton onClick={() => window.location.reload()}>Reconnect</AppButton>
+      </main>
+    );
+  if ((session?.server || internet) && session?.controlling && !view)
+    return (
+      <main className="browser-pairing">
+        <p role="status">Connecting to {session.server?.name ?? "Desktop"}…</p>
+        <AppButton disabled={busy} onClick={() => void bootstrap()}>
+          Reconnect
+        </AppButton>
+        {error && <ErrorNotice message={error} />}
       </main>
     );
   if (!session?.controlling && !view)
@@ -364,42 +451,118 @@ export function BrowserApp() {
               ? "Pair this browser"
               : "Connect to Code60"}
         </h1>
-        {!session && requirePairing ? (
+        {!session && internet && requirePairing && !useKey ? (
+          <AskDesktop onPair={establish} onUseKey={() => setUseKey(true)} />
+        ) : !session && requirePairing ? (
           <form
+            className={internet ? "internet-pairing" : undefined}
             onSubmit={(event) => {
               event.preventDefault();
               void pair();
             }}
           >
             <div>
-              <CarbonTextInput
-                labelText={<>Pairing code</>}
-                autoFocus
-                autoComplete="off"
-                inputMode={lanPairing ? "numeric" : "text"}
-                placeholder={lanPairing ? "123-456" : ""}
-                value={code}
-                invalid={Boolean(codeValidation)}
-                invalidText={codeValidation ?? undefined}
-                onBlur={() => setCodeTouched(true)}
-                onChange={(event) => {
-                  const next = normalizePairingInput(event.target.value, lanPairing);
-                  setCode(next);
-                  if (!next) setCodeTouched(false);
-                  if (error) setError("");
-                }}
-              />
+              {internet && (
+                <>
+                  <p>
+                    Choose <strong>Show key QR</strong> on Desktop, then scan it here. You can also
+                    paste the one-time key.
+                  </p>
+                  <ScanAccessKey
+                    disabled={busy}
+                    onStart={() => {
+                      setCode("");
+                      setCodeTouched(false);
+                      setError("");
+                    }}
+                    onKey={(key) => {
+                      setCode(key);
+                      setCodeTouched(false);
+                      setError("");
+                    }}
+                  />
+                </>
+              )}
+              {pairingMode === "server" && (
+                <p>
+                  Pairing gives this browser control of {serverName || window.location.host},
+                  including its terminal and tools. Enter the 16-character code from{" "}
+                  <code>code60-gateway pair</code>.
+                </p>
+              )}
+              {serverName && (
+                <CarbonCheckbox
+                  labelText="Remember this browser on this device"
+                  checked={remember}
+                  onChange={(event) => setRemember(event.target.checked)}
+                />
+              )}
+              <div className="key-entry">
+                <CarbonTextInput
+                  labelText={internet ? "Access key" : "Pairing code"}
+                  type={internet ? "password" : "text"}
+                  autoFocus={!internet}
+                  autoComplete="off"
+                  inputMode={lanPairing ? "numeric" : "text"}
+                  placeholder={lanPairing ? "123-456" : ""}
+                  value={code}
+                  invalid={Boolean(codeValidation)}
+                  invalidText={codeValidation ?? undefined}
+                  onBlur={() => setCodeTouched(true)}
+                  onChange={(event) => {
+                    const next = normalizePairingInput(event.target.value, lanPairing);
+                    setCode(next);
+                    if (!next) setCodeTouched(false);
+                    if (error) setError("");
+                  }}
+                />
+              </div>
             </div>
-            <AppButton
-              variant="primary"
-              type="submit"
-              disabled={busy || !code.trim() || codeIncomplete}
-            >
-              Connect to Code60
-            </AppButton>
+            <div className="key-submit">
+              <AppButton
+                variant="primary"
+                type="submit"
+                disabled={busy || !code.trim() || codeIncomplete}
+              >
+                Connect to Code60
+              </AppButton>
+            </div>
+            {internet && (
+              <AppButton
+                className="small"
+                disabled={busy}
+                onClick={() => {
+                  setUseKey(false);
+                  setCode("");
+                  setError("");
+                  setCodeTouched(false);
+                }}
+              >
+                Request access instead
+              </AppButton>
+            )}
+            {internet && (
+              <p>
+                Only connect on a device you trust. This browser can access your computer’s files
+                and terminal.
+              </p>
+            )}
           </form>
         ) : session ? (
           <>
+            {session.server && (
+              <p>
+                Connected to {session.server.name}.{" "}
+                {session.server.controller
+                  ? `Device ${session.server.controller.slice(0, 8)} has control.`
+                  : "No device has control."}
+              </p>
+            )}
+            {session.server && (
+              <AppButton disabled={busy} onClick={() => void signOut()}>
+                Sign out
+              </AppButton>
+            )}
             <AppButton
               variant="primary"
               type="button"
@@ -428,6 +591,22 @@ export function BrowserApp() {
     );
   return (
     <>
+      {devicesOpen && session?.server && connected && (
+        <ServerDevices session={session} close={() => setDevicesOpen(false)} signOut={signOut} />
+      )}
+      {disconnected && (
+        <div className={READ_ONLY_NOTICE_CLASS}>
+          <InlineNotification
+            kind="warning"
+            role="status"
+            lowContrast
+            hideCloseButton
+            title={`Disconnected from ${session?.server?.name ?? "Desktop"}`}
+            subtitle="Reconnecting. Changes are disabled until the current state loads."
+          />
+          <AppButton onClick={() => void bootstrap()}>Reconnect</AppButton>
+        </div>
+      )}
       {readOnly && (
         <div className={READ_ONLY_NOTICE_CLASS}>
           <InlineNotification
@@ -436,7 +615,15 @@ export function BrowserApp() {
             lowContrast
             hideCloseButton
             title={readOnlyNotice.title}
-            subtitle={readOnlyWindow.attention ? readOnlyNotice.attention : readOnlyNotice.subtitle}
+            subtitle={
+              readOnlyWindow.attention
+                ? readOnlyNotice.attention
+                : session?.server
+                  ? session.server.name +
+                    " · Control transferred to device " +
+                    (session.server.controller?.slice(0, 8) ?? "unknown")
+                  : readOnlyNotice.subtitle
+            }
           >
             {error && <ErrorNotice message={error} />}
           </InlineNotification>
@@ -448,10 +635,17 @@ export function BrowserApp() {
           >
             {takeControlLabel(busy, Boolean(session?.controlling))}
           </AppButton>
+          {session?.server && (
+            <AppButton disabled={busy} onClick={() => void signOut()}>
+              Sign out
+            </AppButton>
+          )}
         </div>
       )}
       {view && (
-        <ConnectionStateContext.Provider value={view.connection}>
+        <ConnectionStateContext.Provider
+          value={readOnly ? { ...view.connection, readOnly } : view.connection}
+        >
           <App
             key={readOnlyWindow.key(view.client)}
             api={view.client.api}
@@ -472,18 +666,28 @@ export function BrowserApp() {
                     Reconnect
                   </AppButton>
                 )}
-                <AppButton
-                  className="small ghost destructive"
-                  type="button"
-                  onClick={() =>
-                    void operationRequest(session, "backend-stop").catch((cause) =>
-                      setError(errorMessage(cause)),
-                    )
-                  }
-                >
-                  <Power aria-hidden="true" />
-                  Stop Code60 Backend
-                </AppButton>
+                {session?.server ? (
+                  <AppButton
+                    className="small ghost"
+                    disabled={!connected}
+                    onClick={() => setDevicesOpen(true)}
+                  >
+                    Server access · {session.server.name}
+                  </AppButton>
+                ) : (
+                  <AppButton
+                    className="small ghost destructive"
+                    type="button"
+                    onClick={() =>
+                      void operationRequest(session, "backend-stop").catch((cause) =>
+                        setError(errorMessage(cause)),
+                      )
+                    }
+                  >
+                    <Power aria-hidden="true" />
+                    Stop Code60 Backend
+                  </AppButton>
+                )}
                 {error && <ErrorNotice message={error} />}
               </div>
             }

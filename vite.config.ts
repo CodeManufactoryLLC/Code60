@@ -33,7 +33,32 @@ export default defineConfig(({ command }) => ({
     },
     {
       name: "monaco-csp-styles",
-      transformIndexHtml(html) {
+      transformIndexHtml(html, { bundle }) {
+        // A Desktop link may need a new email login for HTTP requests made
+        // after pairing. Load the first workspace's deferred module graph
+        // alongside the page, keeping other deployments lazy.
+        if (bundle) {
+          const startup = new Set<string>();
+          const visit = (name: string) => {
+            const chunk = bundle[name];
+            if (chunk?.type !== "chunk" || chunk.isEntry || startup.has(name)) return;
+            startup.add(name);
+            for (const css of chunk.viteMetadata?.importedCss ?? []) startup.add(css);
+            for (const dependency of chunk.imports) visit(dependency);
+          };
+          for (const file of Object.values(bundle)) {
+            if (
+              file.type === "chunk" &&
+              ["carbon-chat-history", "monaco-sash", "host-picker"].includes(file.name)
+            )
+              visit(file.fileName);
+          }
+          const paths = [...startup].map(encodeURI).join(" ");
+          html = html.replace(
+            'src="./desktop-link.js"',
+            `src="./desktop-link.js" data-workspace="${paths}"`,
+          );
+        }
         if (command === "serve") {
           html = html.replace("connect-src 'self'", "connect-src 'self' ws://127.0.0.1:*");
           html = html.replace("script-src 'self'", `script-src 'self' 'nonce-${styleNonce}'`);

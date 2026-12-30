@@ -54,3 +54,9 @@
   min-height: 0;
   color: var(--muted);
 }
+
+.server-device {
+  padding-block: 1rem;
+  border-block-end: 1px solid var(--cds-border-subtle-01);
+  overflow-wrap: anywhere;
+}

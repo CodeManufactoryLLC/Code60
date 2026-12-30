@@ -157,6 +157,9 @@ export function createFakeAgent(options = {}) {
             )
             .trimStart()
         : delivered;
+      if (options.workflowGatesDir && text.includes("Check the portable handover now")) {
+        writeFileSync(join(options.workflowGatesDir, "scheduled-handover"), "delivered");
+      }
       let steps;
       const images = params.prompt.filter((block) => block.type === "image");
       if (images.length) {
@@ -397,7 +400,12 @@ export function createFakeAgent(options = {}) {
           steps = [{ message: "One decision left." }];
         } else if (/^--- Answer on a card ---\n.*\nDecision \S+: Export format\n- /.test(latest)) {
           // The answers to a card of questions, which Code60 sends for the person.
-          steps = [{ message: "Building the export with your answers." }];
+          steps = [
+            ...(latest.includes("large-export.csv")
+              ? Array.from({ length: 8 }, () => ({ thought: "列".repeat(92_000) }))
+              : []),
+            { message: "Building the export with your answers." },
+          ];
         } else if (
           latest.startsWith("--- Answer on a card ---\n") &&
           latest.includes("\nAnswer: You decide.")
@@ -545,6 +553,9 @@ export function createFakeAgent(options = {}) {
             label: "Export writer",
             campaignTask: task.id,
             prompt: JSON.stringify([
+              ...(options.workflowGatesDir
+                ? [{ waitForFile: join(options.workflowGatesDir, "allow-export") }]
+                : []),
               { write: { path: "export.txt", content: "id,total" } },
               { message: "The export is written." },
             ]),
@@ -559,6 +570,15 @@ export function createFakeAgent(options = {}) {
           }
           const result = await tool("code60_propose_campaign_rule", args);
           steps = [{ message: `Proposal ${result.status}; waiting for your answer on the card.` }];
+        } else if (request.startsWith("Prepare the handover")) {
+          await tool("code60_ask_person", { question: "May I send the export?" });
+          steps = [{ message: "Waiting for a handover decision." }];
+        } else if (request.startsWith("Check the export remotely") && options.workflowGatesDir) {
+          steps = [
+            { message: "Checking the export." },
+            { waitForFile: join(options.workflowGatesDir, "finish-check") },
+            { message: " All orders checked." },
+          ];
         } else if (request.startsWith("Which rules")) {
           // The campaign rules this turn was sent ahead of the request, on one line.
           const block = /--- Campaign rules[^\n]*---\n([\s\S]*?)--- End campaign rules ---/.exec(

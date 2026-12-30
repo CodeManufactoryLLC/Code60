@@ -8,11 +8,16 @@ const CHECK_MS = 10_000;
 export function campaignChecks(
   application: Pick<ApplicationHost, "checkCampaigns">,
   timers: Pick<typeof globalThis, "setTimeout" | "clearTimeout"> = globalThis,
+  admit: () => boolean = () => true,
 ) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> | undefined;
   let stopped = true;
   const look = () => {
+    if (!admit()) {
+      timer = timers.setTimeout(look, CHECK_MS);
+      return;
+    }
     running = application
       .checkCampaigns()
       .catch((error: unknown) => {
@@ -26,6 +31,9 @@ export function campaignChecks(
       });
   };
   return {
+    get busy() {
+      return Boolean(running);
+    },
     start(): void {
       if (!stopped) return;
       stopped = false;

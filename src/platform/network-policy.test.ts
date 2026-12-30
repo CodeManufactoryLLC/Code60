@@ -1,6 +1,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { afterEach, expect, it } from "vitest";
-import { guardedFetch, networkAddressClass, registerPrivateListener } from "./network-policy.js";
+import {
+  checkDnsPublication,
+  guardedFetch,
+  networkAddressClass,
+  registerPrivateListener,
+} from "./network-policy.js";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -129,4 +134,19 @@ it("requires HTTPS for credentials outside loopback and rejects URL user informa
     request("http://lan.invalid", { headers: { Authorization: "Bearer synthetic" } }),
   ).rejects.toThrow("HTTPS");
   await expect(request("http://user:synthetic@lan.invalid")).rejects.toThrow("rejected");
+});
+
+it("keeps unpublished names out of the OS cache and leaves system-only DNS usable", async () => {
+  const host = "unpublished.test";
+  await expect(
+    checkDnsPublication(host, async () => {
+      throw Object.assign(Error(host), { code: "ENOTFOUND" });
+    }),
+  ).rejects.toMatchObject({ message: "Address not yet published", code: "ENOTFOUND" });
+  await expect(
+    checkDnsPublication(host, async () => {
+      throw Error("resolver unavailable");
+    }),
+  ).resolves.toBeUndefined();
+  await expect(checkDnsPublication(host, async () => ["192.0.2.1"])).resolves.toBeUndefined();
 });

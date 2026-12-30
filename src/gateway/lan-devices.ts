@@ -7,6 +7,7 @@ import {
   type LanDevicesFile,
   lanDevicesFileSchema,
   type StoredLanDevice,
+  serverDevicesFileSchema,
 } from "../bridge/index.js";
 import { fileCode, readPrivateJson, writePrivateJson } from "../platform/index.js";
 import { sameSecret } from "./sessions.js";
@@ -68,8 +69,9 @@ export class LanDevices {
   constructor(
     root: string,
     private readonly now: () => number = Date.now,
+    private readonly binding?: string,
   ) {
-    this.path = join(root, FILE_NAME);
+    this.path = join(root, binding ? "server-devices.json" : FILE_NAME);
   }
 
   async load(): Promise<void> {
@@ -87,12 +89,17 @@ export class LanDevices {
       this.failure = "newer";
       return;
     }
-    const parsed = lanDevicesFileSchema.safeParse(value);
+    const parsed = (this.binding ? serverDevicesFileSchema : lanDevicesFileSchema).safeParse(value);
     if (!parsed.success) {
       this.failure = "unreadable";
       return;
     }
     this.written = parsed.data;
+    if (this.binding && (!("binding" in parsed.data) || parsed.data.binding !== this.binding)) {
+      // An installation key or origin change permanently retires the previous enrollments.
+      await this.save([]);
+      return;
+    }
     this.devices = [...parsed.data.devices];
     await this.expire();
   }
@@ -142,7 +149,7 @@ export class LanDevices {
         (entry) => sameSecret(entry.hash, hash) && entry.origin === origin,
       );
       if (!device) return null;
-      if (now - device.lastSeenAt >= SEEN_WRITE_MS)
+      if (this.binding || now - device.lastSeenAt >= SEEN_WRITE_MS)
         await this.save(
           this.devices.map((entry) => (entry === device ? { ...entry, lastSeenAt: now } : entry)),
         );
@@ -193,7 +200,10 @@ export class LanDevices {
   }
 
   private async save(devices: StoredLanDevice[]) {
-    const next: LanDevicesFile = lanDevicesFileSchema.parse({
+    const next: LanDevicesFile = (
+      this.binding ? serverDevicesFileSchema : lanDevicesFileSchema
+    ).parse({
+      ...(this.binding ? { binding: this.binding } : {}),
       format: LAN_DEVICES_FORMAT,
       devices,
     });

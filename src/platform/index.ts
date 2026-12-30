@@ -147,6 +147,7 @@ export {
   writableByOthers,
 } from "./modes.js";
 export {
+  checkDnsPublication,
   type GuardedNetworkOptions,
   guardedFetch,
   registerPrivateListener,
