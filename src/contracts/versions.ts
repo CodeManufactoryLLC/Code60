@@ -770,7 +770,7 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     scheme: "format",
     public: true,
     sources: [
-      source("docker/server/aws/template.mjs", "templateVersion = 1"),
+      source("docker/server/aws/template.mjs", "templateVersion = 2"),
       source("docker/server/aws/release.mjs", "function assets"),
       source("src/renderer/aws-launch.ts", "function quickCreate"),
     ],

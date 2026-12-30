@@ -77,7 +77,7 @@ The [VPS overlay](../../../docker/server/vps/edge.yaml) replaces the private edg
 
 ## 5. `AwsServer` — single-owner EC2
 
-The [AWS profile](../../operations/distribution/server-aws.md) deploys the same digest as Portable Server. The `deploy-aws-server` view places the browser behind a restricted HTTPS listener with Cognito MFA. The load balancer uses private TLS to the host proxy. Only the proxy reaches the loopback publication. The private EC2 instance uses NAT for outbound access. IMDSv2 with a one-hop response limit and host packet filters isolate workloads from infrastructure credentials.
+The [AWS profile](../../operations/distribution/server-aws.md) deploys the same digest as Portable Server. The `deploy-aws-server` view places the browser behind an HTTPS listener with invitation-only Cognito MFA. In v2, the sign-in page accepts all IPv4 clients unless the owner sets a trusted network. The load balancer uses private TLS to the host proxy. Only the proxy reaches the loopback publication. The private EC2 instance uses NAT for outbound access. IMDSv2 with a one-hop response limit and host packet filters isolate workloads from infrastructure credentials.
 
 CloudFormation checks the operator's public zone before provisioning. A Systems Manager association gates completion on the mounted data volume, gateway, target health and authentication challenge. Session Manager carries private operator commands. The instance mounts one retained encrypted disk for home, projects, read-only runtime control, transfer data and the host-only signing key. Snapshot rotation and portable application exports have separate recovery procedures.
 

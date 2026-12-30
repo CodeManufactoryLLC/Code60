@@ -150,6 +150,24 @@ function CopyButton({
 
 const pairCommand = "sudo /usr/local/sbin/code60-server pair";
 
+export function AwsNetworkHelp({ template }: { template: string }) {
+  return template.endsWith("/server-v2.json") ? (
+    <li>
+      Leave <strong>ClientCidr</strong> blank to sign in from anywhere. Anyone can reach the sign-in
+      page. Only invited users can sign in. To limit access to one network, enter its public IPv4
+      range. Switching modes later requires a new stack.
+    </li>
+  ) : (
+    <li>
+      For <strong>ClientCidr</strong>, enter{" "}
+      <a href="https://checkip.amazonaws.com/" target="_blank" rel="noopener noreferrer">
+        your public IPv4 address
+      </a>{" "}
+      and add <code>/32</code>. If your address changes, update this setting in AWS.
+    </li>
+  );
+}
+
 export function AwsLaunch() {
   const [type, setType] = useState(defaults.type);
   const guide = useRef<HTMLDetailsElement>(null);
@@ -208,16 +226,11 @@ export function AwsLaunch() {
         <ol>
           <li>
             In AWS, choose your domain under <strong>HostedZone</strong>. For{" "}
-            <strong>Hostname</strong>, enter a new address such as <code>code60.example.com</code>.
+            <strong>Hostname</strong>, enter a new lowercase address such as{" "}
+            <code>code60.example.com</code>. Leave out <code>https://</code> and the trailing slash.
+            Enter your email under <strong>AdminEmail</strong>.
           </li>
-          <li>
-            Enter your email under <strong>AdminEmail</strong>. For <strong>ClientCidr</strong>,
-            enter{" "}
-            <a href="https://checkip.amazonaws.com/" target="_blank" rel="noopener noreferrer">
-              your public IPv4 address
-            </a>{" "}
-            and add <code>/32</code>. If your address changes, update this setting in AWS.
-          </li>
+          <AwsNetworkHelp template={templateUrl} />
           <li>
             Leave <strong>RestoreSnapshot</strong> blank. Review the settings, acknowledge the
             permissions and choose <strong>Create stack</strong>.

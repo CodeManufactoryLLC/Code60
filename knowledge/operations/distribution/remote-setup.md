@@ -60,7 +60,7 @@ The open tab sends commands and receives live updates on the same verified conne
 
 In Desktop, open **Settings → Remote Access (Beta) → Run Code60 on AWS**. Choose a size and review the monthly estimate. **Deploy on AWS** opens CloudFormation in your browser. Code60 sends the release template URL, stack name and sizing defaults. Enter your domain, email and network details in AWS only.
 
-Open **AWS setup and first sign-in** for instructions. Review AWS permissions and costs before you choose **Create stack**. See the [AWS guide](server-aws.md) for prerequisites, backups and cleanup. After creation, copy **Outputs → ServerUrl** into **Server address**.
+Open **AWS setup and first sign-in** for instructions. In template v2, leave **ClientCidr** blank to sign in from anywhere. The v1 form requires a trusted network. Review AWS permissions and costs before you choose **Create stack**. See the [AWS guide](server-aws.md) for prerequisites, backups and cleanup. After creation, copy **Outputs → ServerUrl** into **Server address**.
 
 ## Connect to a server
 

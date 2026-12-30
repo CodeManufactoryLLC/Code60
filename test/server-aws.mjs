@@ -25,6 +25,43 @@ const cli = (name, args, input) =>
     timeout: 90000,
   }).trim();
 
+test("only the blank network setting allows public HTTPS and never exposes the writer", () => {
+  assert.equal(stack.Metadata.Code60.Format, 2);
+  assert.match(manifest.url, /\/server-v2\.json$/);
+  assert.doesNotMatch(manifest.button, /ClientCidr/);
+  const cidr = stack.Parameters.ClientCidr;
+  assert.equal(cidr.Default, "");
+  const pattern = new RegExp(`^${cidr.AllowedPattern}$`);
+  for (const value of ["", "1.1.1.1/32", "1.1.1.0/24"]) assert.match(value, pattern);
+  for (const value of [" ", "Anywhere", "0.0.0.0/0", "1.1.1.1/23"])
+    assert.doesNotMatch(value, pattern);
+  const client = { Ref: "ClientCidr" };
+  assert.deepEqual(stack.Conditions.Anywhere, { "Fn::Equals": [client, ""] });
+  assert.deepEqual(r.Preflight.Properties.ClientCidr, {
+    "Fn::If": ["Anywhere", "Anywhere", client],
+  });
+  assert.equal(r.EdgeGroup.DependsOn, "Preflight");
+  const https = (CidrIp) => ({ FromPort: 443, ToPort: 443, IpProtocol: "tcp", CidrIp });
+  assert.deepEqual(r.EdgeGroup.Properties.SecurityGroupIngress, {
+    "Fn::If": [
+      "Anywhere",
+      [https("0.0.0.0/0")],
+      [https(client), https({ "Fn::Join": ["/", [{ Ref: "OutboundAddress" }, "32"]] })],
+    ],
+  });
+  assert.deepEqual(r.Edge.Properties.SecurityGroups, [{ Ref: "EdgeGroup" }]);
+  assert.equal(r.Https.Properties.Protocol, "HTTPS");
+  assert.equal(r.Https.Properties.Port, 443);
+  assert.deepEqual(r.ProtectedRoute.Properties.Conditions, [
+    { Field: "host-header", Values: [{ Ref: "Hostname" }] },
+  ]);
+  assert.equal(
+    r.ProtectedRoute.Properties.Actions[0].AuthenticateCognitoConfig.OnUnauthenticatedRequest,
+    "authenticate",
+  );
+  assert.deepEqual(r.Owners.Properties.EnabledMfas, ["SOFTWARE_TOKEN_MFA"]);
+});
+
 test("immutable regional launch, private storage and one authenticated path", () => {
   assert.throws(() => assets("mjholliday/code60:latest"));
   assert.throws(() => assets(image, "unexpected/account"));
@@ -428,12 +465,22 @@ def denied(zone,previous=None,**overrides):
     except ValueError:return
     raise AssertionError("Accepted incompatible launch")
 validate(Zone(),{"ResourceProperties":props})
+anywhere=dict(props, ClientCidr="Anywhere")
+validate(Zone(),{"ResourceProperties":anywhere})
+validate(Zone(),{"ResourceProperties":dict(props,ClientCidr="1.1.1.0/24"),"OldResourceProperties":props})
+denied(Zone(),props,ClientCidr="Anywhere")
+denied(Zone(),anywhere)
 existing=Zone(records=[{"Name":"server.example.com.","Type":"AAAA"}])
 denied(existing)
+denied(existing,ClientCidr="Anywhere")
+validate(existing,{"ResourceProperties":anywhere,"OldResourceProperties":anywhere})
 validate(existing,{"ResourceProperties":props,"OldResourceProperties":props})
 denied(Zone(private=True))
 denied(Zone(),Hostname="outsiderexample.com")
 denied(Zone(),ClientCidr="0.0.0.0/0")
+denied(Zone(),ClientCidr="10.1.1.1/32")
+denied(Zone(),ClientCidr="1.1.1.1/24")
+denied(Zone(),ClientCidr="")
 denied(Zone(),props,Snapshot="snap-123")
 os.environ["AWS_REGION"]="eu-west-1"
 denied(Zone())

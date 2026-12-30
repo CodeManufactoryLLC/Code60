@@ -21,7 +21,7 @@ aside p{color:#c2d2da;font-size:14px}a{color:#0044b0;text-underline-offset:3px}#
 <main>
 <header><strong>Code60 Server</strong><span>%RELEASE%</span></header>
 <h1>Deploy on AWS</h1>
-<p>Run one private server in your AWS account. Access it through HTTPS with a password, an authenticator app and Code60 pairing.</p>
+<p>Sign in from anywhere. Your server stays private in your AWS account. You need an invitation, a password, an authenticator app and a paired browser.</p>
 <div class="grid">
 <section>
 <h2>Server configuration</h2>
@@ -47,7 +47,8 @@ aside p{color:#c2d2da;font-size:14px}a{color:#0044b0;text-underline-offset:3px}#
 <h2>Before you create the stack</h2>
 <ul>
 <li>For an AWS Free plan account select m7i-flex.large and check eligibility. Other stack services may still cost money.</li>
-<li>Use an unused hostname in a delegated public Route 53 zone in the same account, a trusted public IPv4 address or network (/24–/32) and an administrator email.</li>
+<li>Choose a public Route 53 zone in this account. Enter a new hostname such as <b>code60.example.com</b> and your email.</li>
+<li>Leave <b>ClientCidr</b> blank so anyone can reach the sign-in page. To restrict it to one network, enter a public IPv4 range (/24 to /32). Switching modes later requires a new stack.</li>
 <li>Review IAM role creation and PassRole permissions along with CloudFormation, EC2, VPC, load balancing, Route 53, ACM, Cognito, Lambda, Systems Manager and Data Lifecycle Manager access. Check the <a href="guide.md">operator guide</a> for permissions, recovery and cleanup.</li>
 <li>Review the final inputs in AWS before choosing <b>Create stack</b>. Disks and recovery points continue to incur charges after deletion.</li>
 </ul>

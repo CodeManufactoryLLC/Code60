@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import metadata from "../../../package.json" with { type: "json" };
 
-export const templateVersion = 1;
+export const templateVersion = 2;
 export const region = "us-east-1";
 const file = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?$/.test(metadata.version))
@@ -107,7 +107,8 @@ export function template(image) {
       Type: "String",
       MaxLength: 253,
       AllowedPattern: "(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}",
-      Description: "Unused lowercase subdomain, without scheme or trailing dot.",
+      Description: "New address in the selected zone, such as code60.example.com. Leave out https:// and any trailing dot or slash.",
+      ConstraintDescription: "Use a lowercase hostname like code60.example.com. Use letters, numbers and hyphens between dots.",
     },
     AdminEmail: {
       Type: "String",
@@ -117,8 +118,10 @@ export function template(image) {
     },
     ClientCidr: {
       Type: "String",
-      AllowedPattern: "(?:[0-9]{1,3}\\.){3}[0-9]{1,3}/(?:2[4-9]|3[0-2])",
-      Description: "Trusted public IPv4 range. Use your egress address followed by /32.",
+      Default: "",
+      AllowedPattern: "(?:(?:[0-9]{1,3}\\.){3}[0-9]{1,3}/(?:2[4-9]|3[0-2]))?",
+      Description: "Optional. Leave blank to sign in from anywhere. Anyone can reach the sign-in page. To limit access, enter a trusted public IPv4 range.",
+      ConstraintDescription: "Leave blank or enter a public IPv4 range from /24 to /32.",
     },
     InstanceType: { Type: "String", Default: instanceTypes[0], AllowedValues: instanceTypes },
     DataGiB: {
@@ -232,7 +235,7 @@ export function template(image) {
       Hostname: hostname,
       Zone: zone,
       Email: ref("AdminEmail"),
-      ClientCidr: ref("ClientCidr"),
+      ClientCidr: { "Fn::If": ["Anywhere", "Anywhere", ref("ClientCidr")] },
       Snapshot: ref("RestoreSnapshot"),
     },
   };
@@ -325,10 +328,16 @@ export function template(image) {
     {
       GroupDescription: "Code60 owner HTTPS and launch verification",
       VpcId: vpc,
-      SecurityGroupIngress: [
-        { ...tcp(443), CidrIp: ref("ClientCidr") },
-        { ...tcp(443), CidrIp: { "Fn::Join": ["/", [address, "32"]] } },
-      ],
+      SecurityGroupIngress: {
+        "Fn::If": [
+          "Anywhere",
+          [{ ...tcp(443), CidrIp: "0.0.0.0/0" }],
+          [
+            { ...tcp(443), CidrIp: ref("ClientCidr") },
+            { ...tcp(443), CidrIp: { "Fn::Join": ["/", [address, "32"]] } },
+          ],
+        ],
+      },
       SecurityGroupEgress: [
         { ...tcp(443), CidrIp: "0.0.0.0/0" },
         { ...tcp(8443), CidrIp: instanceAddress + "/32" },
@@ -336,6 +345,7 @@ export function template(image) {
     },
     "Accept authenticated owner traffic and Cognito callbacks.",
     "Never publish gateway or management ports.",
+    afterCheck,
   );
   const machine = add(
     "HostGroup",
@@ -770,13 +780,16 @@ export function template(image) {
   return {
     AWSTemplateFormatVersion: "2010-09-09",
     Description:
-      "Code60 Server. One private writer behind authenticated HTTPS. Review costs before creating. Retain the data disk and snapshots when deleting.",
+      "Code60 Server. Sign in from anywhere with an invitation, password and authenticator app. The server stays private. Review costs before creating. Deletion retains the data disk and snapshots.",
     Metadata: {
       AWSToolsMetrics: { AWSAgentToolkit: "aws-cloudformation@3" },
       Code60: { Release: release, Image: image, Format: templateVersion, Region: region },
     },
     Parameters: params,
-    Conditions: { Recover: { "Fn::Not": [{ "Fn::Equals": [ref("RestoreSnapshot"), ""] }] } },
+    Conditions: {
+      Anywhere: { "Fn::Equals": [ref("ClientCidr"), ""] },
+      Recover: { "Fn::Not": [{ "Fn::Equals": [ref("RestoreSnapshot"), ""] }] },
+    },
     Resources: resources,
     Outputs: {
       ServerUrl: { Value: origin },

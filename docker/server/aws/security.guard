@@ -16,8 +16,28 @@ rule authenticated_edge {
   Resources.HostGroup.Properties.SecurityGroupIngress[*].SourceSecurityGroupId.Ref == 'EdgeGroup'
   Resources.HostGroup.Properties.SecurityGroupIngress[*].FromPort == 8443
   Resources.HostGroup.Properties.SecurityGroupIngress[*].ToPort == 8443
-  Resources.EdgeGroup.Properties.SecurityGroupIngress[*].FromPort == 443
-  Resources.EdgeGroup.Properties.SecurityGroupIngress[*].ToPort == 443
+  Resources.Edge.Properties.SecurityGroups[0].Ref == 'EdgeGroup'
+  Resources.EdgeGroup.DependsOn == 'Preflight'
+  Resources.EdgeGroup.Properties.SecurityGroupIngress.'Fn::If'[0] == 'Anywhere'
+  Resources.EdgeGroup.Properties.SecurityGroupIngress.'Fn::If'[1][0].CidrIp == '0.0.0.0/0'
+  Resources.EdgeGroup.Properties.SecurityGroupIngress.'Fn::If'[2][0].CidrIp.Ref == 'ClientCidr'
+  Resources.EdgeGroup.Properties.SecurityGroupIngress.'Fn::If'[2][1].CidrIp.'Fn::Join'[1][0].Ref == 'OutboundAddress'
+  Resources.EdgeGroup.Properties.SecurityGroupIngress.'Fn::If'[2][1].CidrIp.'Fn::Join'[1][1] == '32'
+  Resources.EdgeGroup.Properties.SecurityGroupIngress.'Fn::If'[1][1] !exists
+  Resources.EdgeGroup.Properties.SecurityGroupIngress.'Fn::If'[2][2] !exists
+  Resources.EdgeGroup.Properties.SecurityGroupIngress.'Fn::If'[1][*] {
+    IpProtocol == 'tcp'
+    FromPort == 443
+    ToPort == 443
+  }
+  Resources.EdgeGroup.Properties.SecurityGroupIngress.'Fn::If'[2][*] {
+    IpProtocol == 'tcp'
+    FromPort == 443
+    ToPort == 443
+  }
+  Resources.Https.Properties.Port == 443
+  Resources.Https.Properties.DefaultActions[*].FixedResponseConfig.StatusCode == '403'
+  Resources.ProtectedRoute.Properties.Conditions[0].Values[0].Ref == 'Hostname'
   Resources.Owners.Properties.AdminCreateUserConfig.AllowAdminCreateUserOnly == true
   Resources.Owners.Properties.MfaConfiguration == 'ON'
   Resources.Https.Properties.Protocol == 'HTTPS'
