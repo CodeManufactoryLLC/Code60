@@ -7,8 +7,34 @@ export function parseTheme(value: string | null): Theme {
 /** Quiet by default: grayscale app accent (Code60 Brand Guide, Edition 02). */
 export const defaultAccentColor = "#525252";
 
-export function parseAccentColor(value: string | null): string {
-  return value && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : defaultAccentColor;
+// Palette ids are persisted per scheme. The corresponding Carbon roles and previews
+// live in carbon/_palettes.scss. Code60 inherits the unmodified application tokens.
+export const palettes = [
+  { id: "code60", label: "Code60", accent: defaultAccentColor },
+  { id: "dune", label: "Dune", accent: "#984623" },
+  { id: "fjord", label: "Fjord", accent: "#006861" },
+] as const;
+export type Palette = (typeof palettes)[number];
+export type ColorScheme = "light" | "dark";
+export type PaletteChoices = Record<ColorScheme, Palette>;
+
+export function paletteKey(scheme: ColorScheme) {
+  return `code60.palette.v1.${scheme}`;
+}
+
+export function readPalettes(storage: Pick<Storage, "getItem">): PaletteChoices {
+  const read = (scheme: ColorScheme) => {
+    const id = storage.getItem(paletteKey(scheme));
+    return palettes.find((palette) => palette.id === id) ?? palettes[0];
+  };
+  return { light: read("light"), dark: read("dark") };
+}
+
+export function parseAccentColor(
+  value: string | null,
+  fallback: string | null = defaultAccentColor,
+): string | null {
+  return value && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : fallback;
 }
 
 /**
@@ -114,7 +140,7 @@ export function sidebarAppearanceProperties(appearance: SidebarAppearance): Reco
 }
 
 /** The scheme a theme shows: System follows the operating system's dark setting. */
-export function resolvedColorScheme(theme: Theme, systemDark: boolean): "light" | "dark" {
+export function resolvedColorScheme(theme: Theme, systemDark: boolean): ColorScheme {
   return theme === "dark" || (theme === "system" && systemDark) ? "dark" : "light";
 }
 
@@ -123,10 +149,13 @@ export function observeColorScheme(
   theme: Theme,
   root: Pick<HTMLElement, "dataset">,
   system: Pick<MediaQueryList, "matches" | "addEventListener" | "removeEventListener">,
+  onScheme?: (scheme: ColorScheme) => void,
 ) {
   root.dataset.theme = theme;
   const update = () => {
-    root.dataset.colorScheme = resolvedColorScheme(theme, system.matches);
+    const scheme = resolvedColorScheme(theme, system.matches);
+    root.dataset.colorScheme = scheme;
+    onScheme?.(scheme);
   };
   update();
   if (theme === "system") system.addEventListener("change", update);

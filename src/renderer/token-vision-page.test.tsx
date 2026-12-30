@@ -7,7 +7,7 @@ const render = (enabled: boolean, colors: { light: string | null; dark: string |
     <TokenVisionPage
       enabled={enabled}
       colors={colors}
-      themeColor="#43b3ae"
+      themeColors={{ light: "#43b3ae", dark: "#006861" }}
       onEnabledChange={() => {}}
       onColorChange={() => {}}
     />,
@@ -28,6 +28,7 @@ describe("TokenVision page", () => {
 
   it("disables the colors while TokenVision is off", () => {
     const html = render(false, { light: "#ff8800", dark: null });
+    expect(html).toContain('value="#006861"');
     expect(html.match(/type="color"[^>]*disabled/g)).toHaveLength(2);
     expect(html.match(/<button[^>]*disabled/g)).toHaveLength(2);
   });

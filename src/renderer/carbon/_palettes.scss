@@ -1,0 +1,102 @@
+// Each preset supplies independent colors for the workspace, chrome, reading and
+// interaction states. Roles can be overridden individually alongside these defaults.
+// Keep status colors, focus indicators and the Code60 brand independent of the palette.
+@mixin palette(
+  $canvas, $layer, $raised, $sidebar, $tabs, $strip, $field,
+  $text, $secondary, $placeholder, $border, $strong,
+  $hover, $selected, $active, $prompt, $composer, $code
+) {
+  --cds-background: #{$canvas};
+  --cds-background-hover: #{$hover};
+  --cds-background-selected: #{$selected};
+  --cds-background-active: #{$active};
+  --cds-layer-01: #{$layer};
+  --cds-layer-02: #{$raised};
+  --cds-layer-03: #{$layer};
+  --cds-field-01: #{$field};
+  --cds-field-02: #{$raised};
+  --cds-field-03: #{$field};
+  --cds-text-primary: #{$text};
+  --cds-text-secondary: #{$secondary};
+  --cds-text-helper: #{$secondary};
+  --cds-text-placeholder: #{$placeholder};
+  --cds-icon-primary: #{$text};
+  --cds-icon-secondary: #{$secondary};
+  @each $level in '01', '02', '03' {
+    --cds-layer-hover-#{$level}: #{$hover};
+    --cds-field-hover-#{$level}: #{$hover};
+    --cds-layer-selected-#{$level}: #{$selected};
+    --cds-layer-selected-hover-#{$level}: #{$active};
+    --cds-layer-active-#{$level}: #{$active};
+    --cds-layer-accent-#{$level}: #{$selected};
+    --cds-border-subtle-#{$level}: #{$border};
+    --cds-border-strong-#{$level}: #{$strong};
+  }
+  --cds-border-subtle-00: #{$border};
+  --code60-sidebar-surface: #{$sidebar};
+  --code60-tab-strip-surface: #{$tabs};
+  --code60-sidecar-strip-surface: #{$strip};
+  --cds-chat-bubble-user: #{$prompt};
+  --composer-bg: #{$composer};
+  --composer-focus-bg: #{$composer};
+  --chat-neutral: #{$code};
+  --code: #{$code};
+  --row-alt: #{$layer};
+}
+
+@mixin themes {
+  @media (forced-colors: none) {
+    // Render the miniature with the same tokens, even for the inactive mode.
+    :is(.carbon-app, .palette-preview)[data-palette='dune'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #fffaf1, $layer: #fcf5e9, $raised: #fffdf8, $sidebar: #f4eadb,
+        $tabs: #efe2d0, $strip: #ebddc8, $field: #fffdf8,
+        $text: #45372c, $secondary: #635043, $placeholder: #645343,
+        $border: #d9c7ae, $strong: #806c57,
+        $hover: #f0e1cd, $selected: #f3d7bc, $active: #eac7a8,
+        $prompt: #f7dfca, $composer: #f3e7d6, $code: #f8efe0
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='dune'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #211b18, $layer: #2c2420, $raised: #382d26, $sidebar: #29211c,
+        $tabs: #30261f, $strip: #251e19, $field: #342a24,
+        $text: #e2d3c3, $secondary: #c6af9a, $placeholder: #bfa994,
+        $border: #514136, $strong: #a18a75,
+        $hover: #3c3028, $selected: #4a3427, $active: #563b29,
+        $prompt: #483123, $composer: #382e28, $code: #2b231d
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='fjord'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #f5fbfc, $layer: #eff7f9, $raised: #fcfeff, $sidebar: #e1eff2,
+        $tabs: #dcecef, $strip: #d4e6ea, $field: #fcfeff,
+        $text: #213e4a, $secondary: #415b67, $placeholder: #475e69,
+        $border: #b9d2d9, $strong: #607986,
+        $hover: #daebef, $selected: #c7e7e3, $active: #badcd8,
+        $prompt: #d6efeb, $composer: #e0eef2, $code: #eaf4f7
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='fjord'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #111e29, $layer: #192b39, $raised: #213544, $sidebar: #152632,
+        $tabs: #1a3040, $strip: #10232f, $field: #1d3040,
+        $text: #cbdfe9, $secondary: #a4c0ce, $placeholder: #a2bfce,
+        $border: #344f60, $strong: #7c9dad,
+        $hover: #223c4c, $selected: #204448, $active: #275054,
+        $prompt: #1c3f43, $composer: #203747, $code: #172a38
+      );
+    }
+    .carbon-app[data-color-scheme][data-palette]:not([data-palette='code60']) {
+      .sidebar.cds--side-nav { background: var(--code60-sidebar-surface); }
+      :is(.app-sidebar, .chat-sidecar, .chat-history-rail) {
+        --cds-layer-hover-01: var(--cds-background-hover);
+        --cds-field-hover-01: var(--cds-background-hover);
+      }
+      .chat-composer {
+        background: var(--composer-bg);
+        --cds-layer-hover-01: var(--cds-background-hover);
+      }
+    }
+  }
+}

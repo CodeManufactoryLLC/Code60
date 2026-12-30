@@ -639,6 +639,75 @@ test("browser: custom assistant, memory settings and manual update information s
   }
 });
 
+test("browser: independent palettes follow System, persist and respect a shared accent", async ({
+  browser,
+}) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page } = await fixture.open();
+    await page.emulateMedia({ colorScheme: "light" });
+    await start(page, fixture.directory);
+    await app(page, "Appearance");
+    const root = page.locator("html");
+    const panel = page.locator("#panel-settings-appearance");
+    const mode = panel.getByRole("combobox", { name: "Theme", exact: true });
+    const radio = (group: string, name: string) =>
+      panel.getByRole("radiogroup", { name: group }).getByRole("radio", { name });
+    const accent = panel.getByLabel("Accent color", { exact: true });
+    await expect(radio("Light mode", "Code60")).toBeChecked();
+    await expect(radio("Dark mode", "Code60")).toBeChecked();
+    await radio("Light mode", "Code60").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(radio("Light mode", "Dune")).toBeChecked();
+    await expect(root).toHaveAttribute("data-palette", "dune");
+    await expect(page.locator("body")).toHaveCSS("background-color", "rgb(255, 250, 241)");
+    await expect(accent).toHaveValue("#984623");
+    await panel.getByRole("radiogroup", { name: "Dark mode" }).getByText("Fjord").click();
+    await expect(root).toHaveAttribute("data-palette", "dune");
+    await page.screenshot({ path: test.info().outputPath("dune-light.png") });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(root).toHaveAttribute("data-palette", "fjord");
+    await expect(root).toHaveCSS("--cds-text-primary", "#cbdfe9");
+    await expect(accent).toHaveValue("#006861");
+    await page.screenshot({ path: test.info().outputPath("fjord-dark.png") });
+    await page.reload();
+    await expect(radio("Light mode", "Dune")).toBeChecked();
+    await expect(radio("Dark mode", "Fjord")).toBeChecked();
+    await expect(mode).toHaveValue("system");
+    await accent.fill("#813051");
+    await mode.selectOption("light");
+    await expect(root).toHaveAttribute("data-palette", "dune");
+    await expect(root).toHaveCSS("--code60-accent", "#813051");
+    await panel.getByRole("button", { name: "Reset", exact: true }).click();
+    await expect(accent).toHaveValue("#984623");
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await expect(other.locator("html")).toHaveAttribute("data-palette", "dune");
+    await panel.getByRole("radiogroup", { name: "Light mode" }).getByText("Fjord").click();
+    await expect(other.locator("html")).toHaveAttribute("data-palette", "fjord");
+    await other.close();
+    await expect(root).toHaveCSS("--cds-field-01", "#fcfeff");
+    await page.screenshot({ path: test.info().outputPath("fjord-light.png") });
+    await panel.getByRole("radiogroup", { name: "Light mode" }).getByText("Code60").click();
+    await expect(page.locator("body")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(accent).toHaveValue("#525252");
+    await mode.selectOption("dark");
+    await panel.getByRole("radiogroup", { name: "Dark mode" }).getByText("Dune").click();
+    await expect(root).toHaveCSS("--cds-chat-bubble-user", "#483123");
+    await page.screenshot({ path: test.info().outputPath("dune-dark.png") });
+    await page.emulateMedia({ forcedColors: "active" });
+    await expect(root).toHaveCSS("--cds-link-primary", "LinkText");
+    await page.emulateMedia({ forcedColors: "none" });
+    await openChat(page);
+    await expect(page.locator(".orchestration-chat-page:visible .chat-composer")).toHaveCSS(
+      "background-color",
+      "rgb(56, 46, 40)",
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: Carbon application navigation, appearance controls and retained drafts", async ({
   browser,
 }) => {

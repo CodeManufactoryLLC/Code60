@@ -1,5 +1,6 @@
 @use 'sass:meta';
 @use './accent';
+@use './palettes';
 @use './spotlight' as *;
 @use '@carbon/react/scss/config' with (
   $css--body: false,
@@ -2927,5 +2928,70 @@ $activity-bar-width: 3rem;
   .shortcut-reference-table kbd,
   .keyboard-shortcuts-table kbd {
     border-color: CanvasText;
+  }
+}
+
+@layer carbon-app {
+  @include palettes.themes;
+
+  .palette-row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: space.$spacing-03;
+  }
+  .carbon-app .palette-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: space.$spacing-04;
+    .cds--radio-button-wrapper:not(:last-of-type) { margin: 0; }
+    .cds--radio-button-wrapper .cds--radio-button__label {
+      align-items: center;
+      box-sizing: border-box;
+      inline-size: 11rem;
+      padding: space.$spacing-03;
+      border: 1px solid var(--cds-border-subtle-01);
+      cursor: pointer;
+      &:hover { background: var(--cds-layer-hover-01); }
+    }
+    .cds--radio-button:checked + .cds--radio-button__label {
+      border-color: var(--cds-border-interactive);
+    }
+    .cds--radio-button:focus-visible + .cds--radio-button__label {
+      outline: 2px solid var(--code60-focus);
+      outline-offset: 1px;
+    }
+    .cds--radio-button__label-text {
+      display: flex;
+      align-items: center;
+      gap: space.$spacing-03;
+    }
+  }
+  .palette-preview {
+    inline-size: 3.75rem;
+    block-size: 2.25rem;
+    box-sizing: border-box;
+    border: 1px solid var(--cds-border-subtle-01);
+    background:
+      linear-gradient(var(--cds-text-primary) 0 0) 60% 28% / 42% 6%,
+      linear-gradient(var(--cds-text-secondary) 0 0) 49% 48% / 30% 5%,
+      linear-gradient(var(--cds-chat-bubble-user) 0 0) 75% 79% / 54% 20%,
+      linear-gradient(var(--code60-sidebar-surface) 0 0) left / 25% 100%,
+      var(--cds-background);
+    background-repeat: no-repeat;
+    &[data-palette='code60'][data-color-scheme='light'] {
+      --cds-background: #ffffff;
+      --cds-text-primary: #393939;
+      --cds-text-secondary: #595959;
+      --code60-sidebar-surface: #f7f7f7;
+      --cds-chat-bubble-user: #e0e0e0;
+    }
+    &[data-palette='code60'][data-color-scheme='dark'] {
+      --cds-background: #161616;
+      --cds-text-primary: #d0d0d0;
+      --cds-text-secondary: #a8a8a8;
+      --code60-sidebar-surface: #212121;
+      --cds-chat-bubble-user: #393939;
+    }
+    @media (forced-colors: active) { display: none; }
   }
 }

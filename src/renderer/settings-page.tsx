@@ -1,7 +1,14 @@
 import { type ReactNode, useId } from "react";
 import type { Versions } from "../bridge/index.js";
 import { AboutSection } from "./about-section.js";
-import { defaultAccentColor, parseTheme, type Theme } from "./appearance.js";
+import {
+  type ColorScheme,
+  type Palette,
+  type PaletteChoices,
+  palettes,
+  parseTheme,
+  type Theme,
+} from "./appearance.js";
 import { AutoApproveSettings } from "./auto-approve-settings.js";
 import { Button } from "./carbon/button.js";
 import { RadioButton as CarbonRadioButton } from "./carbon/choices.js";
@@ -30,6 +37,9 @@ export function SettingsPage({
   rulesApi,
   theme,
   onTheme,
+  paletteChoices,
+  onPalette,
+  hasCustomAccent,
   accentColor,
   onAccentColor,
   textStyles,
@@ -63,8 +73,11 @@ export function SettingsPage({
   onSignals(on: boolean): void;
   charts: boolean;
   onCharts(on: boolean): void;
+  paletteChoices: PaletteChoices;
+  onPalette(mode: ColorScheme, palette: Palette): void;
+  hasCustomAccent: boolean;
   accentColor: string;
-  onAccentColor(color: string): void;
+  onAccentColor(color: string | null): void;
   theme: Theme;
   onTheme(theme: Theme): void;
   textStyles: TextStyles;
@@ -113,6 +126,37 @@ export function SettingsPage({
                 <option value="system">System</option>
               </CarbonSelect>
             </div>
+            {(["light", "dark"] as const).map((mode) => (
+              <div className="settings-row palette-row" key={mode}>
+                <span id={`${id}-${mode}`}>{mode === "light" ? "Light mode" : "Dark mode"}</span>
+                <div
+                  className="palette-options"
+                  role="radiogroup"
+                  aria-labelledby={`${id}-${mode}`}
+                >
+                  {palettes.map((palette) => (
+                    <CarbonRadioButton
+                      key={palette.id}
+                      name={`${id}-${mode}`}
+                      value={palette.id}
+                      checked={paletteChoices[mode].id === palette.id}
+                      onChange={() => onPalette(mode, palette)}
+                      labelText={
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className="palette-preview"
+                            data-color-scheme={mode}
+                            data-palette={palette.id}
+                          />
+                          {palette.label}
+                        </>
+                      }
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
             <div className="settings-row accent-color-setting">
               <label htmlFor={`${id}-accent`}>Accent color</label>
               <div className="accent-color-controls">
@@ -126,8 +170,8 @@ export function SettingsPage({
                 <Button
                   variant="quiet"
                   className="small"
-                  disabled={accentColor === defaultAccentColor}
-                  onClick={() => onAccentColor(defaultAccentColor)}
+                  disabled={!hasCustomAccent}
+                  onClick={() => onAccentColor(null)}
                 >
                   Reset
                 </Button>

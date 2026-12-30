@@ -1,5 +1,8 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { compileString } from "sass";
 import { describe, expect, it } from "vitest";
+import { palettes } from "../src/renderer/appearance.js";
 
 const css = readFileSync(new URL("../src/renderer/styles/tokens.css", import.meta.url), "utf8");
 const rules = [...css.matchAll(/:root([^{]*)\{([^}]+)\}/g)];
@@ -282,6 +285,47 @@ describe("painted palette", () => {
         expect(lightnessContrast(label, fill), `${label} on ${fill} (Lc)`).toBeLessThanOrEqual(90);
       }
     });
+  }
+});
+
+describe("selectable Carbon palettes", () => {
+  const { css } = compileString("@use 'palettes'; @include palettes.themes;", {
+    loadPaths: [fileURLToPath(new URL("../src/renderer/carbon", import.meta.url))],
+  });
+  for (const { id } of palettes.filter((entry) => entry.id !== "code60")) {
+    for (const mode of ["light", "dark"]) {
+      it(`keeps ${id} ${mode} text and control edges readable across surfaces`, () => {
+        const selector = `[data-palette=${id}][data-color-scheme=${mode}]`;
+        const block = css.slice(css.indexOf(selector)).split("}")[0];
+        const color = (name) => declared(block, selector, `--${name}`);
+        for (const role of [
+          "cds-background",
+          "cds-layer-01",
+          "cds-layer-02",
+          "cds-field-01",
+          "cds-background-hover",
+          "cds-background-selected",
+          "cds-background-active",
+          "code60-sidebar-surface",
+          "code60-tab-strip-surface",
+          "code60-sidecar-strip-surface",
+          "cds-chat-bubble-user",
+          "composer-bg",
+          "code",
+        ]) {
+          const surface = color(role);
+          for (const name of ["cds-text-primary", "cds-text-secondary", "cds-text-placeholder"]) {
+            const ratio = contrast(color(name), surface);
+            expect(ratio, `${name} on ${role}`).toBeGreaterThanOrEqual(4.5);
+            if (mode === "dark") {
+              expect(ratio).toBeLessThanOrEqual(15);
+              expect(lightnessContrast(color(name), surface)).toBeLessThanOrEqual(90);
+            }
+          }
+          expect(contrast(color("cds-border-strong-01"), surface), role).toBeGreaterThanOrEqual(3);
+        }
+      });
+    }
   }
 });
 

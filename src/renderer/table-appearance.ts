@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 
 /** Root attributes that carry colors and typefaces. */
-const appearanceAttributes = ["data-theme", "data-color-scheme", "data-signals", "style"];
+const appearanceAttributes = [
+  "data-theme",
+  "data-color-scheme",
+  "data-palette",
+  "data-signals",
+  "style",
+];
 // The window title bar writes its insets into the root style on every resize; they hold no colors.
 const layoutProperty = /^--titlebar-/;
 
