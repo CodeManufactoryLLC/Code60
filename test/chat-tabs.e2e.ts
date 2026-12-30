@@ -19,6 +19,40 @@ import {
 } from "./fixtures/browser-app.js";
 import { commitFixture } from "./fixtures/git-repository.js";
 
+test("browser: ordinary Relay keeps Explorer and reads its own workspace", async ({ browser }) => {
+  const fixture = await browserApp(browser);
+  try {
+    const { page } = await fixture.open();
+    await onboard(page);
+    const relay = await openRelayView(page);
+    await relay.getByRole("button", { name: "Open in Chats", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Relay", exact: true })).toBeVisible();
+    const root = join(fixture.directory, "state", "code60", "relay", "workspace");
+    await mkdir(root, { recursive: true });
+    await writeFile(join(root, "relay-only.txt"), "RELAY");
+    await showExplorer(page, "relay");
+    const row = filesRow(page);
+    await expect(row.getByRole("tab")).toHaveText(["Explorer"]);
+    const explorer = row.getByRole("tab", { name: "Explorer", exact: true });
+    await explorer.hover();
+    await expect(explorer).toHaveAttribute(
+      "title",
+      "File Explorer (Delete to close; Alt+Left/Right to reorder)",
+    );
+    await expect(row.getByRole("button", { name: "Close Explorer", exact: true })).toBeVisible();
+    const sidecar = page.locator("#chat-sidecar");
+    await expect(sidecar.getByText("Relay workspace", { exact: true })).toBeVisible();
+    await sidecar.getByRole("treeitem", { name: "relay-only.txt", exact: true }).press("Enter");
+    await expect(row.getByRole("tab", { name: "relay-only.txt", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(sidecar.locator(".file-preview-editor:visible .view-lines")).toHaveText("RELAY");
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("browser: chats open as tabs and each chat switches its own views", async ({ browser }) => {
   const fixture = await browserApp(browser);
   try {
@@ -198,7 +232,7 @@ test("browser: chats open as tabs and each chat switches its own views", async (
     await newTabPage.getByRole("button", { name: "File Explorer", exact: true }).click();
     await expect(newTabPage).toHaveCount(0);
     const row = filesRow(page);
-    await expect(row.getByRole("tab", { name: "Explorer", exact: true })).toHaveAttribute(
+    await expect(row.getByRole("tab", { name: "Files: Repo", exact: true })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -210,7 +244,7 @@ test("browser: chats open as tabs and each chat switches its own views", async (
     await expect(preview).toContainText("one text");
     const one = row.getByRole("tab", { name: "one.txt", exact: true });
     await expect(one).toHaveAttribute("aria-selected", "true");
-    await row.getByRole("tab", { name: "Explorer", exact: true }).click();
+    await row.getByRole("tab", { name: "Files: Repo", exact: true }).click();
     await tree.getByRole("treeitem", { name: "two.txt", exact: true }).press("Enter");
     const two = row.getByRole("tab", { name: "two.txt", exact: true });
     await expect(two).toHaveAttribute("aria-selected", "true");
@@ -229,8 +263,8 @@ test("browser: chats open as tabs and each chat switches its own views", async (
     await page.screenshot({ path: test.info().outputPath("sidecar-explorer-dark.png") });
     await page.emulateMedia({ colorScheme: "light" });
     await expect(page.locator("html")).toHaveAttribute("data-color-scheme", "light");
-    await expect(row.getByRole("tab", { name: "Explorer", exact: true })).toHaveCount(1);
-    await expect(row.getByRole("tab", { name: "Explorer", exact: true })).toHaveAttribute(
+    await expect(row.getByRole("tab", { name: "Files: Repo", exact: true })).toHaveCount(1);
+    await expect(row.getByRole("tab", { name: "Files: Repo", exact: true })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -299,7 +333,7 @@ test("browser: chats open as tabs and each chat switches its own views", async (
     // Each chat keeps its own independent Sidecar tabs across chat tab switches.
     await tabs.nth(1).click();
     await expect(chats.nth(0)).toHaveAttribute("selected", "");
-    await expect(row.getByRole("tab", { name: "Explorer", exact: true })).toHaveAttribute(
+    await expect(row.getByRole("tab", { name: "Files: Repo", exact: true })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -312,7 +346,7 @@ test("browser: chats open as tabs and each chat switches its own views", async (
     // Closing the last open Sidecar tab closes the Chat Sidecar panel entirely rather than
     // returning to the New Tab page; the upper-right header toggle reopens it to New Tab.
     await row.getByRole("button", { name: "Close one.txt", exact: true }).click();
-    await row.getByRole("button", { name: "Close Explorer", exact: true }).click();
+    await row.getByRole("button", { name: "Close Files: Repo", exact: true }).click();
     await expect(sidecar).toBeHidden();
     await expect(sidecarToggle).toHaveAttribute("aria-expanded", "false");
     await expect(sidecarToggle).toHaveAccessibleName("Show chat sidecar");
@@ -675,7 +709,7 @@ test("browser: pages open as tabs beside chats, and closing every tab shows the 
       .getByRole("button", { name: "File Explorer", exact: true })
       .click();
     const row = filesRow(page);
-    await expect(row.getByRole("tab", { name: "Explorer", exact: true })).toHaveAttribute(
+    await expect(row.getByRole("tab", { name: "Files: Repo", exact: true })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -697,7 +731,7 @@ test("browser: pages open as tabs beside chats, and closing every tab shows the 
     await expect(chatTab).toHaveAttribute("aria-selected", "true");
     await expect(message).toHaveValue("a draft that waits behind Settings");
     await expect(sidecar).toBeVisible();
-    await expect(row.getByRole("tab", { name: "Explorer", exact: true })).toHaveAttribute(
+    await expect(row.getByRole("tab", { name: "Files: Repo", exact: true })).toHaveAttribute(
       "aria-selected",
       "true",
     );

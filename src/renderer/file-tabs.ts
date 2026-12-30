@@ -313,12 +313,16 @@ export function showsSidecarFiles(state: FileTabs): boolean {
   return active?.kind === "explorer" || (active?.kind === "file" && !active.source);
 }
 
-export function fileTabLabel(tab: FileTab, entries: readonly FileTab[]): string {
+export function fileTabLabel(
+  tab: FileTab,
+  entries: readonly FileTab[],
+  projectFiles = true,
+): string {
   switch (tab.kind) {
     case "explorer":
-      return "Explorer";
+      return projectFiles ? "Files: Repo" : "Explorer";
     case "workspace":
-      return "Workspace";
+      return "Files: Workspace";
     case "changes":
       return "Changes";
     case "recall":
@@ -358,14 +362,17 @@ export function fileTabLabel(tab: FileTab, entries: readonly FileTab[]): string 
 }
 
 /** How each open tab is listed in the Chat Sidecar tab strip. */
-export function fileTabViews(entries: readonly FileTab[]): {
+export function fileTabViews(
+  entries: readonly FileTab[],
+  projectFiles = true,
+): {
   id: number;
   label: string;
   title: string;
   icon: IconName;
 }[] {
   return entries.map((tab) => {
-    const label = fileTabLabel(tab, entries);
+    const label = fileTabLabel(tab, entries, projectFiles);
     switch (tab.kind) {
       case "explorer":
         return { id: tab.id, label, title: "File Explorer", icon: "folder" };
