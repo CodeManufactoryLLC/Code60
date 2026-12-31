@@ -2028,6 +2028,87 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
   );
 
   journey(
+    "A7 latest choice while owner history is loading",
+    async ({ page, b, task, choose, chat, target, docs, panel }) => {
+      await choose("Alpha");
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let loads = 0;
+      await page.route("**/api/operation", async (route) => {
+        const { operation, value } = route.request().postDataJSON();
+        if (operation === "orchestration-chat" && value.type === "open") {
+          loads++;
+          await held;
+        }
+        await route.continue();
+      });
+      try {
+        await task(b.card, "Other").click();
+        await expect.poll(() => loads).toBe(1);
+        await task(b.card, "Other").click();
+        await task(b.card, "Alpha").click();
+        await expect(panel.getByLabel("Notes")).toHaveValue("First");
+      } finally {
+        release();
+      }
+      await expect(panel.getByLabel("Notes")).toHaveValue("Second");
+      await docs(["Alpha"], "Alpha");
+      expect(loads).toBe(1);
+      await chat(target);
+      await docs([]);
+      await chat(b.mainChat);
+      await docs([]);
+    },
+  );
+
+  journey(
+    "A9 one New submission across a remount",
+    async ({ page, a, b, chat, target, docs, panel, tab, read }) => {
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let writes = 0;
+      await page.route("**/api/operation", async (route) => {
+        const { operation, value } = route.request().postDataJSON();
+        if (
+          operation === "plugin-call" &&
+          value.plugin === "campaigns" &&
+          value.method === "saveTask"
+        ) {
+          writes++;
+          await held;
+        }
+        await route.continue();
+      });
+      const add = panel.getByRole("button", { name: "Add", exact: true });
+      try {
+        await a.card.getByRole("button", { name: "New Task", exact: true }).click();
+        await panel.getByLabel("Title", { exact: true }).fill("Created");
+        await add.click();
+        await expect.poll(() => writes).toBe(1);
+        await chat(b.mainChat);
+        await chat(target);
+        await docs(["Add task"]);
+        await tab("Add task").click();
+        await expect(panel.getByLabel("Title", { exact: true })).toHaveValue("Created");
+        await expect(add).toBeDisabled();
+        await panel.locator("form").evaluate((form) => (form as HTMLFormElement).requestSubmit());
+      } finally {
+        release();
+      }
+      await docs([]);
+      await expect(a.card.getByRole("button", { name: "Created", exact: true })).toBeVisible();
+      expect(writes).toBe(1);
+      const { tasks } = await read(a);
+      expect(tasks).toHaveLength(5);
+      expect(tasks.filter((entry) => entry.title === "Created")).toHaveLength(1);
+    },
+  );
+
+  journey(
     "A7 direct return with matching titles",
     async ({ page, a, b, choose, chat, target, docs, read, panel }) => {
       const before = [await read(a), await read(b)];

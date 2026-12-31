@@ -231,34 +231,47 @@ export function useCampaignViews({
   const tabAction = (id: string, action: CampaignTabAction) =>
     setTabs((all) => updateWindowCampaignTabs(all, id, action));
   // Keep the last confirmed campaign while a view is temporary or membership is stale.
-  const [visit, setVisit] = useState<{ id: string | null }>({ id: null });
-  if (destination !== undefined && visit.id !== destination) {
-    if (visit.id) tabAction(visit.id, { type: "exit" });
-    setVisit({ id: destination });
+  const [visit, setVisit] = useState<string | null>(null);
+  // Home may be editing B over A. Only an actual departure from B retires B's pending form.
+  const [departures, setDepartures] = useState<Record<string, number>>({});
+  if (destination !== undefined && visit !== destination) {
+    if (visit) {
+      tabAction(visit, { type: "exit" });
+      setDepartures((counts) => ({ ...counts, [visit]: (counts[visit] ?? 0) + 1 }));
+    }
+    setVisit(destination);
   }
-  // Even a round trip to the same campaign starts a new visit. A pending save
-  // must also distinguish a replacement form that reused the old tab's id.
-  const latest = useRef({ visit, tabs });
+  const latest = useRef({ departures, tabs });
   useLayoutEffect(() => {
-    latest.current = { visit, tabs };
-  }, [visit, tabs]);
+    latest.current = { departures, tabs };
+  }, [departures, tabs]);
   const [opens, setOpens] = useState(conversationOpens);
   const [arriving, setArriving] = useState<{
     item: CampaignItem;
     key: string | undefined;
     startedAt: number;
     ready: boolean;
+    ticket: number;
   }>();
   const latestOpen = useRef({ conversationOpens, epoch });
   latestOpen.current = { conversationOpens, epoch };
   const requestId = useRef(0);
+  // Leaving the work area or choosing New cancels a document request even when
+  // there was no active document for the tab strip to dismiss.
+  useLayoutEffect(() => {
+    if (!shown || blank) {
+      requestId.current++;
+      setArriving(undefined);
+    }
+  }, [shown, blank]);
   const changed = opens !== conversationOpens;
   // Home and its documents can belong to a different campaign than the chat underneath.
   const [foreground, setForeground] = useState<string>();
   const [tabEpoch, setTabEpoch] = useState(epoch);
   if (tabEpoch !== epoch) {
     setTabEpoch(epoch);
-    setVisit({ id: null });
+    setVisit(null);
+    setDepartures({});
     setOpens(conversationOpens);
     setTabs({});
     setForeground(undefined);
@@ -310,29 +323,36 @@ export function useCampaignViews({
     return client.openProject(known.path, epoch);
   };
   /** The campaign's Work Owner with its history loaded, started when it has none. */
-  const ensureOwner = async (summary: Pick<CampaignSummary, "id" | "projectId">) => {
+  const ensureOwner = async (
+    summary: Pick<CampaignSummary, "id" | "projectId">,
+    valid = () => true,
+  ) => {
+    if (!valid()) return;
     const projectId = await projectOf(summary);
+    if (!valid()) return;
     const opened = await client.orchestrationChatAction({
       type: "new",
       projectId,
       campaign: { id: summary.id },
     });
+    if (!valid()) return;
     if (opened?.type !== "chat-opened" || !opened.id)
       throw new Error("Could not open this campaign's Work Owner.");
     await client.orchestrationChatAction({ type: "open", projectId, id: opened.id });
-    return { projectId, id: opened.id };
+    if (valid()) return { projectId, id: opened.id };
   };
   const show = async (summary: Pick<CampaignSummary, "id" | "projectId">, valid = () => true) => {
     const owner = views?.find((entry) => entry.summary.id === summary.id)?.owner;
     const id = owner && !owner.archived ? conversationId(owner) : undefined;
     if (id) return navigation.open({ kind: "conversation", id }, { stillWanted: valid });
-    const { projectId } = await ensureOwner(summary);
-    return (
-      valid() &&
-      navigation.chatAction(
-        { type: "new", projectId, campaign: { id: summary.id } },
-        { stillWanted: valid },
-      )
+    const unchanged = navigation.checkpoint();
+    const wanted = () => unchanged() && valid();
+    const prepared = await ensureOwner(summary, wanted);
+    if (!prepared || !wanted()) return false;
+    const { projectId } = prepared;
+    return navigation.chatAction(
+      { type: "new", projectId, campaign: { id: summary.id } },
+      { stillWanted: valid },
     );
   };
   const attempt = (operation: () => Promise<unknown>) =>
@@ -348,6 +368,7 @@ export function useCampaignViews({
     if (!summary) return;
     try {
       const owner = await ensureOwner(summary);
+      if (!owner) return;
       await client.orchestrationChatAction({ type: "send", id: owner.id, text: message });
       setUnsent(undefined);
     } catch (cause) {
@@ -377,8 +398,8 @@ export function useCampaignViews({
     const id = next.campaignId;
     const target = find(id);
     if (!target || (next.kind === "home" && target.archived) || !campaignTab(target, next)) return;
-    const ticket = ++requestId.current;
     if (next.kind === "home" || documentSummary?.id === id || chatView?.summary.id === id) {
+      requestId.current++;
       if (documentSummary && documentSummary.id !== id)
         tabAction(documentSummary.id, { type: "leave" });
       setForeground(next.kind === "home" || foregroundView?.summary.id === id ? id : undefined);
@@ -392,8 +413,16 @@ export function useCampaignViews({
       tabAction(id, { type: "open", item: next });
       return;
     }
+    // History is loaded once per destination. New choices for that same open
+    // replace just its item, without asking the busy navigator to start again.
+    if (arriving && arriving.ticket === requestId.current && arriving.item.campaignId === id) {
+      setArriving((now) => (now?.ticket === arriving.ticket ? { ...now, item: next } : now));
+      return;
+    }
+    const ticket = ++requestId.current;
     const owner = views?.find((entry) => entry.summary.id === id)?.owner;
     const request = {
+      ticket,
       item: next,
       startedAt: conversationOpens,
       key: owner && !owner.archived ? shownChatKey(owner) : undefined,
@@ -414,7 +443,7 @@ export function useCampaignViews({
           dismissBlank();
       } finally {
         setArriving((now) =>
-          now !== request ? now : success ? { ...request, ready: true } : undefined,
+          now?.ticket !== ticket ? now : success ? { ...now, ready: true } : undefined,
         );
       }
     });
@@ -494,8 +523,7 @@ export function useCampaignViews({
           await refresh();
           // The editor may have unmounted. Retire only the edit this write acknowledged.
           if (kept.get() !== submitted) return saved;
-          if (base) kept.set(undefined);
-          else if (activeTab) {
+          if (!base && activeTab) {
             const form = latest.current.tabs[campaignId]?.entries.find(
               (tab) => tab.item.kind === "new-task",
             );
@@ -504,7 +532,7 @@ export function useCampaignViews({
             tabAction(campaignId, {
               type: "added",
               form: activeTab,
-              departed: latest.current.visit !== visit,
+              departed: latest.current.departures[campaignId] !== departures[campaignId],
               item: { kind: "task", campaignId, taskId: saved.task.id },
             });
           }
@@ -922,6 +950,7 @@ export function useCampaignViews({
             limits,
           });
           const owner = await ensureOwner({ id, projectId });
+          if (!owner) return;
           await client.orchestrationChatAction({ type: "send", id: owner.id, text: request });
           await refresh();
           await navigation.chatAction({
