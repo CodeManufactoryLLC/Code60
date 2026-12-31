@@ -7,7 +7,7 @@ export const accordionStateKey = (database: string): string =>
 
 /** The labelled parts of a campaign's accordion, each of which the person can fold. */
 /** A section added later is simply open in a state saved before it. */
-const ACCORDION_SECTIONS = ["assistants", "sides", "pulls", "tasks"] as const;
+const ACCORDION_SECTIONS = ["chat", "sides", "assistants", "pulls", "tasks"] as const;
 export type AccordionSection = (typeof ACCORDION_SECTIONS)[number];
 
 /** One campaign's remembered state: only what differs from the start is kept. */

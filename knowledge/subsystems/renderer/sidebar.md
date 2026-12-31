@@ -141,7 +141,8 @@ Light/Dark rendering, labels, selection, disclosure and read ownership.
 In Carbon history and its search results, show assigned handle icons for project chats, workers
 and Custom Assistants. Otherwise use `agentLogoPartProps` on the item's `name` part for project
 chats, Relay and Custom Assistants. Workers never get a provider mark. Keep an empty aligned
-gutter when there is no artwork. The campaign header and Work Owner chat share the campaign icon.
+gutter when there is no artwork. The campaign header uses the mountain icon. Main Chat shows the
+Work Owner's saved origami animal. The Orchestrator shows its own origami shape like other assistants.
 
 Show a spotlight across a queued or working row’s name without another gutter, including for
 workers. Omit it when waiting for approval or solely for workers. A collapsed group can show

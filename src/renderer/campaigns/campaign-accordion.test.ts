@@ -289,7 +289,7 @@ describe("a campaign's remembered open and closed rows", () => {
   });
 
   it("starts every section open, and keeps only the ones the person folded", () => {
-    for (const section of ["assistants", "pulls", "tasks"] as const)
+    for (const section of ["chat", "sides", "assistants", "pulls", "tasks"] as const)
       expect(sectionOpen({}, "w", section)).toBe(true);
     let state = setSectionOpen({}, "w", "pulls", false);
     expect(state).toEqual({ w: { folded: ["pulls"] } });

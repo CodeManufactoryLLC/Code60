@@ -1,5 +1,5 @@
 import { type Ref, useState } from "react";
-import type { AssistantGoal } from "../../bridge/index.js";
+import type { AssistantGoal, AssistantHandle } from "../../bridge/index.js";
 import { Button } from "../carbon/button.js";
 import { Checkbox } from "../carbon/choices.js";
 import { Select, TextInput } from "../carbon/fields.js";
@@ -9,6 +9,7 @@ import { ContentPageHeader } from "../content-page-header.js";
 import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
 import { Modal } from "../modal.js";
+import { CampaignChatIcon } from "./campaign-chat-icon.js";
 
 /** What the person sets for a new assistant's check-ins. */
 export interface GoalDraft {
@@ -109,6 +110,7 @@ export function GoalFields({
 /** The name of the shown assistant above its chat, with what a person may do with it. */
 export function AssistantHeader({
   id,
+  handle,
   name,
   paused,
   timers,
@@ -116,6 +118,7 @@ export function AssistantHeader({
 }: {
   id: string;
   name: string;
+  handle?: AssistantHandle | undefined;
   paused?: boolean | undefined;
   /** Receives the place for the chat's timers. */
   timers?: Ref<HTMLElement>;
@@ -127,6 +130,7 @@ export function AssistantHeader({
         portal={undefined}
         ownerKey={`campaign-assistant-${id}`}
         title={name}
+        titleIcon={<CampaignChatIcon handle={handle} />}
         actionBarItems={<span ref={timers} />}
         actionsBesideTitle
         actions={actionsFor(!!paused).map((action) => ({

@@ -12,7 +12,7 @@ async function openTasks(page: Page, directory: string) {
   await dialog.getByLabel("What do you want to do?").fill("Export orders as CSV");
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await expect(
-    campaigns.getByRole("button", { name: /^Orders export, Open Campaign Manager/ }),
+    campaigns.getByRole("button", { name: /^Orders export, Open Campaign Home/ }),
   ).toBeVisible();
   const roots = (await readdir(directory, { recursive: true })).filter(
     (path) => basename(path) === "tasks" && path.includes("Campaigns"),

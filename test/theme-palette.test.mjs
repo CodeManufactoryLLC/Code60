@@ -1,5 +1,8 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { compileString } from "sass";
 import { describe, expect, it } from "vitest";
+import { palettes } from "../src/renderer/appearance.js";
 
 const css = readFileSync(new URL("../src/renderer/styles/tokens.css", import.meta.url), "utf8");
 const rules = [...css.matchAll(/:root([^{]*)\{([^}]+)\}/g)];
@@ -55,6 +58,13 @@ function luminance(hex) {
 function contrast(a, b) {
   const values = [luminance(a), luminance(b)].sort((x, y) => x - y);
   return (values[1] + 0.05) / (values[0] + 0.05);
+}
+
+function whiteOver(surface, opacity) {
+  const rgb = channels(surface).map((channel) =>
+    Math.round(channel * (1 - opacity) + 255 * opacity),
+  );
+  return `#${rgb.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 }
 
 describe("application palette", () => {
@@ -285,6 +295,54 @@ describe("painted palette", () => {
   }
 });
 
+describe("selectable Carbon palettes", () => {
+  const { css } = compileString("@use 'palettes'; @include palettes.themes;", {
+    loadPaths: [fileURLToPath(new URL("../src/renderer/carbon", import.meta.url))],
+  });
+  for (const mode of ["light", "dark"]) {
+    for (const { id } of palettes[mode].filter((entry) => entry.id !== "code60")) {
+      it(`keeps ${id} ${mode} text and control edges readable across surfaces`, () => {
+        const selector = `[data-palette=${id}][data-color-scheme=${mode}]`;
+        const block = css.slice(css.indexOf(selector)).split("}")[0];
+        const color = (name) => declared(block, selector, `--${name}`);
+        // Resting icons are translucent. Hover and selection put a white overlay behind the icon.
+        const bar = color("code60-activity-bar-surface");
+        expect(contrast(whiteOver(bar, 0.85), bar), "resting icon").toBeGreaterThanOrEqual(4.5);
+        expect(contrast("#ffffff", whiteOver(bar, 0.14)), "hover icon").toBeGreaterThanOrEqual(4.5);
+        expect(contrast("#ffffff", whiteOver(bar, 0.22)), "selected icon").toBeGreaterThanOrEqual(
+          4.5,
+        );
+        for (const role of [
+          "cds-background",
+          "cds-layer-01",
+          "cds-layer-02",
+          "cds-field-01",
+          "cds-background-hover",
+          "cds-background-selected",
+          "cds-background-active",
+          "code60-sidebar-surface",
+          "code60-tab-strip-surface",
+          "code60-sidecar-strip-surface",
+          "cds-chat-bubble-user",
+          "composer-bg",
+          "code",
+        ]) {
+          const surface = color(role);
+          for (const name of ["cds-text-primary", "cds-text-secondary", "cds-text-placeholder"]) {
+            const ratio = contrast(color(name), surface);
+            expect(ratio, `${name} on ${role}`).toBeGreaterThanOrEqual(4.5);
+            if (mode === "dark") {
+              expect(ratio).toBeLessThanOrEqual(15);
+              expect(lightnessContrast(color(name), surface)).toBeLessThanOrEqual(90);
+            }
+          }
+          expect(contrast(color("cds-border-strong-01"), surface), role).toBeGreaterThanOrEqual(3);
+        }
+      });
+    }
+  }
+});
+
 // The spotlight on a working label (carbon/_spotlight.scss): a band that crosses the text while
 // the rest keeps its own color. The band is stronger than the text in light and lighter in dark,
 // so the text is readable inside it and outside it, and it stays under the dark ceiling.
@@ -337,19 +395,14 @@ describe("spotlight band", () => {
     );
   });
 
-  it("shows a high-contrast neutral band on a campaign's dark gray header at rest and hovered", () => {
-    const fill = (name) => declared(campaigns, `$${name}:`, `\\$${name}`);
-    const bg = fill("header-bg");
-    const hover = fill("header-bg-hover");
-    const text = fill("header-text");
-    const band = fill("header-spotlight");
-    const edge = fill("header-spotlight-edge");
-    for (const surface of [bg, hover]) {
-      expect(contrast(text, surface), `text on ${surface}`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(band, surface), `band on ${surface}`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(band, surface), `band on ${surface}`).toBeLessThanOrEqual(15);
-      expect(lightnessContrast(band, surface), `band on ${surface} (Lc)`).toBeLessThanOrEqual(90);
+  it("uses each theme's spotlight and text colors on campaign headings", () => {
+    expect(campaigns).not.toContain("--code60-spotlight-");
+    for (const scheme of ["light", "dark"]) {
+      const { surfaces, text } = painted[scheme];
+      for (const surface of surfaces) {
+        expect(contrast(text, surface)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(bands[scheme], surface)).toBeGreaterThanOrEqual(4.5);
+      }
     }
-    expect(contrast(band, edge), "band against its edges").toBeGreaterThanOrEqual(3);
   });
 });

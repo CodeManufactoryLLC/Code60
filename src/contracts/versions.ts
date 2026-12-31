@@ -434,6 +434,15 @@ export const VERSIONED_SURFACES: readonly VersionedSurface[] = [
     mismatch: "A keymap with another version fails validation.",
   },
   {
+    id: "renderer-palettes",
+    label: "Light and dark color themes in browser storage",
+    kind: "store",
+    scheme: "key",
+    public: false,
+    sources: [source("src/renderer/appearance.ts", "code60.palette.v1.")],
+    mismatch: "Each missing or unknown theme falls back to Code60 for that mode only.",
+  },
+  {
     id: "renderer-saved-views",
     label: "Saved filters and Mission Control layouts in browser storage",
     kind: "store",

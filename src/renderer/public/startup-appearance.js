@@ -21,6 +21,26 @@
     root.dataset.theme = theme;
     root.dataset.colorScheme =
       theme === "dark" || (theme === "system" && systemDark) ? "dark" : "light";
+    const palette = localStorage.getItem(`code60.palette.v1.${root.dataset.colorScheme}`);
+    const exclusive = root.dataset.colorScheme === "dark" ? "midnight" : "sunday-times";
+    const choices = [
+      "dune",
+      "fjord",
+      "green-copper",
+      "kiro",
+      "nord",
+      "solarized",
+      "tokyo-night",
+      "catppuccin",
+      "gruvbox",
+      "claude",
+      "notion",
+      "chatgpt",
+      "opencode",
+      "factory",
+      exclusive,
+    ];
+    root.dataset.palette = choices.includes(palette) ? palette : "code60";
   } catch {
     // Without its attributes the page shows the light default until main.tsx applies the theme.
   } finally {

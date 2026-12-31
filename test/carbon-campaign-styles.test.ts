@@ -50,19 +50,21 @@ const rule = (selectorEnd: string, source = css) => {
   return found.join("\n");
 };
 
-it("draws a campaign card without top or bottom borders or shadow", () => {
+it("keeps campaign accordions compact and free of dividers and shadows", () => {
   const card = rule(".campaign-card", forced.rest);
-  expect(card).not.toContain("box-shadow");
-  expect(card).toContain("border: 0");
-  expect(card).not.toContain("border-block-end");
-  expect(card).not.toContain("border-block-start");
+  expect(rule(".campaign-list")).not.toContain("gap:");
+  expect(card).not.toContain("border");
+  expect(rule(".campaign-card-body .cds--accordion > .cds--accordion__item")).toContain(
+    "border-block: 0",
+  );
+  expect(rule(".campaign-section-body")).toContain("padding-block-end: 0.125rem");
   expect(forced.rest).not.toContain(".campaign-card::before");
   expect(forced.rest).not.toContain(".campaign-heading::before");
   expect(forced.blocks).toMatch(/\.campaign-card\s*\{\s*border: 1px solid CanvasText/);
   expect(css).not.toMatch(/\.campaign-card\s*\{[^}]*box-shadow/);
 });
 
-it("omits bold header bars and draws borderless tabs distinguished by surface color alone", () => {
+it("separates adjacent tabs with a neutral line and marks the active tab by its surface", () => {
   expect(tabs).not.toMatch(/\.chat-view-header[^{]*::before/);
   expect(rule(".chat-view-header", tabs)).toContain(
     "border-block-end: 1px solid var(--cds-border-subtle-01)",
@@ -75,6 +77,12 @@ it("omits bold header bars and draws borderless tabs distinguished by surface co
   ])
     expect(rule(part, tabs), part).toContain("box-shadow: none");
   expect(rule(".chat-tab", tabs)).toContain("border: 0");
+  const separator = rule(".chat-tab + .chat-tab > .chat-tab-button::after", tabsForced.rest);
+  expect(separator).toContain("border-inline-start: 1px solid var(--cds-border-subtle-01)");
+  expect(separator).toContain("position: absolute");
+  expect(separator).toContain("inset-block: 0");
+  expect(separator).toContain("inset-inline-start: 0");
+  expect(separator).toContain("pointer-events: none");
   const active = rule(".chat-tab[data-selected]", tabsForced.rest);
   expect(active).toContain("background: var(--cds-background)");
   expect(active).toContain("box-shadow: none");
@@ -114,7 +122,9 @@ it("omits bold header bars and draws borderless tabs distinguished by surface co
     ),
   ).toContain("min-block-size: 2.125rem");
   expect(tabsForced.rest).not.toContain(".chat-view-switcher");
-  expect(rule(".chat-sidecar", tabsForced.rest)).toContain("border-inline-start: 0");
+  expect(rule(".chat-sidecar", tabsForced.rest)).toContain(
+    "border-inline-start: 1px solid var(--cds-border-subtle-01)",
+  );
   expect(rule(".chat-sidecar", tabsForced.rest)).toContain(
     "background: var(--code60-sidebar-surface, var(--cds-layer-01))",
   );
@@ -123,7 +133,7 @@ it("omits bold header bars and draws borderless tabs distinguished by surface co
   );
   const appForced = stripForced(app);
   expect(rule(".carbon-app .app-sidebar:not([hidden])", appForced.rest)).toContain(
-    "border-inline-end: 0",
+    "border-inline-end: 1px solid var(--cds-border-subtle-01)",
   );
   expect(rule(".carbon-app .app-sidebar:not([hidden])", appForced.rest)).toContain(
     "background: var(--code60-sidebar-surface)",
@@ -189,61 +199,53 @@ it("runs a tab's title up to its close button and fades out a title that is cut 
   expect(rule("[data-selected]) .chat-tab-label", tabs)).toContain("pointer-events: none");
 });
 
-it("gives a campaign's header row a dark gray background with bold light gray text", () => {
-  const header = rule(".carbon-app .campaign-card-header", forced.rest);
-  expect(header).toContain("background: #393939");
-  expect(header).toContain("color: #d9d9d9");
-  // Its name uses the same font size as its rows (14px / body-compact-01) in bold.
+it("uses the sidebar surface and body type for the campaign and its nested accordion", () => {
+  expect(rule(".campaign-card", forced.rest)).toContain(
+    "background: var(--code60-sidebar-surface)",
+  );
   const headerRow = rule(".carbon-app .campaign-card-header > .campaign-row", forced.rest);
-  expect(headerRow).toContain("font-size: var(--cds-body-compact-01-font-size, 0.875rem)");
-  expect(headerRow).toContain("font-weight: 700");
-  expect(headerRow).not.toContain("heading-compact-02");
+  expect(headerRow).toContain("font-size: var(--cds-body-01-font-size, 0.875rem)");
+  expect(headerRow).not.toContain("font-weight: 700");
   // Its chevron is a target at least 40px square, as tall as the header, which keeps its height;
   // its glyph stays at the rows' right edge.
   const chevron = rule(".carbon-app .campaign-card-header > .campaign-toggle", forced.rest);
   expect(chevron).toContain("align-self: stretch");
   expect(chevron).toContain("min-inline-size: 2.5rem");
   expect(headerRow).toContain("min-block-size: 2.5rem");
-  // The Work Owner's chat shown keeps the header background and marks the leading edge instead.
+  expect(rule(".campaign-line:has(> .campaign-row[aria-current=true])")).toContain(
+    "background: var(--cds-layer-selected-01)",
+  );
   const current = rule(".carbon-app .campaign-card-header > .campaign-row[aria-current=true]");
-  expect(current).toContain("background: transparent");
-  expect(current).toContain("box-shadow: inset 3px 0 0 #d9d9d9");
-  // Its name carries a neutral dramatic spotlight tuned for the dark gray fill (theme-palette.test.mjs).
-  expect(header).toContain("--code60-spotlight-band: #ededed");
-  expect(header).toContain("--code60-spotlight-edge: #767676");
+  expect(current).toContain("box-shadow: inset 3px 0 0 var(--cds-border-interactive)");
   expect(css).not.toContain(".campaign-card-header .agent-working-slot");
-  // Agent rows beneath a section indent by 0.75rem, and subagents beneath them by a further 0.5in.
-  expect(
-    rule(".carbon-app .campaign-section .campaign-agent > .campaign-line > .campaign-row"),
-  ).toContain("padding-inline-start: calc(0.75rem + 0.75rem)");
-  expect(
-    rule(".carbon-app .campaign-agent[data-nested] > .campaign-line > .campaign-row"),
-  ).toContain("padding-inline-start: calc(0.75rem + 0.75rem)");
-  expect(
-    rule(
-      ".carbon-app .campaign-section .campaign-agent[data-nested] > .campaign-line > .campaign-row",
-    ),
-  ).toContain("padding-inline-start: calc(0.75rem + 0.75rem + 0.5in)");
+  expect(rule(".campaign-card-body > .cds--accordion")).toContain(
+    "padding-inline-start: var(--campaign-indent, 1.5rem)",
+  );
+  for (const level of [".campaign-card-body > .cds--accordion", ".campaign-section-body"]) {
+    const guide = rule(`${level}::after`);
+    expect(guide).toContain("inset-block: 0");
+    expect(guide).toContain(
+      "border-inline-start: 1px solid color-mix(in srgb, var(--cds-icon-secondary) 20%, transparent)",
+    );
+    expect(guide).toContain("pointer-events: none");
+  }
   // The old tab strip is gone.
   expect(css).not.toContain("campaign-card-tabs");
   expect(css).not.toContain("cds--content-switcher");
 });
 
-it("draws no borders inside a campaign's accordion, except in high contrast", () => {
+it("leaves row contents borderless and keeps progress visible in forced colors", () => {
   for (const inside of [
     ".campaign-box",
     ".campaign-line",
     ".campaign-bar",
     ".campaign-step",
     ".campaign-section-heading",
-    ".campaign-section-label",
+    ".campaign-section-label.cds--accordion__title",
   ])
     expect(rule(inside, forced.rest), inside).not.toMatch(/border[\w-]*:\s*1px/);
   // The bar keeps a track, so the steps still to do read against the card.
   expect(rule(".campaign-bar", forced.rest)).toContain("background: var(--cds-layer-accent-01)");
-  expect(forced.blocks).toMatch(
-    /\.campaign-card-header\s*\{\s*border-block-end: 1px solid CanvasText/,
-  );
   expect(forced.blocks).toMatch(/\.campaign-bar\s*\{\s*border-block-start: 1px solid CanvasText/);
 });
 
@@ -273,71 +275,45 @@ it("puts every row's icon and label in shared columns, with none kept for activi
   const row = rule(".carbon-app .campaign-row", forced.rest);
   expect(row).toContain("gap: 0.5rem");
   expect(css).not.toContain("campaign-group");
-  // Where the sidebar draws its scrollbar over the cards' right edge, rows keep clear of it by its width.
-  expect(row).toContain(
-    "padding: 0.25rem calc(0.75rem + var(--overlay-scrollbar-size, 0px)) 0.25rem 0.75rem",
-  );
-  // A section's label starts in the label column, and its chevron sits at the right edge, where
-  // the campaign header's chevron is, turning the same way.
-  const fold = rule(".campaign-section-toggle");
-  expect(fold).toContain(
-    "padding: 0 calc(0.75rem + var(--overlay-scrollbar-size, 0px)) 0 calc(0.75rem + 1rem + 0.5rem)",
-  );
+  // Narrow sidebars reduce both insets. The right one also clears the overlay scrollbar.
+  const inset = "var(--campaign-inset, 1rem)";
+  const end = `calc(${inset} + var(--overlay-scrollbar-size, 0px))`;
+  expect(row).toContain(`padding: 0.25rem ${end} 0.25rem ${inset}`);
+  const fold = rule(".campaign-section-toggle.cds--accordion__heading");
+  expect(fold).toContain(`padding-inline: ${inset} ${end}`);
   expect(fold).toContain("gap: 0.5rem");
-  expect(fold).toContain("justify-content: flex-start");
-  const foldChevron = rule(".campaign-section-toggle > svg");
-  expect(foldChevron).toContain("inline-size: 1rem");
-  expect(foldChevron).toContain("margin-inline-start: auto");
-  expect(rule(".campaign-section-toggle[aria-expanded=true] > svg")).toContain(
-    "transform: rotate(180deg)",
+  expect(rule(".campaign-card [aria-expanded=true] > .cds--accordion__arrow")).toContain(
+    "transform: rotate(-90deg)",
   );
-  expect(rule(".campaign-toggle[aria-expanded=true] > svg")).toContain("transform: rotate(180deg)");
   expect(rule(".campaign-card .campaign-bar")).toContain(
     "margin-inline-start: calc(1rem + 0.5rem)",
   );
-  // The chevrons end where the counts do. A section with a + keeps the + a column of its own
-  // between the label and the chevron's cell, so the fold button's fill and focus line end before it.
-  expect(rule(".campaign-section-add)")).toContain(
-    "padding: 0 calc(0.75rem + var(--overlay-scrollbar-size, 0px)) 0 0.5rem",
-  );
-  const chevronCell = "calc(1rem + calc(0.75rem + var(--overlay-scrollbar-size, 0px)))";
-  expect(rule(".campaign-section-heading")).toContain(
-    `grid-template-columns: minmax(0, 1fr) auto ${chevronCell}`,
-  );
-  expect(
-    rule(".campaign-section-heading:has(> .campaign-section-add) > .campaign-section-title"),
-  ).toContain("grid-column: 1/2");
+  // Add aligns with the header chevron. The fold button fills the remaining space.
+  expect(rule(".campaign-section-add)")).toContain(`padding: 0 ${end} 0 0.5rem`);
+  expect(rule(".campaign-section-heading")).toContain("display: flex");
+  expect(rule(".campaign-section-title")).toContain("flex: 1 1 auto");
   const split = ".campaign-section-heading:has(> .campaign-section-add) .campaign-section-toggle";
   expect(rule(split)).toContain("padding-inline-end: 0");
-  expect(rule(split)).toContain("position: static");
-  expect(rule(`${split}::before`)).toContain(`inline-size: ${chevronCell}`);
-  expect(rule(":focus-visible)::before")).toContain("background: var(--cds-layer-hover-01)");
-  expect(rule(`${split} > svg`)).toContain(
-    "inset-inline-end: calc(0.75rem + var(--overlay-scrollbar-size, 0px))",
-  );
-  // Its glyph sits one gap short of the chevron, half of it margin, so a click beside it lands on
-  // neither button.
-  const add = rule(".campaign-section-heading > .campaign-section-add");
-  expect(add).toContain("padding-inline-end: 0.25rem");
-  expect(add).toContain("margin-inline-end: 0.25rem");
-  expect(add).not.toContain("z-index");
+  expect(rule(split)).toContain("background: transparent");
+  for (const state of [":hover", ":has(:focus-visible)"]) {
+    expect(rule(`.campaign-section-heading:has(> .campaign-section-add)${state}`)).toContain(
+      "background: var(--cds-layer-hover-01)",
+    );
+  }
   expect(rule(".campaign-row-detail")).toContain("margin-inline-start: auto");
-  // Section labels are uppercase labels at the rows' font size; the button around them is what is clicked.
-  const label = rule(".campaign-section-label");
-  expect(label).toContain("font-size: var(--cds-body-compact-01-font-size, 0.875rem)");
-  expect(label).toContain("text-transform: uppercase");
-  expect(label).not.toContain("cursor");
-  expect(fold).toContain("cursor: pointer");
-  // No gap above section dividers or below the card body, so row highlights fill the full height.
-  expect(rule(".campaign-section")).not.toContain("margin-block-start");
+  // Carbon supplies the typography. Keep long labels clear of Add.
+  const label = rule(".campaign-section-label.cds--accordion__title");
+  expect(label).toContain("text-overflow: ellipsis");
+  expect(label).toContain("margin-inline-end: auto");
+  expect(label).not.toMatch(/text-transform|font-weight/);
   expect(rule(".campaign-card-body")).not.toContain("padding-block-end");
 });
 
-it("frames the neutral app header with a 3px oxblood bottom border and gives the oxblood activity bar white glyphs in both themes", () => {
+it("uses a neutral header divider and white icons on the themed activity bar", () => {
   const header = (selectorEnd: string) => rule(selectorEnd, app);
   const appHeader = header(".carbon-app .product-header");
   expect(appHeader).toContain("background: var(--cds-background)");
-  expect(appHeader).toContain("border-block-end: 3px solid var(--code60-oxblood)");
+  expect(appHeader).toContain("border-block-end: 1px solid var(--cds-border-subtle-01)");
   expect(header(".carbon-app .product-header .product-utilities")).toContain(
     "--cds-icon-primary: var(--cds-text-primary)",
   );
@@ -348,7 +324,8 @@ it("frames the neutral app header with a 3px oxblood bottom border and gives the
     "background: transparent",
   );
   const activityBar = header(".carbon-app .product-activity-bar");
-  expect(activityBar).toContain("background: var(--code60-oxblood)");
+  expect(activityBar).toContain("background: var(--code60-activity-bar-surface)");
+  expect(activityBar).toContain("border-inline-end: 1px solid var(--code60-activity-bar-border)");
   expect(activityBar).toContain("--cds-icon-primary: var(--code60-white)");
   expect(header(".carbon-app .product-activity-bar .activity-bar-button.cds--btn svg")).toContain(
     "fill: currentColor",

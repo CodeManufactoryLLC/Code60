@@ -31,13 +31,17 @@ import { CampaignCard } from "../src/renderer/campaigns/campaign-card.js";
 import { CampaignConfirmations } from "../src/renderer/campaigns/campaign-confirmations.js";
 import { CampaignHeader } from "../src/renderer/campaigns/campaign-header.js";
 import { CampaignHome } from "../src/renderer/campaigns/campaign-home.js";
-import { LimitFields, LimitsDialog } from "../src/renderer/campaigns/campaign-limits.js";
+import { LimitFields } from "../src/renderer/campaigns/campaign-limits.js";
 import { CampaignList } from "../src/renderer/campaigns/campaign-list.js";
 import { campaignViews } from "../src/renderer/campaigns/campaign-model.js";
 import { PullView, TaskView, WorkspaceFileView } from "../src/renderer/campaigns/campaign-panel.js";
 import { CampaignQuestions, QuestionCard } from "../src/renderer/campaigns/campaign-questions.js";
 import { Reveal } from "../src/renderer/campaigns/campaign-reveal.js";
 import { CampaignRulesCard, RuleProposalCard } from "../src/renderer/campaigns/campaign-rules.js";
+import {
+  CampaignSettings,
+  type CampaignSettingsActions,
+} from "../src/renderer/campaigns/campaign-settings.js";
 import { CreateCampaignDialog } from "../src/renderer/campaigns/create-campaign.js";
 import { useCampaignViews } from "../src/renderer/campaigns/use-campaign-views.js";
 import type { AssistantManager } from "../src/renderer/chat-history-assistants.js";
@@ -181,105 +185,90 @@ describe("creating a campaign", () => {
   });
 });
 
-describe("the campaign's name", () => {
-  const heading = (node: unknown) => {
-    const found = all(node).find((each) => each.type === ContentPageHeader);
-    if (!found) throw new Error("No heading");
-    return found;
-  };
+describe("Campaign Settings", () => {
   const view =
-    (onRename: Fn, onArchive: Fn, onLimits: Fn = vi.fn()) =>
+    (onRename: Fn, onArchive: Fn, onClose = vi.fn()) =>
     () =>
       shown(() =>
-        CampaignHeader({
-          ownerKey: "w",
+        CampaignSettings({
           title: "Orders",
           limits: LIMITS,
-          briefing: false,
-          onCatchUp: vi.fn(),
           onRename: onRename as never,
-          onLimits: onLimits as never,
+          onLimits: vi.fn(),
           onArchive: onArchive as never,
+          onClose,
         }),
       );
-  it("keeps the dialog open with the reason when a rename fails", async () => {
+
+  it("keeps the name and reason on failure and retries with Enter", async () => {
     const rename = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(undefined);
-    const show = view(rename, vi.fn());
-    action(await show(), "rename");
+    const close = vi.fn();
+    const show = view(rename, vi.fn(), close);
+    type(await show(), "Name", "   ");
+    expect(button(await show(), "Save").props.disabled).toBe(true);
     type(await show(), "Name", " Export ");
-    click(await show(), "Rename");
+    click(await show(), "Save");
     const failed = await show();
     expect(notices(failed)).toEqual(["Offline."]);
-    call(field(failed, "Name"), "onKeyDown", { key: "Enter" });
+    expect(close).not.toHaveBeenCalled();
+    call(field(failed, "Name"), "onKeyDown", { key: "Enter", nativeEvent: { isComposing: false } });
+    await show();
     expect(rename).toHaveBeenLastCalledWith("Export");
+    expect(close).toHaveBeenCalledOnce();
   });
 
-  it("says Work Owner above the chat, and keeps the campaign's name for Archive", async () => {
-    const header = () =>
+  it("saves only edited settings when the Work Owner names a campaign during editing", async () => {
+    const onRename = vi.fn();
+    const onLimits = vi.fn();
+    const show = (title: string) =>
       shown(() =>
-        CampaignHeader({
-          ownerKey: "w",
-          title: "Orders",
-          heading: "Work Owner",
-          limits: LIMITS,
-          briefing: false,
-          onCatchUp: vi.fn(),
-          onRename: vi.fn() as never,
-          onLimits: vi.fn() as never,
-          onArchive: vi.fn() as never,
+        CampaignSettings({
+          title,
+          limits: { ...LIMITS, dailyMinutes: 65 },
+          onRename,
+          onLimits,
+          onArchive: vi.fn(),
+          onClose: vi.fn(),
         }),
       );
-    expect(heading(await header()).props.title).toBe("Work Owner");
-    action(await header(), "archive");
-    expect(all(await header()).some((each) => each.props.title === "Archive Orders?")).toBe(true);
+    const fields = all(await show("Initial")).find((each) => each.type === LimitFields) as Node;
+    call(fields, "onChange", { autonomy: "report", hours: "1.1" });
+    const updated = await show("Orders");
+    expect(field(updated, "Name").props.value).toBe("Orders");
+    click(updated, "Save");
+    await settle();
+    expect(onRename).not.toHaveBeenCalled();
+    expect(onLimits).toHaveBeenCalledWith({ autonomy: "report", dailyMinutes: 65 }, false);
   });
 
-  it("asks for a brief from the Actions menu, not a button of its own", async () => {
+  it("keeps the Work Owner chat focused on the conversation and its brief", async () => {
     const onCatchUp = vi.fn();
+    const handle = { name: "calm-crane", animal: "crane", color: "green" } as const;
     const render = (briefing: boolean) =>
-      shown(() =>
-        CampaignHeader({
-          ownerKey: "w",
-          title: "Orders",
-          limits: LIMITS,
-          briefing,
-          onCatchUp,
-          onRename: vi.fn() as never,
-          onLimits: vi.fn() as never,
-          onArchive: vi.fn() as never,
-        }),
-      );
-    const ready = await render(false);
-    expect(() => button(ready, "Catch Me Up")).toThrow("No button Catch Me Up");
-    const actions = heading(ready).props.actions as {
-      id: string;
-      label: string;
-      disabled?: boolean;
-    }[];
-    expect(actions.map(({ label }) => label)).toEqual([
-      "Catch Me Up",
-      "Rename",
-      "Limits",
-      "Archive",
-    ]);
-    expect(actions[0]?.disabled).toBe(false);
-    action(ready, "catch-up");
+      CampaignHeader({ ownerKey: "w", briefing, onCatchUp, handle });
+    const heading = all(render(false)).find((each) => each.type === ContentPageHeader);
+    expect(heading?.props).toMatchObject({
+      title: "Work Owner",
+      titleIcon: { props: { handle, owner: true } },
+    });
+    expect(heading?.props).not.toHaveProperty("actions");
+    click(heading?.props.actionBarItems, "Catch Me Up");
     expect(onCatchUp).toHaveBeenCalledOnce();
-    // While a brief is being written it cannot be asked for again.
-    const busy = heading(await render(true)).props.actions as { disabled?: boolean }[];
-    expect(busy[0]?.disabled).toBe(true);
+    const busy = all(render(true)).find((each) => each.type === ContentPageHeader);
+    expect(button(busy?.props.actionBarItems, "Catch Me Up").props.disabled).toBe(true);
   });
 
-  it("archives only after the person confirms, and opens Limits from Actions", async () => {
+  it("names the saved campaign when confirming archive and preserves edits on cancel", async () => {
     const archive = vi.fn().mockResolvedValue(undefined);
     const show = view(vi.fn(), archive);
-    action(await show(), "limits");
-    expect(all(await show()).some((each) => each.type === LimitsDialog)).toBe(true);
-    action(await show(), "archive");
+    type(await show(), "Name", "Draft");
+    click(await show(), "Archive campaign");
     const dialog = await show();
+    expect(dialog.props.title).toBe("Archive Orders?");
     expect(archive).not.toHaveBeenCalled();
     click(dialog, "Cancel");
-    action(await show(), "archive");
+    expect(field(await show(), "Name").props.value).toBe("Draft");
+    click(await show(), "Archive campaign");
     click(await show(), "Archive");
     await show();
     expect(archive).toHaveBeenCalledOnce();
@@ -686,7 +675,7 @@ describe("campaigns on the Chats page", () => {
       shownOwner: false,
       loaded: false,
     });
-    // Its header starts the Work Owner's chat, loading the project first.
+    // Main Chat starts the Work Owner's chat, loading the project first.
     expect(openProject).not.toHaveBeenCalled();
     call(cardList(await show()), "onOwner", "w");
     await settle();
@@ -839,20 +828,26 @@ describe("campaigns on the Chats page", () => {
   });
 
   it("renames and archives, and offers no Reopen: Settings, Archive restores", async () => {
-    const { show, calls } = page([summary()]);
-    const header = part(await show(), CampaignHeader);
-    await call(header, "onRename", "Export");
-    await call(header, "onArchive");
+    const { show, calls } = page([summary(), summary({ id: "other", title: "Other" })]);
+    call(cardList(await show()), "onItem", { kind: "home", campaignId: "other" });
+    const actions = viewed(await show()).props.settings as CampaignSettingsActions;
+    await actions.onRename("Export");
+    await actions.onLimits(LIMITS, true);
+    await actions.onArchive();
+    expect(calls("setLimits")).toEqual([
+      { projectId: "stored", databaseEpoch: 3, id: "other", limits: LIMITS, asDefault: true },
+    ]);
     expect(cardList(await show()).props).not.toHaveProperty("onReopen");
-    expect(calls("rename")).toEqual([expect.objectContaining({ title: "Export" })]);
-    expect(calls("archive")).toEqual([expect.objectContaining({ archived: true })]);
+    expect(calls("rename")).toEqual([expect.objectContaining({ id: "other", title: "Export" })]);
+    expect(calls("archive")).toEqual([expect.objectContaining({ id: "other", archived: true })]);
   });
 
   it("keeps showing the last list, with the reason, when reading it fails", async () => {
     const { show, pluginCall } = page([summary()]);
-    const header = part(await show(), CampaignHeader);
+    call(cardList(await show()), "onItem", { kind: "home", campaignId: "w" });
+    const settings = viewed(await show()).props.settings as CampaignSettingsActions;
     pluginCall.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("Disconnected"));
-    await call(header, "onRename", "X");
+    await settings.onRename("X");
     const props = cardList(await show()).props;
     expect(props.error).toBe("Disconnected.");
     expect(props.views).toHaveLength(1);
@@ -861,13 +856,41 @@ describe("campaigns on the Chats page", () => {
 
 describe("Campaign Home", () => {
   const rowOf = (parts: { list(query: string): unknown }) => cardList(parts).props.selected;
-  /** Home now shows only as the Sidecar tab of a chat of the campaign. */
+  /** The Sidecar copy belongs to the conversation. */
   const homeOf = (parts: { sidecarHome: unknown }) =>
     (parts.sidecarHome as { node: Node } | undefined)?.node as Node;
   const viewOf = (parts: { sidecarHome: unknown }) =>
     homeOf(parts)?.props.view as { agents: unknown[]; waiting: number };
 
-  it("is only a Sidecar tab: the header opens the Work Owner's chat, also when it is on show", async () => {
+  it("opens a standalone Home without loading a project or starting a manager chat", async () => {
+    const { show, navigation, chatAction, openProject } = page(
+      [summary(), summary({ id: "other", title: "Other" })],
+      { shownOwner: false, loaded: false },
+    );
+    const home = { kind: "home", campaignId: "w" };
+    call(cardList(await show()), "onItem", home);
+    call(cardList(await show()), "onItem", home);
+    const parts = await show();
+    expect(parts.documents?.tabs).toEqual([
+      { id: -1, icon: "home", label: "Campaign Home", title: "Orders" },
+    ]);
+    expect(viewed(parts).type).toBe(CampaignHome);
+    expect(viewed(parts).props.settings).toBeDefined();
+    expect(rowOf(parts)).toEqual(home);
+    expect(parts.sidecarHome).toBe("none");
+    call(cardList(parts), "onItem", { kind: "home", campaignId: "other" });
+    const other = await show();
+    expect(other.documents?.tabs[0]?.title).toBe("Other");
+    expect(rowOf(other)).toEqual({ kind: "home", campaignId: "other" });
+    other.documents?.act({ type: "close", id: -1 });
+    expect((await show()).documents).toBeUndefined();
+    expect(navigation.open).not.toHaveBeenCalled();
+    expect(navigation.chatAction).not.toHaveBeenCalled();
+    expect(openProject).not.toHaveBeenCalled();
+    expect(chatAction).not.toHaveBeenCalled();
+  });
+
+  it("keeps the Sidecar Home when Main Chat opens the Work Owner again", async () => {
     const { show, navigation } = page([summary()], {
       chat: { id: "other", kind: "project", run: { id: "other-run", status: "idle", pending: [] } },
     });
@@ -878,9 +901,8 @@ describe("Campaign Home", () => {
     const onShow = page([summary()]);
     const parts = await onShow.show();
     expect(rowOf(parts)).toEqual({ kind: "agent", campaignId: "w", runId: "owner" });
-    // Above the chat the heading says whose chat it is; Rename and Archive still name the campaign.
-    expect(part(parts, CampaignHeader).props.title).toBe("Orders");
-    expect(part(parts, CampaignHeader).props.heading).toBe("Work Owner");
+    expect(part(parts, CampaignHeader).props).not.toHaveProperty("onRename");
+    expect(homeOf(parts).props.settings).toBeUndefined();
     // No subagent of its own is at work, so it monitors none.
     expect(viewOf(parts).agents).toEqual([
       { id: "owner", label: "Work Owner", state: "idle", monitoring: 0 },
@@ -890,7 +912,7 @@ describe("Campaign Home", () => {
     expect(onShow.navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "owner" });
   });
 
-  it("starts the Work Owner of a campaign that has no chat yet, from the header", async () => {
+  it("starts the Work Owner of a campaign that has no chat yet, from Main Chat", async () => {
     const { show, navigation, chatAction } = page([summary()], { shownOwner: false });
     navigation.open.mockResolvedValue(false);
     call(cardList(await show()), "onOwner", "w");
@@ -1749,7 +1771,7 @@ describe("the accordions", () => {
     call(await card("other"), "onToggle", false);
     expect((await card("other")).props.open).toBe(false);
     expect((await card("w")).props.open).toBe(true);
-    // Its header opens the Work Owner's chat and leaves it closed.
+    // Opening the Work Owner's chat leaves the campaign folded.
     call(await card("other"), "onOwner", "other");
     expect((await card("other")).props.open).toBe(false);
     expect(acts.onOwner).toHaveBeenCalledWith("other");
@@ -1873,7 +1895,7 @@ describe("the accordions", () => {
     const isOpen = async (id: string, section: string) =>
       ((await card(id)).props.sectionOpen as (section: string) => boolean)(section);
     // Every section starts open; what the database no longer lists is forgotten.
-    for (const section of ["assistants", "pulls", "tasks"])
+    for (const section of ["chat", "sides", "assistants", "pulls", "tasks"])
       expect(await isOpen("w", section)).toBe(true);
     expect(JSON.parse(stored.get(key("/a.sqlite")) ?? "")).toEqual({});
     call(await card("w"), "onSection", "pulls", false);
@@ -1926,7 +1948,7 @@ describe("the accordions", () => {
       );
     const card = async () => all(await show()).find((each) => each.type === CampaignCard) as Node;
     expect((await card()).props.open).toBe(false);
-    // The Work Owner's chat is shown (from the header, a link, search or Relay): still closed.
+    // The Work Owner's chat is shown (from Main Chat, a link, search or Relay): still closed.
     selected = { kind: "agent", campaignId: "w", runId: "owner" };
     expect((await card()).props.open).toBe(false);
     call(await card(), "onOwner", "w");
@@ -1943,7 +1965,7 @@ describe("the accordions", () => {
     expect((await card()).props.open).toBe(false);
   });
 
-  it("opens the Work Owner's chat from the header, and folds only from the chevron", () => {
+  it("opens Home from a folded header and folds only from the chevron", () => {
     const acts = handlers();
     const card = { onToggle: vi.fn(), onRow: vi.fn(), onSection: vi.fn() };
     const output = harness().render(() =>
@@ -1958,13 +1980,12 @@ describe("the accordions", () => {
       }),
     );
     const header = drawn(output).find(
-      (each) => each.props["aria-label"] === "Orders, Open Campaign Manager",
+      (each) => each.props["aria-label"] === "Orders, Open Campaign Home",
     ) as Node;
-    // Shown as selected while the Work Owner's chat is on show.
-    expect(header.props["aria-current"]).toBe(true);
-    expect(header.props.title).toBe("Open Campaign Manager");
+    expect(header.props["aria-current"]).toBeUndefined();
+    expect(header.props.title).toBe("Open Campaign Home");
     call(header, "onClick");
-    expect(acts.onOwner).toHaveBeenCalledWith("w");
+    expect(acts.onItem).toHaveBeenCalledWith({ kind: "home", campaignId: "w" });
     expect(card.onToggle).not.toHaveBeenCalled();
     const chevron = drawn(output).find(
       (each) => each.props["aria-label"] === "Expand Orders",
@@ -1972,7 +1993,7 @@ describe("the accordions", () => {
     expect(chevron.props["aria-expanded"]).toBe(false);
     call(chevron, "onClick");
     expect(card.onToggle).toHaveBeenCalledWith(true);
-    expect(acts.onOwner).toHaveBeenCalledOnce();
+    expect(acts.onOwner).not.toHaveBeenCalled();
   });
 
   it("omits the Work Owner's subagents from the sidebar card", () => {
@@ -2014,7 +2035,8 @@ describe("the accordions", () => {
         rowOpen: () => true,
       }),
     );
-    press(output, "Orders, Open Campaign Manager");
+    press(output, "Orders, Open Campaign Home");
+    press(output, "Main Chat");
     press(output, "Collapse Orders");
     press(output, "Bug Tracker");
     // Subagents are omitted from the sidebar card (they live in Campaign Home and Sidecar Subagents).
@@ -2022,17 +2044,21 @@ describe("the accordions", () => {
     expect(() => press(output, "Writer")).toThrow("No button Writer");
     expect(() => press(output, "Checker")).toThrow("No button Checker");
     // Each section's header folds it; its + adds and folds nothing.
+    press(output, "Chat");
+    press(output, "Side Chats");
     press(output, "Assistants");
     press(output, "Pull Requests");
     press(output, "Tasks");
     expect(card.onSection.mock.calls).toEqual([
+      ["chat", false],
+      ["sides", false],
       ["assistants", false],
       ["pulls", false],
       ["tasks", false],
     ]);
     press(output, "New Assistant");
     press(output, "New Task");
-    expect(card.onSection).toHaveBeenCalledTimes(3);
+    expect(card.onSection).toHaveBeenCalledTimes(5);
     const [task] = drawn(output).filter((each) =>
       String(each.props["aria-label"]).startsWith("Write,"),
     );
@@ -2053,6 +2079,7 @@ describe("the accordions", () => {
     expect(acts.onAssistant.mock.calls).toEqual([["bugs"]]);
     expect(acts.onNewAssistant).toHaveBeenCalledWith("w");
     expect(acts.onItem.mock.calls).toEqual([
+      [{ kind: "home", campaignId: "w" }],
       [{ kind: "new-task", campaignId: "w" }],
       [{ kind: "task", campaignId: "w", taskId: "t" }],
       [{ kind: "pull", campaignId: "w", number: 7 }],
@@ -2078,7 +2105,17 @@ describe("a campaign's limits", () => {
   it("changes both, and refuses hours that cannot be saved", async () => {
     const save = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(undefined);
     const onClose = vi.fn();
-    const show = () => shown(() => LimitsDialog({ limits: LIMITS, onSave: save, onClose }));
+    const show = () =>
+      shown(() =>
+        CampaignSettings({
+          title: "Orders",
+          limits: LIMITS,
+          onRename: vi.fn(),
+          onLimits: save,
+          onArchive: vi.fn(),
+          onClose,
+        }),
+      );
     /** The two fields as they are now drawn. */
     const fields = (view: unknown) => {
       const drawn = all(view).find((each) => each.type === LimitFields) as Node;
@@ -2091,7 +2128,7 @@ describe("a campaign's limits", () => {
     expect(button(await show(), "Save").props.disabled).toBe(true);
     expect(field(fields(await show()), "Agent hours per day").props.invalid).toBe(true);
     type(fields(await show()), "Agent hours per day", "1.5");
-    call(field(await show(), "Use for new campaigns"), "onChange", {
+    call(field(await show(), "Use these limits for new campaigns"), "onChange", {
       target: { checked: true },
     });
     click(await show(), "Save");

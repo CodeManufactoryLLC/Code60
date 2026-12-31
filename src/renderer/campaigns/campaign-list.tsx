@@ -25,7 +25,7 @@ import {
 /** What choosing something in a campaign's accordion does. */
 export interface CampaignHandlers {
   /**
-   * Opens the Work Owner's chat (the campaign's header), started first when the campaign has none
+   * Opens the Work Owner's chat (Main Chat), started first when the campaign has none
    * yet. It never opens or closes the accordion.
    */
   onOwner(campaignId: string): void;
@@ -103,12 +103,11 @@ export function CampaignList({
   }, [listed, change]);
   const shown = useMemo(() => matchingViews(views ?? [], query), [views, query]);
   const shownId = selected && "campaignId" in selected ? selected.campaignId : undefined;
-  // What is shown from inside a campaign opens it, except the Work Owner's chat: its header
-  // stands for it and stays as the person left it.
+  // Opening Home or the manager's chat preserves the campaign's saved disclosure state.
   const shownOwner = shownId && views?.find(({ summary }) => summary.id === shownId)?.owner;
   const managerShown =
     selected?.kind === "agent" && !!shownOwner && conversationId(shownOwner) === selected.runId;
-  const unfolding = managerShown ? undefined : shownId;
+  const unfolding = managerShown || selected?.kind === "home" ? undefined : shownId;
   useEffect(() => {
     if (unfolding) change((now) => setCampaignOpen(now, unfolding, true));
   }, [unfolding, change]);

@@ -17,12 +17,12 @@ import { startDetailStream } from "../detail-stream.js";
 import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
 import type { FileTabAction } from "../file-tabs.js";
-import { handleIconUrl, workOwnerIconUrl } from "../handle-icon.js";
 import { Modal } from "../modal.js";
 import type { ReviewPreview } from "../review-actions.js";
 import { projectChatIdentity } from "../session-panel.js";
 import { otherProjectHistory, useTranscripts } from "../transcripts.js";
 import { WorkerChat } from "../worker-chat.js";
+import { CampaignChatIcon } from "./campaign-chat-icon.js";
 
 /** Which agent was clicked on Campaign Home to open in the single-agent chat modal. */
 export type CampaignHomeAgentTarget =
@@ -278,18 +278,13 @@ export function CampaignAgentChatModal({
         targetLabel ??
         (resolvedChat ? conversationTitle(chats, resolvedChat) : "Agent"));
 
-  const customHandle = customAgent?.handle ?? customAgent?.agentHandle;
-  const icon = workerRun
-    ? workerRun.record.handle && handleIconUrl(workerRun.record.handle)
-    : isWorkOwner
-      ? workOwnerIconUrl
-      : customHandle
-        ? handleIconUrl(customHandle)
-        : undefined;
+  const handle = workerRun
+    ? workerRun.record.handle
+    : (customAgent?.handle ?? customAgent?.agentHandle ?? resolvedChat?.handle);
 
   const titleContent = (
     <span className="campaign-agent-chat-modal-title">
-      {icon && <img className="campaign-row-icon" src={icon} alt="" width={16} height={16} />}
+      <CampaignChatIcon owner={isWorkOwner} handle={handle} />
       <span>{title}</span>
     </span>
   );
