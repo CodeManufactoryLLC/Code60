@@ -2036,6 +2036,179 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
     },
   );
 
+  for (const choice of ["underlying chat", "close New"]) {
+    journey(
+      `A7 leaving New via ${choice} supersedes delayed history`,
+      async ({ page, b, target, task, choose, docs, strip, chat }) => {
+        const current = strip.locator('[data-chat-tab][aria-selected="true"]');
+        await current.dblclick();
+        const source = strip.locator(
+          `[data-chat-tab="${await current.getAttribute("data-chat-tab")}"]`,
+        );
+        await choose("Alpha");
+        await page
+          .locator(".chat-conversations .chat-tab-strip")
+          .getByRole("button", { name: "New tab", exact: true })
+          .click();
+        const blank = page.getByRole("region", { name: "New tab", exact: true });
+        await expect(blank).toBeVisible();
+        await docs(["Alpha"]);
+        const history = holdRequest();
+        const back = page.getByRole("button", { name: "Back", exact: true });
+        const close = strip.getByRole("button", { name: "Close New tab", exact: true });
+        const closing = choice === "close New";
+        let loads = 0;
+        await page.route("**/api/operation", async (route) => {
+          const { operation, value } = route.request().postDataJSON();
+          if (operation === "orchestration-chat" && value.type === "open") {
+            loads++;
+            await history.promise;
+          }
+          await route.continue();
+        });
+        try {
+          await task(b.card, "Other").click();
+          await expect.poll(() => loads).toBe(1);
+          await expect(back).toBeDisabled();
+          if (closing) await close.click();
+          else await source.click();
+          await expect(blank).toBeHidden();
+          await expect(source).toHaveAttribute("aria-selected", "true");
+          await expect(close).toHaveCount(closing ? 0 : 1);
+        } finally {
+          history.resolve();
+        }
+        await expect(back).toBeEnabled();
+        await docs(["Alpha"]);
+        await expect(source).toHaveAttribute("aria-selected", "true");
+        await expect(target).toHaveAttribute("aria-current", "true");
+        await expect(close).toHaveCount(closing ? 0 : 1);
+        expect(loads).toBe(1);
+        await chat(b.mainChat);
+        await docs([]);
+        await chat(target);
+        await docs([]);
+      },
+    );
+  }
+
+  journey(
+    "A9 mounted published editor receives New notes",
+    async ({ page, a, panel, tab, docs, read, choose }) => {
+      const create = holdRequest();
+      const refresh = holdRequest();
+      const writes: { taskId?: string; expected?: string }[] = [];
+      let reads = 0;
+      await page.route("**/api/operation", async (route) => {
+        const { operation, value } = route.request().postDataJSON();
+        if (operation === "plugin-call" && value.plugin === "campaigns") {
+          if (value.method === "saveTask") {
+            writes.push(value.input);
+            if (writes.length === 1) await create.promise;
+          }
+          if (value.method === "listAll" && writes.length === 1) {
+            reads++;
+            await refresh.promise;
+          }
+        }
+        await route.continue();
+      });
+      const title = panel.getByLabel("Title", { exact: true });
+      const notes = panel.getByLabel("Notes");
+      const save = panel.getByRole("button", { name: "Save", exact: true });
+      try {
+        await a.card.getByRole("button", { name: "New Task", exact: true }).click();
+        await title.fill("Created");
+        await notes.fill("Submitted");
+        await panel.getByRole("button", { name: "Add", exact: true }).click();
+        await expect.poll(() => writes.length).toBe(1);
+        await notes.fill("Later");
+        create.resolve();
+        await expect.poll(() => reads).toBeGreaterThan(0);
+        await a.card.getByRole("button", { name: "Created", exact: true }).click();
+        await docs(["Add task", "Created"], "Created");
+        await notes.focus();
+      } finally {
+        create.resolve();
+        refresh.resolve();
+      }
+      await docs(["Created"], "Created");
+      await expect(notes).toHaveValue("Later");
+      await expect(notes).toBeFocused();
+      const created = (await read(a)).tasks.find((entry) => entry.title === "Created");
+      expect(created.notes).toBe("Submitted");
+      const expected = createHash("sha256")
+        .update(await readFile(join(a.root, created.id, "task.json")))
+        .digest("hex");
+      await title.fill("Renamed");
+      await save.click();
+      await expect(panel.getByRole("button", { name: "Discard Changes" })).toHaveCount(0);
+      await choose("Beta");
+      await tab("Renamed").click();
+      await expect(notes).toHaveValue("Later");
+      await expect(save).toBeDisabled();
+      expect(writes).toHaveLength(2);
+      expect(writes[0]).not.toHaveProperty("taskId");
+      expect(writes[1]).toMatchObject({
+        taskId: created.id,
+        expected,
+        changes: { title: "Renamed", notes: "Later" },
+      });
+      const { tasks } = await read(a);
+      expect(tasks).toHaveLength(5);
+      expect(tasks.filter((entry) => entry.id === created.id)).toEqual([
+        { ...created, title: "Renamed", notes: "Later" },
+      ]);
+    },
+  );
+
+  journey(
+    "A9 untouched replacement cannot resubmit the created task",
+    async ({ page, a, panel, strip, docs, tab, choose, read }) => {
+      const create = holdRequest();
+      let writes = 0;
+      await page.route("**/api/operation", async (route) => {
+        const { operation, value } = route.request().postDataJSON();
+        if (
+          operation === "plugin-call" &&
+          value.plugin === "campaigns" &&
+          value.method === "saveTask"
+        ) {
+          writes++;
+          await create.promise;
+        }
+        await route.continue();
+      });
+      const open = a.card.getByRole("button", { name: "New Task", exact: true });
+      const title = panel.getByLabel("Title", { exact: true });
+      const add = panel.getByRole("button", { name: "Add", exact: true });
+      try {
+        await open.click();
+        await title.fill("Created");
+        await panel.getByLabel("Notes").fill("Submitted");
+        await add.click();
+        await expect.poll(() => writes).toBe(1);
+        await strip.getByRole("button", { name: "Close Add task", exact: true }).click();
+        await docs([]);
+        await open.click();
+        await docs(["Add task"], "Add task");
+        await expect(add).toBeDisabled();
+      } finally {
+        create.resolve();
+      }
+      await expect(a.card.getByRole("button", { name: "Created", exact: true })).toBeVisible();
+      await expect(title).toHaveValue("");
+      await expect(add).toBeDisabled();
+      await choose("Beta");
+      await tab("Add task").click();
+      await expect(title).toHaveValue("");
+      await expect(panel.getByLabel("Notes")).toHaveValue("");
+      await expect(add).toBeDisabled();
+      expect(writes).toBe(1);
+      expect((await read(a)).tasks).toHaveLength(5);
+    },
+  );
+
   for (const action of ["reorder", "close inactive file"]) {
     journey(
       `A7 pending destination survives ${action}`,
