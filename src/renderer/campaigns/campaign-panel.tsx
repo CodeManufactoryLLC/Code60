@@ -68,6 +68,17 @@ interface TaskDraft {
   steps: { key: number; text: string; done: boolean; agent?: string | undefined }[];
 }
 
+interface TaskEdit {
+  base: CampaignTask | undefined;
+  draft: TaskDraft;
+  pending?: PendingWrite;
+}
+
+/** Follows the retained edit through unmounts, including the refresh after a write. */
+interface PendingWrite {
+  receive?: (edit: TaskEdit, error: string) => void;
+}
+
 let stepKey = 0;
 const draftOf = (saved: CampaignTask | undefined): TaskDraft => ({
   title: saved?.task.title ?? "",
@@ -125,58 +136,75 @@ export function TaskView({
   onFile(path: string): void;
   onPull(number: number): void;
 }) {
-  // The version this edit was made from. It follows the saved task until the person types.
-  const [initial] = useState(
-    () =>
-      (kept.get() as { base: CampaignTask | undefined; draft: TaskDraft } | undefined) ?? {
-        base: saved,
-        draft: draftOf(saved),
-      },
+  const retained = () => kept.get() as TaskEdit | undefined;
+  const [current, setCurrent] = useState<TaskEdit>(
+    () => retained() ?? { base: saved, draft: draftOf(saved) },
   );
-  const [base, setBase] = useState(initial.base);
-  const [draft, setDraft] = useState(initial.draft);
-  const [busy, setBusy] = useState(false);
+  const { base, draft, pending } = current;
+  const busy = !!pending;
   const [error, setError] = useState("");
   const changes = taskChanges(draft, base);
   const dirty = Object.keys(changes).length > 0;
   const load = useCallback((task: CampaignTask | undefined) => {
-    setBase(task);
-    setDraft(draftOf(task));
+    setCurrent({ base: task, draft: draftOf(task) });
     setError("");
   }, []);
   useEffect(() => {
     if (!dirty && !busy && saved?.digest !== base?.digest) load(saved);
   }, [saved, base, dirty, busy, load]);
-  // Remounting the submitted form preserves its identity. Typing again creates a new draft.
-  const latestDraft = useRef(draft);
+  // Reverting to the old base while a write is pending is still an edit against
+  // the version being written. Keep it until we know whether the write succeeded.
   useLayoutEffect(() => {
-    latestDraft.current = draft;
-    const edit = draft === initial.draft && base === initial.base ? initial : { base, draft };
-    kept.set(dirty ? edit : undefined);
-  }, [kept, dirty, base, draft, initial]);
-  const stale = dirty && base !== undefined && saved !== undefined && saved.digest !== base.digest;
-  const edit = (change: Partial<TaskDraft>) => setDraft((now) => ({ ...now, ...change }));
-  const step = (key: number, change: Partial<TaskDraft["steps"][number]>) =>
-    setDraft((now) => ({
+    kept.set(dirty || pending ? current : undefined);
+  }, [kept, dirty, pending, current]);
+  const receive = useCallback((next: TaskEdit, message: string) => {
+    setCurrent(next);
+    setError(message);
+  }, []);
+  useLayoutEffect(() => {
+    if (!pending) return;
+    pending.receive = receive;
+    return () => {
+      delete pending.receive;
+    };
+  }, [pending, receive]);
+  const stale =
+    !busy && dirty && base !== undefined && saved !== undefined && saved.digest !== base.digest;
+  const edit = (change: Partial<TaskDraft>) =>
+    setCurrent((now) => ({
       ...now,
-      steps: now.steps.map((entry) => (entry.key === key ? { ...entry, ...change } : entry)),
+      draft: { ...now.draft, ...change },
     }));
+  const step = (key: number, change: Partial<TaskDraft["steps"][number]>) =>
+    edit({
+      steps: draft.steps.map((entry) => (entry.key === key ? { ...entry, ...change } : entry)),
+    });
   const added = useRef<number>(undefined);
   const save = async () => {
-    if (busy || !dirty || !draft.title.trim()) return;
-    setBusy(true);
+    if (busy || retained()?.pending || stale || !dirty || !draft.title.trim()) return;
+    const write: PendingWrite = { receive };
+    const submission = { base, draft, pending: write };
+    // Claim the draft synchronously, even before React next renders the form.
+    kept.set(submission);
+    setCurrent(submission);
     setError("");
+    let written: CampaignTask | undefined;
+    let message = "";
     try {
-      const written = await onSave(changes, base);
-      if (latestDraft.current === draft) load(written);
-      // Only advance an existing edit to the version this save actually wrote.
-      // A changed New form remains an independent draft.
-      else if (base) setBase(written);
+      written = await onSave(changes, base);
     } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setBusy(false);
+      message = errorMessage(cause);
     }
+    const latest = retained();
+    // A converted New tab, an explicit discard or a replacement has its own lifetime.
+    if (latest?.pending !== write) return;
+    const next: TaskEdit =
+      base && written && latest.draft === draft
+        ? { base: written, draft: draftOf(written) }
+        : { base: base && written ? written : base, draft: latest.draft };
+    const changed = Object.keys(taskChanges(next.draft, next.base)).length > 0;
+    kept.set(changed || write.receive ? next : undefined);
+    write.receive?.(next, message);
   };
   const links = base?.task.agents ?? [];
   const files = base?.task.files ?? [];
