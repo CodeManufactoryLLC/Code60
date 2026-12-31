@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -2034,6 +2035,131 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       expect([await read(a), await read(b)]).toEqual(before);
     },
   );
+
+  for (const action of ["reorder", "close inactive file"]) {
+    journey(
+      `A7 pending destination survives ${action}`,
+      async ({ page, b, task, choose, docs, panel, tab, strip, chat, target }) => {
+        await choose("Alpha");
+        await panel.getByRole("button", { name: "notes.md", exact: true }).click();
+        await tab("Alpha").click();
+        await docs(["Alpha", "notes.md"], "Alpha");
+        const history = holdRequest();
+        let loads = 0;
+        await page.route("**/api/operation", async (route) => {
+          const { operation, value } = route.request().postDataJSON();
+          if (operation === "orchestration-chat" && value.type === "open") {
+            loads++;
+            await history.promise;
+          }
+          await route.continue();
+        });
+        const moved = action === "reorder";
+        try {
+          await task(b.card, "Other").click();
+          await expect.poll(() => loads).toBe(1);
+          if (moved) await tab("Alpha").press("Alt+ArrowRight");
+          else await strip.getByRole("button", { name: "Close notes.md" }).click();
+          await docs(moved ? ["notes.md", "Alpha"] : ["Alpha"], "Alpha");
+        } finally {
+          history.resolve();
+        }
+        await docs(["Other"], "Other");
+        await expect(panel.getByLabel("Notes")).toHaveValue("Second");
+        expect(loads).toBe(1);
+        await chat(target);
+        await docs(moved ? ["notes.md"] : []);
+        await chat(b.mainChat);
+        await docs([]);
+      },
+    );
+  }
+
+  for (const phase of ["unsaved", "pending", "settled"]) {
+    journey(
+      `A9 published task keeps ${phase} edit across create refresh`,
+      async ({ page, a, choose, panel, read, tab, docs }) => {
+        const create = holdRequest();
+        const refresh = holdRequest();
+        const update = holdRequest();
+        const writes: { taskId?: string; expected?: string }[] = [];
+        let reads = 0;
+        await page.route("**/api/operation", async (route) => {
+          const { operation, value } = route.request().postDataJSON();
+          if (operation === "plugin-call" && value.plugin === "campaigns") {
+            if (value.method === "saveTask") {
+              writes.push(value.input);
+              if (writes.length === 1) await create.promise;
+              else if (phase === "pending") await update.promise;
+            }
+            if (value.method === "listAll" && writes.length === 1) {
+              reads++;
+              await refresh.promise;
+            }
+          }
+          await route.continue();
+        });
+        const notes = panel.getByLabel("Notes");
+        const save = panel.getByRole("button", { name: "Save", exact: true });
+        const discard = panel.getByRole("button", { name: "Discard Changes", exact: true });
+        try {
+          await a.card.getByRole("button", { name: "New Task", exact: true }).click();
+          await panel.getByLabel("Title", { exact: true }).fill("Created");
+          await notes.fill("Submitted");
+          await panel.getByRole("button", { name: "Add", exact: true }).click();
+          await expect.poll(() => writes.length).toBe(1);
+          await notes.fill("Older New notes");
+          create.resolve();
+          await expect.poll(() => reads).toBeGreaterThan(0);
+          await a.card.getByRole("button", { name: "Created", exact: true }).click();
+          await expect(tab("Created")).toHaveAttribute("aria-selected", "true");
+          const created = (await read(a)).tasks.find((entry) => entry.title === "Created");
+          expect(created.notes).toBe("Submitted");
+          const expected = createHash("sha256")
+            .update(await readFile(join(a.root, created.id, "task.json")))
+            .digest("hex");
+          await notes.fill("Newest edit");
+          if (phase !== "unsaved") {
+            await save.click();
+            await expect.poll(() => writes.length).toBe(2);
+            if (phase === "settled") await expect(discard).toHaveCount(0);
+            else await expect(discard).toBeDisabled();
+          }
+          await choose("Beta");
+          refresh.resolve();
+          await docs(["Created", "Beta"], "Beta");
+          await tab("Created").click();
+          await expect(notes).toHaveValue("Newest edit");
+          if (phase === "unsaved") await save.click();
+          if (phase === "pending") await expect(discard).toBeDisabled();
+          update.resolve();
+          await expect(discard).toHaveCount(0);
+          await choose("Beta");
+          await a.card.getByRole("button", { name: "Created", exact: true }).click();
+          await expect(tab("Created")).toHaveAttribute("aria-selected", "true");
+          await expect(notes).toHaveValue("Newest edit");
+          await expect(save).toBeDisabled();
+          expect(writes).toHaveLength(2);
+          expect(writes[0]).not.toHaveProperty("taskId");
+          expect(writes[0]).toMatchObject({ changes: { title: "Created", notes: "Submitted" } });
+          expect(writes[1]).toMatchObject({
+            taskId: created.id,
+            expected,
+            changes: { notes: "Newest edit" },
+          });
+          const { tasks } = await read(a);
+          expect(tasks).toHaveLength(5);
+          expect(tasks.filter((entry) => entry.title === "Created")).toEqual([
+            { ...created, notes: "Newest edit" },
+          ]);
+        } finally {
+          create.resolve();
+          refresh.resolve();
+          update.resolve();
+        }
+      },
+    );
+  }
 
   journey(
     "A7 latest choice while owner history is loading",
