@@ -1792,13 +1792,13 @@ async function linkedTasks(
     await dialog.getByLabel("What do you want to do?").fill(title);
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
     const card = section.getByRole("article", { name: title, exact: true });
-    const header = card.getByRole("button", { name: /Open Campaign Manager/ });
-    await expect(header).toHaveAttribute("aria-current", "true");
+    const mainChat = card.getByRole("button", { name: "Main Chat", exact: true });
+    await expect(mainChat).toHaveAttribute("aria-current", "true");
     const roots = (await readdir(directory, { recursive: true })).filter(
       (path) => path.includes("Campaigns") && path.includes(title) && path.endsWith(`${sep}tasks`),
     );
     expect(roots).toHaveLength(1);
-    return { card, header, root: join(directory, roots[0] as string) };
+    return { card, mainChat, root: join(directory, roots[0] as string) };
   };
   const a = await create("First campaign");
   await a.card.getByRole("button", { name: "New Side Chat", exact: true }).click();
@@ -1812,7 +1812,7 @@ async function linkedTasks(
   if (!agent) throw new Error("Missing side chat");
   await expect(side).toContainText(agent.name);
   const b = await create("Second campaign");
-  const target = role === "Work Owner" ? a.header : side;
+  const target = role === "Work Owner" ? a.mainChat : side;
   const owner =
     role === "Work Owner"
       ? { kind: "work_owner" }
@@ -1992,7 +1992,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
     await choose("Beta");
     await tab("Beta").press("Alt+ArrowLeft");
     await docs(["Beta", "Alpha"], "Beta");
-    for (const row of [a.header, side, a.header]) {
+    for (const row of [a.mainChat, side, a.mainChat]) {
       await chat(row);
       await docs(["Beta", "Alpha"]);
     }
@@ -2011,7 +2011,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await file("campaign.md");
       await tab("Beta").click();
       await docs(["Alpha", "notes.md", "Beta", "campaign.md"], "Beta");
-      await chat(b.header);
+      await chat(b.mainChat);
       await choose("Other", b);
       await file("notes.md");
       await tab("Other").click();
@@ -2019,7 +2019,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await docs(["notes.md", "campaign.md"]);
       await choose("Alpha");
       await tab("notes.md").click();
-      await chat(b.header);
+      await chat(b.mainChat);
       await docs(["notes.md"]);
       await chat(target);
       await docs(["notes.md", "campaign.md"]);
@@ -2031,7 +2031,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
     "A7 direct return with matching titles",
     async ({ page, a, b, choose, chat, target, docs, read, panel }) => {
       const before = [await read(a), await read(b)];
-      await chat(b.header);
+      await chat(b.mainChat);
       await choose("Other", b);
       await chat(target);
       await choose("Alpha");
@@ -2043,7 +2043,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await choose("Beta");
       await expect(panel.getByLabel("Notes")).toHaveValue("First");
       await docs(["Beta"], "Beta");
-      await chat(b.header);
+      await chat(b.mainChat);
       await docs([]);
       await chat(target);
       await choose("Alpha");
@@ -2076,7 +2076,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
         "true",
       );
       await openCampaigns(page);
-      await chat(target === side ? a.header : side);
+      await chat(target === side ? a.mainChat : side);
       await docs(["notes.md"]);
       await choose("Alpha");
       await page.getByRole("button", { name: "Back", exact: true }).click();
@@ -2142,6 +2142,41 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
   );
 
   journey(
+    "A6 another campaign's foreground Home leaves the underlying chat intact",
+    async ({ page, b, choose, chat, target, docs, strip, panel, tab }) => {
+      const underlying = strip.locator('[data-chat-tab][aria-selected="true"]');
+      const key = await underlying.getAttribute("data-chat-tab");
+      if (!key) throw new Error("Missing source conversation");
+      await choose("Alpha");
+      const title = b.card.getByRole("button", {
+        name: "Second campaign, Open Campaign Home",
+        exact: true,
+      });
+      await title.click();
+      const front = page.locator(".chat-conversations > .campaign-home");
+      await expect(front).toHaveAccessibleName("Second campaign home");
+      await expect(tab("Campaign Home")).toHaveAttribute("aria-selected", "true");
+      await front.getByRole("button", { name: "Other", exact: true }).click();
+      await docs(["Campaign Home", "Other"], "Other");
+      await expect(panel.getByLabel("Notes")).toHaveValue("Second");
+      await expect(strip.locator("[data-chat-tab]")).toHaveAttribute("data-chat-tab", key);
+      await chat(target);
+      await docs(["Alpha"]);
+      await title.click();
+      await choose("Alpha");
+      await expect(panel.getByLabel("Notes")).toHaveValue("First");
+      await docs(["Alpha"], "Alpha");
+      await title.click();
+      await chat(b.mainChat);
+      await docs(["Campaign Home", "Other"]);
+      await chat(target);
+      await docs([]);
+      await chat(b.mainChat);
+      await docs(["Campaign Home"]);
+    },
+  );
+
+  journey(
     "A8 restoring a hidden task requires explicit selection",
     async ({ a, b, wait, task, chat, target, choose, docs }) => {
       await choose("Alpha");
@@ -2150,7 +2185,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await writeFile(path, "{");
       await expect(a.card.getByText("Unreadable", { exact: true })).toBeVisible(wait);
       await docs([]);
-      await chat(b.header);
+      await chat(b.mainChat);
       await writeFile(path, saved);
       await expect(task(a.card, "Alpha")).toBeVisible(wait);
       await chat(target);
@@ -2184,7 +2219,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       const save = panel.getByRole("button", { name: "Save", exact: true });
       const roundTrip = async () => {
         const count = writes.length;
-        await chat(b.header);
+        await chat(b.mainChat);
         await chat(target);
         expect(writes).toHaveLength(count);
       };
@@ -2232,7 +2267,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await notes.fill("Local change");
       await save.click();
       await expect(panel).toContainText("Could not save the task.");
-      await chat(b.header);
+      await chat(b.mainChat);
       const alpha = join(a.root, "alpha", "task.json");
       const remote = { ...retry.tasks[0], notes: "Saved elsewhere" };
       await writeFile(alpha, JSON.stringify(remote));
