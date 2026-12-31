@@ -21,6 +21,7 @@ export interface AppPagesProps {
   api: ApplicationClient;
   state: ShownState | undefined;
   project: ReturnType<typeof useProjectScope> & {
+    requestedWorkerId?: string | undefined;
     filePanel: SessionPanel;
     fileTabs: FileTabs;
     /** Worker chats kept rendered, oldest shown first; see `worker-chat-retention.ts`. */

@@ -367,6 +367,17 @@ export function workspaceCampaign(
   return id ? views.find(({ summary }) => summary.id === id)?.summary : undefined;
 }
 
+/** Current ownership wins over a retired worker reference. */
+export function workerParent<Chat extends Pick<OrchestrationChat, "workers" | "retiredWorkers">>(
+  chats: readonly Chat[],
+  workerId: string,
+) {
+  return (
+    chats.find(({ workers }) => workers?.includes(workerId)) ??
+    chats.find(({ retiredWorkers }) => retiredWorkers?.includes(workerId))
+  );
+}
+
 /**
  * The campaign a subagent's chat belongs to, decided in the order Code60's host decides it for
  * the open tool (`workerCampaign` in `host-chat-tools.ts`): the chat that lists it as its worker
@@ -383,9 +394,7 @@ export function workerCampaign<View extends Pick<CampaignView, "summary"> & Memb
   workerId: string | undefined,
 ): View | undefined {
   if (!workerId) return undefined;
-  const chat =
-    chats.find(({ workers }) => workers?.includes(workerId)) ??
-    chats.find(({ retiredWorkers }) => retiredWorkers?.includes(workerId));
+  const chat = workerParent(chats, workerId);
   if (chat)
     return views.find(
       (view) =>
@@ -498,12 +507,30 @@ export const noCampaignTabs: CampaignTabs = { entries: [], active: null };
 
 export type CampaignTabAction =
   | { type: "open"; item: CampaignItem }
-  /** The new task's form was saved, so its tab becomes that task's. */
-  | { type: "added"; item: CampaignItem }
+  /** A save completed for this particular New task form. */
+  | {
+      type: "added";
+      form: CampaignTab;
+      item: Extract<CampaignItem, { kind: "task" }>;
+      departed: boolean;
+    }
   | { type: "select" | "close"; id: number }
   | { type: "move"; id: number; to: number }
   /** The chat takes the work area back; the tabs stay. */
-  | { type: "leave" };
+  | { type: "leave" }
+  /** A confirmed departure closes saved tasks, including unreadable ones. */
+  | { type: "exit" };
+
+/** Apply a single campaign's action to the window's full, unfiltered lists. */
+export function updateWindowCampaignTabs(
+  all: Record<string, CampaignTabs>,
+  id: string,
+  action: CampaignTabAction,
+) {
+  const before = all[id] ?? noCampaignTabs;
+  const after = updateCampaignTabs(before, action);
+  return after === before ? all : { ...all, [id]: after };
+}
 
 /** Ids are negative, so they never meet a session document's id in the one tab strip. */
 export function updateCampaignTabs(state: CampaignTabs, action: CampaignTabAction): CampaignTabs {
@@ -516,15 +543,28 @@ export function updateCampaignTabs(state: CampaignTabs, action: CampaignTabActio
       const id = Math.min(0, ...entries.map((tab) => tab.id)) - 1;
       return { entries: [...entries, { id, item: action.item }], active: id };
     }
-    case "added":
-      return entries.some((tab) => tab.item.kind === "new-task")
-        ? {
-            ...state,
-            entries: entries.map((tab) =>
-              tab.item.kind === "new-task" ? { ...tab, item: action.item } : tab,
-            ),
-          }
-        : state;
+    case "added": {
+      // A closed form's numeric id can already belong to a different form.
+      const { form, departed } = action;
+      if (form.item.kind !== "new-task" || !entries.includes(form)) return state;
+      // Polling may have made the saved task available for an explicit open already.
+      const existing = entries.find(
+        ({ item }) =>
+          item.kind === "task" &&
+          item.campaignId === action.item.campaignId &&
+          item.taskId === action.item.taskId,
+      );
+      if (departed || existing) {
+        return {
+          entries: entries.filter((tab) => tab !== form),
+          active: state.active === form.id ? (existing?.id ?? null) : state.active,
+        };
+      }
+      return {
+        ...state,
+        entries: entries.map((tab) => (tab === form ? { ...tab, item: action.item } : tab)),
+      };
+    }
     case "select":
       return state.active !== action.id && entries.some((tab) => tab.id === action.id)
         ? { ...state, active: action.id }
@@ -547,6 +587,14 @@ export function updateCampaignTabs(state: CampaignTabs, action: CampaignTabActio
       const next = entries.filter((tab) => tab.id !== action.id);
       next.splice(to, 0, entries[index] as CampaignTab);
       return { ...state, entries: next };
+    }
+    case "exit": {
+      const kept = entries.filter(({ item }) => item.kind !== "task");
+      if (kept.length === entries.length) return state;
+      return {
+        entries: kept,
+        active: kept.some(({ id }) => id === state.active) ? state.active : null,
+      };
     }
     case "leave":
       return state.active === null ? state : { ...state, active: null };

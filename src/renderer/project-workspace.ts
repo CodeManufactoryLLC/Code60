@@ -101,6 +101,11 @@ export function useProjectWorkspace({
     project;
   const workspace = scope.workspace;
   const workerScope = workspace;
+  // A missing run can temporarily expose the conversation underneath the selected worker.
+  const requestedWorkerId =
+    requestedProjectWorker ??
+    relayWorkerSelection ??
+    (workerSelection?.workspace === workerScope ? workerSelection.id : undefined);
   const workerId =
     relayWorkerSelection &&
     snapshot?.runs.some((run) => run.relay && run.record.id === relayWorkerSelection)
@@ -136,25 +141,15 @@ export function useProjectWorkspace({
     projectId?: string | null,
     navigationCurrent: () => boolean = () => true,
   ) => {
-    onOpenConversation?.();
     navigation.current.version++;
-    setRequestedProjectWorker(undefined);
-    if (id === undefined && projectId !== undefined) {
-      setRelayWorkerSelection(undefined);
-      if (projectId === null) setWorkerSelection(undefined);
-      const owner = loadedProjects(snapshot ?? {})?.find((owner) => owner.id === projectId);
-      if (owner)
-        project.retainedScopes
-          .find((retained) => retained.project === owner.path)
-          ?.set("workerSelection", undefined);
-      return;
-    }
     const owner = id
       ? (loadedProjects(snapshot ?? {}).find(
           (owner) => owner.id === snapshot?.projectId && owner.workerIds.includes(id),
         ) ?? loadedProjects(snapshot ?? {}).find((owner) => owner.workerIds.includes(id)))
       : undefined;
     if (owner && owner.id !== snapshot?.projectId) {
+      // showProject counts the keyed open on success. Until then a temporary
+      // fallback still belongs to the previous selection, even on rejection.
       const current = scope.capture();
       return showProject(owner.id, id, () => current() && navigationCurrent())
         .then(() => {
@@ -166,6 +161,18 @@ export function useProjectWorkspace({
           if (current() && navigationCurrent()) setError(message(cause));
           return false;
         });
+    }
+    onOpenConversation?.();
+    setRequestedProjectWorker(undefined);
+    if (id === undefined && projectId !== undefined) {
+      setRelayWorkerSelection(undefined);
+      if (projectId === null) setWorkerSelection(undefined);
+      const owner = loadedProjects(snapshot ?? {})?.find((owner) => owner.id === projectId);
+      if (owner)
+        project.retainedScopes
+          .find((retained) => retained.project === owner.path)
+          ?.set("workerSelection", undefined);
+      return;
     }
     if (id && snapshot?.runs.some((run) => run.relay && run.record.id === id)) {
       setRelayWorkerSelection(id);
@@ -490,6 +497,7 @@ export function useProjectWorkspace({
   return {
     project: {
       ...project,
+      requestedWorkerId,
       filePanel,
       fileTabs: currentFileTabs,
       explicitProjectFiles,

@@ -26,6 +26,8 @@ export type NavigationIntent = NavigationTarget | { kind: "new-conversation" };
 export interface NavigationOptions {
   /** Keep the current page active instead of switching to the full Chat tab. */
   stayOnPage?: boolean;
+  /** A document that requested this chat can be superseded while history loads. */
+  stillWanted?: () => boolean;
 }
 
 interface Context {
@@ -59,6 +61,22 @@ export function createNavigationActions(
   let pending = false;
   let serial = 0;
   const scope = () => JSON.stringify([read().database, read().databaseEpoch]);
+  // A caller may need to provision a destination before it can ask us to open it.
+  const checkpoint = () => {
+    const ticket = serial;
+    const owner = scope();
+    const { active, requested, empty } = read().tabs;
+    return () => {
+      const tabs = read().tabs;
+      return (
+        ticket === serial &&
+        owner === scope() &&
+        tabs.active === active &&
+        tabs.requested === requested &&
+        tabs.empty === empty
+      );
+    };
+  };
   async function run(
     operation: (current: () => boolean) => Promise<void>,
     success?: () => void,
@@ -69,13 +87,9 @@ export function createNavigationActions(
   ) {
     if (pending) return false;
     pending = true;
-    const ticket = ++serial;
-    const owner = scope();
-    const destination = read().tabs;
-    const sameTabs = (tabs: PageTabs) =>
-      tabs.active === destination.active && tabs.requested === destination.requested;
-    const current = () =>
-      ticket === serial && owner === scope() && sameTabs(read().tabs) && valid();
+    ++serial;
+    const unchanged = checkpoint();
+    const current = () => unchanged() && valid();
     const expectation = target ? read().onNavigate?.(target) : undefined;
     let succeeded = false;
     status(true, "", projectPending, blocking);
@@ -122,7 +136,8 @@ export function createNavigationActions(
     // Relay and already-open Custom Assistant chats require no backend work: switching
     // synchronously avoids flipping `busy` (which blinks header Back/Forward) or yielding a frame.
     if (request.type === "show" && opened?.kind === "relay") {
-      if (pending) return Promise.resolve(false);
+      if (pending || options?.stillWanted?.() === false) return Promise.resolve(false);
+      ++serial;
       const expectation = stayOnPage
         ? undefined
         : before.onNavigate?.({ kind: "conversation", id: request.id });
@@ -167,6 +182,7 @@ export function createNavigationActions(
       },
       false,
       () => {
+        if (options?.stillWanted?.() === false) return false;
         if (request.type === "show")
           return read().chats.some((chat) => canOpenChat(chat, request.id));
         // A campaign's project may have been loaded for this, before its snapshot arrives.
@@ -254,6 +270,7 @@ export function createNavigationActions(
   return {
     open,
     chatAction,
+    checkpoint,
     projectAction: (request: ProjectAction) => run(async () => read().api.projectAction(request)),
     invalidate: () => {
       ++serial;
