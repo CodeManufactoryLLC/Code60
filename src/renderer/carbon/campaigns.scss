@@ -1,5 +1,5 @@
 // Campaigns on the Chats page: the cards above the chat history, what the Work Owner asks, and
-// the task, file or pull request open over the chat.
+// the task and pull request dialogs and workspace files.
 @use '@carbon/react/scss/motion' as motion;
 @use '@carbon/react/scss/spacing' as space;
 @use '@carbon/react/scss/type' as type;
@@ -711,7 +711,6 @@ $pulse: 1.6s;
 
   .campaign-pull-repo {
     font-weight: 600;
-    strong { font-weight: 400; color: var(--cds-text-secondary); }
   }
 
   .campaign-pull-refs {
@@ -883,11 +882,29 @@ $pulse: 1.6s;
     gap: space.$spacing-03;
   }
 
+  .campaign-task-status {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+    gap: space.$spacing-05;
+
+    dl, dd { margin: 0; }
+    dt {
+      @include type.type-style('label-01');
+      margin-block-end: space.$spacing-03;
+      color: var(--cds-text-secondary);
+    }
+    dd {
+      @include type.type-style('body-compact-01');
+      padding-block: space.$spacing-03;
+    }
+  }
+
   .campaign-task-steps {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: space.$spacing-03;
+    min-inline-size: 0;
     padding: 0;
     border: 0;
 
@@ -911,6 +928,7 @@ $pulse: 1.6s;
 
     > .cds--text-input-wrapper {
       flex: 1;
+      min-inline-size: 0;
     }
   }
 
@@ -925,7 +943,7 @@ $pulse: 1.6s;
     }
   }
 
-  // A task, Workspace file or pull request fills the work area under the tab strip, at a reading width.
+  // Campaign Home and workspace files fill the work area under the tab strip.
   .campaign-document {
     display: flex;
     flex: 1;

@@ -11,6 +11,7 @@ code_refs:
   - src/renderer/campaigns/campaign-list.tsx
   - src/renderer/campaigns/campaign-card.tsx
   - src/renderer/campaigns/campaign-home.tsx
+  - src/renderer/campaigns/campaign-panel.tsx
   - src/renderer/campaigns/campaign-model.ts
   - src/renderer/campaigns/campaign-home-opens.ts
   - src/renderer/file-tabs.ts
@@ -40,7 +41,8 @@ The Campaigns sidebar (opened from the flag icon in the activity bar, separate f
 - Pull Requests lists the open ones with checks passed of all and a bar under the row. Tasks lists those not done or cancelled, blocked and under way first, with status and steps and a segment per step, or one bar past ten steps. There are no Show Subagents, Archived, Finished or Closed groups: finished subagents, done tasks and merged or closed pull requests drop off, and Home still lists them.
 - Campaigns and sections start open. The sidebar remembers their state per campaign and database in local storage. The list scrolls with no length limit.
 - Workspace files are not listed in the sidebar. The chat's right-side Workspace tab lists them, and a task's or question's file link opens one over the chat.
-- Campaign Home shows agents including side chats, task progress, pull requests and merges over the last 24 hours. Its tasks and pull requests open in their own tabs. **Work Owner** on Home opens a chat preview with **Open in full Chat**. Creating or reopening a campaign opens the manager's chat.
+- Campaign Home shows agents including side chats, task progress, pull requests and merges over the last 24 hours. **Work Owner** on Home opens a chat preview with **Open in full Chat**. Creating or reopening a campaign opens the manager's chat.
+- Select a task or pull request in the sidebar or either Campaign Home to open a dialog over the current page. **New Task** opens the same editor with a blank form. Closing the editor keeps unsaved changes for the next time you open that task in this window. **Discard Changes** resets the form. Saving closes the editor unless you make further changes while the save is in progress. A linked pull request opens over the editor and returns to it on close.
 - The gear at the top right of the Campaign Home banner opens **Campaign Settings**. Edit the name, autonomy and daily hours here. The checkbox saves the limits for new campaigns. Archiving requires confirmation. **Catch Me Up** and timers stay in the Work Owner chat.
 - An assistant's chat header has Edit and Archive. A side chat's header has Rename (its title, kept from then on), Archive and Delete; Code60 asks in the page before an archive or delete. An archived assistant or side chat leaves the list; Settings, Archive restores or deletes it.
 

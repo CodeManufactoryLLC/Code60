@@ -30,7 +30,7 @@ import {
   workerCampaign,
   workspaceEntries,
 } from "./campaign-model.js";
-import { TaskView, taskChanges } from "./campaign-panel.js";
+import { TaskDialog, taskChanges } from "./campaign-panel.js";
 import { CampaignQuestions } from "./campaign-questions.js";
 import { CreateCampaignDialog } from "./create-campaign.js";
 
@@ -846,14 +846,16 @@ describe("a task's editor", () => {
   it("shows a saved task's owner, and says when no agent owns it", () => {
     const view = (saved: CampaignTask | undefined) =>
       renderToStaticMarkup(
-        <TaskView
+        <TaskDialog
           saved={saved}
           agents={[]}
           kept={{ get: () => undefined, set: noop }}
           onSave={vi.fn()}
           onAgent={noop}
           onFile={noop}
-          onPull={noop}
+          pullRequests={[]}
+          openLink={vi.fn()}
+          onClose={noop}
         />,
       );
     expect(view(task("t", { owner: { kind: "assistant", id: "a-1", label: "Docs" } }))).toContain(
@@ -866,14 +868,16 @@ describe("a task's editor", () => {
   it("opens a linked agent only while it exists", () => {
     const linked = task("t", { agents: [{ id: "gone", label: "Old writer" }] });
     const html = renderToStaticMarkup(
-      <TaskView
+      <TaskDialog
         saved={linked}
         agents={[]}
         kept={{ get: () => undefined, set: noop }}
         onSave={vi.fn()}
         onAgent={noop}
         onFile={noop}
-        onPull={noop}
+        pullRequests={[]}
+        openLink={vi.fn()}
+        onClose={noop}
       />,
     );
     expect(html).toContain("<p>Old writer</p>");

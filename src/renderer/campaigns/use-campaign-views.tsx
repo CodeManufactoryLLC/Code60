@@ -25,6 +25,8 @@ import { CampaignHeader } from "./campaign-header.js";
 import { CampaignHome } from "./campaign-home.js";
 import { CampaignList } from "./campaign-list.js";
 import {
+  type CampaignDetail,
+  type CampaignDocument,
   type CampaignItem,
   type CampaignTabAction,
   type CampaignTabs,
@@ -42,9 +44,9 @@ import {
 } from "./campaign-model.js";
 import {
   createdTaskEdit,
-  PullView,
+  PullDialog,
+  TaskDialog,
   type TaskEdit,
-  TaskView,
   WorkspaceFileView,
 } from "./campaign-panel.js";
 import { QuestionCard } from "./campaign-questions.js";
@@ -154,14 +156,38 @@ export interface CampaignParts {
  */
 type SidecarHome = "unknown" | "none" | { campaign: string; archived: boolean; node: ReactNode };
 
-/** Campaign Home, tasks, Workspace files and pull requests in the main tab strip. */
+/** Campaign Home and workspace files in the main tab strip. */
 interface CampaignDocuments {
   tabs: readonly StripDocument[];
   /** The one that fills the work area in the chat's place, if one does. */
   active: number | null;
-  act(action: Exclude<CampaignTabAction, { type: "open" | "added" | "exit" }>): void;
+  act(action: Exclude<CampaignTabAction, { type: "open" }>): void;
   /** The active one's view. */
   view: ReactNode;
+}
+
+/** A file can stay mounted while a task is open. Each keeps its own draft. */
+function windowDrafts() {
+  return {
+    drafts: new Map<string, unknown>(),
+    forms: new Map<string, CampaignDetail>(),
+    // A saved task may be edited before the create's list refresh finishes.
+    editsDuringCreate: new Map<string, Set<string>>(),
+  };
+}
+
+function useFileDraft(item: CampaignDocument | undefined, drafts: Map<string, unknown>) {
+  const key = item ? rowKey(item) : "";
+  return useMemo(
+    () => ({
+      get: () => drafts.get(key),
+      set: (value: unknown) => {
+        if (value === undefined) drafts.delete(key);
+        else drafts.set(key, value);
+      },
+    }),
+    [key, drafts],
+  );
 }
 
 export function useCampaignViews({
@@ -181,6 +207,7 @@ export function useCampaignViews({
   onHomeAgent,
   notify,
 }: Context): CampaignParts {
+  const [detail, setDetail] = useState<CampaignDetail>();
   const api = campaignsApi(client);
   const epoch = snapshot?.databaseEpoch;
   const connected = !!snapshot?.database;
@@ -188,7 +215,7 @@ export function useCampaignViews({
     api,
     connected ? epoch : undefined,
     snapshot?.pluginRevisions?.campaigns ?? 0,
-    shown,
+    shown || !!detail,
   );
   const chats = snapshot?.chats;
   const customAgents = snapshot?.customAgents;
@@ -241,20 +268,9 @@ export function useCampaignViews({
   const [tabs, setTabs] = useState<Record<string, CampaignTabs>>({});
   const tabAction = (id: string, action: CampaignTabAction) =>
     setTabs((all) => updateWindowCampaignTabs(all, id, action));
-  // Keep the last confirmed campaign while a view is temporary or membership is stale.
-  const [visit, setVisit] = useState<string | null>(null);
-  // Home may be editing B over A. Only an actual departure from B retires B's pending form.
-  const [departures, setDepartures] = useState<Record<string, number>>({});
-  if (destination !== undefined && visit !== destination) {
-    if (visit) {
-      tabAction(visit, { type: "exit" });
-      setDepartures((counts) => ({ ...counts, [visit]: (counts[visit] ?? 0) + 1 }));
-    }
-    setVisit(destination);
-  }
   const [opens, setOpens] = useState(conversationOpens);
   const [arriving, setArriving] = useState<{
-    item: CampaignItem;
+    item: CampaignDocument;
     key: string | undefined;
     startedAt: number;
     ready: boolean;
@@ -278,20 +294,20 @@ export function useCampaignViews({
   const changed = opens !== conversationOpens;
   // Home and its documents can belong to a different campaign than the chat underneath.
   const [foreground, setForeground] = useState<string>();
-  const [drafts, setDrafts] = useState(() => new Map<string, unknown>());
+  const [{ drafts, forms, editsDuringCreate }, setDrafts] = useState(windowDrafts);
   const [tabEpoch, setTabEpoch] = useState(epoch);
   if (tabEpoch !== epoch) {
     setTabEpoch(epoch);
     setInitialChat(undefined);
-    setDrafts(new Map());
-    setVisit(null);
-    setDepartures({});
+    setDrafts(windowDrafts());
+    setDetail(undefined);
     setOpens(conversationOpens);
     setTabs({});
     setForeground(undefined);
     setArriving(undefined);
   } else if (changed && settled) {
     setOpens(conversationOpens);
+    setDetail(undefined);
     setForeground(undefined);
     for (const id of Object.keys(tabs))
       if (tabs[id]?.active != null) tabAction(id, { type: "leave" });
@@ -315,8 +331,7 @@ export function useCampaignViews({
       (!arriving.key || key === arriving.key)
     ) {
       setArriving(undefined);
-      if (chatView && campaignTab(chatView.summary, arriving.item))
-        tabAction(destination, { type: "open", item: arriving.item });
+      tabAction(destination, { type: "open", item: arriving.item });
     }
   }
   const assistant = view?.assistants.find(({ agent }) => agent.id === shownAssistant)?.agent;
@@ -397,21 +412,30 @@ export function useCampaignViews({
       : undefined;
   const documentView = foregroundView ?? chatView;
   const documentSummary = documentView?.summary;
+  const detailView = detail
+    ? views?.find((entry) => entry.summary.id === detail.campaignId && !entry.summary.archived)
+    : undefined;
+  const visible = detailView?.summary ?? (shown ? documentSummary : undefined);
   const present =
-    shown && documentSummary && !documentSummary.archived && epoch !== undefined
-      ? identity(documentSummary)
-      : undefined;
+    visible && !visible.archived && epoch !== undefined ? identity(visible) : undefined;
   usePullRefresh(api, present);
   useVisits(api, present);
   // A brief the person closed stays closed; a newer one opens.
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const briefKey = `${summary?.id}:${summary?.brief?.at}`;
   const openLink = useCallback((link: { url: string }) => client.openWebLink(link), [client]);
-  /** Home opens independently. Its links stay in the same campaign’s work area. */
+  /** Details leave the current page, conversation and tab selection alone. */
   const open = (next: CampaignItem) => {
     const id = next.campaignId;
     const target = find(id);
-    if (!target || (next.kind === "home" && target.archived) || !campaignTab(target, next)) return;
+    if (!target || target.archived) return;
+    if (next.kind !== "home" && next.kind !== "file") {
+      requestId.current++;
+      setArriving(undefined);
+      setDetail({ ...next });
+      return;
+    }
+    setDetail(undefined);
     if (next.kind === "home" || documentSummary?.id === id || chatView?.summary.id === id) {
       requestId.current++;
       if (documentSummary && documentSummary.id !== id)
@@ -486,44 +510,26 @@ export function useCampaignViews({
     void navigation.open({ kind: "conversation", id });
   };
 
-  // Leave out a task or pull request until it can be read.
   const openTabs = (documentSummary && tabs[documentSummary.id]) || noCampaignTabs;
   const documentTabs = useMemo(
     () =>
       documentSummary
-        ? openTabs.entries.flatMap(({ id, item }) => {
-            const tab = campaignTab(documentSummary, item);
-            return tab ? [{ id, ...tab }] : [];
-          })
+        ? openTabs.entries.map(({ id, item }) => ({ id, ...campaignTab(documentSummary, item) }))
         : [],
     [documentSummary, openTabs],
   );
-  const activeTab = documentTabs.some(({ id }) => id === openTabs.active)
-    ? openTabs.entries.find(({ id }) => id === openTabs.active)
-    : undefined;
-  // A replacement can itself be closed before the original write settles.
-  // Keep the last form identity even when it is no longer in the tab list.
-  const latest = useRef({ departures, epoch, forms: new Map<string, typeof activeTab>() });
-  // A saved task can be opened before the create's list refresh finishes.
-  // Remember edits even after a save or discard removes the retained draft.
-  const editsDuringCreate = useRef(new Map<string, Set<string>>());
-  useLayoutEffect(() => {
-    const { forms } = latest.current;
-    if (epoch !== latest.current.epoch) {
-      forms.clear();
-      editsDuringCreate.current.clear();
-    }
-    if (activeTab?.item.kind === "new-task" && forms.get(activeTab.item.campaignId) !== activeTab) {
-      const edit = drafts.get(rowKey(activeTab.item)) as TaskEdit | undefined;
-      if (edit?.pending) edit.pending.inherited ??= edit.draft;
-      forms.set(activeTab.item.campaignId, activeTab);
-    }
-    latest.current = { departures, epoch, forms };
-  }, [departures, epoch, activeTab, drafts]);
+  const activeTab = openTabs.entries.find(({ id }) => id === openTabs.active);
   const activeItem = activeTab?.item;
-  const activeKey = activeItem ? rowKey(activeItem) : "";
+  const fileDraft = useFileDraft(activeItem, drafts);
+  useLayoutEffect(() => {
+    if (detail?.kind !== "new-task") return;
+    const edit = drafts.get(rowKey(detail)) as TaskEdit | undefined;
+    if (edit?.pending) edit.pending.inherited ??= edit.draft;
+    forms.set(detail.campaignId, detail);
+  }, [detail, drafts, forms]);
+  const activeKey = detail ? rowKey(detail) : "";
   const editor = useRef<{ key: string; receive(edit: TaskEdit): void } | undefined>(undefined);
-  const kept = useMemo(
+  const taskDraft = useMemo(
     () => ({
       get: () => drafts.get(activeKey),
       onTransfer: (receive: (edit: TaskEdit) => void) => {
@@ -536,90 +542,79 @@ export function useCampaignViews({
         if (value === undefined) drafts.delete(activeKey);
         else {
           drafts.set(activeKey, value);
-          if (activeItem?.kind === "task")
-            editsDuringCreate.current.get(activeItem.campaignId)?.add(activeItem.taskId);
+          if (detail?.kind === "task") editsDuringCreate.get(detail.campaignId)?.add(detail.taskId);
         }
       },
     }),
-    [activeKey, activeItem, drafts],
+    [activeKey, detail, drafts, editsDuringCreate],
   );
-  const document = (
-    summary: CampaignSummary,
-    item: Exclude<CampaignItem, { kind: "home" }>,
-  ): ReactNode => {
-    if (item.kind === "file")
-      return (
-        <WorkspaceFileView
-          key={activeKey}
-          kept={kept}
-          path={item.path}
-          version={version}
-          readFile={async (path) => api.readFile({ ...identity(summary), path })}
-          openLink={openLink}
-          onSave={(path, text, expected) =>
-            api.writeFile({ ...identity(summary), path, text, expected })
-          }
-        />
-      );
+
+  const detailDialog = (view: CampaignView, item: CampaignDetail): ReactNode => {
+    const { summary, agents } = view;
+    const campaignId = summary.id;
+    const close = () => setDetail((current) => (current === item ? undefined : current));
     if (item.kind === "pull") {
       const pull = summary.pullRequests.find(({ number }) => number === item.number);
-      return pull ? <PullView key={activeKey} pull={pull} openLink={openLink} /> : null;
+      return pull ? <PullDialog pull={pull} openLink={openLink} onClose={close} /> : null;
     }
-    const campaignId = summary.id;
+    const saved =
+      item.kind === "task" ? summary.tasks.find(({ task }) => task.id === item.taskId) : undefined;
+    if (item.kind === "task" && !saved) return null;
     return (
-      <TaskView
-        key={activeKey}
-        kept={kept}
-        saved={
-          item.kind === "task"
-            ? summary.tasks.find(({ task }) => task.id === item.taskId)
-            : undefined
-        }
-        agents={documentView?.agents ?? []}
+      <TaskDialog
+        key={rowKey(item)}
+        kept={taskDraft}
+        saved={saved}
+        agents={agents}
+        pullRequests={summary.pullRequests}
+        openLink={openLink}
+        onClose={close}
         onSave={async (changes, base) => {
-          const submitted = kept.get();
+          const submitted = taskDraft.get();
           const writing = saveTask({
             ...identity(summary),
             ...(base ? { taskId: base.task.id, expected: base.digest } : {}),
             changes,
           });
-          if (base || !activeTab) return writing;
+          if (base) return writing;
           const edited = new Set<string>();
-          editsDuringCreate.current.set(campaignId, edited);
+          editsDuringCreate.set(campaignId, edited);
           try {
             const saved = await writing;
             if (latestOpen.current.epoch !== epoch) return saved;
-            const item = { kind: "task", campaignId, taskId: saved.task.id } as const;
-            const retained = kept.get();
-            if (retained !== submitted && !edited.has(item.taskId)) {
-              const edit = createdTaskEdit(submitted, retained, saved);
-              if (!edit) return saved;
-              const key = rowKey(item);
+            const published = { kind: "task", campaignId, taskId: saved.task.id } as const;
+            const edit = createdTaskEdit(submitted, taskDraft.get(), saved);
+            if (edit && !edited.has(published.taskId)) {
+              const key = rowKey(published);
               drafts.set(key, edit);
               if (editor.current?.key === key) editor.current.receive(edit);
             }
-            // The original edits follow the task. A replacement keeps its
-            // own tab and settles the inherited submission in TaskView.
-            if (latest.current.forms.get(campaignId) !== activeTab) return saved;
-            kept.set(undefined);
-            tabAction(campaignId, {
-              type: "added",
-              form: activeTab,
-              departed: latest.current.departures[campaignId] !== departures[campaignId],
-              item,
-            });
+            // A replacement New dialog owns its own typing. Only the submitting
+            // dialog can follow the saved task when there are edits left to save.
+            if (forms.get(campaignId) === item) {
+              taskDraft.set(undefined);
+              setDetail((current) => (current === item ? (edit ? published : undefined) : current));
+            }
             return saved;
           } finally {
-            if (editsDuringCreate.current.get(campaignId) === edited)
-              editsDuringCreate.current.delete(campaignId);
+            if (editsDuringCreate.get(campaignId) === edited) editsDuringCreate.delete(campaignId);
           }
         }}
-        onAgent={openAgent}
-        onFile={(path) => open({ kind: "file", campaignId, path })}
-        onPull={(number) => open({ kind: "pull", campaignId, number })}
+        onAgent={(id) => {
+          close();
+          openAgent(id);
+        }}
+        onFile={(path) => {
+          close();
+          open({ kind: "file", campaignId: summary.id, path });
+        }}
       />
     );
   };
+  const dialog = detail && detailView ? detailDialog(detailView, detail) : null;
+  // An archived campaign or removed item must not reopen on a later refresh.
+  if (detail && views && !dialog) setDetail(undefined);
+
   const workspaceOf = workspaceCampaign(views ?? [], snapshot?.chat, workerId);
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
@@ -839,11 +834,21 @@ export function useCampaignViews({
       tabAction(documentView.summary.id, action);
     },
     view:
-      activeItem?.kind === "home"
-        ? homeOf(documentView, waitingOf(documentView.summary), true)
-        : activeItem
-          ? document(documentView.summary, activeItem)
-          : null,
+      activeItem?.kind === "home" ? (
+        homeOf(documentView, waitingOf(documentView.summary), true)
+      ) : activeItem ? (
+        <WorkspaceFileView
+          key={rowKey(activeItem)}
+          kept={fileDraft}
+          path={activeItem.path}
+          version={version}
+          readFile={async (path) => api.readFile({ ...identity(documentView.summary), path })}
+          openLink={openLink}
+          onSave={(path, text, expected) =>
+            api.writeFile({ ...identity(documentView.summary), path, text, expected })
+          }
+        />
+      ) : null,
   };
   // The Sidecar tab shows the campaign of the chat on show, whichever of its chats that is, with
   // the same waiting questions and confirmations Home lists for it.
@@ -1040,6 +1045,8 @@ export function useCampaignViews({
         }}
         onClose={() => setCreating(undefined)}
       />
-    ) : null,
+    ) : (
+      dialog
+    ),
   };
 }
