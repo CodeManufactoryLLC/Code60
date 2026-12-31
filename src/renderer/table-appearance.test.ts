@@ -43,12 +43,12 @@ it("watches only the appearance attributes and reports only real changes", () =>
   const changed = vi.fn();
   const stop = observeAppearance(root as unknown as Element, changed);
   expect(observe).toHaveBeenCalledWith(root, {
-    attributeFilter: ["data-theme", "data-color-scheme", "data-signals", "style"],
+    attributeFilter: ["data-theme", "data-color-scheme", "data-palette", "data-signals", "style"],
   });
   root.attributes.set("style", "--accent: #0f62fe; --titlebar-right: 12px");
   mutated();
   expect(changed).not.toHaveBeenCalled();
-  root.attributes.set("data-theme", "g100");
+  root.attributes.set("data-palette", "dune");
   mutated();
   expect(changed).toHaveBeenCalledOnce();
   stop();

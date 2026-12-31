@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentHandle } from "../bridge/index.js";
-import { assignAgentHandle } from "./agent-handles.js";
+import { assignAgentHandle, backfillChatHandles, ensureChatHandle } from "./agent-handles.js";
+import { buildSavedChat, takeSavedChat } from "./chat-saved.js";
+import { ChatSession } from "./conversation-coordinator.js";
 import type { Projects } from "./host-project-state.js";
 
 describe("assignAgentHandle", () => {
@@ -64,4 +66,36 @@ describe("assignAgentHandle", () => {
       expect(assignAgentHandle(projects, relay as never)).not.toEqual(held);
     });
   });
+});
+
+it("assigns campaign Main Chat a handle once and backfills earlier saved owners", () => {
+  const fresh = new ChatSession(1);
+  fresh.campaign = { id: "campaign" };
+  const old = new ChatSession(2);
+  old.campaign = { id: "older" };
+  old.saved = buildSavedChat(old, "older-owner", "codex", "hash");
+  const current = { state: { conversations: { sessions: [fresh, old] }, history: [] } };
+  const projects = { current, all: () => [current] } as unknown as Projects;
+  expect(ensureChatHandle(fresh, projects)).toBe(true);
+  const first = fresh.handle;
+  expect(first?.animal).toBeTruthy();
+  expect(ensureChatHandle(fresh, projects)).toBe(false);
+  expect(fresh.handle).toEqual(first);
+
+  const saved: ReturnType<typeof buildSavedChat>[] = [];
+  const save = async (session: ChatSession) => {
+    saved.push(buildSavedChat(session, "older-owner", "codex", "hash"));
+  };
+  backfillChatHandles(projects, undefined, save);
+  backfillChatHandles(projects, undefined, save);
+  expect(saved).toHaveLength(1);
+  const restored = new ChatSession(3);
+  const [record] = saved;
+  if (!record) throw new Error("Missing saved owner");
+  takeSavedChat(restored, record);
+  expect(restored.campaign).toEqual(old.campaign);
+  expect(restored.handle?.animal).toBeTruthy();
+  expect(restored.handle).not.toEqual(first);
+  expect(ensureChatHandle(restored, projects)).toBe(false);
+  expect(restored.handle).toEqual(old.handle);
 });

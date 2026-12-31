@@ -148,7 +148,7 @@ export interface CampaignParts {
  */
 type SidecarHome = "unknown" | "none" | { campaign: string; archived: boolean; node: ReactNode };
 
-/** Tasks, Workspace files and pull requests in the strip, after the session's own documents. */
+/** Campaign Home, tasks, Workspace files and pull requests in the main tab strip. */
 interface CampaignDocuments {
   tabs: readonly StripDocument[];
   /** The one that fills the work area in the chat's place, if one does. */
@@ -243,6 +243,7 @@ export function useCampaignViews({
     latest.current = { visit, tabs };
   }, [visit, tabs]);
   const [opens, setOpens] = useState(conversationOpens);
+<<<<<<< HEAD
   const [arriving, setArriving] = useState<{
     item: CampaignItem;
     key: string | undefined;
@@ -254,7 +255,24 @@ export function useCampaignViews({
   const requestId = useRef(0);
   const changed = opens !== conversationOpens;
   if (changed && settled) {
+||||||| 703301e41
+  const [arriving, setArriving] = useState<string>();
+  if (opens !== conversationOpens) {
+=======
+  const [arriving, setArriving] = useState<string>();
+  // Home and its documents can belong to a different campaign than the chat underneath.
+  const [foreground, setForeground] = useState<string>();
+  const [tabEpoch, setTabEpoch] = useState(epoch);
+  if (tabEpoch !== epoch) {
+    setTabEpoch(epoch);
+    setTabs({});
+    setForeground(undefined);
+    setArriving(undefined);
+  }
+  if (opens !== conversationOpens) {
+>>>>>>> 98abf1be4b99f96524fc385ac757fb6e22c8ca17
     setOpens(conversationOpens);
+<<<<<<< HEAD
     for (const id of Object.keys(tabs))
       if (tabs[id]?.active != null) tabAction(id, { type: "leave" });
   }
@@ -280,6 +298,14 @@ export function useCampaignViews({
       if (chatView && campaignTab(chatView.summary, arriving.item))
         tabAction(destination, { type: "open", item: arriving.item });
     }
+||||||| 703301e41
+    setArriving(undefined);
+    for (const id of Object.keys(tabs)) if (id !== arriving) tabAction(id, { type: "leave" });
+=======
+    setForeground(undefined);
+    setArriving(undefined);
+    for (const id of Object.keys(tabs)) if (id !== arriving) tabAction(id, { type: "leave" });
+>>>>>>> 98abf1be4b99f96524fc385ac757fb6e22c8ca17
   }
   const assistant = view?.assistants.find(({ agent }) => agent.id === shownAssistant)?.agent;
   const sideChat = view?.sideChats.find(({ agent }) => agent.id === shownAssistant)?.agent;
@@ -345,9 +371,15 @@ export function useCampaignViews({
   };
 
   const summary = view?.summary;
+  const foregroundView =
+    foreground && tabs[foreground]?.active != null
+      ? views?.find((entry) => entry.summary.id === foreground && !entry.summary.archived)
+      : undefined;
+  const documentView = foregroundView ?? chatView;
+  const documentSummary = documentView?.summary;
   const present =
-    shown && summary && !summary.archived && epoch !== undefined
-      ? { projectId: summary.projectId, databaseEpoch: epoch, id: summary.id }
+    shown && documentSummary && !documentSummary.archived && epoch !== undefined
+      ? identity(documentSummary)
       : undefined;
   usePullRefresh(api, present);
   useVisits(api, present);
@@ -355,10 +387,11 @@ export function useCampaignViews({
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const briefKey = `${summary?.id}:${summary?.brief?.at}`;
   const openLink = useCallback((link: { url: string }) => client.openWebLink(link), [client]);
-  /** Opens a tab over its campaign's chat, so any other chat gives way to that chat. */
+  /** Home opens independently. Its links stay in the same campaign’s work area. */
   const open = (next: CampaignItem) => {
     const id = next.campaignId;
     const target = find(id);
+<<<<<<< HEAD
     if (!target || !campaignTab(target, next)) return;
     const ticket = ++requestId.current;
     if (chatView?.summary.id === id) {
@@ -390,25 +423,54 @@ export function useCampaignViews({
         );
       }
     });
+||||||| 703301e41
+    tabAction(id, { type: "open", item: next });
+    if (chatView?.summary.id === id || !target) return;
+    setArriving(id);
+    attempt(() =>
+      show(target).catch((cause) => {
+        setArriving(undefined);
+        throw cause;
+      }),
+    );
+=======
+    if (next.kind === "home") {
+      if (!target || target.archived) return;
+      if (documentSummary && documentSummary.id !== id) {
+        tabAction(documentSummary.id, { type: "leave" });
+      }
+      setForeground(id);
+      if (!shown) void navigation.open({ kind: "page", id: "chat" });
+      tabAction(id, { type: "open", item: next });
+      return;
+    }
+    tabAction(id, { type: "open", item: next });
+    if (documentSummary?.id === id || !target) return;
+    setArriving(id);
+    attempt(() =>
+      show(target).catch((cause) => {
+        setArriving(undefined);
+        throw cause;
+      }),
+    );
+>>>>>>> 98abf1be4b99f96524fc385ac757fb6e22c8ca17
   };
   const openAgent = (id: string) => {
     void navigation.open({ kind: "conversation", id });
   };
 
   const drafts = useRef(new Map<string, unknown>());
-  // The tabs of the chat on show. A task or pull request that cannot be read just now is left out
-  // until it can.
-  const chatSummary = chatView?.summary;
-  const openTabs = (chatSummary && tabs[chatSummary.id]) || noCampaignTabs;
+  // Leave out a task or pull request until it can be read.
+  const openTabs = (documentSummary && tabs[documentSummary.id]) || noCampaignTabs;
   const documentTabs = useMemo(
     () =>
-      chatSummary
+      documentSummary
         ? openTabs.entries.flatMap(({ id, item }) => {
-            const tab = campaignTab(chatSummary, item);
+            const tab = campaignTab(documentSummary, item);
             return tab ? [{ id, ...tab }] : [];
           })
         : [],
-    [chatSummary, openTabs],
+    [documentSummary, openTabs],
   );
   const activeTab = documentTabs.some(({ id }) => id === openTabs.active)
     ? openTabs.entries.find(({ id }) => id === openTabs.active)
@@ -425,7 +487,10 @@ export function useCampaignViews({
     }),
     [activeKey],
   );
-  const document = (summary: CampaignSummary, item: CampaignItem): ReactNode => {
+  const document = (
+    summary: CampaignSummary,
+    item: Exclude<CampaignItem, { kind: "home" }>,
+  ): ReactNode => {
     if (item.kind === "file")
       return (
         <WorkspaceFileView
@@ -454,7 +519,7 @@ export function useCampaignViews({
             ? summary.tasks.find(({ task }) => task.id === item.taskId)
             : undefined
         }
-        agents={chatView?.agents ?? []}
+        agents={documentView?.agents ?? []}
         onSave={async (changes, base) => {
           const submitted = kept.get();
           const saved = await api.saveTask({
@@ -512,6 +577,7 @@ export function useCampaignViews({
       workspaceBase && { ...workspaceBase, title: workspaceTitle ?? "", version },
     [workspaceBase, workspaceTitle, version],
   );
+<<<<<<< HEAD
   const documents: CampaignDocuments | undefined = chatSummary && {
     tabs: documentTabs,
     active: activeTab?.id ?? null,
@@ -523,6 +589,16 @@ export function useCampaignViews({
     view: activeItem ? document(chatSummary, activeItem) : null,
   };
 
+||||||| 703301e41
+  const documents: CampaignDocuments | undefined = chatSummary && {
+    tabs: documentTabs,
+    active: activeTab?.id ?? null,
+    act: (action) => tabAction(chatSummary.id, action),
+    view: activeItem ? document(chatSummary, activeItem) : null,
+  };
+
+=======
+>>>>>>> 98abf1be4b99f96524fc385ac757fb6e22c8ca17
   // A rule proposal's card shows only in the chat of the agent that proposed it (A-006).
   const ruleCards =
     summary && !summary.archived
@@ -641,10 +717,29 @@ export function useCampaignViews({
       </>
     ) : null;
   /** Campaign Home of one campaign, with what waits on the person there. */
-  const homeOf = (view: CampaignView, waiting: ReactNode): ReactNode => (
+  const homeOf = (view: CampaignView, waiting: ReactNode, page = false): ReactNode => (
     <CampaignHome
-      key={view.summary.id}
+      key={`${epoch}:${view.summary.id}`}
       view={view}
+      settings={
+        page
+          ? {
+              onRename: async (title) => {
+                await api.rename({ ...identity(view.summary), title });
+                await refresh();
+              },
+              onLimits: async (limits, asDefault) => {
+                await api.setLimits({ ...identity(view.summary), limits, asDefault });
+                await refresh();
+              },
+              onArchive: async () => {
+                await api.archive({ ...identity(view.summary), archived: true });
+                tabAction(view.summary.id, { type: "leave" });
+                await refresh();
+              },
+            }
+          : undefined
+      }
       questions={waiting}
       rules={
         <CampaignRulesCard
@@ -686,6 +781,17 @@ export function useCampaignViews({
       onItem={open}
     />
   );
+  const documents: CampaignDocuments | undefined = documentView && {
+    tabs: documentTabs,
+    active: activeTab?.id ?? null,
+    act: (action) => tabAction(documentView.summary.id, action),
+    view:
+      activeItem?.kind === "home"
+        ? homeOf(documentView, waitingOf(documentView.summary), true)
+        : activeItem
+          ? document(documentView.summary, activeItem)
+          : null,
+  };
   // The Sidecar tab shows the campaign of the chat on show, whichever of its chats that is, with
   // the same waiting questions and confirmations Home lists for it.
   // A chat Code60 itself ties to a campaign, or a subagent whose run is not listed yet, is not
@@ -745,7 +851,9 @@ export function useCampaignViews({
       const target = find(campaignId);
       if (target) attempt(() => show(target));
     },
-    activeTarget,
+    activeTarget: activeItem
+      ? { section: "campaigns", key: `campaign:${activeItem.campaignId}` }
+      : activeTarget,
     list: (query, unread, keptChats) =>
       connected ? (
         <CampaignList
@@ -793,6 +901,7 @@ export function useCampaignViews({
         timers={setTimerTarget}
         id={assistant.id}
         name={assistant.name}
+        handle={assistant.handle}
         paused={!!assistant.paused}
         onAction={(action) => assistants?.run(action, assistant)}
       />
@@ -817,6 +926,7 @@ export function useCampaignViews({
       <>
         <CampaignHeader
           key={summary.id}
+          handle={snapshot?.chat.handle}
           timers={setTimerTarget}
           briefing={!!summary.briefing}
           onCatchUp={() =>
@@ -826,22 +936,6 @@ export function useCampaignViews({
             })
           }
           ownerKey={`campaign-${summary.id}`}
-          title={summary.title}
-          heading="Work Owner"
-          limits={summary.limits}
-          onLimits={async (limits, asDefault) => {
-            await api.setLimits({ ...identity(summary), limits, asDefault });
-            await refresh();
-          }}
-          onRename={async (title) => {
-            await api.rename({ ...identity(summary), title });
-            await refresh();
-          }}
-          onArchive={async () => {
-            await api.archive({ ...identity(summary), archived: true });
-            tabAction(summary.id, { type: "leave" });
-            await refresh();
-          }}
         />
         <CampaignBrief
           brief={summary.brief}

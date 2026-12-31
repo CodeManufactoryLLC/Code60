@@ -1,0 +1,367 @@
+// Each preset supplies independent colors for the workspace, chrome, reading and
+// interaction states. Roles can be overridden individually alongside these defaults.
+// Keep status colors, focus indicators and the Code60 brand independent of the palette.
+@mixin palette(
+  $canvas, $layer, $raised, $sidebar, $activity-bar, $tabs, $strip, $field,
+  $text, $secondary, $placeholder, $border, $strong,
+  $hover, $selected, $active, $prompt, $composer, $code
+) {
+  --cds-background: #{$canvas};
+  --cds-background-hover: #{$hover};
+  --cds-background-selected: #{$selected};
+  --cds-background-active: #{$active};
+  --cds-layer-01: #{$layer};
+  --cds-layer-02: #{$raised};
+  --cds-layer-03: #{$layer};
+  --cds-field-01: #{$field};
+  --cds-field-02: #{$raised};
+  --cds-field-03: #{$field};
+  --cds-text-primary: #{$text};
+  --cds-text-secondary: #{$secondary};
+  --cds-text-helper: #{$secondary};
+  --cds-text-placeholder: #{$placeholder};
+  --cds-icon-primary: #{$text};
+  --cds-icon-secondary: #{$secondary};
+  @each $level in '01', '02', '03' {
+    --cds-layer-hover-#{$level}: #{$hover};
+    --cds-field-hover-#{$level}: #{$hover};
+    --cds-layer-selected-#{$level}: #{$selected};
+    --cds-layer-selected-hover-#{$level}: #{$active};
+    --cds-layer-active-#{$level}: #{$active};
+    --cds-layer-accent-#{$level}: #{$selected};
+    --cds-border-subtle-#{$level}: #{$border};
+    --cds-border-strong-#{$level}: #{$strong};
+  }
+  --cds-border-subtle-00: #{$border};
+  --code60-activity-bar-surface: #{$activity-bar};
+  --code60-activity-bar-border: color-mix(in srgb, var(--code60-activity-bar-surface), black 25%);
+  --code60-sidebar-surface: #{$sidebar};
+  --code60-tab-strip-surface: #{$tabs};
+  --code60-sidecar-strip-surface: #{$strip};
+  --cds-chat-bubble-user: #{$prompt};
+  --composer-bg: #{$composer};
+  --composer-focus-bg: #{$composer};
+  --chat-neutral: #{$code};
+  --code: #{$code};
+  --row-alt: #{$layer};
+}
+
+@mixin themes {
+  @media (forced-colors: none) {
+    // Render the miniature with the same tokens, even for the inactive mode.
+    :is(.carbon-app, .palette-preview)[data-palette='dune'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #fffaf1, $layer: #fcf5e9, $raised: #fffdf8, $sidebar: #f4eadb,
+        $activity-bar: #763e23, $tabs: #efe2d0, $strip: #ebddc8, $field: #fffdf8,
+        $text: #45372c, $secondary: #635043, $placeholder: #645343,
+        $border: #d9c7ae, $strong: #806c57,
+        $hover: #f0e1cd, $selected: #f3d7bc, $active: #eac7a8,
+        $prompt: #f7dfca, $composer: #f3e7d6, $code: #f8efe0
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='dune'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #211b18, $layer: #2c2420, $raised: #382d26, $sidebar: #29211c,
+        $activity-bar: #422b20, $tabs: #30261f, $strip: #251e19, $field: #342a24,
+        $text: #e2d3c3, $secondary: #c6af9a, $placeholder: #bfa994,
+        $border: #514136, $strong: #a18a75,
+        $hover: #3c3028, $selected: #4a3427, $active: #563b29,
+        $prompt: #483123, $composer: #382e28, $code: #2b231d
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='fjord'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #f5fbfc, $layer: #eff7f9, $raised: #fcfeff, $sidebar: #e1eff2,
+        $activity-bar: #164959, $tabs: #dcecef, $strip: #d4e6ea, $field: #fcfeff,
+        $text: #213e4a, $secondary: #415b67, $placeholder: #475e69,
+        $border: #b9d2d9, $strong: #607986,
+        $hover: #daebef, $selected: #c7e7e3, $active: #badcd8,
+        $prompt: #d6efeb, $composer: #e0eef2, $code: #eaf4f7
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='fjord'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #111e29, $layer: #192b39, $raised: #213544, $sidebar: #152632,
+        $activity-bar: #0b3344, $tabs: #1a3040, $strip: #10232f, $field: #1d3040,
+        $text: #cbdfe9, $secondary: #a4c0ce, $placeholder: #a2bfce,
+        $border: #344f60, $strong: #7c9dad,
+        $hover: #223c4c, $selected: #204448, $active: #275054,
+        $prompt: #1c3f43, $composer: #203747, $code: #172a38
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='sunday-times'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #f8f6ed, $layer: #f4f2e8, $raised: #fffef8, $sidebar: #eeece2,
+        $activity-bar: #252721, $tabs: #e8e6dc, $strip: #e2e0d7, $field: #fffef8,
+        $text: #232522, $secondary: #4b4d48, $placeholder: #575852,
+        $border: #aaa89d, $strong: #676961,
+        $hover: #e5e3d9, $selected: #e1ded2, $active: #d4d0c5,
+        $prompt: #eae6dc, $composer: #efede3, $code: #f0efe6
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='midnight'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #060d20, $layer: #0d1730, $raised: #15213c, $sidebar: #091329,
+        $activity-bar: #102453, $tabs: #0c1935, $strip: #050b19, $field: #111d36,
+        $text: #cad6ef, $secondary: #9eb2d7, $placeholder: #96abd0,
+        $border: #263859, $strong: #778fb8,
+        $hover: #162748, $selected: #1b315d, $active: #203862,
+        $prompt: #182c51, $composer: #111f3c, $code: #0b152e
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='green-copper'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #f2faf5, $layer: #e9f6ee, $raised: #fbfffc, $sidebar: #d7ede2,
+        $activity-bar: #105346, $tabs: #cce7db, $strip: #c3e1d5, $field: #fbfffc,
+        $text: #193f35, $secondary: #37584f, $placeholder: #3c5c53,
+        $border: #9dc7b6, $strong: #547b6d,
+        $hover: #cce8dc, $selected: #b5e1d0, $active: #abd9c7,
+        $prompt: #c2eadb, $composer: #d9efe4, $code: #e3f4eb
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='green-copper'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #0c211e, $layer: #142e29, $raised: #1a3932, $sidebar: #102922,
+        $activity-bar: #093d34, $tabs: #16332c, $strip: #0a1d1a, $field: #15332d,
+        $text: #c6e1d7, $secondary: #a2c9ba, $placeholder: #9ec3b7,
+        $border: #315a4e, $strong: #78a99a,
+        $hover: #1a3c34, $selected: #1c483f, $active: #205046,
+        $prompt: #1a4239, $composer: #183832, $code: #102a25
+      );
+    }
+    // Kiro's editor, tab and input colors, with text and control edges adjusted
+    // for readability across Code60's layered surfaces.
+    :is(.carbon-app, .palette-preview)[data-palette='kiro'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #f2f1f4, $layer: #eae8ed, $raised: #ffffff, $sidebar: #f2f1f4,
+        $activity-bar: #503187, $tabs: #eae8ed, $strip: #dcdadf, $field: #ffffff,
+        $text: #352f3d, $secondary: #514b5b, $placeholder: #585160,
+        $border: #c1bec6, $strong: #746d7f,
+        $hover: #e8e7eb, $selected: #e3daf2, $active: #d9cdea,
+        $prompt: #e7def6, $composer: #ffffff, $code: #eae8ed
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='kiro'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #211d25, $layer: #28242e, $raised: #352f3d, $sidebar: #211d25,
+        $activity-bar: #322051, $tabs: #28242e, $strip: #19161d, $field: #28242e,
+        $text: #dbd7e2, $secondary: #c1bec6, $placeholder: #b6afc0,
+        $border: #4a464f, $strong: #9d94aa,
+        $hover: #2c2830, $selected: #352f3d, $active: #423552,
+        $prompt: #3a2f4e, $composer: #28242e, $code: #19161d
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='nord'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #eceff4, $layer: #e5e9f0, $raised: #f7f9fc, $sidebar: #d8dee9,
+        $activity-bar: #3b4252, $tabs: #d1dbe7, $strip: #cbd6e4, $field: #f7f9fc,
+        $text: #2e3440, $secondary: #3b4252, $placeholder: #444e61,
+        $border: #afbccf, $strong: #5b6b82,
+        $hover: #d3dfed, $selected: #c2d6e9, $active: #b7cce3,
+        $prompt: #c8deed, $composer: #dfe7f2, $code: #e2e8f0
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='nord'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #2e3440, $layer: #353d4c, $raised: #3b4252, $sidebar: #282e39,
+        $activity-bar: #222936, $tabs: #343c4b, $strip: #252b36, $field: #3b4252,
+        $text: #e5e9f0, $secondary: #d0dbea, $placeholder: #c5d1e2,
+        $border: #4c566a, $strong: #98acc4,
+        $hover: #3d485c, $selected: #3c5067, $active: #42566b,
+        $prompt: #36495e, $composer: #3b4252, $code: #272e3b
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='solarized'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #fdf6e3, $layer: #f5efda, $raised: #fffbed, $sidebar: #eee8d5,
+        $activity-bar: #073642, $tabs: #e8e2ce, $strip: #e3deca, $field: #fffbed,
+        $text: #073642, $secondary: #39545b, $placeholder: #435b60,
+        $border: #c9c3a9, $strong: #607273,
+        $hover: #eae6d3, $selected: #d3e6df, $active: #c7dfda,
+        $prompt: #d8ebe2, $composer: #f1ead5, $code: #eee8d5
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='solarized'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #002b36, $layer: #073642, $raised: #0c3c48, $sidebar: #00252f,
+        $activity-bar: #00202a, $tabs: #06333f, $strip: #00232c, $field: #073642,
+        $text: #c2d7d3, $secondary: #abc1c0, $placeholder: #a5bdbd,
+        $border: #24515b, $strong: #789da1,
+        $hover: #0c404a, $selected: #114856, $active: #164e5a,
+        $prompt: #0b404c, $composer: #073642, $code: #002631
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='tokyo-night'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #e1e2e7, $layer: #dadde8, $raised: #f1f2f8, $sidebar: #d6d9e6,
+        $activity-bar: #283457, $tabs: #cdd3e5, $strip: #c7cee3, $field: #f4f5fc,
+        $text: #263153, $secondary: #374367, $placeholder: #404d71,
+        $border: #a4adcb, $strong: #59698e,
+        $hover: #d3daf0, $selected: #c4d2f3, $active: #bbcbee,
+        $prompt: #cdd9fa, $composer: #e9ebf5, $code: #d8dce8
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='tokyo-night'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #1a1b26, $layer: #202233, $raised: #292e42, $sidebar: #16161e,
+        $activity-bar: #161b36, $tabs: #1f2335, $strip: #141520, $field: #24283b,
+        $text: #c0caf5, $secondary: #a9b1d6, $placeholder: #a4aed2,
+        $border: #414868, $strong: #828db6,
+        $hover: #282f49, $selected: #263858, $active: #2b3d61,
+        $prompt: #26365d, $composer: #24283b, $code: #15161e
+      );
+    }
+    // Catppuccin Latte and Mocha, with stronger edges on selected controls.
+    :is(.carbon-app, .palette-preview)[data-palette='catppuccin'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #eff1f5, $layer: #e6e9ef, $raised: #fafbfe, $sidebar: #dce0e8,
+        $activity-bar: #4c375e, $tabs: #d5dae6, $strip: #ccd0da, $field: #fafbfe,
+        $text: #373951, $secondary: #494b65, $placeholder: #515470,
+        $border: #bcc0cc, $strong: #6c6f85,
+        $hover: #e2e1f1, $selected: #dcd3f5, $active: #d2c7f1,
+        $prompt: #e3d9f9, $composer: #e6e9ef, $code: #e2e5ee
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='catppuccin'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #1e1e2e, $layer: #252538, $raised: #313244, $sidebar: #181825,
+        $activity-bar: #11111b, $tabs: #262638, $strip: #151520, $field: #313244,
+        $text: #cdd6f4, $secondary: #bac2de, $placeholder: #aeb6d2,
+        $border: #45475a, $strong: #9399b2,
+        $hover: #34344a, $selected: #423758, $active: #4a4064,
+        $prompt: #3b3250, $composer: #313244, $code: #181825
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='gruvbox'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #fbf1c7, $layer: #f2e5bc, $raised: #f9f5d7, $sidebar: #ebdbb2,
+        $activity-bar: #503423, $tabs: #e6d6ae, $strip: #e0d0a6, $field: #f9f5d7,
+        $text: #282828, $secondary: #463e38, $placeholder: #53483e,
+        $border: #c1ac84, $strong: #756350,
+        $hover: #ecd9ae, $selected: #f1ce96, $active: #e9c489,
+        $prompt: #f7d6a3, $composer: #f2e5bc, $code: #efe1b7
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='gruvbox'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #282828, $layer: #32302f, $raised: #3c3836, $sidebar: #211f1f,
+        $activity-bar: #1d2021, $tabs: #32302f, $strip: #242220, $field: #3c3836,
+        $text: #ebdbb2, $secondary: #d5c4a1, $placeholder: #cdbd9e,
+        $border: #504945, $strong: #a89984,
+        $hover: #413c36, $selected: #51402e, $active: #594634,
+        $prompt: #483a2c, $composer: #3c3836, $code: #222220
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='claude'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #faf9f5, $layer: #f5f4ee, $raised: #fffffe, $sidebar: #f0eee6,
+        $activity-bar: #783e2e, $tabs: #ece9df, $strip: #e7e3d8, $field: #fffffe,
+        $text: #30302b, $secondary: #55524a, $placeholder: #5f574f,
+        $border: #d9d5ca, $strong: #796f61,
+        $hover: #e8e5dc, $selected: #f0dcd0, $active: #e8cebf,
+        $prompt: #eeece2, $composer: #fffffd, $code: #f2f0e8
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='claude'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #262624, $layer: #30302d, $raised: #393935, $sidebar: #20201e,
+        $activity-bar: #392722, $tabs: #292926, $strip: #1e1e1c, $field: #353531,
+        $text: #e5e3da, $secondary: #c8c5bb, $placeholder: #bbb8ae,
+        $border: #484843, $strong: #9f998f,
+        $hover: #3b3a36, $selected: #48362f, $active: #543e34,
+        $prompt: #393833, $composer: #30302e, $code: #1e1e1d
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='notion'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #ffffff, $layer: #f7f7f5, $raised: #ffffff, $sidebar: #f7f7f5,
+        $activity-bar: #37352f, $tabs: #f1f1ef, $strip: #ecece9, $field: #ffffff,
+        $text: #37352f, $secondary: #53524e, $placeholder: #62615c,
+        $border: #e3e2e0, $strong: #71706b,
+        $hover: #ebebe9, $selected: #e1f0fb, $active: #cde5f7,
+        $prompt: #f1f1ef, $composer: #ffffff, $code: #f7f6f3
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='notion'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #191919, $layer: #202020, $raised: #2f2f2f, $sidebar: #202020,
+        $activity-bar: #141414, $tabs: #252525, $strip: #1c1c1c, $field: #292929,
+        $text: #dddddd, $secondary: #bcbcbc, $placeholder: #b6b6b4,
+        $border: #383838, $strong: #929291,
+        $hover: #2c2c2c, $selected: #203b4e, $active: #244961,
+        $prompt: #2a2a28, $composer: #252525, $code: #212121
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='chatgpt'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #ffffff, $layer: #f5f5f5, $raised: #ffffff, $sidebar: #f9f9f9,
+        $activity-bar: #13483e, $tabs: #f3f3f3, $strip: #ececec, $field: #f7f7f7,
+        $text: #212121, $secondary: #535353, $placeholder: #626262,
+        $border: #dedede, $strong: #737373,
+        $hover: #ececec, $selected: #dcefe9, $active: #c6e5dc,
+        $prompt: #f4f4f4, $composer: #ffffff, $code: #f9f9f9
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='chatgpt'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #212121, $layer: #2f2f2f, $raised: #383838, $sidebar: #171717,
+        $activity-bar: #102c27, $tabs: #282828, $strip: #1c1c1c, $field: #303030,
+        $text: #e3e3e3, $secondary: #c7c7c7, $placeholder: #bfbfbf,
+        $border: #424242, $strong: #a0a0a0,
+        $hover: #343434, $selected: #233f39, $active: #285048,
+        $prompt: #303030, $composer: #2f2f2f, $code: #171717
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='opencode'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #ffffff, $layer: #f5f6f8, $raised: #ffffff, $sidebar: #edeff3,
+        $activity-bar: #28364a, $tabs: #e5e8ed, $strip: #dfe3ea, $field: #fafbfc,
+        $text: #1a1a1a, $secondary: #444952, $placeholder: #565d69,
+        $border: #ced2d9, $strong: #626b79,
+        $hover: #e1e5ec, $selected: #d6e5fa, $active: #c3d9f6,
+        $prompt: #e5edfa, $composer: #f5f6f8, $code: #f0f1f4
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='opencode'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #0a0a0a, $layer: #151515, $raised: #202020, $sidebar: #111111,
+        $activity-bar: #19151e, $tabs: #1a1a1a, $strip: #101010, $field: #1c1c1c,
+        $text: #d4d4d4, $secondary: #b5b5b5, $placeholder: #a3a3a3,
+        $border: #323232, $strong: #858585,
+        $hover: #252525, $selected: #392b22, $active: #4a3528,
+        $prompt: #282333, $composer: #1b1b1b, $code: #131217
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='factory'][data-color-scheme='light'] {
+      @include palette(
+        $canvas: #faf9f8, $layer: #f2f1ef, $raised: #ffffff, $sidebar: #f6f5f3,
+        $activity-bar: #24211f, $tabs: #eeedea, $strip: #e8e6e3, $field: #ffffff,
+        $text: #191817, $secondary: #504d4a, $placeholder: #605a55,
+        $border: #dad7d3, $strong: #746d68,
+        $hover: #eae8e5, $selected: #e5e1dd, $active: #f4d4c5,
+        $prompt: #f0eeec, $composer: #ffffff, $code: #f4f2ef
+      );
+    }
+    :is(.carbon-app, .palette-preview)[data-palette='factory'][data-color-scheme='dark'] {
+      @include palette(
+        $canvas: #100f0e, $layer: #191817, $raised: #22211f, $sidebar: #11100f,
+        $activity-bar: #0d0c0b, $tabs: #151413, $strip: #100f0e, $field: #1d1c1a,
+        $text: #d8d6d4, $secondary: #b5afab, $placeholder: #a9a29d,
+        $border: #302e2c, $strong: #89837f,
+        $hover: #211f1d, $selected: #2b2724, $active: #423027,
+        $prompt: #191817, $composer: #1c1b19, $code: #151412
+      );
+    }
+    .carbon-app[data-color-scheme][data-palette]:not([data-palette='code60']) {
+      .sidebar.cds--side-nav { background: var(--code60-sidebar-surface); }
+      :is(.app-sidebar, .chat-sidecar, .chat-history-rail) {
+        --cds-layer-hover-01: var(--cds-background-hover);
+        --cds-field-hover-01: var(--cds-background-hover);
+      }
+      .chat-composer {
+        background: var(--composer-bg);
+        --cds-layer-hover-01: var(--cds-background-hover);
+      }
+    }
+  }
+}

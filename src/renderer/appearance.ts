@@ -7,8 +7,68 @@ export function parseTheme(value: string | null): Theme {
 /** Quiet by default: grayscale app accent (Code60 Brand Guide, Edition 02). */
 export const defaultAccentColor = "#525252";
 
-export function parseAccentColor(value: string | null): string {
-  return value && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : defaultAccentColor;
+// Palette ids are persisted per scheme. The corresponding Carbon roles and previews
+// live in carbon/_palettes.scss. Code60 inherits the unmodified application tokens.
+const sharedPalettes = [
+  { id: "code60", label: "Code60", accent: defaultAccentColor },
+  { id: "dune", label: "Dune", accent: "#984623" },
+  { id: "fjord", label: "Fjord", accent: "#006861" },
+] as const;
+export const palettes = {
+  light: [
+    ...sharedPalettes,
+    { id: "sunday-times", label: "Sunday Times", accent: "#942839" },
+    { id: "green-copper", label: "Green Copper Light", accent: "#12675b" },
+    { id: "kiro", label: "Kiro-esque Light", accent: "#7138cc" },
+    { id: "nord", label: "Nord Light", accent: "#43678e" },
+    { id: "solarized", label: "Solarized Light", accent: "#1672a8" },
+    { id: "tokyo-night", label: "Tokyo Night Light", accent: "#3760bf" },
+    { id: "catppuccin", label: "Catppuccin Light", accent: "#8839ef" },
+    { id: "gruvbox", label: "Gruvbox Light", accent: "#af3a03" },
+    { id: "claude", label: "Claude-esque Light", accent: "#c96442" },
+    { id: "notion", label: "Notion-esque Light", accent: "#2383e2" },
+    { id: "chatgpt", label: "ChatGPT-esque Light", accent: "#10a37f" },
+    { id: "opencode", label: "OpenCode-esque Light", accent: "#3b7dd8" },
+    { id: "factory", label: "Factory-esque Light", accent: "#e95117" },
+  ],
+  dark: [
+    ...sharedPalettes,
+    { id: "midnight", label: "Midnight", accent: "#83a9ff" },
+    { id: "green-copper", label: "Green Copper Dark", accent: "#57c5ac" },
+    { id: "kiro", label: "Kiro-esque Dark", accent: "#b080ff" },
+    { id: "nord", label: "Nord Dark", accent: "#88c0d0" },
+    { id: "solarized", label: "Solarized Dark", accent: "#2aa198" },
+    { id: "tokyo-night", label: "Tokyo Night Dark", accent: "#7aa2f7" },
+    { id: "catppuccin", label: "Catppuccin Dark", accent: "#cba6f7" },
+    { id: "gruvbox", label: "Gruvbox Dark", accent: "#fe8019" },
+    { id: "claude", label: "Claude-esque Dark", accent: "#d97757" },
+    { id: "notion", label: "Notion-esque Dark", accent: "#529cca" },
+    { id: "chatgpt", label: "ChatGPT-esque Dark", accent: "#19c37d" },
+    { id: "opencode", label: "OpenCode-esque Dark", accent: "#fab283" },
+    { id: "factory", label: "Factory-esque Dark", accent: "#f05219" },
+  ],
+} as const;
+export type ColorScheme = keyof typeof palettes;
+export type Palette = (typeof palettes)[ColorScheme][number];
+export type PaletteChoices = Record<ColorScheme, Palette>;
+
+export function paletteKey(scheme: ColorScheme) {
+  return `code60.palette.v1.${scheme}`;
+}
+
+export function readPalettes(storage: Pick<Storage, "getItem">): PaletteChoices {
+  const read = (scheme: ColorScheme) => {
+    const id = storage.getItem(paletteKey(scheme));
+    return palettes[scheme].find((palette) => palette.id === id) ?? sharedPalettes[0];
+  };
+  return { light: read("light"), dark: read("dark") };
+}
+
+export function parseAccentColor(
+  value: string | null,
+  fallback: string | null = defaultAccentColor,
+): string | null {
+  return value && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : fallback;
 }
 
 /**
@@ -114,7 +174,7 @@ export function sidebarAppearanceProperties(appearance: SidebarAppearance): Reco
 }
 
 /** The scheme a theme shows: System follows the operating system's dark setting. */
-export function resolvedColorScheme(theme: Theme, systemDark: boolean): "light" | "dark" {
+export function resolvedColorScheme(theme: Theme, systemDark: boolean): ColorScheme {
   return theme === "dark" || (theme === "system" && systemDark) ? "dark" : "light";
 }
 
@@ -123,10 +183,13 @@ export function observeColorScheme(
   theme: Theme,
   root: Pick<HTMLElement, "dataset">,
   system: Pick<MediaQueryList, "matches" | "addEventListener" | "removeEventListener">,
+  onScheme?: (scheme: ColorScheme) => void,
 ) {
   root.dataset.theme = theme;
   const update = () => {
-    root.dataset.colorScheme = resolvedColorScheme(theme, system.matches);
+    const scheme = resolvedColorScheme(theme, system.matches);
+    root.dataset.colorScheme = scheme;
+    onScheme?.(scheme);
   };
   update();
   if (theme === "system") system.addEventListener("change", update);

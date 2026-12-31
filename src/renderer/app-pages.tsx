@@ -124,6 +124,9 @@ export function AppPages(props: AppPagesProps) {
     setDensity,
     fit,
     setFit,
+    paletteChoices,
+    setPalette,
+    hasCustomAccent,
     accentColor,
     setAccentColor,
     signals,
@@ -423,6 +426,9 @@ export function AppPages(props: AppPagesProps) {
           rulesApi={snapshot ? api : undefined}
           theme={theme}
           onTheme={setTheme}
+          paletteChoices={paletteChoices}
+          onPalette={setPalette}
+          hasCustomAccent={hasCustomAccent}
           accentColor={accentColor}
           onAccentColor={setAccentColor}
           textStyles={textStyles}
@@ -565,7 +571,10 @@ export function AppPages(props: AppPagesProps) {
       <TokenVisionPage
         enabled={tokenVision}
         colors={tokenVisionColors}
-        themeColor={accentColor}
+        themeColors={{
+          light: hasCustomAccent ? accentColor : paletteChoices.light.accent,
+          dark: hasCustomAccent ? accentColor : paletteChoices.dark.accent,
+        }}
         onEnabledChange={setTokenVision}
         onColorChange={setTokenVisionColor}
       />

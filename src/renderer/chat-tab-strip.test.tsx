@@ -143,7 +143,7 @@ it("shows a working chat's spotlight on its tab's title, on the tab on show too,
   expect(idle?.[1]).not.toContain("aria-description");
 });
 
-it("replaces the generic chat icon with the origami figure or Work Owner flag when iconUrl is provided", () => {
+it("uses origami figures for the Work Owner and a subagent", () => {
   const html = renderToStaticMarkup(
     <ChatTabStrip
       {...props({
@@ -152,8 +152,8 @@ it("replaces the generic chat icon with the origami figure or Work Owner flag wh
             id: "a",
             kind: "chat",
             label: "Work Owner",
+            iconUrl: "/icons/crane-green.svg",
             kept: true,
-            iconUrl: "/icons/location.svg",
           },
           { id: "b", kind: "chat", label: "Subagent", kept: true, iconUrl: "/icons/fox-blue.svg" },
           { id: "c", kind: "chat", label: "Relay", kept: true },
@@ -162,7 +162,7 @@ it("replaces the generic chat icon with the origami figure or Work Owner flag wh
     />,
   );
   expect(html).toMatch(
-    /data-chat-tab="a"[^>]*><img class="chat-tab-icon" src="\/icons\/location\.svg" alt="" width="16" height="16" draggable="false"\/><span class="chat-tab-label">Work Owner<\/span>/,
+    /data-chat-tab="a"[^>]*><img class="chat-tab-icon" src="\/icons\/crane-green\.svg"[^>]*><span class="chat-tab-label">Work Owner<\/span>/,
   );
   expect(html).toMatch(
     /data-chat-tab="b"[^>]*><img class="chat-tab-icon" src="\/icons\/fox-blue\.svg" alt="" width="16" height="16" draggable="false"\/><span class="chat-tab-label">Subagent<\/span>/,

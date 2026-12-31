@@ -601,7 +601,10 @@ test("two private owners keep working through operator loss and one moves to ind
       .fill(JSON.parse(await access("pair")).code);
     await page.getByRole("button", { name: "Connect to Code60" }).click();
     const tree = await openCampaigns(page);
-    await tree.getByRole("button", { name: "Orders export, Open Campaign Manager" }).click();
+    await tree
+      .getByRole("article", { name: "Orders export", exact: true })
+      .getByRole("button", { name: "Main Chat", exact: true })
+      .click();
     await expect(page.getByText("Work has started on the export.")).toBeVisible();
     expect(
       await compose([

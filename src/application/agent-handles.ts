@@ -31,18 +31,18 @@ export function assignAgentHandle(projects: Projects, relay?: HandleHolders): Ag
   return generateAgentHandle(used);
 }
 
-/** Assigns a handle to a regular project chat (excluding campaigns) if it does not have one. */
+/** Assigns a handle to a project chat, including a campaign’s Work Owner, if it does not have one. */
 export function ensureChatHandle(
   session: ChatSession,
   projects: Projects,
   relay?: HandleHolders,
 ): boolean {
-  if (session.handle || session.campaign) return false;
+  if (session.handle) return false;
   session.handle = assignAgentHandle(projects, relay);
   return true;
 }
 
-/** Backfills handles for regular project chats restored from disk without one. */
+/** Backfills handles for project chats restored from disk without one. */
 export function backfillChatHandles(
   projects: Projects,
   relay: HandleHolders | undefined,

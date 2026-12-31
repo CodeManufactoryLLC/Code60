@@ -49,7 +49,7 @@ Code60 does not bill for tokens, and actual usage depends on the active **Agent 
 - **Optional helper features:** Active **Memory** extraction, **Search** overviews, and automatic context handoffs send relevant context to the active provider. Turning **Memory** off stops memory extraction and recall.
 - Automatic **Debugger** reports start off. **Ask Relay** sends one report using Relay's provider. Reports have a daily limit of 12 turns.
 - **Retries of failed jobs:** With **Retry failed work** on, **Relay** runs a failed scheduled job again, once for each failure. That run uses the job's provider. The switch starts off.
-- **Campaign time:** A campaign's **Limits** can cap the agent time it uses in a day. The cap counts time, not tokens.
+- **Campaign time:** Set **Agent hours per day** in **Campaign Settings** to cap daily agent time. The cap counts time, not tokens.
 - **Cost control and visibility:** The composer footer displays live context fill whenever the provider sends it. **Settings → Usage** and `code60 usage` display per-provider totals, heavy sessions, and turn details. The **Model** picker sets separate defaults for orchestrators and workers.
 
 ### How does Code60 monitor token usage?

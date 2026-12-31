@@ -2,14 +2,17 @@ import type { CustomAgentSummary, DesktopRun, OrchestrationChat } from "../bridg
 import { agentLogoSource } from "./agent-logo.js";
 import code60Logo from "./agent-logos/code60.svg";
 import type { TimelineItem } from "./chat-timeline.js";
-import { handleIconUrl, workOwnerIconUrl } from "./handle-icon.js";
+import { handleIconUrl } from "./handle-icon.js";
+import { Icon } from "./icons.js";
 
-export interface ChatAgentIcon {
-  url: string;
-  mark: "relay" | "work-owner" | "handle" | "provider";
-  /** Provider key (`agent-logo-<provider>`) for dark-mode contrast treatment on provider fallbacks. */
-  provider?: string | undefined;
-}
+export type ChatAgentIcon =
+  | { mark: "work-owner"; url?: never; provider?: never }
+  | {
+      url: string;
+      mark: "relay" | "handle" | "provider";
+      /** Provider key (`agent-logo-<provider>`) for dark-mode contrast treatment on provider fallbacks. */
+      provider?: string | undefined;
+    };
 
 export function sameChatAgentIcon(
   before: ChatAgentIcon | undefined,
@@ -32,7 +35,7 @@ function providerIcon(agent: string): ChatAgentIcon {
 /**
  * Resolves the current agent's permanent icon or origami handle icon for a chat page:
  * - Relay: always the Code60 "60" icon.
- * - Campaign Work Owner: the permanent Work Owner flag (`workOwnerIconUrl`).
+ * - Campaign Work Owner: its origami handle, or the chat icon until one is assigned.
  * - Custom Assistant: its origami handle icon (falling back to its provider mark or Relay's "60").
  * - Project chat: its origami handle icon (falling back to its provider mark or Relay's "60").
  */
@@ -42,9 +45,6 @@ export function resolveChatAgentIcon(
 ): ChatAgentIcon {
   if (!chat) return relayIcon;
   if (chat.kind === "relay" && !chat.customAgentId) return relayIcon;
-  if (chat.campaign && !chat.customAgentId) {
-    return workOwnerIconUrl ? { url: workOwnerIconUrl, mark: "work-owner" } : relayIcon;
-  }
   if (chat.customAgentId) {
     const assistant = customAgents.find((entry) => entry.id === chat.customAgentId);
     const handle = assistant?.handle ?? chat.handle;
@@ -54,6 +54,7 @@ export function resolveChatAgentIcon(
     const url = handleIconUrl(chat.handle);
     if (url) return { url, mark: "handle" };
   }
+  if (chat.campaign && !chat.customAgentId) return { mark: "work-owner" };
   if (chat.run?.agent) return providerIcon(chat.run.agent);
   return relayIcon;
 }
@@ -135,15 +136,19 @@ export function ChatAgentAvatar({ icon }: { icon: ChatAgentIcon }) {
     icon.mark === "provider" && icon.provider ? ` agent-logo agent-logo-${icon.provider}` : "";
   return (
     <span className="chat-agent-avatar" aria-hidden="true">
-      <img
-        className={`chat-agent-icon${providerClass}`}
-        data-agent-mark={icon.mark}
-        src={icon.url}
-        alt=""
-        width={20}
-        height={20}
-        draggable={false}
-      />
+      {icon.mark === "work-owner" ? (
+        <Icon name="chat" className="chat-agent-icon" data-agent-mark={icon.mark} />
+      ) : (
+        <img
+          className={`chat-agent-icon${providerClass}`}
+          data-agent-mark={icon.mark}
+          src={icon.url}
+          alt=""
+          width={20}
+          height={20}
+          draggable={false}
+        />
+      )}
     </span>
   );
 }

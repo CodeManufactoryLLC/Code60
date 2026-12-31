@@ -15,14 +15,14 @@ const modes = [
 export function TokenVisionPage({
   enabled,
   colors,
-  themeColor,
+  themeColors,
   onEnabledChange,
   onColorChange,
 }: {
   enabled: boolean;
   colors: TokenVisionColors;
   /** Shown in a swatch until the user picks a color for that mode. */
-  themeColor: string;
+  themeColors: Record<"light" | "dark", string>;
   onEnabledChange(enabled: boolean): void;
   onColorChange(mode: "light" | "dark", color: string | null): void;
 }) {
@@ -47,7 +47,7 @@ export function TokenVisionPage({
                 <input
                   type="color"
                   id={`${id}-${mode}`}
-                  value={color ?? themeColor}
+                  value={color ?? themeColors[mode]}
                   disabled={!enabled}
                   onChange={(event) => onColorChange(mode, event.currentTarget.value)}
                 />

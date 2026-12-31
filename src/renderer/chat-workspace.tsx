@@ -640,7 +640,7 @@ export function ChatWorkspace({
         }
       >
         <Card className="chat-conversations" data-document-view={documentView || undefined}>
-          {chatShown && (tabChats.length > 0 || blank.open) && (
+          {chatShown && (tabChats.length > 0 || tabDocuments.length > 0 || blank.open) && (
             <ChatTabStrip
               tabs={tabChats}
               documents={tabDocuments}

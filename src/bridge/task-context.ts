@@ -84,7 +84,7 @@ export const savedChatSchema = z
     workflow: legacy,
     /** The Work Owner of the campaign `id`. */
     campaign: z.strictObject({ id: z.string().uuid() }).optional(),
-    /** Randomly generated origami handle for project chats; absent in older records or campaigns. */
+    /** Randomly generated origami handle for project chats; absent in older records. */
     handle: agentHandleSchema.optional(),
     /** Direct messages to subagents that the Work Owner has not heard of yet. */
     directNotes: z

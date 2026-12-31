@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { palettes } from "./appearance.js";
 import { settingsLabels, settingsSectionIds } from "./navigation.js";
 import { SettingsHeader } from "./settings-layout.js";
 import { SettingsPage } from "./settings-page.js";
@@ -18,6 +19,9 @@ const props: ComponentProps<typeof SettingsPage> = {
   pollingControls: <SettingsHeader page="polling-settings" />,
   theme: "dark",
   onTheme: unchanged,
+  paletteChoices: { light: palettes.light[1], dark: palettes.dark[2] },
+  onPalette: unchanged,
+  hasCustomAccent: true,
   accentColor: "#43b3ae",
   onAccentColor: unchanged,
   textStyles: defaultTextStyles,
@@ -40,6 +44,14 @@ describe("Settings page titles", () => {
     expect(html).not.toContain("Background opacity</label>");
     expect(html).not.toContain("Background blur</label>");
     expect(html).toContain('aria-label="Theme"');
+    expect(html).toContain("Light mode");
+    expect(html).toContain("Dark mode");
+    for (const mode of ["light", "dark"] as const) {
+      for (const palette of palettes[mode]) {
+        expect(html).toContain(`data-color-scheme="${mode}" data-palette="${palette.id}"`);
+        expect(html).toContain(palette.label);
+      }
+    }
     expect(html).not.toContain("Monochrome");
     expect(html).not.toContain("Focus highlight border");
   });

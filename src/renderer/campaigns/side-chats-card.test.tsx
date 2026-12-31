@@ -73,7 +73,9 @@ const card = (view: CampaignView, props: Partial<Parameters<typeof CampaignCard>
   );
 /** The labels of a card's sections, in order. */
 const sectionLabels = (html: string) =>
-  [...html.matchAll(/class="campaign-section-label"[^>]*>([^<]*)</g)].map(([, label]) => label);
+  [...html.matchAll(/class="campaign-section-label cds--accordion__title"[^>]*>([^<]*)</g)].map(
+    ([, label]) => label,
+  );
 /** One section's markup, by its label. */
 const section = (html: string, label: string) =>
   html.split('class="campaign-section"').find((each) => each.includes(`>${label}</span>`)) ?? "";
@@ -81,9 +83,15 @@ const names = (html: string) =>
   [...html.matchAll(/campaign-row-name"[^>]*>([^<]*)</g)].map(([, name]) => name);
 
 describe("the Side Chats section of a campaign's card", () => {
-  it("sits right below Assistants, and with no side chat shows its heading and its + only", () => {
+  it("sits right below Main Chat, and with no side chat shows its heading and its + only", () => {
     const html = card(only(campaignViews([summary], [], [], [])));
-    expect(sectionLabels(html)).toEqual(["Assistants", "Side Chats", "Pull Requests", "Tasks"]);
+    expect(sectionLabels(html)).toEqual([
+      "Chat",
+      "Side Chats",
+      "Assistants",
+      "Pull Requests",
+      "Tasks",
+    ]);
     const sides = section(html, "Side Chats");
     expect(sides).toContain('aria-label="New Side Chat"');
     expect(sides).not.toContain("campaign-rows");
@@ -121,7 +129,7 @@ describe("the Side Chats section of a campaign's card", () => {
     const open = section(card(view), "Side Chats");
     expect(open).toMatch(/data-spotlight="own"[^>]*>Working one</);
     expect(open).not.toMatch(/data-spotlight="[a-z]+"[^>]*>Idle one</);
-    expect(open).not.toMatch(/campaign-section-label"[^>]*data-spotlight/);
+    expect(open).not.toMatch(/campaign-section-label cds--accordion__title"[^>]*data-spotlight/);
     expect(open).not.toContain("agent-working-slot");
     const folded = section(card(view, { sectionOpen: (each) => each !== "sides" }), "Side Chats");
     expect(folded).toMatch(/data-spotlight="inherited"[^>]*>Side Chats</);

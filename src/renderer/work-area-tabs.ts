@@ -12,11 +12,11 @@ import {
   updateMainTabs,
 } from "./chat-tabs.js";
 import { type Conversation, conversationId } from "./chats.js";
-import { handleIconUrl, workOwnerIconUrl } from "./handle-icon.js";
+import { handleIconUrl } from "./handle-icon.js";
 import { pageDefinitions, settingsLabels } from "./navigation.js";
 import { pageIcon } from "./page-icons.js";
 
-/** Maps each agent chat or Work Owner id to its origami handle or Work Owner flag icon URL. */
+/** Resolve tab icons from the same handles as the sidebar and chat bylines. */
 export function chatIconUrls(
   chats: readonly OrchestrationChat[],
   runs: readonly DesktopRun[],
@@ -29,9 +29,7 @@ export function chatIconUrls(
   for (const chat of chats) {
     const id = conversationId(chat);
     if (!id) continue;
-    if (chat.campaign && !chat.customAgentId) {
-      if (workOwnerIconUrl) icons.set(id, workOwnerIconUrl);
-    } else if (chat.customAgentId) {
+    if (chat.customAgentId) {
       const handle = assistantHandles.get(chat.customAgentId);
       const url = handle && handleIconUrl(handle);
       if (url) icons.set(id, url);
