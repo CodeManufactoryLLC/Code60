@@ -1771,6 +1771,14 @@ test("browser: a merge past the person's limit waits for them, and happens once"
     await fixture.close();
   }
 });
+function holdRequest() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 /** Provision both chats before seeding any task, with B on screen. */
 async function linkedTasks(
   fixture: Awaited<ReturnType<typeof browserApp>>,
@@ -2064,6 +2072,103 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
   );
 
   journey(
+    "A7 returns to B after choosing Beta during history",
+    async ({ page, b, task, choose, docs, panel, target, chat }) => {
+      await choose("Alpha");
+      const history = holdRequest();
+      const started = holdRequest();
+      await page.route("**/api/operation", async (route) => {
+        const { operation, value } = route.request().postDataJSON();
+        if (operation === "orchestration-chat" && value.type === "open") {
+          started.resolve();
+          await history.promise;
+        }
+        await route.continue();
+      });
+      try {
+        await task(b.card, "Alpha").click();
+        await started.promise;
+        await choose("Beta");
+        await task(b.card, "Other").click();
+      } finally {
+        history.resolve();
+      }
+      await docs(["Other"], "Other");
+      await expect(panel.getByLabel("Notes")).toHaveValue("Second");
+      await chat(target);
+      await docs([]);
+    },
+  );
+
+  for (const creating of [false, true]) {
+    journey(
+      `A9 acknowledged ${creating ? "create" : "edit"} survives list failure`,
+      async ({ page, a, choose, docs, panel, read, tab }) => {
+        const writes: { taskId?: string; expected?: string }[] = [];
+        const held = holdRequest();
+        let failReads = true;
+        await page.route("**/api/operation", async (route) => {
+          const { operation, value } = route.request().postDataJSON();
+          if (operation === "plugin-call" && value.plugin === "campaigns") {
+            if (value.method === "saveTask") {
+              writes.push(value.input);
+              await held.promise;
+            }
+            if (value.method === "listAll" && writes.length && failReads)
+              return route.fulfill({ status: 400, json: { error: "Could not read campaigns." } });
+          }
+          await route.continue();
+        });
+        const title = creating ? "Created" : "Alpha";
+        if (creating) {
+          await a.card.getByRole("button", { name: "New Task", exact: true }).click();
+          await panel.getByLabel("Title", { exact: true }).fill(title);
+        } else await choose(title);
+        const notes = panel.getByLabel("Notes");
+        const save = panel.getByRole("button", { name: "Save", exact: true });
+        const discard = panel.getByRole("button", { name: "Discard Changes", exact: true });
+        await notes.fill("Submitted");
+        try {
+          await panel.getByRole("button", { name: creating ? "Add" : "Save", exact: true }).click();
+          await expect.poll(() => writes.length).toBe(1);
+          await expect(discard).toBeDisabled();
+          await notes.fill("Later");
+          if (creating) await notes.fill("Submitted");
+        } finally {
+          held.resolve();
+        }
+        await expect(page.locator(".campaign-list")).toContainText("Could not read campaigns.");
+        await docs([title], title);
+        if (creating) {
+          await expect(save).toBeDisabled();
+          await expect(discard).toHaveCount(0);
+          await notes.fill("Later");
+        }
+        await expect(save).toBeEnabled();
+        await choose("Beta");
+        await tab(title).click();
+        await expect(notes).toHaveValue("Later");
+        await expect(save).toBeEnabled();
+        const written = (await read(a)).tasks.find((entry) => entry.title === title);
+        expect(written.notes).toBe("Submitted");
+        failReads = false;
+        await save.click();
+        await expect(discard).toHaveCount(0);
+        await expect(notes).toHaveValue("Later");
+        expect(writes).toHaveLength(2);
+        expect(writes.filter((input) => !input.taskId)).toHaveLength(creating ? 1 : 0);
+        expect(writes[1]).toMatchObject({ taskId: written.id, expected: expect.any(String) });
+        const { tasks } = await read(a);
+        expect(tasks).toHaveLength(creating ? 5 : 4);
+        expect(tasks.find((entry) => entry.id === written.id)).toEqual({
+          ...written,
+          notes: "Later",
+        });
+      },
+    );
+  }
+
+  journey(
     "A9 one New submission across a remount",
     async ({ page, a, b, chat, target, docs, panel, tab, read }) => {
       let release = () => {};
@@ -2095,12 +2200,16 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
         await tab("Add task").click();
         await expect(panel.getByLabel("Title", { exact: true })).toHaveValue("Created");
         await expect(add).toBeDisabled();
-        await panel.locator("form").evaluate((form) => (form as HTMLFormElement).requestSubmit());
+        await expect(panel.getByRole("button", { name: "Discard Changes" })).toBeDisabled();
+        await panel.getByLabel("Notes").fill("Typed after returning");
       } finally {
         release();
       }
       await docs([]);
-      await expect(a.card.getByRole("button", { name: "Created", exact: true })).toBeVisible();
+      await a.card.getByRole("button", { name: "Created", exact: true }).click();
+      await docs(["Created"], "Created");
+      await expect(panel.getByLabel("Notes")).toHaveValue("Typed after returning");
+      await expect(panel.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
       expect(writes).toBe(1);
       const { tasks } = await read(a);
       expect(tasks).toHaveLength(5);

@@ -117,6 +117,14 @@ export function taskChanges(
   };
 }
 
+/** Move edits made during this submission to the created task's version. */
+export function createdTaskEdit(submitted: unknown, retained: unknown, saved: CampaignTask) {
+  const original = submitted as TaskEdit | undefined;
+  const latest = retained as TaskEdit | undefined;
+  if (!original?.pending || latest?.pending !== original.pending) return undefined;
+  return { base: saved, draft: latest.draft };
+}
+
 /** A task's own editor. A person changes it without an agent turn (REQ-5.6). */
 export function TaskView({
   saved,
