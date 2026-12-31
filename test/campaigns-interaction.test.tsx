@@ -803,7 +803,7 @@ function documentsOf(parts: Parts) {
 }
 
 /** Exercise the window's actual chat opens, history load, and worker selection across snapshots. */
-function campaignWindow(role: (typeof roles)[number]) {
+function campaignWindow(role: (typeof roles)[number], crossProject = false) {
   const { client, base, target, a, b, chatAction, notify, openProject, pluginCall, calls } =
     linkedCampaigns(role, true);
   vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
@@ -812,6 +812,11 @@ function campaignWindow(role: (typeof roles)[number]) {
     ...entry,
     ...("kind" in entry && entry.kind === "project" ? { projectId: "live" } : {}),
   })) as ShownSnapshot["chats"];
+  if (crossProject) {
+    const remote = known.find((entry) => entry.campaign?.id === "c");
+    if (!remote) throw new Error("Missing remote chat");
+    Object.assign(remote, { projectId: "remote", workers: ["far"] });
+  }
   const chat = known[base.chats.indexOf(target)];
   if (!chat) throw new Error("Missing starting chat");
   const state = {
@@ -838,19 +843,32 @@ function campaignWindow(role: (typeof roles)[number]) {
         if (!chat) throw new Error("Unexpected destination");
         state.chat = chat;
       });
+      const remote = state.chat.projectId === "remote";
+      const worker = remote ? "far" : "sub";
       const snapshot = {
         ...base,
         pluginRevisions: { campaigns: state.revision },
         chats,
         chat: state.chat,
-        directory: "/shop",
+        projectId: remote ? "remote" : "live",
+        directory: remote ? "/remote" : "/shop",
         polling: { sources: [] },
         knownProjects: [
           { id: "stored", instanceId: "live", path: "/shop", loaded: { workerIds: ["sub"] } },
           { id: "unloaded", path: "/second" },
+          ...(crossProject
+            ? [
+                {
+                  id: "far-project",
+                  instanceId: "remote",
+                  path: "/remote",
+                  loaded: { workerIds: ["far"] },
+                },
+              ]
+            : []),
         ],
-        runs: state.listed ? [{ record: { id: "sub", agent: "codex", status: "running" } }] : [],
-        liveIds: state.listed ? ["sub"] : [],
+        runs: state.listed ? [{ record: { id: worker, agent: "codex", status: "running" } }] : [],
+        liveIds: state.listed ? [worker] : [],
       } as unknown as ShownSnapshot;
       if (state.fallback) {
         const view = shownView(
@@ -877,6 +895,15 @@ function campaignWindow(role: (typeof roles)[number]) {
         onOpenConversation: opens.countOpen,
         onShowChat: opens.showChat,
       });
+      const runs =
+        crossProject && !remote
+          ? [
+              ...snapshot.runs,
+              {
+                record: { id: "far", agent: "codex", status: "running" },
+              } as ShownSnapshot["runs"][number],
+            ]
+          : snapshot.runs;
       const navigation = useNavigationActions({
         api,
         tabs: state.tabs,
@@ -884,7 +911,7 @@ function campaignWindow(role: (typeof roles)[number]) {
         databaseEpoch: base.databaseEpoch,
         projects: [],
         chats,
-        runs: snapshot.runs,
+        runs,
         selectedId: workerId ?? conversationId(state.chat),
         onPage: (id) => {
           state.tabs = updateTabs(state.tabs, { type: "select", id });
@@ -897,7 +924,7 @@ function campaignWindow(role: (typeof roles)[number]) {
       const parts = useCampaignViews({
         api,
         snapshot,
-        runs: snapshot.runs,
+        runs,
         workerId,
         requestedWorkerId: project.requestedWorkerId,
         navigation,
@@ -990,6 +1017,245 @@ describe.each(roles)("linked tasks for %s", (role) => {
   const alpha = { kind: "task", campaignId: "w", taskId: "alpha" };
   const otherTask = { kind: "task", campaignId: "b", taskId: "other" };
   const newTask = { kind: "new-task", campaignId: "w" };
+
+  it.each(["initial", "explicit", "superseded", "success"])(
+    "A6 cross-project worker history during Relay fallback, %s",
+    async (phase) => {
+      const { pick, show, visit, state, chatAction } = campaignWindow(role, true);
+      if (phase !== "initial") await visit(source);
+      await pick(alpha);
+      const history = deferred<undefined>();
+      chatAction.mockImplementationOnce(() => history.promise);
+      const opening = (await show()).navigation.open({ kind: "conversation", id: "far" });
+      expect(chatAction).toHaveBeenLastCalledWith({
+        type: "open",
+        projectId: "remote",
+        id: "third",
+      });
+      state.fallback = true;
+      const fallback = await show();
+      expect(fallback.navigation.busy).toBe(true);
+      expect(fallback.documents).toBeUndefined();
+      if (phase === "superseded") {
+        await fallback.navigation.open({ kind: "page", id: "settings" });
+        await show();
+      }
+      if (phase === "success" || phase === "superseded") history.resolve(undefined);
+      else history.reject(new Error("History unavailable"));
+      expect(await opening).toBe(phase === "success");
+      expect((await show()).navigation.busy).toBe(false);
+      if (phase === "superseded") {
+        expect(state.tabs.active).toBe("settings");
+        await (await show()).navigation.open({ kind: "page", id: "chat" });
+        await show();
+      }
+      state.fallback = false;
+      const recovered = await show();
+      if (phase === "success") {
+        expect(recovered.workerId).toBe("far");
+        expect(conversationId(state.chat)).toBe("third");
+        expect(documentsOf(await visit(source)).labels).toEqual([]);
+      } else {
+        expect(recovered.workerId).toBeUndefined();
+        expect(conversationId(state.chat)).toBe(source);
+        expect(documentsOf(recovered)).toEqual({ labels: ["Alpha"], selected: "Alpha" });
+        await visit("plain");
+        expect(documentsOf(await visit(source)).labels).toEqual([]);
+      }
+    },
+  );
+
+  it.each(["underlying chat", "close New", "success"])(
+    "A7 leaving New during delayed history via %s",
+    async (choice) => {
+      const { pick, strip, show, visit, state, chatAction } = campaignWindow(role);
+      await pick(alpha);
+      (await strip()).newTab();
+      expect(documentsOf(await show())).toEqual({ labels: ["Alpha"], selected: null });
+      const history = deferred<undefined>();
+      chatAction.mockImplementationOnce(() => history.promise);
+      expect((await pick(otherTask)).navigation.busy).toBe(true);
+      await pick(otherTask);
+      if (choice === "underlying chat") (await strip()).openTab(source);
+      if (choice === "close New") (await strip()).closeBlank();
+      await show();
+      history.resolve(undefined);
+      const result = await show();
+      expect(result.navigation.busy).toBe(false);
+      expect(state.blank).toBe(false);
+      expect(chatAction).toHaveBeenCalledTimes(1);
+      if (choice === "success") {
+        expect(documentsOf(result)).toEqual({ labels: ["Other"], selected: "Other" });
+        expect(documentsOf(await visit(source)).labels).toEqual([]);
+      } else {
+        expect(conversationId(state.chat)).toBe(source);
+        expect(documentsOf(result)).toEqual({ labels: ["Alpha"], selected: null });
+      }
+      expect(documentsOf(await visit("other")).labels).toEqual([]);
+    },
+  );
+
+  it.each(["save", "conflict"])(
+    "A9 mounted published editor receives New notes before %s",
+    async (phase) => {
+      const { pick, show, pluginCall, calls, a, b } = campaignWindow(role);
+      const editor = taskEditor(show);
+      const create = deferred<CampaignTask>();
+      const refresh = deferred<CampaignSummary[]>();
+      const created = task("created", "Created");
+      delete created.task.steps;
+      created.task.notes = "Submitted";
+      await pick(newTask);
+      type(await editor.render(), "Title", "Created");
+      type(await editor.render(), "Notes", "Submitted");
+      pluginCall
+        .mockImplementationOnce(() => create.promise)
+        .mockImplementationOnce(() => refresh.promise);
+      submit(await editor.render());
+      type(await editor.render(), "Notes", "Later");
+      await editor.render();
+      a.tasks.push(created);
+      create.resolve(created);
+      await settle();
+      expect(calls("listAll")).toHaveLength(2);
+      editor.unmount();
+      const published = { ...alpha, taskId: "t" };
+      await pick(published);
+      const opened = await editor.render();
+      expect(field(opened, "Title").props.value).toBe("Created");
+      if (phase === "conflict")
+        a.tasks[4] = {
+          ...created,
+          digest: "remote",
+          task: { ...created.task, notes: "Elsewhere" },
+        };
+      refresh.resolve(structuredClone([a, b]));
+      await settle();
+      expect(documentsOf(await show())).toEqual({ labels: ["Created"], selected: "Created" });
+      const current = await editor.render();
+      expect(field(current, "Notes").props.value).toBe("Later");
+      if (phase === "conflict") {
+        expect(button(current, "Save").props.disabled).toBe(true);
+        expect(notices(current)).toEqual(["This task changed while you were editing it."]);
+        const notice = all(current).find((each) => each.props.action)?.props.action;
+        (notice as { onClick(): void }).onClick();
+        expect(field(await editor.render(), "Notes").props.value).toBe("Elsewhere");
+        expect(calls("saveTask")).toHaveLength(1);
+      } else {
+        type(current, "Title", "Renamed");
+        const updated = {
+          ...created,
+          digest: "updated",
+          task: { ...created.task, title: "Renamed", notes: "Later" },
+        };
+        pluginCall.mockImplementationOnce(async () => {
+          a.tasks[4] = updated;
+          return updated;
+        });
+        submit(await editor.render());
+        await settle();
+        const identity = { id: "w", projectId: "stored", databaseEpoch: 3 };
+        expect(calls("saveTask")).toEqual([
+          { ...identity, changes: { title: "Created", notes: "Submitted" } },
+          {
+            ...identity,
+            taskId: "t",
+            expected: "created",
+            changes: { title: "Renamed", notes: "Later" },
+          },
+        ]);
+        editor.unmount();
+        await pick({ ...alpha, taskId: "beta" });
+        await pick(published);
+        const final = await editor.render();
+        expect(field(final, "Notes").props.value).toBe("Later");
+        expect(field(final, "Title").props.value).toBe("Renamed");
+        expect(button(final, "Save").props.disabled).toBe(true);
+      }
+      editor.unmount();
+    },
+  );
+
+  it.each([
+    "untouched",
+    "remounted",
+    "typed before close",
+    "both typed",
+    "matching",
+    "different",
+    "failure",
+  ])("A9 replacement form after submit, %s", async (phase) => {
+    const { pick, show, strip, pluginCall, calls, a } = campaignWindow(role);
+    const editor = taskEditor(show);
+    const create = deferred<CampaignTask>();
+    const saved = task("created", "Created");
+    saved.task.notes = "Submitted";
+    await pick(newTask);
+    type(await editor.render(), "Title", "Created");
+    type(await editor.render(), "Notes", "Submitted");
+    pluginCall.mockImplementationOnce(() => create.promise);
+    submit(await editor.render());
+    const originalEdit = phase === "typed before close" || phase === "both typed";
+    if (originalEdit) type(await editor.render(), "Notes", "Later");
+    await editor.render();
+    const form = (await show()).documents?.active;
+    if (!form) throw new Error("Missing pending form");
+    (await strip()).closeDocument(form);
+    editor.unmount();
+    await show();
+    await pick(newTask);
+    const replacement = await editor.render();
+    expect(button(replacement, "Add").props.disabled).toBe(true);
+    const edited = phase === "matching" || phase === "different" || phase === "both typed";
+    if (edited) type(replacement, "Notes", "Replacement");
+    if (phase === "matching") type(await editor.render(), "Notes", "Submitted");
+    await editor.render();
+    if (phase === "remounted") {
+      editor.unmount();
+      await pick({ ...alpha, taskId: "beta" });
+    }
+    if (phase === "failure") create.reject(new Error("Save refused"));
+    else {
+      a.tasks.push(saved);
+      create.resolve(saved);
+    }
+    await settle();
+    if (phase === "remounted") await pick(newTask);
+    const keep = edited || phase === "failure";
+    const current = await editor.render();
+    expect(field(current, "Title").props.value).toBe(keep ? "Created" : "");
+    expect(button(current, "Add").props.disabled).toBe(!keep);
+    if (phase === "failure") {
+      expect(notices(current)).toEqual(["Save refused."]);
+      pluginCall.mockImplementationOnce(async () => {
+        a.tasks.push(saved);
+        return saved;
+      });
+      submit(current);
+      await settle();
+      expect(documentsOf(await show())).toEqual({ labels: ["Created"], selected: "Created" });
+    } else {
+      editor.unmount();
+      await pick({ ...alpha, taskId: "beta" });
+      await pick(newTask);
+      const reopened = await editor.render();
+      expect(field(reopened, "Title").props.value).toBe(keep ? "Created" : "");
+      expect(field(reopened, "Notes").props.value).toBe(
+        phase === "different" || phase === "both typed" ? "Replacement" : keep ? "Submitted" : "",
+      );
+      expect(button(reopened, "Add").props.disabled).toBe(!keep);
+    }
+    if (originalEdit) {
+      editor.unmount();
+      await pick({ ...alpha, taskId: "t" });
+      const published = await editor.render();
+      expect(field(published, "Notes").props.value).toBe("Later");
+      expect(button(published, "Save").props.disabled).toBe(false);
+    }
+    expect(calls("saveTask")).toHaveLength(phase === "failure" ? 2 : 1);
+    expect(a.tasks).toHaveLength(5);
+    editor.unmount();
+  });
 
   it.each(["reorder", "close inactive", "close active", "select file"])(
     "A7 pending history with tab action %s",

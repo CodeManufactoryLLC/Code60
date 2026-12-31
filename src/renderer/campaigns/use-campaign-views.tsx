@@ -40,7 +40,13 @@ import {
   workerParent,
   workspaceCampaign,
 } from "./campaign-model.js";
-import { createdTaskEdit, PullView, TaskView, WorkspaceFileView } from "./campaign-panel.js";
+import {
+  createdTaskEdit,
+  PullView,
+  type TaskEdit,
+  TaskView,
+  WorkspaceFileView,
+} from "./campaign-panel.js";
 import { QuestionCard } from "./campaign-questions.js";
 import { CampaignRulesCard, proposalTitle, RuleProposalCard } from "./campaign-rules.js";
 import { campaignsApi, useCampaigns, usePullRefresh, useVisits } from "./campaigns-api.js";
@@ -257,11 +263,14 @@ export function useCampaignViews({
   const latestOpen = useRef({ conversationOpens, epoch });
   latestOpen.current = { conversationOpens, epoch };
   const requestId = useRef(0);
+  const requestFromBlank = useRef<number | undefined>(undefined);
   const documentOpen = useRef<Promise<boolean> | undefined>(undefined);
   // Leaving the work area or choosing New cancels a document request even when
   // there was no active document for the tab strip to dismiss.
   useLayoutEffect(() => {
-    if (!shown || blank) {
+    // Returning to the underlying chat or closing New also supersedes a
+    // request started there. A successful arrival dismisses New itself.
+    if (!shown || blank || requestFromBlank.current === requestId.current) {
       requestId.current++;
       setArriving(undefined);
     }
@@ -425,6 +434,7 @@ export function useCampaignViews({
       return;
     }
     const ticket = ++requestId.current;
+    if (blank) requestFromBlank.current = ticket;
     const owner = views?.find((entry) => entry.summary.id === id)?.owner;
     const request = {
       ticket,
@@ -456,8 +466,15 @@ export function useCampaignViews({
         } finally {
           if (documentOpen.current === opening) documentOpen.current = undefined;
         }
-        if (success && blank && latestOpen.current.epoch === epoch && requestId.current === ticket)
+        if (
+          success &&
+          blank &&
+          latestOpen.current.epoch === epoch &&
+          requestId.current === ticket
+        ) {
+          requestFromBlank.current = undefined;
           dismissBlank();
+        }
       } finally {
         setArriving((now) =>
           now?.ticket !== ticket ? now : success ? { ...now, ready: true } : undefined,
@@ -496,14 +513,25 @@ export function useCampaignViews({
       forms.clear();
       editsDuringCreate.current.clear();
     }
-    if (activeTab?.item.kind === "new-task") forms.set(activeTab.item.campaignId, activeTab);
+    if (activeTab?.item.kind === "new-task" && forms.get(activeTab.item.campaignId) !== activeTab) {
+      const edit = drafts.get(rowKey(activeTab.item)) as TaskEdit | undefined;
+      if (edit?.pending) edit.pending.inherited ??= edit.draft;
+      forms.set(activeTab.item.campaignId, activeTab);
+    }
     latest.current = { departures, epoch, forms };
-  }, [departures, epoch, activeTab]);
+  }, [departures, epoch, activeTab, drafts]);
   const activeItem = activeTab?.item;
   const activeKey = activeItem ? rowKey(activeItem) : "";
+  const editor = useRef<{ key: string; receive(edit: TaskEdit): void } | undefined>(undefined);
   const kept = useMemo(
     () => ({
       get: () => drafts.get(activeKey),
+      onTransfer: (receive: (edit: TaskEdit) => void) => {
+        editor.current = { key: activeKey, receive };
+        return () => {
+          editor.current = undefined;
+        };
+      },
       set: (value: unknown) => {
         if (value === undefined) drafts.delete(activeKey);
         else {
@@ -560,18 +588,19 @@ export function useCampaignViews({
           editsDuringCreate.current.set(campaignId, edited);
           try {
             const saved = await writing;
-            if (
-              latestOpen.current.epoch !== epoch ||
-              latest.current.forms.get(campaignId) !== activeTab
-            )
-              return saved;
+            if (latestOpen.current.epoch !== epoch) return saved;
             const item = { kind: "task", campaignId, taskId: saved.task.id } as const;
             const retained = kept.get();
             if (retained !== submitted && !edited.has(item.taskId)) {
               const edit = createdTaskEdit(submitted, retained, saved);
               if (!edit) return saved;
-              drafts.set(rowKey(item), edit);
+              const key = rowKey(item);
+              drafts.set(key, edit);
+              if (editor.current?.key === key) editor.current.receive(edit);
             }
+            // The original edits follow the task. A replacement keeps its
+            // own tab and settles the inherited submission in TaskView.
+            if (latest.current.forms.get(campaignId) !== activeTab) return saved;
             kept.set(undefined);
             tabAction(campaignId, {
               type: "added",

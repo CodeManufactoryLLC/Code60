@@ -68,7 +68,7 @@ interface TaskDraft {
   steps: { key: number; text: string; done: boolean; agent?: string | undefined }[];
 }
 
-interface TaskEdit {
+export interface TaskEdit {
   base: CampaignTask | undefined;
   draft: TaskDraft;
   pending?: PendingWrite;
@@ -77,6 +77,8 @@ interface TaskEdit {
 /** Follows the retained edit through unmounts, including the refresh after a write. */
 interface PendingWrite {
   receive?: (edit: TaskEdit, error: string) => void;
+  /** The last draft of the submitting form, before a replacement could edit it. */
+  inherited?: TaskDraft;
 }
 
 let stepKey = 0;
@@ -122,7 +124,8 @@ export function createdTaskEdit(submitted: unknown, retained: unknown, saved: Ca
   const original = submitted as TaskEdit | undefined;
   const latest = retained as TaskEdit | undefined;
   if (!original?.pending || latest?.pending !== original.pending) return undefined;
-  return { base: saved, draft: latest.draft };
+  const draft = original.pending.inherited ?? latest.draft;
+  return draft === original.draft ? undefined : { base: saved, draft };
 }
 
 /** A task's own editor. A person changes it without an agent turn (REQ-5.6). */
@@ -138,7 +141,10 @@ export function TaskView({
   /** The task as last read; undefined for a new one. */
   saved: CampaignTask | undefined;
   agents: readonly AgentView[];
-  kept: Drafts;
+  kept: Drafts & {
+    /** A New form may finish while this task is already on screen. */
+    onTransfer?(receive: (edit: TaskEdit) => void): () => void;
+  };
   onSave(changes: CampaignTaskChanges, base: CampaignTask | undefined): Promise<CampaignTask>;
   onAgent(id: string): void;
   onFile(path: string): void;
@@ -148,6 +154,7 @@ export function TaskView({
   const [current, setCurrent] = useState<TaskEdit>(
     () => retained() ?? { base: saved, draft: draftOf(saved) },
   );
+  useLayoutEffect(() => kept.onTransfer?.(setCurrent), [kept]);
   const { base, draft, pending } = current;
   const busy = !!pending;
   const [error, setError] = useState("");
@@ -206,10 +213,14 @@ export function TaskView({
     const latest = retained();
     // A converted New tab, an explicit discard or a replacement has its own lifetime.
     if (latest?.pending !== write) return;
-    const next: TaskEdit =
-      base && written && latest.draft === draft
-        ? { base: written, draft: draftOf(written) }
-        : { base: base && written ? written : base, draft: latest.draft };
+    // Only a replacement form can still hold the New submission after success.
+    // Clear inherited text, but keep independent typing even if the text matches.
+    const nextBase = base && written ? written : base;
+    const next: TaskEdit = {
+      base: nextBase,
+      draft:
+        written && latest.draft === (write.inherited ?? draft) ? draftOf(nextBase) : latest.draft,
+    };
     const changed = Object.keys(taskChanges(next.draft, next.base)).length > 0;
     kept.set(changed || write.receive ? next : undefined);
     write.receive?.(next, message);
