@@ -1102,6 +1102,51 @@ describe.each(roles)("linked tasks for %s", (role) => {
     },
   );
 
+  it("A6 keeps the confirmed chat under another Home until a real departure", async () => {
+    const { show, pick, visit, state, chatAction } = campaignWindow(role);
+    const original = state.chat;
+    const alpha = { kind: "task", campaignId: "w", taskId: "alpha" };
+    const other = { kind: "task", campaignId: "b", taskId: "other" };
+    const home = { kind: "home", campaignId: "b" };
+    await pick(alpha);
+    const front = await pick(home);
+    expect(viewed(front).type).toBe(CampaignHome);
+    expect(front.sidecarHome).toMatchObject({ campaign: "w" });
+    expect(cardList(front).props.selected).toEqual(home);
+    call(viewed(front), "onItem", other);
+    const linked = await show();
+    expect(documentsOf(linked)).toEqual({ labels: ["Campaign Home", "Other"], selected: "Other" });
+    expect(cardList(linked).props.selected).toEqual(other);
+    expect(state.chat).toBe(original);
+    expect(chatAction).not.toHaveBeenCalled();
+    const source = role === "Work Owner" ? "owner" : "side";
+    expect(documentsOf(await visit(source))).toEqual({ labels: ["Alpha"], selected: null });
+    await pick(home);
+    expect(cardList(await pick(alpha)).props.selected).toEqual(alpha);
+    expect(state.chat).toBe(original);
+    await pick(home);
+    expect(documentsOf(await visit("other"))).toEqual({
+      labels: ["Campaign Home", "Other"],
+      selected: null,
+    });
+    expect(documentsOf(await visit(source))).toEqual({ labels: [], selected: null });
+    expect(documentsOf(await visit("other"))).toEqual({
+      labels: ["Campaign Home"],
+      selected: null,
+    });
+  });
+
+  it("A6 resets foreground and underlying tabs with the database epoch", async () => {
+    const { show, visit, target, choose, base } = linkedCampaigns(role);
+    await visit(target);
+    await choose("alpha");
+    call(cardList(await show()), "onItem", { kind: "home", campaignId: "b" });
+    expect(viewed(await show()).type).toBe(CampaignHome);
+    base.databaseEpoch++;
+    expect(documentsOf(await show())).toEqual({ labels: [], selected: null });
+    expect(documentsOf(await choose("beta"))).toEqual({ labels: ["Beta"], selected: "Beta" });
+  });
+
   it("A7 cancels the obsolete owner history load when Beta wins", async () => {
     const { show, pick, state, visit, chatAction } = campaignWindow(role);
     const source = state.chat;
