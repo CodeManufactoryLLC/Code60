@@ -17,13 +17,15 @@ import { monitoredAgents } from "../agent-activity.js";
 import type { StripDocument } from "../chat-tab-strip.js";
 import { conversationId, workerLabel } from "../chats.js";
 
-/** What a person can open as a campaign tab in the main work area. */
-export type CampaignItem =
-  | { kind: "home"; campaignId: string }
+export type CampaignDocument =
+  { kind: "home"; campaignId: string } | { kind: "file"; campaignId: string; path: string };
+
+export type CampaignDetail =
   | { kind: "task"; campaignId: string; taskId: string }
   | { kind: "new-task"; campaignId: string }
-  | { kind: "file"; campaignId: string; path: string }
   | { kind: "pull"; campaignId: string; number: number };
+
+export type CampaignItem = CampaignDocument | CampaignDetail;
 
 /** What a card can show as chosen. */
 export type CampaignRow =
@@ -407,7 +409,7 @@ export function workerCampaign<View extends Pick<CampaignView, "summary"> & Memb
 }
 
 export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-/** Tasks have their own tab, so their files are not listed twice. */
+/** Tasks have their own list, so their files are not listed twice. */
 export const workspaceEntries = (path: string, entries: readonly CampaignFileEntry[]) =>
   path === "" ? entries.filter((entry) => entry.path !== "tasks") : entries;
 
@@ -500,26 +502,17 @@ export interface CampaignTabs {
 
 interface CampaignTab {
   id: number;
-  item: CampaignItem;
+  item: CampaignDocument;
 }
 
 export const noCampaignTabs: CampaignTabs = { entries: [], active: null };
 
 export type CampaignTabAction =
-  | { type: "open"; item: CampaignItem }
-  /** A save completed for this particular New task form. */
-  | {
-      type: "added";
-      form: CampaignTab;
-      item: Extract<CampaignItem, { kind: "task" }>;
-      departed: boolean;
-    }
+  | { type: "open"; item: CampaignDocument }
   | { type: "select" | "close"; id: number }
   | { type: "move"; id: number; to: number }
   /** The chat takes the work area back; the tabs stay. */
-  | { type: "leave" }
-  /** A confirmed departure closes saved tasks, including unreadable ones. */
-  | { type: "exit" };
+  | { type: "leave" };
 
 /** Apply a single campaign's action to the window's full, unfiltered lists. */
 export function updateWindowCampaignTabs(
@@ -542,28 +535,6 @@ export function updateCampaignTabs(state: CampaignTabs, action: CampaignTabActio
       if (open) return open.id === state.active ? state : { ...state, active: open.id };
       const id = Math.min(0, ...entries.map((tab) => tab.id)) - 1;
       return { entries: [...entries, { id, item: action.item }], active: id };
-    }
-    case "added": {
-      // A closed form's numeric id can already belong to a different form.
-      const { form, departed } = action;
-      if (form.item.kind !== "new-task" || !entries.includes(form)) return state;
-      // Polling may have made the saved task available for an explicit open already.
-      const existing = entries.find(
-        ({ item }) =>
-          item.kind === "task" &&
-          item.campaignId === action.item.campaignId &&
-          item.taskId === action.item.taskId,
-      );
-      if (departed || existing) {
-        return {
-          entries: entries.filter((tab) => tab !== form),
-          active: state.active === form.id ? (existing?.id ?? null) : state.active,
-        };
-      }
-      return {
-        ...state,
-        entries: entries.map((tab) => (tab === form ? { ...tab, item: action.item } : tab)),
-      };
     }
     case "select":
       return state.active !== action.id && entries.some((tab) => tab.id === action.id)
@@ -588,44 +559,16 @@ export function updateCampaignTabs(state: CampaignTabs, action: CampaignTabActio
       next.splice(to, 0, entries[index] as CampaignTab);
       return { ...state, entries: next };
     }
-    case "exit": {
-      const kept = entries.filter(({ item }) => item.kind !== "task");
-      if (kept.length === entries.length) return state;
-      return {
-        entries: kept,
-        active: kept.some(({ id }) => id === state.active) ? state.active : null,
-      };
-    }
     case "leave":
       return state.active === null ? state : { ...state, active: null };
   }
 }
 
-/** How a tab names its item; undefined while the campaign does not list it. */
 export function campaignTab(
   summary: CampaignSummary,
-  item: CampaignItem,
-): Omit<StripDocument, "id"> | undefined {
-  switch (item.kind) {
-    case "home":
-      return { label: "Campaign Home", title: summary.title, icon: "home" };
-    case "file":
-      return { label: fileName(item.path), title: item.path, icon: "document" };
-    case "new-task":
-      return { label: "Add task", title: "Add task", icon: "task--complete" };
-    case "task": {
-      const title = summary.tasks.find(({ task }) => task.id === item.taskId)?.task.title;
-      return title === undefined ? undefined : { label: title, title, icon: "task--complete" };
-    }
-    case "pull": {
-      const pull = summary.pullRequests.find(({ number }) => number === item.number);
-      return (
-        pull && {
-          label: `PR ${pull.number}`,
-          title: `PR ${pull.number} - ${pull.title}`,
-          icon: "source-control",
-        }
-      );
-    }
-  }
+  item: CampaignDocument,
+): Omit<StripDocument, "id"> {
+  return item.kind === "home"
+    ? { label: "Campaign Home", title: summary.title, icon: "home" }
+    : { label: fileName(item.path), title: item.path, icon: "document" };
 }

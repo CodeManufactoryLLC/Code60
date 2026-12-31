@@ -18,7 +18,7 @@ import {
   WarningAltFilled,
 } from "@carbon/icons-react";
 import { IconButton } from "@carbon/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   CAMPAIGN_LIMITS,
   CAMPAIGN_TASK_STATUSES,
@@ -36,6 +36,7 @@ import { ChatMarkdown } from "../chat-markdown.js";
 import { formatDateTime } from "../date-format.js";
 import { errorMessage } from "../error-message.js";
 import { ErrorNotice } from "../error-notice.js";
+import { Modal } from "../modal.js";
 import { type AgentView, checkCounts, fileName, taskOwnerText } from "./campaign-model.js";
 
 const STATUS: Record<CampaignTaskStatus, string> = {
@@ -112,7 +113,7 @@ export function taskChanges(
     ...(agent ? { agent } : {}),
   }));
   return {
-    ...(draft.title.trim() !== saved?.task.title ? { title: draft.title.trim() } : {}),
+    ...(draft.title.trim() !== (saved?.task.title ?? "") ? { title: draft.title.trim() } : {}),
     ...(draft.status !== (saved?.task.status ?? "open") ? { status: draft.status } : {}),
     ...(draft.notes !== (saved?.task.notes ?? "") ? { notes: draft.notes } : {}),
     ...(JSON.stringify(steps) !== JSON.stringify(before) ? { steps } : {}),
@@ -129,14 +130,16 @@ export function createdTaskEdit(submitted: unknown, retained: unknown, saved: Ca
 }
 
 /** A task's own editor. A person changes it without an agent turn (REQ-5.6). */
-export function TaskView({
+export function TaskDialog({
   saved,
   agents,
   kept,
   onSave,
   onAgent,
   onFile,
-  onPull,
+  pullRequests,
+  openLink,
+  onClose,
 }: {
   /** The task as last read; undefined for a new one. */
   saved: CampaignTask | undefined;
@@ -148,8 +151,16 @@ export function TaskView({
   onSave(changes: CampaignTaskChanges, base: CampaignTask | undefined): Promise<CampaignTask>;
   onAgent(id: string): void;
   onFile(path: string): void;
-  onPull(number: number): void;
+  pullRequests: readonly CampaignPull[];
+  openLink(link: { url: string }): Promise<boolean>;
+  onClose(): void;
 }) {
+  const form = useId();
+  type PullLink = Pick<CampaignPull, "repository" | "number">;
+  const [linked, setLinked] = useState<PullLink>();
+  const findPull = ({ repository, number }: PullLink) =>
+    pullRequests.find((pull) => pull.repository === repository && pull.number === number);
+  const pull = linked && findPull(linked);
   const retained = () => kept.get() as TaskEdit | undefined;
   const [current, setCurrent] = useState<TaskEdit>(
     () => retained() ?? { base: saved, draft: draftOf(saved) },
@@ -211,7 +222,7 @@ export function TaskView({
       message = errorMessage(cause);
     }
     const latest = retained();
-    // A converted New tab, an explicit discard or a replacement has its own lifetime.
+    // A completed New dialog, an explicit discard or a replacement has its own lifetime.
     if (latest?.pending !== write) return;
     // Only a replacement form can still hold the New submission after success.
     // Clear inherited text, but keep independent typing even if the text matches.
@@ -222,15 +233,46 @@ export function TaskView({
         written && latest.draft === (write.inherited ?? draft) ? draftOf(nextBase) : latest.draft,
     };
     const changed = Object.keys(taskChanges(next.draft, next.base)).length > 0;
+    // A late completion may update a reopened editor but never dismiss it.
+    if (written && base && !changed && write.receive === receive) {
+      kept.set(undefined);
+      onClose();
+      return;
+    }
     kept.set(changed || write.receive ? next : undefined);
     write.receive?.(next, message);
   };
   const links = base?.task.agents ?? [];
   const files = base?.task.files ?? [];
   const pulls = base?.task.pullRequests ?? [];
-  return (
-    <DocumentFrame label={base?.task.title ?? "Add task"}>
+  const editor = (
+    <Modal
+      title={base ? "Edit Task" : "New Task"}
+      busy={false}
+      onClose={onClose}
+      footer={
+        <>
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={dirty && !stale ? () => load(saved) : onClose}
+          >
+            {dirty && !stale ? "Discard Changes" : "Close"}
+          </Button>
+          <Button
+            type="submit"
+            form={form}
+            variant="primary"
+            disabled={busy || stale || !dirty || !draft.title.trim()}
+          >
+            {base ? "Save" : "Add"}
+          </Button>
+        </>
+      }
+    >
       <form
+        id={form}
+        aria-busy={busy}
         className="campaign-task"
         onSubmit={(event) => {
           event.preventDefault();
@@ -241,29 +283,28 @@ export function TaskView({
           labelText="Title"
           value={draft.title}
           maxLength={CAMPAIGN_LIMITS.taskTitle}
-          autoFocus={!base}
           onChange={(event) => edit({ title: event.target.value })}
         />
-        <Select
-          labelText="Status"
-          value={draft.status}
-          onChange={(event) => edit({ status: event.target.value as CampaignTaskStatus })}
-        >
-          {CAMPAIGN_TASK_STATUSES.map((status) => (
-            <option key={status} value={status}>
-              {STATUS[status]}
-            </option>
-          ))}
-        </Select>
-        {/* Always shown, so a claim arriving while the person reads moves nothing. */}
-        {base && (
-          <dl className="campaign-facts">
-            <div>
+        <div className="campaign-task-status">
+          <Select
+            labelText="Status"
+            value={draft.status}
+            onChange={(event) => edit({ status: event.target.value as CampaignTaskStatus })}
+          >
+            {CAMPAIGN_TASK_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {STATUS[status]}
+              </option>
+            ))}
+          </Select>
+          {/* Always shown, so a claim arriving while the person reads moves nothing. */}
+          {base && (
+            <dl>
               <dt>Owner</dt>
               <dd>{(saved && taskOwnerText(saved.task)) ?? "No agent"}</dd>
-            </div>
-          </dl>
-        )}
+            </dl>
+          )}
+        </div>
         <fieldset className="campaign-task-steps">
           <legend>Steps</legend>
           {draft.steps.map((entry, index) => (
@@ -284,6 +325,7 @@ export function TaskView({
                 onChange={(event) => step(entry.key, { text: event.target.value })}
               />
               <IconButton
+                type="button"
                 kind="ghost"
                 size="sm"
                 align="left"
@@ -313,7 +355,7 @@ export function TaskView({
         <Textarea
           labelText="Notes"
           hideLabel={false}
-          rows={5}
+          rows={4}
           value={draft.notes}
           maxLength={CAMPAIGN_LIMITS.notes}
           onChange={(event) => edit({ notes: event.target.value })}
@@ -325,7 +367,12 @@ export function TaskView({
               const label = agent.label ?? agent.id;
               // An agent whose run is gone keeps its name but opens nothing.
               return agents.some(({ id }) => id === agent.id) ? (
-                <Button key={agent.id} className="small" onClick={() => onAgent(agent.id)}>
+                <Button
+                  key={agent.id}
+                  className="small"
+                  disabled={busy}
+                  onClick={() => onAgent(agent.id)}
+                >
                   {label}
                 </Button>
               ) : (
@@ -338,7 +385,7 @@ export function TaskView({
           <div className="campaign-task-links">
             <h3>Files</h3>
             {files.map(({ path }) => (
-              <Button key={path} className="small" onClick={() => onFile(path)}>
+              <Button key={path} className="small" disabled={busy} onClick={() => onFile(path)}>
                 {path}
               </Button>
             ))}
@@ -351,7 +398,8 @@ export function TaskView({
               <Button
                 key={`${repository}#${number}`}
                 className="small"
-                onClick={() => onPull(number)}
+                disabled={busy || !findPull({ repository, number })}
+                onClick={() => setLinked({ repository, number })}
               >
                 Pull request {number}
               </Button>
@@ -366,22 +414,15 @@ export function TaskView({
             }
           />
         )}
-        <div className="campaign-document-actions">
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={busy || stale || !dirty || !draft.title.trim()}
-          >
-            {base ? "Save" : "Add"}
-          </Button>
-          {dirty && !stale && (
-            <Button type="button" variant="quiet" disabled={busy} onClick={() => load(saved)}>
-              Discard Changes
-            </Button>
-          )}
-        </div>
       </form>
-    </DocumentFrame>
+    </Modal>
+  );
+  // Keep the editor mounted so a linked pull returns to the same field and scroll position.
+  return (
+    <>
+      {editor}
+      {pull && <PullDialog pull={pull} openLink={openLink} onClose={() => setLinked(undefined)} />}
+    </>
   );
 }
 
@@ -438,11 +479,13 @@ function PullChecks({ pull }: { pull: CampaignPull }) {
 }
 
 /** What was done with one of the campaign's pull requests (REQ-3.5). */
-export function PullView({
+export function PullDialog({
   pull,
   openLink,
+  onClose,
 }: {
   pull: CampaignPull;
+  onClose(): void;
   openLink(link: { url: string }): Promise<boolean>;
 }) {
   const { label, icon: StateIcon } = PULL_STATE[pull.state];
@@ -451,13 +494,12 @@ export function PullView({
   const mergedAt = pull.state === "merged" && pull.mergedAt;
   const at = mergedAt || pull.updatedAt;
   return (
-    <DocumentFrame label={`PR ${pull.number}`}>
+    <Modal title={`Pull Request #${pull.number}`} busy={false} passive onClose={onClose}>
       <article className="campaign-pull">
         <div className="campaign-pull-header">
           <div className="campaign-pull-repo">
             <LogoGithub size={20} aria-hidden="true" />
             <span>{pull.repository}</span>
-            <strong>#{pull.number}</strong>
           </div>
           <Button
             className="small"
@@ -529,7 +571,7 @@ export function PullView({
           </p>
         )}
       </article>
-    </DocumentFrame>
+    </Modal>
   );
 }
 

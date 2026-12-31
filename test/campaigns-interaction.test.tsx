@@ -47,7 +47,11 @@ import { CampaignHome } from "../src/renderer/campaigns/campaign-home.js";
 import { LimitFields } from "../src/renderer/campaigns/campaign-limits.js";
 import { CampaignList } from "../src/renderer/campaigns/campaign-list.js";
 import { campaignViews } from "../src/renderer/campaigns/campaign-model.js";
-import { PullView, TaskView, WorkspaceFileView } from "../src/renderer/campaigns/campaign-panel.js";
+import {
+  PullDialog,
+  TaskDialog,
+  WorkspaceFileView,
+} from "../src/renderer/campaigns/campaign-panel.js";
 import { CampaignQuestions, QuestionCard } from "../src/renderer/campaigns/campaign-questions.js";
 import { Reveal } from "../src/renderer/campaigns/campaign-reveal.js";
 import { CampaignRulesCard, RuleProposalCard } from "../src/renderer/campaigns/campaign-rules.js";
@@ -102,8 +106,8 @@ const waitingItems = (node: unknown) =>
 const words = (node: unknown): string =>
   Array.isArray(node)
     ? node.map(words).join("")
-    : typeof node === "string"
-      ? node
+    : typeof node === "string" || typeof node === "number"
+      ? String(node)
       : node && typeof node === "object" && "props" in node
         ? words((node as Node).props.children)
         : "";
@@ -346,6 +350,10 @@ describe("a question", () => {
 });
 
 describe("campaign pull request details", () => {
+  // Render the modal inline in the server renderer, without a DOM portal.
+  beforeEach(() => {
+    vi.stubGlobal("document", undefined);
+  });
   const pull: CampaignPull = {
     number: 412,
     title: "Export orders",
@@ -360,7 +368,9 @@ describe("campaign pull request details", () => {
     mergedOutside: false,
   };
   const draw = (change: Partial<CampaignPull>) =>
-    renderToStaticMarkup(<PullView pull={{ ...pull, ...change }} openLink={vi.fn()} />);
+    renderToStaticMarkup(
+      <PullDialog pull={{ ...pull, ...change }} openLink={vi.fn()} onClose={vi.fn()} />,
+    );
 
   it("keeps running checks visible alongside failures and identifies a stale review", () => {
     const html = draw({ checks: { state: "failure", total: 26, failed: 2, pending: 1 } });
@@ -401,7 +411,7 @@ describe("campaign pull request details", () => {
 
   it("opens only the selected repository and PR through the application's link handler", () => {
     const openLink = vi.fn().mockResolvedValue(true);
-    const view = PullView({ pull, openLink });
+    const view = PullDialog({ pull, openLink, onClose: vi.fn() });
     expect(openLink).not.toHaveBeenCalled();
     click(view, "Open on GitHub");
     expect(openLink).toHaveBeenCalledExactlyOnceWith({
@@ -410,17 +420,19 @@ describe("campaign pull request details", () => {
   });
 });
 
-describe("a task in the work area", () => {
-  const panel = (props: Partial<Parameters<typeof TaskView>[0]>) =>
+describe("the task dialog", () => {
+  const panel = (props: Partial<Parameters<typeof TaskDialog>[0]>) =>
     shown(() =>
-      TaskView({
+      TaskDialog({
         saved: task("1"),
         agents: [],
         kept: keeper(),
         onSave: vi.fn(),
         onAgent: vi.fn(),
         onFile: vi.fn(),
-        onPull: vi.fn(),
+        pullRequests: [],
+        openLink: vi.fn(),
+        onClose: vi.fn(),
         ...props,
       }),
     );
@@ -442,8 +454,9 @@ describe("a task in the work area", () => {
 
   it("edits steps and saves against the version it was made from", async () => {
     const kept = keeper();
+    const onClose = vi.fn();
     const onSave = vi.fn().mockResolvedValue(task("2", "Write it"));
-    const show = () => panel({ kept, onSave });
+    const show = () => panel({ kept, onSave, onClose });
     type(await show(), "Title", "Write it");
     call(field(await show(), "Step 1 done"), "onChange", { target: { checked: true } });
     click(await show(), "Add step");
@@ -459,7 +472,8 @@ describe("a task in the work area", () => {
       task("1"),
     );
     await settle();
-    expect(kept.get()).toBeDefined();
+    expect(kept.get()).toBeUndefined();
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it("follows the saved task until the person types, then never overwrites a newer one", async () => {
@@ -471,11 +485,37 @@ describe("a task in the work area", () => {
     type(followed, "Notes", "Mine");
     const stale = await panel({ kept, onSave, saved: task("3", "Again") });
     expect(notices(stale)).toEqual(["This task changed while you were editing it."]);
+    submit(stale);
+    expect(onSave).not.toHaveBeenCalled();
     const notice = all(stale).find((each) => each.props.action)?.props.action;
     (notice as { onClick(): void }).onClick();
     const current = await panel({ kept, saved: task("3", "Again") });
     expect(field(current, "Title").props.value).toBe("Again");
     expect(kept.get()).toBeUndefined();
+  });
+
+  it("keeps a linked pull current and returns to the same unsaved notes", async () => {
+    const saved = task("1");
+    const link = { repository: "acme/shop", number: 412 };
+    saved.task.pullRequests = [link];
+    const kept = keeper();
+    const show = (title: string) =>
+      panel({
+        saved,
+        kept,
+        pullRequests: [
+          { ...link, repository: "acme/other", title: "Different pull" },
+          { ...link, title },
+        ] as CampaignPull[],
+      });
+    type(await show("First"), "Notes", "My draft");
+    click(await show("First"), "Pull request 412");
+    const dialog = all(await show("Updated")).find((entry) => entry.type === PullDialog) as Node;
+    expect(dialog.props.pull).toEqual({ ...link, title: "Updated" });
+    call(dialog, "onClose");
+    const editor = await show("Updated");
+    expect(all(editor).some((entry) => entry.type === PullDialog)).toBe(false);
+    expect(field(editor, "Notes").props.value).toBe("My draft");
   });
 
   it("keeps the edit when saving fails, and drops it on Discard Changes", async () => {
@@ -711,6 +751,7 @@ function page(
 /** The view of the tab that fills the work area. */
 const viewed = (parts: { documents: { view: unknown } | undefined }) =>
   parts.documents?.view as Node;
+const dialogOf = (parts: { dialog: unknown }) => parts.dialog as Node;
 const cardList = (parts: { list(query: string): unknown }) => parts.list("") as Node;
 const part = (parts: { header: unknown }, type: unknown) => {
   const found = all(parts.header).find((each) => each.type === type);
@@ -998,12 +1039,12 @@ function taskEditor(show: () => Promise<Parts>) {
   const editor = createHookHarness();
   return {
     async render() {
-      const view = viewed(await show());
-      expect(view.type).toBe(TaskView);
+      const view = dialogOf(await show());
+      expect(view?.type).toBe(TaskDialog);
       const parent = harness();
       runtime.current = editor;
       try {
-        return await shown(() => TaskView(view.props as Parameters<typeof TaskView>[0]));
+        return await shown(() => TaskDialog(view.props as Parameters<typeof TaskDialog>[0]));
       } finally {
         runtime.current = parent;
       }
@@ -1015,7 +1056,8 @@ function taskEditor(show: () => Promise<Parts>) {
 describe.each(roles)("linked tasks for %s", (role) => {
   const source = role === "Work Owner" ? "owner" : "side";
   const alpha = { kind: "task", campaignId: "w", taskId: "alpha" };
-  const otherTask = { kind: "task", campaignId: "b", taskId: "other" };
+  const alphaFile = { kind: "file", campaignId: "w", path: "Alpha" };
+  const otherFile = { kind: "file", campaignId: "b", path: "Other" };
   const newTask = { kind: "new-task", campaignId: "w" };
 
   it.each(["initial", "explicit", "superseded", "success"])(
@@ -1023,7 +1065,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
     async (phase) => {
       const { pick, show, visit, state, chatAction } = campaignWindow(role, true);
       if (phase !== "initial") await visit(source);
-      await pick(alpha);
+      await pick(alphaFile);
       const history = deferred<undefined>();
       chatAction.mockImplementationOnce(() => history.promise);
       const opening = (await show()).navigation.open({ kind: "conversation", id: "far" });
@@ -1054,13 +1096,13 @@ describe.each(roles)("linked tasks for %s", (role) => {
       if (phase === "success") {
         expect(recovered.workerId).toBe("far");
         expect(conversationId(state.chat)).toBe("third");
-        expect(documentsOf(await visit(source)).labels).toEqual([]);
+        expect(documentsOf(await visit(source)).labels).toEqual(["Alpha"]);
       } else {
         expect(recovered.workerId).toBeUndefined();
         expect(conversationId(state.chat)).toBe(source);
         expect(documentsOf(recovered)).toEqual({ labels: ["Alpha"], selected: "Alpha" });
         await visit("plain");
-        expect(documentsOf(await visit(source)).labels).toEqual([]);
+        expect(documentsOf(await visit(source)).labels).toEqual(["Alpha"]);
       }
     },
   );
@@ -1069,13 +1111,13 @@ describe.each(roles)("linked tasks for %s", (role) => {
     "A7 leaving New during delayed history via %s",
     async (choice) => {
       const { pick, strip, show, visit, state, chatAction } = campaignWindow(role);
-      await pick(alpha);
+      await pick(alphaFile);
       (await strip()).newTab();
       expect(documentsOf(await show())).toEqual({ labels: ["Alpha"], selected: null });
       const history = deferred<undefined>();
       chatAction.mockImplementationOnce(() => history.promise);
-      expect((await pick(otherTask)).navigation.busy).toBe(true);
-      await pick(otherTask);
+      expect((await pick(otherFile)).navigation.busy).toBe(true);
+      await pick(otherFile);
       if (choice === "underlying chat") (await strip()).openTab(source);
       if (choice === "close New") (await strip()).closeBlank();
       await show();
@@ -1086,12 +1128,14 @@ describe.each(roles)("linked tasks for %s", (role) => {
       expect(chatAction).toHaveBeenCalledTimes(1);
       if (choice === "success") {
         expect(documentsOf(result)).toEqual({ labels: ["Other"], selected: "Other" });
-        expect(documentsOf(await visit(source)).labels).toEqual([]);
+        expect(documentsOf(await visit(source)).labels).toEqual(["Alpha"]);
       } else {
         expect(conversationId(state.chat)).toBe(source);
         expect(documentsOf(result)).toEqual({ labels: ["Alpha"], selected: null });
       }
-      expect(documentsOf(await visit("other")).labels).toEqual([]);
+      expect(documentsOf(await visit("other")).labels).toEqual(
+        choice === "success" ? ["Other"] : [],
+      );
     },
   );
 
@@ -1131,7 +1175,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
         };
       refresh.resolve(structuredClone([a, b]));
       await settle();
-      expect(documentsOf(await show())).toEqual({ labels: ["Created"], selected: "Created" });
+      expect(dialogOf(await show()).props.saved).toBeDefined();
       const current = await editor.render();
       expect(field(current, "Notes").props.value).toBe("Later");
       if (phase === "conflict") {
@@ -1185,7 +1229,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
     "different",
     "failure",
   ])("A9 replacement form after submit, %s", async (phase) => {
-    const { pick, show, strip, pluginCall, calls, a } = campaignWindow(role);
+    const { pick, show, pluginCall, calls, a } = campaignWindow(role);
     const editor = taskEditor(show);
     const create = deferred<CampaignTask>();
     const saved = task("created", "Created");
@@ -1198,9 +1242,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
     const originalEdit = phase === "typed before close" || phase === "both typed";
     if (originalEdit) type(await editor.render(), "Notes", "Later");
     await editor.render();
-    const form = (await show()).documents?.active;
-    if (!form) throw new Error("Missing pending form");
-    (await strip()).closeDocument(form);
+    call(dialogOf(await show()), "onClose");
     editor.unmount();
     await show();
     await pick(newTask);
@@ -1233,7 +1275,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
       });
       submit(current);
       await settle();
-      expect(documentsOf(await show())).toEqual({ labels: ["Created"], selected: "Created" });
+      expect((await show()).dialog).toBeNull();
     } else {
       editor.unmount();
       await pick({ ...alpha, taskId: "beta" });
@@ -1261,14 +1303,14 @@ describe.each(roles)("linked tasks for %s", (role) => {
     "A7 pending history with tab action %s",
     async (action) => {
       const { pick, show, strip, chatAction, state, visit } = campaignWindow(role);
-      await pick(alpha);
+      await pick(alphaFile);
       const file = await pick({ kind: "file", campaignId: "w", path: "notes.md" });
       const fileId = file.documents?.active;
-      const alphaId = (await pick(alpha)).documents?.active;
+      const alphaId = (await pick(alphaFile)).documents?.active;
       if (!fileId || !alphaId) throw new Error("Missing source tabs");
       const history = deferred<undefined>();
       chatAction.mockImplementationOnce(() => history.promise);
-      expect((await pick(otherTask)).navigation.busy).toBe(true);
+      expect((await pick(otherFile)).navigation.busy).toBe(true);
       const actions = await strip();
       if (action === "reorder") actions.moveDocument(alphaId, 1);
       if (action === "close inactive") actions.closeDocument(fileId);
@@ -1286,14 +1328,17 @@ describe.each(roles)("linked tasks for %s", (role) => {
         expect(documentsOf(result)).toEqual(before);
       } else {
         expect(conversationId(state.chat)).toBe("other");
-        expect(cardList(result).props.selected).toEqual(otherTask);
+        expect(cardList(result).props.selected).toEqual(otherFile);
         expect(documentsOf(result)).toEqual({ labels: ["Other"], selected: "Other" });
         expect(documentsOf(await visit(source))).toEqual({
-          labels: action === "reorder" ? ["notes.md"] : [],
+          labels: action === "reorder" ? ["notes.md", "Alpha"] : ["Alpha"],
           selected: null,
         });
       }
-      expect(documentsOf(await visit("other"))).toEqual({ labels: [], selected: null });
+      expect(documentsOf(await visit("other"))).toEqual({
+        labels: superseded ? [] : ["Other"],
+        selected: null,
+      });
     },
   );
 
@@ -1340,13 +1385,15 @@ describe.each(roles)("linked tasks for %s", (role) => {
       pluginCall.mockImplementationOnce(() => update.promise);
       const submitted = phase === "pending" || phase === "settled";
       if (submitted) submit(changed);
-      if (phase === "settled") await finishUpdate();
-      await editor.render();
+      if (phase === "settled") {
+        await finishUpdate();
+        expect((await show()).dialog).toBeNull();
+      } else await editor.render();
       editor.unmount();
       await pick({ ...alpha, taskId: "beta" });
       refresh.resolve(snapshot);
       await settle();
-      expect(documentsOf(await show())).toEqual({ labels: ["Created", "Beta"], selected: "Beta" });
+      expect(dialogOf(await show()).props.saved).toMatchObject({ task: { id: "beta" } });
       await pick(published);
       const reopened = await editor.render();
       expect(field(reopened, "Notes").props.value).toBe(cleared ? "Submitted" : latest);
@@ -1360,7 +1407,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
         { ...identity, changes: { title: "Created", notes: "Submitted" } },
         { ...identity, taskId: "t", expected: "created", changes: { notes: latest } },
       ]);
-      expect(button(await editor.render(), "Save").props.disabled).toBe(true);
+      if (!submitted) expect((await show()).dialog).toBeNull();
       editor.unmount();
       await visit("other");
       expect(documentsOf(await visit(source)).labels).toEqual([]);
@@ -1377,12 +1424,12 @@ describe.each(roles)("linked tasks for %s", (role) => {
     "Fourth A7 latest document after Beta then %s",
     async (choice) => {
       const { show, pick, chatAction, state, visit } = campaignWindow(role);
-      await pick(alpha);
+      await pick(alphaFile);
       const history = deferred<undefined>();
       chatAction.mockImplementationOnce(() => history.promise);
-      expect((await pick(otherTask)).navigation.busy).toBe(true);
-      expect(documentsOf(await pick({ ...alpha, taskId: "beta" })).selected).toBe("Beta");
-      const last = choice === "b" ? otherTask : { ...otherTask, campaignId: "c", taskId: "third" };
+      expect((await pick(otherFile)).navigation.busy).toBe(true);
+      expect(documentsOf(await pick({ ...alphaFile, path: "Beta" })).selected).toBe("Beta");
+      const last = choice === "b" ? otherFile : { ...otherFile, campaignId: "c", path: "Third" };
       await pick(last);
       if (choice === "settings") {
         await (await show()).navigation.open({ kind: "page", id: "settings" });
@@ -1398,19 +1445,22 @@ describe.each(roles)("linked tasks for %s", (role) => {
         expect(documentsOf(await visit(source)).labels).toEqual(["Alpha", "Beta"]);
         expect(documentsOf(await visit("third")).labels).toEqual([]);
       } else {
-        expect(conversationId(state.chat)).toBe(last.taskId);
+        expect(conversationId(state.chat)).toBe(last.path.toLowerCase());
         expect(cardList(result).props.selected).toEqual(last);
         const title = choice === "b" ? "Other" : "Third";
         expect(documentsOf(result)).toEqual({ labels: [title], selected: title });
-        expect(documentsOf(await visit(source))).toEqual({ labels: [], selected: null });
-        expect(documentsOf(await visit("other")).labels).toEqual([]);
+        expect(documentsOf(await visit(source))).toEqual({
+          labels: ["Alpha", "Beta"],
+          selected: null,
+        });
+        expect(documentsOf(await visit("other")).labels).toEqual(choice === "b" ? ["Other"] : []);
       }
     },
   );
 
   it("Fourth A6 distinguishes initial fallback from choosing Relay", async () => {
     const { show, pick, state, visit } = campaignWindow(role);
-    await pick(alpha);
+    await pick(alphaFile);
     const start = state.chat;
     state.fallback = true;
     expect((await show()).documents).toBeUndefined();
@@ -1421,7 +1471,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
     await show();
     await visit("relay");
     state.fallback = false;
-    expect(documentsOf(await visit(source))).toEqual({ labels: [], selected: null });
+    expect(documentsOf(await visit(source))).toEqual({ labels: ["Alpha"], selected: null });
   });
 
   for (const mode of ["failed", "superseded", "stale"]) {
@@ -1464,10 +1514,10 @@ describe.each(roles)("linked tasks for %s", (role) => {
         expect(notices(reopened)).toEqual([]);
         expect(field(reopened, "Notes").props.value).toBe(edit === "clean" ? "Submitted" : "Later");
         expect(button(reopened, "Save").props.disabled).toBe(edit === "clean");
-        expect(viewed(await show()).props.saved).toEqual(saved);
+        expect(dialogOf(await show()).props.saved).toEqual(saved);
         poll.resolve(structuredClone([a, b]));
         await settle();
-        expect(viewed(await show()).props.saved).toEqual(saved);
+        expect(dialogOf(await show()).props.saved).toEqual(saved);
         // A later write can even restore the original bytes.
         a.tasks[0] = { ...original, modified: "2026-12-03T00:00:00.000Z" };
         state.revision++;
@@ -1500,6 +1550,9 @@ describe.each(roles)("linked tasks for %s", (role) => {
       pluginCall.mockResolvedValueOnce(saved);
       submit(await editor.render());
       await settle();
+      expect((await show()).dialog).toBeNull();
+      editor.unmount();
+      await pick(alpha);
       const read = await editor.render();
       expect(field(read, "Notes").props.value).toBe(notes);
       expect(button(read, "Save").props.disabled).toBe(true);
@@ -1511,7 +1564,9 @@ describe.each(roles)("linked tasks for %s", (role) => {
     expect(documentsOf(await show())).toEqual({ labels: [], selected: null });
     a.tasks.unshift(original);
     state.revision++;
-    expect(viewed(await show()).props.saved).toEqual(original);
+    expect((await show()).dialog).toBeNull();
+    await pick(alpha);
+    expect(dialogOf(await show()).props.saved).toEqual(original);
   });
 
   it.each(["database", "access", "remote"])(
@@ -1553,7 +1608,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
       }
       await pick(alpha);
       const next = await editor.render();
-      expect(viewed(await show()).props.saved).toEqual(remote);
+      expect(dialogOf(await show()).props.saved).toEqual(remote);
       expect(field(next, "Notes").props.value).toBe(change === "database" ? "Elsewhere" : "Later");
       expect(notices(next)).toEqual(
         change === "database" ? [] : ["This task changed while you were editing it."],
@@ -1596,7 +1651,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
         expect(documentsOf(await visit(source))).toEqual({ labels: [], selected: null });
         await pick({ ...alpha, taskId: "t" });
       }
-      expect(documentsOf(await show())).toEqual({ labels: ["Created"], selected: "Created" });
+      expect(dialogOf(await show()).props.saved).toEqual(saved);
       const next = await editor.render();
       expect(field(next, "Notes").props.value).toBe(phase === "revert" ? "Submitted" : "Later");
       expect(button(next, "Save").props.disabled).toBe(phase === "revert");
@@ -1626,40 +1681,40 @@ describe.each(roles)("linked tasks for %s", (role) => {
           changes: { notes: "Later" },
         },
       ]);
-      expect(button(await editor.render(), "Save").props.disabled).toBe(true);
+      expect((await show()).dialog).toBeNull();
       editor.unmount();
     },
   );
 
-  it.each(["other", "alpha"])(
-    "Review 1 A7 shares the pending history for the latest B task %s",
-    async (taskId) => {
+  it.each(["Other", "Alpha"])(
+    "Review 1 A7 shares the pending history for the latest B file %s",
+    async (path) => {
       const { show, pick, chatAction, state, visit } = campaignWindow(role);
-      await pick(alpha);
+      await pick(alphaFile);
       const history = deferred<undefined>();
       chatAction.mockImplementationOnce(() => history.promise);
-      expect((await pick(otherTask)).navigation.busy).toBe(true);
-      const last = { ...otherTask, taskId };
+      expect((await pick(otherFile)).navigation.busy).toBe(true);
+      const last = { ...otherFile, path };
       await pick(last);
       history.resolve(undefined);
       const result = await show();
       expect(conversationId(state.chat)).toBe("other");
       expect(cardList(result).props.selected).toEqual(last);
-      const title = taskId === "other" ? "Other" : "Alpha";
-      expect(documentsOf(result)).toEqual({ labels: [title], selected: title });
+
+      expect(documentsOf(result)).toEqual({ labels: [path], selected: path });
       expect(chatAction.mock.calls).toEqual([[{ type: "open", projectId: "live", id: "other" }]]);
-      expect(documentsOf(await visit(source))).toEqual({ labels: [], selected: null });
-      expect(documentsOf(await visit("other"))).toEqual({ labels: [], selected: null });
+      expect(documentsOf(await visit(source))).toEqual({ labels: ["Alpha"], selected: null });
+      expect(documentsOf(await visit("other"))).toEqual({ labels: [path], selected: null });
     },
   );
 
   it("Review 1 A7 never takes over an unrelated navigation", async () => {
     const { show, pick, chatAction, state, visit } = campaignWindow(role);
-    await pick(alpha);
+    await pick(alphaFile);
     const history = deferred<undefined>();
     chatAction.mockImplementationOnce(() => history.promise);
     const open = (await show()).navigation.open({ kind: "conversation", id: "plain" });
-    await pick(otherTask);
+    await pick(otherFile);
     history.resolve(undefined);
     expect(await open).toBe(true);
     expect(conversationId(state.chat)).toBe("plain");
@@ -1671,11 +1726,11 @@ describe.each(roles)("linked tasks for %s", (role) => {
     "Review 2 A6 cancels history on %s even with no active document",
     async (choice) => {
       const { show, pick, strip, state, visit, chatAction } = campaignWindow(role);
-      await pick(alpha);
+      await pick(alphaFile);
       await visit(source);
       const history = deferred<undefined>();
       chatAction.mockImplementationOnce(() => history.promise);
-      expect((await pick(otherTask)).navigation.busy).toBe(true);
+      expect((await pick(otherFile)).navigation.busy).toBe(true);
       const actions = await strip();
       if (choice === "empty") actions.closeTab(source);
       else actions.newTab();
@@ -1710,8 +1765,8 @@ describe.each(roles)("linked tasks for %s", (role) => {
         .mockImplementationOnce(() => creation.promise)
         .mockImplementationOnce(() => history.promise)
         .mockImplementationOnce(() => commit.promise);
-      await pick(alpha);
-      await pick(otherTask);
+      await pick(alphaFile);
+      await pick(otherFile);
       expect(openProject).toHaveBeenCalledWith("/second", 3);
       const settings = async () => {
         expect(await (await show()).navigation.open({ kind: "page", id: "settings" })).toBe(true);
@@ -1734,9 +1789,9 @@ describe.each(roles)("linked tasks for %s", (role) => {
       if (phase === "success") {
         expect(actions).toEqual(["new", "open", "new"]);
         expect(conversationId(state.chat)).toBe("other");
-        expect(cardList(result).props.selected).toEqual(otherTask);
+        expect(cardList(result).props.selected).toEqual(otherFile);
         expect(documentsOf(result)).toEqual({ labels: ["Other"], selected: "Other" });
-        expect(documentsOf(await visit(source)).labels).toEqual([]);
+        expect(documentsOf(await visit(source)).labels).toEqual(["Alpha"]);
       } else {
         expect(actions).toEqual(
           phase === "project"
@@ -1866,7 +1921,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
         expected: "written",
         changes: { notes: "First" },
       });
-      expect(button(await editor.render(), "Save").props.disabled).toBe(true);
+      expect((await show()).dialog).toBeNull();
       editor.unmount();
     });
 
@@ -1892,7 +1947,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
         }
         editor.unmount();
         expect(documentsOf(await visit("other"))).toEqual({
-          labels: ["Campaign Home", "Add task"],
+          labels: ["Campaign Home"],
           selected: null,
         });
         if (choice === "depart") {
@@ -1905,12 +1960,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
         refresh.resolve([a, b]);
         await settle();
         expect(documentsOf(await show())).toEqual({
-          labels:
-            choice === "depart"
-              ? ["Campaign Home"]
-              : choice === "file"
-                ? ["Campaign Home", "Created", "notes.md"]
-                : ["Campaign Home", "Created"],
+          labels: choice === "file" ? ["Campaign Home", "notes.md"] : ["Campaign Home"],
           selected: choice === "file" ? "notes.md" : null,
         });
         expect(calls("saveTask")).toHaveLength(1);
@@ -1948,7 +1998,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
     submit(retry);
     await settle();
     expect(calls("saveTask")).toHaveLength(2);
-    expect(documentsOf(await show())).toEqual({ labels: ["Created"], selected: "Created" });
+    expect((await show()).dialog).toBeNull();
     editor.unmount();
   });
 
@@ -1957,15 +2007,15 @@ describe.each(roles)("linked tasks for %s", (role) => {
     async (phase) => {
       const { show, pick, strip, visit, state, a, b, pluginCall, chatAction } =
         campaignWindow(role);
-      await pick(alpha);
+      await pick(alphaFile);
       const membership = deferred<CampaignSummary[]>();
       pluginCall.mockImplementationOnce(() => membership.promise);
       state.revision++;
       await show();
       const history = deferred<undefined>();
       chatAction.mockImplementationOnce(() => history.promise);
-      await pick(otherTask);
-      await pick({ ...otherTask, taskId: "alpha" });
+      await pick(otherFile);
+      await pick({ ...otherFile, path: "Alpha" });
       history.resolve(undefined);
       const waiting = await show();
       expect(conversationId(state.chat)).toBe("other");
@@ -1982,9 +2032,9 @@ describe.each(roles)("linked tasks for %s", (role) => {
         expect(documentsOf(result)).toEqual({ labels: ["Alpha"], selected: null });
         expect(documentsOf(await visit("other"))).toEqual({ labels: [], selected: null });
       } else {
-        expect(cardList(result).props.selected).toEqual({ ...otherTask, taskId: "alpha" });
+        expect(cardList(result).props.selected).toEqual({ ...otherFile, path: "Alpha" });
         expect(documentsOf(result)).toEqual({ labels: ["Alpha"], selected: "Alpha" });
-        expect(documentsOf(await visit(source)).labels).toEqual([]);
+        expect(documentsOf(await visit(source)).labels).toEqual(["Alpha"]);
       }
     },
   );
@@ -2005,9 +2055,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
       submit(await editor.render());
       await editor.render();
       if (replacing) {
-        const form = (await show()).documents;
-        if (!form?.active) throw new Error("Missing form");
-        form.act({ type: "close", id: form.active });
+        call(dialogOf(await show()), "onClose");
         editor.unmount();
         await pick(newTask);
         const replacement = await editor.render();
@@ -2015,9 +2063,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
         type(replacement, "Notes", "Replacement");
         await editor.render();
         if (phase === "closed replacement") {
-          const next = (await show()).documents;
-          if (!next?.active) throw new Error("Missing replacement");
-          next.act({ type: "close", id: next.active });
+          call(dialogOf(await show()), "onClose");
           editor.unmount();
           await show();
         }
@@ -2029,7 +2075,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
         const next = await editor.render();
         expect(field(next, "Notes").props.value).toBe("Replacement");
         expect(button(next, "Add").props.disabled).toBe(false);
-        expect(documentsOf(await show())).toEqual({ labels: ["Add task"], selected: "Add task" });
+        expect(documentsOf(await show())).toEqual({ labels: [], selected: null });
       } else {
         type(await editor.render(), "Notes", "First");
         await editor.render();
@@ -2181,7 +2227,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
       }
       if (phase === "newer") {
         // Our own acknowledgement advances the base. Only a different revision conflicts.
-        expect(viewed(await show()).props.saved).toEqual(saved);
+        expect(dialogOf(await show()).props.saved).toEqual(saved);
         a.tasks[0] = { ...saved, digest: "remote", task: { ...saved.task, notes: "Elsewhere" } };
         app.changed();
         const remote = await editor.render();
@@ -2213,7 +2259,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
         call(cardList(await show()), "onItem", { ...item, campaignId: "w" });
       await open({ kind: "file", path: "first.md" });
       await open({ kind: "new-task" });
-      const original = viewed(await show());
+      const original = dialogOf(await show());
       const write = deferred<CampaignTask>();
       pluginCall.mockImplementationOnce(() => write.promise);
       const pending = call(original, "onSave", { title: "Created" }, undefined);
@@ -2230,10 +2276,10 @@ describe.each(roles)("linked tasks for %s", (role) => {
       await show();
       await open({ kind: "file", path: "last.md" });
       const polled = await choose("t");
-      const taskId = polled.documents?.active;
+      expect(dialogOf(polled).props.saved).toEqual(saved);
       expect(documentsOf(polled)).toEqual({
-        labels: ["first.md", "Add task", "last.md", "Created"],
-        selected: "Created",
+        labels: ["first.md", "last.md"],
+        selected: "last.md",
       });
       if (selection === "file") await open({ kind: "file", path: "last.md" });
       if (selection === "form") await open({ kind: "new-task" });
@@ -2247,17 +2293,9 @@ describe.each(roles)("linked tasks for %s", (role) => {
       refresh.resolve([a]);
       await pending;
       const after = await show();
-      expect(documentsOf(after)).toEqual({
-        labels: ["first.md", "last.md", "Created"],
-        selected: selection === "file" ? "last.md" : "Created",
-      });
-      expect(after.documents?.active).toBe(
-        selection === "form" ? taskId : before.documents?.active,
-      );
-      expect(after.documents?.tabs.map((tab) => tab.id)).toEqual(
-        before.documents?.tabs.filter((tab) => tab.label !== "Add task").map((tab) => tab.id),
-      );
-      expect(calls("saveTask")).toHaveLength(1);
+      expect(documentsOf(after)).toEqual(documentsOf(before));
+      if (selection === "file") expect(after.dialog).toBeNull();
+      else expect(dialogOf(after).props.saved).toEqual(selection === "form" ? undefined : saved);
     },
   );
 
@@ -2274,18 +2312,19 @@ describe.each(roles)("linked tasks for %s", (role) => {
     expect(cardList(front).props.selected).toEqual(home);
     call(viewed(front), "onItem", other);
     const linked = await show();
-    expect(documentsOf(linked)).toEqual({ labels: ["Campaign Home", "Other"], selected: "Other" });
-    expect(cardList(linked).props.selected).toEqual(other);
+    expect(documentsOf(linked)).toEqual({ labels: ["Campaign Home"], selected: "Campaign Home" });
+    expect(cardList(linked).props.selected).toEqual(home);
+    expect(dialogOf(linked).props.saved).toMatchObject({ task: { id: "other" } });
     expect(state.chat).toBe(original);
     expect(chatAction).not.toHaveBeenCalled();
     const source = role === "Work Owner" ? "owner" : "side";
-    expect(documentsOf(await visit(source))).toEqual({ labels: ["Alpha"], selected: null });
+    expect(documentsOf(await visit(source))).toEqual({ labels: [], selected: null });
     await pick(home);
-    expect(cardList(await pick(alpha)).props.selected).toEqual(alpha);
+    expect(cardList(await pick(alpha)).props.selected).toEqual(home);
     expect(state.chat).toBe(original);
     await pick(home);
     expect(documentsOf(await visit("other"))).toEqual({
-      labels: ["Campaign Home", "Other"],
+      labels: ["Campaign Home"],
       selected: null,
     });
     expect(documentsOf(await visit(source))).toEqual({ labels: [], selected: null });
@@ -2303,7 +2342,8 @@ describe.each(roles)("linked tasks for %s", (role) => {
     expect(viewed(await show()).type).toBe(CampaignHome);
     base.databaseEpoch++;
     expect(documentsOf(await show())).toEqual({ labels: [], selected: null });
-    expect(documentsOf(await choose("beta"))).toEqual({ labels: ["Beta"], selected: "Beta" });
+    expect((await show()).dialog).toBeNull();
+    expect(dialogOf(await choose("beta")).props.saved).toMatchObject({ task: { id: "beta" } });
   });
 
   it("A7 cancels the obsolete owner history load when Beta wins", async () => {
@@ -2312,7 +2352,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
     await pick({ kind: "task", campaignId: "w", taskId: "alpha" });
     const history = deferred<undefined>();
     chatAction.mockImplementationOnce(() => history.promise);
-    const loading = await pick({ kind: "task", campaignId: "b", taskId: "other" });
+    const loading = await pick(otherFile);
     expect(loading.navigation.busy).toBe(true);
     expect(chatAction).toHaveBeenCalledWith({ type: "open", projectId: "live", id: "other" });
     await pick({ kind: "task", campaignId: "w", taskId: "beta" });
@@ -2320,31 +2360,27 @@ describe.each(roles)("linked tasks for %s", (role) => {
     const settled = await show();
     expect(settled.navigation.busy).toBe(false);
     expect(state.chat).toBe(source);
-    expect(documentsOf(settled)).toEqual({ labels: ["Alpha", "Beta"], selected: "Beta" });
+    expect(documentsOf(settled)).toEqual({ labels: [], selected: null });
+    expect(dialogOf(settled).props.saved).toMatchObject({ task: { id: "beta" } });
     expect(documentsOf(await visit("other"))).toEqual({ labels: [], selected: null });
     expect(documentsOf(await visit("owner"))).toEqual({ labels: [], selected: null });
   });
 
   it.each([
-    [{ kind: "task", taskId: "other" }, "Other"],
-    [{ kind: "pull", number: 8 }, "PR 8"],
-    [{ kind: "new-task" }, "Add task"],
-  ] as const)("A6/A7 dismisses New only for successful sidebar arrival %j", async (item, label) => {
-    const { show, pick, state, visit, b, chatAction } = campaignWindow(role);
+    [{ kind: "task", taskId: "other" }, TaskDialog],
+    [{ kind: "pull", number: 8 }, PullDialog],
+    [{ kind: "new-task" }, TaskDialog],
+  ] as const)("A6/A7 keeps New open under sidebar detail %j", async (item, component) => {
+    const { show, pick, state, b, chatAction } = campaignWindow(role);
     b.pullRequests = [{ number: 8, title: "Review" } as CampaignPull];
-    const alpha = await pick({ kind: "task", campaignId: "w", taskId: "alpha" });
-    alpha.documents?.act({ type: "leave" });
     state.blank = true;
-    expect(documentsOf(await show())).toEqual({ labels: ["Alpha"], selected: null });
-    const request = { ...item, campaignId: "b" };
-    chatAction.mockRejectedValueOnce(new Error("History unavailable"));
-    expect(documentsOf(await pick(request))).toEqual({ labels: ["Alpha"], selected: null });
+    const before = documentsOf(await show());
+    const arrival = await pick({ ...item, campaignId: "b" });
+    expect(dialogOf(arrival).type).toBe(component);
     expect(state.blank).toBe(true);
-    const arrival = await pick(request);
-    expect(state.blank).toBe(false);
-    expect(documentsOf(arrival)).toEqual({ labels: [label], selected: label });
-    expect(cardList(await show()).props.selected).toEqual(request);
-    expect(documentsOf(await visit("owner"))).toEqual({ labels: [], selected: null });
+    call(dialogOf(arrival), "onClose");
+    expect(documentsOf(await show())).toEqual(before);
+    expect(chatAction).not.toHaveBeenCalled();
   });
 
   it.each(["plain", "other"])(
@@ -2360,7 +2396,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
       state.listed = true;
       const restored = await show();
       expect(restored.workerId).toBe("sub");
-      expect(documentsOf(restored)).toEqual({ labels: ["Alpha"], selected: "Alpha" });
+      expect(dialogOf(restored).type).toBe(TaskDialog);
       await visit(fallback);
       expect(documentsOf(await visit("sub"))).toEqual({ labels: [], selected: null });
     },
@@ -2384,13 +2420,16 @@ describe.each(roles)("linked tasks for %s", (role) => {
         await settle();
         expect(calls("listAll")).toHaveLength(2);
       }
+      if (phase === "edit") {
+        type(await editor.render(), "Notes", "Newer");
+        await editor.render();
+      }
       editor.unmount();
       await visit("other");
       if (phase === "return" || phase === "replace" || phase === "edit") {
         const back = await visit(source);
-        expect(documentsOf(back)).toEqual({ labels: ["Add task"], selected: null });
-        if (phase !== "return") {
-          if (phase === "replace") back.documents?.act({ type: "close", id: -1 });
+        expect(documentsOf(back)).toEqual({ labels: [], selected: null });
+        if (phase === "replace") {
           await pick(newTask);
           type(await editor.render(), "Notes", "Newer");
           await editor.render();
@@ -2410,7 +2449,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
         refresh.resolve(structuredClone([a, b]));
         await settle();
         if (phase === "replace") {
-          expect(documentsOf(await show())).toEqual({ labels: ["Add task"], selected: "Add task" });
+          expect(documentsOf(await show())).toEqual({ labels: [], selected: null });
           const separate = await editor.render();
           expect(field(separate, "Notes").props.value).toBe("Newer");
           expect(button(separate, "Add").props.disabled).toBe(false);
@@ -2431,34 +2470,26 @@ describe.each(roles)("linked tasks for %s", (role) => {
     },
   );
 
-  it("A8 forgets a hidden task while keeping the temporarily missing pull request", async () => {
-    const { a, app, visit, target, other, show, choose } = linkedCampaigns(role);
+  it.each(["task", "pull"])("A8 closes a missing %s without reopening on refresh", async (kind) => {
+    const { a, app, visit, target, show } = linkedCampaigns(role);
     const pull = { number: 8, title: "Review" } as CampaignPull;
     a.pullRequests = [pull];
     await visit(target);
-    const open = async (item: object) =>
-      call(cardList(await show()), "onItem", { ...item, campaignId: "w" });
-    await open({ kind: "file", path: "a.md" });
-    await open({ kind: "pull", number: 8 });
-    await open({ kind: "new-task" });
-    await choose("alpha");
+    call(cardList(await show()), "onItem", alphaFile);
+    const request = kind === "task" ? alpha : { kind: "pull", campaignId: "w", number: 8 };
+    call(cardList(await show()), "onItem", request);
+    expect(dialogOf(await show()).type).toBe(kind === "task" ? TaskDialog : PullDialog);
     const original = a.tasks;
     a.tasks = original.slice(1);
     a.pullRequests = [];
     app.changed();
-    expect(documentsOf(await show())).toEqual({ labels: ["a.md", "Add task"], selected: null });
-    await visit(other);
+    expect((await show()).dialog).toBeNull();
     a.tasks = original;
     a.pullRequests = [pull];
     app.changed();
-    expect(documentsOf(await visit(target))).toEqual({
-      labels: ["a.md", "PR 8", "Add task"],
-      selected: null,
-    });
-    expect(documentsOf(await choose("alpha"))).toEqual({
-      labels: ["a.md", "PR 8", "Add task", "Alpha"],
-      selected: "Alpha",
-    });
+    const restored = await show();
+    expect(restored.dialog).toBeNull();
+    expect(documentsOf(restored)).toEqual({ labels: ["Alpha"], selected: "Alpha" });
   });
 
   it("A4 ignores an old membership response after a rapid return and reopen", async () => {
@@ -2477,7 +2508,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
     expect(documentsOf(await visit(target)).labels).toEqual([]);
     await choose("alpha");
     delayed.resolve([summary({ id: "b" })]);
-    expect(documentsOf(await show())).toEqual({ labels: ["Alpha"], selected: "Alpha" });
+    expect(dialogOf(await show()).props.saved).toMatchObject({ task: { id: "alpha" } });
   });
 
   it("A5 leaves for a project chat directly and through history", async () => {
@@ -2489,6 +2520,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
       await app.open({ kind: "conversation", id: "plain" });
       app.state.openedChat = "plain";
       app.show(plain);
+      expect((await show()).dialog).toBeNull();
       expect((await show()).activeTarget).toEqual({ section: "chats", key: "chat:plain" });
       history.observe({ page: "chat", chat: "plain" });
     };
@@ -2514,10 +2546,9 @@ describe.each(roles)("linked tasks for %s", (role) => {
   });
 
   it("A6 waits through a page, New, Relay fallback, failure and unknown membership", async () => {
-    const { app, target, visit, choose, show, navigation, other, pluginCall, a, b } =
-      linkedCampaigns(role);
+    const { app, target, visit, show, navigation, other, pluginCall, a, b } = linkedCampaigns(role);
     await visit(target);
-    await choose("alpha");
+    call(cardList(await show()), "onItem", alphaFile);
     const retained = async () => expect(documentsOf(await visit(target)).labels).toEqual(["Alpha"]);
     const relay = { kind: "relay", conversationId: "relay" };
     app.state.shown = false;
@@ -2556,15 +2587,15 @@ describe.each(roles)("linked tasks for %s", (role) => {
     delayed.resolve([a, b]);
     expect(documentsOf(await show()).labels).toEqual(["Alpha"]);
     await visit(other);
-    expect(documentsOf(await visit(target)).labels).toEqual([]);
+    expect(documentsOf(await visit(target)).labels).toEqual(["Alpha"]);
   });
 
   it("A6 waits for missing worker ownership, then honors the resolved parent", async () => {
-    const { a, app, visit, target, choose, show, ordinary } = linkedCampaigns(role);
+    const { a, app, visit, target, show, ordinary } = linkedCampaigns(role);
     // A known run alone does not identify the worker's campaign. No task supplies a fallback.
     for (const entry of a.tasks) entry.task.agents = [];
     await visit(target);
-    await choose("alpha");
+    call(cardList(await show()), "onItem", alphaFile);
     app.owner.workers = [];
     await visit(app.owner, "sub");
     app.owner.workers = ["sub"];
@@ -2576,11 +2607,11 @@ describe.each(roles)("linked tasks for %s", (role) => {
     await visit(app.owner, "sub");
     ordinary.workers = ["sub"];
     await show();
-    expect(documentsOf(await visit(target))).toEqual({ labels: [], selected: null });
+    expect(documentsOf(await visit(target))).toEqual({ labels: ["Alpha"], selected: null });
   });
 
-  it("A6 waits for the replacement after close and keeps tasks on the default page", async () => {
-    const { app, target, side, other, visit, choose, show } = linkedCampaigns(role);
+  it("A6 waits for the replacement after close and keeps files on the default page", async () => {
+    const { app, target, side, other, visit, show } = linkedCampaigns(role);
     const same = target === side ? app.owner : side;
     const close = async (replacement: object | undefined, background = false) => {
       const current = await show();
@@ -2617,7 +2648,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
       );
     };
     await visit(target);
-    await choose("alpha");
+    call(cardList(await show()), "onItem", alphaFile);
     await close(other, true);
     expect(documentsOf(await show()).labels).toEqual(["Alpha"]);
     await close(undefined);
@@ -2627,41 +2658,10 @@ describe.each(roles)("linked tasks for %s", (role) => {
     await close(same);
     expect(documentsOf(await show())).toEqual({ labels: ["Alpha"], selected: null });
     await close(other);
-    expect(documentsOf(await visit(target)).labels).toEqual([]);
+    expect(documentsOf(await visit(target)).labels).toEqual(["Alpha"]);
   });
 
-  it("A7 selects only the requested task on direct switches with matching titles", async () => {
-    const { app, target, other, visit, choose, show } = linkedCampaigns(role);
-    await visit(other);
-    await choose("other", "b");
-    await visit(target);
-    await choose("alpha");
-    await choose("alpha", "b");
-    app.show(other);
-    const arrival = await show();
-    expect(documentsOf(arrival)).toEqual({ labels: ["Alpha"], selected: "Alpha" });
-    expect(cardList(arrival).props.selected).toEqual({
-      kind: "task",
-      campaignId: "b",
-      taskId: "alpha",
-    });
-    expect(documentsOf(await choose("alpha", "b"))).toEqual({
-      labels: ["Alpha"],
-      selected: "Alpha",
-    });
-    await choose("beta");
-    app.show(app.owner);
-    const back = await show();
-    expect(documentsOf(back)).toEqual({ labels: ["Beta"], selected: "Beta" });
-    expect(cardList(back).props.selected).toEqual({
-      kind: "task",
-      campaignId: "w",
-      taskId: "beta",
-    });
-    expect(documentsOf(await visit(other))).toEqual({ labels: [], selected: null });
-  });
-
-  it("A7 a later normal open of the same owner supersedes a pending task", async () => {
+  it("A7 a later normal open of the same owner supersedes a pending file", async () => {
     const { a, b, app, target, other, visit, choose, show, pluginCall } = linkedCampaigns(role);
     await visit(target);
     await choose("alpha");
@@ -2669,15 +2669,15 @@ describe.each(roles)("linked tasks for %s", (role) => {
     pluginCall.mockImplementationOnce(() => delayed.promise);
     app.changed();
     await show();
-    await choose("other", "b");
+    call(cardList(await show()), "onItem", otherFile);
+    await show();
     app.show(other);
     await show();
     await visit(other);
     delayed.resolve([a, b]);
     expect(documentsOf(await show())).toEqual({ labels: [], selected: null });
-    expect(documentsOf(await choose("other", "b"))).toEqual({
-      labels: ["Other"],
-      selected: "Other",
+    expect(dialogOf(await choose("other", "b")).props.saved).toMatchObject({
+      task: { id: "other" },
     });
   });
 
@@ -2689,55 +2689,25 @@ describe.each(roles)("linked tasks for %s", (role) => {
       await visit(other);
       call(cardList(await show()), "onItem", { kind: "file", campaignId: "b", path: "kept.md" });
       await visit(target);
-      await choose("alpha");
+      call(cardList(await show()), "onItem", alphaFile);
       const delayed = deferred<boolean>();
       navigation.open.mockImplementationOnce(() => delayed.promise);
-      await choose("alpha", "b");
+      call(cardList(await show()), "onItem", otherFile);
+      await show();
       if (failure === "supersede") {
         await choose("beta");
         delayed.resolve(true);
       } else if (failure === "reject") delayed.reject(new Error("Unavailable"));
       else delayed.resolve(false);
       const source = await show();
-      expect(documentsOf(source).labels).toEqual(
-        failure === "supersede" ? ["Alpha", "Beta"] : ["Alpha"],
-      );
-      expect(documentsOf(source).selected).toBe(failure === "supersede" ? "Beta" : "Alpha");
+      expect(documentsOf(source)).toEqual({ labels: ["Alpha"], selected: "Alpha" });
+      if (failure === "supersede")
+        expect(dialogOf(source).props.saved).toMatchObject({ task: { id: "beta" } });
       expect(chatAction).not.toHaveBeenCalled();
       expect(notify.mock.calls).toEqual(failure === "reject" ? [["Unavailable.", "error"]] : []);
       expect(documentsOf(await visit(other))).toEqual({ labels: ["kept.md"], selected: null });
     },
   );
-
-  it("A4 clears only departing tasks on both legs of a campaign round trip", async () => {
-    const { visit, target, other, choose, show } = linkedCampaigns(role);
-    const file = async (campaignId: string, path: string) => {
-      call(cardList(await show()), "onItem", { kind: "file", campaignId, path });
-    };
-    await visit(target);
-    await file("w", "first.md");
-    await choose("alpha");
-    await file("w", "second.md");
-    expect(documentsOf(await choose("beta"))).toEqual({
-      labels: ["first.md", "Alpha", "second.md", "Beta"],
-      selected: "Beta",
-    });
-    await visit(other);
-    await file("b", "b.md");
-    expect(documentsOf(await choose("other", "b"))).toEqual({
-      labels: ["b.md", "Other"],
-      selected: "Other",
-    });
-    const back = await visit(target);
-    expect(documentsOf(back)).toEqual({ labels: ["first.md", "second.md"], selected: null });
-    await choose("alpha");
-    await file("w", "first.md");
-    expect(documentsOf(await visit(other))).toEqual({ labels: ["b.md"], selected: null });
-    expect(documentsOf(await visit(target))).toEqual({
-      labels: ["first.md", "second.md"],
-      selected: null,
-    });
-  });
 
   it("A1 opens and refreshes a linked chat without selecting a task", async () => {
     const { show, visit, target, owner, app } = linkedCampaigns(role);
@@ -2755,42 +2725,38 @@ describe.each(roles)("linked tasks for %s", (role) => {
     expect(documentsOf(await visit(target))).toEqual({ labels: [], selected: null });
   });
 
-  it("A2 reuses Alpha from Home and closes only the chosen task", async () => {
-    const { visit, target, choose, show, owner } = linkedCampaigns(role);
-    await visit(target);
-    expect(documentsOf(await choose("alpha"))).toEqual({ labels: ["Alpha"], selected: "Alpha" });
-    await visit(target);
-    const alpha = await choose("alpha", "w", true);
-    expect(documentsOf(alpha)).toEqual({ labels: ["Alpha"], selected: "Alpha" });
-    expect(viewed(alpha).props.saved).toMatchObject({ task: { id: "alpha", owner } });
-    const beta = await choose("beta");
-    beta.documents?.act({ type: "close", id: -1 });
-    expect(documentsOf(await show())).toEqual({ labels: ["Beta"], selected: "Beta" });
-    beta.documents?.act({ type: "close", id: -2 });
-    expect(documentsOf(await visit(target))).toEqual({ labels: [], selected: null });
-    expect(documentsOf(await choose("alpha"))).toEqual({ labels: ["Alpha"], selected: "Alpha" });
-  });
-
-  it("A3 keeps reordered tasks inactive across owner, side and worker chats", async () => {
-    const { visit, target, choose, app, side } = linkedCampaigns(role);
+  it("A2 reopens the same draft from the Home sidecar without changing tabs", async () => {
+    const { visit, target, choose, show } = linkedCampaigns(role);
     await visit(target);
     await choose("alpha");
-    const beta = await choose("beta");
-    beta.documents?.act({ type: "move", id: -2, to: 0 });
-    for (const chat of [app.owner, side, app.owner]) {
-      expect(documentsOf(await visit(chat))).toEqual({ labels: ["Beta", "Alpha"], selected: null });
-    }
-    expect(documentsOf(await visit(app.owner, "sub"))).toEqual({
-      labels: ["Beta", "Alpha"],
-      selected: null,
-    });
-    const again = await choose("beta");
-    expect(documentsOf(again)).toEqual({ labels: ["Beta", "Alpha"], selected: "Beta" });
-    expect(cardList(again).props.selected).toEqual({
-      kind: "task",
+    const editor = taskEditor(show);
+    type(await editor.render(), "Notes", "Draft");
+    expect(field(await editor.render(), "Notes").props.value).toBe("Draft");
+    call(dialogOf(await show()), "onClose");
+    editor.unmount();
+    const opened = await choose("alpha", "w", true);
+    expect(documentsOf(opened)).toEqual({ labels: [], selected: null });
+    expect(field(await editor.render(), "Notes").props.value).toBe("Draft");
+    editor.unmount();
+  });
+  it("A3 keeps matching titles in separate campaigns independent over a worker chat", async () => {
+    const { visit, app, choose, show, a, b } = linkedCampaigns(role);
+    await visit(app.owner, "sub");
+    const editor = taskEditor(show);
+    expect(dialogOf(await choose("alpha")).props.saved).toEqual(a.tasks[0]);
+    type(await editor.render(), "Notes", "Draft");
+    expect(field(await editor.render(), "Notes").props.value).toBe("Draft");
+    call(dialogOf(await show()), "onClose");
+    editor.unmount();
+    const opened = await choose("alpha", "b");
+    expect(cardList(opened).props.selected).toEqual({
+      kind: "agent",
       campaignId: "w",
-      taskId: "beta",
+      runId: "sub",
     });
+    expect(dialogOf(opened).props.saved).toEqual(b.tasks.find((t) => t.task.id === "alpha"));
+    expect(field(await editor.render(), "Notes").props.value).toBe("");
+    editor.unmount();
   });
 });
 
@@ -2886,8 +2852,9 @@ describe("campaigns on the Chats page", () => {
       text: "Confirmed: Merge pull request 412",
     });
     call(cardList(await show()), "onItem", { kind: "pull", campaignId: "w", number: 412 });
-    const panel = viewed(await show());
-    expect(panel.type).toBe(PullView);
+    const panel = dialogOf(await show());
+    expect(panel.type).toBe(PullDialog);
+    vi.stubGlobal("document", undefined);
     const html = renderToStaticMarkup(panel as never);
     expect(html).toContain("Merged without an independent review");
     expect(html).toContain("Merged outside Code60");
@@ -2897,8 +2864,8 @@ describe("campaigns on the Chats page", () => {
   it("opens a task, saves it with its version, and opens a file from it", async () => {
     const { show, calls } = page([summary()]);
     call(cardList(await show()), "onItem", { kind: "task", campaignId: "w", taskId: "t" });
-    const panel = viewed(await show());
-    expect(panel.type).toBe(TaskView);
+    const panel = dialogOf(await show());
+    expect(panel.type).toBe(TaskDialog);
     await call(panel, "onSave", { title: "New" }, task("1"));
     expect(calls("saveTask")).toEqual([
       {
@@ -2911,13 +2878,10 @@ describe("campaigns on the Chats page", () => {
       },
     ]);
     call(panel, "onFile", "a.md");
-    // The file opens as a tab next to the task's.
-    const { documents } = await show();
-    expect(documents?.tabs.map(({ id, label }) => [id, label])).toEqual([
-      [-1, task("1").task.title],
-      [-2, "a.md"],
-    ]);
-    expect(documents?.active).toBe(-2);
+    const { documents, dialog } = await show();
+    expect(dialog).toBeNull();
+    expect(documents?.tabs.map(({ id, label }) => [id, label])).toEqual([[-1, "a.md"]]);
+    expect(documents?.active).toBe(-1);
     const view = documents?.view as Node;
     expect(view.type).toBe(WorkspaceFileView);
     await call(view, "readFile", "a.md");
@@ -2931,53 +2895,65 @@ describe("campaigns on the Chats page", () => {
     const left = (await show()).documents;
     expect(left?.active).toBeNull();
     expect(left?.view).toBeNull();
-    expect(left?.tabs).toHaveLength(2);
-    left?.act({ type: "close", id: -2 });
-    expect((await show()).documents?.tabs).toHaveLength(1);
+    expect(left?.tabs).toHaveLength(1);
+    left?.act({ type: "close", id: -1 });
+    expect((await show()).documents?.tabs).toHaveLength(0);
   });
 
-  it("turns the form of a new task into that task's tab", async () => {
-    const { show, calls } = page([summary()]);
+  it("creates a task without adding a tab or switching chats", async () => {
+    const { show, calls, navigation } = page([summary()]);
     call(cardList(await show()), "onItem", { kind: "new-task", campaignId: "w" });
-    const form = await show();
-    expect(form.documents?.tabs.map(({ label }) => label)).toEqual(["Add task"]);
-    (viewed(form).props.kept as ReturnType<typeof keeper>).set("typed");
-    await call(viewed(form), "onSave", { title: "New" }, undefined);
+    const form = dialogOf(await show());
+    expect(form.type).toBe(TaskDialog);
+    expect(form.props.saved).toBeUndefined();
+    await call(form, "onSave", { title: "New" }, undefined);
     expect(calls("saveTask")).toEqual([
       { projectId: "stored", databaseEpoch: 3, id: "w", changes: { title: "New" } },
     ]);
+    call(form, "onClose");
     const saved = await show();
-    expect(cardList(saved).props.selected).toEqual({
-      kind: "task",
-      campaignId: "w",
-      taskId: "t",
-    });
-    expect(saved.documents?.tabs.map(({ id }) => id)).toEqual([-1]);
-    // The next new task starts empty.
-    call(cardList(saved), "onItem", { kind: "new-task", campaignId: "w" });
-    const next = viewed(await show());
-    expect((next.props.kept as ReturnType<typeof keeper>).get()).toBeUndefined();
+    expect(saved.dialog).toBeNull();
+    expect(saved.documents?.tabs).toEqual([]);
+    expect(navigation.open).not.toHaveBeenCalled();
   });
 
-  it("shows the chat again when the same Work Owner reopens, and keeps the tab", async () => {
-    const { show, app } = page([summary()]);
-    call(cardList(await show()), "onItem", { kind: "task", campaignId: "w", taskId: "t" });
-    expect((await show()).documents?.active).toBe(-1);
-    // The Work Owner's row, an alert or Relay: the very chat under the task.
-    await app.open({ kind: "conversation", id: "owner" });
-    const parts = await show();
-    expect(parts.documents?.active).toBeNull();
-    expect(parts.documents?.tabs).toHaveLength(1);
+  it("keeps the selected file and both drafts when inspecting another campaign", async () => {
+    const { show, navigation, chatAction } = page([summary(), summary({ id: "other" })]);
+    call(cardList(await show()), "onItem", { kind: "file", campaignId: "w", path: "a.md" });
+    const file = await show();
+    (viewed(file).props.kept as ReturnType<typeof keeper>).set("file draft");
+    const item = { kind: "task", campaignId: "other", taskId: "t" };
+    call(cardList(file), "onItem", item);
+    const opened = await show();
+    expect(opened.documents?.active).toBe(-1);
+    expect(dialogOf(opened).type).toBe(TaskDialog);
+    (dialogOf(opened).props.kept as ReturnType<typeof keeper>).set("task draft");
+    call(dialogOf(opened), "onClose");
+    const closed = await show();
+    expect(closed.dialog).toBeNull();
+    expect(closed.documents?.tabs).toEqual(file.documents?.tabs);
+    expect((viewed(closed).props.kept as ReturnType<typeof keeper>).get()).toBe("file draft");
+    call(cardList(closed), "onItem", item);
+    const again = dialogOf(await show());
+    expect((again.props.kept as ReturnType<typeof keeper>).get()).toBe("task draft");
+    expect(navigation.open).not.toHaveBeenCalled();
+    expect(chatAction).not.toHaveBeenCalled();
+    call(again, "onAgent", "worker");
+    expect((await show()).dialog).toBeNull();
+    expect(navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "worker" });
   });
 
-  it("brings up the campaign's chat for an item opened from another one", async () => {
-    const relay = { id: "relay", kind: "relay", run: { id: "relay", status: "idle", pending: [] } };
-    const { show, app, navigation } = page([summary()], { chat: relay });
+  it("closes a removed task without turning it into a new task", async () => {
+    const list = [summary()];
+    const { show, app } = page(list);
     call(cardList(await show()), "onItem", { kind: "task", campaignId: "w", taskId: "t" });
-    await settle();
-    expect(navigation.open).toHaveBeenCalledWith({ kind: "conversation", id: "owner" });
-    app.show(app.owner);
-    expect(viewed(await show()).type).toBe(TaskView);
+    expect(dialogOf(await show()).type).toBe(TaskDialog);
+    list[0] = summary({ tasks: [] });
+    app.changed();
+    expect((await show()).dialog).toBeNull();
+    list[0] = summary();
+    app.changed();
+    expect((await show()).dialog).toBeNull();
   });
 
   it("renames and archives, and offers no Reopen: Settings, Archive restores", async () => {
@@ -3079,19 +3055,22 @@ describe("Campaign Home", () => {
     expect(chatAction.mock.calls.map(([request]) => request.type)).toEqual(["new", "open"]);
   });
 
-  it("opens a task or a pull request from the Sidecar tab as a tab over the chat", async () => {
+  it("opens task and pull request dialogs from the Sidecar without changing the chat", async () => {
     const pulls = [{ repository: "acme/shop", number: 7, title: "Change", state: "open" }];
     const { show, navigation } = page([
       summary({ pullRequests: pulls } as unknown as Partial<CampaignSummary>),
     ]);
     call(homeOf(await show()), "onItem", { kind: "task", campaignId: "w", taskId: "t" });
     const withTask = await show();
-    expect(viewed(withTask).type).toBe(TaskView);
-    expect(rowOf(withTask)).toEqual({ kind: "task", campaignId: "w", taskId: "t" });
+    expect(dialogOf(withTask).type).toBe(TaskDialog);
+    expect(rowOf(withTask)).toEqual({ kind: "agent", campaignId: "w", runId: "owner" });
+    call(dialogOf(withTask), "onClose");
     call(homeOf(withTask), "onItem", { kind: "pull", campaignId: "w", number: 7 });
     const withPull = await show();
-    expect(viewed(withPull).type).toBe(PullView);
-    expect(withPull.documents?.tabs).toHaveLength(2);
+    expect(dialogOf(withPull).type).toBe(PullDialog);
+    expect(withPull.documents?.tabs).toEqual([]);
+    call(dialogOf(withPull), "onClose");
+    expect((await show()).dialog).toBeNull();
     expect(navigation.open).not.toHaveBeenCalled();
   });
 
@@ -3206,9 +3185,11 @@ describe("Campaign Home in the Sidecar", () => {
     expect(all(tab.node.props.rules).some((each) => each.type === CampaignRulesCard)).toBe(true);
     const cards = all(tab.node.props.questions).filter((each) => each.type === QuestionCard);
     expect(cards.map((each) => each.props.question)).toEqual([question]);
-    // Its rows open in the Main Tab Area what they open from Home.
+    // Its rows open the same dialogs as standalone Home.
     call(tab.node, "onItem", { kind: "task", campaignId: "w", taskId: "t" });
-    expect(viewed(await show()).type).toBe(TaskView);
+    const task = dialogOf(await show());
+    expect(task.type).toBe(TaskDialog);
+    call(task, "onClose");
     call(tab.node, "onAgent", "sub");
     expect(navigation.open).toHaveBeenLastCalledWith({ kind: "conversation", id: "sub" });
     call(tab.node, "onAssistant", "bugs");

@@ -145,14 +145,19 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await expect(home).toContainText("No pull requests yet");
     await shot(page, "2b-home");
 
-    // A task opens as a tab over the Work Owner's chat.
-    await home.getByRole("button", { name: "Write the export", exact: true }).click();
+    // A task opens in place and returns keyboard focus to the Sidecar.
     const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
     const taskTab = strip.getByRole("tab", { name: "Write the export", exact: true });
-    const panel = page.getByRole("region", { name: "Document: Write the export", exact: true });
-    await expect(taskTab).toHaveAttribute("aria-selected", "true");
-    await expect(panel).toBeVisible();
-    await expect(message).toBeHidden();
+    const panel = page.getByRole("dialog", { name: "Edit Task", exact: true });
+    const sidecarTask = home.getByRole("button", { name: "Write the export", exact: true });
+    await sidecarTask.click();
+    await expect(panel.getByLabel("Title")).toBeFocused();
+    await expect(panel.getByLabel("Title")).toHaveValue("Write the export");
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(sidecarTask).toBeFocused();
+    await expect(taskTab).toHaveCount(0);
+    await expect(message).toBeVisible();
     await row("Collapse Orders export").click();
     await header.click();
     const fullHome = page.locator(".chat-conversations > .campaign-home");
@@ -161,14 +166,20 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await expect(message).toBeHidden();
     await expect(homeTab).toHaveAttribute("aria-selected", "true");
     await expect(panel).toHaveCount(0);
-    await expect(taskTab).toHaveAttribute("aria-selected", "false");
     await expect(row("Expand Orders export")).toHaveAttribute("aria-expanded", "false");
-    // Home links open the same task. Enter on the title returns to the same Home tab.
-    await fullHome.getByRole("button", { name: "Write the export", exact: true }).click();
+    // The standalone Home stays selected when inspecting a task.
+    const homeTask = fullHome.getByRole("button", { name: "Write the export", exact: true });
+    await homeTask.click();
     await expect(panel).toBeVisible();
+    await panel.getByRole("button", { name: "Close Edit Task" }).click();
+    await expect(homeTask).toBeFocused();
+    await expect(homeTab).toHaveAttribute("aria-selected", "true");
+    await expect(taskTab).toHaveCount(0);
     await header.press("Enter");
     await expect(fullHome).toBeVisible();
     await expect(homeTab).toHaveCount(1);
+    await expect(row("Expand Orders export")).toHaveAttribute("aria-expanded", "false");
+    await row("Expand Orders export").click();
     await expect(row("Collapse Orders export")).toHaveAttribute("aria-expanded", "true");
     await mainChat.press("Space");
     await expect(message).toBeVisible();
@@ -181,6 +192,11 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await page.getByRole("button", { name: "View all", exact: true }).click();
     await expect(page.locator("#panel-inbox")).toBeVisible();
     await expect(section).toBeVisible();
+    await task.click();
+    await expect(panel).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(page.locator("#panel-inbox")).toBeVisible();
     await header.click();
     await expect(page.locator("#panel-chat")).toBeVisible();
     await expect(fullHome).toBeVisible();
@@ -219,20 +235,37 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await panel.getByRole("button", { name: "Save", exact: true }).click();
     await expect(row(/^Write the export, 2 of 3 steps done, next: Tell Dana/)).toBeVisible();
 
-    await expect(panel.getByText("changed while you were editing")).toHaveCount(0);
-    await expect(panel.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    await expect(panel).toHaveCount(0);
+    await expect(message).toBeVisible();
+    await strip.getByRole("button", { name: "Close Campaign Home", exact: true }).click();
 
     // Unsaved typing is still there after closing the task.
+    await row(/^Write the export/).click();
+    await expect(panel.getByLabel("Step 3", { exact: true })).toHaveValue("Tell Dana");
+    await expect(panel.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
     await panel.getByLabel("Notes").fill("Ask about refunds");
-    await strip.getByRole("button", { name: "Close Write the export", exact: true }).click();
+    await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
-    await expect(fullHome).toBeVisible();
-    await strip.getByRole("button", { name: "Close Campaign Home", exact: true }).click();
     await expect(message).toBeVisible();
     await row(/^Write the export/).click();
     await expect(panel.getByLabel("Notes")).toHaveValue("Ask about refunds");
     await panel.getByRole("button", { name: "Discard Changes", exact: true }).click();
     await expect(panel.getByLabel("Notes")).toHaveValue("");
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+
+    // Adding a task closes the dialog and clears the form for the next one.
+    const newTask = row("New Task");
+    const createTask = page.getByRole("dialog", { name: "New Task", exact: true });
+    await newTask.click();
+    await createTask.getByLabel("Title").fill("Review export");
+    await createTask.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(createTask).toHaveCount(0);
+    await expect(row(/^Review export/)).toBeVisible();
+    await newTask.click();
+    await expect(createTask.getByLabel("Title")).toHaveValue("");
+    await page.keyboard.press("Escape");
+    await expect(createTask).toHaveCount(0);
 
     // A file another program wrote shows by itself.
     const tasks = execFileSync(
@@ -253,7 +286,8 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     // The sidebar lists no workspace files; a task's file opens as a tab over the chat.
     await expect(section.getByRole("treeitem")).toHaveCount(0);
     await row(/^Added by hand/).click();
-    const byHand = page.getByRole("region", { name: "Document: Added by hand", exact: true });
+    const byHand = panel;
+    await expect(byHand.getByLabel("Title")).toHaveValue("Added by hand");
     await byHand.getByRole("button", { name: "campaign.md", exact: true }).click();
     const file = page.getByRole("region", { name: "Document: campaign.md", exact: true });
     const fileTab = strip.getByRole("tab", { name: "campaign.md", exact: true });
@@ -275,12 +309,11 @@ test("browser: a campaign is created, agreed on, worked on and kept across a res
     await fileTab.click();
     await expect(file.getByLabel("campaign.md")).toHaveValue("Half a thought");
     await file.getByRole("button", { name: "Cancel", exact: true }).click();
-    // Closing the tab shows the task's beside it, then the chat; the task opens the file again.
+    // Closing the only file tab reveals the chat. The task can reopen that file.
     await strip.getByRole("button", { name: "Close campaign.md", exact: true }).click();
     await expect(fileTab).toHaveCount(0);
-    await expect(byHand).toBeVisible();
-    await strip.getByRole("button", { name: "Close Added by hand", exact: true }).click();
-    await strip.getByRole("button", { name: "Close Write the export", exact: true }).click();
+    await expect(byHand).toHaveCount(0);
+    await expect(taskTab).toHaveCount(0);
     await expect(message).toBeVisible();
     await row(/^Added by hand/).click();
     await byHand.getByRole("button", { name: "campaign.md", exact: true }).click();
@@ -559,12 +592,14 @@ test("browser: Campaign Home cuts long names off, scrolls fixed-height cards and
     await page.screenshot({ path: focus });
     await info.attach("13b-home-focus", { path: focus, contentType: "image/png" });
 
-    // Enter on a task's row opens it as a tab over the Work Owner's chat.
+    // Enter opens the task and Escape returns to the same row in the scrolled card.
     const row = await focused();
     await page.keyboard.press("Enter");
-    const panel = page.getByRole("region", { name: `Document: ${row}`, exact: true });
+    const panel = page.getByRole("dialog", { name: "Edit Task", exact: true });
     await expect(panel.getByLabel("Title")).toHaveValue(row);
-    await expect(home).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(home.getByRole("button", { name: row, exact: true })).toBeFocused();
   } finally {
     await fixture.close();
   }
@@ -1057,7 +1092,7 @@ test("browser: a campaign's Work Owner and assistant browse the project and the 
       const tree = workspaceTree.getByRole("tree", { name: "Workspace files" });
       await expect(tree.getByRole("treeitem", { name: "campaign.md", exact: true })).toBeVisible();
       await expect(tree.getByRole("treeitem", { name: "inbox", exact: true })).toBeVisible();
-      // Tasks have their own tab; hidden files wait for Show hidden files.
+      // Tasks have their own list; hidden files wait for Show hidden files.
       await expect(tree.getByRole("treeitem", { name: "tasks", exact: true })).toHaveCount(0);
       await expect(tree.getByRole("treeitem", { name: ".draft.md", exact: true })).toHaveCount(0);
       return tree;
@@ -1609,8 +1644,11 @@ test("browser: a merge past the person's limit waits for them, and happens once"
       .getByRole("button", { name: /^Closed/ })
       .click();
     await page.getByRole("button", { name: "PR 412 - Export orders", exact: true }).click();
-    const record = page.getByRole("region", { name: "Document: PR 412", exact: true });
-    const closeRecord = page.getByRole("button", { name: "Close PR 412", exact: true });
+    const record = page.getByRole("dialog", { name: "Pull Request #412", exact: true });
+    const closeRecord = record.getByRole("button", {
+      name: "Close Pull Request #412",
+      exact: true,
+    });
     await expect(record).toContainText("Merged without an independent review of this commit.");
     await expect(record.getByRole("heading", { name: "Export orders" })).toBeVisible();
     await expect(record.getByText("acme/shop", { exact: true })).toBeVisible();
@@ -1673,6 +1711,7 @@ test("browser: a merge past the person's limit waits for them, and happens once"
         JSON.stringify({
           ...{ format: 1, id, title, status: "open", steps: steps(done, total) },
           ...(owners[id] ? { owner: owners[id] } : {}),
+          ...(id === "notes" ? { pullRequests: [{ repository: "acme/shop", number: 412 }] } : {}),
         }),
       );
     }
@@ -1858,7 +1897,11 @@ async function linkedTasks(
   await expect(task(b.card, "Other")).toBeVisible(wait);
   const strip = page.getByRole("tablist", { name: "Open tabs", exact: true });
   const tab = (name: string) => strip.getByRole("tab", { name, exact: true });
-  const panel = page.locator(".campaign-document");
+  const panel = page.getByRole("dialog", { name: /^(New|Edit) Task$/ });
+  const close = async () => {
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+  };
   const chat = async (row: Locator) => {
     await row.click();
     await expect(row).toHaveAttribute("aria-current", "true");
@@ -1872,11 +1915,14 @@ async function linkedTasks(
     await expect(strip.locator('[data-document-tab][aria-selected="true"]')).toHaveText(
       selected ? [selected] : [],
     );
-    if (selected) await expect(panel).toHaveAccessibleName(`Document: ${selected}`);
+    if (selected)
+      await expect(page.locator(".campaign-document")).toHaveAccessibleName(
+        `Document: ${selected}`,
+      );
   };
   const choose = async (title: string, campaign = a) => {
     await task(campaign.card, title).click();
-    await expect(tab(title)).toHaveAttribute("aria-selected", "true");
+    await expect(panel).toBeVisible();
     await expect(panel.getByLabel("Title", { exact: true })).toHaveValue(title);
   };
   const read = async (campaign: typeof a) => {
@@ -1918,6 +1964,7 @@ async function linkedTasks(
     target,
     chat,
     choose,
+    close,
     docs,
     tab,
     panel,
@@ -1959,142 +2006,61 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
 
   journey(
     "A2 sidebar, Home and explicit close",
-    async ({ page, a, choose, chat, target, docs, home, strip, panel, owner }) => {
+    async ({ page, a, choose, close, target, docs, home, strip, panel, owner, chat }) => {
       await choose("Alpha");
-      await chat(target);
-      await (await home()).getByRole("button", { name: "Alpha", exact: true }).click();
-      await docs(["Alpha"], "Alpha");
+      await close();
+      await expect(target).toHaveAttribute("aria-current", "true");
+      const row = (await home()).getByRole("button", { name: "Alpha", exact: true });
+      await row.click();
       await expect(panel.locator("dd")).toHaveText(
         "label" in owner ? (owner.label as string) : "Work Owner",
       );
-      await choose("Beta");
-      const close = (title: string) =>
-        strip.getByRole("button", { name: `Close ${title}`, exact: true }).click();
-      await close("Alpha");
-      await docs(["Beta"], "Beta");
-      await close("Beta");
+      await close();
+      await expect(row).toBeFocused();
       await docs([]);
       await strip.locator('[data-chat-tab][aria-selected="true"]').press("Delete");
-      await expect(strip.locator('[data-chat-tab][aria-selected="true"]')).toHaveCount(0);
-      await chat(target);
-      await docs([]);
-      await choose("Alpha", a);
-      await docs(["Alpha"], "Alpha");
-      await chat(target);
-      const chatTab = strip.locator("[data-chat-tab]");
-      await expect(chatTab).toHaveCount(1);
-      const key = await chatTab.getAttribute("data-chat-tab");
-      await chatTab.press("Delete");
       const empty = page.getByRole("region", { name: "No tab open", exact: true });
       await expect(empty).toBeVisible();
-      await choose("Beta");
-      await expect(empty).toBeHidden();
-      await expect(page.locator("#panel-chat")).toBeVisible();
-      await expect(panel).toBeVisible();
-      await expect(chatTab).toHaveAttribute("data-chat-tab", key ?? "");
-      await docs(["Alpha", "Beta"], "Beta");
+      await choose("Beta", a);
+      await close();
+      await expect(empty).toBeVisible();
+      await chat(target);
+      await docs([]);
     },
   );
 
-  journey("A3 ordered tabs across chats", async ({ a, side, choose, chat, tab, docs }) => {
-    await choose("Alpha");
-    await choose("Beta");
-    await tab("Beta").press("Alt+ArrowLeft");
-    await docs(["Beta", "Alpha"], "Beta");
-    for (const row of [a.mainChat, side, a.mainChat]) {
-      await chat(row);
-      await docs(["Beta", "Alpha"]);
-    }
-    await tab("Beta").click();
-    await docs(["Beta", "Alpha"], "Beta");
-  });
-
   journey(
-    "A4 clears both sides and keeps files",
-    async ({ a, b, read, choose, chat, target, docs, panel, tab }) => {
+    "A3/A4 only files persist in order across chats and campaigns",
+    async ({ a, b, read, side, choose, chat, target, docs, panel, tab, close }) => {
       const before = [await read(a), await read(b)];
       const file = async (name: string) => panel.getByRole("button", { name, exact: true }).click();
       await choose("Alpha");
       await file("notes.md");
       await choose("Beta");
       await file("campaign.md");
-      await tab("Beta").click();
-      await docs(["Alpha", "notes.md", "Beta", "campaign.md"], "Beta");
+      await tab("campaign.md").press("Alt+ArrowLeft");
+      await docs(["campaign.md", "notes.md"], "campaign.md");
+      await choose("Alpha");
+      await close();
+      await docs(["campaign.md", "notes.md"], "campaign.md");
+      for (const row of [a.mainChat, side, a.mainChat]) {
+        await chat(row);
+        await docs(["campaign.md", "notes.md"]);
+      }
       await chat(b.mainChat);
       await choose("Other", b);
       await file("notes.md");
-      await tab("Other").click();
       await chat(target);
-      await docs(["notes.md", "campaign.md"]);
-      await choose("Alpha");
-      await tab("notes.md").click();
+      await docs(["campaign.md", "notes.md"]);
       await chat(b.mainChat);
       await docs(["notes.md"]);
-      await chat(target);
-      await docs(["notes.md", "campaign.md"]);
       expect([await read(a), await read(b)]).toEqual(before);
     },
   );
 
-  for (const choice of ["underlying chat", "close New"]) {
-    journey(
-      `A7 leaving New via ${choice} supersedes delayed history`,
-      async ({ page, b, target, task, choose, docs, strip, chat }) => {
-        const current = strip.locator('[data-chat-tab][aria-selected="true"]');
-        await current.dblclick();
-        const source = strip.locator(
-          `[data-chat-tab="${await current.getAttribute("data-chat-tab")}"]`,
-        );
-        await choose("Alpha");
-        await page
-          .locator(".chat-conversations .chat-tab-strip")
-          .getByRole("button", { name: "New tab", exact: true })
-          .click();
-        const blank = page.getByRole("region", { name: "New tab", exact: true });
-        await expect(blank).toBeVisible();
-        await docs(["Alpha"]);
-        const history = holdRequest();
-        const back = page.getByRole("button", { name: "Back", exact: true });
-        const close = strip.getByRole("button", { name: "Close New tab", exact: true });
-        const closing = choice === "close New";
-        let loads = 0;
-        await page.route("**/api/operation", async (route) => {
-          const { operation, value } = route.request().postDataJSON();
-          if (operation === "orchestration-chat" && value.type === "open") {
-            loads++;
-            await history.promise;
-          }
-          await route.continue();
-        });
-        try {
-          await task(b.card, "Other").click();
-          await expect.poll(() => loads).toBe(1);
-          await expect(back).toBeDisabled();
-          if (closing) await close.click();
-          else await source.click();
-          await expect(blank).toBeHidden();
-          await expect(source).toHaveAttribute("aria-selected", "true");
-          await expect(close).toHaveCount(closing ? 0 : 1);
-        } finally {
-          history.resolve();
-        }
-        await expect(back).toBeEnabled();
-        await docs(["Alpha"]);
-        await expect(source).toHaveAttribute("aria-selected", "true");
-        await expect(target).toHaveAttribute("aria-current", "true");
-        await expect(close).toHaveCount(closing ? 0 : 1);
-        expect(loads).toBe(1);
-        await chat(b.mainChat);
-        await docs([]);
-        await chat(target);
-        await docs([]);
-      },
-    );
-  }
-
   journey(
     "A9 mounted published editor receives New notes",
-    async ({ page, a, panel, tab, docs, read, choose }) => {
+    async ({ page, a, panel, close, docs, read }) => {
       const create = holdRequest();
       const refresh = holdRequest();
       const writes: { taskId?: string; expected?: string }[] = [];
@@ -2125,14 +2091,14 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
         await notes.fill("Later");
         create.resolve();
         await expect.poll(() => reads).toBeGreaterThan(0);
+        await close();
+        await docs([]);
         await a.card.getByRole("button", { name: "Created", exact: true }).click();
-        await docs(["Add task", "Created"], "Created");
         await notes.focus();
       } finally {
         create.resolve();
         refresh.resolve();
       }
-      await docs(["Created"], "Created");
       await expect(notes).toHaveValue("Later");
       await expect(notes).toBeFocused();
       const created = (await read(a)).tasks.find((entry) => entry.title === "Created");
@@ -2143,8 +2109,9 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await title.fill("Renamed");
       await save.click();
       await expect(panel.getByRole("button", { name: "Discard Changes" })).toHaveCount(0);
-      await choose("Beta");
-      await tab("Renamed").click();
+      await expect(panel).toHaveCount(0);
+      await docs([]);
+      await a.card.getByRole("button", { name: "Renamed", exact: true }).click();
       await expect(notes).toHaveValue("Later");
       await expect(save).toBeDisabled();
       expect(writes).toHaveLength(2);
@@ -2164,7 +2131,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
 
   journey(
     "A9 untouched replacement cannot resubmit the created task",
-    async ({ page, a, panel, strip, docs, tab, choose, read }) => {
+    async ({ page, a, panel, close, docs, read }) => {
       const create = holdRequest();
       let writes = 0;
       await page.route("**/api/operation", async (route) => {
@@ -2188,19 +2155,19 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
         await panel.getByLabel("Notes").fill("Submitted");
         await add.click();
         await expect.poll(() => writes).toBe(1);
-        await strip.getByRole("button", { name: "Close Add task", exact: true }).click();
+        await close();
         await docs([]);
         await open.click();
-        await docs(["Add task"], "Add task");
+        await expect(title).toHaveValue("Created");
         await expect(add).toBeDisabled();
       } finally {
         create.resolve();
       }
-      await expect(a.card.getByRole("button", { name: "Created", exact: true })).toBeVisible();
       await expect(title).toHaveValue("");
       await expect(add).toBeDisabled();
-      await choose("Beta");
-      await tab("Add task").click();
+      await close();
+      await expect(a.card.getByRole("button", { name: "Created", exact: true })).toBeVisible();
+      await open.click();
       await expect(title).toHaveValue("");
       await expect(panel.getByLabel("Notes")).toHaveValue("");
       await expect(add).toBeDisabled();
@@ -2209,14 +2176,16 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
     },
   );
 
-  for (const action of ["reorder", "close inactive file"]) {
+  for (const action of ["reorder", "close inactive file", "choose a task"]) {
     journey(
-      `A7 pending destination survives ${action}`,
-      async ({ page, b, task, choose, docs, panel, tab, strip, chat, target }) => {
+      `A7 delayed file navigation while choosing to ${action}`,
+      async ({ page, b, choose, docs, panel, tab, strip, chat, target, close }) => {
+        const file = async (name: string) =>
+          panel.getByRole("button", { name, exact: true }).click();
         await choose("Alpha");
-        await panel.getByRole("button", { name: "notes.md", exact: true }).click();
-        await tab("Alpha").click();
-        await docs(["Alpha", "notes.md"], "Alpha");
+        await file("notes.md");
+        await choose("Beta");
+        await file("campaign.md");
         const history = holdRequest();
         let loads = 0;
         await page.route("**/api/operation", async (route) => {
@@ -2227,23 +2196,30 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
           }
           await route.continue();
         });
-        const moved = action === "reorder";
         try {
-          await task(b.card, "Other").click();
+          await choose("Other", b);
+          expect(loads).toBe(0);
+          await file("notes.md");
           await expect.poll(() => loads).toBe(1);
-          if (moved) await tab("Alpha").press("Alt+ArrowRight");
-          else await strip.getByRole("button", { name: "Close notes.md" }).click();
-          await docs(moved ? ["notes.md", "Alpha"] : ["Alpha"], "Alpha");
+          if (action === "reorder") await tab("campaign.md").press("Alt+ArrowLeft");
+          else if (action === "close inactive file")
+            await strip.getByRole("button", { name: "Close notes.md" }).click();
+          else await choose("Beta");
         } finally {
           history.resolve();
         }
-        await docs(["Other"], "Other");
-        await expect(panel.getByLabel("Notes")).toHaveValue("Second");
-        expect(loads).toBe(1);
-        await chat(target);
-        await docs(moved ? ["notes.md"] : []);
-        await chat(b.mainChat);
-        await docs([]);
+        if (action === "choose a task") {
+          await expect(panel.getByLabel("Notes")).toHaveValue("First");
+          await close();
+          await docs(["notes.md", "campaign.md"], "campaign.md");
+          await chat(b.mainChat);
+          await docs([]);
+        } else {
+          await docs(["notes.md"], "notes.md");
+          expect(loads).toBe(1);
+          await chat(target);
+          await docs(action === "reorder" ? ["campaign.md", "notes.md"] : ["campaign.md"]);
+        }
       },
     );
   }
@@ -2251,7 +2227,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
   for (const phase of ["unsaved", "pending", "settled"]) {
     journey(
       `A9 published task keeps ${phase} edit across create refresh`,
-      async ({ page, a, choose, panel, read, tab, docs }) => {
+      async ({ page, a, choose, panel, read, close, docs }) => {
         const create = holdRequest();
         const refresh = holdRequest();
         const update = holdRequest();
@@ -2284,8 +2260,8 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
           await notes.fill("Older New notes");
           create.resolve();
           await expect.poll(() => reads).toBeGreaterThan(0);
+          await close();
           await a.card.getByRole("button", { name: "Created", exact: true }).click();
-          await expect(tab("Created")).toHaveAttribute("aria-selected", "true");
           const created = (await read(a)).tasks.find((entry) => entry.title === "Created");
           expect(created.notes).toBe("Submitted");
           const expected = createHash("sha256")
@@ -2298,18 +2274,21 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
             if (phase === "settled") await expect(discard).toHaveCount(0);
             else await expect(discard).toBeDisabled();
           }
+          if (phase !== "settled") await close();
           await choose("Beta");
           refresh.resolve();
-          await docs(["Created", "Beta"], "Beta");
-          await tab("Created").click();
+          await expect(panel.getByLabel("Title")).toHaveValue("Beta");
+          await close();
+          await docs([]);
+          await a.card.getByRole("button", { name: "Created", exact: true }).click();
           await expect(notes).toHaveValue("Newest edit");
           if (phase === "unsaved") await save.click();
           if (phase === "pending") await expect(discard).toBeDisabled();
           update.resolve();
           await expect(discard).toHaveCount(0);
-          await choose("Beta");
+          if (phase !== "unsaved") await close();
+          await docs([]);
           await a.card.getByRole("button", { name: "Created", exact: true }).click();
-          await expect(tab("Created")).toHaveAttribute("aria-selected", "true");
           await expect(notes).toHaveValue("Newest edit");
           await expect(save).toBeDisabled();
           expect(writes).toHaveLength(2);
@@ -2334,75 +2313,10 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
     );
   }
 
-  journey(
-    "A7 latest choice while owner history is loading",
-    async ({ page, b, task, choose, chat, target, docs, panel }) => {
-      await choose("Alpha");
-      let release = () => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      let loads = 0;
-      await page.route("**/api/operation", async (route) => {
-        const { operation, value } = route.request().postDataJSON();
-        if (operation === "orchestration-chat" && value.type === "open") {
-          loads++;
-          await held;
-        }
-        await route.continue();
-      });
-      try {
-        await task(b.card, "Other").click();
-        await expect.poll(() => loads).toBe(1);
-        await task(b.card, "Other").click();
-        await task(b.card, "Alpha").click();
-        await expect(panel.getByLabel("Notes")).toHaveValue("First");
-      } finally {
-        release();
-      }
-      await expect(panel.getByLabel("Notes")).toHaveValue("Second");
-      await docs(["Alpha"], "Alpha");
-      expect(loads).toBe(1);
-      await chat(target);
-      await docs([]);
-      await chat(b.mainChat);
-      await docs([]);
-    },
-  );
-
-  journey(
-    "A7 returns to B after choosing Beta during history",
-    async ({ page, b, task, choose, docs, panel, target, chat }) => {
-      await choose("Alpha");
-      const history = holdRequest();
-      const started = holdRequest();
-      await page.route("**/api/operation", async (route) => {
-        const { operation, value } = route.request().postDataJSON();
-        if (operation === "orchestration-chat" && value.type === "open") {
-          started.resolve();
-          await history.promise;
-        }
-        await route.continue();
-      });
-      try {
-        await task(b.card, "Alpha").click();
-        await started.promise;
-        await choose("Beta");
-        await task(b.card, "Other").click();
-      } finally {
-        history.resolve();
-      }
-      await docs(["Other"], "Other");
-      await expect(panel.getByLabel("Notes")).toHaveValue("Second");
-      await chat(target);
-      await docs([]);
-    },
-  );
-
   for (const creating of [false, true]) {
     journey(
       `A9 acknowledged ${creating ? "create" : "edit"} survives list failure`,
-      async ({ page, a, choose, docs, panel, read, tab }) => {
+      async ({ page, a, choose, docs, panel, read, close }) => {
         const writes: { taskId?: string; expected?: string }[] = [];
         const held = holdRequest();
         let failReads = true;
@@ -2437,22 +2351,23 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
           held.resolve();
         }
         await expect(page.locator(".campaign-list")).toContainText("Could not read campaigns.");
-        await docs([title], title);
         if (creating) {
           await expect(save).toBeDisabled();
           await expect(discard).toHaveCount(0);
           await notes.fill("Later");
         }
         await expect(save).toBeEnabled();
-        await choose("Beta");
-        await tab(title).click();
+        await close();
+        await docs([]);
+        await a.card.getByRole("button", { name: new RegExp(`^${title}`) }).click();
         await expect(notes).toHaveValue("Later");
         await expect(save).toBeEnabled();
         const written = (await read(a)).tasks.find((entry) => entry.title === title);
         expect(written.notes).toBe("Submitted");
         failReads = false;
         await save.click();
-        await expect(discard).toHaveCount(0);
+        await expect(panel).toHaveCount(0);
+        await a.card.getByRole("button", { name: new RegExp(`^${title}`) }).click();
         await expect(notes).toHaveValue("Later");
         expect(writes).toHaveLength(2);
         expect(writes.filter((input) => !input.taskId)).toHaveLength(creating ? 1 : 0);
@@ -2469,7 +2384,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
 
   journey(
     "A9 one New submission across a remount",
-    async ({ page, a, b, chat, target, docs, panel, tab, read }) => {
+    async ({ page, a, b, chat, target, docs, panel, close, read }) => {
       let release = () => {};
       const held = new Promise<void>((resolve) => {
         release = resolve;
@@ -2493,10 +2408,11 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
         await panel.getByLabel("Title", { exact: true }).fill("Created");
         await add.click();
         await expect.poll(() => writes).toBe(1);
+        await close();
         await chat(b.mainChat);
         await chat(target);
-        await docs(["Add task"]);
-        await tab("Add task").click();
+        await docs([]);
+        await a.card.getByRole("button", { name: "New Task", exact: true }).click();
         await expect(panel.getByLabel("Title", { exact: true })).toHaveValue("Created");
         await expect(add).toBeDisabled();
         await expect(panel.getByRole("button", { name: "Discard Changes" })).toBeDisabled();
@@ -2504,11 +2420,13 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       } finally {
         release();
       }
+      await expect(add).toBeEnabled();
+      await expect(panel.getByLabel("Notes")).toHaveValue("Typed after returning");
+      await close();
       await docs([]);
       await a.card.getByRole("button", { name: "Created", exact: true }).click();
-      await docs(["Created"], "Created");
-      await expect(panel.getByLabel("Notes")).toHaveValue("Typed after returning");
-      await expect(panel.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+      await expect(panel.getByLabel("Notes")).toHaveValue("");
+      await expect(panel.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
       expect(writes).toBe(1);
       const { tasks } = await read(a);
       expect(tasks).toHaveLength(5);
@@ -2517,37 +2435,26 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
   );
 
   journey(
-    "A7 direct return with matching titles",
-    async ({ page, a, b, choose, chat, target, docs, read, panel }) => {
+    "A7 matching titles leave the current chat and New tab in place",
+    async ({ page, a, b, choose, close, target, docs, read, panel }) => {
       const before = [await read(a), await read(b)];
-      await chat(b.mainChat);
-      await choose("Other", b);
-      await chat(target);
-      await choose("Alpha");
-      await choose("Alpha", b);
-      await expect(panel.getByLabel("Notes")).toHaveValue("Second");
-      await docs(["Alpha"], "Alpha");
-      await choose("Alpha", b);
-      await docs(["Alpha"], "Alpha");
-      await choose("Beta");
-      await expect(panel.getByLabel("Notes")).toHaveValue("First");
-      await docs(["Beta"], "Beta");
-      await chat(b.mainChat);
-      await docs([]);
-      await chat(target);
-      await choose("Alpha");
+      for (const campaign of [a, b, a]) {
+        await choose("Alpha", campaign);
+        await expect(panel.getByLabel("Notes")).toHaveValue(campaign === a ? "First" : "Second");
+        await close();
+        await expect(target).toHaveAttribute("aria-current", "true");
+        await docs([]);
+      }
       await page
         .locator(".chat-conversations .chat-tab-strip")
         .getByRole("button", { name: "New tab", exact: true })
         .click();
       const blank = page.getByRole("region", { name: "New tab", exact: true });
       await expect(blank).toBeVisible();
-      await docs(["Alpha"]);
       await choose("Other", b);
-      await docs(["Other"], "Other");
       await expect(panel.getByLabel("Notes")).toHaveValue("Second");
-      await chat(target);
-      await expect(blank).toBeHidden();
+      await close();
+      await expect(blank).toBeVisible();
       await docs([]);
       expect([await read(a), await read(b)]).toEqual(before);
     },
@@ -2555,7 +2462,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
 
   journey(
     "A5 exits through Relay and history",
-    async ({ page, a, side, chat, target, choose, docs, strip, panel }) => {
+    async ({ page, a, side, chat, target, choose, close, docs, strip, panel }) => {
       await strip.locator('[data-chat-tab][aria-selected="true"]').dblclick();
       await choose("Alpha");
       await panel.getByRole("button", { name: "notes.md", exact: true }).click();
@@ -2568,6 +2475,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await chat(target === side ? a.mainChat : side);
       await docs(["notes.md"]);
       await choose("Alpha");
+      await close();
       await page.getByRole("button", { name: "Back", exact: true }).click();
       await expect(strip.getByRole("tab", { name: "Relay", exact: true })).toHaveAttribute(
         "aria-selected",
@@ -2579,9 +2487,11 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
   );
 
   journey(
-    "A6 temporary views keep Alpha",
-    async ({ page, choose, chat, target, docs, strip, home }) => {
+    "A6 temporary views keep the task draft",
+    async ({ page, choose, close, panel, chat, target, docs, strip, home }) => {
       await choose("Alpha");
+      await panel.getByLabel("Notes").fill("Kept");
+      await close();
       await chat(target);
       const active = strip.locator('[data-chat-tab][aria-selected="true"]');
       await active.dblclick();
@@ -2593,25 +2503,25 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
         "true",
       );
       await kept.click();
-      await docs(["Alpha"]);
+      await docs([]);
       await page.getByRole("button", { name: /^Alerts/ }).click();
       await page.getByRole("button", { name: "View all", exact: true }).click();
       await expect(page.locator("#panel-inbox")).toBeVisible();
       await kept.click();
-      await docs(["Alpha"]);
+      await docs([]);
       await page
         .locator(".chat-conversations .chat-tab-strip")
         .getByRole("button", { name: "New tab", exact: true })
         .click();
       await expect(page.getByRole("region", { name: "New tab", exact: true })).toBeVisible();
       await strip.getByRole("button", { name: "Close New tab", exact: true }).click();
-      await docs(["Alpha"]);
+      await docs([]);
       await (await home()).getByRole("button", { name: "Work Owner", exact: true }).click();
       const modal = page.getByRole("dialog", { name: "Work Owner", exact: true });
       await expect(modal).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(modal).toHaveCount(0);
-      await docs(["Alpha"]);
+      await docs([]);
 
       // Keep the page and redisplay it from the strip with Campaigns beside it.
       await openSettingsPage(page, "Appearance");
@@ -2621,22 +2531,24 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await appearance.click();
       await expect(page.locator("#panel-settings")).toBeVisible();
       await expect(page.locator("#panel-chat")).toBeHidden();
-      await choose("Beta");
-      await expect(page.locator("#panel-chat")).toBeVisible();
-      await expect(page.locator(".campaign-document")).toBeVisible();
-      await expect(appearance).toHaveAttribute("aria-selected", "false");
+      await choose("Alpha");
+      await expect(panel.getByLabel("Notes")).toHaveValue("Kept");
+      await close();
+      await expect(page.locator("#panel-chat")).toBeHidden();
+      await expect(appearance).toHaveAttribute("aria-selected", "true");
       await expect(kept).toBeVisible();
-      await docs(["Alpha", "Beta"], "Beta");
+      await docs([]);
     },
   );
 
   journey(
     "A6 another campaign's foreground Home leaves the underlying chat intact",
-    async ({ page, b, choose, chat, target, docs, strip, panel, tab }) => {
+    async ({ page, b, choose, close, chat, target, docs, strip, panel, tab }) => {
       const underlying = strip.locator('[data-chat-tab][aria-selected="true"]');
       const key = await underlying.getAttribute("data-chat-tab");
       if (!key) throw new Error("Missing source conversation");
       await choose("Alpha");
+      await close();
       const title = b.card.getByRole("button", {
         name: "Second campaign, Open Campaign Home",
         exact: true,
@@ -2646,18 +2558,20 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await expect(front).toHaveAccessibleName("Second campaign home");
       await expect(tab("Campaign Home")).toHaveAttribute("aria-selected", "true");
       await front.getByRole("button", { name: "Other", exact: true }).click();
-      await docs(["Campaign Home", "Other"], "Other");
       await expect(panel.getByLabel("Notes")).toHaveValue("Second");
+      await close();
+      await expect(tab("Campaign Home")).toHaveAttribute("aria-selected", "true");
       await expect(strip.locator("[data-chat-tab]")).toHaveAttribute("data-chat-tab", key);
       await chat(target);
-      await docs(["Alpha"]);
+      await docs([]);
       await title.click();
       await choose("Alpha");
       await expect(panel.getByLabel("Notes")).toHaveValue("First");
-      await docs(["Alpha"], "Alpha");
+      await close();
+      await expect(tab("Campaign Home")).toHaveAttribute("aria-selected", "true");
       await title.click();
       await chat(b.mainChat);
-      await docs(["Campaign Home", "Other"]);
+      await docs(["Campaign Home"]);
       await chat(target);
       await docs([]);
       await chat(b.mainChat);
@@ -2667,11 +2581,12 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
 
   journey(
     "A8 restoring a hidden task requires explicit selection",
-    async ({ a, b, wait, task, chat, target, choose, docs }) => {
+    async ({ a, b, wait, task, chat, target, choose, close, docs, panel }) => {
       await choose("Alpha");
       const path = join(a.root, "alpha", "task.json");
       const saved = await readFile(path, "utf8");
       await writeFile(path, "{");
+      await expect(panel).toHaveCount(0, wait);
       await expect(a.card.getByText("Unreadable", { exact: true })).toBeVisible(wait);
       await docs([]);
       await chat(b.mainChat);
@@ -2680,13 +2595,14 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await chat(target);
       await docs([]);
       await choose("Alpha");
-      await docs(["Alpha"], "Alpha");
+      await close();
+      await docs([]);
     },
   );
 
   journey(
     "A9 recovers edits with the original version and preserves a new form",
-    async ({ page, a, b, choose, chat, target, docs, read, panel, tab, wait }) => {
+    async ({ page, a, b, choose, chat, target, docs, read, panel, close, wait }) => {
       const before = await read(a);
       const other = await read(b);
       const writes: string[] = [];
@@ -2716,6 +2632,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await notes.fill("Retained edit");
       await save.click();
       await expect(panel).toContainText("Could not save the task.");
+      await close();
       await roundTrip();
       await docs([]);
       expect(await read(a)).toEqual(before);
@@ -2723,7 +2640,8 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await expect(notes).toHaveValue("Retained edit");
       refuse = false;
       await save.click();
-      // Save is disabled while writing too. Wait for the form to become clean.
+      await expect(panel).toHaveCount(0);
+      await choose("Alpha");
       await expect(save).toBeDisabled();
       await expect(panel.getByRole("button", { name: "Discard Changes" })).toHaveCount(0);
       await expect(panel.getByRole("button", { name: "Show Current Version" })).toHaveCount(0);
@@ -2739,6 +2657,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await notes.fill("Discard this edit");
       await save.click();
       await expect(panel).toContainText("Could not save the task.");
+      await close();
       await roundTrip();
       await docs([]);
       await choose("Alpha");
@@ -2746,6 +2665,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await panel.getByRole("button", { name: "Discard Changes", exact: true }).click();
       await expect(notes).toHaveValue("Retained edit");
       await expect(save).toBeDisabled();
+      await close();
       await roundTrip();
       await docs([]);
       await choose("Alpha");
@@ -2756,6 +2676,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await notes.fill("Local change");
       await save.click();
       await expect(panel).toContainText("Could not save the task.");
+      await close();
       await chat(b.mainChat);
       const alpha = join(a.root, "alpha", "task.json");
       const remote = { ...retry.tasks[0], notes: "Saved elsewhere" };
@@ -2770,17 +2691,19 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await expect(notes).toHaveValue("Saved elsewhere");
       expect(await read(a)).toEqual({ ...retry, tasks: [remote, ...retry.tasks.slice(1)] });
       expect(writes).toEqual(["saveTask", "saveTask", "saveTask", "saveTask"]);
+      await close();
       await a.card.getByRole("button", { name: "New Task", exact: true }).click();
       await panel.getByLabel("Title", { exact: true }).fill("Unfinished");
       await notes.fill("Form text");
+      await close();
       await roundTrip();
-      await docs(["Add task"]);
-      await tab("Add task").click();
+      await docs([]);
+      await a.card.getByRole("button", { name: "New Task", exact: true }).click();
       await expect(notes).toHaveValue("Form text");
       await expect(panel.getByLabel("Title", { exact: true })).toHaveValue("Unfinished");
       refuse = false;
       await panel.getByRole("button", { name: "Add", exact: true }).click();
-      await docs(["Unfinished"], "Unfinished");
+      await expect(panel).toHaveCount(0);
       await roundTrip();
       await docs([]);
       expect((await read(a)).tasks).toHaveLength(5);
