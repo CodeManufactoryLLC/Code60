@@ -18,5 +18,10 @@
   "devDependencies": {
     "@types/react": "19.3.3",
     "typescript": "5.9.3"
+  },
+  "overrides": {
+    "@remotion/renderer": {
+      "ws": "8.23.4"
+    }
   }
 }
