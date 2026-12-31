@@ -5,7 +5,7 @@ import type { TabDragGroup } from "../../src/renderer/tab-drag.js";
 import { PROCESS_CONDITION_WAIT_MS } from "../support/budgets.js";
 import { openCampaigns, openSettingsPage, showView } from "./browser-actions.js";
 
-async function openTasks(page: Page, directory: string) {
+async function openCampaignFiles(page: Page, directory: string) {
   const campaigns = await openCampaigns(page);
   await page.getByRole("button", { name: "Create Campaign", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Create Campaign" });
@@ -20,26 +20,26 @@ async function openTasks(page: Page, directory: string) {
   expect(roots).toHaveLength(1);
   const root = roots[0];
   if (!root) throw new Error("Missing task directory");
-  const ids = ["a", "b", "c", "d"];
-  for (const id of ids) {
-    const folder = join(directory, root, id);
-    await mkdir(folder);
-    const title = `Export ${id}`;
-    await writeFile(
-      join(folder, "task.json"),
-      JSON.stringify({ format: 1, id, title, status: "open" }),
-    );
-  }
-  for (const id of ids) {
-    const title = `Export ${id}`;
-    const row = campaigns.getByRole("button", { name: new RegExp(`^${title}`) });
+  // Task details open in a dialog. Its linked files open in the document strip.
+  const files = ["a.md", "b.md", "c.md", "d.md"].map((path) => ({ path }));
+  for (const { path } of files) await writeFile(join(directory, root, "..", path), path);
+  const folder = join(directory, root, "exports");
+  await mkdir(folder);
+  await writeFile(
+    join(folder, "task.json"),
+    JSON.stringify({ format: 1, id: "exports", title: "Export files", status: "open", files }),
+  );
+  const row = campaigns.getByRole("button", { name: /^Export files/ });
+  const task = page.getByRole("dialog", { name: "Edit Task", exact: true });
+  for (const { path } of files) {
     await row.click({ timeout: PROCESS_CONDITION_WAIT_MS });
-    await expect(page.getByRole("tab", { name: title, exact: true })).toBeVisible();
+    await task.getByRole("button", { name: path, exact: true }).click();
+    await expect(page.getByRole("tab", { name: path, exact: true })).toBeVisible();
   }
 }
 
 async function openGroup(page: Page, directory: string, group: TabDragGroup) {
-  if (group === "document") return openTasks(page, directory);
+  if (group === "document") return openCampaignFiles(page, directory);
   if (group === "sidecar") {
     for (const name of ["Files", "Changes", "Memory Recall", "Subagents"] as const)
       await showView(page, name);
