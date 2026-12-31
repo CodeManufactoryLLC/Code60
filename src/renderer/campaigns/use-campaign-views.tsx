@@ -487,9 +487,15 @@ export function useCampaignViews({
   // A replacement can itself be closed before the original write settles.
   // Keep the last form identity even when it is no longer in the tab list.
   const latest = useRef({ departures, epoch, forms: new Map<string, typeof activeTab>() });
+  // A saved task can be opened before the create's list refresh finishes.
+  // Remember edits even after a save or discard removes the retained draft.
+  const editsDuringCreate = useRef(new Map<string, Set<string>>());
   useLayoutEffect(() => {
     const { forms } = latest.current;
-    if (epoch !== latest.current.epoch) forms.clear();
+    if (epoch !== latest.current.epoch) {
+      forms.clear();
+      editsDuringCreate.current.clear();
+    }
     if (activeTab?.item.kind === "new-task") forms.set(activeTab.item.campaignId, activeTab);
     latest.current = { departures, epoch, forms };
   }, [departures, epoch, activeTab]);
@@ -500,10 +506,14 @@ export function useCampaignViews({
       get: () => drafts.get(activeKey),
       set: (value: unknown) => {
         if (value === undefined) drafts.delete(activeKey);
-        else drafts.set(activeKey, value);
+        else {
+          drafts.set(activeKey, value);
+          if (activeItem?.kind === "task")
+            editsDuringCreate.current.get(activeItem.campaignId)?.add(activeItem.taskId);
+        }
       },
     }),
-    [activeKey, drafts],
+    [activeKey, activeItem, drafts],
   );
   const document = (
     summary: CampaignSummary,
@@ -540,16 +550,24 @@ export function useCampaignViews({
         agents={documentView?.agents ?? []}
         onSave={async (changes, base) => {
           const submitted = kept.get();
-          const saved = await saveTask({
+          const writing = saveTask({
             ...identity(summary),
             ...(base ? { taskId: base.task.id, expected: base.digest } : {}),
             changes,
           });
-          if (!base && activeTab && latestOpen.current.epoch === epoch) {
-            if (latest.current.forms.get(campaignId) !== activeTab) return saved;
+          if (base || !activeTab) return writing;
+          const edited = new Set<string>();
+          editsDuringCreate.current.set(campaignId, edited);
+          try {
+            const saved = await writing;
+            if (
+              latestOpen.current.epoch !== epoch ||
+              latest.current.forms.get(campaignId) !== activeTab
+            )
+              return saved;
             const item = { kind: "task", campaignId, taskId: saved.task.id } as const;
             const retained = kept.get();
-            if (retained !== submitted) {
+            if (retained !== submitted && !edited.has(item.taskId)) {
               const edit = createdTaskEdit(submitted, retained, saved);
               if (!edit) return saved;
               drafts.set(rowKey(item), edit);
@@ -561,8 +579,11 @@ export function useCampaignViews({
               departed: latest.current.departures[campaignId] !== departures[campaignId],
               item,
             });
+            return saved;
+          } finally {
+            if (editsDuringCreate.current.get(campaignId) === edited)
+              editsDuringCreate.current.delete(campaignId);
           }
-          return saved;
         }}
         onAgent={openAgent}
         onFile={(path) => open({ kind: "file", campaignId, path })}
@@ -781,8 +802,11 @@ export function useCampaignViews({
     tabs: documentTabs,
     active: activeTab?.id ?? null,
     act: (action) => {
-      requestId.current++;
-      setArriving(undefined);
+      // Reordering and closing a background tab leave the destination unchanged.
+      if (action.type !== "move" && (action.type !== "close" || action.id === openTabs.active)) {
+        requestId.current++;
+        setArriving(undefined);
+      }
       tabAction(documentView.summary.id, action);
     },
     view:

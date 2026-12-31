@@ -991,6 +991,122 @@ describe.each(roles)("linked tasks for %s", (role) => {
   const otherTask = { kind: "task", campaignId: "b", taskId: "other" };
   const newTask = { kind: "new-task", campaignId: "w" };
 
+  it.each(["reorder", "close inactive", "close active", "select file"])(
+    "A7 pending history with tab action %s",
+    async (action) => {
+      const { pick, show, strip, chatAction, state, visit } = campaignWindow(role);
+      await pick(alpha);
+      const file = await pick({ kind: "file", campaignId: "w", path: "notes.md" });
+      const fileId = file.documents?.active;
+      const alphaId = (await pick(alpha)).documents?.active;
+      if (!fileId || !alphaId) throw new Error("Missing source tabs");
+      const history = deferred<undefined>();
+      chatAction.mockImplementationOnce(() => history.promise);
+      expect((await pick(otherTask)).navigation.busy).toBe(true);
+      const actions = await strip();
+      if (action === "reorder") actions.moveDocument(alphaId, 1);
+      if (action === "close inactive") actions.closeDocument(fileId);
+      if (action === "close active") actions.closeDocument(alphaId);
+      if (action === "select file") actions.openDocument(fileId);
+      const before = documentsOf(await show());
+      const superseded = action === "close active" || action === "select file";
+      expect(before.selected).toBe(superseded ? "notes.md" : "Alpha");
+      history.resolve(undefined);
+      const result = await show();
+      expect(result.navigation.busy).toBe(false);
+      expect(chatAction.mock.calls).toEqual([[{ type: "open", projectId: "live", id: "other" }]]);
+      if (superseded) {
+        expect(conversationId(state.chat)).toBe(source);
+        expect(documentsOf(result)).toEqual(before);
+      } else {
+        expect(conversationId(state.chat)).toBe("other");
+        expect(cardList(result).props.selected).toEqual(otherTask);
+        expect(documentsOf(result)).toEqual({ labels: ["Other"], selected: "Other" });
+        expect(documentsOf(await visit(source))).toEqual({
+          labels: action === "reorder" ? ["notes.md"] : [],
+          selected: null,
+        });
+      }
+      expect(documentsOf(await visit("other"))).toEqual({ labels: [], selected: null });
+    },
+  );
+
+  it.each(["unsaved", "pending", "settled", "discarded", "reverted", "untouched"])(
+    "A9 published task across delayed create refresh with %s edit",
+    async (phase) => {
+      const { show, pick, a, b, pluginCall, calls, visit } = campaignWindow(role);
+      const published = { ...alpha, taskId: "t" };
+      const editor = taskEditor(show);
+      const create = deferred<CampaignTask>();
+      const refresh = deferred<CampaignSummary[]>();
+      const update = deferred<CampaignTask>();
+      const saved = task("created", "Created");
+      delete saved.task.steps;
+      saved.task.notes = "Submitted";
+      await pick(newTask);
+      type(await editor.render(), "Title", "Created");
+      type(await editor.render(), "Notes", "Submitted");
+      pluginCall.mockImplementationOnce(() => create.promise);
+      submit(await editor.render());
+      type(await editor.render(), "Notes", "Older New notes");
+      await editor.render();
+      a.tasks.push(saved);
+      const snapshot = structuredClone([a, b]);
+      pluginCall.mockImplementationOnce(() => refresh.promise);
+      create.resolve(saved);
+      await settle();
+      expect(calls("listAll")).toHaveLength(2);
+      editor.unmount();
+      await pick(published);
+      const opened = await editor.render();
+      const latest = phase === "untouched" ? "Older New notes" : "Newest edit";
+      if (phase !== "untouched") type(opened, "Notes", latest);
+      const changed = await editor.render();
+      const cleared = phase === "discarded" || phase === "reverted";
+      if (phase === "discarded") click(changed, "Discard Changes");
+      if (phase === "reverted") type(changed, "Notes", "Submitted");
+      const updated = { ...saved, digest: "updated", task: { ...saved.task, notes: latest } };
+      const finishUpdate = async () => {
+        a.tasks[4] = updated;
+        update.resolve(updated);
+        await settle();
+      };
+      pluginCall.mockImplementationOnce(() => update.promise);
+      const submitted = phase === "pending" || phase === "settled";
+      if (submitted) submit(changed);
+      if (phase === "settled") await finishUpdate();
+      await editor.render();
+      editor.unmount();
+      await pick({ ...alpha, taskId: "beta" });
+      refresh.resolve(snapshot);
+      await settle();
+      expect(documentsOf(await show())).toEqual({ labels: ["Created", "Beta"], selected: "Beta" });
+      await pick(published);
+      const reopened = await editor.render();
+      expect(field(reopened, "Notes").props.value).toBe(cleared ? "Submitted" : latest);
+      expect(notices(reopened)).toEqual([]);
+      expect(button(reopened, "Save").props.disabled).toBe(submitted || cleared);
+      if (cleared) type(reopened, "Notes", latest);
+      if (!submitted) submit(await editor.render());
+      if (phase !== "settled") await finishUpdate();
+      const identity = { id: "w", projectId: "stored", databaseEpoch: 3 };
+      expect(calls("saveTask")).toEqual([
+        { ...identity, changes: { title: "Created", notes: "Submitted" } },
+        { ...identity, taskId: "t", expected: "created", changes: { notes: latest } },
+      ]);
+      expect(button(await editor.render(), "Save").props.disabled).toBe(true);
+      editor.unmount();
+      await visit("other");
+      expect(documentsOf(await visit(source)).labels).toEqual([]);
+      await pick(published);
+      const final = await editor.render();
+      expect(field(final, "Notes").props.value).toBe(latest);
+      expect(button(final, "Save").props.disabled).toBe(true);
+      expect(notices(final)).toEqual([]);
+      editor.unmount();
+    },
+  );
+
   it.each(["b", "c", "settings"])(
     "Fourth A7 latest document after Beta then %s",
     async (choice) => {
