@@ -161,6 +161,7 @@ export function ChatWorkspace({
     openedChat,
     requestedWorkerId: project.requestedWorkerId,
     blank: mainTabs.blank.shown,
+    showChats: mainTabs.showChats,
     dismissBlank: () => mainTabs.blank.set({ open: mainTabs.blank.open, shown: false }),
     shown: tabs.active === "chat" && !tabs.empty && !splash,
     assistants,

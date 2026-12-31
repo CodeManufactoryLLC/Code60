@@ -60,6 +60,7 @@ interface Context {
   requestedWorkerId?: string | undefined;
   blank: boolean;
   dismissBlank(): void;
+  showChats(): void;
   /** The Chats page is on screen. */
   shown: boolean;
   /** Adds, edits, archives and restores assistants. */
@@ -168,6 +169,7 @@ export function useCampaignViews({
   requestedWorkerId,
   blank,
   dismissBlank,
+  showChats,
   shown,
   assistants,
   onHomeAgent,
@@ -360,6 +362,7 @@ export function useCampaignViews({
     if (!target || !campaignTab(target, next)) return;
     const ticket = ++requestId.current;
     if (chatView?.summary.id === id) {
+      if (!shown) showChats();
       if (blank) dismissBlank();
       setArriving(undefined);
       tabAction(id, { type: "open", item: next });
@@ -460,7 +463,10 @@ export function useCampaignViews({
             changes,
           });
           await refresh();
-          if (!base && activeTab && kept.get() === submitted) {
+          // The editor may have unmounted. Retire only the edit this write acknowledged.
+          if (kept.get() !== submitted) return saved;
+          if (base) kept.set(undefined);
+          else if (activeTab) {
             const form = latest.current.tabs[campaignId]?.entries.find(
               (tab) => tab.item.kind === "new-task",
             );

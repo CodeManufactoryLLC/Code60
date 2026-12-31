@@ -1916,7 +1916,7 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
 
   journey(
     "A2 sidebar, Home and explicit close",
-    async ({ a, choose, chat, target, docs, home, strip, panel, owner }) => {
+    async ({ page, a, choose, chat, target, docs, home, strip, panel, owner }) => {
       await choose("Alpha");
       await chat(target);
       await (await home()).getByRole("button", { name: "Alpha", exact: true }).click();
@@ -1937,6 +1937,19 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await docs([]);
       await choose("Alpha", a);
       await docs(["Alpha"], "Alpha");
+      await chat(target);
+      const chatTab = strip.locator("[data-chat-tab]");
+      await expect(chatTab).toHaveCount(1);
+      const key = await chatTab.getAttribute("data-chat-tab");
+      await chatTab.press("Delete");
+      const empty = page.getByRole("region", { name: "No tab open", exact: true });
+      await expect(empty).toBeVisible();
+      await choose("Beta");
+      await expect(empty).toBeHidden();
+      await expect(page.locator("#panel-chat")).toBeVisible();
+      await expect(panel).toBeVisible();
+      await expect(chatTab).toHaveAttribute("data-chat-tab", key ?? "");
+      await docs(["Alpha", "Beta"], "Beta");
     },
   );
 
@@ -2076,6 +2089,21 @@ for (const role of ["Work Owner", "Side Chat"] as const) {
       await page.keyboard.press("Escape");
       await expect(modal).toHaveCount(0);
       await docs(["Alpha"]);
+
+      // Keep the page and redisplay it from the strip with Campaigns beside it.
+      await openSettingsPage(page, "Appearance");
+      const appearance = strip.getByRole("tab", { name: "Appearance", exact: true });
+      await appearance.dblclick();
+      await openCampaigns(page);
+      await appearance.click();
+      await expect(page.locator("#panel-settings")).toBeVisible();
+      await expect(page.locator("#panel-chat")).toBeHidden();
+      await choose("Beta");
+      await expect(page.locator("#panel-chat")).toBeVisible();
+      await expect(page.locator(".campaign-document")).toBeVisible();
+      await expect(appearance).toHaveAttribute("aria-selected", "false");
+      await expect(kept).toBeVisible();
+      await docs(["Alpha", "Beta"], "Beta");
     },
   );
 

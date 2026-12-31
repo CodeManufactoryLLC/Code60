@@ -17,7 +17,20 @@ vi.mock("react", async (original) => {
   const actual = await original<typeof import("react")>();
   const { createHookHarness } = await import("./support/hook-harness.js");
   runtime.current = createHookHarness();
-  return { ...actual, ...runtime.current.hooks };
+  // The campaign and its mounted task editor have independent lifetimes.
+  const hooks = Object.fromEntries(
+    Object.keys(runtime.current.hooks).map((name) => [
+      name,
+      (...args: unknown[]) => {
+        const current = harness().hooks as unknown as Record<
+          string,
+          (...args: unknown[]) => unknown
+        >;
+        return current[name]?.(...args);
+      },
+    ]),
+  );
+  return { ...actual, ...hooks };
 });
 
 import type { CampaignHomeAgentTarget } from "../src/renderer/campaigns/campaign-agent-chat-modal.js";
@@ -56,7 +69,7 @@ import { useProjectWorkspace } from "../src/renderer/project-workspace.js";
 import type { ShownSnapshot, ShownState } from "../src/renderer/shown-view.js";
 import { initialTabs } from "../src/renderer/tabs.js";
 import { workAreaActions } from "../src/renderer/work-area-tabs.js";
-import { elements } from "./support/hook-harness.js";
+import { createHookHarness, elements } from "./support/hook-harness.js";
 
 type Node = ReturnType<typeof elements>[number];
 type Fn = (...args: unknown[]) => unknown;
@@ -663,6 +676,9 @@ function page(
         shown: app.shown,
         openedChat: app.openedChat,
         blank: app.blank,
+        showChats: () => {
+          app.shown = true;
+        },
         dismissBlank: () => {
           app.blank = false;
         },
@@ -863,6 +879,7 @@ function campaignWindow(role: (typeof roles)[number]) {
         openedChat: opens.openedChat,
         shown: true,
         blank: state.blank,
+        showChats: vi.fn(),
         dismissBlank: () => {
           state.blank = false;
         },
@@ -882,7 +899,220 @@ function campaignWindow(role: (typeof roles)[number]) {
   return { show, visit, pick, state, b, chatAction };
 }
 
+/** Mount the real editor returned by useCampaignViews and drive its submit and edit handlers. */
+function taskEditor(show: () => Promise<Parts>) {
+  const editor = createHookHarness();
+  return {
+    async render() {
+      const view = viewed(await show());
+      expect(view.type).toBe(TaskView);
+      const parent = harness();
+      runtime.current = editor;
+      try {
+        return await shown(() => TaskView(view.props as Parameters<typeof TaskView>[0]));
+      } finally {
+        runtime.current = parent;
+      }
+    },
+    unmount: editor.unmount,
+  };
+}
+
 describe.each(roles)("linked tasks for %s", (role) => {
+  it.each(["new save", "new refresh", "existing save", "existing refresh"])(
+    "A9 preserves newer notes in the mounted editor during %s",
+    async (phase) => {
+      const { show, visit, target, other, choose, a, b, app, pluginCall, calls } =
+        linkedCampaigns(role);
+      const creating = phase.startsWith("new");
+      await visit(target);
+      if (creating) call(cardList(await show()), "onItem", { kind: "new-task", campaignId: "w" });
+      else await choose("alpha");
+      const editor = taskEditor(show);
+      if (creating) type(await editor.render(), "Title", "Created");
+      type(await editor.render(), "Notes", "Submitted");
+      const saved = creating ? task("new", "Created") : structuredClone(a.tasks[0] as CampaignTask);
+      saved.task.notes = "Submitted";
+      saved.digest = "written";
+      const write = deferred<CampaignTask>();
+      const refresh = deferred<CampaignSummary[]>();
+      pluginCall.mockImplementationOnce(() => write.promise);
+      submit(await editor.render());
+      if (creating) a.tasks.push(saved);
+      else a.tasks[0] = saved;
+      if (phase.endsWith("refresh")) {
+        pluginCall.mockImplementationOnce(() => refresh.promise);
+        write.resolve(saved);
+        await settle();
+        expect(calls("listAll")).toHaveLength(2);
+      }
+      const pending = await editor.render();
+      expect(field(pending, "Notes").props.disabled).not.toBe(true);
+      type(pending, "Notes", "Typed later");
+      expect(field(await editor.render(), "Notes").props.value).toBe("Typed later");
+      write.resolve(saved);
+      refresh.resolve([a, b]);
+      await settle();
+      const result = await editor.render();
+      expect(field(result, "Notes").props.value).toBe("Typed later");
+      expect(notices(result)).toEqual([]);
+      expect(button(result, creating ? "Add" : "Save").props.disabled).toBe(false);
+      editor.unmount();
+      await visit(other);
+      await visit(target);
+      if (creating) call(cardList(await show()), "onItem", { kind: "new-task", campaignId: "w" });
+      else await choose("alpha");
+      const reopened = await editor.render();
+      expect(field(reopened, "Notes").props.value).toBe("Typed later");
+      expect(notices(reopened)).toEqual([]);
+      if (!creating) {
+        a.tasks[0] = { ...saved, digest: "remote", task: { ...saved.task, notes: "Elsewhere" } };
+        app.changed();
+        const conflict = await editor.render();
+        expect(notices(conflict)).toEqual(["This task changed while you were editing it."]);
+        expect(field(conflict, "Notes").props.value).toBe("Typed later");
+        expect(button(conflict, "Save").props.disabled).toBe(true);
+      }
+      const request = {
+        projectId: "stored",
+        databaseEpoch: 3,
+        id: "w",
+        changes: { notes: "Submitted", ...(creating ? { title: "Created" } : {}) },
+        ...(creating ? {} : { taskId: "alpha", expected: "Alpha" }),
+      };
+      expect(calls("saveTask")).toEqual([request]);
+      editor.unmount();
+    },
+  );
+
+  it.each(["save", "refresh", "failure", "newer", "replacement", "conflict"])(
+    "A9 settles an unmounted existing edit after %s",
+    async (phase) => {
+      const { show, visit, target, other, choose, a, b, app, pluginCall, calls } =
+        linkedCampaigns(role);
+      await visit(target);
+      await choose("alpha");
+      const editor = taskEditor(show);
+      type(await editor.render(), "Notes", "Submitted");
+      const write = deferred<CampaignTask>();
+      const refresh = deferred<CampaignSummary[]>();
+      pluginCall.mockImplementationOnce(() => write.promise);
+      submit(await editor.render());
+      const saved = structuredClone(a.tasks[0] as CampaignTask);
+      saved.task.notes = "Submitted";
+      saved.digest = "written";
+      if (phase === "refresh") {
+        pluginCall.mockImplementationOnce(() => refresh.promise);
+        write.resolve(saved);
+        await settle();
+        expect(calls("listAll")).toHaveLength(2);
+      }
+      editor.unmount();
+      await visit(other);
+      if (phase === "newer" || phase === "replacement") {
+        await visit(target);
+        await choose("alpha");
+        if (phase === "replacement") click(await editor.render(), "Discard Changes");
+        type(await editor.render(), "Notes", phase === "newer" ? "Newer edit" : "Submitted");
+        await editor.render();
+        editor.unmount();
+        await visit(other);
+      }
+      if (phase === "failure" || phase === "conflict") {
+        write.reject(new Error("Save refused"));
+        if (phase === "conflict") {
+          a.tasks[0] = { ...saved, digest: "remote", task: { ...saved.task, notes: "Elsewhere" } };
+          app.changed();
+        }
+      } else {
+        a.tasks[0] = saved;
+        write.resolve(saved);
+        refresh.resolve([a, b]);
+      }
+      await settle();
+      expect(documentsOf(await visit(target))).toEqual({ labels: [], selected: null });
+      await choose("alpha");
+      const reopened = await editor.render();
+      expect(field(reopened, "Notes").props.value).toBe(
+        phase === "newer" ? "Newer edit" : "Submitted",
+      );
+      const conflict = phase === "conflict" || phase === "newer" || phase === "replacement";
+      expect(notices(reopened)).toEqual(
+        conflict ? ["This task changed while you were editing it."] : [],
+      );
+      expect(button(reopened, "Save").props.disabled).toBe(phase !== "failure");
+      expect(calls("saveTask")).toEqual([
+        {
+          projectId: "stored",
+          databaseEpoch: 3,
+          id: "w",
+          taskId: "alpha",
+          expected: "Alpha",
+          changes: { notes: "Submitted" },
+        },
+      ]);
+      editor.unmount();
+    },
+  );
+
+  it.each(["task", "file", "form", "departed", "refresh"])(
+    "A2/A9 reuses a polled task with %s selected",
+    async (selection) => {
+      const { app, show, visit, target, other, a, choose, pluginCall, calls } =
+        linkedCampaigns(role);
+      await visit(target);
+      const open = async (item: object) =>
+        call(cardList(await show()), "onItem", { ...item, campaignId: "w" });
+      await open({ kind: "file", path: "first.md" });
+      await open({ kind: "new-task" });
+      const original = viewed(await show());
+      const write = deferred<CampaignTask>();
+      pluginCall.mockImplementationOnce(() => write.promise);
+      const pending = call(original, "onSave", { title: "Created" }, undefined);
+      const saved = task("created", "Created");
+      const refresh = deferred<CampaignSummary[]>();
+      if (selection === "refresh") {
+        pluginCall.mockImplementationOnce(() => refresh.promise);
+        write.resolve(saved);
+        await settle();
+        expect(calls("listAll")).toHaveLength(2);
+      }
+      a.tasks.push(saved);
+      app.changed();
+      await show();
+      await open({ kind: "file", path: "last.md" });
+      const polled = await choose("t");
+      const taskId = polled.documents?.active;
+      expect(documentsOf(polled)).toEqual({
+        labels: ["first.md", "Add task", "last.md", "Created"],
+        selected: "Created",
+      });
+      if (selection === "file") await open({ kind: "file", path: "last.md" });
+      if (selection === "form") await open({ kind: "new-task" });
+      if (selection === "departed") {
+        await visit(other);
+        await visit(target);
+        await choose("t");
+      }
+      const before = await show();
+      write.resolve(saved);
+      refresh.resolve([a]);
+      await pending;
+      const after = await show();
+      expect(documentsOf(after)).toEqual({
+        labels: ["first.md", "last.md", "Created"],
+        selected: selection === "file" ? "last.md" : "Created",
+      });
+      expect(after.documents?.active).toBe(
+        selection === "form" ? taskId : before.documents?.active,
+      );
+      expect(after.documents?.tabs.map((tab) => tab.id)).toEqual(
+        before.documents?.tabs.filter((tab) => tab.label !== "Add task").map((tab) => tab.id),
+      );
+      expect(calls("saveTask")).toHaveLength(1);
+    },
+  );
+
   it("A7 cancels the obsolete owner history load when Beta wins", async () => {
     const { show, pick, state, visit, chatAction } = campaignWindow(role);
     const source = state.chat;

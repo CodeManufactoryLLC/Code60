@@ -18,7 +18,7 @@ import {
   WarningAltFilled,
 } from "@carbon/icons-react";
 import { IconButton } from "@carbon/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   CAMPAIGN_LIMITS,
   CAMPAIGN_TASK_STATUSES,
@@ -148,7 +148,9 @@ export function TaskView({
     if (!dirty && !busy && saved?.digest !== base?.digest) load(saved);
   }, [saved, base, dirty, busy, load]);
   // Remounting the submitted form preserves its identity. Typing again creates a new draft.
-  useEffect(() => {
+  const latestDraft = useRef(draft);
+  useLayoutEffect(() => {
+    latestDraft.current = draft;
     const edit = draft === initial.draft && base === initial.base ? initial : { base, draft };
     kept.set(dirty ? edit : undefined);
   }, [kept, dirty, base, draft, initial]);
@@ -165,7 +167,11 @@ export function TaskView({
     setBusy(true);
     setError("");
     try {
-      load(await onSave(changes, base));
+      const written = await onSave(changes, base);
+      if (latestDraft.current === draft) load(written);
+      // Only advance an existing edit to the version this save actually wrote.
+      // A changed New form remains an independent draft.
+      else if (base) setBase(written);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
