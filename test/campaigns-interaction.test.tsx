@@ -70,7 +70,7 @@ import {
 } from "../src/renderer/navigation-actions.js";
 import { NavigationRecorder } from "../src/renderer/navigation-history.js";
 import { useProjectWorkspace } from "../src/renderer/project-workspace.js";
-import type { ShownSnapshot, ShownState } from "../src/renderer/shown-view.js";
+import { type ShownSnapshot, type ShownState, shownView } from "../src/renderer/shown-view.js";
 import { initialTabs, updateTabs } from "../src/renderer/tabs.js";
 import { workAreaActions } from "../src/renderer/work-area-tabs.js";
 import { createHookHarness, elements } from "./support/hook-harness.js";
@@ -730,7 +730,7 @@ function deferred<T>() {
 
 const roles = ["Work Owner", "Side Chat"] as const;
 
-function linkedCampaigns(role: (typeof roles)[number]) {
+function linkedCampaigns(role: (typeof roles)[number], extra = false) {
   const side = { kind: "relay", customAgentId: "s", conversationId: "side" };
   const other = {
     kind: "project",
@@ -744,9 +744,12 @@ function linkedCampaigns(role: (typeof roles)[number]) {
   const a = summary({ tasks: [] });
   const b = summary({ id: "b", title: "Second", tasks: [] });
   const ordinary = { kind: "project", run: { id: "plain" }, workers: [] as string[] };
-  const fixture = page([a, b], {
+  const third = { ...other, campaign: { id: "c" }, run: { ...other.run, id: "third" } };
+  const c = summary({ id: "c", title: "Third", tasks: [] });
+  const relay = { kind: "relay", conversationId: "relay" };
+  const fixture = page(extra ? [a, b, c] : [a, b], {
     chat: other,
-    chats: [side, other, ordinary],
+    chats: [side, other, ordinary, ...(extra ? [third, relay] : [])],
     customAgents: [{ id: "s", campaign: "w", kind: "side", name: "Crane" }],
     runs: [{ record: { id: "sub", agent: "codex", status: "running" } }],
   });
@@ -765,6 +768,7 @@ function linkedCampaigns(role: (typeof roles)[number]) {
       files: [{ path: "notes.md" }],
     },
   });
+  c.tasks = [seed("Third")];
   a.tasks = ["Alpha", "Beta", "Gamma", "Delta"].map(seed);
   b.tasks = ["Alpha", "Other"].map((title) => ({
     ...seed(title),
@@ -801,7 +805,7 @@ function documentsOf(parts: Parts) {
 /** Exercise the window's actual chat opens, history load, and worker selection across snapshots. */
 function campaignWindow(role: (typeof roles)[number]) {
   const { client, base, target, a, b, chatAction, notify, openProject, pluginCall, calls } =
-    linkedCampaigns(role);
+    linkedCampaigns(role, true);
   vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
   const api = { ...client, setVisibility: async () => {} } as ApplicationClient;
   const known = base.chats.map((entry) => ({
@@ -810,13 +814,25 @@ function campaignWindow(role: (typeof roles)[number]) {
   })) as ShownSnapshot["chats"];
   const chat = known[base.chats.indexOf(target)];
   if (!chat) throw new Error("Missing starting chat");
-  const state = { chat, listed: true, blank: false, loaded: true, tabs: initialTabs, revision: 0 };
+  const state = {
+    chat,
+    fallback: false,
+    listed: true,
+    blank: false,
+    loaded: true,
+    tabs: initialTabs,
+    revision: 0,
+  };
   const selectChat = () => {
     state.tabs = updateTabs(state.tabs, { type: "select", id: "chat" });
   };
   const show = () =>
     shown(() => {
-      const chats = state.loaded ? known : known.filter((entry) => entry.campaign?.id !== "b");
+      const chats = state.fallback
+        ? known.filter((entry) => entry.kind === "relay" && !entry.customAgentId)
+        : state.loaded
+          ? known
+          : known.filter((entry) => entry.campaign?.id !== "b");
       const opens = useConversationOpens((key) => {
         const chat = known.find((entry) => shownChatKey(entry) === key);
         if (!chat) throw new Error("Unexpected destination");
@@ -836,6 +852,17 @@ function campaignWindow(role: (typeof roles)[number]) {
         runs: state.listed ? [{ record: { id: "sub", agent: "codex", status: "running" } }] : [],
         liveIds: state.listed ? ["sub"] : [],
       } as unknown as ShownSnapshot;
+      if (state.fallback) {
+        const view = shownView(
+          { snapshot, events: {}, chatEventsByRun: {} } as unknown as Parameters<
+            typeof shownView
+          >[0],
+          undefined,
+        );
+        if (!view) throw new Error("Missing fallback");
+        snapshot.chat = view.snapshot.chat;
+        expect(conversationId(snapshot.chat)).toBe("relay");
+      }
       const { workerId, project, selectWorker } = useProjectWorkspace({
         api,
         state: { snapshot, events: {}, projectGeneration: 1 } as unknown as ShownState,
@@ -923,7 +950,20 @@ function campaignWindow(role: (typeof roles)[number]) {
       },
     });
   };
-  return { show, visit, pick, strip, state, a, b, chatAction, openProject, pluginCall, calls };
+  return {
+    show,
+    visit,
+    pick,
+    strip,
+    state,
+    base,
+    a,
+    b,
+    chatAction,
+    openProject,
+    pluginCall,
+    calls,
+  };
 }
 
 /** Mount the real editor returned by useCampaignViews and drive its submit and edit handlers. */
@@ -950,6 +990,264 @@ describe.each(roles)("linked tasks for %s", (role) => {
   const alpha = { kind: "task", campaignId: "w", taskId: "alpha" };
   const otherTask = { kind: "task", campaignId: "b", taskId: "other" };
   const newTask = { kind: "new-task", campaignId: "w" };
+
+  it.each(["b", "c", "settings"])(
+    "Fourth A7 latest document after Beta then %s",
+    async (choice) => {
+      const { show, pick, chatAction, state, visit } = campaignWindow(role);
+      await pick(alpha);
+      const history = deferred<undefined>();
+      chatAction.mockImplementationOnce(() => history.promise);
+      expect((await pick(otherTask)).navigation.busy).toBe(true);
+      expect(documentsOf(await pick({ ...alpha, taskId: "beta" })).selected).toBe("Beta");
+      const last = choice === "b" ? otherTask : { ...otherTask, campaignId: "c", taskId: "third" };
+      await pick(last);
+      if (choice === "settings") {
+        await (await show()).navigation.open({ kind: "page", id: "settings" });
+        await show();
+      }
+      history.resolve(undefined);
+      const result = await show();
+      expect(result.navigation.busy).toBe(false);
+      if (choice === "settings") {
+        expect(state.tabs.active).toBe("settings");
+        expect(conversationId(state.chat)).toBe(source);
+        expect(chatAction).toHaveBeenCalledTimes(1);
+        expect(documentsOf(await visit(source)).labels).toEqual(["Alpha", "Beta"]);
+        expect(documentsOf(await visit("third")).labels).toEqual([]);
+      } else {
+        expect(conversationId(state.chat)).toBe(last.taskId);
+        expect(cardList(result).props.selected).toEqual(last);
+        const title = choice === "b" ? "Other" : "Third";
+        expect(documentsOf(result)).toEqual({ labels: [title], selected: title });
+        expect(documentsOf(await visit(source))).toEqual({ labels: [], selected: null });
+        expect(documentsOf(await visit("other")).labels).toEqual([]);
+      }
+    },
+  );
+
+  it("Fourth A6 distinguishes initial fallback from choosing Relay", async () => {
+    const { show, pick, state, visit } = campaignWindow(role);
+    await pick(alpha);
+    const start = state.chat;
+    state.fallback = true;
+    expect((await show()).documents).toBeUndefined();
+    state.fallback = false;
+    expect(state.chat).toBe(start);
+    expect(documentsOf(await show())).toEqual({ labels: ["Alpha"], selected: "Alpha" });
+    state.fallback = true;
+    await show();
+    await visit("relay");
+    state.fallback = false;
+    expect(documentsOf(await visit(source))).toEqual({ labels: [], selected: null });
+  });
+
+  for (const mode of ["failed", "superseded", "stale"]) {
+    it.each(["clean", "newer"])(
+      `Fourth A9 ${mode} read retains %s across remount`,
+      async (edit) => {
+        const { show, pick, state, a, b, pluginCall, calls } = campaignWindow(role);
+        const original = a.tasks[0] as CampaignTask;
+        original.modified = "2026-12-01T00:00:00.000Z";
+        const saved = {
+          ...original,
+          digest: "written",
+          modified: "2026-12-02T00:00:00.000Z",
+          task: { ...original.task, notes: "Submitted" },
+        };
+        await pick(alpha);
+        const editor = taskEditor(show);
+        type(await editor.render(), "Notes", "Submitted");
+        const refresh = deferred<CampaignSummary[]>();
+        const poll = deferred<CampaignSummary[]>();
+        pluginCall.mockResolvedValueOnce(saved).mockImplementationOnce(() => refresh.promise);
+        submit(await editor.render());
+        const pending = await editor.render();
+        expect(button(pending, "Discard Changes").props.disabled).toBe(true);
+        if (edit === "newer") type(pending, "Notes", "Later");
+        await editor.render();
+        editor.unmount();
+        await pick({ ...alpha, taskId: "beta" });
+        if (mode === "superseded") {
+          pluginCall.mockImplementationOnce(() => poll.promise);
+          state.revision++;
+          await show();
+          expect(calls("listAll")).toHaveLength(3);
+        }
+        if (mode === "failed") refresh.reject(new Error("Could not read campaigns."));
+        else refresh.resolve(structuredClone([a, b]));
+        await settle();
+        await pick(alpha);
+        const reopened = await editor.render();
+        expect(notices(reopened)).toEqual([]);
+        expect(field(reopened, "Notes").props.value).toBe(edit === "clean" ? "Submitted" : "Later");
+        expect(button(reopened, "Save").props.disabled).toBe(edit === "clean");
+        expect(viewed(await show()).props.saved).toEqual(saved);
+        poll.resolve(structuredClone([a, b]));
+        await settle();
+        expect(viewed(await show()).props.saved).toEqual(saved);
+        // A later write can even restore the original bytes.
+        a.tasks[0] = { ...original, modified: "2026-12-03T00:00:00.000Z" };
+        state.revision++;
+        const remote = await editor.render();
+        expect(notices(remote)).toEqual(
+          edit === "clean" ? [] : ["This task changed while you were editing it."],
+        );
+        expect(field(remote, "Notes").props.value).toBe(edit === "clean" ? "" : "Later");
+        expect(button(remote, "Save").props.disabled).toBe(true);
+        editor.unmount();
+      },
+    );
+  }
+
+  it("Fourth A9 keeps the second acknowledgement when both reads lag", async () => {
+    const { show, pick, state, a, pluginCall, calls } = campaignWindow(role);
+    const original = a.tasks[0] as CampaignTask;
+    original.modified = "2026-12-01T00:00:00.000Z";
+    await pick(alpha);
+    const editor = taskEditor(show);
+    for (const day of [2, 3]) {
+      const notes = `Day ${day}`;
+      const saved = {
+        ...original,
+        digest: notes,
+        modified: `2026-12-0${day}T00:00:00.000Z`,
+        task: { ...original.task, notes },
+      };
+      type(await editor.render(), "Notes", notes);
+      pluginCall.mockResolvedValueOnce(saved);
+      submit(await editor.render());
+      await settle();
+      const read = await editor.render();
+      expect(field(read, "Notes").props.value).toBe(notes);
+      expect(button(read, "Save").props.disabled).toBe(true);
+    }
+    expect(calls("saveTask")[1]).toMatchObject({ taskId: "alpha", expected: "Day 2" });
+    editor.unmount();
+    a.tasks.shift();
+    state.revision++;
+    expect(documentsOf(await show())).toEqual({ labels: [], selected: null });
+    a.tasks.unshift(original);
+    state.revision++;
+    expect(viewed(await show()).props.saved).toEqual(original);
+  });
+
+  it.each(["database", "access", "remote"])(
+    "Fourth A9 respects %s changes during a write",
+    async (change) => {
+      const { show, pick, base, state, pluginCall, a } = campaignWindow(role);
+      await pick(alpha);
+      const editor = taskEditor(show);
+      type(await editor.render(), "Notes", "Submitted");
+      const write = deferred<CampaignTask>();
+      pluginCall.mockImplementationOnce(() => write.promise);
+      submit(await editor.render());
+      type(await editor.render(), "Notes", "Later");
+      await editor.render();
+      editor.unmount();
+      const original = a.tasks[0] as CampaignTask;
+      const remote = {
+        ...original,
+        digest: "remote",
+        task: { ...original.task, notes: "Elsewhere" },
+      };
+      if (change === "database") base.databaseEpoch++;
+      if (change === "access") a.tasks.shift();
+      else a.tasks[0] = remote;
+      state.revision++;
+      await show();
+      pluginCall.mockRejectedValueOnce(new Error("Could not read campaigns."));
+      write.resolve({
+        ...original,
+        digest: "written",
+        task: { ...original.task, notes: "Submitted" },
+      });
+      await settle();
+      if (change === "access") {
+        expect(documentsOf(await show())).toEqual({ labels: [], selected: null });
+        a.tasks.unshift(remote);
+        state.revision++;
+        await show();
+      }
+      await pick(alpha);
+      const next = await editor.render();
+      expect(viewed(await show()).props.saved).toEqual(remote);
+      expect(field(next, "Notes").props.value).toBe(change === "database" ? "Elsewhere" : "Later");
+      expect(notices(next)).toEqual(
+        change === "database" ? [] : ["This task changed while you were editing it."],
+      );
+      editor.unmount();
+    },
+  );
+
+  it.each(["save", "refresh", "exit", "revert"])(
+    "Fourth A9 New with typing during %s updates one task",
+    async (phase) => {
+      const { show, pick, visit, a, b, pluginCall, calls } = campaignWindow(role);
+      await pick(newTask);
+      const editor = taskEditor(show);
+      type(await editor.render(), "Title", "Created");
+      type(await editor.render(), "Notes", "Submitted");
+      const saved = task("written", "Created");
+      delete saved.task.steps;
+      saved.task.notes = "Submitted";
+      const write = deferred<CampaignTask>();
+      const refresh = deferred<CampaignSummary[]>();
+      pluginCall.mockImplementationOnce(() => write.promise);
+      submit(await editor.render());
+      if (phase === "refresh") {
+        pluginCall.mockImplementationOnce(() => refresh.promise);
+        write.resolve(saved);
+        await settle();
+        expect(calls("listAll")).toHaveLength(2);
+      }
+      type(await editor.render(), "Notes", "Later");
+      if (phase === "revert") type(await editor.render(), "Notes", "Submitted");
+      await editor.render();
+      editor.unmount();
+      if (phase === "exit") await visit("other");
+      a.tasks.push(saved);
+      write.resolve(saved);
+      refresh.resolve([a, b]);
+      await settle();
+      if (phase === "exit") {
+        expect(documentsOf(await visit(source))).toEqual({ labels: [], selected: null });
+        await pick({ ...alpha, taskId: "t" });
+      }
+      expect(documentsOf(await show())).toEqual({ labels: ["Created"], selected: "Created" });
+      const next = await editor.render();
+      expect(field(next, "Notes").props.value).toBe(phase === "revert" ? "Submitted" : "Later");
+      expect(button(next, "Save").props.disabled).toBe(phase === "revert");
+      if (phase === "revert") type(next, "Notes", "Later");
+      const updated = { ...saved, digest: "updated", task: { ...saved.task, notes: "Later" } };
+      pluginCall.mockImplementationOnce(async () => {
+        a.tasks[4] = updated;
+        return updated;
+      });
+      const ready = await editor.render();
+      expect(button(ready, "Save").props.disabled).toBe(false);
+      submit(ready);
+      await settle();
+      expect(calls("saveTask")).toEqual([
+        {
+          id: "w",
+          projectId: "stored",
+          databaseEpoch: 3,
+          changes: { title: "Created", notes: "Submitted" },
+        },
+        {
+          id: "w",
+          projectId: "stored",
+          databaseEpoch: 3,
+          taskId: "t",
+          expected: "written",
+          changes: { notes: "Later" },
+        },
+      ]);
+      expect(button(await editor.render(), "Save").props.disabled).toBe(true);
+      editor.unmount();
+    },
+  );
 
   it.each(["other", "alpha"])(
     "Review 1 A7 shares the pending history for the latest B task %s",
@@ -1109,7 +1407,6 @@ describe.each(roles)("linked tasks for %s", (role) => {
         const returned = await editor.render();
         const disabled = button(returned, creating ? "Add" : "Save").props.disabled;
         if (kind === "newer") type(returned, "Notes", "Later");
-        else submit(returned);
         await editor.render();
         if (creating) a.tasks.push(saved);
         else a.tasks[0] = saved;
@@ -1310,13 +1607,13 @@ describe.each(roles)("linked tasks for %s", (role) => {
     },
   );
 
-  it.each(["failure", "replacement"])(
+  it.each(["failure", "replacement", "closed replacement"])(
     "A9 keeps the intended edit through %s while a write is pending",
     async (phase) => {
       const { show, pick, visit, pluginCall, calls, a } = campaignWindow(role);
       const original = a.tasks[0] as CampaignTask;
       original.task.notes = "First";
-      const replacing = phase === "replacement";
+      const replacing = phase !== "failure";
       await pick(replacing ? newTask : alpha);
       const editor = taskEditor(show);
       if (replacing) type(await editor.render(), "Title", "Created");
@@ -1335,10 +1632,18 @@ describe.each(roles)("linked tasks for %s", (role) => {
         expect(button(replacement, "Add").props.disabled).toBe(true);
         type(replacement, "Notes", "Replacement");
         await editor.render();
+        if (phase === "closed replacement") {
+          const next = (await show()).documents;
+          if (!next?.active) throw new Error("Missing replacement");
+          next.act({ type: "close", id: next.active });
+          editor.unmount();
+          await show();
+        }
         const saved = task("written", "Created");
         a.tasks.push(saved);
         write.resolve(saved);
         await settle();
+        if (phase === "closed replacement") await pick(newTask);
         const next = await editor.render();
         expect(field(next, "Notes").props.value).toBe("Replacement");
         expect(button(next, "Add").props.disabled).toBe(false);
@@ -1396,15 +1701,15 @@ describe.each(roles)("linked tasks for %s", (role) => {
       write.resolve(saved);
       refresh.resolve([a, b]);
       await settle();
+      if (creating) editor.unmount();
       const result = await editor.render();
       expect(field(result, "Notes").props.value).toBe("Typed later");
       expect(notices(result)).toEqual([]);
-      expect(button(result, creating ? "Add" : "Save").props.disabled).toBe(false);
+      expect(button(result, "Save").props.disabled).toBe(false);
       editor.unmount();
       await visit(other);
       await visit(target);
-      if (creating) call(cardList(await show()), "onItem", { kind: "new-task", campaignId: "w" });
-      else await choose("alpha");
+      await choose(creating ? "t" : "alpha");
       const reopened = await editor.render();
       expect(field(reopened, "Notes").props.value).toBe("Typed later");
       expect(notices(reopened)).toEqual([]);
@@ -1428,7 +1733,7 @@ describe.each(roles)("linked tasks for %s", (role) => {
     },
   );
 
-  it.each(["save", "refresh", "failure", "newer", "replacement", "conflict"])(
+  it.each(["save", "refresh", "failure", "newer", "discard", "conflict"])(
     "A9 settles an unmounted existing edit after %s",
     async (phase) => {
       const { show, visit, target, other, choose, a, b, app, pluginCall, calls } =
@@ -1452,11 +1757,11 @@ describe.each(roles)("linked tasks for %s", (role) => {
       }
       editor.unmount();
       await visit(other);
-      if (phase === "newer" || phase === "replacement") {
+      if (phase === "newer" || phase === "discard") {
         await visit(target);
         await choose("alpha");
-        if (phase === "replacement") click(await editor.render(), "Discard Changes");
-        type(await editor.render(), "Notes", phase === "newer" ? "Newer edit" : "Submitted");
+        expect(button(await editor.render(), "Discard Changes").props.disabled).toBe(true);
+        type(await editor.render(), "Notes", "Newer edit");
         await editor.render();
         editor.unmount();
         await visit(other);
@@ -1477,15 +1782,21 @@ describe.each(roles)("linked tasks for %s", (role) => {
       await choose("alpha");
       const reopened = await editor.render();
       expect(field(reopened, "Notes").props.value).toBe(
-        phase === "newer" ? "Newer edit" : "Submitted",
+        phase === "newer" || phase === "discard" ? "Newer edit" : "Submitted",
       );
-      const conflict = phase === "conflict" || phase === "replacement";
+      const conflict = phase === "conflict";
       expect(notices(reopened)).toEqual(
         conflict ? ["This task changed while you were editing it."] : [],
       );
       expect(button(reopened, "Save").props.disabled).toBe(
-        phase !== "failure" && phase !== "newer",
+        phase !== "failure" && phase !== "newer" && phase !== "discard",
       );
+      if (phase === "discard") {
+        expect(button(reopened, "Discard Changes").props.disabled).toBe(false);
+        click(reopened, "Discard Changes");
+        expect(field(await editor.render(), "Notes").props.value).toBe("Submitted");
+        expect(button(await editor.render(), "Save").props.disabled).toBe(true);
+      }
       if (phase === "newer") {
         // Our own acknowledgement advances the base. Only a different revision conflicts.
         expect(viewed(await show()).props.saved).toEqual(saved);
@@ -1676,68 +1987,65 @@ describe.each(roles)("linked tasks for %s", (role) => {
   it.each(["save", "refresh", "return", "replace", "edit", "failure"])(
     "A9 handles delayed New task completion across exit and %s",
     async (phase) => {
-      const { show, visit, target, other, a, b, pluginCall, calls } = linkedCampaigns(role);
-      const form = async () => {
-        call(cardList(await show()), "onItem", { kind: "new-task", campaignId: "w" });
-        return show();
-      };
-      await visit(target);
-      const original = await form();
-      const editor = viewed(original);
-      const kept = editor.props.kept as ReturnType<typeof keeper>;
-      kept.set("submitted");
-      const saved = task("created", "Created");
+      const { show, pick, visit, a, b, pluginCall, calls } = campaignWindow(role);
+      await pick(newTask);
+      const editor = taskEditor(show);
+      type(await editor.render(), "Title", "Created");
+      const saved = task("written", "Created");
       const save = deferred<CampaignTask>();
       const refresh = deferred<CampaignSummary[]>();
       pluginCall.mockImplementationOnce(() => save.promise);
-      const pending = call(
-        editor,
-        "onSave",
-        { title: "Created" },
-        undefined,
-      ) as Promise<CampaignTask>;
+      submit(await editor.render());
       if (phase === "refresh") {
         pluginCall.mockImplementationOnce(() => refresh.promise);
         save.resolve(saved);
         await settle();
         expect(calls("listAll")).toHaveLength(2);
       }
-      await visit(other);
+      editor.unmount();
+      await visit("other");
       if (phase === "return" || phase === "replace" || phase === "edit") {
-        const back = await visit(target);
+        const back = await visit(source);
         expect(documentsOf(back)).toEqual({ labels: ["Add task"], selected: null });
-        if (phase === "replace" || phase === "edit") {
+        if (phase !== "return") {
           if (phase === "replace") back.documents?.act({ type: "close", id: -1 });
-          const next = await form();
-          const current = viewed(next).props.kept as ReturnType<typeof keeper>;
-          if (phase === "edit") current.set("newer");
-          else expect(current.get()).toBe("submitted");
+          await pick(newTask);
+          type(await editor.render(), "Notes", "Newer");
+          await editor.render();
         }
       }
       if (phase === "failure") {
         save.reject(new Error("Write failed"));
-        await expect(pending).rejects.toThrow("Write failed");
-        await visit(target);
-        expect((viewed(await form()).props.kept as ReturnType<typeof keeper>).get()).toBe(
-          "submitted",
-        );
+        await settle();
+        await visit(source);
+        await pick(newTask);
+        const retry = await editor.render();
+        expect(field(retry, "Title").props.value).toBe("Created");
+        expect(button(retry, "Add").props.disabled).toBe(false);
       } else {
         a.tasks.push(saved);
         save.resolve(saved);
-        refresh.resolve([a, b]);
-        await pending;
-        if (phase === "replace" || phase === "edit") {
+        refresh.resolve(structuredClone([a, b]));
+        await settle();
+        if (phase === "replace") {
           expect(documentsOf(await show())).toEqual({ labels: ["Add task"], selected: "Add task" });
-          expect(kept.get()).toBe(phase === "edit" ? "newer" : "submitted");
+          const separate = await editor.render();
+          expect(field(separate, "Notes").props.value).toBe("Newer");
+          expect(button(separate, "Add").props.disabled).toBe(false);
         } else {
-          const back = phase === "return" ? await show() : await visit(target);
+          editor.unmount();
+          const back = phase === "return" || phase === "edit" ? await show() : await visit(source);
           expect(documentsOf(back)).toEqual({ labels: [], selected: null });
-          expect(kept.get()).toBeUndefined();
-          await visit(other);
-          expect(documentsOf(await visit(target))).toEqual({ labels: [], selected: null });
+          await visit("other");
+          expect(documentsOf(await visit(source))).toEqual({ labels: [], selected: null });
+          await pick({ ...alpha, taskId: "t" });
+          const reopened = await editor.render();
+          expect(field(reopened, "Notes").props.value).toBe(phase === "edit" ? "Newer" : "");
+          expect(button(reopened, "Save").props.disabled).toBe(phase !== "edit");
         }
       }
       expect(calls("saveTask")).toHaveLength(1);
+      editor.unmount();
     },
   );
 

@@ -99,6 +99,7 @@ export interface CampaignList {
   /** Goes up whenever the list changed or was asked for again. */
   version: number;
   refresh(): Promise<void>;
+  saveTask(request: SaveCampaignTask): Promise<CampaignTask>;
 }
 
 /** Pull requests of the shown campaign are read from GitHub this often. */
@@ -152,6 +153,39 @@ export function useVisits(
   }, [api, key]);
 }
 
+interface TaskWrite {
+  campaign: string;
+  saved: CampaignTask;
+  previous: Pick<CampaignTask, "digest" | "modified">[];
+}
+
+/** Keep a write only while the list still shows a known, older file. A new
+ * modification time can mean a real revert, even with the original digest.
+ * Missing tasks (including unreadable ones) are never filled in by a read. */
+function reconcileTasks(list: CampaignSummary[], pending: TaskWrite[]) {
+  const writes: TaskWrite[] = [];
+  if (!pending.length) return { list, writes };
+  const visible = list.map((campaign) => {
+    const tasks = campaign.tasks.map((task) => {
+      const write = pending.find(
+        (entry) => entry.campaign === campaign.id && entry.saved.task.id === task.task.id,
+      );
+      if (
+        !write ||
+        task.modified >= write.saved.modified ||
+        !write.previous.some(
+          ({ digest, modified }) => digest === task.digest && modified === task.modified,
+        )
+      )
+        return task;
+      writes.push(write);
+      return write.saved;
+    });
+    return { ...campaign, tasks };
+  });
+  return { list: visible, writes };
+}
+
 /** Every known project's campaigns, kept current while `shown`. */
 export function useCampaigns(
   api: CampaignsApi,
@@ -165,10 +199,11 @@ export function useCampaigns(
     list?: readonly CampaignSummary[];
     error: string;
     version: number;
-  }>({ error: "", version: 0 });
+    text: string;
+    writes: TaskWrite[];
+  }>({ error: "", version: 0, text: "", writes: [] });
   const latest = useRef({ databaseEpoch, revision });
   latest.current = { databaseEpoch, revision };
-  const last = useRef("");
   const serial = useRef(0);
   const load = useCallback(async () => {
     const { databaseEpoch: epoch, revision } = latest.current;
@@ -181,16 +216,27 @@ export function useCampaigns(
     try {
       const list = await api.listAll(epoch);
       if (!current()) return;
-      const text = JSON.stringify([epoch, list]);
-      // An unchanged answer keeps its identity, so polling never re-renders the tree.
-      if (text === last.current) {
-        setState((now) =>
-          now.error || now.revision !== revision ? { ...now, revision, error: "" } : now,
+      setState((now) => {
+        const { list: visible, writes } = reconcileTasks(
+          list,
+          now.epoch === epoch ? now.writes : [],
         );
-        return;
-      }
-      last.current = text;
-      setState((now) => ({ epoch, revision, list, error: "", version: now.version + 1 }));
+        const text = JSON.stringify(visible);
+        // An unchanged answer keeps its identity, so polling never re-renders the tree.
+        if (epoch === now.epoch && text === now.text)
+          return now.error || now.revision !== revision || writes.length !== now.writes.length
+            ? { ...now, revision, writes, error: "" }
+            : now;
+        return {
+          epoch,
+          revision,
+          list: visible,
+          text,
+          writes,
+          error: "",
+          version: now.version + 1,
+        };
+      });
     } catch (cause) {
       if (current()) setState((now) => ({ ...now, error: errorMessage(cause) }));
     }
@@ -210,5 +256,44 @@ export function useCampaigns(
     error: state.error,
     version: state.version,
     refresh: load,
+    saveTask: async (request) => {
+      const saved = await api.saveTask(request);
+      if (latest.current.databaseEpoch !== request.databaseEpoch) return saved;
+      // Publish the acknowledgement before starting a read. load takes a fresh
+      // ticket synchronously, retiring any poll that began before this write.
+      setState((now) => {
+        const campaign = now.list?.find(
+          (entry) => entry.id === request.id && entry.projectId === request.projectId,
+        );
+        if (!now.list || !campaign || now.epoch !== request.databaseEpoch) return now;
+        const id = saved.task.id;
+        const before = campaign.tasks.find(({ task }) => task.id === id);
+        // A concurrent read may already show a different edit or lost access.
+        if (
+          before?.digest !== request.expected ||
+          (before && before.modified > saved.modified) ||
+          campaign.unreadable.some((entry) => entry.id === id)
+        )
+          return now;
+        const tasks = before
+          ? campaign.tasks.map((entry) => (entry === before ? saved : entry))
+          : [...campaign.tasks, saved];
+        const list = now.list.map((entry) => (entry === campaign ? { ...entry, tasks } : entry));
+        const prior = now.writes.find(
+          (write) => write.campaign === campaign.id && write.saved.task.id === id,
+        );
+        const writes = now.writes.filter((write) => write !== prior);
+        if (before) {
+          const previous = [
+            ...(prior?.previous ?? []),
+            { digest: before.digest, modified: before.modified },
+          ];
+          writes.push({ campaign: campaign.id, previous, saved });
+        }
+        return { ...now, list, writes, text: JSON.stringify(list), version: now.version + 1 };
+      });
+      await load();
+      return saved;
+    },
   };
 }

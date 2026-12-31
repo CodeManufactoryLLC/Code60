@@ -40,7 +40,7 @@ import {
   workerParent,
   workspaceCampaign,
 } from "./campaign-model.js";
-import { PullView, TaskView, WorkspaceFileView } from "./campaign-panel.js";
+import { createdTaskEdit, PullView, TaskView, WorkspaceFileView } from "./campaign-panel.js";
 import { QuestionCard } from "./campaign-questions.js";
 import { CampaignRulesCard, proposalTitle, RuleProposalCard } from "./campaign-rules.js";
 import { campaignsApi, useCampaigns, usePullRefresh, useVisits } from "./campaigns-api.js";
@@ -178,7 +178,7 @@ export function useCampaignViews({
   const api = campaignsApi(client);
   const epoch = snapshot?.databaseEpoch;
   const connected = !!snapshot?.database;
-  const { campaigns, current, error, version, refresh } = useCampaigns(
+  const { campaigns, current, error, version, refresh, saveTask } = useCampaigns(
     api,
     connected ? epoch : undefined,
     snapshot?.pluginRevisions?.campaigns ?? 0,
@@ -214,6 +214,10 @@ export function useCampaignViews({
     (workerId && ((!parent && !chatView) || !runs.some((run) => run.record.id === workerId))) ||
     (agentId && !agent) ||
     (!chatView && (parent?.campaign || agent?.campaign));
+  // Before the first explicit open the window has no requested chat key.
+  // Remember the resolved campaign chat so a fallback cannot count as an exit.
+  const [initialChat, setInitialChat] = useState<string>();
+  const requested = openedChat ?? (conversationOpens === 0 ? initialChat : undefined);
   const settled =
     shown &&
     !blank &&
@@ -222,10 +226,11 @@ export function useCampaignViews({
     !navigation.busy &&
     !navigation.pending &&
     !navigation.conversationPending &&
-    (workerId || !openedChat || openedChat === key);
+    (workerId || !requested || requested === key);
   const destination =
     settled && connected && current && !unresolved ? (chatView?.summary.id ?? null) : undefined;
   const view = chatView;
+  if (destination && !workerId && conversationOpens === 0 && !initialChat) setInitialChat(key);
   // Each campaign's open tabs, kept while the window is.
   const [tabs, setTabs] = useState<Record<string, CampaignTabs>>({});
   const tabAction = (id: string, action: CampaignTabAction) =>
@@ -241,10 +246,6 @@ export function useCampaignViews({
     }
     setVisit(destination);
   }
-  const latest = useRef({ departures, tabs });
-  useLayoutEffect(() => {
-    latest.current = { departures, tabs };
-  }, [departures, tabs]);
   const [opens, setOpens] = useState(conversationOpens);
   const [arriving, setArriving] = useState<{
     item: CampaignItem;
@@ -256,6 +257,7 @@ export function useCampaignViews({
   const latestOpen = useRef({ conversationOpens, epoch });
   latestOpen.current = { conversationOpens, epoch };
   const requestId = useRef(0);
+  const documentOpen = useRef<Promise<boolean> | undefined>(undefined);
   // Leaving the work area or choosing New cancels a document request even when
   // there was no active document for the tab strip to dismiss.
   useLayoutEffect(() => {
@@ -267,9 +269,12 @@ export function useCampaignViews({
   const changed = opens !== conversationOpens;
   // Home and its documents can belong to a different campaign than the chat underneath.
   const [foreground, setForeground] = useState<string>();
+  const [drafts, setDrafts] = useState(() => new Map<string, unknown>());
   const [tabEpoch, setTabEpoch] = useState(epoch);
   if (tabEpoch !== epoch) {
     setTabEpoch(epoch);
+    setInitialChat(undefined);
+    setDrafts(new Map());
     setVisit(null);
     setDepartures({});
     setOpens(conversationOpens);
@@ -432,13 +437,25 @@ export function useCampaignViews({
     attempt(async () => {
       let success = false;
       try {
-        success = await show(
-          target,
-          () =>
-            latestOpen.current.epoch === epoch &&
-            latestOpen.current.conversationOpens === conversationOpens &&
-            requestId.current === ticket,
-        );
+        const wanted = () =>
+          latestOpen.current.epoch === epoch &&
+          latestOpen.current.conversationOpens === conversationOpens &&
+          requestId.current === ticket;
+        // Only wait for our own superseded navigation. The navigator rejects
+        // concurrent opens, and an unrelated open must never be replayed over.
+        const previous = documentOpen.current;
+        if (previous && navigation.busy) {
+          const unchanged = navigation.checkpoint();
+          await previous.catch(() => false);
+          if (!unchanged() || !wanted()) return;
+        }
+        const opening = show(target, wanted);
+        documentOpen.current = opening;
+        try {
+          success = await opening;
+        } finally {
+          if (documentOpen.current === opening) documentOpen.current = undefined;
+        }
         if (success && blank && latestOpen.current.epoch === epoch && requestId.current === ticket)
           dismissBlank();
       } finally {
@@ -452,7 +469,6 @@ export function useCampaignViews({
     void navigation.open({ kind: "conversation", id });
   };
 
-  const drafts = useRef(new Map<string, unknown>());
   // Leave out a task or pull request until it can be read.
   const openTabs = (documentSummary && tabs[documentSummary.id]) || noCampaignTabs;
   const documentTabs = useMemo(
@@ -468,17 +484,26 @@ export function useCampaignViews({
   const activeTab = documentTabs.some(({ id }) => id === openTabs.active)
     ? openTabs.entries.find(({ id }) => id === openTabs.active)
     : undefined;
+  // A replacement can itself be closed before the original write settles.
+  // Keep the last form identity even when it is no longer in the tab list.
+  const latest = useRef({ departures, epoch, forms: new Map<string, typeof activeTab>() });
+  useLayoutEffect(() => {
+    const { forms } = latest.current;
+    if (epoch !== latest.current.epoch) forms.clear();
+    if (activeTab?.item.kind === "new-task") forms.set(activeTab.item.campaignId, activeTab);
+    latest.current = { departures, epoch, forms };
+  }, [departures, epoch, activeTab]);
   const activeItem = activeTab?.item;
   const activeKey = activeItem ? rowKey(activeItem) : "";
   const kept = useMemo(
     () => ({
-      get: () => drafts.current.get(activeKey),
+      get: () => drafts.get(activeKey),
       set: (value: unknown) => {
-        if (value === undefined) drafts.current.delete(activeKey);
-        else drafts.current.set(activeKey, value);
+        if (value === undefined) drafts.delete(activeKey);
+        else drafts.set(activeKey, value);
       },
     }),
-    [activeKey],
+    [activeKey, drafts],
   );
   const document = (
     summary: CampaignSummary,
@@ -515,25 +540,26 @@ export function useCampaignViews({
         agents={documentView?.agents ?? []}
         onSave={async (changes, base) => {
           const submitted = kept.get();
-          const saved = await api.saveTask({
+          const saved = await saveTask({
             ...identity(summary),
             ...(base ? { taskId: base.task.id, expected: base.digest } : {}),
             changes,
           });
-          await refresh();
-          // The editor may have unmounted. Retire only the edit this write acknowledged.
-          if (kept.get() !== submitted) return saved;
-          if (!base && activeTab) {
-            const form = latest.current.tabs[campaignId]?.entries.find(
-              (tab) => tab.item.kind === "new-task",
-            );
-            if (form && form !== activeTab) return saved;
+          if (!base && activeTab && latestOpen.current.epoch === epoch) {
+            if (latest.current.forms.get(campaignId) !== activeTab) return saved;
+            const item = { kind: "task", campaignId, taskId: saved.task.id } as const;
+            const retained = kept.get();
+            if (retained !== submitted) {
+              const edit = createdTaskEdit(submitted, retained, saved);
+              if (!edit) return saved;
+              drafts.set(rowKey(item), edit);
+            }
             kept.set(undefined);
             tabAction(campaignId, {
               type: "added",
               form: activeTab,
               departed: latest.current.departures[campaignId] !== departures[campaignId],
-              item: { kind: "task", campaignId, taskId: saved.task.id },
+              item,
             });
           }
           return saved;
